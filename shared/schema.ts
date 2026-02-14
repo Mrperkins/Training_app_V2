@@ -1,18 +1,107 @@
-import { sql } from "drizzle-orm";
-import { pgTable, text, varchar } from "drizzle-orm/pg-core";
+import { sql, relations } from "drizzle-orm";
+import { pgTable, text, varchar, integer, real, serial, jsonb, boolean, timestamp } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
-export const users = pgTable("users", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  username: text("username").notNull().unique(),
-  password: text("password").notNull(),
+export const exercises = pgTable("exercises", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  muscleGroup: text("muscle_group").notNull(),
+  equipment: text("equipment").notNull(),
+  videoUrl: text("video_url"),
+  notes: text("notes"),
+  alternatives: text("alternatives").array(),
 });
 
-export const insertUserSchema = createInsertSchema(users).pick({
-  username: true,
-  password: true,
+export const programs = pgTable("programs", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  description: text("description"),
+  daysPerWeek: integer("days_per_week").notNull(),
+  totalWeeks: integer("total_weeks").notNull(),
+  type: text("type").notNull(),
 });
 
-export type InsertUser = z.infer<typeof insertUserSchema>;
-export type User = typeof users.$inferSelect;
+export const programWorkouts = pgTable("program_workouts", {
+  id: serial("id").primaryKey(),
+  programId: integer("program_id").notNull().references(() => programs.id),
+  weekNumber: integer("week_number").notNull(),
+  dayNumber: integer("day_number").notNull(),
+  dayLabel: text("day_label").notNull(),
+});
+
+export const programExercises = pgTable("program_exercises", {
+  id: serial("id").primaryKey(),
+  programWorkoutId: integer("program_workout_id").notNull().references(() => programWorkouts.id),
+  exerciseId: integer("exercise_id").notNull().references(() => exercises.id),
+  orderIndex: integer("order_index").notNull(),
+  sets: integer("sets").notNull(),
+  reps: text("reps").notNull(),
+  rpe: real("rpe"),
+  restTime: text("rest_time"),
+  notes: text("notes"),
+});
+
+export const userPrograms = pgTable("user_programs", {
+  id: serial("id").primaryKey(),
+  programId: integer("program_id").notNull().references(() => programs.id),
+  startedAt: timestamp("started_at").defaultNow(),
+  currentWeek: integer("current_week").notNull().default(1),
+  currentDay: integer("current_day").notNull().default(1),
+  isActive: boolean("is_active").notNull().default(true),
+});
+
+export const workoutLogs = pgTable("workout_logs", {
+  id: serial("id").primaryKey(),
+  userProgramId: integer("user_program_id").notNull().references(() => userPrograms.id),
+  programWorkoutId: integer("program_workout_id").notNull().references(() => programWorkouts.id),
+  completedAt: timestamp("completed_at").defaultNow(),
+  duration: integer("duration"),
+  notes: text("notes"),
+});
+
+export const setLogs = pgTable("set_logs", {
+  id: serial("id").primaryKey(),
+  workoutLogId: integer("workout_log_id").notNull().references(() => workoutLogs.id),
+  programExerciseId: integer("program_exercise_id").notNull().references(() => programExercises.id),
+  exerciseId: integer("exercise_id").notNull().references(() => exercises.id),
+  setNumber: integer("set_number").notNull(),
+  weight: real("weight"),
+  reps: integer("reps"),
+  rpe: real("rpe"),
+  completed: boolean("completed").notNull().default(false),
+});
+
+export const bodyComposition = pgTable("body_composition", {
+  id: serial("id").primaryKey(),
+  recordedAt: timestamp("recorded_at").defaultNow(),
+  weight: real("weight"),
+  bodyFatPercent: real("body_fat_percent"),
+  notes: text("notes"),
+});
+
+export const insertExerciseSchema = createInsertSchema(exercises).omit({ id: true });
+export const insertProgramSchema = createInsertSchema(programs).omit({ id: true });
+export const insertProgramWorkoutSchema = createInsertSchema(programWorkouts).omit({ id: true });
+export const insertProgramExerciseSchema = createInsertSchema(programExercises).omit({ id: true });
+export const insertUserProgramSchema = createInsertSchema(userPrograms).omit({ id: true, startedAt: true });
+export const insertWorkoutLogSchema = createInsertSchema(workoutLogs).omit({ id: true, completedAt: true });
+export const insertSetLogSchema = createInsertSchema(setLogs).omit({ id: true });
+export const insertBodyCompositionSchema = createInsertSchema(bodyComposition).omit({ id: true, recordedAt: true });
+
+export type Exercise = typeof exercises.$inferSelect;
+export type InsertExercise = z.infer<typeof insertExerciseSchema>;
+export type Program = typeof programs.$inferSelect;
+export type InsertProgram = z.infer<typeof insertProgramSchema>;
+export type ProgramWorkout = typeof programWorkouts.$inferSelect;
+export type InsertProgramWorkout = z.infer<typeof insertProgramWorkoutSchema>;
+export type ProgramExercise = typeof programExercises.$inferSelect;
+export type InsertProgramExercise = z.infer<typeof insertProgramExerciseSchema>;
+export type UserProgram = typeof userPrograms.$inferSelect;
+export type InsertUserProgram = z.infer<typeof insertUserProgramSchema>;
+export type WorkoutLog = typeof workoutLogs.$inferSelect;
+export type InsertWorkoutLog = z.infer<typeof insertWorkoutLogSchema>;
+export type SetLog = typeof setLogs.$inferSelect;
+export type InsertSetLog = z.infer<typeof insertSetLogSchema>;
+export type BodyComposition = typeof bodyComposition.$inferSelect;
+export type InsertBodyComposition = z.infer<typeof insertBodyCompositionSchema>;

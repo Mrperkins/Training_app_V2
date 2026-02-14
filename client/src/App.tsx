@@ -1,30 +1,106 @@
-import { Switch, Route } from "wouter";
+import { Switch, Route, useLocation, Link } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { ThemeProvider, useTheme } from "@/lib/theme";
 import NotFound from "@/pages/not-found";
+import Dashboard from "@/pages/dashboard";
+import Programs from "@/pages/programs";
+import ProgramDetail from "@/pages/program-detail";
+import Workout from "@/pages/workout";
+import BodyCompositionPage from "@/pages/body-composition";
+import { Home, Dumbbell, Calendar, Scale, Sun, Moon } from "lucide-react";
+import { Button } from "@/components/ui/button";
 
 function Router() {
   return (
     <Switch>
-      {/* Add pages below */}
-      {/* <Route path="/" component={Home}/> */}
-      {/* Fallback to 404 */}
+      <Route path="/" component={Dashboard} />
+      <Route path="/programs" component={Programs} />
+      <Route path="/programs/:id" component={ProgramDetail} />
+      <Route path="/workout" component={Workout} />
+      <Route path="/body" component={BodyCompositionPage} />
       <Route component={NotFound} />
     </Switch>
   );
 }
 
-function App() {
+function ThemeToggle() {
+  const { theme, toggleTheme } = useTheme();
   return (
-    <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <Toaster />
-        <Router />
-      </TooltipProvider>
-    </QueryClientProvider>
+    <Button variant="ghost" size="icon" onClick={toggleTheme} data-testid="button-theme-toggle">
+      {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+    </Button>
   );
 }
 
-export default App;
+function BottomNav() {
+  const [location] = useLocation();
+
+  const items = [
+    { href: "/", icon: Home, label: "Home" },
+    { href: "/workout", icon: Dumbbell, label: "Workout" },
+    { href: "/programs", icon: Calendar, label: "Programs" },
+    { href: "/body", icon: Scale, label: "Body" },
+  ];
+
+  return (
+    <nav className="fixed bottom-0 left-0 right-0 bg-card border-t border-border z-50" data-testid="nav-bottom">
+      <div className="max-w-lg mx-auto flex">
+        {items.map((item) => {
+          const isActive = item.href === "/"
+            ? location === "/"
+            : location.startsWith(item.href);
+
+          return (
+            <Link key={item.href} href={item.href} className="flex-1">
+              <div
+                className={`flex flex-col items-center py-3 gap-1 cursor-pointer ${
+                  isActive ? "text-primary" : "text-muted-foreground"
+                }`}
+                data-testid={`nav-${item.label.toLowerCase()}`}
+              >
+                <item.icon className="h-5 w-5" />
+                <span className="text-[10px] font-medium">{item.label}</span>
+              </div>
+            </Link>
+          );
+        })}
+      </div>
+    </nav>
+  );
+}
+
+function AppLayout() {
+  return (
+    <div className="min-h-screen bg-background">
+      <header className="sticky top-0 z-50 bg-card border-b border-border">
+        <div className="max-w-lg mx-auto flex items-center justify-between gap-2 px-4 py-2">
+          <div className="flex items-center gap-2">
+            <Dumbbell className="h-5 w-5 text-primary" />
+            <span className="font-bold text-sm">NippardTracker</span>
+          </div>
+          <ThemeToggle />
+        </div>
+      </header>
+      <main className="pb-16">
+        <Router />
+      </main>
+      <BottomNav />
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <ThemeProvider>
+        <TooltipProvider>
+          <AppLayout />
+          <Toaster />
+        </TooltipProvider>
+      </ThemeProvider>
+    </QueryClientProvider>
+  );
+}

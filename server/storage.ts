@@ -1,38 +1,194 @@
-import { type User, type InsertUser } from "@shared/schema";
-import { randomUUID } from "crypto";
-
-// modify the interface with any CRUD methods
-// you might need
+import { db } from "./db";
+import { eq, and, desc } from "drizzle-orm";
+import {
+  exercises, programs, programWorkouts, programExercises,
+  userPrograms, workoutLogs, setLogs, bodyComposition,
+  type Exercise, type InsertExercise,
+  type Program, type InsertProgram,
+  type ProgramWorkout, type InsertProgramWorkout,
+  type ProgramExercise, type InsertProgramExercise,
+  type UserProgram, type InsertUserProgram,
+  type WorkoutLog, type InsertWorkoutLog,
+  type SetLog, type InsertSetLog,
+  type BodyComposition, type InsertBodyComposition,
+} from "@shared/schema";
 
 export interface IStorage {
-  getUser(id: string): Promise<User | undefined>;
-  getUserByUsername(username: string): Promise<User | undefined>;
-  createUser(user: InsertUser): Promise<User>;
+  getExercises(): Promise<Exercise[]>;
+  getExercise(id: number): Promise<Exercise | undefined>;
+  createExercise(exercise: InsertExercise): Promise<Exercise>;
+  getExerciseByName(name: string): Promise<Exercise | undefined>;
+
+  getPrograms(): Promise<Program[]>;
+  getProgram(id: number): Promise<Program | undefined>;
+  createProgram(program: InsertProgram): Promise<Program>;
+
+  getProgramWorkouts(programId: number): Promise<ProgramWorkout[]>;
+  getProgramWorkout(id: number): Promise<ProgramWorkout | undefined>;
+  createProgramWorkout(workout: InsertProgramWorkout): Promise<ProgramWorkout>;
+
+  getProgramExercises(programWorkoutId: number): Promise<ProgramExercise[]>;
+  createProgramExercise(exercise: InsertProgramExercise): Promise<ProgramExercise>;
+
+  getActiveUserProgram(): Promise<UserProgram | undefined>;
+  getUserPrograms(): Promise<UserProgram[]>;
+  getUserProgram(id: number): Promise<UserProgram | undefined>;
+  createUserProgram(userProgram: InsertUserProgram): Promise<UserProgram>;
+  updateUserProgram(id: number, data: Partial<UserProgram>): Promise<UserProgram>;
+  deactivateAllUserPrograms(): Promise<void>;
+
+  getWorkoutLogs(userProgramId: number): Promise<WorkoutLog[]>;
+  getWorkoutLog(id: number): Promise<WorkoutLog | undefined>;
+  createWorkoutLog(log: InsertWorkoutLog): Promise<WorkoutLog>;
+  updateWorkoutLog(id: number, data: Partial<WorkoutLog>): Promise<WorkoutLog>;
+
+  getSetLogs(workoutLogId: number): Promise<SetLog[]>;
+  createSetLog(log: InsertSetLog): Promise<SetLog>;
+  updateSetLog(id: number, data: Partial<SetLog>): Promise<SetLog>;
+  getLastSetLogs(exerciseId: number): Promise<SetLog[]>;
+
+  getBodyCompositionEntries(): Promise<BodyComposition[]>;
+  createBodyComposition(entry: InsertBodyComposition): Promise<BodyComposition>;
+  deleteBodyComposition(id: number): Promise<void>;
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
-
-  constructor() {
-    this.users = new Map();
+export class DatabaseStorage implements IStorage {
+  async getExercises(): Promise<Exercise[]> {
+    return db.select().from(exercises);
   }
 
-  async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
+  async getExercise(id: number): Promise<Exercise | undefined> {
+    const [exercise] = await db.select().from(exercises).where(eq(exercises.id, id));
+    return exercise;
   }
 
-  async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
-    );
+  async createExercise(exercise: InsertExercise): Promise<Exercise> {
+    const [created] = await db.insert(exercises).values(exercise).returning();
+    return created;
   }
 
-  async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { ...insertUser, id };
-    this.users.set(id, user);
-    return user;
+  async getExerciseByName(name: string): Promise<Exercise | undefined> {
+    const [exercise] = await db.select().from(exercises).where(eq(exercises.name, name));
+    return exercise;
+  }
+
+  async getPrograms(): Promise<Program[]> {
+    return db.select().from(programs);
+  }
+
+  async getProgram(id: number): Promise<Program | undefined> {
+    const [program] = await db.select().from(programs).where(eq(programs.id, id));
+    return program;
+  }
+
+  async createProgram(program: InsertProgram): Promise<Program> {
+    const [created] = await db.insert(programs).values(program).returning();
+    return created;
+  }
+
+  async getProgramWorkouts(programId: number): Promise<ProgramWorkout[]> {
+    return db.select().from(programWorkouts).where(eq(programWorkouts.programId, programId));
+  }
+
+  async getProgramWorkout(id: number): Promise<ProgramWorkout | undefined> {
+    const [workout] = await db.select().from(programWorkouts).where(eq(programWorkouts.id, id));
+    return workout;
+  }
+
+  async createProgramWorkout(workout: InsertProgramWorkout): Promise<ProgramWorkout> {
+    const [created] = await db.insert(programWorkouts).values(workout).returning();
+    return created;
+  }
+
+  async getProgramExercises(programWorkoutId: number): Promise<ProgramExercise[]> {
+    return db.select().from(programExercises).where(eq(programExercises.programWorkoutId, programWorkoutId));
+  }
+
+  async createProgramExercise(exercise: InsertProgramExercise): Promise<ProgramExercise> {
+    const [created] = await db.insert(programExercises).values(exercise).returning();
+    return created;
+  }
+
+  async getActiveUserProgram(): Promise<UserProgram | undefined> {
+    const [active] = await db.select().from(userPrograms).where(eq(userPrograms.isActive, true));
+    return active;
+  }
+
+  async getUserPrograms(): Promise<UserProgram[]> {
+    return db.select().from(userPrograms).orderBy(desc(userPrograms.startedAt));
+  }
+
+  async getUserProgram(id: number): Promise<UserProgram | undefined> {
+    const [up] = await db.select().from(userPrograms).where(eq(userPrograms.id, id));
+    return up;
+  }
+
+  async createUserProgram(userProgram: InsertUserProgram): Promise<UserProgram> {
+    const [created] = await db.insert(userPrograms).values(userProgram).returning();
+    return created;
+  }
+
+  async updateUserProgram(id: number, data: Partial<UserProgram>): Promise<UserProgram> {
+    const [updated] = await db.update(userPrograms).set(data).where(eq(userPrograms.id, id)).returning();
+    return updated;
+  }
+
+  async deactivateAllUserPrograms(): Promise<void> {
+    await db.update(userPrograms).set({ isActive: false });
+  }
+
+  async getWorkoutLogs(userProgramId: number): Promise<WorkoutLog[]> {
+    return db.select().from(workoutLogs).where(eq(workoutLogs.userProgramId, userProgramId)).orderBy(desc(workoutLogs.completedAt));
+  }
+
+  async getWorkoutLog(id: number): Promise<WorkoutLog | undefined> {
+    const [log] = await db.select().from(workoutLogs).where(eq(workoutLogs.id, id));
+    return log;
+  }
+
+  async createWorkoutLog(log: InsertWorkoutLog): Promise<WorkoutLog> {
+    const [created] = await db.insert(workoutLogs).values(log).returning();
+    return created;
+  }
+
+  async updateWorkoutLog(id: number, data: Partial<WorkoutLog>): Promise<WorkoutLog> {
+    const [updated] = await db.update(workoutLogs).set(data).where(eq(workoutLogs.id, id)).returning();
+    return updated;
+  }
+
+  async getSetLogs(workoutLogId: number): Promise<SetLog[]> {
+    return db.select().from(setLogs).where(eq(setLogs.workoutLogId, workoutLogId));
+  }
+
+  async createSetLog(log: InsertSetLog): Promise<SetLog> {
+    const [created] = await db.insert(setLogs).values(log).returning();
+    return created;
+  }
+
+  async updateSetLog(id: number, data: Partial<SetLog>): Promise<SetLog> {
+    const [updated] = await db.update(setLogs).set(data).where(eq(setLogs.id, id)).returning();
+    return updated;
+  }
+
+  async getLastSetLogs(exerciseId: number): Promise<SetLog[]> {
+    return db.select().from(setLogs)
+      .where(and(eq(setLogs.exerciseId, exerciseId), eq(setLogs.completed, true)))
+      .orderBy(desc(setLogs.id))
+      .limit(10);
+  }
+
+  async getBodyCompositionEntries(): Promise<BodyComposition[]> {
+    return db.select().from(bodyComposition).orderBy(desc(bodyComposition.recordedAt));
+  }
+
+  async createBodyComposition(entry: InsertBodyComposition): Promise<BodyComposition> {
+    const [created] = await db.insert(bodyComposition).values(entry).returning();
+    return created;
+  }
+
+  async deleteBodyComposition(id: number): Promise<void> {
+    await db.delete(bodyComposition).where(eq(bodyComposition.id, id));
   }
 }
 
-export const storage = new MemStorage();
+export const storage = new DatabaseStorage();
