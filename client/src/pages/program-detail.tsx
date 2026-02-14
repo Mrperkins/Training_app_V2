@@ -270,11 +270,12 @@ function ExerciseInfoDialog({ exercise }: { exercise: Exercise }) {
   return (
     <Dialog>
       <DialogTrigger asChild>
-        <Button variant="ghost" size="icon" className="h-5 w-5 shrink-0" data-testid={`button-info-${exercise.id}`}>
+        <Button variant="ghost" size="sm" className="text-xs gap-1 shrink-0" data-testid={`button-info-${exercise.id}`}>
           <Info className="h-3 w-3" />
+          Guide
         </Button>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent className="max-h-[80vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{exercise.name}</DialogTitle>
         </DialogHeader>
@@ -283,6 +284,19 @@ function ExerciseInfoDialog({ exercise }: { exercise: Exercise }) {
             <Badge variant="secondary">{exercise.muscleGroup.replace(/_/g, " ")}</Badge>
             <Badge variant="outline">{exercise.equipment}</Badge>
           </div>
+          {exercise.description && (
+            <p className="text-sm text-muted-foreground">{exercise.description}</p>
+          )}
+          {exercise.instructions && (
+            <div>
+              <p className="text-sm font-medium mb-2">How to Perform</p>
+              <div className="space-y-1.5">
+                {exercise.instructions.split("\n").map((step, i) => (
+                  <p key={i} className="text-sm text-muted-foreground leading-relaxed">{step}</p>
+                ))}
+              </div>
+            </div>
+          )}
           {exercise.notes && (
             <p className="text-sm text-muted-foreground">{exercise.notes}</p>
           )}

@@ -148,12 +148,25 @@ export default function ExercisesPage() {
                   <div className="flex gap-2 flex-wrap">
                     <Badge variant="outline">{exercise.equipment}</Badge>
                   </div>
+                  {exercise.description && (
+                    <p className="text-sm text-muted-foreground" data-testid={`text-description-${exercise.id}`}>{exercise.description}</p>
+                  )}
+                  {exercise.instructions && (
+                    <div>
+                      <p className="text-xs font-medium mb-1.5">How to Perform</p>
+                      <div className="space-y-1.5">
+                        {exercise.instructions.split("\n").map((step, i) => (
+                          <p key={i} className="text-sm text-muted-foreground leading-relaxed" data-testid={`text-step-${exercise.id}-${i}`}>{step}</p>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   {exercise.notes && (
                     <p className="text-sm text-muted-foreground">{exercise.notes}</p>
                   )}
                   {exercise.alternatives && exercise.alternatives.length > 0 && (
                     <div>
-                      <p className="text-xs font-medium text-muted-foreground mb-1.5">Alternatives</p>
+                      <p className="text-xs font-medium mb-1.5">Alternatives</p>
                       <div className="space-y-1">
                         {exercise.alternatives.map((alt, i) => (
                           <div key={i} className="flex items-center gap-2 py-1 border-b border-border last:border-0">

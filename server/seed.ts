@@ -1,4 +1,5 @@
 import type { IStorage } from "./storage";
+import { EXERCISE_DESCRIPTIONS } from "./exercise-data";
 
 interface ExerciseDef {
   name: string;
@@ -131,8 +132,19 @@ async function createExercises(storage: IStorage): Promise<Map<string, number>> 
   const exerciseMap = new Map<string, number>();
 
   for (const ex of EXERCISES) {
+    const desc = EXERCISE_DESCRIPTIONS[ex.name];
     const existing = await storage.getExerciseByName(ex.name);
     if (existing) {
+      const updates: Record<string, string | null> = {};
+      if (!existing.description && desc?.description) {
+        updates.description = desc.description;
+      }
+      if (!existing.instructions && desc?.instructions) {
+        updates.instructions = desc.instructions;
+      }
+      if (Object.keys(updates).length > 0) {
+        await storage.updateExercise(existing.id, updates);
+      }
       exerciseMap.set(ex.name, existing.id);
       continue;
     }
@@ -140,6 +152,8 @@ async function createExercises(storage: IStorage): Promise<Map<string, number>> 
       name: ex.name,
       muscleGroup: ex.muscleGroup,
       equipment: ex.equipment,
+      description: desc?.description || null,
+      instructions: desc?.instructions || null,
       videoUrl: null,
       notes: null,
       alternatives: ex.alternatives || null,
@@ -191,7 +205,14 @@ function e(name: string, sets: number, reps: string, rpe: number, restTime: stri
 export async function seedDatabase(storage: IStorage) {
   const existingPrograms = await storage.getPrograms();
   if (existingPrograms.length > 0) {
-    console.log("Database already seeded, skipping...");
+    const allExercises = await storage.getExercises();
+    const needsUpdate = allExercises.some(e => !e.description || !e.instructions);
+    if (needsUpdate) {
+      console.log("Updating exercise descriptions...");
+      await createExercises(storage);
+    } else {
+      console.log("Database already seeded, skipping...");
+    }
     return;
   }
 

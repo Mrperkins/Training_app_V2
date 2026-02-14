@@ -278,7 +278,7 @@ export default function Workout() {
                 {pe.notes && (
                   <p className="text-xs text-muted-foreground">{pe.notes}</p>
                 )}
-                {exercise?.alternatives && exercise.alternatives.length > 0 && (
+                {exercise && (
                   <ExerciseAlternatives exercise={exercise} />
                 )}
                 <PreviousPerformance exerciseId={pe.exerciseId} targetReps={pe.reps} targetRpe={pe.rpe} />
@@ -401,20 +401,40 @@ function ExerciseAlternatives({ exercise }: { exercise: Exercise }) {
       <DialogTrigger asChild>
         <Button variant="ghost" size="sm" className="text-xs gap-1" data-testid={`button-alternatives-${exercise.id}`}>
           <Info className="h-3 w-3" />
-          Alternatives
+          Guide & Alternatives
         </Button>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent className="max-h-[80vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Alternatives for {exercise.name}</DialogTitle>
+          <DialogTitle>{exercise.name}</DialogTitle>
         </DialogHeader>
-        <div className="space-y-2">
-          {exercise.alternatives?.map((alt, i) => (
-            <div key={i} className="flex items-center gap-2 py-2 border-b border-border last:border-0">
-              <Dumbbell className="h-4 w-4 text-muted-foreground" />
-              <span className="text-sm">{alt}</span>
+        <div className="space-y-3">
+          {exercise.description && (
+            <p className="text-sm text-muted-foreground">{exercise.description}</p>
+          )}
+          {exercise.instructions && (
+            <div>
+              <p className="text-sm font-medium mb-2">How to Perform</p>
+              <div className="space-y-1.5">
+                {exercise.instructions.split("\n").map((step, i) => (
+                  <p key={i} className="text-sm text-muted-foreground leading-relaxed">{step}</p>
+                ))}
+              </div>
             </div>
-          ))}
+          )}
+          {exercise.alternatives && exercise.alternatives.length > 0 && (
+            <div>
+              <p className="text-sm font-medium mb-2">Alternatives</p>
+              <div className="space-y-1">
+                {exercise.alternatives.map((alt, i) => (
+                  <div key={i} className="flex items-center gap-2 py-2 border-b border-border last:border-0">
+                    <Dumbbell className="h-4 w-4 text-muted-foreground shrink-0" />
+                    <span className="text-sm">{alt}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </DialogContent>
     </Dialog>

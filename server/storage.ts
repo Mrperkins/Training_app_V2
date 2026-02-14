@@ -17,6 +17,7 @@ export interface IStorage {
   getExercises(): Promise<Exercise[]>;
   getExercise(id: number): Promise<Exercise | undefined>;
   createExercise(exercise: InsertExercise): Promise<Exercise>;
+  updateExercise(id: number, data: Partial<Exercise>): Promise<Exercise>;
   getExerciseByName(name: string): Promise<Exercise | undefined>;
 
   getPrograms(): Promise<Program[]>;
@@ -65,6 +66,11 @@ export class DatabaseStorage implements IStorage {
   async createExercise(exercise: InsertExercise): Promise<Exercise> {
     const [created] = await db.insert(exercises).values(exercise).returning();
     return created;
+  }
+
+  async updateExercise(id: number, data: Partial<Exercise>): Promise<Exercise> {
+    const [updated] = await db.update(exercises).set(data).where(eq(exercises.id, id)).returning();
+    return updated;
   }
 
   async getExerciseByName(name: string): Promise<Exercise | undefined> {
