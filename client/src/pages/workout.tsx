@@ -269,6 +269,12 @@ export default function Workout() {
             </CardHeader>
             {isExpanded && (
               <CardContent className="space-y-3">
+                {exercise && (
+                  <div className="flex gap-2 flex-wrap">
+                    <Badge variant="outline" className="text-xs">{exercise.muscleGroup.replace(/_/g, " ")}</Badge>
+                    <Badge variant="outline" className="text-xs">{exercise.equipment}</Badge>
+                  </div>
+                )}
                 {pe.notes && (
                   <p className="text-xs text-muted-foreground">{pe.notes}</p>
                 )}
