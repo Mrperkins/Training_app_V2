@@ -151,15 +151,64 @@ export async function registerRoutes(
     const bodyEntries = await storage.getBodyCompositionEntries();
     let totalWorkouts = 0;
     let program = null;
+    let recentWorkouts: any[] = [];
+    let todayExercises: any[] = [];
     if (activeProgram) {
       const logs = await storage.getWorkoutLogs(activeProgram.id);
       totalWorkouts = logs.length;
       program = await storage.getProgram(activeProgram.programId);
+
+      const recent = logs.slice(0, 5);
+      for (const log of recent) {
+        const sets = await storage.getSetLogs(log.id);
+        const workout = await storage.getProgramWorkout(log.programWorkoutId);
+        const volume = sets.reduce((sum, s) => sum + ((s.weight || 0) * (s.reps || 0)), 0);
+        const totalReps = sets.reduce((sum, s) => sum + (s.reps || 0), 0);
+        recentWorkouts.push({
+          id: log.id,
+          completedAt: log.completedAt,
+          duration: log.duration,
+          dayLabel: workout?.dayLabel || "Workout",
+          volume,
+          totalReps,
+          totalSets: sets.length,
+        });
+      }
+
+      if (program) {
+        const workouts = await storage.getProgramWorkouts(program.id);
+        const currentWeek = activeProgram.currentWeek;
+        const currentDay = activeProgram.currentDay;
+        let todayWorkout = workouts.find(w => w.weekNumber === currentWeek && w.dayNumber === currentDay);
+        if (!todayWorkout) {
+          const availableWeeks = Array.from(new Set(workouts.map(w => w.weekNumber))).sort((a, b) => a - b);
+          let templateWeek = availableWeeks[0];
+          for (const aw of availableWeeks) {
+            if (aw <= currentWeek) templateWeek = aw;
+          }
+          todayWorkout = workouts.find(w => w.weekNumber === templateWeek && w.dayNumber === currentDay);
+        }
+        if (todayWorkout) {
+          const peList = await storage.getProgramExercises(todayWorkout.id);
+          const sorted = peList.sort((a, b) => a.orderIndex - b.orderIndex);
+          const allExercises = await storage.getExercises();
+          const exMap = new Map(allExercises.map(e => [e.id, e]));
+          todayExercises = sorted.map(pe => ({
+            id: pe.id,
+            name: exMap.get(pe.exerciseId)?.name || "Exercise",
+            muscleGroup: exMap.get(pe.exerciseId)?.muscleGroup || "",
+            sets: pe.sets,
+            reps: pe.reps,
+          }));
+        }
+      }
     }
     res.json({
       activeProgram,
       program,
       totalWorkouts,
+      recentWorkouts,
+      todayExercises,
       latestBody: bodyEntries[0] || null,
       bodyEntries: bodyEntries.slice(0, 10),
     });
