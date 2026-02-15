@@ -1,58 +1,76 @@
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLocation, useParams } from "wouter";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 import type { Program, ProgramWorkout, ProgramExercise, Exercise } from "@shared/schema";
-import { ArrowLeft, Dumbbell, ChevronLeft, ChevronRight, Clock, Target, Info, Repeat } from "lucide-react";
+import { ArrowLeft, Dumbbell, Clock, Target, Info, Repeat, Calendar, BarChart3, ChevronLeft, ChevronRight } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { useState } from "react";
 
-const PHASE_INFO: Record<string, { phases: { name: string; weeks: [number, number] }[] }> = {
+import programPowerbuilding from "../assets/images/program-powerbuilding.png";
+import programFullbody from "../assets/images/program-fullbody.png";
+import programUpperlower from "../assets/images/program-upperlower.png";
+import programBodypart from "../assets/images/program-bodypart.png";
+
+const PROGRAM_IMAGES: Record<string, string> = {
+  powerbuilding: programPowerbuilding,
+  fundamentals_fullbody: programFullbody,
+  fundamentals_upper_lower: programUpperlower,
+  fundamentals_bodypart: programBodypart,
+};
+
+const PROGRAM_META: Record<string, { level: string; duration: string }> = {
+  powerbuilding: { level: "Intermediate", duration: "60-90 min workouts" },
+  fundamentals_fullbody: { level: "Beginner to Intermediate", duration: "45-60 min workouts" },
+  fundamentals_upper_lower: { level: "Beginner to Intermediate", duration: "50-70 min workouts" },
+  fundamentals_bodypart: { level: "Beginner to Intermediate", duration: "45-60 min workouts" },
+};
+
+const PHASE_INFO: Record<string, { phases: { name: string; description: string; weeks: [number, number] }[] }> = {
   powerbuilding: {
     phases: [
-      { name: "Hypertrophy", weeks: [1, 5] },
-      { name: "Strength", weeks: [6, 10] },
+      { name: "Hypertrophy", description: "High volume training to build muscle size. Focus on controlled reps, moderate weight, and progressive overload through volume.", weeks: [1, 5] },
+      { name: "Strength", description: "Shift to heavier loads with lower reps. Build peak strength on the big compound lifts while maintaining muscle.", weeks: [6, 10] },
     ],
   },
   fundamentals_fullbody: {
     phases: [
-      { name: "Hypertrophy Base", weeks: [1, 4] },
-      { name: "Strength Base", weeks: [5, 8] },
+      { name: "Hypertrophy Base", description: "Build a strong foundation with higher rep ranges. Learn movement patterns while developing muscle and work capacity.", weeks: [1, 4] },
+      { name: "Strength Base", description: "Progress to heavier loads as your technique improves. Develop raw strength while keeping the muscle you've built.", weeks: [5, 8] },
     ],
   },
   fundamentals_upper_lower: {
     phases: [
-      { name: "Hypertrophy Base", weeks: [1, 4] },
-      { name: "Strength Base", weeks: [5, 8] },
+      { name: "Hypertrophy Base", description: "Alternate upper and lower days with moderate to high reps. Build muscle across your entire frame with balanced volume.", weeks: [1, 4] },
+      { name: "Strength Base", description: "Increase intensity while keeping the upper/lower structure. Push your compound lifts to new personal records.", weeks: [5, 8] },
     ],
   },
   fundamentals_bodypart: {
     phases: [
-      { name: "Hypertrophy Base", weeks: [1, 4] },
-      { name: "Strength Base", weeks: [5, 8] },
+      { name: "Hypertrophy Base", description: "Dedicated days per muscle group with higher volume. Each session targets a specific area for maximum growth stimulus.", weeks: [1, 4] },
+      { name: "Strength Base", description: "Maintain the body part focus while shifting to heavier compound movements. Build strength in your weakest areas.", weeks: [5, 8] },
     ],
   },
 };
 
-function getPhaseForWeek(type: string, week: number): string | null {
-  const info = PHASE_INFO[type];
-  if (!info) return null;
-  for (const phase of info.phases) {
-    if (week >= phase.weeks[0] && week <= phase.weeks[1]) return phase.name;
-  }
-  return null;
-}
-
 export default function ProgramDetail() {
   const { id } = useParams<{ id: string }>();
   const [, setLocation] = useLocation();
+  const { toast } = useToast();
   const programId = Number(id);
   const [selectedWeek, setSelectedWeek] = useState(1);
+  const [showWorkouts, setShowWorkouts] = useState(false);
 
   const { data: program, isLoading: loadingProgram } = useQuery<Program>({
     queryKey: ["/api/programs", programId],
+  });
+
+  const { data: activeProgram } = useQuery<any>({
+    queryKey: ["/api/active-program"],
   });
 
   const { data: workouts, isLoading: loadingWorkouts } = useQuery<ProgramWorkout[]>({
@@ -61,6 +79,28 @@ export default function ProgramDetail() {
 
   const { data: exercises } = useQuery<Exercise[]>({
     queryKey: ["/api/exercises"],
+  });
+
+  const startProgramMutation = useMutation({
+    mutationFn: async (progId: number) => {
+      const res = await apiRequest("POST", "/api/user-programs", {
+        programId: progId,
+        currentWeek: 1,
+        currentDay: 1,
+        isActive: true,
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/active-program"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/user-programs"] });
+      toast({ title: "Program Started", description: "Your new program is ready. Let's train!" });
+      setLocation("/");
+    },
+    onError: (error: Error) => {
+      toast({ title: "Error", description: error.message, variant: "destructive" });
+    },
   });
 
   const exerciseMap = new Map<number, Exercise>();
@@ -81,15 +121,14 @@ export default function ProgramDetail() {
     ?.filter(w => w.weekNumber === templateWeek)
     .sort((a, b) => a.dayNumber - b.dayNumber) || [];
 
-  const totalWeeks = program?.totalWeeks || 1;
-  const currentPhase = program ? getPhaseForWeek(program.type, selectedWeek) : null;
-  const phases = program ? PHASE_INFO[program.type]?.phases || [] : [];
-
   if (loadingProgram || loadingWorkouts) {
     return (
-      <div className="p-4 space-y-4 max-w-lg mx-auto">
-        <Skeleton className="h-8 w-48" />
-        <Skeleton className="h-48 w-full" />
+      <div className="max-w-lg mx-auto">
+        <Skeleton className="h-72 w-full" />
+        <div className="p-4 space-y-4">
+          <Skeleton className="h-8 w-48" />
+          <Skeleton className="h-20 w-full" />
+        </div>
       </div>
     );
   }
@@ -97,110 +136,183 @@ export default function ProgramDetail() {
   if (!program) {
     return (
       <div className="p-4 text-center">
-        <p>Program not found</p>
-        <Button variant="outline" onClick={() => setLocation("/programs")}>Back</Button>
+        <p data-testid="text-not-found">Program not found</p>
+        <Button variant="outline" onClick={() => setLocation("/programs")} data-testid="button-back-not-found">Back</Button>
       </div>
     );
   }
 
+  const heroImage = PROGRAM_IMAGES[program.type];
+  const meta = PROGRAM_META[program.type] || { level: "All Levels", duration: "45-60 min" };
+  const phases = PHASE_INFO[program.type]?.phases || [];
+  const isActive = activeProgram?.programId === program.id;
+  const totalWeeks = program.totalWeeks || 1;
+
   return (
-    <div className="p-4 pb-24 space-y-4 max-w-lg mx-auto">
-      <div className="flex items-center gap-2">
-        <Button variant="ghost" size="icon" onClick={() => setLocation("/programs")} data-testid="button-back">
-          <ArrowLeft className="h-5 w-5" />
-        </Button>
-        <h1 className="text-xl font-bold" data-testid="text-program-name">{program.name}</h1>
+    <div className="pb-24 max-w-lg mx-auto relative">
+      <div className="relative aspect-[4/3]">
+        {heroImage && (
+          <img
+            src={heroImage}
+            alt={program.name}
+            className="absolute inset-0 w-full h-full object-cover"
+          />
+        )}
+        <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/50 to-black/20" />
+
+        <div className="absolute top-4 left-4 right-4 flex items-center justify-between gap-2">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="bg-black/30 backdrop-blur-sm text-white"
+            onClick={() => setLocation("/programs")}
+            data-testid="button-back"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </Button>
+        </div>
+
+        <div className="absolute bottom-0 left-0 right-0 p-5">
+          <h1 className="text-3xl font-bold text-white leading-tight" data-testid="text-program-name">
+            {program.name}
+          </h1>
+        </div>
       </div>
 
-      <p className="text-sm text-muted-foreground">{program.description}</p>
+      <div className="p-5 space-y-6">
+        <div className="grid grid-cols-2 gap-4">
+          <div className="flex items-start gap-3">
+            <BarChart3 className="h-5 w-5 text-muted-foreground mt-0.5 shrink-0" />
+            <div>
+              <p className="text-sm font-semibold" data-testid="text-stages">{phases.length} Stages</p>
+            </div>
+          </div>
+          <div className="flex items-start gap-3">
+            <Calendar className="h-5 w-5 text-muted-foreground mt-0.5 shrink-0" />
+            <div>
+              <p className="text-sm font-semibold" data-testid="text-weeks">{totalWeeks} Weeks</p>
+            </div>
+          </div>
+          <div className="flex items-start gap-3">
+            <Dumbbell className="h-5 w-5 text-muted-foreground mt-0.5 shrink-0" />
+            <div>
+              <p className="text-sm font-semibold" data-testid="text-level">{meta.level}</p>
+            </div>
+          </div>
+          <div className="flex items-start gap-3">
+            <Clock className="h-5 w-5 text-muted-foreground mt-0.5 shrink-0" />
+            <div>
+              <p className="text-sm font-semibold" data-testid="text-duration">{meta.duration}</p>
+            </div>
+          </div>
+        </div>
 
-      <div className="flex gap-2 flex-wrap">
-        <Badge variant="secondary">{program.daysPerWeek}x/week</Badge>
-        <Badge variant="secondary">{program.totalWeeks} weeks</Badge>
-      </div>
+        <div className="border-t border-border" />
 
-      {phases.length > 0 && (
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm">Program Phases</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2">
+        <p className="text-sm text-muted-foreground leading-relaxed" data-testid="text-description">
+          {program.description}
+        </p>
+
+        <div className="border-t border-border" />
+
+        {phases.length > 0 && (
+          <div className="space-y-6">
             {phases.map((phase, i) => (
-              <div
-                key={i}
-                className={`flex items-center justify-between p-2 rounded-md ${
-                  selectedWeek >= phase.weeks[0] && selectedWeek <= phase.weeks[1]
-                    ? "bg-primary/10 border border-primary/30"
-                    : "bg-muted/50"
-                }`}
-                data-testid={`phase-${i}`}
-              >
-                <span className="text-sm font-medium">{phase.name}</span>
-                <Badge variant="secondary">Weeks {phase.weeks[0]}-{phase.weeks[1]}</Badge>
+              <div key={i} className="space-y-2" data-testid={`phase-${i}`}>
+                <p className="text-xs text-muted-foreground">Stage {i + 1}</p>
+                <h3 className="text-lg font-bold">{phase.name}</h3>
+                <p className="text-sm text-muted-foreground leading-relaxed">{phase.description}</p>
+                <p className="text-xs text-muted-foreground">Weeks {phase.weeks[0]}-{phase.weeks[1]}</p>
               </div>
             ))}
-          </CardContent>
-        </Card>
-      )}
+          </div>
+        )}
 
-      <div className="flex items-center justify-between gap-4">
-        <Button
-          variant="outline"
-          size="icon"
-          onClick={() => setSelectedWeek(Math.max(1, selectedWeek - 1))}
-          disabled={selectedWeek <= 1}
-          data-testid="button-prev-week"
-        >
-          <ChevronLeft className="h-4 w-4" />
-        </Button>
-        <div className="text-center">
-          <div className="text-lg font-bold" data-testid="text-week-number">Week {selectedWeek}</div>
-          {currentPhase && (
-            <div className="text-xs text-primary font-medium" data-testid="text-phase-name">{currentPhase}</div>
-          )}
-        </div>
-        <Button
-          variant="outline"
-          size="icon"
-          onClick={() => setSelectedWeek(Math.min(totalWeeks, selectedWeek + 1))}
-          disabled={selectedWeek >= totalWeeks}
-          data-testid="button-next-week"
-        >
-          <ChevronRight className="h-4 w-4" />
-        </Button>
-      </div>
+        <div className="border-t border-border" />
 
-      <div className="flex gap-1 justify-center flex-wrap">
-        {Array.from({ length: totalWeeks }, (_, i) => i + 1).map(w => (
+        <div>
           <Button
-            key={w}
-            variant={w === selectedWeek ? "default" : "outline"}
-            size="sm"
-            className="min-w-[2.5rem]"
-            onClick={() => setSelectedWeek(w)}
-            data-testid={`button-week-${w}`}
+            variant="outline"
+            className="w-full"
+            onClick={() => setShowWorkouts(!showWorkouts)}
+            data-testid="button-toggle-workouts"
           >
-            {w}
+            {showWorkouts ? "Hide Workouts" : "View Weekly Workouts"}
           </Button>
-        ))}
+        </div>
+
+        {showWorkouts && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-4">
+              <Button
+                variant="outline"
+                size="icon"
+                onClick={() => setSelectedWeek(Math.max(1, selectedWeek - 1))}
+                disabled={selectedWeek <= 1}
+                data-testid="button-prev-week"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </Button>
+              <div className="text-center">
+                <p className="text-sm font-bold" data-testid="text-selected-week">Week {selectedWeek}</p>
+              </div>
+              <Button
+                variant="outline"
+                size="icon"
+                onClick={() => setSelectedWeek(Math.min(totalWeeks, selectedWeek + 1))}
+                disabled={selectedWeek >= totalWeeks}
+                data-testid="button-next-week"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </Button>
+            </div>
+
+            <div className="flex gap-1 justify-center flex-wrap">
+              {Array.from({ length: totalWeeks }, (_, i) => i + 1).map(w => (
+                <Button
+                  key={w}
+                  variant={w === selectedWeek ? "default" : "outline"}
+                  size="sm"
+                  className="tabular-nums"
+                  onClick={() => setSelectedWeek(w)}
+                  data-testid={`button-week-${w}`}
+                >
+                  {w}
+                </Button>
+              ))}
+            </div>
+
+            {weekWorkouts.map(workout => (
+              <WorkoutCard
+                key={workout.id}
+                workout={workout}
+                exerciseMap={exerciseMap}
+              />
+            ))}
+          </div>
+        )}
       </div>
 
-      {weekWorkouts.map(workout => (
-        <WorkoutCard
-          key={workout.id}
-          workout={workout}
-          exerciseMap={exerciseMap}
-          displayWeek={selectedWeek}
-        />
-      ))}
+      <div className="fixed bottom-16 left-0 right-0 z-40 px-4 pb-4">
+        <div className="max-w-lg mx-auto">
+          <Button
+            className="w-full rounded-full"
+            size="lg"
+            onClick={() => startProgramMutation.mutate(program.id)}
+            disabled={startProgramMutation.isPending}
+            data-testid="button-start-program"
+          >
+            {isActive ? "Restart Program" : "Start Program"}
+          </Button>
+        </div>
+      </div>
     </div>
   );
 }
 
-function WorkoutCard({ workout, exerciseMap, displayWeek }: {
+function WorkoutCard({ workout, exerciseMap }: {
   workout: ProgramWorkout;
   exerciseMap: Map<number, Exercise>;
-  displayWeek: number;
 }) {
   const { data: programExercises } = useQuery<ProgramExercise[]>({
     queryKey: ["/api/program-workouts", workout.id, "exercises"],
@@ -210,18 +322,14 @@ function WorkoutCard({ workout, exerciseMap, displayWeek }: {
 
   return (
     <Card data-testid={`card-workout-day-${workout.dayNumber}`}>
-      <CardHeader className="pb-2">
-        <CardTitle className="text-base flex items-center gap-2">
+      <CardContent className="p-4 space-y-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <Dumbbell className="h-4 w-4 text-primary" />
-          Day {workout.dayNumber}: {workout.dayLabel}
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-1">
+          <span className="text-sm font-bold">Day {workout.dayNumber}: {workout.dayLabel}</span>
+        </div>
         {sorted.map((pe, i) => {
           const exercise = exerciseMap.get(pe.exerciseId);
-          return (
-            <ExerciseRow key={pe.id} pe={pe} exercise={exercise} index={i} />
-          );
+          return <ExerciseRow key={pe.id} pe={pe} exercise={exercise} index={i} />;
         })}
       </CardContent>
     </Card>
@@ -237,9 +345,7 @@ function ExerciseRow({ pe, exercise, index }: { pe: ProgramExercise; exercise: E
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-sm font-medium">{exercise?.name || "Unknown"}</span>
-              {exercise && (
-                <ExerciseInfoDialog exercise={exercise} />
-              )}
+              {exercise && <ExerciseInfoDialog exercise={exercise} />}
             </div>
             <div className="flex items-center gap-3 mt-1 flex-wrap">
               <span className="text-xs text-muted-foreground flex items-center gap-1">

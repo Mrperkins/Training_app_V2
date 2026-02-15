@@ -146,6 +146,42 @@ export async function registerRoutes(
     res.json({ success: true });
   });
 
+  app.get("/api/activity", async (_req, res) => {
+    const allLogs = await storage.getAllWorkoutLogs();
+    const allUserPrograms = await storage.getUserPrograms();
+    const upMap = new Map(allUserPrograms.map(up => [up.id, up]));
+    const allPrograms = await storage.getPrograms();
+    const progMap = new Map(allPrograms.map(p => [p.id, p]));
+
+    let totalMinutes = 0;
+    const enriched: any[] = [];
+
+    for (const log of allLogs) {
+      const sets = await storage.getSetLogs(log.id);
+      const workout = await storage.getProgramWorkout(log.programWorkoutId);
+      const up = upMap.get(log.userProgramId);
+      const program = up ? progMap.get(up.programId) : null;
+      const volume = sets.reduce((sum, s) => sum + ((s.weight || 0) * (s.reps || 0)), 0);
+      if (log.duration) totalMinutes += log.duration;
+
+      enriched.push({
+        id: log.id,
+        completedAt: log.completedAt,
+        duration: log.duration,
+        dayLabel: workout?.dayLabel || "Workout",
+        programName: program?.name || "Unknown Program",
+        volume,
+        totalSets: sets.length,
+      });
+    }
+
+    res.json({
+      totalWorkouts: allLogs.length,
+      totalMinutes,
+      workouts: enriched,
+    });
+  });
+
   app.get("/api/dashboard", async (_req, res) => {
     const activeProgram = await storage.getActiveUserProgram();
     const bodyEntries = await storage.getBodyCompositionEntries();

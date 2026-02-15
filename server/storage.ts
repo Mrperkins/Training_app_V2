@@ -39,6 +39,7 @@ export interface IStorage {
   deactivateAllUserPrograms(): Promise<void>;
 
   getWorkoutLogs(userProgramId: number): Promise<WorkoutLog[]>;
+  getAllWorkoutLogs(): Promise<WorkoutLog[]>;
   getWorkoutLog(id: number): Promise<WorkoutLog | undefined>;
   createWorkoutLog(log: InsertWorkoutLog): Promise<WorkoutLog>;
   updateWorkoutLog(id: number, data: Partial<WorkoutLog>): Promise<WorkoutLog>;
@@ -145,6 +146,10 @@ export class DatabaseStorage implements IStorage {
 
   async getWorkoutLogs(userProgramId: number): Promise<WorkoutLog[]> {
     return db.select().from(workoutLogs).where(eq(workoutLogs.userProgramId, userProgramId)).orderBy(desc(workoutLogs.completedAt));
+  }
+
+  async getAllWorkoutLogs(): Promise<WorkoutLog[]> {
+    return db.select().from(workoutLogs).orderBy(desc(workoutLogs.completedAt));
   }
 
   async getWorkoutLog(id: number): Promise<WorkoutLog | undefined> {
