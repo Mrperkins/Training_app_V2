@@ -4,6 +4,7 @@
 A comprehensive fitness tracking app built around Jeff Nippard's Powerbuilding 4x/week and Fundamentals programs. Users can select programs, log workouts with weights/reps/RPE, receive progressive overload suggestions, and track body composition.
 
 ## Recent Changes
+- **Feb 15 2026**: Expanded body composition tracker with Recharts graphs (muscle/fat trend lines, weight, body fat %, skinfold, measurements, mood & energy), time period filters (Week/Month/Quarter/Year), delta summary cards, tabbed input form (Basic/Skinfold/Measurements/Wellness), 7-site skinfold caliper tracking, clothing sizes, mood & energy scales
 - **Feb 2026**: Initial build - database schema, dark theme, all 4 programs seeded with 103 exercises, workout logging, body composition tracking, progressive overload suggestions
 
 ## Project Architecture
