@@ -2,9 +2,10 @@ import type { Express } from "express";
 import { type Server } from "http";
 import { storage } from "./storage";
 import { seedDatabase } from "./seed";
-import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema } from "@shared/schema";
+import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema } from "@shared/schema";
 import { z } from "zod";
 import { listModalities, listTests, runTest, buildZones, generateVo2Program } from "./cardio-engine";
+import { simulateCreatineSaturation, buildDailyDosesFromLogs, makeLoadingPlan, getCreatineStatus } from "./creatine-engine";
 
 const updateUserProgramSchema = z.object({
   currentWeek: z.number().int().min(1).optional(),
@@ -758,6 +759,55 @@ export async function registerRoutes(
     const profile = await storage.getCardioProfile();
     if (!profile) return res.json(buildZones({ hrMax: null, hrRest: null }));
     res.json(buildZones({ hrMax: profile.hrMax, hrRest: profile.hrRest }));
+  });
+
+  app.get("/api/creatine/logs", async (_req, res) => {
+    const logs = await storage.getCreatineLogs();
+    res.json(logs);
+  });
+
+  app.post("/api/creatine/log", async (req, res) => {
+    const parsed = insertCreatineLogSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: "Invalid creatine log data", errors: parsed.error.errors });
+    const log = await storage.upsertCreatineLog(parsed.data);
+    res.json(log);
+  });
+
+  app.delete("/api/creatine/logs/:id", async (req, res) => {
+    await storage.deleteCreatineLog(Number(req.params.id));
+    res.json({ success: true });
+  });
+
+  app.get("/api/creatine/saturation", async (_req, res) => {
+    const logs = await storage.getCreatineLogs();
+    const dailyDoses = buildDailyDosesFromLogs(logs, 90);
+    const simulation = simulateCreatineSaturation(dailyDoses);
+    const current = simulation[simulation.length - 1] || { muscle: 0, brain: 0, doseG: 0, date: "", day: 0 };
+    const status = getCreatineStatus(current.muscle);
+    res.json({
+      current,
+      status,
+      history: simulation.slice(-30),
+      totalDays: logs.length,
+    });
+  });
+
+  app.post("/api/creatine/loading-plan", async (req, res) => {
+    const schema = z.object({
+      loadingDays: z.number().int().min(1).max(14).optional(),
+      loadingDoseG: z.number().min(1).max(40).optional(),
+      maintenanceDays: z.number().int().min(1).max(90).optional(),
+      maintenanceDoseG: z.number().min(1).max(20).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: "Invalid plan options" });
+
+    const plan = makeLoadingPlan({
+      ...parsed.data,
+      startDate: new Date().toISOString().split("T")[0],
+    });
+    const simulation = simulateCreatineSaturation(plan);
+    res.json({ plan, simulation });
   });
 
   return httpServer;

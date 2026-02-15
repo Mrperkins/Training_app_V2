@@ -15,6 +15,7 @@ import Activity from "@/pages/activity";
 import Recovery from "@/pages/recovery";
 import Volume from "@/pages/volume";
 import Cardio from "@/pages/cardio";
+import CreatinePage from "@/pages/creatine";
 import { Home, Dumbbell, BarChart3, Sun, Moon, Heart, Target, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -31,6 +32,7 @@ function Router() {
       <Route path="/recovery" component={Recovery} />
       <Route path="/volume" component={Volume} />
       <Route path="/cardio" component={Cardio} />
+      <Route path="/creatine" component={CreatinePage} />
       <Route component={NotFound} />
     </Switch>
   );

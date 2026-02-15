@@ -170,6 +170,18 @@ export type InsertBodyComposition = z.infer<typeof insertBodyCompositionSchema>;
 export type DailyCheckIn = typeof dailyCheckIns.$inferSelect;
 export type InsertDailyCheckIn = z.infer<typeof insertDailyCheckInSchema>;
 
+export const creatineLogs = pgTable("creatine_logs", {
+  id: serial("id").primaryKey(),
+  logDate: text("log_date").notNull(),
+  doseG: real("dose_g").notNull(),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertCreatineLogSchema = createInsertSchema(creatineLogs).omit({ id: true, createdAt: true });
+export type CreatineLog = typeof creatineLogs.$inferSelect;
+export type InsertCreatineLog = z.infer<typeof insertCreatineLogSchema>;
+
 export const insertCardioProfileSchema = createInsertSchema(cardioProfiles).omit({ id: true });
 export const insertVo2TestResultSchema = createInsertSchema(vo2TestResults).omit({ id: true, recordedAt: true });
 export const insertCardioPlanSchema = createInsertSchema(cardioPlans).omit({ id: true, createdAt: true });

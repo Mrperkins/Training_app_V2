@@ -4,6 +4,14 @@
 A comprehensive fitness tracking app built around Jeff Nippard's Powerbuilding 4x/week and Fundamentals programs. Users can select programs, log workouts with weights/reps/RPE, receive progressive overload suggestions, and track body composition.
 
 ## Recent Changes
+- **Feb 15 2026 (Session 4)**: Added Creatine Saturation Tracker:
+  - Gamified creatine tracking with muscle (fast) and brain (slow) saturation gauges
+  - Exponential approach-to-ceiling model with dose-dependent rate constants
+  - Quick-log buttons (3g/5g/10g/20g) + custom dose, upserts by date
+  - 30-day saturation history chart (muscle area + brain line)
+  - Loading protocol preview (7-day loading + 21-day maintenance simulation)
+  - Dose history log with delete support
+  - Accessible from Dashboard quick-links grid
 - **Feb 15 2026 (Session 2)**: Added 4 major coaching features:
   - Smart Progression Engine: RPE-based auto weight suggestions (+2.5-5% increase, hold, deload), plateau detection (3+ weeks), shown inline during workout logging
   - Fatigue & Recovery Dashboard: Daily check-in (sleep, stress, soreness, HR, mood, energy), readiness score 0-100 with training recommendations, 7-day trend charts
@@ -30,6 +38,9 @@ A comprehensive fitness tracking app built around Jeff Nippard's Powerbuilding 4
 - `client/src/pages/recovery.tsx` - Recovery dashboard with readiness score
 - `client/src/pages/volume.tsx` - Muscle volume tracker
 - `client/src/pages/activity.tsx` - Activity history with adherence stats and badges
+- `client/src/pages/creatine.tsx` - Creatine saturation tracker with gauges and charts
+- `server/creatine-engine.ts` - Creatine saturation simulation model
+- `client/src/pages/cardio.tsx` - VO2max cardio training system
 
 ### Programs
 1. Powerbuilding 4x/Week (10 weeks, 4 days/week)

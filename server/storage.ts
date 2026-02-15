@@ -3,7 +3,7 @@ import { eq, and, desc } from "drizzle-orm";
 import {
   exercises, programs, programWorkouts, programExercises,
   userPrograms, workoutLogs, setLogs, bodyComposition, dailyCheckIns,
-  cardioProfiles, vo2TestResults, cardioPlans,
+  cardioProfiles, vo2TestResults, cardioPlans, creatineLogs,
   type Exercise, type InsertExercise,
   type Program, type InsertProgram,
   type ProgramWorkout, type InsertProgramWorkout,
@@ -16,6 +16,7 @@ import {
   type CardioProfile, type InsertCardioProfile,
   type Vo2TestResult, type InsertVo2TestResult,
   type CardioPlan, type InsertCardioPlan,
+  type CreatineLog, type InsertCreatineLog,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -71,6 +72,11 @@ export interface IStorage {
   getActiveCardioPlan(): Promise<CardioPlan | undefined>;
   createCardioPlan(data: InsertCardioPlan): Promise<CardioPlan>;
   getCardioPlans(): Promise<CardioPlan[]>;
+
+  getCreatineLogs(): Promise<CreatineLog[]>;
+  getCreatineLogByDate(logDate: string): Promise<CreatineLog | undefined>;
+  upsertCreatineLog(data: InsertCreatineLog): Promise<CreatineLog>;
+  deleteCreatineLog(id: number): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -282,6 +288,32 @@ export class DatabaseStorage implements IStorage {
 
   async getCardioPlans(): Promise<CardioPlan[]> {
     return db.select().from(cardioPlans).orderBy(desc(cardioPlans.createdAt));
+  }
+
+  async getCreatineLogs(): Promise<CreatineLog[]> {
+    return db.select().from(creatineLogs).orderBy(desc(creatineLogs.logDate));
+  }
+
+  async getCreatineLogByDate(logDate: string): Promise<CreatineLog | undefined> {
+    const [log] = await db.select().from(creatineLogs).where(eq(creatineLogs.logDate, logDate)).limit(1);
+    return log;
+  }
+
+  async upsertCreatineLog(data: InsertCreatineLog): Promise<CreatineLog> {
+    const existing = await this.getCreatineLogByDate(data.logDate);
+    if (existing) {
+      const [updated] = await db.update(creatineLogs)
+        .set({ doseG: data.doseG, notes: data.notes })
+        .where(eq(creatineLogs.id, existing.id))
+        .returning();
+      return updated;
+    }
+    const [created] = await db.insert(creatineLogs).values(data).returning();
+    return created;
+  }
+
+  async deleteCreatineLog(id: number): Promise<void> {
+    await db.delete(creatineLogs).where(eq(creatineLogs.id, id));
   }
 }
 
