@@ -1,6 +1,6 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { useState, useEffect } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -9,7 +9,7 @@ import { useLocation } from "wouter";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import type { ProgramWorkout, ProgramExercise, Exercise, SetLog } from "@shared/schema";
-import { ArrowLeft, Check, ChevronDown, ChevronUp, Dumbbell, TrendingUp, Info } from "lucide-react";
+import { ArrowLeft, Check, Dumbbell, Play, RotateCcw, Info, ChevronRight, Timer, X } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 
 interface SetEntry {
@@ -20,13 +20,129 @@ interface SetEntry {
   completed: boolean;
 }
 
+function formatTime(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return `${m}:${s.toString().padStart(2, "0")}`;
+}
+
+function formatElapsed(ms: number): string {
+  const totalSeconds = Math.floor(ms / 1000);
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  const s = totalSeconds % 60;
+  return `${h}:${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
+}
+
+function RestTimer({ duration, onComplete, onSkip }: {
+  duration: number;
+  onComplete: () => void;
+  onSkip: () => void;
+}) {
+  const [remaining, setRemaining] = useState(duration);
+  const [totalDuration, setTotalDuration] = useState(duration);
+  const intervalRef = useRef<NodeJS.Timeout | null>(null);
+
+  useEffect(() => {
+    intervalRef.current = setInterval(() => {
+      setRemaining(prev => {
+        if (prev <= 1) {
+          if (intervalRef.current) clearInterval(intervalRef.current);
+          onComplete();
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => {
+      if (intervalRef.current) clearInterval(intervalRef.current);
+    };
+  }, [onComplete]);
+
+  const adjust = (delta: number) => {
+    setRemaining(prev => Math.max(0, prev + delta));
+    setTotalDuration(prev => Math.max(0, prev + delta));
+  };
+
+  const progress = totalDuration > 0 ? (totalDuration - remaining) / totalDuration : 0;
+  const circumference = 2 * Math.PI * 72;
+  const strokeDashoffset = circumference * (1 - progress);
+  const minutes = Math.floor(remaining / 60);
+  const seconds = remaining % 60;
+
+  return (
+    <div className="flex flex-col items-center py-4" data-testid="rest-timer">
+      <p className="text-xs text-muted-foreground mb-1 tracking-wider uppercase">Tap to skip</p>
+      <p className="text-sm text-muted-foreground mb-2">Rest: {Math.floor(totalDuration / 60)}:{(totalDuration % 60).toString().padStart(2, "0")}min</p>
+
+      <div className="relative cursor-pointer" onClick={onSkip} data-testid="button-skip-timer">
+        <svg width="180" height="180" viewBox="0 0 180 180">
+          <circle
+            cx="90" cy="90" r="72"
+            fill="none"
+            stroke="hsl(var(--border))"
+            strokeWidth="6"
+          />
+          <circle
+            cx="90" cy="90" r="72"
+            fill="none"
+            stroke="hsl(var(--primary))"
+            strokeWidth="6"
+            strokeLinecap="round"
+            strokeDasharray={circumference}
+            strokeDashoffset={strokeDashoffset}
+            transform="rotate(-90 90 90)"
+            className="transition-all duration-1000 ease-linear"
+          />
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center">
+          <span className="text-5xl font-bold tabular-nums tracking-tight" data-testid="text-timer-display">
+            {minutes}:{seconds.toString().padStart(2, "0")}
+          </span>
+        </div>
+      </div>
+
+      <div className="flex items-center flex-wrap gap-8 mt-3">
+        <Button
+          variant="outline"
+          size="icon"
+          className="rounded-full"
+          onClick={() => adjust(-15)}
+          data-testid="button-timer-minus15"
+        >
+          <span className="text-xs font-bold">-15</span>
+        </Button>
+        <Button
+          variant="outline"
+          size="icon"
+          className="rounded-full"
+          onClick={() => adjust(15)}
+          data-testid="button-timer-plus15"
+        >
+          <span className="text-xs font-bold">+15</span>
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export default function Workout() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const [workoutLogId, setWorkoutLogId] = useState<number | null>(null);
-  const [expandedExercise, setExpandedExercise] = useState<number | null>(null);
+  const [currentExerciseIndex, setCurrentExerciseIndex] = useState(0);
   const [sets, setSets] = useState<Record<number, SetEntry[]>>({});
   const [startTime] = useState(Date.now());
+  const [elapsed, setElapsed] = useState(0);
+  const [showRestTimer, setShowRestTimer] = useState(false);
+  const [restDuration, setRestDuration] = useState(120);
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setElapsed(Date.now() - startTime);
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [startTime]);
 
   const { data: activeProgram, isLoading: loadingActive } = useQuery<any>({
     queryKey: ["/api/active-program"],
@@ -80,9 +196,6 @@ export default function Workout() {
         }));
       });
       setSets(initial);
-      if (expandedExercise === null && sorted.length > 0) {
-        setExpandedExercise(sorted[0].id);
-      }
     }
   }, [sorted]);
 
@@ -174,14 +287,35 @@ export default function Workout() {
       completed: true,
     });
 
+    const restStr = pe.restTime;
+    if (restStr) {
+      const match = restStr.match(/(\d+)/);
+      if (match) {
+        setRestDuration(parseInt(match[1]) * 60);
+      }
+    }
+
     const allSets = sets[pe.id] || [];
-    const allCompleted = allSets.every((s, i) =>
-      i === setIndex ? true : s.completed
-    );
+    const allCompleted = allSets.every((s, i) => i === setIndex ? true : s.completed);
     if (allCompleted) {
-      const currentIndex = sorted.findIndex(s => s.id === pe.id);
-      if (currentIndex < sorted.length - 1) {
-        setExpandedExercise(sorted[currentIndex + 1].id);
+      if (currentExerciseIndex < sorted.length - 1) {
+        setTimeout(() => setCurrentExerciseIndex(prev => prev + 1), 300);
+      }
+    } else {
+      setShowRestTimer(true);
+    }
+  };
+
+  const handleRedoSet = (peId: number, setIndex: number) => {
+    handleSetUpdate(peId, setIndex, "completed", false);
+    handleSetUpdate(peId, setIndex, "weight", "");
+  };
+
+  const handleLogAllSets = async (pe: ProgramExercise) => {
+    const exerciseSets = sets[pe.id] || [];
+    for (let i = 0; i < exerciseSets.length; i++) {
+      if (!exerciseSets[i].completed) {
+        await handleCompleteSet(pe, i);
       }
     }
   };
@@ -189,6 +323,14 @@ export default function Workout() {
   const handleFinish = () => {
     finishWorkoutMutation.mutate();
   };
+
+  const totalVolume = Object.values(sets).flat().filter(s => s.completed).reduce((sum, s) => {
+    return sum + (parseFloat(s.weight) || 0) * (parseInt(s.reps) || 0);
+  }, 0);
+
+  const totalReps = Object.values(sets).flat().filter(s => s.completed).reduce((sum, s) => {
+    return sum + (parseInt(s.reps) || 0);
+  }, 0);
 
   if (loadingActive) {
     return (
@@ -221,143 +363,239 @@ export default function Workout() {
     );
   }
 
-  const allDone = sorted.every(pe =>
-    sets[pe.id]?.every(s => s.completed)
-  );
+  const currentPE = sorted[currentExerciseIndex];
+  const currentExercise = currentPE ? exerciseMap.get(currentPE.exerciseId) : undefined;
+  const currentSets = currentPE ? (sets[currentPE.id] || []) : [];
+  const completedSetsCount = currentSets.filter(s => s.completed).length;
+  const allCurrentDone = currentSets.length > 0 && currentSets.every(s => s.completed);
+  const nextIncompleteSetIndex = currentSets.findIndex(s => !s.completed);
+
+  const allDone = sorted.every(pe => sets[pe.id]?.every(s => s.completed));
 
   return (
-    <div className="p-4 pb-24 space-y-3 max-w-lg mx-auto">
-      <div className="flex items-center gap-2">
-        <Button variant="ghost" size="icon" onClick={() => setLocation("/")} data-testid="button-back-workout">
-          <ArrowLeft className="h-5 w-5" />
+    <div className="max-w-lg mx-auto min-h-screen flex flex-col bg-background">
+      <div className="flex items-center justify-between gap-2 flex-wrap px-4 py-3 border-b border-border">
+        <Button variant="ghost" size="sm" onClick={() => setLocation("/")} data-testid="button-exit-workout">
+          Exit
         </Button>
-        <div>
-          <h1 className="text-lg font-bold" data-testid="text-workout-title">{todayWorkout.dayLabel}</h1>
-          <p className="text-xs text-muted-foreground">Week {currentWeek} - Day {currentDay}</p>
+        <span className="text-xs font-bold tracking-wider uppercase" data-testid="text-exercise-counter">
+          Exercise {currentExerciseIndex + 1}/{sorted.length}
+        </span>
+        <ExerciseListDialog
+          sorted={sorted}
+          exerciseMap={exerciseMap}
+          currentIndex={currentExerciseIndex}
+          sets={sets}
+          onSelect={setCurrentExerciseIndex}
+        />
+      </div>
+
+      <div className="grid grid-cols-3 border-b border-border">
+        <div className="flex flex-col items-center py-2.5">
+          <span className="text-[10px] text-muted-foreground uppercase tracking-wider font-medium">Time</span>
+          <span className="text-sm font-bold tabular-nums" data-testid="text-elapsed-time">{formatElapsed(elapsed)}</span>
+        </div>
+        <div className="flex flex-col items-center py-2.5 border-x border-border">
+          <span className="text-[10px] text-muted-foreground uppercase tracking-wider font-medium">Volume</span>
+          <span className="text-sm font-bold tabular-nums" data-testid="text-total-volume">{totalVolume.toLocaleString()} lb</span>
+        </div>
+        <div className="flex flex-col items-center py-2.5">
+          <span className="text-[10px] text-muted-foreground uppercase tracking-wider font-medium">Reps</span>
+          <span className="text-sm font-bold tabular-nums" data-testid="text-total-reps">{totalReps}</span>
         </div>
       </div>
 
-      {sorted.map((pe, peIndex) => {
-        const exercise = exerciseMap.get(pe.exerciseId);
-        const isExpanded = expandedExercise === pe.id;
-        const exerciseSets = sets[pe.id] || [];
-        const completedCount = exerciseSets.filter(s => s.completed).length;
-        const allSetsComplete = completedCount === exerciseSets.length;
+      {currentPE && currentExercise && (
+        <div className="flex-1 overflow-y-auto pb-24">
+          <div className="px-4 pt-4 pb-2">
+            <div className="flex items-start justify-between gap-2 flex-wrap">
+              <div className="min-w-0">
+                <h2 className="text-lg font-bold truncate" data-testid="text-current-exercise">{currentExercise.name}</h2>
+                <Badge variant="secondary" className="mt-1 text-[10px] uppercase tracking-wider">
+                  {currentExercise.muscleGroup.replace(/_/g, " ")}
+                </Badge>
+              </div>
+              <ExerciseGuideDialog exercise={currentExercise} />
+            </div>
 
-        return (
-          <Card key={pe.id} data-testid={`card-exercise-${pe.id}`}>
-            <CardHeader
-              className="pb-2 cursor-pointer"
-              onClick={() => setExpandedExercise(isExpanded ? null : pe.id)}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-sm text-muted-foreground">{peIndex + 1}</span>
-                  <CardTitle className="text-base truncate">{exercise?.name || "Exercise"}</CardTitle>
-                  {allSetsComplete && <Check className="h-4 w-4 text-primary shrink-0" />}
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="text-xs text-muted-foreground">{completedCount}/{pe.sets}</span>
-                  {isExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-                </div>
-              </div>
-              <div className="flex gap-2 flex-wrap">
-                <Badge variant="secondary">{pe.sets}x{pe.reps}</Badge>
-                {pe.rpe && <Badge variant="secondary">RPE {pe.rpe}</Badge>}
-                {pe.restTime && <Badge variant="secondary">{pe.restTime}</Badge>}
-              </div>
-            </CardHeader>
-            {isExpanded && (
-              <CardContent className="space-y-3">
-                {exercise && (
-                  <div className="flex gap-2 flex-wrap">
-                    <Badge variant="outline" className="text-xs">{exercise.muscleGroup.replace(/_/g, " ")}</Badge>
-                    <Badge variant="outline" className="text-xs">{exercise.equipment}</Badge>
+            <PreviousPerformance exerciseId={currentPE.exerciseId} />
+          </div>
+
+          {showRestTimer && (
+            <div className="px-4">
+              <RestTimer
+                duration={restDuration}
+                onComplete={() => setShowRestTimer(false)}
+                onSkip={() => setShowRestTimer(false)}
+              />
+            </div>
+          )}
+
+          <div className="px-4 space-y-2 mt-2">
+            {currentSets.map((setEntry, si) => {
+              if (setEntry.completed) {
+                return (
+                  <div
+                    key={si}
+                    className="flex items-center flex-wrap gap-2 rounded-md bg-primary/90 text-primary-foreground px-3 py-2.5"
+                    data-testid={`row-completed-set-${currentPE.id}-${si}`}
+                  >
+                    <span className="text-sm font-bold flex-1">{setEntry.weight || 0} lb</span>
+                    <div className="h-5 w-px bg-primary-foreground/30" />
+                    <span className="text-sm font-bold flex-1 text-center">{setEntry.reps} reps</span>
+                    <Check className="h-4 w-4 ml-auto shrink-0" />
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-primary-foreground text-xs no-default-hover-elevate no-default-active-elevate"
+                      onClick={() => handleRedoSet(currentPE.id, si)}
+                      data-testid={`button-redo-set-${currentPE.id}-${si}`}
+                    >
+                      Redo
+                    </Button>
                   </div>
-                )}
-                {pe.notes && (
-                  <p className="text-xs text-muted-foreground">{pe.notes}</p>
-                )}
-                {exercise && (
-                  <ExerciseAlternatives exercise={exercise} />
-                )}
-                <PreviousPerformance exerciseId={pe.exerciseId} targetReps={pe.reps} targetRpe={pe.rpe} />
-                <div className="space-y-2">
-                  <div className="grid grid-cols-[2rem_1fr_1fr_1fr_2.5rem] gap-2 text-xs text-muted-foreground font-medium">
-                    <span>Set</span>
-                    <span>Weight</span>
-                    <span>Reps</span>
-                    <span>RPE</span>
-                    <span></span>
-                  </div>
-                  {exerciseSets.map((setEntry, si) => (
-                    <div key={si} className="grid grid-cols-[2rem_1fr_1fr_1fr_2.5rem] gap-2 items-center">
-                      <span className="text-sm font-medium text-center">{si + 1}</span>
-                      <Input
-                        type="number"
-                        inputMode="decimal"
-                        placeholder="lbs"
-                        value={setEntry.weight}
-                        onChange={e => handleSetUpdate(pe.id, si, "weight", e.target.value)}
-                        disabled={setEntry.completed}
-                        className="text-center"
-                        data-testid={`input-weight-${pe.id}-${si}`}
-                      />
-                      <Input
-                        type="number"
-                        inputMode="numeric"
-                        placeholder={pe.reps}
-                        value={setEntry.reps}
-                        onChange={e => handleSetUpdate(pe.id, si, "reps", e.target.value)}
-                        disabled={setEntry.completed}
-                        className="text-center"
-                        data-testid={`input-reps-${pe.id}-${si}`}
-                      />
-                      <Input
-                        type="number"
-                        inputMode="decimal"
-                        placeholder={pe.rpe?.toString() || ""}
-                        value={setEntry.rpe}
-                        onChange={e => handleSetUpdate(pe.id, si, "rpe", e.target.value)}
-                        disabled={setEntry.completed}
-                        className="text-center"
-                        data-testid={`input-rpe-${pe.id}-${si}`}
-                      />
+                );
+              }
+
+              if (si === nextIncompleteSetIndex) {
+                return (
+                  <div key={si} className="space-y-2" data-testid={`row-active-set-${currentPE.id}-${si}`}>
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1 relative">
+                        <Input
+                          type="number"
+                          inputMode="decimal"
+                          placeholder="Weight (lb)"
+                          value={setEntry.weight}
+                          onChange={e => handleSetUpdate(currentPE.id, si, "weight", e.target.value)}
+                          className="text-center text-lg font-bold"
+                          data-testid={`input-weight-${currentPE.id}-${si}`}
+                        />
+                      </div>
+                      <div className="flex-1 relative">
+                        <Input
+                          type="number"
+                          inputMode="numeric"
+                          placeholder={`${currentPE.reps} reps`}
+                          value={setEntry.reps}
+                          onChange={e => handleSetUpdate(currentPE.id, si, "reps", e.target.value)}
+                          className="text-center text-lg font-bold"
+                          data-testid={`input-reps-${currentPE.id}-${si}`}
+                        />
+                      </div>
+                    </div>
+                    <div className="flex gap-2">
+                      <div className="flex-1 relative">
+                        <Input
+                          type="number"
+                          inputMode="decimal"
+                          placeholder={currentPE.rpe ? `RPE ${currentPE.rpe}` : "RPE"}
+                          value={setEntry.rpe}
+                          onChange={e => handleSetUpdate(currentPE.id, si, "rpe", e.target.value)}
+                          className="text-center"
+                          data-testid={`input-rpe-${currentPE.id}-${si}`}
+                        />
+                      </div>
                       <Button
-                        size="icon"
-                        variant={setEntry.completed ? "default" : "outline"}
-                        onClick={() => handleCompleteSet(pe, si)}
-                        disabled={setEntry.completed || saveSetMutation.isPending}
-                        data-testid={`button-complete-set-${pe.id}-${si}`}
+                        className="flex-1"
+                        onClick={() => handleCompleteSet(currentPE, si)}
+                        disabled={saveSetMutation.isPending}
+                        data-testid={`button-complete-set-${currentPE.id}-${si}`}
                       >
-                        <Check className="h-4 w-4" />
+                        <Check className="mr-2 h-4 w-4" />
+                        Log Set {si + 1}/{currentSets.length}
                       </Button>
                     </div>
-                  ))}
-                </div>
-              </CardContent>
-            )}
-          </Card>
-        );
-      })}
+                  </div>
+                );
+              }
 
-      {allDone && sorted.length > 0 && (
-        <Button
-          className="w-full"
-          size="lg"
-          onClick={handleFinish}
-          disabled={finishWorkoutMutation.isPending}
-          data-testid="button-finish-workout"
-        >
-          <Check className="mr-2 h-5 w-5" />
-          Finish Workout
-        </Button>
+              return (
+                <div
+                  key={si}
+                  className="flex items-center gap-2 rounded-md border border-border px-3 py-2.5 opacity-40"
+                  data-testid={`row-pending-set-${currentPE.id}-${si}`}
+                >
+                  <span className="text-sm text-muted-foreground">Set {si + 1}</span>
+                  <span className="text-sm text-muted-foreground ml-auto">{currentPE.reps} reps</span>
+                  {currentPE.rpe && <span className="text-xs text-muted-foreground">RPE {currentPE.rpe}</span>}
+                </div>
+              );
+            })}
+          </div>
+
+          <SuggestedSection exerciseId={currentPE.exerciseId} targetReps={currentPE.reps} targetRpe={currentPE.rpe} />
+
+          <div className="px-4 mt-4 space-y-3">
+            {!allCurrentDone && (
+              <Button
+                variant="outline"
+                className="w-full"
+                onClick={() => handleLogAllSets(currentPE)}
+                disabled={saveSetMutation.isPending}
+                data-testid="button-log-all-sets"
+              >
+                Log All Sets
+              </Button>
+            )}
+
+            {currentPE.notes && (
+              <p className="text-xs text-muted-foreground text-center italic">{currentPE.notes}</p>
+            )}
+          </div>
+
+          <div className="px-4 mt-4 flex justify-between gap-2 flex-wrap">
+            {currentExerciseIndex > 0 && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setCurrentExerciseIndex(prev => prev - 1)}
+                data-testid="button-prev-exercise"
+              >
+                <ArrowLeft className="mr-1 h-4 w-4" />
+                Previous
+              </Button>
+            )}
+            <div className="flex-1" />
+            {currentExerciseIndex < sorted.length - 1 && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-primary"
+                onClick={() => setCurrentExerciseIndex(prev => prev + 1)}
+                data-testid="button-next-exercise"
+              >
+                Next Exercise
+                <ChevronRight className="ml-1 h-4 w-4" />
+              </Button>
+            )}
+          </div>
+
+          {allDone && sorted.length > 0 && (
+            <div className="px-4 mt-6">
+              <Button
+                className="w-full"
+                size="lg"
+                onClick={handleFinish}
+                disabled={finishWorkoutMutation.isPending}
+                data-testid="button-finish-workout"
+              >
+                <Check className="mr-2 h-5 w-5" />
+                Finish Workout
+              </Button>
+            </div>
+          )}
+        </div>
       )}
     </div>
   );
 }
 
-function PreviousPerformance({ exerciseId, targetReps, targetRpe }: { exerciseId: number; targetReps: string; targetRpe: number | null }) {
+function SuggestedSection({ exerciseId, targetReps, targetRpe }: {
+  exerciseId: number;
+  targetReps: string;
+  targetRpe: number | null;
+}) {
   const { data: lastSets } = useQuery<SetLog[]>({
     queryKey: ["/api/exercises", exerciseId, "last-sets"],
   });
@@ -370,38 +608,69 @@ function PreviousPerformance({ exerciseId, targetReps, targetRpe }: { exerciseId
   const lastRpe = best.rpe || 10;
   const target = parseInt(targetReps) || lastReps;
 
-  let suggestion = "";
+  let suggestedWeight = lastWeight;
+  let suggestedReps = targetReps;
+
   if (lastWeight > 0) {
     if (lastRpe < (targetRpe || 8) && lastReps >= target) {
       const increase = lastWeight < 100 ? 5 : 10;
-      suggestion = `Add ${increase}lbs (${lastWeight + increase}lbs)`;
+      suggestedWeight = lastWeight + increase;
     } else if (lastReps < target) {
-      suggestion = `Same weight, aim for ${target} reps`;
-    } else {
-      suggestion = `Maintain ${lastWeight}lbs, focus on form`;
+      suggestedReps = targetReps;
     }
   }
 
   return (
-    <div className="space-y-1">
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <TrendingUp className="h-3 w-3" />
-        <span>Last: {lastWeight}lbs x {lastReps} @ RPE {lastRpe}</span>
-      </div>
-      {suggestion && (
-        <div className="text-xs text-primary font-medium pl-5">{suggestion}</div>
-      )}
+    <div className="px-4 mt-4" data-testid="section-suggested">
+      <Card>
+        <CardContent className="p-3">
+          <p className="text-xs text-muted-foreground italic mb-2">Suggested</p>
+          <div className="grid grid-cols-[1fr_auto_1fr_auto] items-center gap-3" data-testid="grid-suggested-values">
+            <div className="text-center">
+              <span className="text-2xl font-bold" data-testid="text-suggested-weight">{suggestedWeight}</span>
+              <span className="text-sm text-muted-foreground ml-1">lb</span>
+              <p className="text-[10px] text-muted-foreground">(Last {lastWeight})</p>
+            </div>
+            <div className="h-8 w-px bg-border" />
+            <div className="text-center">
+              <span className="text-2xl font-bold" data-testid="text-suggested-reps">{suggestedReps}</span>
+              <span className="text-sm text-muted-foreground ml-1">reps</span>
+              <p className="text-[10px] text-muted-foreground">(Last {lastReps})</p>
+            </div>
+            <Play className="h-5 w-5 text-muted-foreground" />
+          </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }
 
-function ExerciseAlternatives({ exercise }: { exercise: Exercise }) {
+function PreviousPerformance({ exerciseId }: { exerciseId: number }) {
+  const { data: lastSets } = useQuery<SetLog[]>({
+    queryKey: ["/api/exercises", exerciseId, "last-sets"],
+  });
+
+  if (!lastSets || lastSets.length === 0) return null;
+
+  const best = lastSets.reduce((max, s) => (s.weight || 0) > (max.weight || 0) ? s : max, lastSets[0]);
+  const lastWeight = best.weight || 0;
+  const lastReps = best.reps || 0;
+
+  return (
+    <div className="mt-2 text-xs text-muted-foreground" data-testid="text-max-weight">
+      <p className="font-medium text-foreground text-xs">Max Weight Lift</p>
+      <p>{lastWeight} lb</p>
+      <p>{lastReps} reps</p>
+    </div>
+  );
+}
+
+function ExerciseGuideDialog({ exercise }: { exercise: Exercise }) {
   return (
     <Dialog>
       <DialogTrigger asChild>
-        <Button variant="ghost" size="sm" className="text-xs gap-1" data-testid={`button-alternatives-${exercise.id}`}>
-          <Info className="h-3 w-3" />
-          Guide & Alternatives
+        <Button variant="ghost" size="icon" data-testid={`button-guide-${exercise.id}`}>
+          <Info className="h-4 w-4" />
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[80vh] overflow-y-auto">
@@ -427,14 +696,73 @@ function ExerciseAlternatives({ exercise }: { exercise: Exercise }) {
               <p className="text-sm font-medium mb-2">Alternatives</p>
               <div className="space-y-1">
                 {exercise.alternatives.map((alt, i) => (
-                  <div key={i} className="flex items-center gap-2 py-2 border-b border-border last:border-0">
+                  <div key={i} className="flex items-center flex-wrap gap-2 py-2 border-b border-border last:border-0">
                     <Dumbbell className="h-4 w-4 text-muted-foreground shrink-0" />
-                    <span className="text-sm">{alt}</span>
+                    <span className="text-sm" data-testid={`text-alternative-${i}`}>{alt}</span>
                   </div>
                 ))}
               </div>
             </div>
           )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ExerciseListDialog({
+  sorted, exerciseMap, currentIndex, sets, onSelect
+}: {
+  sorted: ProgramExercise[];
+  exerciseMap: Map<number, Exercise>;
+  currentIndex: number;
+  sets: Record<number, SetEntry[]>;
+  onSelect: (index: number) => void;
+}) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button variant="ghost" size="sm" data-testid="button-exercise-list">
+          Exercises
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[80vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Exercises</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-1">
+          {sorted.map((pe, i) => {
+            const exercise = exerciseMap.get(pe.exerciseId);
+            const exerciseSets = sets[pe.id] || [];
+            const completedCount = exerciseSets.filter(s => s.completed).length;
+            const allComplete = completedCount === exerciseSets.length && exerciseSets.length > 0;
+            const isCurrent = i === currentIndex;
+
+            return (
+              <button
+                key={pe.id}
+                onClick={() => { onSelect(i); setOpen(false); }}
+                className={`w-full text-left flex items-center flex-wrap gap-3 px-3 py-2.5 rounded-md transition-colors ${
+                  isCurrent ? "bg-primary/10 border border-primary/30" : "hover-elevate"
+                }`}
+                data-testid={`button-select-exercise-${i}`}
+              >
+                <span className="text-xs text-muted-foreground w-5 text-center">{i + 1}</span>
+                <div className="flex-1 min-w-0">
+                  <p className={`text-sm truncate ${allComplete ? "text-muted-foreground line-through" : ""}`}>
+                    {exercise?.name || "Exercise"}
+                  </p>
+                  <p className="text-[10px] text-muted-foreground">{pe.sets}x{pe.reps}</p>
+                </div>
+                {allComplete && <Check className="h-4 w-4 text-primary shrink-0" />}
+                {!allComplete && completedCount > 0 && (
+                  <span className="text-[10px] text-muted-foreground">{completedCount}/{pe.sets}</span>
+                )}
+              </button>
+            );
+          })}
         </div>
       </DialogContent>
     </Dialog>
