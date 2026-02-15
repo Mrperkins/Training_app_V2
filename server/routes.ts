@@ -2,8 +2,9 @@ import type { Express } from "express";
 import { type Server } from "http";
 import { storage } from "./storage";
 import { seedDatabase } from "./seed";
-import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema } from "@shared/schema";
+import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema } from "@shared/schema";
 import { z } from "zod";
+import { listModalities, listTests, runTest, buildZones, generateVo2Program } from "./cardio-engine";
 
 const updateUserProgramSchema = z.object({
   currentWeek: z.number().int().min(1).optional(),
@@ -654,6 +655,109 @@ export async function registerRoutes(
       latestBody: bodyEntries[0] || null,
       bodyEntries: bodyEntries.slice(0, 10),
     });
+  });
+
+  app.get("/api/cardio/modalities", async (_req, res) => {
+    res.json(listModalities());
+  });
+
+  app.get("/api/cardio/tests", async (_req, res) => {
+    res.json(listTests());
+  });
+
+  app.get("/api/cardio/profile", async (_req, res) => {
+    const profile = await storage.getCardioProfile();
+    res.json(profile || null);
+  });
+
+  app.post("/api/cardio/profile", async (req, res) => {
+    const parsed = insertCardioProfileSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    const profile = await storage.upsertCardioProfile(parsed.data);
+    res.json(profile);
+  });
+
+  const runTestBodySchema = z.object({
+    testId: z.string(),
+    inputs: z.record(z.unknown()),
+  });
+
+  app.post("/api/cardio/run-test", async (req, res) => {
+    const parsed = runTestBodySchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+
+    try {
+      const result = runTest(parsed.data.testId, parsed.data.inputs);
+
+      await storage.createVo2TestResult({
+        testId: result.testId,
+        testName: result.name,
+        estimatedVo2: result.estimatedVo2,
+        inputs: parsed.data.inputs,
+      });
+
+      if (result.estimatedVo2 != null) {
+        const profile = await storage.getCardioProfile();
+        if (profile) {
+          await storage.upsertCardioProfile({
+            equipment: profile.equipment,
+            preferredModality: profile.preferredModality,
+            hrMax: profile.hrMax,
+            hrRest: profile.hrRest,
+            currentVo2: result.estimatedVo2,
+            goalVo2: profile.goalVo2,
+            daysPerWeek: profile.daysPerWeek,
+            age: profile.age,
+            sex: profile.sex,
+            weightLb: profile.weightLb,
+          });
+        }
+      }
+
+      res.json(result);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/cardio/test-results", async (_req, res) => {
+    const results = await storage.getVo2TestResults();
+    res.json(results);
+  });
+
+  app.post("/api/cardio/generate-plan", async (_req, res) => {
+    const profile = await storage.getCardioProfile();
+    if (!profile) return res.status(400).json({ message: "No cardio profile found. Create a profile first." });
+
+    const result = generateVo2Program({
+      currentVo2: profile.currentVo2,
+      goalVo2: profile.goalVo2,
+      daysPerWeek: profile.daysPerWeek,
+      equipment: profile.equipment,
+      preferModalityId: profile.preferredModality,
+      hrMax: profile.hrMax,
+      hrRest: profile.hrRest,
+    });
+
+    const plan = await storage.createCardioPlan({
+      profileId: profile.id,
+      plan: result.program,
+      meta: result.meta,
+      isActive: true,
+    });
+
+    res.json(plan);
+  });
+
+  app.get("/api/cardio/plan", async (_req, res) => {
+    const plan = await storage.getActiveCardioPlan();
+    res.json(plan || null);
+  });
+
+  app.get("/api/cardio/zones", async (_req, res) => {
+    const profile = await storage.getCardioProfile();
+    if (!profile) return res.json(buildZones({ hrMax: null, hrRest: null }));
+    res.json(buildZones({ hrMax: profile.hrMax, hrRest: profile.hrRest }));
   });
 
   return httpServer;

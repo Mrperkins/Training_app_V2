@@ -1,0 +1,174 @@
+/**
+ * Creatine Saturation Model (heuristic, evidence-inspired)
+ * -------------------------------------------------------
+ * Outputs "saturation %" for:
+ *  - muscle (fast)
+ *  - brain  (slow)
+ *
+ * This is NOT pharmacokinetics; it's a practical curve for gamified UX.
+ * Tune the constants (baseK) to match the animation feel you want.
+ */
+
+/** Clamp number to [min, max] */
+function clamp(x, min, max) {
+  return Math.max(min, Math.min(max, x));
+}
+
+/**
+ * Compute effective rate constant k for a tissue given a daily dose.
+ *
+ * baseK: k at referenceDose (default 20g/day)
+ * dailyDoseG: today's total grams (e.g., 0, 5, 20, 30)
+ *
+ * We scale k ~ linearly with dose up to a cap to avoid unrealistic speeds.
+ */
+function effectiveK({
+  baseK,
+  dailyDoseG,
+  referenceDoseG = 20,
+  minDoseG = 0,
+  maxDoseG = 30,
+  kScaleCap = 1.35, // 30g/day doesn't become 1.5x+ insanely fast; cap it.
+}) {
+  const dose = clamp(dailyDoseG, minDoseG, maxDoseG);
+  if (dose <= 0) return 0;
+
+  const scale = clamp(dose / referenceDoseG, 0, kScaleCap);
+  return baseK * scale;
+}
+
+/**
+ * One-day update step using exponential approach-to-ceiling.
+ *
+ * If k = 0 -> no gain (e.g. missed day)
+ * Otherwise:
+ *   S_next = 100 - (100 - S_now) * exp(-k)
+ *
+ * This produces a smooth, saturating curve without needing "day count since start".
+ */
+function stepSaturationPercent(S_now, k) {
+  const S = clamp(S_now, 0, 100);
+  if (k <= 0) return S;
+  const next = 100 - (100 - S) * Math.exp(-k);
+  return clamp(next, 0, 100);
+}
+
+/**
+ * Optional decay on missed days (very small).
+ * Example: 0.97 means you retain 97% of saturation after a missed day.
+ */
+function applyMissedDayDecay(S_now, decayFactor = 0.97) {
+  const S = clamp(S_now, 0, 100);
+  return clamp(S * decayFactor, 0, 100);
+}
+
+/**
+ * Simulate saturation day-by-day for muscle + brain.
+ *
+ * @param {number[]} dailyDosesG - array of daily total creatine grams (length = days)
+ * @param {object} opts
+ * @returns {Array<{day:number, doseG:number, muscle:number, brain:number}>}
+ */
+function simulateCreatineSaturation(dailyDosesG, opts = {}) {
+  const {
+    // Rate constants (tune these)
+    // These are chosen to make loading (~20g/day) feel like ~5–7 day muscle saturation,
+    // and brain saturation feel slower (weeks).
+    muscleBaseK = 0.70, // at 20g/day
+    brainBaseK = 0.08,  // at 20g/day
+
+    // Missed day behavior
+    missedDayDecayFactor = 0.97, // applied if doseG <= 0
+    enableMissedDayDecay = true,
+
+    // Dose->k scaling controls
+    referenceDoseG = 20,
+    maxDoseG = 30,
+    kScaleCap = 1.35,
+
+    // Initial saturation (if user has been taking creatine already)
+    initialMuscle = 0,
+    initialBrain = 0,
+  } = opts;
+
+  let muscle = clamp(initialMuscle, 0, 100);
+  let brain = clamp(initialBrain, 0, 100);
+
+  const out = [];
+
+  for (let i = 0; i < dailyDosesG.length; i++) {
+    const doseG = dailyDosesG[i] ?? 0;
+
+    // Muscle
+    const kMuscle = effectiveK({
+      baseK: muscleBaseK,
+      dailyDoseG: doseG,
+      referenceDoseG,
+      maxDoseG,
+      kScaleCap,
+    });
+
+    // Brain
+    const kBrain = effectiveK({
+      baseK: brainBaseK,
+      dailyDoseG: doseG,
+      referenceDoseG,
+      maxDoseG,
+      kScaleCap,
+    });
+
+    // Missed day decay (optional)
+    if (doseG <= 0 && enableMissedDayDecay) {
+      muscle = applyMissedDayDecay(muscle, missedDayDecayFactor);
+      brain = applyMissedDayDecay(brain, missedDayDecayFactor);
+    }
+
+    // Gain step
+    muscle = stepSaturationPercent(muscle, kMuscle);
+    brain = stepSaturationPercent(brain, kBrain);
+
+    out.push({
+      day: i + 1,
+      doseG,
+      muscle: +muscle.toFixed(2),
+      brain: +brain.toFixed(2),
+    });
+  }
+
+  return out;
+}
+
+/**
+ * Convenience: generate a standard loading plan
+ * e.g., 7 days @ 20g then maintenance @ 5g
+ */
+function makeLoadingPlan({ loadingDays = 7, loadingDoseG = 20, maintenanceDays = 21, maintenanceDoseG = 5 } = {}) {
+  return [
+    ...Array.from({ length: loadingDays }, () => loadingDoseG),
+    ...Array.from({ length: maintenanceDays }, () => maintenanceDoseG),
+  ];
+}
+
+/* -------------------- Example usage -------------------- */
+
+// 1) Simulate 7-day loading + 21-day maintenance
+const plan = makeLoadingPlan({ loadingDays: 7, maintenanceDays: 21 });
+const sim = simulateCreatineSaturation(plan, {
+  // You can tune these for your animation feel:
+  muscleBaseK: 0.70,
+  brainBaseK: 0.08,
+});
+console.log(sim);
+
+// 2) If you want a quick “today’s %” function, just simulate up to today
+function getTodaySaturation(dailyDosesG, opts) {
+  const arr = simulateCreatineSaturation(dailyDosesG, opts);
+  return arr[arr.length - 1] ?? { day: 0, doseG: 0, muscle: 0, brain: 0 };
+}
+
+/* Export if using modules */
+module.exports = {
+  simulateCreatineSaturation,
+  makeLoadingPlan,
+  getTodaySaturation,
+};

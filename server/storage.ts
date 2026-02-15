@@ -3,6 +3,7 @@ import { eq, and, desc } from "drizzle-orm";
 import {
   exercises, programs, programWorkouts, programExercises,
   userPrograms, workoutLogs, setLogs, bodyComposition, dailyCheckIns,
+  cardioProfiles, vo2TestResults, cardioPlans,
   type Exercise, type InsertExercise,
   type Program, type InsertProgram,
   type ProgramWorkout, type InsertProgramWorkout,
@@ -12,6 +13,9 @@ import {
   type SetLog, type InsertSetLog,
   type BodyComposition, type InsertBodyComposition,
   type DailyCheckIn, type InsertDailyCheckIn,
+  type CardioProfile, type InsertCardioProfile,
+  type Vo2TestResult, type InsertVo2TestResult,
+  type CardioPlan, type InsertCardioPlan,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -59,6 +63,14 @@ export interface IStorage {
   getLatestCheckIn(): Promise<DailyCheckIn | undefined>;
   createDailyCheckIn(entry: InsertDailyCheckIn): Promise<DailyCheckIn>;
   deleteDailyCheckIn(id: number): Promise<void>;
+
+  getCardioProfile(): Promise<CardioProfile | undefined>;
+  upsertCardioProfile(data: InsertCardioProfile): Promise<CardioProfile>;
+  createVo2TestResult(data: InsertVo2TestResult): Promise<Vo2TestResult>;
+  getVo2TestResults(): Promise<Vo2TestResult[]>;
+  getActiveCardioPlan(): Promise<CardioPlan | undefined>;
+  createCardioPlan(data: InsertCardioPlan): Promise<CardioPlan>;
+  getCardioPlans(): Promise<CardioPlan[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -231,6 +243,45 @@ export class DatabaseStorage implements IStorage {
 
   async deleteDailyCheckIn(id: number): Promise<void> {
     await db.delete(dailyCheckIns).where(eq(dailyCheckIns.id, id));
+  }
+
+  async getCardioProfile(): Promise<CardioProfile | undefined> {
+    const [profile] = await db.select().from(cardioProfiles).limit(1);
+    return profile;
+  }
+
+  async upsertCardioProfile(data: InsertCardioProfile): Promise<CardioProfile> {
+    const existing = await this.getCardioProfile();
+    if (existing) {
+      const [updated] = await db.update(cardioProfiles).set(data).where(eq(cardioProfiles.id, existing.id)).returning();
+      return updated;
+    }
+    const [created] = await db.insert(cardioProfiles).values(data).returning();
+    return created;
+  }
+
+  async createVo2TestResult(data: InsertVo2TestResult): Promise<Vo2TestResult> {
+    const [created] = await db.insert(vo2TestResults).values(data).returning();
+    return created;
+  }
+
+  async getVo2TestResults(): Promise<Vo2TestResult[]> {
+    return db.select().from(vo2TestResults).orderBy(desc(vo2TestResults.recordedAt));
+  }
+
+  async getActiveCardioPlan(): Promise<CardioPlan | undefined> {
+    const [plan] = await db.select().from(cardioPlans).where(eq(cardioPlans.isActive, true)).orderBy(desc(cardioPlans.createdAt)).limit(1);
+    return plan;
+  }
+
+  async createCardioPlan(data: InsertCardioPlan): Promise<CardioPlan> {
+    await db.update(cardioPlans).set({ isActive: false });
+    const [created] = await db.insert(cardioPlans).values(data).returning();
+    return created;
+  }
+
+  async getCardioPlans(): Promise<CardioPlan[]> {
+    return db.select().from(cardioPlans).orderBy(desc(cardioPlans.createdAt));
   }
 }
 

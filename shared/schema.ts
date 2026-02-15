@@ -108,6 +108,39 @@ export const dailyCheckIns = pgTable("daily_check_ins", {
   notes: text("notes"),
 });
 
+export const cardioProfiles = pgTable("cardio_profiles", {
+  id: serial("id").primaryKey(),
+  equipment: text("equipment").array().notNull(),
+  preferredModality: text("preferred_modality"),
+  hrMax: integer("hr_max"),
+  hrRest: integer("hr_rest"),
+  currentVo2: real("current_vo2"),
+  goalVo2: real("goal_vo2"),
+  daysPerWeek: integer("days_per_week").notNull().default(3),
+  age: integer("age"),
+  sex: text("sex"),
+  weightLb: real("weight_lb"),
+});
+
+export const vo2TestResults = pgTable("vo2_test_results", {
+  id: serial("id").primaryKey(),
+  testId: text("test_id").notNull(),
+  testName: text("test_name").notNull(),
+  estimatedVo2: real("estimated_vo2"),
+  inputs: jsonb("inputs").notNull(),
+  recordedAt: timestamp("recorded_at").defaultNow(),
+  notes: text("notes"),
+});
+
+export const cardioPlans = pgTable("cardio_plans", {
+  id: serial("id").primaryKey(),
+  profileId: integer("profile_id").notNull().references(() => cardioProfiles.id),
+  plan: jsonb("plan").notNull(),
+  meta: jsonb("meta").notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+  isActive: boolean("is_active").notNull().default(true),
+});
+
 export const insertExerciseSchema = createInsertSchema(exercises).omit({ id: true });
 export const insertProgramSchema = createInsertSchema(programs).omit({ id: true });
 export const insertProgramWorkoutSchema = createInsertSchema(programWorkouts).omit({ id: true });
@@ -136,3 +169,14 @@ export type BodyComposition = typeof bodyComposition.$inferSelect;
 export type InsertBodyComposition = z.infer<typeof insertBodyCompositionSchema>;
 export type DailyCheckIn = typeof dailyCheckIns.$inferSelect;
 export type InsertDailyCheckIn = z.infer<typeof insertDailyCheckInSchema>;
+
+export const insertCardioProfileSchema = createInsertSchema(cardioProfiles).omit({ id: true });
+export const insertVo2TestResultSchema = createInsertSchema(vo2TestResults).omit({ id: true, recordedAt: true });
+export const insertCardioPlanSchema = createInsertSchema(cardioPlans).omit({ id: true, createdAt: true });
+
+export type CardioProfile = typeof cardioProfiles.$inferSelect;
+export type InsertCardioProfile = z.infer<typeof insertCardioProfileSchema>;
+export type Vo2TestResult = typeof vo2TestResults.$inferSelect;
+export type InsertVo2TestResult = z.infer<typeof insertVo2TestResultSchema>;
+export type CardioPlan = typeof cardioPlans.$inferSelect;
+export type InsertCardioPlan = z.infer<typeof insertCardioPlanSchema>;

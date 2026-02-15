@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLocation } from "wouter";
-import { Dumbbell, TrendingUp, Scale, Clock, Flame, ChevronRight, Target, Zap, Activity } from "lucide-react";
+import { Dumbbell, TrendingUp, Scale, Clock, Flame, ChevronRight, Target, Zap, Activity, Heart, LayoutGrid } from "lucide-react";
 
 interface DashboardData {
   activeProgram: any;
@@ -378,6 +378,28 @@ export default function Dashboard() {
             <div className="min-w-0">
               <p className="text-sm font-medium">Volume Tracker</p>
               <p className="text-[10px] text-muted-foreground">Weekly muscle sets</p>
+            </div>
+          </CardContent>
+        </Card>
+        <Card className="hover-elevate cursor-pointer" onClick={() => setLocation("/recovery")} data-testid="card-recovery-link">
+          <CardContent className="p-4 flex items-center gap-3 flex-wrap">
+            <div className="w-9 h-9 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
+              <Heart className="h-4 w-4 text-primary" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-medium">Recovery</p>
+              <p className="text-[10px] text-muted-foreground">Readiness check</p>
+            </div>
+          </CardContent>
+        </Card>
+        <Card className="hover-elevate cursor-pointer" onClick={() => setLocation("/programs")} data-testid="card-programs-link">
+          <CardContent className="p-4 flex items-center gap-3 flex-wrap">
+            <div className="w-9 h-9 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
+              <LayoutGrid className="h-4 w-4 text-primary" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-medium">Programs</p>
+              <p className="text-[10px] text-muted-foreground">Browse training</p>
             </div>
           </CardContent>
         </Card>
