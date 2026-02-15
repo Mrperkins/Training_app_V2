@@ -4,6 +4,11 @@
 A comprehensive fitness tracking app built around Jeff Nippard's Powerbuilding 4x/week and Fundamentals programs. Users can select programs, log workouts with weights/reps/RPE, receive progressive overload suggestions, and track body composition.
 
 ## Recent Changes
+- **Feb 15 2026 (Session 2)**: Added 4 major coaching features:
+  - Smart Progression Engine: RPE-based auto weight suggestions (+2.5-5% increase, hold, deload), plateau detection (3+ weeks), shown inline during workout logging
+  - Fatigue & Recovery Dashboard: Daily check-in (sleep, stress, soreness, HR, mood, energy), readiness score 0-100 with training recommendations, 7-day trend charts
+  - Muscle Volume Tracker: Weekly sets per muscle group vs evidence-based hypertrophy ranges, color-coded progress bars (under/optimal/over-trained)
+  - Habit & Adherence Score: Session/exercise completion %, consistency streaks, effort score, 8 achievement badges
 - **Feb 15 2026**: Expanded body composition tracker with Recharts graphs (muscle/fat trend lines, weight, body fat %, skinfold, measurements, mood & energy), time period filters (Week/Month/Quarter/Year), delta summary cards, tabbed input form (Basic/Skinfold/Measurements/Wellness), 7-site skinfold caliper tracking, clothing sizes, mood & energy scales
 - **Feb 2026**: Initial build - database schema, dark theme, all 4 programs seeded with 103 exercises, workout logging, body composition tracking, progressive overload suggestions
 
@@ -13,15 +18,18 @@ A comprehensive fitness tracking app built around Jeff Nippard's Powerbuilding 4
 - **Styling**: Tailwind CSS with dark/light theme via ThemeProvider
 
 ### Key Files
-- `shared/schema.ts` - Database schema (exercises, programs, workout logs, body composition)
+- `shared/schema.ts` - Database schema (exercises, programs, workout logs, body composition, daily check-ins)
 - `server/seed.ts` - Seeds all Jeff Nippard exercises and 4 programs
-- `server/routes.ts` - API routes
+- `server/routes.ts` - API routes including progression, recovery-status, volume-analytics, adherence
 - `server/storage.ts` - Database storage layer
-- `client/src/App.tsx` - App layout with bottom navigation
-- `client/src/pages/dashboard.tsx` - Home dashboard
+- `client/src/App.tsx` - App layout with bottom navigation (Home, Workouts, Activity, Programs, Recovery)
+- `client/src/pages/dashboard.tsx` - Home dashboard with adherence summary
 - `client/src/pages/programs.tsx` - Program selection
-- `client/src/pages/workout.tsx` - Workout logging with set tracking
-- `client/src/pages/body-composition.tsx` - Body stats tracking
+- `client/src/pages/workout.tsx` - Workout logging with smart progression engine
+- `client/src/pages/body-composition.tsx` - Body stats tracking with charts
+- `client/src/pages/recovery.tsx` - Recovery dashboard with readiness score
+- `client/src/pages/volume.tsx` - Muscle volume tracker
+- `client/src/pages/activity.tsx` - Activity history with adherence stats and badges
 
 ### Programs
 1. Powerbuilding 4x/Week (10 weeks, 4 days/week)

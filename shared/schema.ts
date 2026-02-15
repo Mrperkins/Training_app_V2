@@ -96,6 +96,18 @@ export const bodyComposition = pgTable("body_composition", {
   notes: text("notes"),
 });
 
+export const dailyCheckIns = pgTable("daily_check_ins", {
+  id: serial("id").primaryKey(),
+  recordedAt: timestamp("recorded_at").defaultNow(),
+  sleepHours: real("sleep_hours"),
+  stressLevel: integer("stress_level"),
+  sorenessLevel: integer("soreness_level"),
+  restingHR: integer("resting_hr"),
+  mood: integer("mood"),
+  energy: integer("energy"),
+  notes: text("notes"),
+});
+
 export const insertExerciseSchema = createInsertSchema(exercises).omit({ id: true });
 export const insertProgramSchema = createInsertSchema(programs).omit({ id: true });
 export const insertProgramWorkoutSchema = createInsertSchema(programWorkouts).omit({ id: true });
@@ -104,6 +116,7 @@ export const insertUserProgramSchema = createInsertSchema(userPrograms).omit({ i
 export const insertWorkoutLogSchema = createInsertSchema(workoutLogs).omit({ id: true, completedAt: true });
 export const insertSetLogSchema = createInsertSchema(setLogs).omit({ id: true });
 export const insertBodyCompositionSchema = createInsertSchema(bodyComposition).omit({ id: true, recordedAt: true });
+export const insertDailyCheckInSchema = createInsertSchema(dailyCheckIns).omit({ id: true, recordedAt: true });
 
 export type Exercise = typeof exercises.$inferSelect;
 export type InsertExercise = z.infer<typeof insertExerciseSchema>;
@@ -121,3 +134,5 @@ export type SetLog = typeof setLogs.$inferSelect;
 export type InsertSetLog = z.infer<typeof insertSetLogSchema>;
 export type BodyComposition = typeof bodyComposition.$inferSelect;
 export type InsertBodyComposition = z.infer<typeof insertBodyCompositionSchema>;
+export type DailyCheckIn = typeof dailyCheckIns.$inferSelect;
+export type InsertDailyCheckIn = z.infer<typeof insertDailyCheckInSchema>;

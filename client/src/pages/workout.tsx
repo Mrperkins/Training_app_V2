@@ -9,7 +9,7 @@ import { useLocation } from "wouter";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import type { ProgramWorkout, ProgramExercise, Exercise, SetLog } from "@shared/schema";
-import { ArrowLeft, Check, Dumbbell, Play, RotateCcw, Info, ChevronRight, Timer, X } from "lucide-react";
+import { ArrowLeft, Check, Dumbbell, Play, RotateCcw, Info, ChevronRight, Timer, X, TrendingUp, TrendingDown, Minus, AlertTriangle } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 
 interface SetEntry {
@@ -591,54 +591,103 @@ export default function Workout() {
   );
 }
 
+interface ProgressionData {
+  suggestedWeight: number;
+  suggestedAction: "increase" | "hold" | "deload" | "new";
+  plateauWeeks: number;
+  lastSessionSummary: { weight: number; reps: number; rpe: number; date: string | null } | null;
+  progressionReason: string;
+}
+
 function SuggestedSection({ exerciseId, targetReps, targetRpe }: {
   exerciseId: number;
   targetReps: string;
   targetRpe: number | null;
 }) {
-  const { data: lastSets } = useQuery<SetLog[]>({
-    queryKey: ["/api/exercises", exerciseId, "last-sets"],
+  const progressionUrl = (() => {
+    const params = new URLSearchParams();
+    if (targetRpe !== null) params.set("targetRpe", String(targetRpe));
+    if (targetReps) params.set("targetReps", targetReps);
+    const qs = params.toString();
+    return `/api/exercises/${exerciseId}/progression${qs ? `?${qs}` : ""}`;
+  })();
+
+  const { data: progression, isLoading } = useQuery<ProgressionData>({
+    queryKey: [progressionUrl],
   });
 
-  if (!lastSets || lastSets.length === 0) return null;
-
-  const best = lastSets.reduce((max, s) => (s.weight || 0) > (max.weight || 0) ? s : max, lastSets[0]);
-  const lastWeight = best.weight || 0;
-  const lastReps = best.reps || 0;
-  const lastRpe = best.rpe || 10;
-  const target = parseInt(targetReps) || lastReps;
-
-  let suggestedWeight = lastWeight;
-  let suggestedReps = targetReps;
-
-  if (lastWeight > 0) {
-    if (lastRpe < (targetRpe || 8) && lastReps >= target) {
-      const increase = lastWeight < 100 ? 5 : 10;
-      suggestedWeight = lastWeight + increase;
-    } else if (lastReps < target) {
-      suggestedReps = targetReps;
-    }
+  if (isLoading) {
+    return (
+      <div className="px-4 mt-4">
+        <Skeleton className="h-24 w-full" />
+      </div>
+    );
   }
+
+  if (!progression || progression.suggestedAction === "new") {
+    return (
+      <div className="px-4 mt-4" data-testid="section-suggested">
+        <Card>
+          <CardContent className="p-3">
+            <p className="text-xs text-muted-foreground italic" data-testid="text-progression-reason">
+              {progression?.progressionReason || "No previous data available."}
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  const actionConfig = {
+    increase: { icon: TrendingUp, color: "text-green-500", label: "Increase", badgeClass: "bg-green-500/10 text-green-600 border-green-500/20" },
+    hold: { icon: Minus, color: "text-yellow-500", label: "Hold", badgeClass: "bg-yellow-500/10 text-yellow-600 border-yellow-500/20" },
+    deload: { icon: TrendingDown, color: "text-red-500", label: "Deload", badgeClass: "bg-red-500/10 text-red-600 border-red-500/20" },
+    new: { icon: Minus, color: "text-muted-foreground", label: "New", badgeClass: "" },
+  };
+
+  const config = actionConfig[progression.suggestedAction];
+  const ActionIcon = config.icon;
 
   return (
     <div className="px-4 mt-4" data-testid="section-suggested">
       <Card>
-        <CardContent className="p-3">
-          <p className="text-xs text-muted-foreground italic mb-2">Suggested</p>
-          <div className="grid grid-cols-[1fr_auto_1fr_auto] items-center gap-3" data-testid="grid-suggested-values">
-            <div className="text-center">
-              <span className="text-2xl font-bold" data-testid="text-suggested-weight">{suggestedWeight}</span>
-              <span className="text-sm text-muted-foreground ml-1">lb</span>
-              <p className="text-[10px] text-muted-foreground">(Last {lastWeight})</p>
+        <CardContent className="p-3 space-y-2">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <p className="text-xs text-muted-foreground italic">Suggested</p>
+            <div className="flex items-center flex-wrap gap-1.5">
+              {progression.plateauWeeks >= 3 && (
+                <Badge variant="outline" className="bg-orange-500/10 text-orange-600 border-orange-500/20 text-[10px]" data-testid="badge-plateau-warning">
+                  <AlertTriangle className="h-3 w-3 mr-1" />
+                  Plateau ({progression.plateauWeeks} sessions)
+                </Badge>
+              )}
+              <Badge variant="outline" className={`text-[10px] ${config.badgeClass}`} data-testid="badge-suggested-action">
+                <ActionIcon className="h-3 w-3 mr-1" />
+                {config.label}
+              </Badge>
             </div>
-            <div className="h-8 w-px bg-border" />
-            <div className="text-center">
-              <span className="text-2xl font-bold" data-testid="text-suggested-reps">{suggestedReps}</span>
-              <span className="text-sm text-muted-foreground ml-1">reps</span>
-              <p className="text-[10px] text-muted-foreground">(Last {lastReps})</p>
-            </div>
-            <Play className="h-5 w-5 text-muted-foreground" />
           </div>
+
+          <div className="flex items-center gap-3 flex-wrap">
+            <ActionIcon className={`h-6 w-6 shrink-0 ${config.color}`} data-testid="icon-progression-direction" />
+            <div>
+              <span className="text-2xl font-bold" data-testid="text-suggested-weight">{progression.suggestedWeight}</span>
+              <span className="text-sm text-muted-foreground ml-1">lb</span>
+            </div>
+          </div>
+
+          <p className="text-xs text-muted-foreground" data-testid="text-progression-reason">
+            {progression.progressionReason}
+          </p>
+
+          {progression.lastSessionSummary && (
+            <div className="pt-1 border-t border-border">
+              <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-0.5">Last Session</p>
+              <p className="text-xs text-foreground" data-testid="text-last-session-summary">
+                {progression.lastSessionSummary.weight} lb x {progression.lastSessionSummary.reps} reps @ RPE {progression.lastSessionSummary.rpe}
+              </p>
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>
@@ -655,12 +704,13 @@ function PreviousPerformance({ exerciseId }: { exerciseId: number }) {
   const best = lastSets.reduce((max, s) => (s.weight || 0) > (max.weight || 0) ? s : max, lastSets[0]);
   const lastWeight = best.weight || 0;
   const lastReps = best.reps || 0;
+  const lastRpe = best.rpe || 0;
 
   return (
     <div className="mt-2 text-xs text-muted-foreground" data-testid="text-max-weight">
-      <p className="font-medium text-foreground text-xs">Max Weight Lift</p>
-      <p>{lastWeight} lb</p>
-      <p>{lastReps} reps</p>
+      <p className="font-medium text-foreground text-xs">Last Best Set</p>
+      <p data-testid="text-prev-weight">{lastWeight} lb x {lastReps} reps</p>
+      {lastRpe > 0 && <p data-testid="text-prev-rpe">RPE {lastRpe}</p>}
     </div>
   );
 }

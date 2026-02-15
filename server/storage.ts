@@ -2,7 +2,7 @@ import { db } from "./db";
 import { eq, and, desc } from "drizzle-orm";
 import {
   exercises, programs, programWorkouts, programExercises,
-  userPrograms, workoutLogs, setLogs, bodyComposition,
+  userPrograms, workoutLogs, setLogs, bodyComposition, dailyCheckIns,
   type Exercise, type InsertExercise,
   type Program, type InsertProgram,
   type ProgramWorkout, type InsertProgramWorkout,
@@ -11,6 +11,7 @@ import {
   type WorkoutLog, type InsertWorkoutLog,
   type SetLog, type InsertSetLog,
   type BodyComposition, type InsertBodyComposition,
+  type DailyCheckIn, type InsertDailyCheckIn,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -48,10 +49,16 @@ export interface IStorage {
   createSetLog(log: InsertSetLog): Promise<SetLog>;
   updateSetLog(id: number, data: Partial<SetLog>): Promise<SetLog>;
   getLastSetLogs(exerciseId: number): Promise<SetLog[]>;
+  getExerciseSetHistory(exerciseId: number): Promise<SetLog[]>;
 
   getBodyCompositionEntries(): Promise<BodyComposition[]>;
   createBodyComposition(entry: InsertBodyComposition): Promise<BodyComposition>;
   deleteBodyComposition(id: number): Promise<void>;
+
+  getDailyCheckIns(): Promise<DailyCheckIn[]>;
+  getLatestCheckIn(): Promise<DailyCheckIn | undefined>;
+  createDailyCheckIn(entry: InsertDailyCheckIn): Promise<DailyCheckIn>;
+  deleteDailyCheckIn(id: number): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -188,6 +195,13 @@ export class DatabaseStorage implements IStorage {
       .limit(10);
   }
 
+  async getExerciseSetHistory(exerciseId: number): Promise<SetLog[]> {
+    return db.select().from(setLogs)
+      .where(and(eq(setLogs.exerciseId, exerciseId), eq(setLogs.completed, true)))
+      .orderBy(desc(setLogs.id))
+      .limit(50);
+  }
+
   async getBodyCompositionEntries(): Promise<BodyComposition[]> {
     return db.select().from(bodyComposition).orderBy(desc(bodyComposition.recordedAt));
   }
@@ -199,6 +213,24 @@ export class DatabaseStorage implements IStorage {
 
   async deleteBodyComposition(id: number): Promise<void> {
     await db.delete(bodyComposition).where(eq(bodyComposition.id, id));
+  }
+
+  async getDailyCheckIns(): Promise<DailyCheckIn[]> {
+    return db.select().from(dailyCheckIns).orderBy(desc(dailyCheckIns.recordedAt));
+  }
+
+  async getLatestCheckIn(): Promise<DailyCheckIn | undefined> {
+    const [latest] = await db.select().from(dailyCheckIns).orderBy(desc(dailyCheckIns.recordedAt)).limit(1);
+    return latest;
+  }
+
+  async createDailyCheckIn(entry: InsertDailyCheckIn): Promise<DailyCheckIn> {
+    const [created] = await db.insert(dailyCheckIns).values(entry).returning();
+    return created;
+  }
+
+  async deleteDailyCheckIn(id: number): Promise<void> {
+    await db.delete(dailyCheckIns).where(eq(dailyCheckIns.id, id));
   }
 }
 

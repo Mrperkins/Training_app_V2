@@ -2,7 +2,7 @@ import type { Express } from "express";
 import { type Server } from "http";
 import { storage } from "./storage";
 import { seedDatabase } from "./seed";
-import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema } from "@shared/schema";
+import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema } from "@shared/schema";
 import { z } from "zod";
 
 const updateUserProgramSchema = z.object({
@@ -129,6 +129,113 @@ export async function registerRoutes(
     res.json(sets);
   });
 
+  app.get("/api/exercises/:id/progression", async (req, res) => {
+    const exerciseId = Number(req.params.id);
+    const targetRpe = req.query.targetRpe ? parseFloat(req.query.targetRpe as string) : null;
+    const targetReps = req.query.targetReps ? parseInt(req.query.targetReps as string) : null;
+
+    const exercise = await storage.getExercise(exerciseId);
+    if (!exercise) return res.status(404).json({ message: "Exercise not found" });
+
+    const allSets = await storage.getExerciseSetHistory(exerciseId);
+    if (allSets.length === 0) {
+      return res.json({
+        suggestedWeight: 0,
+        suggestedAction: "new" as const,
+        plateauWeeks: 0,
+        lastSessionSummary: null,
+        progressionReason: "No previous data. Start with a comfortable weight.",
+      });
+    }
+
+    const sessionMap = new Map<number, typeof allSets>();
+    for (const s of allSets) {
+      const arr = sessionMap.get(s.workoutLogId) || [];
+      arr.push(s);
+      sessionMap.set(s.workoutLogId, arr);
+    }
+
+    const sessions = Array.from(sessionMap.entries())
+      .sort((a, b) => b[0] - a[0])
+      .slice(0, 4)
+      .map(([workoutLogId, sets]) => {
+        const bestWeight = Math.max(...sets.map(s => s.weight || 0));
+        const avgRpe = sets.reduce((sum, s) => sum + (s.rpe || 0), 0) / sets.length;
+        const totalReps = sets.reduce((sum, s) => sum + (s.reps || 0), 0);
+        return { workoutLogId, bestWeight, avgRpe, totalReps, sets };
+      });
+
+    const last = sessions[0];
+    const lastBestSet = last.sets.reduce((best, s) => (s.weight || 0) > (best.weight || 0) ? s : best, last.sets[0]);
+
+    const isBarbell = exercise.equipment?.toLowerCase().includes("barbell");
+    const roundTo = isBarbell ? 5 : 2.5;
+    const roundWeight = (w: number) => Math.round(w / roundTo) * roundTo;
+
+    const effectiveTargetRpe = targetRpe || 8;
+    const effectiveTargetReps = targetReps || last.totalReps / last.sets.length;
+
+    let suggestedWeight = last.bestWeight;
+    let suggestedAction: "increase" | "hold" | "deload" | "new" = "hold";
+    let progressionReason = "";
+
+    const repsPerSet = last.totalReps / last.sets.length;
+    const repsHit = repsPerSet >= effectiveTargetReps;
+
+    if (sessions.length >= 2) {
+      const prev = sessions[1];
+      const bothHighRpe = last.avgRpe > effectiveTargetRpe + 2 && prev.avgRpe > effectiveTargetRpe + 2;
+      if (bothHighRpe) {
+        suggestedWeight = roundWeight(last.bestWeight * 0.9);
+        suggestedAction = "deload";
+        progressionReason = `RPE has been very high (${last.avgRpe.toFixed(1)}) for multiple sessions. Deload recommended.`;
+      }
+    }
+
+    if (suggestedAction === "hold") {
+      if (last.avgRpe < effectiveTargetRpe && repsHit) {
+        suggestedWeight = roundWeight(last.bestWeight * 1.025);
+        suggestedAction = "increase";
+        progressionReason = `RPE was ${last.avgRpe.toFixed(1)} (under target ${effectiveTargetRpe}) and reps were hit. Time to increase.`;
+      } else if (Math.abs(last.avgRpe - effectiveTargetRpe) <= 0.5 && repsHit) {
+        suggestedWeight = last.bestWeight;
+        suggestedAction = "hold";
+        progressionReason = `RPE is on target (${last.avgRpe.toFixed(1)}). Hold weight and focus on form.`;
+      } else if (last.avgRpe > effectiveTargetRpe + 1 || !repsHit) {
+        suggestedWeight = last.bestWeight;
+        suggestedAction = "hold";
+        progressionReason = !repsHit
+          ? `Reps were below target. Hold weight until all reps are completed.`
+          : `RPE was high (${last.avgRpe.toFixed(1)}). Hold weight until RPE comes down.`;
+      }
+    }
+
+    let plateauWeeks = 0;
+    if (sessions.length >= 2) {
+      const baseWeight = sessions[0].bestWeight;
+      for (let i = 1; i < sessions.length; i++) {
+        if (sessions[i].bestWeight >= baseWeight) {
+          plateauWeeks++;
+        } else {
+          break;
+        }
+      }
+    }
+
+    res.json({
+      suggestedWeight,
+      suggestedAction,
+      plateauWeeks,
+      lastSessionSummary: {
+        weight: lastBestSet.weight || 0,
+        reps: lastBestSet.reps || 0,
+        rpe: lastBestSet.rpe || 0,
+        date: null,
+      },
+      progressionReason,
+    });
+  });
+
   app.get("/api/body-composition", async (_req, res) => {
     const entries = await storage.getBodyCompositionEntries();
     res.json(entries);
@@ -144,6 +251,305 @@ export async function registerRoutes(
   app.delete("/api/body-composition/:id", async (req, res) => {
     await storage.deleteBodyComposition(Number(req.params.id));
     res.json({ success: true });
+  });
+
+  app.get("/api/daily-check-ins", async (_req, res) => {
+    const data = await storage.getDailyCheckIns();
+    res.json(data);
+  });
+
+  app.post("/api/daily-check-ins", async (req, res) => {
+    const parsed = insertDailyCheckInSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    const created = await storage.createDailyCheckIn(parsed.data);
+    res.json(created);
+  });
+
+  app.delete("/api/daily-check-ins/:id", async (req, res) => {
+    await storage.deleteDailyCheckIn(Number(req.params.id));
+    res.json({ success: true });
+  });
+
+  app.get("/api/recovery-status", async (_req, res) => {
+    const latest = await storage.getLatestCheckIn();
+    const allCheckIns = await storage.getDailyCheckIns();
+    const trend = allCheckIns.slice(0, 7).reverse();
+
+    if (!latest) {
+      return res.json({
+        readinessScore: null,
+        recommendation: null,
+        factors: null,
+        latestCheckIn: null,
+        trend: [],
+      });
+    }
+
+    function calcSleepScore(hours: number | null): number {
+      if (hours == null) return 50;
+      if (hours >= 7 && hours <= 9) return 100;
+      if (hours >= 6 && hours < 7) return 60;
+      if (hours > 9 && hours <= 10) return 70;
+      if (hours < 6) return 20;
+      return 20;
+    }
+
+    function calcInverseScore(val: number | null): number {
+      if (val == null) return 50;
+      return Math.round(((5 - val) / 4) * 100);
+    }
+
+    function calcDirectScore(val: number | null): number {
+      if (val == null) return 50;
+      return Math.round(((val - 1) / 4) * 100);
+    }
+
+    const sleepScore = calcSleepScore(latest.sleepHours);
+    const stressScore = calcInverseScore(latest.stressLevel);
+    const sorenessScore = calcInverseScore(latest.sorenessLevel);
+    const moodScore = calcDirectScore(latest.mood);
+    const energyScore = calcDirectScore(latest.energy);
+
+    const readinessScore = Math.round(
+      sleepScore * 0.3 +
+      stressScore * 0.2 +
+      sorenessScore * 0.2 +
+      moodScore * 0.15 +
+      energyScore * 0.15
+    );
+
+    let recommendation: string;
+    if (readinessScore >= 70) {
+      recommendation = "Train Hard";
+    } else if (readinessScore >= 40) {
+      recommendation = "Reduce Volume 20%";
+    } else {
+      recommendation = "Light Session - Swap Compounds for Machines";
+    }
+
+    const factors = {
+      sleep: { score: sleepScore, value: latest.sleepHours, label: "Sleep" },
+      stress: { score: stressScore, value: latest.stressLevel, label: "Stress" },
+      soreness: { score: sorenessScore, value: latest.sorenessLevel, label: "Soreness" },
+      mood: { score: moodScore, value: latest.mood, label: "Mood" },
+      energy: { score: energyScore, value: latest.energy, label: "Energy" },
+    };
+
+    const trendWithScores = trend.map(entry => {
+      const s = calcSleepScore(entry.sleepHours);
+      const st = calcInverseScore(entry.stressLevel);
+      const so = calcInverseScore(entry.sorenessLevel);
+      const m = calcDirectScore(entry.mood);
+      const e = calcDirectScore(entry.energy);
+      const score = Math.round(s * 0.3 + st * 0.2 + so * 0.2 + m * 0.15 + e * 0.15);
+      return {
+        ...entry,
+        readinessScore: score,
+      };
+    });
+
+    res.json({
+      readinessScore,
+      recommendation,
+      factors,
+      latestCheckIn: latest,
+      trend: trendWithScores,
+    });
+  });
+
+  app.get("/api/volume-analytics", async (_req, res) => {
+    const targets: Record<string, { min: number; max: number; label: string }> = {
+      quads: { min: 10, max: 20, label: "Quadriceps" },
+      chest: { min: 10, max: 20, label: "Chest" },
+      back: { min: 10, max: 20, label: "Back" },
+      shoulders: { min: 8, max: 16, label: "Shoulders" },
+      biceps: { min: 8, max: 14, label: "Biceps" },
+      triceps: { min: 8, max: 14, label: "Triceps" },
+      hamstrings: { min: 8, max: 16, label: "Hamstrings" },
+      glutes: { min: 8, max: 16, label: "Glutes" },
+      calves: { min: 8, max: 16, label: "Calves" },
+      core: { min: 6, max: 12, label: "Core" },
+      traps: { min: 6, max: 12, label: "Traps" },
+      full_body: { min: 0, max: 10, label: "Full Body" },
+    };
+
+    const now = new Date();
+    const startOfCurrentWeek = new Date(now);
+    startOfCurrentWeek.setDate(now.getDate() - 7);
+    const startOfLastWeek = new Date(startOfCurrentWeek);
+    startOfLastWeek.setDate(startOfCurrentWeek.getDate() - 7);
+
+    const allLogs = await storage.getAllWorkoutLogs();
+    const allExercises = await storage.getExercises();
+    const exMap = new Map(allExercises.map(e => [e.id, e]));
+
+    const currentWeekLogs = allLogs.filter(l => l.completedAt && new Date(l.completedAt) >= startOfCurrentWeek);
+    const lastWeekLogs = allLogs.filter(l => l.completedAt && new Date(l.completedAt) >= startOfLastWeek && new Date(l.completedAt) < startOfCurrentWeek);
+
+    const currentWeek: Record<string, number> = {};
+    const lastWeek: Record<string, number> = {};
+
+    for (const log of currentWeekLogs) {
+      const sets = await storage.getSetLogs(log.id);
+      for (const set of sets) {
+        if (!set.completed) continue;
+        const exercise = exMap.get(set.exerciseId);
+        if (!exercise) continue;
+        const mg = exercise.muscleGroup;
+        currentWeek[mg] = (currentWeek[mg] || 0) + 1;
+      }
+    }
+
+    for (const log of lastWeekLogs) {
+      const sets = await storage.getSetLogs(log.id);
+      for (const set of sets) {
+        if (!set.completed) continue;
+        const exercise = exMap.get(set.exerciseId);
+        if (!exercise) continue;
+        const mg = exercise.muscleGroup;
+        lastWeek[mg] = (lastWeek[mg] || 0) + 1;
+      }
+    }
+
+    res.json({ currentWeek, lastWeek, targets });
+  });
+
+  app.get("/api/adherence", async (_req, res) => {
+    const activeProgram = await storage.getActiveUserProgram();
+    if (!activeProgram) {
+      return res.json({
+        completionRate: 0,
+        exerciseCompletionRate: 0,
+        currentStreak: 0,
+        longestStreak: 0,
+        effortScore: 0,
+        totalWorkouts: 0,
+        totalSets: 0,
+        totalVolume: 0,
+        badges: [],
+      });
+    }
+
+    const program = await storage.getProgram(activeProgram.programId);
+    if (!program) {
+      return res.json({
+        completionRate: 0,
+        exerciseCompletionRate: 0,
+        currentStreak: 0,
+        longestStreak: 0,
+        effortScore: 0,
+        totalWorkouts: 0,
+        totalSets: 0,
+        totalVolume: 0,
+        badges: [],
+      });
+    }
+
+    const logs = await storage.getWorkoutLogs(activeProgram.id);
+    const totalWorkouts = logs.length;
+
+    const startDate = activeProgram.startedAt ? new Date(activeProgram.startedAt) : new Date();
+    const now = new Date();
+    const weeksSinceStart = Math.max(1, Math.ceil((now.getTime() - startDate.getTime()) / (7 * 24 * 60 * 60 * 1000)));
+    const expectedSessions = weeksSinceStart * program.daysPerWeek;
+    const completionRate = Math.min(100, Math.round((totalWorkouts / Math.max(1, expectedSessions)) * 100));
+
+    let totalSetsCount = 0;
+    let completedSetsCount = 0;
+    let totalVolume = 0;
+    let hasWeight100 = false;
+    let rpeLoggedCount = 0;
+    const last7Days = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    let recentRpeSum = 0;
+    let recentRpeCount = 0;
+
+    for (const log of logs) {
+      const sets = await storage.getSetLogs(log.id);
+      const isRecent = log.completedAt && new Date(log.completedAt) >= last7Days;
+
+      for (const s of sets) {
+        totalSetsCount++;
+        if (s.completed) completedSetsCount++;
+        totalVolume += (s.weight || 0) * (s.reps || 0);
+        if ((s.weight || 0) >= 100) hasWeight100 = true;
+        if (s.rpe != null) rpeLoggedCount++;
+        if (isRecent && s.completed && s.rpe != null) {
+          recentRpeSum += s.rpe;
+          recentRpeCount++;
+        }
+      }
+    }
+
+    const exerciseCompletionRate = totalSetsCount > 0 ? Math.round((completedSetsCount / totalSetsCount) * 100) : 0;
+    const effortScore = recentRpeCount > 0 ? Math.round((recentRpeSum / recentRpeCount) * 10) : 0;
+
+    const workoutDates = logs
+      .filter(l => l.completedAt)
+      .map(l => new Date(l.completedAt!).getTime())
+      .sort((a, b) => b - a);
+
+    let currentStreak = 0;
+    let longestStreak = 0;
+
+    if (workoutDates.length > 0) {
+      let weekStart = now.getTime();
+      let streak = 0;
+      let checking = true;
+
+      while (checking) {
+        const weekEnd = weekStart;
+        const weekBegin = weekStart - 7 * 24 * 60 * 60 * 1000;
+        const hasWorkout = workoutDates.some(d => d >= weekBegin && d < weekEnd);
+        if (hasWorkout) {
+          streak++;
+        } else {
+          checking = false;
+        }
+        weekStart = weekBegin;
+      }
+      currentStreak = streak;
+
+      let maxStreak = 0;
+      const earliest = workoutDates[workoutDates.length - 1];
+      let scanStart = now.getTime();
+      streak = 0;
+      while (scanStart > earliest - 7 * 24 * 60 * 60 * 1000) {
+        const scanEnd = scanStart;
+        const scanBegin = scanStart - 7 * 24 * 60 * 60 * 1000;
+        const hasWorkout = workoutDates.some(d => d >= scanBegin && d < scanEnd);
+        if (hasWorkout) {
+          streak++;
+          maxStreak = Math.max(maxStreak, streak);
+        } else {
+          streak = 0;
+        }
+        scanStart = scanBegin;
+      }
+      longestStreak = Math.max(maxStreak, currentStreak);
+    }
+
+    const badges = [
+      { id: "first-workout", name: "First Workout", description: "Complete your first workout", unlocked: totalWorkouts >= 1, icon: "Dumbbell" },
+      { id: "week-warrior", name: "Week Warrior", description: "Maintain a 1-week streak", unlocked: currentStreak >= 1, icon: "Shield" },
+      { id: "month-strong", name: "Month Strong", description: "Maintain a 4-week streak", unlocked: currentStreak >= 4, icon: "Award" },
+      { id: "century-club", name: "Century Club", description: "Lift 100+ lbs in a single set", unlocked: hasWeight100, icon: "TrendingUp" },
+      { id: "volume-king", name: "Volume King", description: "Accumulate 100,000 lbs total volume", unlocked: totalVolume >= 100000, icon: "Flame" },
+      { id: "iron-consistency", name: "Iron Consistency", description: "Achieve 90%+ session completion", unlocked: completionRate >= 90, icon: "Target" },
+      { id: "rpe-master", name: "RPE Master", description: "Log RPE on 50+ sets", unlocked: rpeLoggedCount >= 50, icon: "Activity" },
+      { id: "pr-hunter", name: "PR Hunter", description: "Complete 10+ workouts", unlocked: totalWorkouts >= 10, icon: "Trophy" },
+    ];
+
+    res.json({
+      completionRate,
+      exerciseCompletionRate,
+      currentStreak,
+      longestStreak,
+      effortScore,
+      totalWorkouts,
+      totalSets: totalSetsCount,
+      totalVolume,
+      badges,
+    });
   });
 
   app.get("/api/activity", async (_req, res) => {

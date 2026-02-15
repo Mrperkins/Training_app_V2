@@ -12,7 +12,9 @@ import Workout from "@/pages/workout";
 import BodyCompositionPage from "@/pages/body-composition";
 import ExercisesPage from "@/pages/exercises";
 import Activity from "@/pages/activity";
-import { Home, Dumbbell, BarChart3, Sun, Moon, LayoutGrid } from "lucide-react";
+import Recovery from "@/pages/recovery";
+import Volume from "@/pages/volume";
+import { Home, Dumbbell, BarChart3, Sun, Moon, LayoutGrid, Heart } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 function Router() {
@@ -25,6 +27,8 @@ function Router() {
       <Route path="/body" component={BodyCompositionPage} />
       <Route path="/exercises" component={ExercisesPage} />
       <Route path="/activity" component={Activity} />
+      <Route path="/recovery" component={Recovery} />
+      <Route path="/volume" component={Volume} />
       <Route component={NotFound} />
     </Switch>
   );
@@ -47,6 +51,7 @@ function BottomNav() {
     { href: "/workout", icon: Dumbbell, label: "Workouts" },
     { href: "/activity", icon: BarChart3, label: "Activity" },
     { href: "/programs", icon: LayoutGrid, label: "Programs" },
+    { href: "/recovery", icon: Heart, label: "Recovery" },
   ];
 
   return (

@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLocation } from "wouter";
-import { Dumbbell, TrendingUp, Scale, Clock, Flame, ChevronRight, Target, Zap } from "lucide-react";
+import { Dumbbell, TrendingUp, Scale, Clock, Flame, ChevronRight, Target, Zap, Activity } from "lucide-react";
 
 interface DashboardData {
   activeProgram: any;
@@ -28,6 +28,18 @@ interface DashboardData {
   }[];
   latestBody: any;
   bodyEntries: any[];
+}
+
+interface AdherenceData {
+  completionRate: number;
+  exerciseCompletionRate: number;
+  currentStreak: number;
+  longestStreak: number;
+  effortScore: number;
+  totalWorkouts: number;
+  totalSets: number;
+  totalVolume: number;
+  badges: any[];
 }
 
 function ProgressRing({ progress, size = 64, strokeWidth = 5 }: {
@@ -79,6 +91,9 @@ export default function Dashboard() {
   const [, setLocation] = useLocation();
   const { data, isLoading } = useQuery<DashboardData>({
     queryKey: ["/api/dashboard"],
+  });
+  const { data: adherenceData } = useQuery<AdherenceData>({
+    queryKey: ["/api/adherence"],
   });
 
   if (isLoading) {
@@ -178,6 +193,28 @@ export default function Dashboard() {
               </CardContent>
             </Card>
           </div>
+
+          {adherenceData && adherenceData.totalWorkouts > 0 && (
+            <Card data-testid="card-adherence-summary">
+              <CardContent className="p-3 flex items-center justify-between gap-4 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <Flame className="h-4 w-4 text-primary" />
+                  <span className="text-sm font-bold tabular-nums" data-testid="text-dashboard-streak">{adherenceData.currentStreak}</span>
+                  <span className="text-xs text-muted-foreground">wk streak</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="relative">
+                    <ProgressRing progress={adherenceData.completionRate / 100} size={28} strokeWidth={3} />
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      <span className="text-[7px] font-bold tabular-nums">{adherenceData.completionRate}</span>
+                    </div>
+                  </div>
+                  <span className="text-sm font-bold tabular-nums" data-testid="text-dashboard-completion">{adherenceData.completionRate}%</span>
+                  <span className="text-xs text-muted-foreground">completion</span>
+                </div>
+              </CardContent>
+            </Card>
+          )}
 
           {data.todayExercises.length > 0 && (
             <div>
@@ -330,6 +367,17 @@ export default function Dashboard() {
             <div className="min-w-0">
               <p className="text-sm font-medium">Body Stats</p>
               <p className="text-[10px] text-muted-foreground">Track progress</p>
+            </div>
+          </CardContent>
+        </Card>
+        <Card className="hover-elevate cursor-pointer" onClick={() => setLocation("/volume")} data-testid="card-volume-link">
+          <CardContent className="p-4 flex items-center gap-3 flex-wrap">
+            <div className="w-9 h-9 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
+              <Target className="h-4 w-4 text-primary" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-medium">Volume Tracker</p>
+              <p className="text-[10px] text-muted-foreground">Weekly muscle sets</p>
             </div>
           </CardContent>
         </Card>
