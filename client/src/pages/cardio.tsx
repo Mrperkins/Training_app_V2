@@ -12,7 +12,8 @@ import { useToast } from "@/hooks/use-toast";
 import {
   Heart, Zap, Timer, ChevronDown, ChevronUp,
   Play, Activity, Target, TrendingUp, Bike, Footprints,
-  Waves, ArrowRight, Check, Info, RefreshCw
+  Waves, ArrowRight, Info, RefreshCw, Settings, FlaskConical,
+  Check
 } from "lucide-react";
 
 interface Modality {
@@ -99,17 +100,15 @@ interface CardioPlan {
   isActive: boolean;
 }
 
-type TabId = "profile" | "tests" | "plan" | "zones";
-
 const EQUIPMENT_OPTIONS: { id: string; label: string; icon: typeof Bike }[] = [
   { id: "walkingPad", label: "Walking Pad", icon: Footprints },
   { id: "treadmill", label: "Treadmill", icon: Footprints },
-  { id: "outdoorWalkRun", label: "Outdoor Walk/Run", icon: Footprints },
+  { id: "outdoorWalkRun", label: "Outdoor", icon: Footprints },
   { id: "bike", label: "Bike", icon: Bike },
   { id: "assaultBike", label: "Air Bike", icon: Bike },
   { id: "rower", label: "Rower", icon: Waves },
   { id: "stairs", label: "Stairs", icon: TrendingUp },
-  { id: "stairStepper", label: "Stair Stepper", icon: TrendingUp },
+  { id: "stairStepper", label: "Stepper", icon: TrendingUp },
   { id: "elliptical", label: "Elliptical", icon: Activity },
 ];
 
@@ -123,239 +122,357 @@ function vo2Label(vo2: number | null): string {
   return "Elite";
 }
 
-function ProfileSection() {
-  const { data: profile, isLoading } = useQuery<CardioProfile | null>({
+function vo2Color(vo2: number | null): string {
+  if (!vo2) return "text-muted-foreground";
+  if (vo2 < 25) return "text-red-500";
+  if (vo2 < 35) return "text-orange-500";
+  if (vo2 < 42) return "text-yellow-500";
+  if (vo2 < 50) return "text-green-500";
+  if (vo2 < 55) return "text-emerald-500";
+  return "text-cyan-400";
+}
+
+function HeroCard({ profile }: { profile: CardioProfile | null }) {
+  const vo2 = profile?.currentVo2 ?? null;
+  const goal = profile?.goalVo2 ?? null;
+  const progress = vo2 && goal ? Math.min(vo2 / goal, 1) : 0;
+  const circumference = 2 * Math.PI * 52;
+
+  return (
+    <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 p-6" data-testid="card-cardio-hero">
+      <div className="absolute inset-0 bg-gradient-to-tr from-blue-600/10 via-transparent to-cyan-500/10" />
+      <div className="absolute top-0 right-0 w-48 h-48 bg-blue-500/5 rounded-full -translate-y-12 translate-x-12" />
+
+      <div className="relative flex items-center gap-6">
+        <div className="relative shrink-0">
+          <svg width="120" height="120" viewBox="0 0 120 120">
+            <circle cx="60" cy="60" r="52" fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="6" />
+            {vo2 && goal && (
+              <circle
+                cx="60" cy="60" r="52"
+                fill="none"
+                stroke="url(#vo2Gradient)"
+                strokeWidth="6"
+                strokeLinecap="round"
+                strokeDasharray={circumference}
+                strokeDashoffset={circumference * (1 - progress)}
+                transform="rotate(-90 60 60)"
+                className="transition-all duration-1000 ease-out"
+              />
+            )}
+            <defs>
+              <linearGradient id="vo2Gradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#3b82f6" />
+                <stop offset="100%" stopColor="#06b6d4" />
+              </linearGradient>
+            </defs>
+          </svg>
+          <div className="absolute inset-0 flex flex-col items-center justify-center">
+            <span className="text-3xl font-bold text-white tabular-nums" data-testid="text-hero-vo2">
+              {vo2 ? vo2.toFixed(1) : "—"}
+            </span>
+            <span className="text-[10px] text-slate-400 uppercase tracking-wider">VO2max</span>
+          </div>
+        </div>
+
+        <div className="flex-1 min-w-0 space-y-3">
+          <div>
+            <Badge
+              variant="secondary"
+              className={`text-[10px] mb-1.5 ${vo2 ? "bg-white/10 border-white/10 text-white" : "bg-white/5 text-slate-400"}`}
+              data-testid="badge-fitness-level"
+            >
+              {vo2Label(vo2)}
+            </Badge>
+            <p className="text-white text-sm font-medium">
+              {vo2 && goal
+                ? `${Math.round(progress * 100)}% to goal (${goal})`
+                : vo2
+                ? "Set a goal to track progress"
+                : "Run a test to get started"}
+            </p>
+          </div>
+
+          <div className="flex gap-4">
+            {profile?.hrMax && (
+              <div>
+                <p className="text-lg font-bold text-white tabular-nums" data-testid="text-hero-hrmax">{profile.hrMax}</p>
+                <p className="text-[10px] text-slate-400">HR Max</p>
+              </div>
+            )}
+            {profile?.daysPerWeek && (
+              <div>
+                <p className="text-lg font-bold text-white tabular-nums" data-testid="text-hero-days">{profile.daysPerWeek}</p>
+                <p className="text-[10px] text-slate-400">Days/Wk</p>
+              </div>
+            )}
+            {profile?.hrRest && (
+              <div>
+                <p className="text-lg font-bold text-white tabular-nums" data-testid="text-hero-hrrest">{profile.hrRest}</p>
+                <p className="text-[10px] text-slate-400">HR Rest</p>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ZoneStrip({ zones, profile }: { zones: Zones | undefined; profile: CardioProfile | null }) {
+  if (!zones) return null;
+
+  const hasHRR = !!(profile?.hrMax && profile?.hrRest);
+
+  const zoneConfig = [
+    { key: "Z2" as const, label: "Zone 2", color: "from-green-500 to-green-600", textColor: "text-green-500 dark:text-green-400", bgColor: "bg-green-500/10" },
+    { key: "TEMPO" as const, label: "Tempo", color: "from-yellow-500 to-amber-500", textColor: "text-yellow-500 dark:text-yellow-400", bgColor: "bg-yellow-500/10" },
+    { key: "VO2" as const, label: "VO2max", color: "from-red-500 to-rose-600", textColor: "text-red-500 dark:text-red-400", bgColor: "bg-red-500/10" },
+  ];
+
+  return (
+    <div className="space-y-3" data-testid="section-zones">
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-bold uppercase tracking-wider" data-testid="text-zones-heading">Training Zones</h2>
+        <span className="text-[10px] text-muted-foreground">
+          {hasHRR ? "HRR-based" : profile?.hrMax ? "HR Max %" : "RPE only"}
+        </span>
+      </div>
+
+      <div className="grid grid-cols-3 gap-2">
+        {zoneConfig.map(({ key, label, textColor, bgColor }) => {
+          const zone = zones[key];
+          const hrZone = zone.hrBpmFromHrr || zone.hrBpmFromHrMax;
+          return (
+            <Card key={key} className={`${bgColor} border-0`} data-testid={`card-zone-${key}`}>
+              <CardContent className="p-3 text-center space-y-1">
+                <p className={`text-xs font-bold ${textColor}`} data-testid={`text-zone-label-${key}`}>{label}</p>
+                {hrZone ? (
+                  <>
+                    <p className="text-lg font-bold tabular-nums" data-testid={`text-zone-hr-${key}`}>
+                      {hrZone.min}-{hrZone.max}
+                    </p>
+                    <p className="text-[10px] text-muted-foreground">bpm</p>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-lg font-bold tabular-nums" data-testid={`text-zone-rpe-${key}`}>
+                      RPE {zone.rpe.min}-{zone.rpe.max}
+                    </p>
+                    <p className="text-[10px] text-muted-foreground">{zone.rpe.cue}</p>
+                  </>
+                )}
+              </CardContent>
+            </Card>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function SessionCard({ session, dayNumber }: { session: CardioSession; dayNumber: number }) {
+  const typeStyles: Record<string, { accent: string; badge: string; dot: string }> = {
+    Z2_BASE: { accent: "bg-green-500", badge: "bg-green-500/10 text-green-600 dark:text-green-400 border-green-500/20", dot: "bg-green-500" },
+    VO2_HIIT: { accent: "bg-red-500", badge: "bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20", dot: "bg-red-500" },
+    TEMPO: { accent: "bg-yellow-500", badge: "bg-yellow-500/10 text-yellow-600 dark:text-yellow-400 border-yellow-500/20", dot: "bg-yellow-500" },
+  };
+
+  const style = typeStyles[session.type] || { accent: "bg-muted", badge: "bg-muted", dot: "bg-muted" };
+
+  const totalMin = session.structure.warmupMin
+    + (session.structure.steadyMin || 0)
+    + session.structure.cooldownMin
+    + (session.structure.intervals
+      ? session.structure.intervals.reps * (session.structure.intervals.workMin + session.structure.intervals.recoveryMin)
+      : 0);
+
+  return (
+    <Card className="overflow-hidden" data-testid={`card-session-${dayNumber}`}>
+      <div className="flex">
+        <div className={`w-1 shrink-0 ${style.accent}`} />
+        <CardContent className="p-4 space-y-3 flex-1">
+        <div className="flex items-start justify-between gap-2">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <Badge variant="outline" className={`text-[10px] ${style.badge}`} data-testid={`badge-session-type-${dayNumber}`}>
+                {session.type === "Z2_BASE" ? "Zone 2" : session.type === "VO2_HIIT" ? "VO2 HIIT" : "Tempo"}
+              </Badge>
+              <span className="text-[10px] text-muted-foreground">Day {dayNumber}</span>
+            </div>
+            <p className="text-sm font-semibold" data-testid={`text-session-title-${dayNumber}`}>{session.title}</p>
+          </div>
+          <div className="text-right shrink-0">
+            <p className="text-lg font-bold tabular-nums">{totalMin}</p>
+            <p className="text-[10px] text-muted-foreground">min</p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 text-[10px] text-muted-foreground flex-wrap">
+          <span className="flex items-center gap-1">
+            <Timer className="h-3 w-3" />
+            {session.structure.warmupMin}m warm-up
+          </span>
+          <span className="text-border">·</span>
+          {session.structure.steadyMin ? (
+            <>
+              <span>{session.structure.steadyMin}m steady</span>
+              <span className="text-border">·</span>
+            </>
+          ) : null}
+          {session.structure.intervals ? (
+            <>
+              <span>{session.structure.intervals.reps}×{session.structure.intervals.workMin}m on / {session.structure.intervals.recoveryMin}m off</span>
+              <span className="text-border">·</span>
+            </>
+          ) : null}
+          <span>{session.structure.cooldownMin}m cooldown</span>
+        </div>
+
+        {Object.entries(session.cues).length > 0 && (
+          <div className="space-y-1 pt-1">
+            {Object.entries(session.cues).map(([key, cue]) => (
+              <div key={key} className="flex items-start gap-2">
+                <ArrowRight className="h-3 w-3 text-muted-foreground shrink-0 mt-0.5" />
+                <p className="text-[11px] text-muted-foreground" data-testid={`text-cue-${dayNumber}-${key}`}>{cue}</p>
+              </div>
+            ))}
+          </div>
+        )}
+      </CardContent>
+      </div>
+    </Card>
+  );
+}
+
+function PlanSection() {
+  const { data: plan, isLoading } = useQuery<CardioPlan | null>({
+    queryKey: ["/api/cardio/plan"],
+  });
+  const { data: profile } = useQuery<CardioProfile | null>({
     queryKey: ["/api/cardio/profile"],
   });
-  const { data: modalities } = useQuery<Modality[]>({
-    queryKey: ["/api/cardio/modalities"],
-  });
-
   const { toast } = useToast();
+  const [expandedWeek, setExpandedWeek] = useState<number | null>(null);
 
-  const [equipment, setEquipment] = useState<string[]>([]);
-  const [preferredModality, setPreferredModality] = useState<string>("");
-  const [hrMax, setHrMax] = useState("");
-  const [hrRest, setHrRest] = useState("");
-  const [currentVo2, setCurrentVo2] = useState("");
-  const [goalVo2, setGoalVo2] = useState("");
-  const [daysPerWeek, setDaysPerWeek] = useState("3");
-  const [age, setAge] = useState("");
-  const [sex, setSex] = useState("");
-  const [weightLb, setWeightLb] = useState("");
-  const [initialized, setInitialized] = useState(false);
-
-  if (!initialized && profile && !isLoading) {
-    setEquipment(profile.equipment || []);
-    setPreferredModality(profile.preferredModality || "");
-    setHrMax(profile.hrMax ? String(profile.hrMax) : "");
-    setHrRest(profile.hrRest ? String(profile.hrRest) : "");
-    setCurrentVo2(profile.currentVo2 ? String(profile.currentVo2) : "");
-    setGoalVo2(profile.goalVo2 ? String(profile.goalVo2) : "");
-    setDaysPerWeek(String(profile.daysPerWeek || 3));
-    setAge(profile.age ? String(profile.age) : "");
-    setSex(profile.sex || "");
-    setWeightLb(profile.weightLb ? String(profile.weightLb) : "");
-    setInitialized(true);
-  }
-
-  if (!initialized && !profile && !isLoading) {
-    setInitialized(true);
-  }
-
-  const saveMutation = useMutation({
+  const generateMutation = useMutation({
     mutationFn: async () => {
-      await apiRequest("POST", "/api/cardio/profile", {
-        equipment,
-        preferredModality: preferredModality || null,
-        hrMax: hrMax ? parseInt(hrMax) : null,
-        hrRest: hrRest ? parseInt(hrRest) : null,
-        currentVo2: currentVo2 ? parseFloat(currentVo2) : null,
-        goalVo2: goalVo2 ? parseFloat(goalVo2) : null,
-        daysPerWeek: parseInt(daysPerWeek) || 3,
-        age: age ? parseInt(age) : null,
-        sex: sex || null,
-        weightLb: weightLb ? parseFloat(weightLb) : null,
-      });
+      const res = await apiRequest("POST", "/api/cardio/generate-plan");
+      return res.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/cardio/profile"] });
-      toast({ title: "Profile saved" });
+      queryClient.invalidateQueries({ queryKey: ["/api/cardio/plan"] });
+      toast({ title: "Cardio plan generated" });
     },
     onError: () => {
-      toast({ title: "Failed to save profile", variant: "destructive" });
+      toast({ title: "Save your profile first", variant: "destructive" });
     },
   });
-
-  const toggleEquipment = (id: string) => {
-    setEquipment(prev =>
-      prev.includes(id) ? prev.filter(e => e !== id) : [...prev, id]
-    );
-  };
 
   if (isLoading) {
     return (
-      <div className="space-y-4">
-        <Skeleton className="h-8 w-48" />
+      <div className="space-y-3">
+        <Skeleton className="h-6 w-40" />
         <Skeleton className="h-32 w-full" />
-        <Skeleton className="h-24 w-full" />
       </div>
     );
   }
 
+  if (!profile) return null;
+
   return (
-    <div className="space-y-5">
-      <div className="space-y-1">
-        <h2 className="text-lg font-bold" data-testid="text-profile-heading">Cardio Profile</h2>
-        <p className="text-xs text-muted-foreground">Set up your equipment and training preferences</p>
+    <div className="space-y-4" data-testid="section-plan">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-sm font-bold uppercase tracking-wider" data-testid="text-plan-heading">
+          {plan ? "Training Plan" : "Cardio Plan"}
+        </h2>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-8 text-xs gap-1.5"
+          onClick={() => generateMutation.mutate()}
+          disabled={generateMutation.isPending}
+          data-testid="button-generate-plan"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${generateMutation.isPending ? "animate-spin" : ""}`} />
+          {plan ? "Regenerate" : "Generate Plan"}
+        </Button>
       </div>
 
-      <div className="space-y-3">
-        <Label className="text-xs font-bold uppercase tracking-wider">Available Equipment</Label>
-        <div className="grid grid-cols-3 gap-2">
-          {EQUIPMENT_OPTIONS.map((eq) => {
-            const selected = equipment.includes(eq.id);
-            const EqIcon = eq.icon;
-            return (
-              <Button
-                key={eq.id}
-                variant={selected ? "secondary" : "ghost"}
-                className={`flex flex-col items-center gap-1 h-auto py-3 toggle-elevate ${selected ? "toggle-elevated" : ""}`}
-                onClick={() => toggleEquipment(eq.id)}
-                data-testid={`button-equip-${eq.id}`}
-              >
-                <EqIcon className="h-4 w-4" />
-                <span className="text-[10px] leading-tight text-center">{eq.label}</span>
-              </Button>
-            );
-          })}
-        </div>
-      </div>
-
-      {equipment.length > 0 && modalities && (
-        <div className="space-y-2">
-          <Label className="text-xs font-bold uppercase tracking-wider">Preferred Modality</Label>
-          <Select value={preferredModality} onValueChange={setPreferredModality}>
-            <SelectTrigger data-testid="select-preferred-modality">
-              <SelectValue placeholder="Auto-select best option" />
-            </SelectTrigger>
-            <SelectContent>
-              {modalities
-                .filter(m => equipment.includes(m.id))
-                .map(m => (
-                  <SelectItem key={m.id} value={m.id}>{m.displayName}</SelectItem>
-                ))}
-            </SelectContent>
-          </Select>
+      {plan && plan.meta && (
+        <div className="flex gap-4 px-1">
+          <div>
+            <p className="text-xl font-bold tabular-nums" data-testid="text-plan-weeks">{(plan.meta as any).weeks}</p>
+            <p className="text-[10px] text-muted-foreground">Weeks</p>
+          </div>
+          <div>
+            <p className="text-xl font-bold tabular-nums" data-testid="text-plan-days">{(plan.meta as any).daysPerWeek}</p>
+            <p className="text-[10px] text-muted-foreground">Days/Wk</p>
+          </div>
+          <div>
+            <p className="text-sm font-semibold mt-0.5" data-testid="text-plan-modality">{(plan.meta as any).modality}</p>
+            <p className="text-[10px] text-muted-foreground">Modality</p>
+          </div>
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-3">
-        <div className="space-y-1.5">
-          <Label className="text-xs">Max Heart Rate</Label>
-          <Input
-            type="number"
-            placeholder="e.g. 190"
-            value={hrMax}
-            onChange={e => setHrMax(e.target.value)}
-            data-testid="input-hr-max"
-          />
-        </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs">Resting Heart Rate</Label>
-          <Input
-            type="number"
-            placeholder="e.g. 60"
-            value={hrRest}
-            onChange={e => setHrRest(e.target.value)}
-            data-testid="input-hr-rest"
-          />
-        </div>
-      </div>
+      {plan && plan.plan && (
+        <div className="space-y-2">
+          {(Array.isArray(plan.plan) ? plan.plan : Object.values(plan.plan) as WeekPlan[]).map((week: WeekPlan) => {
+            const isExpanded = expandedWeek === week.week;
+            const sessions = Array.isArray(week.sessions) ? week.sessions : Object.values(week.sessions || {}) as CardioSession[];
+            return (
+              <div key={week.week} data-testid={`card-week-${week.week}`}>
+                <button
+                  className="w-full flex items-center justify-between gap-2 py-2.5 px-1 rounded-lg transition-colors"
+                  onClick={() => setExpandedWeek(isExpanded ? null : week.week)}
+                  data-testid={`button-week-toggle-${week.week}`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span className="text-sm font-bold" data-testid={`text-week-label-${week.week}`}>
+                      Week {week.week}
+                    </span>
+                    {week.deload && (
+                      <Badge variant="secondary" className="text-[10px]" data-testid={`badge-deload-${week.week}`}>Deload</Badge>
+                    )}
+                    {week.retestSuggestion && (
+                      <Badge variant="outline" className="text-[10px] bg-primary/10 text-primary border-primary/20" data-testid={`badge-retest-${week.week}`}>Retest</Badge>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-muted-foreground">{sessions.length} sessions</span>
+                    {isExpanded ? <ChevronUp className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
+                  </div>
+                </button>
 
-      <div className="grid grid-cols-2 gap-3">
-        <div className="space-y-1.5">
-          <Label className="text-xs">Current VO2max</Label>
-          <Input
-            type="number"
-            placeholder="Run a test below"
-            value={currentVo2}
-            onChange={e => setCurrentVo2(e.target.value)}
-            data-testid="input-current-vo2"
-          />
+                {isExpanded && (
+                  <div className="space-y-2 pb-2">
+                    {sessions.map((session: CardioSession, idx: number) => (
+                      <SessionCard key={idx} session={session} dayNumber={idx + 1} />
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs">Goal VO2max</Label>
-          <Input
-            type="number"
-            placeholder="e.g. 50"
-            value={goalVo2}
-            onChange={e => setGoalVo2(e.target.value)}
-            data-testid="input-goal-vo2"
-          />
-        </div>
-      </div>
+      )}
 
-      <div className="grid grid-cols-3 gap-3">
-        <div className="space-y-1.5">
-          <Label className="text-xs">Age</Label>
-          <Input
-            type="number"
-            placeholder="e.g. 30"
-            value={age}
-            onChange={e => setAge(e.target.value)}
-            data-testid="input-age"
-          />
-        </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs">Sex</Label>
-          <Select value={sex} onValueChange={setSex}>
-            <SelectTrigger data-testid="select-sex">
-              <SelectValue placeholder="--" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="M">Male</SelectItem>
-              <SelectItem value="F">Female</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs">Weight (lb)</Label>
-          <Input
-            type="number"
-            placeholder="e.g. 180"
-            value={weightLb}
-            onChange={e => setWeightLb(e.target.value)}
-            data-testid="input-weight-lb"
-          />
-        </div>
-      </div>
-
-      <div className="space-y-1.5">
-        <Label className="text-xs">Cardio Days / Week</Label>
-        <div className="flex gap-1.5">
-          {[3, 4, 5, 6].map(d => (
+      {!plan && (
+        <Card className="border-dashed">
+          <CardContent className="p-6 text-center space-y-3">
+            <Zap className="h-8 w-8 mx-auto text-muted-foreground/50" />
+            <p className="text-sm text-muted-foreground">Generate a personalized cardio plan based on your profile</p>
             <Button
-              key={d}
-              variant={parseInt(daysPerWeek) === d ? "secondary" : "ghost"}
-              className={`flex-1 toggle-elevate ${parseInt(daysPerWeek) === d ? "toggle-elevated" : ""}`}
-              onClick={() => setDaysPerWeek(String(d))}
-              data-testid={`button-days-${d}`}
+              onClick={() => generateMutation.mutate()}
+              disabled={generateMutation.isPending}
+              data-testid="button-generate-plan-empty"
             >
-              {d}
+              {generateMutation.isPending ? "Generating..." : "Generate Plan"}
             </Button>
-          ))}
-        </div>
-      </div>
-
-      <Button
-        className="w-full"
-        onClick={() => saveMutation.mutate()}
-        disabled={saveMutation.isPending || equipment.length === 0}
-        data-testid="button-save-profile"
-      >
-        {saveMutation.isPending ? "Saving..." : "Save Profile"}
-      </Button>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }
@@ -374,6 +491,7 @@ function TestsSection() {
   const { toast } = useToast();
   const [selectedTest, setSelectedTest] = useState<string | null>(null);
   const [inputs, setInputs] = useState<Record<string, string>>({});
+  const [showHistory, setShowHistory] = useState(false);
 
   const runTestMutation = useMutation({
     mutationFn: async () => {
@@ -397,7 +515,7 @@ function TestsSection() {
       if (data.estimatedVo2) {
         toast({ title: `VO2max estimated: ${data.estimatedVo2} ml/kg/min` });
       } else {
-        toast({ title: "Test recorded", variant: "destructive" });
+        toast({ title: "Test recorded" });
       }
       setSelectedTest(null);
       setInputs({});
@@ -410,96 +528,64 @@ function TestsSection() {
   const selectedTestMeta = tests?.find(t => t.id === selectedTest);
 
   const INPUT_LABELS: Record<string, string> = {
-    distance_meters: "Distance (meters)",
-    time_minutes: "Time (minutes)",
+    distance_meters: "Distance (m)",
+    time_minutes: "Time (min)",
     hr_end_bpm: "End HR (bpm)",
-    hr_15sec_post_bpm: "Post-exercise HR (bpm)",
+    hr_15sec_post_bpm: "Post HR (bpm)",
     age: "Age",
     sex: "Sex (M/F)",
-    weight_kg_or_lb: "Weight (lb or kg)",
+    weight_kg_or_lb: "Weight (lb)",
+  };
+
+  const TEST_INSTRUCTIONS: Record<string, string> = {
+    cooper12min: "Warm up 10-15 min easy. Cover as much distance as possible in 12:00 at a hard sustainable effort. Record distance.",
+    run1_5mile: "Warm up 10-15 min easy. Run 1.5 miles as fast as you can sustain. Record total time.",
+    rockport1mileWalk: "Walk 1 mile as fast as possible without jogging. Record time and heart rate immediately at finish.",
+    queensCollegeStep: "Step up/down for 3 minutes at a steady cadence. Measure HR immediately after and enter BPM.",
   };
 
   return (
-    <div className="space-y-5">
-      <div className="space-y-1">
-        <h2 className="text-lg font-bold" data-testid="text-tests-heading">Fitness Tests</h2>
-        <p className="text-xs text-muted-foreground">Run a test to estimate your VO2max</p>
-      </div>
+    <div className="space-y-4" data-testid="section-tests">
+      <h2 className="text-sm font-bold uppercase tracking-wider" data-testid="text-tests-heading">Fitness Tests</h2>
 
-      {profile?.currentVo2 && (
-        <Card data-testid="card-current-vo2">
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div>
-                <p className="text-xs text-muted-foreground">Current VO2max</p>
-                <p className="text-3xl font-bold tabular-nums" data-testid="text-current-vo2-value">
-                  {profile.currentVo2}
-                </p>
-                <p className="text-xs text-muted-foreground">ml/kg/min</p>
-              </div>
-              <Badge variant="secondary" data-testid="badge-vo2-level">{vo2Label(profile.currentVo2)}</Badge>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      <div className="space-y-2">
-        {tests?.map(test => (
-          <Card
-            key={test.id}
-            className={`hover-elevate cursor-pointer ${selectedTest === test.id ? "ring-2 ring-primary" : ""}`}
-            onClick={() => {
-              if (selectedTest === test.id) {
-                setSelectedTest(null);
-                setInputs({});
-              } else {
-                setSelectedTest(test.id);
-                const prefill: Record<string, string> = {};
-                if (test.inputs.includes("age") && profile?.age) prefill.age = String(profile.age);
-                if (test.inputs.includes("sex") && profile?.sex) prefill.sex = profile.sex;
-                if (test.inputs.includes("weight_kg_or_lb") && profile?.weightLb) prefill.weight_kg_or_lb = String(profile.weightLb);
-                setInputs(prefill);
-              }
-            }}
-            data-testid={`card-test-${test.id}`}
-          >
-            <CardContent className="p-3">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-2.5 flex-wrap">
-                  <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-                    <Play className="h-3.5 w-3.5 text-primary" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-medium" data-testid={`text-test-name-${test.id}`}>{test.name}</p>
-                    <p className="text-[10px] text-muted-foreground">
-                      Retest every {test.recommendedRetestWeeks} weeks
-                    </p>
-                  </div>
-                </div>
-                {selectedTest === test.id ? (
-                  <ChevronUp className="h-4 w-4 text-muted-foreground" />
-                ) : (
-                  <ChevronDown className="h-4 w-4 text-muted-foreground" />
-                )}
-              </div>
-            </CardContent>
-          </Card>
-        ))}
+      <div className="grid grid-cols-2 gap-2">
+        {tests?.map(test => {
+          const isSelected = selectedTest === test.id;
+          return (
+            <Button
+              key={test.id}
+              variant={isSelected ? "secondary" : "outline"}
+              className={`h-auto py-3 flex flex-col items-center gap-1.5 ${isSelected ? "ring-2 ring-primary" : ""}`}
+              onClick={() => {
+                if (isSelected) {
+                  setSelectedTest(null);
+                  setInputs({});
+                } else {
+                  setSelectedTest(test.id);
+                  const prefill: Record<string, string> = {};
+                  if (test.inputs.includes("age") && profile?.age) prefill.age = String(profile.age);
+                  if (test.inputs.includes("sex") && profile?.sex) prefill.sex = profile.sex;
+                  if (test.inputs.includes("weight_kg_or_lb") && profile?.weightLb) prefill.weight_kg_or_lb = String(profile.weightLb);
+                  setInputs(prefill);
+                }
+              }}
+              data-testid={`button-test-${test.id}`}
+            >
+              <Play className="h-4 w-4" />
+              <span className="text-[11px] leading-tight text-center">{test.name}</span>
+            </Button>
+          );
+        })}
       </div>
 
       {selectedTest && selectedTestMeta && (
         <Card data-testid="card-test-form">
           <CardContent className="p-4 space-y-4">
-            <div className="p-3 bg-muted/50 rounded-md">
-              <div className="flex items-start gap-2">
-                <Info className="h-4 w-4 text-muted-foreground shrink-0 mt-0.5" />
-                <p className="text-xs text-muted-foreground" data-testid="text-test-instructions">
-                  {selectedTestMeta.id === "cooper12min" && "Warm up 10-15 min easy. Cover as much distance as possible in 12:00 at a hard sustainable effort. Record distance."}
-                  {selectedTestMeta.id === "run1_5mile" && "Warm up 10-15 min easy. Run 1.5 miles as fast as you can sustain. Record total time."}
-                  {selectedTestMeta.id === "rockport1mileWalk" && "Walk 1 mile as fast as possible without jogging. Record time and heart rate immediately at finish."}
-                  {selectedTestMeta.id === "queensCollegeStep" && "Step up/down for 3 minutes at a steady cadence. Measure HR immediately after and enter BPM."}
-                </p>
-              </div>
+            <div className="flex items-start gap-2 p-3 bg-muted/50 rounded-lg">
+              <Info className="h-4 w-4 text-muted-foreground shrink-0 mt-0.5" />
+              <p className="text-xs text-muted-foreground" data-testid="text-test-instructions">
+                {TEST_INSTRUCTIONS[selectedTestMeta.id] || "Complete the test and enter your results below."}
+              </p>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -534,19 +620,27 @@ function TestsSection() {
               disabled={runTestMutation.isPending || selectedTestMeta.inputs.some(k => !inputs[k])}
               data-testid="button-run-test"
             >
-              {runTestMutation.isPending ? "Running..." : "Calculate VO2max"}
+              {runTestMutation.isPending ? "Calculating..." : "Calculate VO2max"}
             </Button>
           </CardContent>
         </Card>
       )}
 
       {!resultsLoading && testResults && testResults.length > 0 && (
-        <div className="space-y-2">
-          <h3 className="text-sm font-bold uppercase tracking-wider" data-testid="text-test-history-label">Test History</h3>
-          {testResults.map(result => (
-            <Card key={result.id} data-testid={`card-test-result-${result.id}`}>
-              <CardContent className="p-3">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div>
+          <button
+            className="flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground transition-colors py-1"
+            onClick={() => setShowHistory(!showHistory)}
+            data-testid="button-toggle-test-history"
+          >
+            {showHistory ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+            Test History ({testResults.length})
+          </button>
+
+          {showHistory && (
+            <div className="space-y-2 mt-2">
+              {testResults.map(result => (
+                <div key={result.id} className="flex items-center justify-between py-2 px-1 border-b border-border last:border-0" data-testid={`row-test-result-${result.id}`}>
                   <div>
                     <p className="text-sm font-medium" data-testid={`text-result-name-${result.id}`}>{result.testName}</p>
                     <p className="text-[10px] text-muted-foreground">
@@ -555,302 +649,232 @@ function TestsSection() {
                   </div>
                   {result.estimatedVo2 && (
                     <div className="text-right">
-                      <p className="text-lg font-bold tabular-nums" data-testid={`text-result-vo2-${result.id}`}>{result.estimatedVo2}</p>
+                      <p className={`text-lg font-bold tabular-nums ${vo2Color(result.estimatedVo2)}`} data-testid={`text-result-vo2-${result.id}`}>
+                        {result.estimatedVo2}
+                      </p>
                       <p className="text-[10px] text-muted-foreground">ml/kg/min</p>
                     </div>
                   )}
                 </div>
-              </CardContent>
-            </Card>
-          ))}
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>
   );
 }
 
-function ZonesSection() {
-  const { data: zones, isLoading } = useQuery<Zones>({
-    queryKey: ["/api/cardio/zones"],
-  });
-  const { data: profile } = useQuery<CardioProfile | null>({
+function SettingsSection() {
+  const { data: profile, isLoading } = useQuery<CardioProfile | null>({
     queryKey: ["/api/cardio/profile"],
   });
-
-  if (isLoading) {
-    return (
-      <div className="space-y-4">
-        <Skeleton className="h-8 w-40" />
-        <Skeleton className="h-24 w-full" />
-        <Skeleton className="h-24 w-full" />
-        <Skeleton className="h-24 w-full" />
-      </div>
-    );
-  }
-
-  if (!zones) {
-    return (
-      <div className="text-center py-12">
-        <p className="text-sm text-muted-foreground" data-testid="text-zones-empty">Save your profile first to see training zones</p>
-      </div>
-    );
-  }
-
-  const hasHR = !!(profile?.hrMax);
-  const hasHRR = !!(profile?.hrMax && profile?.hrRest);
-
-  const zoneConfig: { key: keyof Zones; label: string; color: string; bgColor: string }[] = [
-    { key: "Z2", label: "Zone 2 (Base)", color: "text-green-500 dark:text-green-400", bgColor: "bg-green-500/10" },
-    { key: "TEMPO", label: "Tempo", color: "text-yellow-500 dark:text-yellow-400", bgColor: "bg-yellow-500/10" },
-    { key: "VO2", label: "VO2max", color: "text-red-500 dark:text-red-400", bgColor: "bg-red-500/10" },
-  ];
-
-  return (
-    <div className="space-y-5">
-      <div className="space-y-1">
-        <h2 className="text-lg font-bold" data-testid="text-zones-heading">Training Zones</h2>
-        <p className="text-xs text-muted-foreground">
-          {hasHRR ? "Using Heart Rate Reserve (Karvonen)" : hasHR ? "Using HR Max %" : "Using RPE only"}
-        </p>
-      </div>
-
-      {zoneConfig.map(({ key, label, color, bgColor }) => {
-        const zone = zones[key];
-        return (
-          <Card key={key} data-testid={`card-zone-${key}`}>
-            <CardContent className="p-4 space-y-3">
-              <div className="flex items-center gap-2 flex-wrap">
-                <div className={`w-3 h-3 rounded-full ${bgColor}`} />
-                <p className={`text-sm font-bold ${color}`} data-testid={`text-zone-label-${key}`}>{label}</p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1">RPE</p>
-                  <p className="text-lg font-bold tabular-nums" data-testid={`text-zone-rpe-${key}`}>
-                    {zone.rpe.min}-{zone.rpe.max}
-                  </p>
-                  <p className="text-[10px] text-muted-foreground">{zone.rpe.cue}</p>
-                </div>
-
-                {zone.hrBpmFromHrr ? (
-                  <div>
-                    <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1">HR (HRR)</p>
-                    <p className="text-lg font-bold tabular-nums" data-testid={`text-zone-hr-${key}`}>
-                      {zone.hrBpmFromHrr.min}-{zone.hrBpmFromHrr.max}
-                    </p>
-                    <p className="text-[10px] text-muted-foreground">bpm</p>
-                  </div>
-                ) : zone.hrBpmFromHrMax ? (
-                  <div>
-                    <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1">HR (Max%)</p>
-                    <p className="text-lg font-bold tabular-nums" data-testid={`text-zone-hr-${key}`}>
-                      {zone.hrBpmFromHrMax.min}-{zone.hrBpmFromHrMax.max}
-                    </p>
-                    <p className="text-[10px] text-muted-foreground">bpm</p>
-                  </div>
-                ) : null}
-              </div>
-            </CardContent>
-          </Card>
-        );
-      })}
-    </div>
-  );
-}
-
-function PlanSection() {
-  const { data: plan, isLoading } = useQuery<CardioPlan | null>({
-    queryKey: ["/api/cardio/plan"],
+  const { data: modalities } = useQuery<Modality[]>({
+    queryKey: ["/api/cardio/modalities"],
   });
-  const { data: profile } = useQuery<CardioProfile | null>({
-    queryKey: ["/api/cardio/profile"],
-  });
+
   const { toast } = useToast();
-  const [expandedWeek, setExpandedWeek] = useState<number | null>(null);
+  const [isOpen, setIsOpen] = useState(false);
 
-  const generateMutation = useMutation({
+  const [equipment, setEquipment] = useState<string[]>([]);
+  const [preferredModality, setPreferredModality] = useState<string>("");
+  const [hrMax, setHrMax] = useState("");
+  const [hrRest, setHrRest] = useState("");
+  const [currentVo2, setCurrentVo2] = useState("");
+  const [goalVo2, setGoalVo2] = useState("");
+  const [daysPerWeek, setDaysPerWeek] = useState("3");
+  const [age, setAge] = useState("");
+  const [sex, setSex] = useState("");
+  const [weightLb, setWeightLb] = useState("");
+  const [initialized, setInitialized] = useState(false);
+
+  if (!initialized && profile && !isLoading) {
+    setEquipment(profile.equipment || []);
+    setPreferredModality(profile.preferredModality || "");
+    setHrMax(profile.hrMax ? String(profile.hrMax) : "");
+    setHrRest(profile.hrRest ? String(profile.hrRest) : "");
+    setCurrentVo2(profile.currentVo2 ? String(profile.currentVo2) : "");
+    setGoalVo2(profile.goalVo2 ? String(profile.goalVo2) : "");
+    setDaysPerWeek(String(profile.daysPerWeek || 3));
+    setAge(profile.age ? String(profile.age) : "");
+    setSex(profile.sex || "");
+    setWeightLb(profile.weightLb ? String(profile.weightLb) : "");
+    setInitialized(true);
+  }
+
+  if (!initialized && !profile && !isLoading) {
+    setInitialized(true);
+    setIsOpen(true);
+  }
+
+  const saveMutation = useMutation({
     mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/cardio/generate-plan");
-      return res.json();
+      await apiRequest("POST", "/api/cardio/profile", {
+        equipment,
+        preferredModality: preferredModality || null,
+        hrMax: hrMax ? parseInt(hrMax) : null,
+        hrRest: hrRest ? parseInt(hrRest) : null,
+        currentVo2: currentVo2 ? parseFloat(currentVo2) : null,
+        goalVo2: goalVo2 ? parseFloat(goalVo2) : null,
+        daysPerWeek: parseInt(daysPerWeek) || 3,
+        age: age ? parseInt(age) : null,
+        sex: sex || null,
+        weightLb: weightLb ? parseFloat(weightLb) : null,
+      });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/cardio/plan"] });
-      toast({ title: "Cardio plan generated" });
+      queryClient.invalidateQueries({ queryKey: ["/api/cardio/profile"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/cardio/zones"] });
+      toast({ title: "Profile saved" });
     },
     onError: () => {
-      toast({ title: "Save your profile first", variant: "destructive" });
+      toast({ title: "Failed to save", variant: "destructive" });
     },
   });
 
-  if (isLoading) {
-    return (
-      <div className="space-y-4">
-        <Skeleton className="h-8 w-48" />
-        <Skeleton className="h-40 w-full" />
-      </div>
+  const toggleEquipment = (id: string) => {
+    setEquipment(prev =>
+      prev.includes(id) ? prev.filter(e => e !== id) : [...prev, id]
     );
-  }
-
-  if (!profile) {
-    return (
-      <div className="text-center py-12">
-        <p className="text-sm text-muted-foreground" data-testid="text-plan-no-profile">Set up your profile first</p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-5">
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div className="space-y-1">
-          <h2 className="text-lg font-bold" data-testid="text-plan-heading">Cardio Plan</h2>
-          <p className="text-xs text-muted-foreground">
-            {plan ? `${(plan.meta as any)?.weeks || 0}-week program` : "Generate a plan based on your profile"}
-          </p>
-        </div>
-        <Button
-          variant="secondary"
-          onClick={() => generateMutation.mutate()}
-          disabled={generateMutation.isPending}
-          data-testid="button-generate-plan"
-        >
-          <RefreshCw className={`h-4 w-4 mr-1.5 ${generateMutation.isPending ? "animate-spin" : ""}`} />
-          {plan ? "Regenerate" : "Generate"}
-        </Button>
-      </div>
-
-      {plan && plan.meta && (
-        <Card data-testid="card-plan-summary">
-          <CardContent className="p-4">
-            <div className="grid grid-cols-3 gap-3 text-center">
-              <div>
-                <p className="text-2xl font-bold tabular-nums" data-testid="text-plan-weeks">{(plan.meta as any).weeks}</p>
-                <p className="text-[10px] text-muted-foreground">Weeks</p>
-              </div>
-              <div>
-                <p className="text-2xl font-bold tabular-nums" data-testid="text-plan-days">{(plan.meta as any).daysPerWeek}</p>
-                <p className="text-[10px] text-muted-foreground">Days/Week</p>
-              </div>
-              <div>
-                <p className="text-sm font-medium" data-testid="text-plan-modality">{(plan.meta as any).modality}</p>
-                <p className="text-[10px] text-muted-foreground">Modality</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {plan && plan.plan && (
-        <div className="space-y-2">
-          {(Array.isArray(plan.plan) ? plan.plan : Object.values(plan.plan) as WeekPlan[]).map((week: WeekPlan) => (
-            <Card
-              key={week.week}
-              className="hover-elevate cursor-pointer"
-              onClick={() => setExpandedWeek(expandedWeek === week.week ? null : week.week)}
-              data-testid={`card-week-${week.week}`}
-            >
-              <CardContent className="p-3">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-2.5 flex-wrap">
-                    <p className="text-sm font-bold" data-testid={`text-week-label-${week.week}`}>
-                      Week {week.week}
-                    </p>
-                    {week.deload && (
-                      <Badge variant="secondary" className="text-[10px]" data-testid={`badge-deload-${week.week}`}>
-                        Deload
-                      </Badge>
-                    )}
-                    {week.retestSuggestion && (
-                      <Badge variant="outline" className="text-[10px] bg-primary/10 text-primary border-primary/20" data-testid={`badge-retest-${week.week}`}>
-                        Retest
-                      </Badge>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs text-muted-foreground">{(Array.isArray(week.sessions) ? week.sessions : Object.values(week.sessions || {})).length} sessions</span>
-                    {expandedWeek === week.week ? (
-                      <ChevronUp className="h-4 w-4 text-muted-foreground" />
-                    ) : (
-                      <ChevronDown className="h-4 w-4 text-muted-foreground" />
-                    )}
-                  </div>
-                </div>
-
-                {expandedWeek === week.week && (
-                  <div className="mt-3 space-y-2" onClick={e => e.stopPropagation()}>
-                    {(Array.isArray(week.sessions) ? week.sessions : Object.values(week.sessions || {}) as CardioSession[]).map((session: CardioSession, idx: number) => (
-                      <SessionCard key={idx} session={session} dayNumber={idx + 1} />
-                    ))}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function SessionCard({ session, dayNumber }: { session: CardioSession; dayNumber: number }) {
-  const typeColors: Record<string, string> = {
-    Z2_BASE: "bg-green-500/10 text-green-600 dark:text-green-400 border-green-500/20",
-    VO2_HIIT: "bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20",
-    TEMPO: "bg-yellow-500/10 text-yellow-600 dark:text-yellow-400 border-yellow-500/20",
   };
 
-  const badgeClass = typeColors[session.type] || "bg-muted text-muted-foreground";
+  if (isLoading) {
+    return <Skeleton className="h-10 w-full" />;
+  }
 
-  const totalMin = session.structure.warmupMin
-    + (session.structure.steadyMin || 0)
-    + session.structure.cooldownMin
-    + (session.structure.intervals
-      ? session.structure.intervals.reps * (session.structure.intervals.workMin + session.structure.intervals.recoveryMin)
-      : 0);
+  const hasProfile = !!profile;
 
   return (
-    <div className="rounded-md border border-border p-3 space-y-2" data-testid={`card-session-${dayNumber}`}>
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-[10px] text-muted-foreground">Day {dayNumber}</span>
-          <Badge variant="outline" className={`text-[10px] ${badgeClass}`} data-testid={`badge-session-type-${dayNumber}`}>
-            {session.type === "Z2_BASE" ? "Zone 2" : session.type === "VO2_HIIT" ? "VO2 HIIT" : "Tempo"}
-          </Badge>
-        </div>
-        <span className="text-xs text-muted-foreground tabular-nums">{totalMin} min</span>
-      </div>
-
-      <p className="text-sm font-medium" data-testid={`text-session-title-${dayNumber}`}>{session.title}</p>
-
-      <div className="flex items-center gap-3 flex-wrap text-[10px] text-muted-foreground">
-        <span className="flex items-center gap-1">
-          <Timer className="h-3 w-3" />
-          {session.structure.warmupMin}min warm-up
-        </span>
-        {session.structure.steadyMin && (
-          <span>{session.structure.steadyMin}min steady</span>
-        )}
-        {session.structure.intervals && (
-          <span>
-            {session.structure.intervals.reps}x{session.structure.intervals.workMin}min / {session.structure.intervals.recoveryMin}min rest
+    <div data-testid="section-settings">
+      <button
+        className="w-full flex items-center justify-between gap-2 py-2"
+        onClick={() => setIsOpen(!isOpen)}
+        data-testid="button-toggle-settings"
+      >
+        <div className="flex items-center gap-2">
+          <Settings className="h-4 w-4 text-muted-foreground" />
+          <span className="text-sm font-bold uppercase tracking-wider">
+            {hasProfile ? "Settings" : "Set Up Profile"}
           </span>
-        )}
-        <span>{session.structure.cooldownMin}min cooldown</span>
-      </div>
-
-      {Object.entries(session.cues).map(([key, cue]) => (
-        <div key={key} className="flex items-start gap-1.5">
-          <ArrowRight className="h-3 w-3 text-muted-foreground shrink-0 mt-0.5" />
-          <p className="text-[10px] text-muted-foreground" data-testid={`text-cue-${dayNumber}-${key}`}>{cue}</p>
         </div>
-      ))}
+        {isOpen ? <ChevronUp className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
+      </button>
 
-      {session.notes.length > 0 && (
-        <div className="pt-1 border-t border-border">
-          {session.notes.map((note, i) => (
-            <p key={i} className="text-[10px] text-muted-foreground italic" data-testid={`text-note-${dayNumber}-${i}`}>{note}</p>
-          ))}
+      {isOpen && (
+        <div className="space-y-5 pt-3 pb-2">
+          <div className="space-y-2">
+            <Label className="text-xs text-muted-foreground">Equipment</Label>
+            <div className="flex flex-wrap gap-1.5">
+              {EQUIPMENT_OPTIONS.map((eq) => {
+                const selected = equipment.includes(eq.id);
+                const EqIcon = eq.icon;
+                return (
+                  <Button
+                    key={eq.id}
+                    variant={selected ? "secondary" : "outline"}
+                    size="sm"
+                    className={`text-xs gap-1.5 ${selected ? "ring-1 ring-primary/30" : ""}`}
+                    onClick={() => toggleEquipment(eq.id)}
+                    data-testid={`button-equip-${eq.id}`}
+                  >
+                    <EqIcon className="h-3 w-3" />
+                    {eq.label}
+                    {selected && <Check className="h-3 w-3" />}
+                  </Button>
+                );
+              })}
+            </div>
+          </div>
+
+          {equipment.length > 0 && modalities && (
+            <div className="space-y-1.5">
+              <Label className="text-xs text-muted-foreground">Preferred Modality</Label>
+              <Select value={preferredModality} onValueChange={setPreferredModality}>
+                <SelectTrigger className="h-9" data-testid="select-preferred-modality">
+                  <SelectValue placeholder="Auto-select best option" />
+                </SelectTrigger>
+                <SelectContent>
+                  {modalities
+                    .filter(m => equipment.includes(m.id))
+                    .map(m => (
+                      <SelectItem key={m.id} value={m.id}>{m.displayName}</SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label className="text-xs text-muted-foreground">Max HR</Label>
+              <Input type="number" placeholder="e.g. 190" value={hrMax} onChange={e => setHrMax(e.target.value)} className="h-9" data-testid="input-hr-max" />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs text-muted-foreground">Resting HR</Label>
+              <Input type="number" placeholder="e.g. 60" value={hrRest} onChange={e => setHrRest(e.target.value)} className="h-9" data-testid="input-hr-rest" />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label className="text-xs text-muted-foreground">Current VO2max</Label>
+              <Input type="number" placeholder="Run a test" value={currentVo2} onChange={e => setCurrentVo2(e.target.value)} className="h-9" data-testid="input-current-vo2" />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs text-muted-foreground">Goal VO2max</Label>
+              <Input type="number" placeholder="e.g. 50" value={goalVo2} onChange={e => setGoalVo2(e.target.value)} className="h-9" data-testid="input-goal-vo2" />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            <div className="space-y-1.5">
+              <Label className="text-xs text-muted-foreground">Age</Label>
+              <Input type="number" placeholder="30" value={age} onChange={e => setAge(e.target.value)} className="h-9" data-testid="input-age" />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs text-muted-foreground">Sex</Label>
+              <Select value={sex} onValueChange={setSex}>
+                <SelectTrigger className="h-9" data-testid="select-sex">
+                  <SelectValue placeholder="--" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="M">Male</SelectItem>
+                  <SelectItem value="F">Female</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs text-muted-foreground">Weight</Label>
+              <Input type="number" placeholder="180 lb" value={weightLb} onChange={e => setWeightLb(e.target.value)} className="h-9" data-testid="input-weight-lb" />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label className="text-xs text-muted-foreground">Cardio Days / Week</Label>
+            <div className="flex gap-1.5">
+              {[3, 4, 5, 6].map(d => (
+                <Button
+                  key={d}
+                  variant={parseInt(daysPerWeek) === d ? "secondary" : "outline"}
+                  size="sm"
+                  className={`flex-1 ${parseInt(daysPerWeek) === d ? "ring-1 ring-primary/30" : ""}`}
+                  onClick={() => setDaysPerWeek(String(d))}
+                  data-testid={`button-days-${d}`}
+                >
+                  {d}
+                </Button>
+              ))}
+            </div>
+          </div>
+
+          <Button
+            className="w-full"
+            onClick={() => saveMutation.mutate()}
+            disabled={saveMutation.isPending || equipment.length === 0}
+            data-testid="button-save-profile"
+          >
+            {saveMutation.isPending ? "Saving..." : "Save Profile"}
+          </Button>
         </div>
       )}
     </div>
@@ -858,47 +882,42 @@ function SessionCard({ session, dayNumber }: { session: CardioSession; dayNumber
 }
 
 export default function Cardio() {
-  const [activeTab, setActiveTab] = useState<TabId>("profile");
+  const { data: profile, isLoading: profileLoading } = useQuery<CardioProfile | null>({
+    queryKey: ["/api/cardio/profile"],
+  });
+  const { data: zones } = useQuery<Zones>({
+    queryKey: ["/api/cardio/zones"],
+  });
 
-  const tabs: { id: TabId; label: string; icon: typeof Heart }[] = [
-    { id: "profile", label: "Profile", icon: Target },
-    { id: "tests", label: "Tests", icon: Activity },
-    { id: "zones", label: "Zones", icon: Heart },
-    { id: "plan", label: "Plan", icon: Zap },
-  ];
+  if (profileLoading) {
+    return (
+      <div className="pb-24 max-w-lg mx-auto p-4 space-y-6">
+        <Skeleton className="h-[140px] w-full rounded-2xl" />
+        <Skeleton className="h-24 w-full" />
+        <Skeleton className="h-40 w-full" />
+      </div>
+    );
+  }
 
   return (
     <div className="pb-24 max-w-lg mx-auto">
       <div className="p-4 space-y-1">
         <h1 className="text-2xl font-bold" data-testid="text-cardio-title">Cardio</h1>
-        <p className="text-sm text-muted-foreground">VO2max training and cardio programming</p>
+        <p className="text-sm text-muted-foreground">VO2max training & programming</p>
       </div>
 
-      <div className="px-4 pb-4">
-        <div className="flex gap-1">
-          {tabs.map(tab => {
-            const TabIcon = tab.icon;
-            return (
-              <Button
-                key={tab.id}
-                variant={activeTab === tab.id ? "secondary" : "ghost"}
-                className={`flex-1 flex items-center justify-center gap-1.5 toggle-elevate ${activeTab === tab.id ? "toggle-elevated" : ""}`}
-                onClick={() => setActiveTab(tab.id)}
-                data-testid={`tab-${tab.id}`}
-              >
-                <TabIcon className="h-3.5 w-3.5" />
-                <span className="text-xs">{tab.label}</span>
-              </Button>
-            );
-          })}
+      <div className="px-4 space-y-8">
+        <HeroCard profile={profile || null} />
+
+        {zones && <ZoneStrip zones={zones} profile={profile || null} />}
+
+        <PlanSection />
+
+        <TestsSection />
+
+        <div className="border-t border-border pt-4">
+          <SettingsSection />
         </div>
-      </div>
-
-      <div className="px-4">
-        {activeTab === "profile" && <ProfileSection />}
-        {activeTab === "tests" && <TestsSection />}
-        {activeTab === "zones" && <ZonesSection />}
-        {activeTab === "plan" && <PlanSection />}
       </div>
     </div>
   );
