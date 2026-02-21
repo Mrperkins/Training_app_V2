@@ -16,7 +16,8 @@ import Recovery from "@/pages/recovery";
 import Volume from "@/pages/volume";
 import Cardio from "@/pages/cardio";
 import CreatinePage from "@/pages/creatine";
-import { Home, Dumbbell, BarChart3, Sun, Moon, Heart, Target, Zap } from "lucide-react";
+import ProfilePage from "@/pages/profile";
+import { Home, Dumbbell, BarChart3, Sun, Moon, Heart, Target, Zap, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 function Router() {
@@ -33,6 +34,7 @@ function Router() {
       <Route path="/volume" component={Volume} />
       <Route path="/cardio" component={Cardio} />
       <Route path="/creatine" component={CreatinePage} />
+      <Route path="/profile" component={ProfilePage} />
       <Route component={NotFound} />
     </Switch>
   );
@@ -94,7 +96,14 @@ function AppLayout() {
             <Dumbbell className="h-5 w-5 text-primary" />
             <span className="font-bold text-sm">NippardTracker</span>
           </div>
-          <ThemeToggle />
+          <div className="flex items-center gap-1">
+            <Link href="/profile">
+              <Button variant="ghost" size="icon" data-testid="button-profile-header">
+                <User className="h-4 w-4" />
+              </Button>
+            </Link>
+            <ThemeToggle />
+          </div>
         </div>
       </header>
       <main className="pb-16">

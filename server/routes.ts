@@ -2,7 +2,7 @@ import type { Express } from "express";
 import { type Server } from "http";
 import { storage } from "./storage";
 import { seedDatabase } from "./seed";
-import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema } from "@shared/schema";
+import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertUserProfileSchema } from "@shared/schema";
 import { z } from "zod";
 import { listModalities, listTests, runTest, buildZones, generateVo2Program } from "./cardio-engine";
 import { simulateCreatineSaturation, buildDailyDosesFromLogs, makeLoadingPlan, getCreatineStatus } from "./creatine-engine";
@@ -808,6 +808,104 @@ export async function registerRoutes(
     });
     const simulation = simulateCreatineSaturation(plan);
     res.json({ plan, simulation });
+  });
+
+  app.get("/api/profile", async (_req, res) => {
+    const profile = await storage.getUserProfile();
+    res.json(profile || null);
+  });
+
+  app.post("/api/profile", async (req, res) => {
+    const parsed = insertUserProfileSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    const profile = await storage.upsertUserProfile(parsed.data);
+    res.json(profile);
+  });
+
+  app.post("/api/profile/calculate-macros", async (req, res) => {
+    const schema = z.object({
+      sex: z.enum(["male", "female"]),
+      age: z.number().int().min(10).max(100),
+      heightInches: z.number().min(36).max(96),
+      currentWeightLb: z.number().min(50).max(500),
+      bodyFatPercent: z.number().min(3).max(60).optional(),
+      activityLevel: z.enum(["sedentary", "lightly_active", "moderately_active", "very_active", "extremely_active"]),
+      goalType: z.enum(["lose_fat", "gain_muscle", "recomp", "maintain"]),
+      targetWeightLb: z.number().min(50).max(500).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+
+    const { sex, age, heightInches, currentWeightLb, activityLevel, goalType, bodyFatPercent } = parsed.data;
+    const weightKg = currentWeightLb * 0.453592;
+    const heightCm = heightInches * 2.54;
+
+    let bmr: number;
+    if (sex === "male") {
+      bmr = 10 * weightKg + 6.25 * heightCm - 5 * age + 5;
+    } else {
+      bmr = 10 * weightKg + 6.25 * heightCm - 5 * age - 161;
+    }
+
+    const activityMultipliers: Record<string, number> = {
+      sedentary: 1.2,
+      lightly_active: 1.375,
+      moderately_active: 1.55,
+      very_active: 1.725,
+      extremely_active: 1.9,
+    };
+    const tdee = Math.round(bmr * (activityMultipliers[activityLevel] || 1.55));
+
+    let calories: number;
+    switch (goalType) {
+      case "lose_fat":
+        calories = tdee - 500;
+        break;
+      case "gain_muscle":
+        calories = tdee + 300;
+        break;
+      case "recomp":
+        calories = tdee;
+        break;
+      case "maintain":
+      default:
+        calories = tdee;
+        break;
+    }
+    calories = Math.max(1200, Math.round(calories));
+
+    const proteinG = Math.round(currentWeightLb * (goalType === "lose_fat" ? 1.2 : goalType === "gain_muscle" ? 1.0 : 1.0));
+    const fatG = Math.round((calories * 0.25) / 9);
+    const carbsG = Math.round((calories - proteinG * 4 - fatG * 9) / 4);
+
+    const programs = await storage.getPrograms();
+    let recommendedProgramId: number | null = null;
+
+    if (programs.length > 0) {
+      if (goalType === "gain_muscle") {
+        const pb = programs.find(p => p.type === "powerbuilding" || p.name.toLowerCase().includes("powerbuilding"));
+        recommendedProgramId = pb?.id || programs[0].id;
+      } else if (goalType === "lose_fat") {
+        const fb = programs.find(p => p.daysPerWeek >= 4);
+        recommendedProgramId = fb?.id || programs[0].id;
+      } else {
+        const ul = programs.find(p => p.name.toLowerCase().includes("upper/lower") || p.daysPerWeek === 4);
+        recommendedProgramId = ul?.id || programs[0].id;
+      }
+    }
+
+    const leanMassLb = bodyFatPercent ? currentWeightLb * (1 - bodyFatPercent / 100) : null;
+
+    res.json({
+      bmr: Math.round(bmr),
+      tdee,
+      calories,
+      proteinG,
+      carbsG,
+      fatG,
+      recommendedProgramId,
+      leanMassLb: leanMassLb ? Math.round(leanMassLb * 10) / 10 : null,
+    });
   });
 
   return httpServer;

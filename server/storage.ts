@@ -3,7 +3,7 @@ import { eq, and, desc } from "drizzle-orm";
 import {
   exercises, programs, programWorkouts, programExercises,
   userPrograms, workoutLogs, setLogs, bodyComposition, dailyCheckIns,
-  cardioProfiles, vo2TestResults, cardioPlans, creatineLogs,
+  cardioProfiles, vo2TestResults, cardioPlans, creatineLogs, userProfiles,
   type Exercise, type InsertExercise,
   type Program, type InsertProgram,
   type ProgramWorkout, type InsertProgramWorkout,
@@ -17,6 +17,7 @@ import {
   type Vo2TestResult, type InsertVo2TestResult,
   type CardioPlan, type InsertCardioPlan,
   type CreatineLog, type InsertCreatineLog,
+  type UserProfile, type InsertUserProfile,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -77,6 +78,9 @@ export interface IStorage {
   getCreatineLogByDate(logDate: string): Promise<CreatineLog | undefined>;
   upsertCreatineLog(data: InsertCreatineLog): Promise<CreatineLog>;
   deleteCreatineLog(id: number): Promise<void>;
+
+  getUserProfile(): Promise<UserProfile | undefined>;
+  upsertUserProfile(data: InsertUserProfile): Promise<UserProfile>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -314,6 +318,24 @@ export class DatabaseStorage implements IStorage {
 
   async deleteCreatineLog(id: number): Promise<void> {
     await db.delete(creatineLogs).where(eq(creatineLogs.id, id));
+  }
+
+  async getUserProfile(): Promise<UserProfile | undefined> {
+    const [profile] = await db.select().from(userProfiles).limit(1);
+    return profile;
+  }
+
+  async upsertUserProfile(data: InsertUserProfile): Promise<UserProfile> {
+    const existing = await this.getUserProfile();
+    if (existing) {
+      const [updated] = await db.update(userProfiles)
+        .set({ ...data, updatedAt: new Date() })
+        .where(eq(userProfiles.id, existing.id))
+        .returning();
+      return updated;
+    }
+    const [created] = await db.insert(userProfiles).values(data).returning();
+    return created;
   }
 }
 

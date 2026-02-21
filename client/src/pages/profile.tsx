@@ -1,0 +1,735 @@
+import { useState } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useToast } from "@/hooks/use-toast";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useLocation } from "wouter";
+import {
+  User, ArrowLeft, ArrowRight, Check, Target, Flame,
+  Scale, Ruler, Activity, Dumbbell, ChevronRight, Beaker, Brain
+} from "lucide-react";
+
+interface UserProfile {
+  id: number;
+  name: string | null;
+  age: number | null;
+  sex: string | null;
+  heightInches: number | null;
+  currentWeightLb: number | null;
+  bodyFatPercent: number | null;
+  activityLevel: string | null;
+  goalType: string | null;
+  targetWeightLb: number | null;
+  targetTimelineWeeks: number | null;
+  recommendedCalories: number | null;
+  recommendedProteinG: number | null;
+  recommendedCarbsG: number | null;
+  recommendedFatG: number | null;
+  recommendedProgramId: number | null;
+  onboardingCompleted: boolean;
+}
+
+interface MacroResult {
+  bmr: number;
+  tdee: number;
+  calories: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+  recommendedProgramId: number | null;
+  leanMassLb: number | null;
+}
+
+interface ProgramData {
+  id: number;
+  name: string;
+  description: string | null;
+  daysPerWeek: number;
+  totalWeeks: number;
+  type: string;
+}
+
+const GOAL_LABELS: Record<string, string> = {
+  lose_fat: "Lose Fat",
+  gain_muscle: "Build Muscle",
+  recomp: "Body Recomposition",
+  maintain: "Maintain Weight",
+};
+
+const ACTIVITY_LABELS: Record<string, string> = {
+  sedentary: "Sedentary (desk job, little exercise)",
+  lightly_active: "Lightly Active (1-3 days/week)",
+  moderately_active: "Moderately Active (3-5 days/week)",
+  very_active: "Very Active (6-7 days/week)",
+  extremely_active: "Extremely Active (athlete/physical job)",
+};
+
+function formatHeight(inches: number): string {
+  const ft = Math.floor(inches / 12);
+  const remaining = Math.round(inches % 12);
+  return `${ft}'${remaining}"`;
+}
+
+export default function ProfilePage() {
+  const [, setLocation] = useLocation();
+  const { toast } = useToast();
+
+  const { data: profileData, isLoading } = useQuery<UserProfile | null>({
+    queryKey: ["/api/profile"],
+  });
+  const profile = profileData ?? null;
+
+  const { data: programs } = useQuery<ProgramData[]>({
+    queryKey: ["/api/programs"],
+  });
+
+  const showOnboarding = !isLoading && (!profile || !profile.onboardingCompleted);
+
+  if (isLoading) {
+    return (
+      <div className="p-4 space-y-4 max-w-lg mx-auto">
+        <Skeleton className="h-10 w-48" />
+        <Skeleton className="h-40 w-full rounded-md" />
+        <Skeleton className="h-40 w-full rounded-md" />
+      </div>
+    );
+  }
+
+  if (showOnboarding) {
+    return <OnboardingFlow existingProfile={profile} programs={programs || []} />;
+  }
+
+  return <ProfileDashboard profile={profile!} programs={programs || []} />;
+}
+
+function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserProfile | null; programs: ProgramData[] }) {
+  const [step, setStep] = useState(0);
+  const { toast } = useToast();
+  const [, setLocation] = useLocation();
+
+  const [name, setName] = useState(existingProfile?.name || "");
+  const [age, setAge] = useState(existingProfile?.age?.toString() || "");
+  const [sex, setSex] = useState(existingProfile?.sex || "");
+  const [heightFt, setHeightFt] = useState(existingProfile?.heightInches ? Math.floor(existingProfile.heightInches / 12).toString() : "");
+  const [heightIn, setHeightIn] = useState(existingProfile?.heightInches ? Math.round(existingProfile.heightInches % 12).toString() : "");
+  const [weight, setWeight] = useState(existingProfile?.currentWeightLb?.toString() || "");
+  const [bodyFat, setBodyFat] = useState(existingProfile?.bodyFatPercent?.toString() || "");
+  const [activityLevel, setActivityLevel] = useState(existingProfile?.activityLevel || "");
+  const [goalType, setGoalType] = useState(existingProfile?.goalType || "");
+  const [targetWeight, setTargetWeight] = useState(existingProfile?.targetWeightLb?.toString() || "");
+  const [macroResult, setMacroResult] = useState<MacroResult | null>(null);
+
+  const calcMutation = useMutation({
+    mutationFn: async (data: any) => {
+      const res = await apiRequest("POST", "/api/profile/calculate-macros", data);
+      return res.json();
+    },
+    onSuccess: (data: MacroResult) => {
+      setMacroResult(data);
+      setStep(4);
+    },
+    onError: (err: Error) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const saveMutation = useMutation({
+    mutationFn: async (data: any) => {
+      const res = await apiRequest("POST", "/api/profile", data);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/profile"] });
+      toast({ title: "Profile saved!", description: "Your personalized plan is ready." });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const totalSteps = 5;
+  const heightInches = (parseInt(heightFt) || 0) * 12 + (parseInt(heightIn) || 0);
+
+  const canAdvanceStep = (s: number) => {
+    switch (s) {
+      case 0: return name.trim().length > 0 && age && sex;
+      case 1: return heightFt && weight;
+      case 2: return activityLevel;
+      case 3: return goalType;
+      default: return true;
+    }
+  };
+
+  const handleNext = () => {
+    if (step === 3) {
+      calcMutation.mutate({
+        sex,
+        age: parseInt(age),
+        heightInches,
+        currentWeightLb: parseFloat(weight),
+        bodyFatPercent: bodyFat ? parseFloat(bodyFat) : undefined,
+        activityLevel,
+        goalType,
+        targetWeightLb: targetWeight ? parseFloat(targetWeight) : undefined,
+      });
+    } else {
+      setStep(s => s + 1);
+    }
+  };
+
+  const handleFinish = () => {
+    if (!macroResult) return;
+    saveMutation.mutate({
+      name: name.trim(),
+      age: parseInt(age),
+      sex,
+      heightInches,
+      currentWeightLb: parseFloat(weight),
+      bodyFatPercent: bodyFat ? parseFloat(bodyFat) : undefined,
+      activityLevel,
+      goalType,
+      targetWeightLb: targetWeight ? parseFloat(targetWeight) : undefined,
+      recommendedCalories: macroResult.calories,
+      recommendedProteinG: macroResult.proteinG,
+      recommendedCarbsG: macroResult.carbsG,
+      recommendedFatG: macroResult.fatG,
+      recommendedProgramId: macroResult.recommendedProgramId,
+      onboardingCompleted: true,
+    });
+  };
+
+  return (
+    <div className="p-4 pb-24 max-w-lg mx-auto">
+      <div className="flex items-center gap-3 mb-6 pt-2">
+        <Button variant="ghost" size="icon" onClick={() => setLocation("/")} data-testid="button-back-home">
+          <ArrowLeft className="h-5 w-5" />
+        </Button>
+        <div>
+          <h1 className="text-xl font-bold" data-testid="text-onboarding-title">Set Up Your Profile</h1>
+          <p className="text-xs text-muted-foreground">Step {step + 1} of {totalSteps}</p>
+        </div>
+      </div>
+
+      <div className="flex gap-1 mb-6">
+        {Array.from({ length: totalSteps }).map((_, i) => (
+          <div
+            key={i}
+            className={`h-1 flex-1 rounded-full transition-all ${i <= step ? "bg-primary" : "bg-border"}`}
+            data-testid={`progress-step-${i}`}
+          />
+        ))}
+      </div>
+
+      {step === 0 && (
+        <div className="space-y-5">
+          <div className="text-center mb-6">
+            <div className="mx-auto w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-3">
+              <User className="h-8 w-8 text-primary" />
+            </div>
+            <h2 className="text-lg font-bold">About You</h2>
+            <p className="text-sm text-muted-foreground">Let's start with the basics</p>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="name">Name</Label>
+            <Input id="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" data-testid="input-name" />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="age">Age</Label>
+            <Input id="age" type="number" value={age} onChange={(e) => setAge(e.target.value)} placeholder="25" data-testid="input-age" />
+          </div>
+          <div className="space-y-2">
+            <Label>Sex</Label>
+            <div className="grid grid-cols-2 gap-3">
+              <Button
+                variant={sex === "male" ? "default" : "outline"}
+                onClick={() => setSex("male")}
+                className="w-full"
+                data-testid="button-sex-male"
+              >Male</Button>
+              <Button
+                variant={sex === "female" ? "default" : "outline"}
+                onClick={() => setSex("female")}
+                className="w-full"
+                data-testid="button-sex-female"
+              >Female</Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {step === 1 && (
+        <div className="space-y-5">
+          <div className="text-center mb-6">
+            <div className="mx-auto w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-3">
+              <Ruler className="h-8 w-8 text-primary" />
+            </div>
+            <h2 className="text-lg font-bold">Your Measurements</h2>
+            <p className="text-sm text-muted-foreground">Current stats help us calculate your plan</p>
+          </div>
+          <div className="space-y-2">
+            <Label>Height</Label>
+            <div className="flex gap-2">
+              <div className="flex-1">
+                <Input type="number" value={heightFt} onChange={(e) => setHeightFt(e.target.value)} placeholder="5" data-testid="input-height-ft" />
+                <span className="text-xs text-muted-foreground">ft</span>
+              </div>
+              <div className="flex-1">
+                <Input type="number" value={heightIn} onChange={(e) => setHeightIn(e.target.value)} placeholder="10" data-testid="input-height-in" />
+                <span className="text-xs text-muted-foreground">in</span>
+              </div>
+            </div>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="weight">Current Weight (lbs)</Label>
+            <Input id="weight" type="number" value={weight} onChange={(e) => setWeight(e.target.value)} placeholder="175" data-testid="input-weight" />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="bodyFat">Body Fat % (optional)</Label>
+            <Input id="bodyFat" type="number" value={bodyFat} onChange={(e) => setBodyFat(e.target.value)} placeholder="15" data-testid="input-bodyfat" />
+          </div>
+        </div>
+      )}
+
+      {step === 2 && (
+        <div className="space-y-5">
+          <div className="text-center mb-6">
+            <div className="mx-auto w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-3">
+              <Activity className="h-8 w-8 text-primary" />
+            </div>
+            <h2 className="text-lg font-bold">Activity Level</h2>
+            <p className="text-sm text-muted-foreground">How active are you outside of training?</p>
+          </div>
+          <div className="space-y-2">
+            {Object.entries(ACTIVITY_LABELS).map(([key, label]) => (
+              <Button
+                key={key}
+                variant={activityLevel === key ? "default" : "outline"}
+                className="w-full justify-start text-left h-auto py-3 px-4"
+                onClick={() => setActivityLevel(key)}
+                data-testid={`button-activity-${key}`}
+              >
+                <span className="text-sm">{label}</span>
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {step === 3 && (
+        <div className="space-y-5">
+          <div className="text-center mb-6">
+            <div className="mx-auto w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-3">
+              <Target className="h-8 w-8 text-primary" />
+            </div>
+            <h2 className="text-lg font-bold">Your Goal</h2>
+            <p className="text-sm text-muted-foreground">What do you want to achieve?</p>
+          </div>
+          <div className="space-y-2">
+            {Object.entries(GOAL_LABELS).map(([key, label]) => (
+              <Button
+                key={key}
+                variant={goalType === key ? "default" : "outline"}
+                className="w-full justify-start text-left h-auto py-3 px-4"
+                onClick={() => setGoalType(key)}
+                data-testid={`button-goal-${key}`}
+              >
+                <span className="text-sm">{label}</span>
+              </Button>
+            ))}
+          </div>
+          {(goalType === "lose_fat" || goalType === "gain_muscle") && (
+            <div className="space-y-2">
+              <Label htmlFor="targetWeight">Target Weight (lbs, optional)</Label>
+              <Input
+                id="targetWeight"
+                type="number"
+                value={targetWeight}
+                onChange={(e) => setTargetWeight(e.target.value)}
+                placeholder={goalType === "lose_fat" ? "160" : "190"}
+                data-testid="input-target-weight"
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {step === 4 && macroResult && (
+        <div className="space-y-5">
+          <div className="text-center mb-4">
+            <div className="mx-auto w-16 h-16 rounded-full bg-green-500/10 flex items-center justify-center mb-3">
+              <Check className="h-8 w-8 text-green-500" />
+            </div>
+            <h2 className="text-lg font-bold">Your Personalized Plan</h2>
+            <p className="text-sm text-muted-foreground">Based on your goals and measurements</p>
+          </div>
+
+          <Card>
+            <CardContent className="p-4 space-y-3">
+              <h3 className="text-sm font-bold uppercase tracking-wider">Daily Macros</h3>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="text-center p-3 rounded-lg bg-primary/5">
+                  <Flame className="h-4 w-4 text-primary mx-auto mb-1" />
+                  <p className="text-2xl font-bold tabular-nums" data-testid="text-rec-calories">{macroResult.calories}</p>
+                  <p className="text-[10px] text-muted-foreground">Calories</p>
+                </div>
+                <div className="text-center p-3 rounded-lg bg-primary/5">
+                  <Dumbbell className="h-4 w-4 text-primary mx-auto mb-1" />
+                  <p className="text-2xl font-bold tabular-nums" data-testid="text-rec-protein">{macroResult.proteinG}g</p>
+                  <p className="text-[10px] text-muted-foreground">Protein</p>
+                </div>
+                <div className="text-center p-3 rounded-lg bg-muted/50">
+                  <p className="text-xl font-bold tabular-nums" data-testid="text-rec-carbs">{macroResult.carbsG}g</p>
+                  <p className="text-[10px] text-muted-foreground">Carbs</p>
+                </div>
+                <div className="text-center p-3 rounded-lg bg-muted/50">
+                  <p className="text-xl font-bold tabular-nums" data-testid="text-rec-fat">{macroResult.fatG}g</p>
+                  <p className="text-[10px] text-muted-foreground">Fat</p>
+                </div>
+              </div>
+              <div className="flex justify-between text-xs text-muted-foreground pt-2 border-t border-border">
+                <span>BMR: {macroResult.bmr} cal</span>
+                <span>TDEE: {macroResult.tdee} cal</span>
+                {macroResult.leanMassLb && <span>Lean: {macroResult.leanMassLb} lb</span>}
+              </div>
+            </CardContent>
+          </Card>
+
+          {macroResult.recommendedProgramId && programs.length > 0 && (
+            <Card>
+              <CardContent className="p-4">
+                <h3 className="text-sm font-bold uppercase tracking-wider mb-2">Recommended Program</h3>
+                {(() => {
+                  const prog = programs.find(p => p.id === macroResult.recommendedProgramId);
+                  if (!prog) return null;
+                  return (
+                    <div className="flex items-center gap-3" data-testid="card-recommended-program">
+                      <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
+                        <Dumbbell className="h-5 w-5 text-primary" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium">{prog.name}</p>
+                        <p className="text-[10px] text-muted-foreground">{prog.daysPerWeek}x/week &middot; {prog.totalWeeks} weeks</p>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </CardContent>
+            </Card>
+          )}
+
+          <Button
+            className="w-full"
+            size="lg"
+            onClick={handleFinish}
+            disabled={saveMutation.isPending}
+            data-testid="button-finish-onboarding"
+          >
+            {saveMutation.isPending ? "Saving..." : "Save & Get Started"}
+          </Button>
+        </div>
+      )}
+
+      {step < 4 && (
+        <div className="flex gap-3 mt-8">
+          {step > 0 && (
+            <Button variant="outline" onClick={() => setStep(s => s - 1)} data-testid="button-prev-step">
+              <ArrowLeft className="mr-1 h-4 w-4" /> Back
+            </Button>
+          )}
+          <Button
+            className="flex-1"
+            onClick={handleNext}
+            disabled={!canAdvanceStep(step) || calcMutation.isPending}
+            data-testid="button-next-step"
+          >
+            {step === 3 ? (calcMutation.isPending ? "Calculating..." : "Calculate My Plan") : "Next"}
+            {step < 3 && <ArrowRight className="ml-1 h-4 w-4" />}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ProfileDashboard({ profile, programs }: { profile: UserProfile; programs: ProgramData[] }) {
+  const [, setLocation] = useLocation();
+  const { toast } = useToast();
+  const [editing, setEditing] = useState(false);
+
+  const { data: saturation } = useQuery<any>({
+    queryKey: ["/api/creatine/saturation"],
+  });
+
+  const { data: bodyEntries } = useQuery<any[]>({
+    queryKey: ["/api/body-composition"],
+  });
+
+  const latestBody = bodyEntries?.[0];
+
+  const resetMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/profile", { ...profile, onboardingCompleted: false });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/profile"] });
+    },
+  });
+
+  const recommendedProgram = profile.recommendedProgramId
+    ? programs.find(p => p.id === profile.recommendedProgramId)
+    : null;
+
+  const goalProgress = profile.targetWeightLb && profile.currentWeightLb
+    ? (() => {
+        const start = profile.currentWeightLb;
+        const target = profile.targetWeightLb;
+        const current = latestBody?.weight || start;
+        const totalDiff = Math.abs(target - start);
+        if (totalDiff === 0) return 100;
+        const progress = Math.abs(current - start) / totalDiff;
+        const direction = target > start ? (current >= start ? progress : 0) : (current <= start ? progress : 0);
+        return Math.min(100, Math.round(direction * 100));
+      })()
+    : null;
+
+  return (
+    <div className="p-4 pb-24 space-y-5 max-w-lg mx-auto">
+      <div className="flex items-center gap-3 pt-2">
+        <Button variant="ghost" size="icon" onClick={() => setLocation("/")} data-testid="button-back-dashboard">
+          <ArrowLeft className="h-5 w-5" />
+        </Button>
+        <div className="flex-1">
+          <h1 className="text-xl font-bold" data-testid="text-profile-title">My Profile</h1>
+          <p className="text-xs text-muted-foreground">Personal info & goals</p>
+        </div>
+        <Button variant="outline" size="sm" onClick={() => resetMutation.mutate()} data-testid="button-edit-profile">
+          Edit
+        </Button>
+      </div>
+
+      <Card data-testid="card-personal-info">
+        <CardContent className="p-4">
+          <div className="flex items-center gap-4 mb-4">
+            <div className="w-14 h-14 rounded-full bg-primary/10 flex items-center justify-center">
+              <User className="h-7 w-7 text-primary" />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold" data-testid="text-profile-name">{profile.name || "User"}</h2>
+              <p className="text-sm text-muted-foreground">
+                {profile.age && `${profile.age} yrs`}
+                {profile.sex && ` · ${profile.sex === "male" ? "Male" : "Female"}`}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            {profile.heightInches && (
+              <div className="text-center p-2 rounded-lg bg-muted/30">
+                <Ruler className="h-3.5 w-3.5 text-muted-foreground mx-auto mb-1" />
+                <p className="text-sm font-bold" data-testid="text-profile-height">{formatHeight(profile.heightInches)}</p>
+                <p className="text-[9px] text-muted-foreground">Height</p>
+              </div>
+            )}
+            {profile.currentWeightLb && (
+              <div className="text-center p-2 rounded-lg bg-muted/30">
+                <Scale className="h-3.5 w-3.5 text-muted-foreground mx-auto mb-1" />
+                <p className="text-sm font-bold" data-testid="text-profile-weight">{profile.currentWeightLb} lb</p>
+                <p className="text-[9px] text-muted-foreground">Weight</p>
+              </div>
+            )}
+            {profile.bodyFatPercent && (
+              <div className="text-center p-2 rounded-lg bg-muted/30">
+                <Activity className="h-3.5 w-3.5 text-muted-foreground mx-auto mb-1" />
+                <p className="text-sm font-bold" data-testid="text-profile-bodyfat">{profile.bodyFatPercent}%</p>
+                <p className="text-[9px] text-muted-foreground">Body Fat</p>
+              </div>
+            )}
+          </div>
+
+          {profile.activityLevel && (
+            <div className="mt-3 pt-3 border-t border-border">
+              <p className="text-xs text-muted-foreground">Activity Level</p>
+              <p className="text-sm font-medium" data-testid="text-profile-activity">
+                {ACTIVITY_LABELS[profile.activityLevel] || profile.activityLevel}
+              </p>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {profile.goalType && (
+        <Card data-testid="card-goal">
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm font-bold uppercase tracking-wider">Goal</h3>
+              <Badge variant="secondary" data-testid="badge-goal-type">
+                {GOAL_LABELS[profile.goalType] || profile.goalType}
+              </Badge>
+            </div>
+            {profile.targetWeightLb && (
+              <div className="space-y-2">
+                <div className="flex justify-between text-xs">
+                  <span className="text-muted-foreground">Current: {latestBody?.weight || profile.currentWeightLb} lb</span>
+                  <span className="text-muted-foreground">Target: {profile.targetWeightLb} lb</span>
+                </div>
+                {goalProgress !== null && (
+                  <>
+                    <div className="w-full bg-border rounded-full h-2">
+                      <div
+                        className="bg-primary h-2 rounded-full transition-all"
+                        style={{ width: `${goalProgress}%` }}
+                        data-testid="progress-goal"
+                      />
+                    </div>
+                    <p className="text-xs text-center text-muted-foreground" data-testid="text-goal-progress">{goalProgress}% progress</p>
+                  </>
+                )}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {profile.recommendedCalories && (
+        <Card data-testid="card-macros">
+          <CardContent className="p-4">
+            <h3 className="text-sm font-bold uppercase tracking-wider mb-3">Daily Macros</h3>
+            <div className="grid grid-cols-4 gap-2">
+              <div className="text-center">
+                <p className="text-lg font-bold tabular-nums text-primary" data-testid="text-daily-calories">{profile.recommendedCalories}</p>
+                <p className="text-[9px] text-muted-foreground">Calories</p>
+              </div>
+              <div className="text-center">
+                <p className="text-lg font-bold tabular-nums" data-testid="text-daily-protein">{profile.recommendedProteinG}g</p>
+                <p className="text-[9px] text-muted-foreground">Protein</p>
+              </div>
+              <div className="text-center">
+                <p className="text-lg font-bold tabular-nums" data-testid="text-daily-carbs">{profile.recommendedCarbsG}g</p>
+                <p className="text-[9px] text-muted-foreground">Carbs</p>
+              </div>
+              <div className="text-center">
+                <p className="text-lg font-bold tabular-nums" data-testid="text-daily-fat">{profile.recommendedFatG}g</p>
+                <p className="text-[9px] text-muted-foreground">Fat</p>
+              </div>
+            </div>
+
+            <div className="mt-3 pt-3 border-t border-border">
+              <div className="flex gap-1 h-3 rounded-full overflow-hidden">
+                {(() => {
+                  const total = (profile.recommendedProteinG || 0) * 4 + (profile.recommendedCarbsG || 0) * 4 + (profile.recommendedFatG || 0) * 9;
+                  const proteinPct = total > 0 ? ((profile.recommendedProteinG || 0) * 4 / total) * 100 : 33;
+                  const carbsPct = total > 0 ? ((profile.recommendedCarbsG || 0) * 4 / total) * 100 : 33;
+                  const fatPct = total > 0 ? ((profile.recommendedFatG || 0) * 9 / total) * 100 : 34;
+                  return (
+                    <>
+                      <div className="bg-blue-500 rounded-l-full" style={{ width: `${proteinPct}%` }} />
+                      <div className="bg-green-500" style={{ width: `${carbsPct}%` }} />
+                      <div className="bg-yellow-500 rounded-r-full" style={{ width: `${fatPct}%` }} />
+                    </>
+                  );
+                })()}
+              </div>
+              <div className="flex justify-between text-[9px] text-muted-foreground mt-1">
+                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-blue-500" /> Protein</span>
+                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-green-500" /> Carbs</span>
+                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-yellow-500" /> Fat</span>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {recommendedProgram && (
+        <Card className="hover-elevate cursor-pointer" onClick={() => setLocation("/programs")} data-testid="card-rec-program">
+          <CardContent className="p-4">
+            <h3 className="text-sm font-bold uppercase tracking-wider mb-2">Recommended Program</h3>
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
+                <Dumbbell className="h-5 w-5 text-primary" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-medium">{recommendedProgram.name}</p>
+                <p className="text-[10px] text-muted-foreground">{recommendedProgram.daysPerWeek}x/week &middot; {recommendedProgram.totalWeeks} weeks</p>
+              </div>
+              <ChevronRight className="h-4 w-4 text-muted-foreground" />
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {latestBody && (
+        <Card className="hover-elevate cursor-pointer" onClick={() => setLocation("/body")} data-testid="card-body-summary">
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between mb-2">
+              <h3 className="text-sm font-bold uppercase tracking-wider">Body Composition</h3>
+              <ChevronRight className="h-4 w-4 text-muted-foreground" />
+            </div>
+            <div className="grid grid-cols-3 gap-3">
+              {latestBody.weight && (
+                <div className="text-center">
+                  <p className="text-lg font-bold tabular-nums" data-testid="text-body-weight">{latestBody.weight}</p>
+                  <p className="text-[9px] text-muted-foreground">lbs</p>
+                </div>
+              )}
+              {latestBody.bodyFatPercent && (
+                <div className="text-center">
+                  <p className="text-lg font-bold tabular-nums" data-testid="text-body-fat">{latestBody.bodyFatPercent}%</p>
+                  <p className="text-[9px] text-muted-foreground">Body Fat</p>
+                </div>
+              )}
+              {latestBody.weight && latestBody.bodyFatPercent && (
+                <div className="text-center">
+                  <p className="text-lg font-bold tabular-nums" data-testid="text-body-lean">
+                    {(latestBody.weight * (1 - latestBody.bodyFatPercent / 100)).toFixed(1)}
+                  </p>
+                  <p className="text-[9px] text-muted-foreground">Lean Mass</p>
+                </div>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {saturation && saturation.current && (
+        <Card className="hover-elevate cursor-pointer" onClick={() => setLocation("/creatine")} data-testid="card-creatine-summary">
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between mb-2">
+              <h3 className="text-sm font-bold uppercase tracking-wider">Creatine Status</h3>
+              <ChevronRight className="h-4 w-4 text-muted-foreground" />
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="text-center">
+                <Dumbbell className="h-4 w-4 mx-auto mb-1 text-blue-400" />
+                <p className="text-lg font-bold tabular-nums" data-testid="text-creatine-muscle">
+                  {Math.round(saturation.current.muscle)}%
+                </p>
+                <p className="text-[9px] text-muted-foreground">Muscle</p>
+              </div>
+              <div className="text-center">
+                <Brain className="h-4 w-4 mx-auto mb-1 text-purple-400" />
+                <p className="text-lg font-bold tabular-nums" data-testid="text-creatine-brain">
+                  {Math.round(saturation.current.brain)}%
+                </p>
+                <p className="text-[9px] text-muted-foreground">Brain</p>
+              </div>
+            </div>
+            {saturation.status && (
+              <div className="mt-2 text-center">
+                <Badge variant="secondary" className={`text-[10px] ${saturation.status.color}`} data-testid="badge-creatine-status">
+                  {saturation.status.label}
+                </Badge>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}

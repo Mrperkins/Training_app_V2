@@ -170,6 +170,32 @@ export type InsertBodyComposition = z.infer<typeof insertBodyCompositionSchema>;
 export type DailyCheckIn = typeof dailyCheckIns.$inferSelect;
 export type InsertDailyCheckIn = z.infer<typeof insertDailyCheckInSchema>;
 
+export const userProfiles = pgTable("user_profiles", {
+  id: serial("id").primaryKey(),
+  name: text("name"),
+  age: integer("age"),
+  sex: text("sex"),
+  heightInches: real("height_inches"),
+  currentWeightLb: real("current_weight_lb"),
+  bodyFatPercent: real("body_fat_percent"),
+  activityLevel: text("activity_level"),
+  goalType: text("goal_type"),
+  targetWeightLb: real("target_weight_lb"),
+  targetTimelineWeeks: integer("target_timeline_weeks"),
+  recommendedCalories: integer("recommended_calories"),
+  recommendedProteinG: integer("recommended_protein_g"),
+  recommendedCarbsG: integer("recommended_carbs_g"),
+  recommendedFatG: integer("recommended_fat_g"),
+  recommendedProgramId: integer("recommended_program_id"),
+  onboardingCompleted: boolean("onboarding_completed").notNull().default(false),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const insertUserProfileSchema = createInsertSchema(userProfiles).omit({ id: true, createdAt: true, updatedAt: true });
+export type UserProfile = typeof userProfiles.$inferSelect;
+export type InsertUserProfile = z.infer<typeof insertUserProfileSchema>;
+
 export const creatineLogs = pgTable("creatine_logs", {
   id: serial("id").primaryKey(),
   logDate: text("log_date").notNull(),
