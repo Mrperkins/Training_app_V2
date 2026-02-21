@@ -208,6 +208,34 @@ export const insertCreatineLogSchema = createInsertSchema(creatineLogs).omit({ i
 export type CreatineLog = typeof creatineLogs.$inferSelect;
 export type InsertCreatineLog = z.infer<typeof insertCreatineLogSchema>;
 
+export const progressPhotos = pgTable("progress_photos", {
+  id: serial("id").primaryKey(),
+  photoData: text("photo_data").notNull(),
+  poseType: text("pose_type").notNull(),
+  weekLabel: text("week_label"),
+  recordedAt: timestamp("recorded_at").defaultNow(),
+  notes: text("notes"),
+  aiAnalysis: text("ai_analysis"),
+  aiRegionHighlights: jsonb("ai_region_highlights"),
+});
+
+export const recompSnapshots = pgTable("recomp_snapshots", {
+  id: serial("id").primaryKey(),
+  weightLb: real("weight_lb"),
+  leanMassLb: real("lean_mass_lb"),
+  fatMassLb: real("fat_mass_lb"),
+  waterPercent: real("water_percent"),
+  recordedAt: timestamp("recorded_at").defaultNow(),
+});
+
+export const insertProgressPhotoSchema = createInsertSchema(progressPhotos).omit({ id: true, recordedAt: true });
+export const insertRecompSnapshotSchema = createInsertSchema(recompSnapshots).omit({ id: true, recordedAt: true });
+
+export type ProgressPhoto = typeof progressPhotos.$inferSelect;
+export type InsertProgressPhoto = z.infer<typeof insertProgressPhotoSchema>;
+export type RecompSnapshot = typeof recompSnapshots.$inferSelect;
+export type InsertRecompSnapshot = z.infer<typeof insertRecompSnapshotSchema>;
+
 export const insertCardioProfileSchema = createInsertSchema(cardioProfiles).omit({ id: true });
 export const insertVo2TestResultSchema = createInsertSchema(vo2TestResults).omit({ id: true, recordedAt: true });
 export const insertCardioPlanSchema = createInsertSchema(cardioPlans).omit({ id: true, createdAt: true });

@@ -4,6 +4,7 @@ import {
   exercises, programs, programWorkouts, programExercises,
   userPrograms, workoutLogs, setLogs, bodyComposition, dailyCheckIns,
   cardioProfiles, vo2TestResults, cardioPlans, creatineLogs, userProfiles,
+  progressPhotos, recompSnapshots,
   type Exercise, type InsertExercise,
   type Program, type InsertProgram,
   type ProgramWorkout, type InsertProgramWorkout,
@@ -18,6 +19,8 @@ import {
   type CardioPlan, type InsertCardioPlan,
   type CreatineLog, type InsertCreatineLog,
   type UserProfile, type InsertUserProfile,
+  type ProgressPhoto, type InsertProgressPhoto,
+  type RecompSnapshot, type InsertRecompSnapshot,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -81,6 +84,15 @@ export interface IStorage {
 
   getUserProfile(): Promise<UserProfile | undefined>;
   upsertUserProfile(data: InsertUserProfile): Promise<UserProfile>;
+
+  getProgressPhotos(): Promise<ProgressPhoto[]>;
+  getProgressPhoto(id: number): Promise<ProgressPhoto | undefined>;
+  createProgressPhoto(data: InsertProgressPhoto): Promise<ProgressPhoto>;
+  updateProgressPhoto(id: number, data: Partial<ProgressPhoto>): Promise<ProgressPhoto>;
+  deleteProgressPhoto(id: number): Promise<void>;
+
+  getRecompSnapshots(): Promise<RecompSnapshot[]>;
+  createRecompSnapshot(data: InsertRecompSnapshot): Promise<RecompSnapshot>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -335,6 +347,38 @@ export class DatabaseStorage implements IStorage {
       return updated;
     }
     const [created] = await db.insert(userProfiles).values(data).returning();
+    return created;
+  }
+
+  async getProgressPhotos(): Promise<ProgressPhoto[]> {
+    return db.select().from(progressPhotos).orderBy(desc(progressPhotos.recordedAt));
+  }
+
+  async getProgressPhoto(id: number): Promise<ProgressPhoto | undefined> {
+    const [photo] = await db.select().from(progressPhotos).where(eq(progressPhotos.id, id));
+    return photo;
+  }
+
+  async createProgressPhoto(data: InsertProgressPhoto): Promise<ProgressPhoto> {
+    const [created] = await db.insert(progressPhotos).values(data).returning();
+    return created;
+  }
+
+  async updateProgressPhoto(id: number, data: Partial<ProgressPhoto>): Promise<ProgressPhoto> {
+    const [updated] = await db.update(progressPhotos).set(data).where(eq(progressPhotos.id, id)).returning();
+    return updated;
+  }
+
+  async deleteProgressPhoto(id: number): Promise<void> {
+    await db.delete(progressPhotos).where(eq(progressPhotos.id, id));
+  }
+
+  async getRecompSnapshots(): Promise<RecompSnapshot[]> {
+    return db.select().from(recompSnapshots).orderBy(desc(recompSnapshots.recordedAt));
+  }
+
+  async createRecompSnapshot(data: InsertRecompSnapshot): Promise<RecompSnapshot> {
+    const [created] = await db.insert(recompSnapshots).values(data).returning();
     return created;
   }
 }

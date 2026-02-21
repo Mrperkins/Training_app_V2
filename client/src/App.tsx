@@ -17,7 +17,8 @@ import Volume from "@/pages/volume";
 import Cardio from "@/pages/cardio";
 import CreatinePage from "@/pages/creatine";
 import ProfilePage from "@/pages/profile";
-import { Home, Dumbbell, BarChart3, Sun, Moon, Heart, Target, Zap, User } from "lucide-react";
+import RecompQuest from "@/pages/recomp";
+import { Home, Dumbbell, BarChart3, Sun, Moon, Heart, Target, Zap, User, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 function Router() {
@@ -34,6 +35,7 @@ function Router() {
       <Route path="/volume" component={Volume} />
       <Route path="/cardio" component={Cardio} />
       <Route path="/creatine" component={CreatinePage} />
+      <Route path="/recomp" component={RecompQuest} />
       <Route path="/profile" component={ProfilePage} />
       <Route component={NotFound} />
     </Switch>
@@ -58,6 +60,7 @@ function BottomNav() {
     { href: "/activity", icon: BarChart3, label: "Activity" },
     { href: "/volume", icon: Target, label: "Volume" },
     { href: "/cardio", icon: Zap, label: "Cardio" },
+    { href: "/recomp", icon: Sparkles, label: "Recomp" },
   ];
 
   return (

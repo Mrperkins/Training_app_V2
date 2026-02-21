@@ -2,7 +2,8 @@ import type { Express } from "express";
 import { type Server } from "http";
 import { storage } from "./storage";
 import { seedDatabase } from "./seed";
-import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertUserProfileSchema } from "@shared/schema";
+import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema } from "@shared/schema";
+import { openai } from "./replit_integrations/image/client";
 import { z } from "zod";
 import { listModalities, listTests, runTest, buildZones, generateVo2Program } from "./cardio-engine";
 import { simulateCreatineSaturation, buildDailyDosesFromLogs, makeLoadingPlan, getCreatineStatus } from "./creatine-engine";
@@ -905,6 +906,191 @@ export async function registerRoutes(
       fatG,
       recommendedProgramId,
       leanMassLb: leanMassLb ? Math.round(leanMassLb * 10) / 10 : null,
+    });
+  });
+
+  app.get("/api/progress-photos", async (_req, res) => {
+    const photos = await storage.getProgressPhotos();
+    res.json(photos);
+  });
+
+  app.get("/api/progress-photos/:id", async (req, res) => {
+    const photo = await storage.getProgressPhoto(Number(req.params.id));
+    if (!photo) return res.status(404).json({ message: "Photo not found" });
+    res.json(photo);
+  });
+
+  app.post("/api/progress-photos", async (req, res) => {
+    try {
+      const data = insertProgressPhotoSchema.parse(req.body);
+      const maxSizeBytes = 5 * 1024 * 1024;
+      const base64Header = "data:image/";
+      if (!data.photoData.startsWith(base64Header)) {
+        return res.status(400).json({ message: "Invalid image format. Must be a data URL." });
+      }
+      const base64Part = data.photoData.split(",")[1] || "";
+      const estimatedSize = Math.ceil(base64Part.length * 0.75);
+      if (estimatedSize > maxSizeBytes) {
+        return res.status(400).json({ message: "Image too large. Maximum 5MB allowed." });
+      }
+      const photo = await storage.createProgressPhoto(data);
+      res.json(photo);
+    } catch (e: any) {
+      res.status(400).json({ message: e.message });
+    }
+  });
+
+  app.delete("/api/progress-photos/:id", async (req, res) => {
+    await storage.deleteProgressPhoto(Number(req.params.id));
+    res.json({ ok: true });
+  });
+
+  app.post("/api/progress-photos/:id/analyze", async (req, res) => {
+    try {
+      const photoId = Number(req.params.id);
+      const photo = await storage.getProgressPhoto(photoId);
+      if (!photo) return res.status(404).json({ message: "Photo not found" });
+
+      const allPhotos = await storage.getProgressPhotos();
+      const olderPhotos = allPhotos
+        .filter(p => p.id !== photoId && p.poseType === photo.poseType && new Date(p.recordedAt!) < new Date(photo.recordedAt!))
+        .sort((a, b) => new Date(b.recordedAt!).getTime() - new Date(a.recordedAt!).getTime());
+      const previousPhoto = olderPhotos.length > 0 ? olderPhotos[0] : null;
+
+      const messages: any[] = [];
+      const imageContent: any[] = [];
+
+      imageContent.push({
+        type: "image_url" as const,
+        image_url: { url: photo.photoData, detail: "high" as const },
+      });
+
+      if (previousPhoto) {
+        imageContent.push({
+          type: "image_url" as const,
+          image_url: { url: previousPhoto.photoData, detail: "high" as const },
+        });
+      }
+
+      imageContent.push({
+        type: "text" as const,
+        content: previousPhoto
+          ? `Compare these two progress photos (first is newer, second is older). Both are "${photo.poseType}" pose. Analyze visible changes in muscle development and body composition. Respond in JSON with: { "summary": "2-3 sentence overall assessment", "regionHighlights": { "shoulders": { "change": "improved|maintained|declined", "detail": "brief note" }, "chest": {...}, "arms": {...}, "core": {...}, "back": {...}, "legs": {...} }, "overallScore": 1-10, "motivationalNote": "brief encouragement" }`
+          : `Analyze this progress photo ("${photo.poseType}" pose) as a baseline. Assess visible muscle development and body composition. Respond in JSON with: { "summary": "2-3 sentence assessment", "regionHighlights": { "shoulders": { "change": "baseline", "detail": "brief note" }, "chest": {...}, "arms": {...}, "core": {...}, "back": {...}, "legs": {...} }, "overallScore": 1-10, "motivationalNote": "brief encouragement" }`,
+      });
+
+      messages.push({ role: "user", content: imageContent });
+
+      const completion = await openai.chat.completions.create({
+        model: "gpt-4o",
+        messages: [
+          { role: "system", content: "You are a fitness body composition analyst. Respond only with valid JSON. Be encouraging but honest about visible changes." },
+          ...messages,
+        ],
+        max_tokens: 1000,
+        response_format: { type: "json_object" },
+      });
+
+      const analysisText = completion.choices[0]?.message?.content || "{}";
+      let analysis;
+      try {
+        analysis = JSON.parse(analysisText);
+      } catch {
+        analysis = { summary: analysisText, regionHighlights: {}, overallScore: 5 };
+      }
+
+      const updated = await storage.updateProgressPhoto(photoId, {
+        aiAnalysis: analysis.summary || analysisText,
+        aiRegionHighlights: analysis.regionHighlights || {},
+      });
+
+      res.json({ photo: updated, analysis });
+    } catch (e: any) {
+      console.error("AI analysis error:", e);
+      res.status(500).json({ message: "Failed to analyze photo" });
+    }
+  });
+
+  app.get("/api/recomp-snapshots", async (_req, res) => {
+    const snapshots = await storage.getRecompSnapshots();
+    res.json(snapshots);
+  });
+
+  app.post("/api/recomp-snapshots", async (req, res) => {
+    try {
+      const data = insertRecompSnapshotSchema.parse(req.body);
+      const snapshot = await storage.createRecompSnapshot(data);
+      res.json(snapshot);
+    } catch (e: any) {
+      res.status(400).json({ message: e.message });
+    }
+  });
+
+  app.get("/api/recomp-stats", async (_req, res) => {
+    const photos = await storage.getProgressPhotos();
+    const snapshots = await storage.getRecompSnapshots();
+    const workoutLogs = await storage.getAllWorkoutLogs();
+    const setLogsList = await Promise.all(
+      workoutLogs.slice(0, 50).map(wl => storage.getSetLogs(wl.id))
+    );
+
+    const muscleXP: Record<string, number> = {
+      shoulders: 0, chest: 0, arms: 0, core: 0, back: 0, legs: 0,
+    };
+
+    const muscleGroupMap: Record<string, string> = {
+      "Chest": "chest", "Shoulders": "shoulders", "Triceps": "arms", "Biceps": "arms",
+      "Back": "back", "Lats": "back", "Quads": "legs", "Hamstrings": "legs",
+      "Glutes": "legs", "Calves": "legs", "Core": "core", "Abs": "core",
+      "Traps": "back", "Forearms": "arms", "Full Body": "core",
+    };
+
+    const allExercises = await storage.getExercises();
+    const exerciseMap = new Map(allExercises.map(e => [e.id, e]));
+
+    for (const logs of setLogsList) {
+      for (const set of logs) {
+        if (set.completed && set.weight && set.reps) {
+          const exercise = exerciseMap.get(set.exerciseId);
+          if (exercise) {
+            const region = muscleGroupMap[exercise.muscleGroup] || "core";
+            muscleXP[region] += Math.round(set.weight * set.reps * 0.1);
+          }
+        }
+      }
+    }
+
+    const totalXP = Object.values(muscleXP).reduce((a, b) => a + b, 0);
+    const recompLevel = Math.floor(Math.sqrt(totalXP / 100)) + 1;
+
+    const streakDays = workoutLogs.length > 0
+      ? Math.min(workoutLogs.length, 30)
+      : 0;
+    const streakMultiplier = 1 + Math.min(streakDays * 0.02, 0.5);
+
+    const achievements: Array<{ id: string; name: string; description: string; unlocked: boolean }> = [
+      { id: "first_photo", name: "First Snapshot", description: "Upload your first progress photo", unlocked: photos.length >= 1 },
+      { id: "five_photos", name: "Consistency King", description: "Upload 5 progress photos", unlocked: photos.length >= 5 },
+      { id: "first_analysis", name: "AI Insight", description: "Get your first AI analysis", unlocked: photos.some(p => p.aiAnalysis !== null) },
+      { id: "ten_workouts", name: "Iron Regular", description: "Complete 10 workouts", unlocked: workoutLogs.length >= 10 },
+      { id: "fifty_workouts", name: "Beast Mode", description: "Complete 50 workouts", unlocked: workoutLogs.length >= 50 },
+      { id: "level_5", name: "Rising Star", description: "Reach Recomp Level 5", unlocked: recompLevel >= 5 },
+      { id: "level_10", name: "Transformation", description: "Reach Recomp Level 10", unlocked: recompLevel >= 10 },
+      { id: "chest_1000", name: "Chest Champion", description: "Earn 1000 Chest XP", unlocked: muscleXP.chest >= 1000 },
+      { id: "back_1000", name: "Back Builder", description: "Earn 1000 Back XP", unlocked: muscleXP.back >= 1000 },
+      { id: "legs_1000", name: "Leg Legend", description: "Earn 1000 Leg XP", unlocked: muscleXP.legs >= 1000 },
+    ];
+
+    res.json({
+      muscleXP,
+      totalXP,
+      recompLevel,
+      streakDays,
+      streakMultiplier: Math.round(streakMultiplier * 100) / 100,
+      achievements,
+      photoCount: photos.length,
+      workoutCount: workoutLogs.length,
+      latestSnapshot: snapshots[0] || null,
     });
   });
 

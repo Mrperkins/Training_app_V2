@@ -4,6 +4,19 @@
 A comprehensive fitness tracking app built around Jeff Nippard's Powerbuilding 4x/week and Fundamentals programs. Users can select programs, log workouts with weights/reps/RPE, receive progressive overload suggestions, and track body composition.
 
 ## Recent Changes
+- **Feb 21 2026 (Session 6)**: Added Body Recomp Quest - gamified body composition analyzer:
+  - SVG body silhouette with 6 muscle regions (shoulders, chest, arms, core, back, legs) that glow/scale based on workout XP
+  - RPG-style muscle XP system computed from actual workout volume (weight × reps × 0.1)
+  - Recomp Level, streak multiplier, and 10 achievement badges with unlock conditions
+  - Progress photo upload with pose type selection and week labeling
+  - Photo gallery timeline with before/after comparison slider
+  - OpenAI GPT-4o Vision integration for AI-powered progress photo analysis
+  - AI maps visible changes to body silhouette regions with per-region change indicators
+  - Character sheet stats cards (workouts, streak bonus, weight, lean mass)
+  - Dark gradient premium aesthetic matching Nike Training Club style
+  - Navigation: Added to bottom nav bar as "Recomp" tab
+  - Database: progress_photos and recomp_snapshots tables
+  - OpenAI: Uses Replit AI Integrations (openai package via AI_INTEGRATIONS_OPENAI_API_KEY)
 - **Feb 21 2026 (Session 5)**: Added Profile page with guided questionnaire:
   - UserProfile table with personal info, goals, macros, recommended program
   - Step-by-step onboarding: About You → Measurements → Activity Level → Goals → Personalized Plan
@@ -50,6 +63,8 @@ A comprehensive fitness tracking app built around Jeff Nippard's Powerbuilding 4
 - `server/creatine-engine.ts` - Creatine saturation simulation model
 - `client/src/pages/cardio.tsx` - VO2max cardio training system
 - `client/src/pages/profile.tsx` - Profile page with guided questionnaire and dashboard
+- `client/src/pages/recomp.tsx` - Body Recomp Quest with SVG silhouette, gamification, photo upload, AI analysis
+- `server/replit_integrations/image/client.ts` - OpenAI client for AI integrations
 
 ### Programs
 1. Powerbuilding 4x/Week (10 weeks, 4 days/week)
