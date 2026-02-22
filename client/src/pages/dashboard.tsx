@@ -10,18 +10,18 @@ import { useState, useMemo } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { Exercise } from "@shared/schema";
 
-import imgChest from "@/assets/images/exercise-chest.jpg";
-import imgBack from "@/assets/images/exercise-back.jpg";
-import imgShoulders from "@/assets/images/exercise-shoulders.jpg";
+import imgChest from "@/assets/images/exercise-chest.png";
+import imgBack from "@/assets/images/exercise-back.png";
+import imgShoulders from "@/assets/images/exercise-shoulders.png";
 import imgQuads from "@/assets/images/exercise-quads.jpg";
-import imgHamstrings from "@/assets/images/exercise-hamstrings.jpg";
-import imgGlutes from "@/assets/images/exercise-glutes.jpg";
+import imgHamstrings from "@/assets/images/exercise-hamstrings.png";
+import imgGlutes from "@/assets/images/exercise-glutes.png";
 import imgBiceps from "@/assets/images/exercise-biceps.jpg";
-import imgTriceps from "@/assets/images/exercise-triceps.jpg";
+import imgTriceps from "@/assets/images/exercise-triceps.png";
 import imgCore from "@/assets/images/exercise-core.jpg";
-import imgCalves from "@/assets/images/exercise-calves.jpg";
-import imgTraps from "@/assets/images/exercise-traps.jpg";
-import imgDefault from "@/assets/images/exercise-default.jpg";
+import imgCalves from "@/assets/images/exercise-calves.png";
+import imgTraps from "@/assets/images/exercise-traps.png";
+import imgDefault from "@/assets/images/exercise-default.png";
 
 const MUSCLE_IMAGES: Record<string, string> = {
   chest: imgChest,
