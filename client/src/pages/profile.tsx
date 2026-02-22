@@ -12,7 +12,8 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useLocation } from "wouter";
 import {
   User, ArrowLeft, ArrowRight, Check, Target, Flame,
-  Scale, Ruler, Activity, Dumbbell, ChevronRight, Beaker, Brain, Crown, Zap
+  Scale, Ruler, Activity, Dumbbell, ChevronRight, Beaker, Brain, Crown, Zap,
+  Heart, Bike, Droplets, Music
 } from "lucide-react";
 import { useSubscription, getTierLabel, getTierColor } from "@/hooks/use-subscription";
 
@@ -804,6 +805,32 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
           </CardContent>
         </Card>
       )}
+
+      <div>
+        <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-3" data-testid="text-quick-access-label">Quick Access</h3>
+        <div className="space-y-2">
+          {[
+            { href: "/recovery", icon: Heart, label: "Recovery Guidance", desc: "Rest & muscle recovery tips", color: "text-pink-500", bg: "bg-pink-500/10" },
+            { href: "/recovery-score", icon: Activity, label: "Readiness Score", desc: "Daily training readiness", color: "text-sky-500", bg: "bg-sky-500/10" },
+            { href: "/cardio", icon: Bike, label: "Cardio Tracker", desc: "Log cardio sessions", color: "text-rose-500", bg: "bg-rose-500/10" },
+            { href: "/creatine", icon: Droplets, label: "Creatine Tracker", desc: "Track saturation levels", color: "text-blue-500", bg: "bg-blue-500/10" },
+            { href: "/workout-music", icon: Music, label: "Workout Music", desc: "Playlists for training", color: "text-fuchsia-500", bg: "bg-fuchsia-500/10" },
+          ].map((item) => (
+            <Card key={item.href} className="cursor-pointer" onClick={() => setLocation(item.href)} data-testid={`card-quick-${item.label.toLowerCase().replace(/\s+/g, "-")}`}>
+              <CardContent className="p-3.5 flex items-center gap-3">
+                <div className={`w-10 h-10 rounded-xl ${item.bg} flex items-center justify-center shrink-0`}>
+                  <item.icon className={`h-5 w-5 ${item.color}`} />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-semibold">{item.label}</p>
+                  <p className="text-[10px] text-muted-foreground">{item.desc}</p>
+                </div>
+                <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }

@@ -78,45 +78,78 @@ interface AdherenceData {
   badges: any[];
 }
 
-const QUICK_TOOLS = [
-  { href: "/video-coach", icon: Video, label: "Video Coach", color: "text-red-500", bg: "bg-red-500/10" },
-  { href: "/ai-spotter", icon: Bot, label: "AI Spotter", color: "text-blue-500", bg: "bg-blue-500/10" },
-  { href: "/body", icon: Scale, label: "Body Comp", color: "text-emerald-500", bg: "bg-emerald-500/10" },
-  { href: "/nutrition", icon: Apple, label: "Nutrition", color: "text-green-500", bg: "bg-green-500/10" },
-  { href: "/recovery", icon: Heart, label: "Recovery", color: "text-pink-500", bg: "bg-pink-500/10" },
-  { href: "/volume", icon: BarChart3, label: "Volume", color: "text-violet-500", bg: "bg-violet-500/10" },
-  { href: "/challenges", icon: Trophy, label: "Challenges", color: "text-yellow-500", bg: "bg-yellow-500/10" },
-  { href: "/program-builder", icon: Wrench, label: "Builder", color: "text-orange-500", bg: "bg-orange-500/10" },
-  { href: "/ai-program", icon: Zap, label: "AI Program", color: "text-amber-500", bg: "bg-amber-500/10" },
-  { href: "/analytics", icon: LineChart, label: "Analytics", color: "text-cyan-500", bg: "bg-cyan-500/10" },
-  { href: "/records", icon: Medal, label: "Records", color: "text-indigo-500", bg: "bg-indigo-500/10" },
-  { href: "/recomp", icon: Activity, label: "Recomp", color: "text-teal-500", bg: "bg-teal-500/10" },
-  { href: "/cardio", icon: Bike, label: "Cardio", color: "text-rose-500", bg: "bg-rose-500/10" },
-  { href: "/creatine", icon: Droplets, label: "Creatine", color: "text-sky-500", bg: "bg-sky-500/10" },
-  { href: "/workout-music", icon: Music, label: "Music", color: "text-fuchsia-500", bg: "bg-fuchsia-500/10" },
-  { href: "/report-card", icon: Trophy, label: "Report Card", color: "text-lime-500", bg: "bg-lime-500/10" },
+const TOOL_SECTIONS = [
+  {
+    title: "AI Coaching",
+    tools: [
+      { href: "/video-coach", icon: Video, label: "Video Coach", color: "text-red-500", bg: "bg-red-500/10" },
+      { href: "/ai-spotter", icon: Bot, label: "AI Spotter", color: "text-blue-500", bg: "bg-blue-500/10" },
+      { href: "/ai-program", icon: Zap, label: "AI Program", color: "text-amber-500", bg: "bg-amber-500/10" },
+      { href: "/customize-plan", icon: Pencil, label: "Customize", color: "text-purple-500", bg: "bg-purple-500/10" },
+    ],
+  },
+  {
+    title: "Tracking",
+    tools: [
+      { href: "/body", icon: Scale, label: "Body Comp", color: "text-emerald-500", bg: "bg-emerald-500/10" },
+      { href: "/nutrition", icon: Apple, label: "Nutrition", color: "text-green-500", bg: "bg-green-500/10" },
+      { href: "/volume", icon: BarChart3, label: "Volume", color: "text-violet-500", bg: "bg-violet-500/10" },
+      { href: "/records", icon: Medal, label: "Records", color: "text-indigo-500", bg: "bg-indigo-500/10" },
+    ],
+  },
+  {
+    title: "Progress",
+    tools: [
+      { href: "/analytics", icon: LineChart, label: "Analytics", color: "text-cyan-500", bg: "bg-cyan-500/10" },
+      { href: "/report-card", icon: Trophy, label: "Report Card", color: "text-lime-500", bg: "bg-lime-500/10" },
+      { href: "/challenges", icon: Trophy, label: "Challenges", color: "text-yellow-500", bg: "bg-yellow-500/10" },
+      { href: "/recomp", icon: Activity, label: "Recomp", color: "text-teal-500", bg: "bg-teal-500/10" },
+    ],
+  },
+  {
+    title: "Training",
+    tools: [
+      { href: "/program-builder", icon: Wrench, label: "Builder", color: "text-orange-500", bg: "bg-orange-500/10" },
+      { href: "/recovery", icon: Heart, label: "Recovery", color: "text-pink-500", bg: "bg-pink-500/10" },
+      { href: "/cardio", icon: Bike, label: "Cardio", color: "text-rose-500", bg: "bg-rose-500/10" },
+      { href: "/recovery-score", icon: Activity, label: "Readiness", color: "text-sky-500", bg: "bg-sky-500/10" },
+    ],
+  },
+  {
+    title: "Wellness",
+    tools: [
+      { href: "/creatine", icon: Droplets, label: "Creatine", color: "text-sky-500", bg: "bg-sky-500/10" },
+      { href: "/workout-music", icon: Music, label: "Music", color: "text-fuchsia-500", bg: "bg-fuchsia-500/10" },
+    ],
+  },
 ];
 
 function ToolsGrid() {
   const [, setLocation] = useLocation();
   return (
-    <div className="px-4 pt-6 animate-fade-in-up">
-      <h2 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-3" data-testid="text-tools-label">Tools & Features</h2>
-      <div className="grid grid-cols-4 gap-2">
-        {QUICK_TOOLS.map((tool) => (
-          <button
-            key={tool.href}
-            onClick={() => setLocation(tool.href)}
-            className="flex flex-col items-center gap-1.5 p-3 rounded-xl bg-card border border-border/30 transition-colors"
-            data-testid={`tool-${tool.label.toLowerCase().replace(/\s+/g, "-")}`}
-          >
-            <div className={`w-10 h-10 rounded-xl ${tool.bg} flex items-center justify-center`}>
-              <tool.icon className={`h-5 w-5 ${tool.color}`} />
-            </div>
-            <span className="text-[10px] font-semibold text-muted-foreground leading-tight text-center">{tool.label}</span>
-          </button>
-        ))}
-      </div>
+    <div className="px-4 pt-6 space-y-5 animate-fade-in-up">
+      {TOOL_SECTIONS.map((section) => (
+        <div key={section.title}>
+          <h2 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-2.5" data-testid={`text-section-${section.title.toLowerCase().replace(/\s+/g, "-")}`}>
+            {section.title}
+          </h2>
+          <div className="grid grid-cols-4 gap-2">
+            {section.tools.map((tool) => (
+              <button
+                key={tool.href}
+                onClick={() => setLocation(tool.href)}
+                className="flex flex-col items-center gap-1.5 p-3 rounded-xl bg-card border border-border/30 transition-colors"
+                data-testid={`tool-${tool.label.toLowerCase().replace(/\s+/g, "-")}`}
+              >
+                <div className={`w-10 h-10 rounded-xl ${tool.bg} flex items-center justify-center`}>
+                  <tool.icon className={`h-5 w-5 ${tool.color}`} />
+                </div>
+                <span className="text-[10px] font-semibold text-muted-foreground leading-tight text-center">{tool.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
