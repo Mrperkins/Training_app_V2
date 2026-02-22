@@ -353,11 +353,14 @@ function ProgressComparison({ data }: { data: AnalyticsData }) {
 type ViewMode = "volume" | "strength";
 type VolumeChartType = "stacked" | "total";
 
-const PROGRESS_LINKS = [
+const TRACKING_TOOLS = [
   { href: "/body", icon: Scale, label: "Body Comp", color: "text-emerald-500", bg: "bg-emerald-500/10" },
   { href: "/nutrition", icon: Apple, label: "Nutrition", color: "text-green-500", bg: "bg-green-500/10" },
   { href: "/volume", icon: BarChart3, label: "Volume", color: "text-violet-500", bg: "bg-violet-500/10" },
   { href: "/records", icon: Medal, label: "Records", color: "text-indigo-500", bg: "bg-indigo-500/10" },
+];
+
+const PROGRESS_TOOLS = [
   { href: "/report-card", icon: Trophy, label: "Report Card", color: "text-lime-500", bg: "bg-lime-500/10" },
   { href: "/challenges", icon: Trophy, label: "Challenges", color: "text-yellow-500", bg: "bg-yellow-500/10" },
   { href: "/recomp", icon: Activity, label: "Recomp", color: "text-teal-500", bg: "bg-teal-500/10" },
@@ -457,20 +460,43 @@ export default function Analytics() {
         <p className="text-sm text-muted-foreground" data-testid="text-analytics-subtitle">Volume progression & strength curves</p>
       </div>
 
-      <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1 scrollbar-hide" data-testid="nav-progress-links">
-        {PROGRESS_LINKS.map((link) => (
-          <button
-            key={link.href}
-            onClick={() => setLocation(link.href)}
-            className="flex items-center gap-2 px-3 py-2 rounded-xl bg-card border border-border/30 whitespace-nowrap shrink-0 transition-colors"
-            data-testid={`link-${link.label.toLowerCase().replace(/\s+/g, "-")}`}
-          >
-            <div className={`w-7 h-7 rounded-lg ${link.bg} flex items-center justify-center`}>
-              <link.icon className={`h-3.5 w-3.5 ${link.color}`} />
-            </div>
-            <span className="text-xs font-semibold">{link.label}</span>
-          </button>
-        ))}
+      <div className="space-y-4" data-testid="nav-progress-links">
+        <div>
+          <h2 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-2" data-testid="text-section-tracking">Tracking</h2>
+          <div className="grid grid-cols-4 gap-2">
+            {TRACKING_TOOLS.map((tool) => (
+              <button
+                key={tool.href}
+                onClick={() => setLocation(tool.href)}
+                className="flex flex-col items-center gap-1.5 p-3 rounded-xl bg-card border border-border/30 transition-colors"
+                data-testid={`tool-${tool.label.toLowerCase().replace(/\s+/g, "-")}`}
+              >
+                <div className={`w-10 h-10 rounded-xl ${tool.bg} flex items-center justify-center`}>
+                  <tool.icon className={`h-5 w-5 ${tool.color}`} />
+                </div>
+                <span className="text-[10px] font-semibold text-muted-foreground leading-tight text-center">{tool.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+        <div>
+          <h2 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-2" data-testid="text-section-progress">Progress</h2>
+          <div className="grid grid-cols-4 gap-2">
+            {PROGRESS_TOOLS.map((tool) => (
+              <button
+                key={tool.href}
+                onClick={() => setLocation(tool.href)}
+                className="flex flex-col items-center gap-1.5 p-3 rounded-xl bg-card border border-border/30 transition-colors"
+                data-testid={`tool-${tool.label.toLowerCase().replace(/\s+/g, "-")}`}
+              >
+                <div className={`w-10 h-10 rounded-xl ${tool.bg} flex items-center justify-center`}>
+                  <tool.icon className={`h-5 w-5 ${tool.color}`} />
+                </div>
+                <span className="text-[10px] font-semibold text-muted-foreground leading-tight text-center">{tool.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
 
       {!hasData ? (
