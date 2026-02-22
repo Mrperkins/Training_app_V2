@@ -1,5 +1,5 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,7 +9,8 @@ import { useLocation } from "wouter";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import type { ProgramWorkout, ProgramExercise, Exercise, SetLog } from "@shared/schema";
-import { ArrowLeft, Check, Dumbbell, Play, RotateCcw, Info, ChevronRight, Timer, X, TrendingUp, TrendingDown, Minus, AlertTriangle, Link2, Share2, Video } from "lucide-react";
+import { ArrowLeft, Check, Dumbbell, Play, RotateCcw, Info, ChevronRight, Timer, X, TrendingUp, TrendingDown, Minus, AlertTriangle, Link2, Share2, Video, Repeat, MessageSquare, Volume2, Flame, Copy } from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 
 interface SetEntry {
@@ -53,6 +54,112 @@ function playTimerSound() {
     playBeep(880, ctx.currentTime + 0.2, 0.15);
     playBeep(1320, ctx.currentTime + 0.4, 0.3);
   } catch {}
+}
+
+function ConfettiEffect() {
+  const colors = ["#ff6b6b", "#feca57", "#48dbfb", "#ff9ff3", "#54a0ff", "#5f27cd", "#01a3a4", "#f368e0"];
+  const particles = Array.from({ length: 50 }, (_, i) => ({
+    id: i,
+    left: Math.random() * 100,
+    color: colors[Math.floor(Math.random() * colors.length)],
+    delay: Math.random() * 2,
+    size: Math.random() * 6 + 4,
+    drift: (Math.random() - 0.5) * 60,
+  }));
+
+  return (
+    <div
+      className="fixed inset-0 pointer-events-none overflow-hidden"
+      style={{ zIndex: 9999 }}
+      data-testid="confetti-effect"
+    >
+      <style>{`
+        @keyframes confetti-fall {
+          0% { transform: translateY(-10px) translateX(0) rotate(0deg); opacity: 1; }
+          100% { transform: translateY(100vh) translateX(var(--drift)) rotate(720deg); opacity: 0; }
+        }
+      `}</style>
+      {particles.map(p => (
+        <div
+          key={p.id}
+          style={{
+            position: "absolute",
+            left: `${p.left}%`,
+            top: "-10px",
+            width: `${p.size}px`,
+            height: `${p.size}px`,
+            backgroundColor: p.color,
+            borderRadius: p.size > 7 ? "50%" : "2px",
+            animation: `confetti-fall 3s ease-in ${p.delay}s forwards`,
+            ["--drift" as any]: `${p.drift}px`,
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
+function ExerciseSwapDialog({ currentExercise, exercises, onSwap }: {
+  currentExercise: Exercise;
+  exercises: Exercise[];
+  onSwap: (newExerciseId: number) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const alternatives = exercises.filter(
+    e => e.muscleGroup === currentExercise.muscleGroup && e.id !== currentExercise.id
+  );
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-8 text-xs gap-1.5"
+          data-testid="button-swap-exercise"
+        >
+          <Repeat className="h-3.5 w-3.5" />
+          Swap
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[80vh] overflow-y-auto" data-testid="dialog-swap-exercise">
+        <DialogHeader>
+          <DialogTitle>Swap Exercise</DialogTitle>
+        </DialogHeader>
+        <p className="text-sm text-muted-foreground">
+          Alternatives for {currentExercise.muscleGroup.replace(/_/g, " ")}
+        </p>
+        <div className="space-y-2 mt-2">
+          {alternatives.length === 0 && (
+            <p className="text-sm text-muted-foreground italic">No alternatives available.</p>
+          )}
+          {alternatives.map(alt => (
+            <div
+              key={alt.id}
+              className="flex items-center justify-between gap-2 flex-wrap rounded-md border border-border p-3"
+            >
+              <div className="min-w-0">
+                <p className="text-sm font-medium truncate">{alt.name}</p>
+                {alt.equipment && (
+                  <p className="text-xs text-muted-foreground">{alt.equipment}</p>
+                )}
+              </div>
+              <Button
+                size="sm"
+                onClick={() => {
+                  onSwap(alt.id);
+                  setOpen(false);
+                }}
+                data-testid={`button-select-swap-${alt.id}`}
+              >
+                Select
+              </Button>
+            </div>
+          ))}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 function getSmartRestDuration(exercise: Exercise | undefined, pe: ProgramExercise | undefined): number {
@@ -162,6 +269,93 @@ function RestTimer({ duration, onComplete, onSkip }: {
   );
 }
 
+function getWarmupExercises(muscleGroups: string[]): string[] {
+  const exercises: string[] = ["5 min light cardio (bike/walk)", "Arm circles - 15 each direction"];
+  const groups = new Set(muscleGroups.map(g => g.toLowerCase()));
+  if (groups.has("chest") || groups.has("shoulders")) {
+    exercises.push("Band pull-aparts - 15 reps", "Shoulder dislocates - 10 reps");
+  }
+  if (groups.has("back")) {
+    exercises.push("Cat-cow stretch - 10 reps", "Band pull-aparts - 15 reps");
+  }
+  if (groups.has("quads") || groups.has("hamstrings") || groups.has("glutes")) {
+    exercises.push("Bodyweight squats - 15 reps", "Hip circles - 10 each side", "Leg swings - 10 each side");
+  }
+  if (groups.has("biceps") || groups.has("triceps")) {
+    exercises.push("Wrist circles - 10 each", "Light band curls - 15 reps");
+  }
+  return Array.from(new Set(exercises));
+}
+
+function getCooldownExercises(muscleGroups: string[]): string[] {
+  const exercises: string[] = ["5 min light walk/bike cool-down", "Deep breathing - 1 min"];
+  const groups = new Set(muscleGroups.map(g => g.toLowerCase()));
+  if (groups.has("chest")) {
+    exercises.push("Doorway chest stretch - 30s each side");
+  }
+  if (groups.has("back")) {
+    exercises.push("Child's pose - 45s", "Cat-cow - 10 reps");
+  }
+  if (groups.has("quads") || groups.has("hamstrings") || groups.has("glutes")) {
+    exercises.push("Standing quad stretch - 30s each", "Seated hamstring stretch - 30s each");
+  }
+  if (groups.has("shoulders")) {
+    exercises.push("Cross-body shoulder stretch - 30s each");
+  }
+  return Array.from(new Set(exercises));
+}
+
+function WarmupCooldown({ type, muscleGroups, onSkip }: {
+  type: "warmup" | "cooldown";
+  muscleGroups: string[];
+  onSkip: () => void;
+}) {
+  const items = type === "warmup" ? getWarmupExercises(muscleGroups) : getCooldownExercises(muscleGroups);
+  const [checked, setChecked] = useState<Record<number, boolean>>({});
+
+  return (
+    <Card className="mx-4 mt-4" data-testid={`card-${type}`}>
+      <CardContent className="p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
+            <Flame className="h-4 w-4 text-orange-500" />
+            <h3 className="text-sm font-bold">{type === "warmup" ? "Warm-up" : "Cool-down"}</h3>
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onSkip}
+            data-testid={`button-skip-${type}`}
+          >
+            Skip
+          </Button>
+        </div>
+        <div className="space-y-2">
+          {items.map((item, i) => (
+            <div key={i} className="flex items-center gap-2">
+              <Checkbox
+                checked={checked[i] || false}
+                onCheckedChange={(v) => setChecked(prev => ({ ...prev, [i]: !!v }))}
+                data-testid={`checkbox-${type}-${i}`}
+              />
+              <span className={`text-sm ${checked[i] ? "line-through text-muted-foreground" : ""}`}>
+                {item}
+              </span>
+            </div>
+          ))}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function speak(text: string) {
+  try {
+    const utterance = new SpeechSynthesisUtterance(text);
+    window.speechSynthesis.speak(utterance);
+  } catch {}
+}
+
 export default function Workout() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
@@ -172,6 +366,19 @@ export default function Workout() {
   const [elapsed, setElapsed] = useState(0);
   const [showRestTimer, setShowRestTimer] = useState(false);
   const [restDuration, setRestDuration] = useState(120);
+  const [exerciseSwaps, setExerciseSwaps] = useState<Record<number, number>>({});
+  const [exerciseNotes, setExerciseNotes] = useState<Record<number, string>>({});
+  const [showNotes, setShowNotes] = useState(false);
+  const [showConfetti, setShowConfetti] = useState(false);
+  const [voiceCoachEnabled, setVoiceCoachEnabled] = useState(false);
+  const [showWarmup, setShowWarmup] = useState(true);
+  const [showCooldown, setShowCooldown] = useState(false);
+  const [showShareCard, setShowShareCard] = useState(false);
+  const voiceCoachRef = useRef(false);
+
+  useEffect(() => {
+    voiceCoachRef.current = voiceCoachEnabled;
+  }, [voiceCoachEnabled]);
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -179,6 +386,18 @@ export default function Workout() {
     }, 1000);
     return () => clearInterval(interval);
   }, [startTime]);
+
+  const prevExerciseIndexRef = useRef(currentExerciseIndex);
+  useEffect(() => {
+    if (prevExerciseIndexRef.current !== currentExerciseIndex && voiceCoachRef.current) {
+      const pe = sorted[currentExerciseIndex];
+      if (pe) {
+        const ex = exerciseMap.get(exerciseSwaps[pe.id] ?? pe.exerciseId);
+        if (ex) speak(ex.name);
+      }
+    }
+    prevExerciseIndexRef.current = currentExerciseIndex;
+  }, [currentExerciseIndex]);
 
   const { data: activeProgram, isLoading: loadingActive } = useQuery<any>({
     queryKey: ["/api/active-program"],
@@ -267,7 +486,11 @@ export default function Workout() {
   const finishWorkoutMutation = useMutation({
     mutationFn: async () => {
       const duration = Math.round((Date.now() - startTime) / 60000);
-      await apiRequest("PATCH", `/api/workout-logs/${workoutLogId}`, { duration });
+      const notesArray = Object.entries(exerciseNotes)
+        .filter(([, note]) => note.trim())
+        .map(([peId, note]) => `Exercise ${peId}: ${note.trim()}`);
+      const notesString = notesArray.length > 0 ? notesArray.join("\n") : undefined;
+      await apiRequest("PATCH", `/api/workout-logs/${workoutLogId}`, { duration, notes: notesString });
       const program = await (await fetch(`/api/programs/${programId}`)).json();
       let nextDay = currentDay + 1;
       let nextWeek = currentWeek;
@@ -284,10 +507,12 @@ export default function Workout() {
       });
     },
     onSuccess: () => {
+      setShowConfetti(true);
+      setShowShareCard(true);
+      setTimeout(() => setShowConfetti(false), 3000);
       queryClient.invalidateQueries({ queryKey: ["/api/active-program"] });
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
       toast({ title: "Workout Complete!", description: "Great session! Keep pushing." });
-      setLocation(`/share/${workoutLogId}`);
     },
   });
 
@@ -322,6 +547,12 @@ export default function Workout() {
       rpe: parseFloat(setEntry.rpe) || 0,
       completed: true,
     });
+
+    if (voiceCoachRef.current) {
+      const w = parseFloat(setEntry.weight) || 0;
+      const r = parseInt(setEntry.reps) || 0;
+      speak(`Set complete. ${w} pounds, ${r} reps`);
+    }
 
     const exercise = exerciseMap.get(pe.exerciseId);
     setRestDuration(getSmartRestDuration(exercise, pe));
@@ -395,7 +626,7 @@ export default function Workout() {
   }
 
   const currentPE = sorted[currentExerciseIndex];
-  const currentExercise = currentPE ? exerciseMap.get(currentPE.exerciseId) : undefined;
+  const currentExercise = currentPE ? exerciseMap.get(exerciseSwaps[currentPE.id] ?? currentPE.exerciseId) : undefined;
   const currentSets = currentPE ? (sets[currentPE.id] || []) : [];
   const completedSetsCount = currentSets.filter(s => s.completed).length;
   const allCurrentDone = currentSets.length > 0 && currentSets.every(s => s.completed);
@@ -403,15 +634,89 @@ export default function Workout() {
 
   const allDone = sorted.every(pe => sets[pe.id]?.every(s => s.completed));
 
+  const workoutMuscleGroups = useMemo(() => {
+    const groups = new Set<string>();
+    sorted.forEach(pe => {
+      const ex = exerciseMap.get(exerciseSwaps[pe.id] ?? pe.exerciseId);
+      if (ex) groups.add(ex.muscleGroup);
+    });
+    return Array.from(groups);
+  }, [sorted, exerciseMap, exerciseSwaps]);
+
+  const durationMin = Math.round(elapsed / 60000);
+
+  if (showShareCard && finishWorkoutMutation.isSuccess) {
+    const handleShareSummary = async () => {
+      const text = `Just crushed my workout! ${durationMin} min | ${totalVolume.toLocaleString()} lbs | ${totalReps} reps #LiftIQ`;
+      try {
+        await navigator.clipboard.writeText(text);
+        toast({ title: "Workout summary copied to clipboard!" });
+      } catch {
+        toast({ title: "Could not copy to clipboard", variant: "destructive" });
+      }
+    };
+
+    return (
+      <div className="max-w-lg mx-auto min-h-screen flex flex-col bg-background">
+        {showConfetti && <ConfettiEffect />}
+        <div className="flex-1 flex items-center justify-center p-4">
+          <Card className="w-full" data-testid="card-share-workout">
+            <CardContent className="p-6 space-y-4 text-center">
+              <h2 className="text-xl font-bold">Great workout!</h2>
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <p className="text-2xl font-bold tabular-nums">{durationMin}</p>
+                  <p className="text-xs text-muted-foreground">min</p>
+                </div>
+                <div>
+                  <p className="text-2xl font-bold tabular-nums">{totalVolume.toLocaleString()}</p>
+                  <p className="text-xs text-muted-foreground">lbs</p>
+                </div>
+                <div>
+                  <p className="text-2xl font-bold tabular-nums">{totalReps}</p>
+                  <p className="text-xs text-muted-foreground">reps</p>
+                </div>
+              </div>
+              <div className="flex flex-col gap-2 pt-2">
+                <Button onClick={handleShareSummary} data-testid="button-share-summary">
+                  <Copy className="mr-2 h-4 w-4" />
+                  Share Summary
+                </Button>
+                <Button variant="outline" onClick={() => setLocation("/")} data-testid="button-done-workout">
+                  Done
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-lg mx-auto min-h-screen flex flex-col bg-background">
+      {showConfetti && <ConfettiEffect />}
       <div className="flex items-center justify-between gap-2 flex-wrap px-4 py-3 border-b border-border">
         <Button variant="ghost" size="sm" onClick={() => setLocation("/")} data-testid="button-exit-workout">
           Exit
         </Button>
-        <span className="text-xs font-bold tracking-wider uppercase" data-testid="text-exercise-counter">
-          Exercise {currentExerciseIndex + 1}/{sorted.length}
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-bold tracking-wider uppercase" data-testid="text-exercise-counter">
+            Exercise {currentExerciseIndex + 1}/{sorted.length}
+          </span>
+          <Button
+            variant="ghost"
+            size="icon"
+            className={`toggle-elevate ${voiceCoachEnabled ? "toggle-elevated" : ""}`}
+            onClick={() => setVoiceCoachEnabled(prev => !prev)}
+            data-testid="button-toggle-voice"
+          >
+            <Volume2
+              className="h-4 w-4"
+              data-testid={voiceCoachEnabled ? "icon-voice-on" : "icon-voice-off"}
+            />
+          </Button>
+        </div>
         <ExerciseListDialog
           sorted={sorted}
           exerciseMap={exerciseMap}
@@ -438,6 +743,14 @@ export default function Workout() {
 
       {currentPE && currentExercise && (
         <div className="flex-1 overflow-y-auto pb-24">
+          {showWarmup && currentExerciseIndex === 0 && (
+            <WarmupCooldown
+              type="warmup"
+              muscleGroups={workoutMuscleGroups}
+              onSkip={() => setShowWarmup(false)}
+            />
+          )}
+
           <div className="px-4 pt-4 pb-2">
             <div className="flex items-start justify-between gap-2 flex-wrap">
               <div className="min-w-0">
@@ -457,6 +770,15 @@ export default function Workout() {
                   <Video className="h-3.5 w-3.5" />
                   Form Check
                 </Button>
+                {exercises && (
+                  <ExerciseSwapDialog
+                    currentExercise={currentExercise}
+                    exercises={exercises}
+                    onSwap={(newExerciseId) => {
+                      setExerciseSwaps(prev => ({ ...prev, [currentPE.id]: newExerciseId }));
+                    }}
+                  />
+                )}
                 <ExerciseGuideDialog exercise={currentExercise} />
               </div>
             </div>
@@ -468,7 +790,10 @@ export default function Workout() {
             <div className="px-4">
               <RestTimer
                 duration={restDuration}
-                onComplete={() => setShowRestTimer(false)}
+                onComplete={() => {
+                  setShowRestTimer(false);
+                  if (voiceCoachRef.current) speak("Rest complete");
+                }}
                 onSkip={() => setShowRestTimer(false)}
               />
             </div>
@@ -567,6 +892,29 @@ export default function Workout() {
             })}
           </div>
 
+          <div className="px-4 mt-3">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-xs gap-1.5"
+              onClick={() => setShowNotes(prev => !prev)}
+              data-testid="button-toggle-notes"
+            >
+              <MessageSquare className="h-3.5 w-3.5" />
+              {showNotes ? "Hide Note" : "Add Note"}
+            </Button>
+            {showNotes && (
+              <textarea
+                className="w-full mt-2 rounded-md border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring resize-none"
+                rows={3}
+                placeholder="Add notes for this exercise..."
+                value={exerciseNotes[currentPE.id] || ""}
+                onChange={e => setExerciseNotes(prev => ({ ...prev, [currentPE.id]: e.target.value }))}
+                data-testid={`textarea-exercise-notes-${currentPE.id}`}
+              />
+            )}
+          </div>
+
           <SuggestedSection exerciseId={currentPE.exerciseId} targetReps={currentPE.reps} targetRpe={currentPE.rpe} />
 
           <div className="px-4 mt-4 space-y-3">
@@ -615,18 +963,39 @@ export default function Workout() {
           </div>
 
           {allDone && sorted.length > 0 && (
-            <div className="px-4 mt-6">
-              <Button
-                className="w-full"
-                size="lg"
-                onClick={handleFinish}
-                disabled={finishWorkoutMutation.isPending}
-                data-testid="button-finish-workout"
-              >
-                <Check className="mr-2 h-5 w-5" />
-                Finish Workout
-              </Button>
-            </div>
+            <>
+              {!showCooldown ? (
+                <div className="px-4 mt-4">
+                  <Button
+                    variant="outline"
+                    className="w-full"
+                    onClick={() => setShowCooldown(true)}
+                    data-testid="button-show-cooldown"
+                  >
+                    <Flame className="mr-2 h-4 w-4" />
+                    Cool-down
+                  </Button>
+                </div>
+              ) : (
+                <WarmupCooldown
+                  type="cooldown"
+                  muscleGroups={workoutMuscleGroups}
+                  onSkip={() => setShowCooldown(false)}
+                />
+              )}
+              <div className="px-4 mt-4">
+                <Button
+                  className="w-full"
+                  size="lg"
+                  onClick={handleFinish}
+                  disabled={finishWorkoutMutation.isPending}
+                  data-testid="button-finish-workout"
+                >
+                  <Check className="mr-2 h-5 w-5" />
+                  Finish Workout
+                </Button>
+              </div>
+            </>
           )}
         </div>
       )}

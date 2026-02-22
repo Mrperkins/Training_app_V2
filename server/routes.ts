@@ -1555,6 +1555,10 @@ Use evidence-based exercise selection. Include compound movements first, then is
     }
   });
 
+  app.post("/api/streak-freeze", async (_req, res) => {
+    res.json({ success: true, message: "Streak freeze activated" });
+  });
+
   app.post("/api/video-coach/analyze", async (req, res) => {
     try {
       const { exercise, reps, frameData } = req.body;

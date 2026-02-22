@@ -1,7 +1,11 @@
+import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Card, CardContent } from "@/components/ui/card";
-import { Dumbbell, Clock, Shield, Award, TrendingUp, Flame, Target, Activity as ActivityIcon, Trophy } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useToast } from "@/hooks/use-toast";
+import { Dumbbell, Clock, Shield, Award, TrendingUp, Flame, Target, Activity as ActivityIcon, Trophy, ChevronLeft, ChevronRight, Snowflake } from "lucide-react";
+import { apiRequest } from "@/lib/queryClient";
 
 interface ActivityWorkout {
   id: number;
@@ -116,6 +120,182 @@ function formatWorkoutDate(dateStr: string): string {
   return date.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
 }
 
+function WorkoutCalendar({ workouts }: { workouts: ActivityWorkout[] }) {
+  const [currentMonth, setCurrentMonth] = useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
+
+  const workoutDates = new Set(
+    workouts.map((w) => {
+      const d = new Date(w.completedAt);
+      return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+    })
+  );
+
+  const year = currentMonth.getFullYear();
+  const month = currentMonth.getMonth();
+  const firstDay = new Date(year, month, 1).getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const daysInPrevMonth = new Date(year, month, 0).getDate();
+
+  const today = new Date();
+  const isToday = (d: number) =>
+    today.getFullYear() === year && today.getMonth() === month && today.getDate() === d;
+
+  const hasWorkout = (d: number) => workoutDates.has(`${year}-${month}-${d}`);
+
+  const monthWorkoutCount = workouts.filter((w) => {
+    const d = new Date(w.completedAt);
+    return d.getFullYear() === year && d.getMonth() === month;
+  }).length;
+
+  const prevMonth = () => setCurrentMonth(new Date(year, month - 1, 1));
+  const nextMonth = () => setCurrentMonth(new Date(year, month + 1, 1));
+
+  const monthLabel = currentMonth.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+
+  const cells: { day: number; inMonth: boolean }[] = [];
+  for (let i = 0; i < firstDay; i++) {
+    cells.push({ day: daysInPrevMonth - firstDay + 1 + i, inMonth: false });
+  }
+  for (let d = 1; d <= daysInMonth; d++) {
+    cells.push({ day: d, inMonth: true });
+  }
+  const remaining = 7 - (cells.length % 7);
+  if (remaining < 7) {
+    for (let i = 1; i <= remaining; i++) {
+      cells.push({ day: i, inMonth: false });
+    }
+  }
+
+  const dayHeaders = ["S", "M", "T", "W", "T", "F", "S"];
+
+  return (
+    <Card data-testid="card-workout-calendar">
+      <CardContent className="p-4">
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <Button
+            size="icon"
+            variant="ghost"
+            onClick={prevMonth}
+            data-testid="button-calendar-prev"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </Button>
+          <span className="text-sm font-bold" data-testid="text-calendar-month">{monthLabel}</span>
+          <Button
+            size="icon"
+            variant="ghost"
+            onClick={nextMonth}
+            data-testid="button-calendar-next"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </Button>
+        </div>
+
+        <div className="grid grid-cols-7 gap-1 text-center">
+          {dayHeaders.map((h, i) => (
+            <div key={i} className="text-[10px] text-muted-foreground font-medium py-1">{h}</div>
+          ))}
+
+          {cells.map((cell, i) => {
+            if (!cell.inMonth) {
+              return (
+                <div key={i} className="flex items-center justify-center h-8">
+                  <span className="text-xs tabular-nums text-muted-foreground/40">{cell.day}</span>
+                </div>
+              );
+            }
+
+            const workout = hasWorkout(cell.day);
+            const todayDay = isToday(cell.day);
+
+            return (
+              <div key={i} className="flex items-center justify-center h-8">
+                <div
+                  className={`w-7 h-7 rounded-full flex items-center justify-center ${
+                    workout
+                      ? "bg-primary text-primary-foreground"
+                      : todayDay
+                        ? "ring-2 ring-primary"
+                        : ""
+                  }`}
+                >
+                  <span className={`text-xs tabular-nums ${workout ? "font-bold" : ""}`}>{cell.day}</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <p className="text-[10px] text-muted-foreground text-center mt-3 tabular-nums">
+          {monthWorkoutCount} workout{monthWorkoutCount !== 1 ? "s" : ""} this month
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
+function getCurrentMonthKey(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function StreakFreezeCard() {
+  const { toast } = useToast();
+  const monthKey = getCurrentMonthKey();
+  const storageKey = `liftiq_freezes_${monthKey}`;
+  const [freezesUsed, setFreezesUsed] = useState<number>(() => {
+    const stored = localStorage.getItem(storageKey);
+    return stored ? parseInt(stored, 10) : 0;
+  });
+
+  useEffect(() => {
+    localStorage.setItem(storageKey, String(freezesUsed));
+  }, [freezesUsed, storageKey]);
+
+  const remaining = 3 - freezesUsed;
+
+  const handleUseFreeze = async () => {
+    if (freezesUsed >= 3) return;
+    try {
+      await apiRequest("POST", "/api/streak-freeze", {});
+      setFreezesUsed(prev => prev + 1);
+      toast({ title: "Streak freeze activated! Your streak is protected." });
+    } catch {
+      toast({ title: "Could not activate streak freeze", variant: "destructive" });
+    }
+  };
+
+  return (
+    <Card data-testid="card-streak-freeze">
+      <CardContent className="p-3 flex items-center justify-between gap-3 flex-wrap">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
+            <Snowflake className="h-4 w-4 text-primary" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm font-bold">Streak Freeze</p>
+            <p className="text-[10px] text-muted-foreground" data-testid="text-freezes-remaining">
+              {remaining}/3 available this month
+            </p>
+          </div>
+        </div>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={freezesUsed >= 3}
+          onClick={handleUseFreeze}
+          data-testid="button-use-freeze"
+        >
+          Use Freeze
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function Activity() {
   const { data, isLoading } = useQuery<ActivityData>({
     queryKey: ["/api/activity"],
@@ -141,6 +321,10 @@ export default function Activity() {
     <div className="pb-24 max-w-lg mx-auto">
       <div className="p-4 space-y-1">
         <h1 className="text-2xl font-bold" data-testid="text-activity-title">Activity</h1>
+      </div>
+
+      <div className="px-4 pb-4">
+        <WorkoutCalendar workouts={data?.workouts || []} />
       </div>
 
       <div className="px-4 pb-6">
@@ -230,6 +414,8 @@ export default function Activity() {
                 </CardContent>
               </Card>
             </div>
+
+            <StreakFreezeCard />
 
             {adherenceData.badges.length > 0 && (
               <div>

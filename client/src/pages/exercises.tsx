@@ -171,6 +171,23 @@ function ExerciseHistory({ exerciseId }: { exerciseId: number }) {
   );
 }
 
+const MUSCLE_GROUP_FORM_CUES: Record<string, string[]> = {
+  chest: ["Retract shoulder blades", "Control the eccentric", "Drive through the floor"],
+  back: ["Initiate with shoulder blades", "Squeeze at contraction", "Avoid momentum"],
+  shoulders: ["Keep core tight", "Control the negative", "Don't arch excessively"],
+  quads: ["Push knees out", "Keep chest up", "Full depth below parallel"],
+  hamstrings: ["Push knees out", "Keep chest up", "Full depth below parallel"],
+  glutes: ["Push knees out", "Keep chest up", "Full depth below parallel"],
+  biceps: ["Keep elbows pinned", "Full extension at bottom", "Squeeze at top"],
+  triceps: ["Lock out fully", "Keep elbows stable", "Control the negative"],
+};
+
+const DEFAULT_FORM_CUES = ["Maintain control", "Full range of motion", "Breathe rhythmically"];
+
+function getFormCuesForMuscle(muscleGroup: string): string[] {
+  return MUSCLE_GROUP_FORM_CUES[muscleGroup] || DEFAULT_FORM_CUES;
+}
+
 function parseFormCues(instructions: string): string[] {
   const lines = instructions.split("\n").flatMap(line => {
     if (line.includes(". ")) {
@@ -339,6 +356,29 @@ export default function ExercisesPage() {
                           </li>
                         ))}
                       </ul>
+                      <div className="flex gap-1.5 flex-wrap mt-2">
+                        {getFormCuesForMuscle(exercise.muscleGroup).map((cue, i) => (
+                          <Badge key={i} variant="outline" className="text-[10px]" data-testid={`badge-form-cue-${exercise.id}-${i}`}>
+                            {cue}
+                          </Badge>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {!exercise.instructions && (
+                    <div data-testid={`section-form-cues-${exercise.id}`}>
+                      <div className="flex items-center gap-1.5 mb-1.5">
+                        <Info className="h-3.5 w-3.5 text-muted-foreground" />
+                        <p className="text-xs font-medium">Form Cues</p>
+                      </div>
+                      <div className="flex gap-1.5 flex-wrap">
+                        {getFormCuesForMuscle(exercise.muscleGroup).map((cue, i) => (
+                          <Badge key={i} variant="outline" className="text-[10px]" data-testid={`badge-form-cue-${exercise.id}-${i}`}>
+                            {cue}
+                          </Badge>
+                        ))}
+                      </div>
                     </div>
                   )}
 
@@ -365,19 +405,25 @@ export default function ExercisesPage() {
                   )}
 
                   {exercise.videoUrl && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        window.open(exercise.videoUrl!, "_blank", "noopener,noreferrer");
-                      }}
-                      data-testid={`button-video-${exercise.id}`}
-                    >
-                      <Video className="h-3.5 w-3.5 mr-1.5" />
-                      Watch Form Guide
-                      <ExternalLink className="h-3 w-3 ml-1" />
-                    </Button>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <Badge variant="secondary" className="text-[10px]" data-testid={`badge-demo-${exercise.id}`}>
+                        <Video className="h-3 w-3 mr-1" />
+                        Demo
+                      </Badge>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          window.open(exercise.videoUrl!, "_blank", "noopener,noreferrer");
+                        }}
+                        data-testid={`button-video-${exercise.id}`}
+                      >
+                        <Video className="h-3.5 w-3.5 mr-1.5" />
+                        Watch Form Guide
+                        <ExternalLink className="h-3 w-3 ml-1" />
+                      </Button>
+                    </div>
                   )}
 
                   <ExerciseHistory exerciseId={exercise.id} />
