@@ -267,22 +267,28 @@ export default function VideoCoach() {
         video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
         audio: false,
       });
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        videoRef.current.setAttribute("autoplay", "");
-        videoRef.current.setAttribute("playsinline", "");
-        videoRef.current.setAttribute("webkit-playsinline", "");
-        videoRef.current.onloadedmetadata = () => {
-          videoRef.current?.play().then(() => {
-            setCameraReady(true);
-          }).catch(() => {
-            setCameraReady(true);
-          });
+      const video = videoRef.current;
+      if (video) {
+        video.srcObject = stream;
+        video.muted = true;
+        video.playsInline = true;
+        (video as any).webkitPlaysInline = true;
+        const playVideo = async () => {
+          try {
+            await video.play();
+          } catch {
+          }
+          setCameraReady(true);
         };
+        if (video.readyState >= 2) {
+          await playVideo();
+        } else {
+          video.onloadeddata = playVideo;
+        }
       }
       setCameraActive(true);
       if (!poseLandmarkerRef.current) {
-        await initPoseLandmarker();
+        initPoseLandmarker();
       }
     } catch (err) {
       toast({ title: "Camera access denied", description: "Please allow camera access to use Video Coach.", variant: "destructive" });
@@ -302,11 +308,9 @@ export default function VideoCoach() {
   }, []);
 
   const detectPose = useCallback(() => {
-    if (!poseLandmarkerRef.current || !videoRef.current || !canvasRef.current) return;
+    if (!poseLandmarkerRef.current || !videoRef.current) return;
     const video = videoRef.current;
-    const canvas = canvasRef.current;
-    const ctx = canvas.getContext("2d");
-    if (!ctx || video.readyState < 2) {
+    if (video.readyState < 2) {
       animFrameRef.current = requestAnimationFrame(detectPose);
       return;
     }
@@ -318,17 +322,22 @@ export default function VideoCoach() {
     }
     lastFrameTimeRef.current = now;
 
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext("2d");
+    if (canvas && ctx) {
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
 
     try {
       const result = poseLandmarkerRef.current.detectForVideo(video, now);
       if (result.landmarks && result.landmarks.length > 0) {
         const lm = result.landmarks[0];
         const mirroredLm = lm.map((pt: any) => ({ ...pt, x: 1 - pt.x }));
-        drawSkeleton(ctx, mirroredLm, canvas.width, canvas.height);
+        if (canvas && ctx) {
+          drawSkeleton(ctx, mirroredLm, canvas.width, canvas.height);
+        }
         const angles = getJointAngles(mirroredLm);
         setCurrentAngles(angles);
 
@@ -493,22 +502,24 @@ export default function VideoCoach() {
 
   return (
     <div className="max-w-lg mx-auto animate-fade-in">
-      <div className="relative bg-black" style={{ aspectRatio: "4/3" }}>
+      <div className="relative bg-black overflow-hidden" style={{ aspectRatio: "4/3" }}>
         <video
           ref={videoRef}
-          className="absolute inset-0 w-full h-full object-cover z-[1]"
-          style={{ transform: "scaleX(-1)" }}
+          className="absolute inset-0 w-full h-full object-cover"
+          style={{ transform: "scaleX(-1)", WebkitTransform: "scaleX(-1)", willChange: "transform" }}
           playsInline
           autoPlay
           muted
           data-testid="video-camera-feed"
         />
-        <canvas
-          ref={canvasRef}
-          className="absolute inset-0 w-full h-full object-cover z-[2]"
-          style={{ pointerEvents: "none" }}
-          data-testid="canvas-pose-overlay"
-        />
+        {poseReady && (
+          <canvas
+            ref={canvasRef}
+            className="absolute inset-0 w-full h-full"
+            style={{ pointerEvents: "none", willChange: "contents" }}
+            data-testid="canvas-pose-overlay"
+          />
+        )}
 
         {loadingPose && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/60 z-30">
