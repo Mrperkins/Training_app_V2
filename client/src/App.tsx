@@ -40,6 +40,7 @@ import Privacy from "@/pages/privacy";
 import Terms from "@/pages/terms";
 import Pricing from "@/pages/pricing";
 import CustomizePlan from "@/pages/customize-plan";
+import { PWAInstallPrompt } from "@/components/pwa-install-prompt";
 
 function Router() {
   return (
@@ -190,6 +191,7 @@ function AppLayout() {
         </ErrorBoundary>
       </main>
       <BottomNav />
+      <PWAInstallPrompt />
     </div>
   );
 }
