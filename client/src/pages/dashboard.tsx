@@ -4,8 +4,11 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLocation } from "wouter";
-import { Dumbbell, TrendingUp, Scale, Clock, Flame, ChevronRight, Target, Zap, Activity, Heart, LayoutGrid, Beaker, User, Trophy, UtensilsCrossed, ClipboardCheck, Video, Music, Shield, Wrench, Battery, Repeat } from "lucide-react";
+import { Dumbbell, ChevronRight, Zap, Clock, Flame, Pencil, Info } from "lucide-react";
 import { WeeklyCheckinCard } from "@/components/weekly-checkin-card";
+import { useState, useMemo } from "react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import type { Exercise } from "@shared/schema";
 
 interface DashboardData {
   activeProgram: any;
@@ -43,241 +46,289 @@ interface AdherenceData {
   badges: any[];
 }
 
-function ProgressRing({ progress, size = 64, strokeWidth = 5 }: {
-  progress: number;
-  size?: number;
-  strokeWidth?: number;
-}) {
-  const radius = (size - strokeWidth) / 2;
-  const circumference = 2 * Math.PI * radius;
-  const strokeDashoffset = circumference * (1 - Math.min(progress, 1));
-  const center = size / 2;
+const PHASE_LABELS: Record<string, string> = {
+  powerbuilding: "Powerbuilding",
+  fundamentals_fullbody: "Full Body",
+  fundamentals_upper_lower: "Upper/Lower",
+  fundamentals_bodypart: "Body Part Split",
+  recomp: "Recomp",
+};
+
+function getPhaseLabel(week: number, totalWeeks: number): string {
+  const pct = week / totalWeeks;
+  if (pct <= 0.25) return "Base";
+  if (pct <= 0.5) return "Load";
+  if (pct <= 0.75) return "Load+";
+  if (pct <= 0.9) return "Pre-Peak";
+  return "Peak";
+}
+
+function getDayLabel(): string {
+  const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  return days[new Date().getDay()];
+}
+
+function WeekCalendar() {
+  const today = new Date();
+  const dayOfWeek = today.getDay();
+  const days = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+
+  const weekDates = useMemo(() => {
+    const startOfWeek = new Date(today);
+    startOfWeek.setDate(today.getDate() - dayOfWeek);
+    return Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(startOfWeek);
+      d.setDate(startOfWeek.getDate() + i);
+      return { day: days[i], date: d.getDate(), isToday: i === dayOfWeek };
+    });
+  }, []);
 
   return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
-      <circle
-        cx={center} cy={center} r={radius}
-        fill="none"
-        stroke="hsl(var(--border))"
-        strokeWidth={strokeWidth}
-      />
-      <circle
-        cx={center} cy={center} r={radius}
-        fill="none"
-        stroke="hsl(var(--primary))"
-        strokeWidth={strokeWidth}
-        strokeLinecap="round"
-        strokeDasharray={circumference}
-        strokeDashoffset={strokeDashoffset}
-        transform={`rotate(-90 ${center} ${center})`}
-        className="transition-all duration-700 ease-out"
-      />
-    </svg>
+    <div className="flex items-center justify-between px-2 py-3" data-testid="calendar-week-strip">
+      {weekDates.map((d, i) => (
+        <div key={i} className="flex flex-col items-center gap-1 flex-1">
+          <span className="text-[11px] text-muted-foreground font-medium">{d.day}</span>
+          <div className={`w-9 h-9 rounded-full flex items-center justify-center text-sm font-bold transition-all ${
+            d.isToday
+              ? "bg-foreground text-background"
+              : "text-muted-foreground"
+          }`}>
+            {d.date}
+          </div>
+          {d.isToday && <div className="w-1.5 h-1.5 rounded-full bg-destructive" />}
+        </div>
+      ))}
+    </div>
   );
 }
 
-function formatDate(dateStr: string): string {
-  const date = new Date(dateStr);
-  const now = new Date();
-  const diffMs = now.getTime() - date.getTime();
-  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+function PlanOverviewModal({ open, onClose, program, activeProgram, totalWorkouts }: {
+  open: boolean;
+  onClose: () => void;
+  program: any;
+  activeProgram: any;
+  totalWorkouts: number;
+}) {
+  if (!program || !activeProgram) return null;
+  const currentWeek = activeProgram.currentWeek;
 
-  if (diffDays === 0) return "Today";
-  if (diffDays === 1) return "Yesterday";
-  if (diffDays < 7) return `${diffDays}d ago`;
-  return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return (
+    <Dialog open={open} onOpenChange={onClose}>
+      <DialogContent className="max-w-md max-h-[80vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            PLAN OVERVIEW
+            <Info className="h-4 w-4 text-muted-foreground" />
+          </DialogTitle>
+        </DialogHeader>
+        <div className="relative space-y-3 pl-6">
+          <div className="absolute left-2.5 top-0 bottom-0 w-0.5 bg-border" />
+          {Array.from({ length: program.totalWeeks }, (_, i) => {
+            const weekNum = i + 1;
+            const isCurrentWeek = weekNum === currentWeek;
+            const isPast = weekNum < currentWeek;
+            const phase = getPhaseLabel(weekNum, program.totalWeeks);
+
+            return (
+              <div key={weekNum} className={`relative rounded-md p-3 ${isCurrentWeek ? "ring-2 ring-destructive bg-card" : "bg-card/50"}`}>
+                <div className={`absolute -left-[14px] top-4 w-3 h-3 rounded-full border-2 ${
+                  isPast ? "bg-destructive border-destructive" : isCurrentWeek ? "bg-destructive border-destructive" : "bg-muted border-border"
+                }`} />
+                <p className="text-sm font-bold">
+                  <span className="text-destructive">|</span> Week {weekNum} - {phase}
+                </p>
+                <div className="flex gap-2 mt-2">
+                  {Array.from({ length: program.daysPerWeek }, (_, d) => {
+                    const dayNum = d + 1;
+                    const isCompleted = isPast || (isCurrentWeek && dayNum < activeProgram.currentDay);
+                    const isCurrent = isCurrentWeek && dayNum === activeProgram.currentDay;
+                    return (
+                      <div key={d} className={`px-3 py-1 rounded-md text-xs font-semibold ${
+                        isCompleted ? "bg-muted text-primary" : isCurrent ? "bg-primary/20 text-primary" : "bg-muted text-muted-foreground"
+                      }`}>
+                        {isCompleted ? "✓" : `Day ${dayNum}`}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 export default function Dashboard() {
   const [, setLocation] = useLocation();
+  const [showPlanOverview, setShowPlanOverview] = useState(false);
   const { data, isLoading } = useQuery<DashboardData>({
     queryKey: ["/api/dashboard"],
   });
   const { data: adherenceData } = useQuery<AdherenceData>({
     queryKey: ["/api/adherence"],
   });
+  const { data: exercises } = useQuery<Exercise[]>({
+    queryKey: ["/api/exercises"],
+  });
+
+  const exerciseMap = useMemo(() => {
+    const map = new Map<string, Exercise>();
+    exercises?.forEach(e => map.set(e.name, e));
+    return map;
+  }, [exercises]);
 
   if (isLoading) {
     return (
       <div className="p-4 space-y-4 max-w-lg mx-auto">
         <div className="shimmer-loading h-10 w-48 rounded-lg" />
+        <div className="shimmer-loading h-16 w-full rounded-xl" />
         <div className="shimmer-loading h-44 w-full rounded-xl" />
-        <div className="grid grid-cols-3 gap-3">
-          <div className="shimmer-loading h-24 rounded-xl" />
-          <div className="shimmer-loading h-24 rounded-xl" />
-          <div className="shimmer-loading h-24 rounded-xl" />
-        </div>
         <div className="shimmer-loading h-48 w-full rounded-xl" />
       </div>
     );
   }
 
   const hasProgram = data?.activeProgram && data?.program;
-  const weekProgress = hasProgram ? data.activeProgram.currentWeek / data.program.totalWeeks : 0;
+  const currentWeek = hasProgram ? data.activeProgram.currentWeek : 1;
+  const totalWeeks = hasProgram ? data.program.totalWeeks : 1;
+  const phaseLabel = getPhaseLabel(currentWeek, totalWeeks);
+  const dayName = getDayLabel();
+  const workoutType = hasProgram ? (PHASE_LABELS[data.program.type] || data.program.name) : "Training";
+  const exerciseCount = data?.todayExercises?.length || 0;
 
   return (
-    <div className="p-4 pb-24 space-y-5 max-w-lg mx-auto">
-      <div className="space-y-1 pt-2 animate-fade-in-up">
-        <p className="text-xs font-medium text-muted-foreground uppercase tracking-widest" data-testid="text-greeting">Ready to train</p>
-        <h1 className="text-2xl font-extrabold tracking-tight" data-testid="text-dashboard-title">
-          {hasProgram ? data.program.name : "Your Training"}
-        </h1>
-      </div>
+    <div className="pb-24 max-w-lg mx-auto">
+      <WeekCalendar />
 
-      <div className="animate-fade-in-up stagger-1">
+      <div className="animate-fade-in-up">
         <WeeklyCheckinCard />
       </div>
 
       {hasProgram ? (
         <>
-          <Card className="overflow-hidden animate-fade-in-up stagger-1" data-testid="card-program-hero">
-            <div className="relative">
-              <div className="absolute inset-0 gradient-hero opacity-5 rounded-xl" />
-              <CardContent className="p-5 relative">
-                <div className="flex items-center gap-4 flex-wrap">
-                  <div className="relative">
-                    <ProgressRing progress={weekProgress} size={76} strokeWidth={5} />
-                    <div className="absolute inset-0 flex flex-col items-center justify-center">
-                      <span className="text-xl font-extrabold leading-none stat-number" data-testid="text-week-number">{data.activeProgram.currentWeek}</span>
-                      <span className="text-[8px] text-muted-foreground uppercase tracking-widest mt-0.5">week</span>
-                    </div>
-                  </div>
-
-                  <div className="flex-1 min-w-0 space-y-1.5">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <Badge variant="secondary" className="text-[9px] uppercase tracking-wider font-semibold">
-                        Week {data.activeProgram.currentWeek}/{data.program.totalWeeks}
-                      </Badge>
-                      <Badge variant="outline" className="text-[9px] uppercase tracking-wider">
-                        Day {data.activeProgram.currentDay}
-                      </Badge>
-                    </div>
-                    <div className="w-full bg-border/50 rounded-full h-2 overflow-hidden">
-                      <div
-                        className="bg-gradient-to-r from-primary to-primary/80 h-2 rounded-full transition-all duration-700 ease-out"
-                        style={{ width: `${weekProgress * 100}%` }}
-                        data-testid="progress-bar-week"
-                      />
-                    </div>
-                    <p className="text-[10px] text-muted-foreground font-medium">
-                      {Math.round(weekProgress * 100)}% complete
-                    </p>
-                  </div>
-                </div>
-
-                <Button
-                  className="w-full mt-5 h-12 text-sm font-bold tracking-wide glow-primary rounded-xl"
-                  size="lg"
-                  onClick={() => setLocation("/workout")}
-                  data-testid="button-start-workout"
-                >
-                  <Dumbbell className="mr-2 h-5 w-5" />
-                  Start Today's Workout
-                </Button>
-              </CardContent>
+          <div className="text-center py-4 space-y-1 animate-fade-in-up" data-testid="section-workout-header">
+            <p className="text-xs font-bold text-destructive uppercase tracking-widest">
+              Week {currentWeek}/{totalWeeks} - {phaseLabel}
+            </p>
+            <div className="flex items-center justify-center gap-2">
+              <h1 className="text-xl font-black uppercase tracking-tight" data-testid="text-dashboard-title">
+                {dayName.toUpperCase()}'S WORKOUT
+              </h1>
+              <button
+                onClick={() => setShowPlanOverview(true)}
+                className="p-1.5 rounded-full hover:bg-muted/50 transition-colors"
+                data-testid="button-edit-plan"
+              >
+                <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
+              </button>
             </div>
-          </Card>
+            <p className="text-sm text-muted-foreground font-medium">{workoutType}</p>
+          </div>
 
-          <div className="grid grid-cols-3 gap-3 animate-fade-in-up stagger-2">
-            <Card className="premium-card" data-testid="card-stat-workouts">
-              <CardContent className="p-3.5 flex flex-col items-center gap-1.5">
-                <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center">
-                  <Flame className="h-4 w-4 text-primary" />
-                </div>
-                <span className="text-xl font-extrabold stat-number" data-testid="text-total-workouts">{data.totalWorkouts}</span>
-                <span className="text-[10px] text-muted-foreground font-medium">Workouts</span>
-              </CardContent>
-            </Card>
-            <Card className="premium-card" data-testid="card-stat-days">
-              <CardContent className="p-3.5 flex flex-col items-center gap-1.5">
-                <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center">
-                  <Target className="h-4 w-4 text-primary" />
-                </div>
-                <span className="text-xl font-extrabold stat-number" data-testid="text-days-per-week">{data.program.daysPerWeek}x</span>
-                <span className="text-[10px] text-muted-foreground font-medium">Per Week</span>
-              </CardContent>
-            </Card>
-            <Card className="premium-card" data-testid="card-stat-type">
-              <CardContent className="p-3.5 flex flex-col items-center gap-1.5">
-                <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center">
-                  <Zap className="h-4 w-4 text-primary" />
-                </div>
-                <span className="text-xl font-extrabold stat-number" data-testid="text-program-weeks">{data.program.totalWeeks}</span>
-                <span className="text-[10px] text-muted-foreground font-medium">Weeks</span>
-              </CardContent>
-            </Card>
+          <div className="flex items-center justify-center gap-6 py-2 text-sm animate-fade-in-up stagger-1" data-testid="section-workout-stats">
+            <div className="flex items-center gap-1.5">
+              <Zap className="h-3.5 w-3.5 text-primary" />
+              <span className="font-semibold">{exerciseCount} Exercises</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Clock className="h-3.5 w-3.5 text-muted-foreground" />
+              <span className="font-semibold text-muted-foreground">{Math.max(exerciseCount * 8, 30)} Min</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Flame className="h-3.5 w-3.5 text-orange-500" />
+              <span className="font-semibold text-muted-foreground">{Math.max(exerciseCount * 50, 200)} Cal</span>
+            </div>
+          </div>
+
+          {data.todayExercises.length > 0 && (
+            <div className="px-4 space-y-3 animate-fade-in-up stagger-2">
+              {data.todayExercises.map((ex, i) => {
+                const exerciseData = exerciseMap.get(ex.name);
+                return (
+                  <Card
+                    key={ex.id}
+                    className="overflow-hidden premium-card"
+                    data-testid={`card-exercise-preview-${i}`}
+                  >
+                    <div className="relative">
+                      <div className="aspect-[16/9] bg-gradient-to-br from-muted to-muted/50 flex items-center justify-center relative overflow-hidden">
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
+                        <Dumbbell className="h-12 w-12 text-muted-foreground/30" />
+                        <div className="absolute top-3 left-3 flex items-center gap-2">
+                          <div className="w-7 h-7 rounded-md bg-primary/20 flex items-center justify-center">
+                            <Dumbbell className="h-3.5 w-3.5 text-primary" />
+                          </div>
+                          <span className="text-sm font-bold text-white drop-shadow-lg">{ex.name}</span>
+                        </div>
+                        <div className="absolute bottom-3 left-3">
+                          <span className="text-xs font-semibold text-white/90 drop-shadow-lg">
+                            {ex.sets} sets x {ex.reps} reps
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="px-4 pt-6 pb-2 animate-fade-in-up stagger-3">
+            <Button
+              className="w-full h-14 text-base font-black uppercase tracking-wider rounded-2xl shadow-lg"
+              size="lg"
+              onClick={() => setLocation("/workout")}
+              data-testid="button-start-workout"
+            >
+              START WORKOUT
+            </Button>
           </div>
 
           {adherenceData && adherenceData.totalWorkouts > 0 && (
-            <Card className="animate-fade-in-up stagger-3" data-testid="card-adherence-summary">
-              <CardContent className="p-4 flex items-center justify-between gap-4 flex-wrap">
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-orange-500/10 flex items-center justify-center">
-                    <Flame className="h-4.5 w-4.5 text-orange-500" />
-                  </div>
-                  <div>
-                    <span className="text-lg font-extrabold stat-number" data-testid="text-dashboard-streak">{adherenceData.currentStreak}</span>
-                    <p className="text-[10px] text-muted-foreground font-medium -mt-0.5">Week Streak</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <div className="relative">
-                    <ProgressRing progress={adherenceData.completionRate / 100} size={36} strokeWidth={3} />
-                    <div className="absolute inset-0 flex items-center justify-center">
-                      <span className="text-[8px] font-bold stat-number">{adherenceData.completionRate}</span>
+            <div className="px-4 pt-4 animate-fade-in-up stagger-4">
+              <Card data-testid="card-adherence-summary">
+                <CardContent className="p-4 flex items-center justify-between gap-4 flex-wrap">
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-orange-500/10 flex items-center justify-center">
+                      <Flame className="h-4.5 w-4.5 text-orange-500" />
+                    </div>
+                    <div>
+                      <span className="text-lg font-extrabold stat-number" data-testid="text-dashboard-streak">{adherenceData.currentStreak}</span>
+                      <p className="text-[10px] text-muted-foreground font-medium -mt-0.5">Week Streak</p>
                     </div>
                   </div>
-                  <div>
-                    <span className="text-lg font-extrabold stat-number" data-testid="text-dashboard-completion">{adherenceData.completionRate}%</span>
-                    <p className="text-[10px] text-muted-foreground font-medium -mt-0.5">Completion</p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          )}
-
-          {data.todayExercises.length > 0 && (
-            <div className="animate-fade-in-up stagger-3">
-              <div className="flex items-center justify-between gap-2 flex-wrap mb-3">
-                <h2 className="text-xs font-bold uppercase tracking-widest text-muted-foreground" data-testid="text-today-preview-label">Today's Workout</h2>
-                <Badge variant="secondary" className="text-[9px]">{data.todayExercises.length} exercises</Badge>
-              </div>
-              <Card>
-                <CardContent className="p-0 divide-y divide-border/50">
-                  {data.todayExercises.map((ex, i) => (
-                    <div
-                      key={ex.id}
-                      className="flex items-center gap-3 flex-wrap px-4 py-3.5 transition-colors hover:bg-muted/30"
-                      data-testid={`row-today-exercise-${i}`}
-                    >
-                      <div className="w-7 h-7 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
-                        <span className="text-[10px] font-bold text-primary stat-number">{i + 1}</span>
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-semibold truncate">{ex.name}</p>
-                        <p className="text-[10px] text-muted-foreground font-medium">{ex.sets} x {ex.reps}</p>
-                      </div>
-                      <Badge variant="secondary" className="text-[9px] uppercase tracking-wider font-medium">
-                        {ex.muscleGroup.replace(/_/g, " ")}
-                      </Badge>
+                  <div className="flex items-center gap-3">
+                    <div>
+                      <span className="text-lg font-extrabold stat-number" data-testid="text-dashboard-completion">{adherenceData.completionRate}%</span>
+                      <p className="text-[10px] text-muted-foreground font-medium -mt-0.5">Completion</p>
                     </div>
-                  ))}
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <div>
+                      <span className="text-lg font-extrabold stat-number">{data.totalWorkouts}</span>
+                      <p className="text-[10px] text-muted-foreground font-medium -mt-0.5">Workouts</p>
+                    </div>
+                  </div>
                 </CardContent>
               </Card>
             </div>
           )}
 
           {data.recentWorkouts.length > 0 && (
-            <div className="animate-fade-in-up stagger-4">
+            <div className="px-4 pt-4 animate-fade-in-up stagger-5">
               <h2 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-3" data-testid="text-recent-label">Recent Sessions</h2>
               <div className="space-y-2">
-                {data.recentWorkouts.map((w) => (
+                {data.recentWorkouts.slice(0, 3).map((w) => (
                   <Card key={w.id} className="premium-card" data-testid={`card-recent-workout-${w.id}`}>
-                    <CardContent className="p-4">
+                    <CardContent className="p-3.5">
                       <div className="flex items-center justify-between gap-2 flex-wrap">
                         <div className="min-w-0">
                           <p className="text-sm font-semibold truncate">{w.dayLabel}</p>
-                          <p className="text-[10px] text-muted-foreground font-medium">{formatDate(w.completedAt)}</p>
+                          <p className="text-[10px] text-muted-foreground font-medium">
+                            {new Date(w.completedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                          </p>
                         </div>
                         <div className="flex items-center gap-5 flex-wrap">
                           {w.duration && (
@@ -290,10 +341,6 @@ export default function Dashboard() {
                             <p className="text-xs font-bold stat-number">{w.volume.toLocaleString()}</p>
                             <p className="text-[9px] text-muted-foreground font-medium">Volume</p>
                           </div>
-                          <div className="text-right">
-                            <p className="text-xs font-bold stat-number">{w.totalSets}</p>
-                            <p className="text-[9px] text-muted-foreground font-medium">Sets</p>
-                          </div>
                         </div>
                       </div>
                     </CardContent>
@@ -302,12 +349,19 @@ export default function Dashboard() {
               </div>
             </div>
           )}
+
+          <PlanOverviewModal
+            open={showPlanOverview}
+            onClose={() => setShowPlanOverview(false)}
+            program={data.program}
+            activeProgram={data.activeProgram}
+            totalWorkouts={data.totalWorkouts}
+          />
         </>
       ) : (
-        <Card className="overflow-hidden animate-fade-in-up stagger-1" data-testid="card-no-program">
-          <div className="relative">
-            <div className="absolute inset-0 gradient-hero opacity-5 rounded-xl" />
-            <CardContent className="py-14 text-center space-y-5 relative">
+        <div className="px-4 pt-8">
+          <Card className="overflow-hidden animate-fade-in-up" data-testid="card-no-program">
+            <CardContent className="py-14 text-center space-y-5">
               <div className="mx-auto w-20 h-20 rounded-2xl gradient-primary flex items-center justify-center shadow-lg">
                 <Dumbbell className="h-10 w-10 text-primary-foreground" />
               </div>
@@ -315,104 +369,18 @@ export default function Dashboard() {
                 <p className="font-extrabold text-xl tracking-tight">No Active Program</p>
                 <p className="text-sm text-muted-foreground mt-1.5">Choose a program to get started</p>
               </div>
-              <Button size="lg" className="h-12 px-8 rounded-xl font-bold glow-primary" onClick={() => setLocation("/programs")} data-testid="button-choose-program">
+              <Button
+                size="lg"
+                className="h-14 px-8 rounded-2xl font-black uppercase tracking-wider"
+                onClick={() => setLocation("/programs")}
+                data-testid="button-choose-program"
+              >
                 Browse Programs
               </Button>
-            </CardContent>
-          </div>
-        </Card>
-      )}
-
-      {data?.latestBody && (
-        <div className="animate-fade-in-up stagger-4">
-          <div className="flex items-center justify-between gap-2 flex-wrap mb-3">
-            <h2 className="text-xs font-bold uppercase tracking-widest text-muted-foreground" data-testid="text-body-label">Body Stats</h2>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="text-xs text-muted-foreground hover:text-foreground"
-              onClick={() => setLocation("/body")}
-              data-testid="button-view-body"
-            >
-              View All
-              <ChevronRight className="ml-1 h-3 w-3" />
-            </Button>
-          </div>
-          <Card>
-            <CardContent className="p-5">
-              <div className="grid grid-cols-3 gap-4">
-                {data.latestBody.weight && (
-                  <div className="text-center">
-                    <div className="w-9 h-9 rounded-xl bg-blue-500/10 flex items-center justify-center mx-auto mb-2">
-                      <Scale className="h-4 w-4 text-blue-500" />
-                    </div>
-                    <p className="text-lg font-extrabold stat-number" data-testid="text-latest-weight">{data.latestBody.weight}</p>
-                    <p className="text-[10px] text-muted-foreground font-medium">lbs</p>
-                  </div>
-                )}
-                {data.latestBody.bodyFatPercent && (
-                  <div className="text-center">
-                    <div className="w-9 h-9 rounded-xl bg-emerald-500/10 flex items-center justify-center mx-auto mb-2">
-                      <TrendingUp className="h-4 w-4 text-emerald-500" />
-                    </div>
-                    <p className="text-lg font-extrabold stat-number" data-testid="text-latest-bodyfat">{data.latestBody.bodyFatPercent}%</p>
-                    <p className="text-[10px] text-muted-foreground font-medium">Body Fat</p>
-                  </div>
-                )}
-                {data.latestBody.weight && data.latestBody.bodyFatPercent && (
-                  <div className="text-center">
-                    <div className="w-9 h-9 rounded-xl bg-purple-500/10 flex items-center justify-center mx-auto mb-2">
-                      <Dumbbell className="h-4 w-4 text-purple-500" />
-                    </div>
-                    <p className="text-lg font-extrabold stat-number" data-testid="text-latest-leanmass">
-                      {(data.latestBody.weight * (1 - data.latestBody.bodyFatPercent / 100)).toFixed(1)}
-                    </p>
-                    <p className="text-[10px] text-muted-foreground font-medium">Lean Mass</p>
-                  </div>
-                )}
-              </div>
             </CardContent>
           </Card>
         </div>
       )}
-
-      <div className="animate-fade-in-up stagger-5">
-        <h2 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-3">Quick Access</h2>
-        <div className="grid grid-cols-2 gap-2.5">
-          {[
-            { href: "/video-coach", icon: Video, label: "Video Coach", desc: "AI form analysis", color: "bg-red-500/10", iconColor: "text-red-500", testId: "card-video-coach-link" },
-            { href: "/exercises", icon: Dumbbell, label: "Exercises", desc: "103 exercises", color: "bg-primary/10", iconColor: "text-primary", testId: "card-exercises-link" },
-            { href: "/records", icon: Trophy, label: "PRs", desc: "Personal records", color: "bg-amber-500/10", iconColor: "text-amber-500", testId: "card-records-link" },
-            { href: "/nutrition", icon: UtensilsCrossed, label: "Nutrition", desc: "Daily macros", color: "bg-emerald-500/10", iconColor: "text-emerald-500", testId: "card-nutrition-link" },
-            { href: "/report-card", icon: ClipboardCheck, label: "Report Card", desc: "Weekly grades", color: "bg-indigo-500/10", iconColor: "text-indigo-500", testId: "card-report-link" },
-            { href: "/body", icon: Scale, label: "Body Stats", desc: "Track progress", color: "bg-blue-500/10", iconColor: "text-blue-500", testId: "card-body-link" },
-            { href: "/volume", icon: Target, label: "Volume", desc: "Muscle tracking", color: "bg-violet-500/10", iconColor: "text-violet-500", testId: "card-volume-link" },
-            { href: "/recovery", icon: Heart, label: "Recovery", desc: "Readiness check", color: "bg-pink-500/10", iconColor: "text-pink-500", testId: "card-recovery-link" },
-            { href: "/programs", icon: LayoutGrid, label: "Programs", desc: "Browse training", color: "bg-cyan-500/10", iconColor: "text-cyan-500", testId: "card-programs-link" },
-            { href: "/creatine", icon: Beaker, label: "Creatine", desc: "Saturation tracker", color: "bg-teal-500/10", iconColor: "text-teal-500", testId: "card-creatine-link" },
-            { href: "/cardio", icon: Zap, label: "Cardio", desc: "VO2max training", color: "bg-orange-500/10", iconColor: "text-orange-500", testId: "card-cardio-link" },
-            { href: "/challenges", icon: Trophy, label: "Challenges", desc: "Earn badges", color: "bg-yellow-500/10", iconColor: "text-yellow-500", testId: "card-challenges-link" },
-            { href: "/recovery-score", icon: Battery, label: "Wellness", desc: "Readiness score", color: "bg-green-500/10", iconColor: "text-green-500", testId: "card-wellness-link" },
-            { href: "/workout-music", icon: Music, label: "Music", desc: "Workout playlists", color: "bg-fuchsia-500/10", iconColor: "text-fuchsia-500", testId: "card-music-link" },
-            { href: "/ai-spotter", icon: Shield, label: "AI Spotter", desc: "Form guardian", color: "bg-rose-500/10", iconColor: "text-rose-500", testId: "card-spotter-link" },
-            { href: "/customize-plan", icon: Repeat, label: "Customize Plan", desc: "Swap exercises", color: "bg-indigo-500/10", iconColor: "text-indigo-500", testId: "card-customize-link" },
-            { href: "/program-builder", icon: Wrench, label: "Build Program", desc: "Custom workouts", color: "bg-sky-500/10", iconColor: "text-sky-500", testId: "card-builder-link" },
-            { href: "/profile", icon: User, label: "Profile", desc: "Goals & macros", color: "bg-slate-500/10", iconColor: "text-slate-500", testId: "card-profile-link" },
-          ].map((item) => (
-            <Card key={item.href} className="premium-card hover-elevate cursor-pointer" onClick={() => setLocation(item.href)} data-testid={item.testId}>
-              <CardContent className="p-3.5 flex items-center gap-3">
-                <div className={`w-10 h-10 rounded-xl ${item.color} flex items-center justify-center shrink-0`}>
-                  <item.icon className={`h-5 w-5 ${item.iconColor}`} />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold">{item.label}</p>
-                  <p className="text-[10px] text-muted-foreground font-medium">{item.desc}</p>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      </div>
     </div>
   );
 }

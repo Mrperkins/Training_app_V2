@@ -578,7 +578,7 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
           <ArrowLeft className="h-5 w-5" />
         </Button>
         <div className="flex-1">
-          <h1 className="text-xl font-bold" data-testid="text-profile-title">My Profile</h1>
+          <h1 className="text-xl font-black tracking-tight" data-testid="text-profile-title">Settings</h1>
           <p className="text-xs text-muted-foreground">Personal info & goals</p>
         </div>
         <Button variant="outline" size="sm" onClick={() => resetMutation.mutate()} data-testid="button-edit-profile">

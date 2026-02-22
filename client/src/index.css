@@ -124,11 +124,11 @@
 }
 
 .gradient-hero {
-  background: linear-gradient(135deg, hsl(222 30% 6%), hsl(222 30% 14%));
+  background: linear-gradient(135deg, hsl(220 20% 6%), hsl(220 20% 14%));
 }
 
 .dark .gradient-hero {
-  background: linear-gradient(135deg, hsl(222 30% 4%), hsl(222 30% 10%));
+  background: linear-gradient(135deg, hsl(220 20% 3%), hsl(220 20% 8%));
 }
 
 .premium-card {
@@ -247,43 +247,43 @@
   --elevate-1: rgba(255,255,255, .04);
   --elevate-2: rgba(255,255,255, .09);
 
-  --background: 222 30% 8%;
+  --background: 220 20% 5%;
   --foreground: 220 14% 92%;
-  --border: 222 25% 15%;
+  --border: 220 15% 12%;
 
-  --card: 222 28% 11%;
+  --card: 220 18% 8%;
   --card-foreground: 220 14% 92%;
-  --card-border: 222 25% 15%;
+  --card-border: 220 15% 12%;
 
-  --sidebar: 222 32% 6%;
+  --sidebar: 220 20% 4%;
   --sidebar-foreground: 220 14% 85%;
-  --sidebar-border: 222 25% 14%;
+  --sidebar-border: 220 15% 10%;
   --sidebar-primary: 48 96% 50%;
-  --sidebar-primary-foreground: 222 30% 8%;
-  --sidebar-accent: 222 25% 14%;
+  --sidebar-primary-foreground: 220 20% 5%;
+  --sidebar-accent: 220 15% 10%;
   --sidebar-accent-foreground: 220 14% 90%;
   --sidebar-ring: 48 96% 50%;
 
-  --popover: 222 28% 11%;
+  --popover: 220 18% 8%;
   --popover-foreground: 220 14% 92%;
-  --popover-border: 222 25% 15%;
+  --popover-border: 220 15% 12%;
 
   --primary: 48 96% 50%;
-  --primary-foreground: 222 30% 8%;
+  --primary-foreground: 220 20% 5%;
 
-  --secondary: 222 25% 15%;
+  --secondary: 220 15% 12%;
   --secondary-foreground: 220 14% 85%;
 
-  --muted: 222 25% 13%;
+  --muted: 220 15% 10%;
   --muted-foreground: 220 10% 50%;
 
-  --accent: 222 25% 15%;
+  --accent: 220 15% 12%;
   --accent-foreground: 220 14% 90%;
 
   --destructive: 0 72% 51%;
   --destructive-foreground: 0 0% 100%;
 
-  --input: 222 25% 20%;
+  --input: 220 15% 15%;
   --ring: 48 96% 50%;
   --chart-1: 48 96% 50%;
   --chart-2: 173 58% 39%;

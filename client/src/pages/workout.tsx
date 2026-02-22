@@ -802,18 +802,18 @@ export default function Workout() {
   return (
     <div className="max-w-lg mx-auto min-h-screen flex flex-col bg-background">
       {showConfetti && <ConfettiEffect />}
-      <div className="flex items-center justify-between gap-2 flex-wrap px-4 py-3 border-b border-border">
-        <Button variant="ghost" size="sm" onClick={() => setLocation("/")} data-testid="button-exit-workout">
+      <div className="flex items-center justify-between gap-2 flex-wrap px-4 py-2 bg-background/95 backdrop-blur-xl sticky top-0 z-40 border-b border-border/20">
+        <Button variant="ghost" size="sm" className="text-xs font-semibold" onClick={() => setLocation("/")} data-testid="button-exit-workout">
           Exit
         </Button>
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-bold tracking-wider uppercase" data-testid="text-exercise-counter">
-            Exercise {currentExerciseIndex + 1}/{sorted.length}
+        <div className="flex items-center gap-1.5">
+          <span className="text-xs font-bold tracking-wider uppercase text-muted-foreground" data-testid="text-exercise-counter">
+            {currentExerciseIndex + 1}/{sorted.length}
           </span>
           <Button
             variant="ghost"
             size="icon"
-            className={`toggle-elevate ${voiceCoachEnabled ? "toggle-elevated" : ""}`}
+            className={`h-8 w-8 toggle-elevate ${voiceCoachEnabled ? "toggle-elevated" : ""}`}
             onClick={() => setVoiceCoachEnabled(prev => !prev)}
             data-testid="button-toggle-voice"
           >
@@ -832,16 +832,16 @@ export default function Workout() {
         />
       </div>
 
-      <div className="grid grid-cols-3 border-b border-border">
-        <div className="flex flex-col items-center py-2.5">
+      <div className="grid grid-cols-3 bg-card/50 border-b border-border/20">
+        <div className="flex flex-col items-center py-2">
           <span className="text-[10px] text-muted-foreground uppercase tracking-wider font-medium">Time</span>
           <span className="text-sm font-bold tabular-nums" data-testid="text-elapsed-time">{formatElapsed(elapsed)}</span>
         </div>
-        <div className="flex flex-col items-center py-2.5 border-x border-border">
+        <div className="flex flex-col items-center py-2 border-x border-border/20">
           <span className="text-[10px] text-muted-foreground uppercase tracking-wider font-medium">Volume</span>
           <span className="text-sm font-bold tabular-nums" data-testid="text-total-volume">{totalVolume.toLocaleString()} lb</span>
         </div>
-        <div className="flex flex-col items-center py-2.5">
+        <div className="flex flex-col items-center py-2">
           <span className="text-[10px] text-muted-foreground uppercase tracking-wider font-medium">Reps</span>
           <span className="text-sm font-bold tabular-nums" data-testid="text-total-reps">{totalReps}</span>
         </div>
@@ -859,22 +859,24 @@ export default function Workout() {
 
           <div className="px-4 pt-4 pb-2">
             <div className="flex items-start justify-between gap-2 flex-wrap">
-              <div className="min-w-0">
-                <h2 className="text-lg font-bold truncate" data-testid="text-current-exercise">{currentExercise.name}</h2>
-                <Badge variant="secondary" className="mt-1 text-[10px] uppercase tracking-wider">
-                  {currentExercise.muscleGroup.replace(/_/g, " ")}
-                </Badge>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 mb-1">
+                  <Badge className="bg-destructive/15 text-destructive border-destructive/20 text-[10px] uppercase tracking-wider font-semibold">
+                    {currentExercise.muscleGroup.replace(/_/g, " ")}
+                  </Badge>
+                </div>
+                <h2 className="text-xl font-black tracking-tight" data-testid="text-current-exercise">{currentExercise.name}</h2>
+                <p className="text-xs text-muted-foreground mt-0.5">{currentPE.sets} sets x {currentPE.reps} reps{currentPE.rpe ? ` @ RPE ${currentPE.rpe}` : ""}</p>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1 shrink-0">
                 <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8 text-xs gap-1.5"
+                  variant="ghost"
+                  size="icon"
+                  className="h-8 w-8"
                   onClick={() => setLocation("/video-coach")}
                   data-testid="button-video-coach"
                 >
-                  <Video className="h-3.5 w-3.5" />
-                  Form Check
+                  <Video className="h-4 w-4" />
                 </Button>
                 {exercises && currentPE && (
                   <ExerciseSwapDialog
@@ -920,17 +922,18 @@ export default function Workout() {
                 return (
                   <div
                     key={si}
-                    className="flex items-center flex-wrap gap-2 rounded-md bg-primary/90 text-primary-foreground px-3 py-2.5"
+                    className="flex items-center flex-wrap gap-2 rounded-xl bg-primary text-primary-foreground px-4 py-3"
                     data-testid={`row-completed-set-${currentPE.id}-${si}`}
                   >
-                    <span className="text-sm font-bold flex-1">{setEntry.weight || 0} lb</span>
-                    <div className="h-5 w-px bg-primary-foreground/30" />
-                    <span className="text-sm font-bold flex-1 text-center">{setEntry.reps} reps</span>
-                    <Check className="h-4 w-4 ml-auto shrink-0" />
+                    <div className="w-7 h-7 rounded-full bg-primary-foreground/20 flex items-center justify-center">
+                      <Check className="h-3.5 w-3.5" />
+                    </div>
+                    <span className="text-sm font-bold flex-1">Set {si + 1}</span>
+                    <span className="text-sm font-bold">{setEntry.weight || 0} lb x {setEntry.reps}</span>
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="text-primary-foreground text-xs no-default-hover-elevate no-default-active-elevate"
+                      className="text-primary-foreground/70 text-xs h-7 px-2 no-default-hover-elevate no-default-active-elevate"
                       onClick={() => handleRedoSet(currentPE.id, si)}
                       data-testid={`button-redo-set-${currentPE.id}-${si}`}
                     >
@@ -1035,8 +1038,8 @@ export default function Workout() {
           <div className="px-4 mt-4 space-y-3">
             {!allCurrentDone && (
               <Button
-                variant="outline"
-                className="w-full"
+                variant="secondary"
+                className="w-full h-11 rounded-xl font-bold text-sm"
                 onClick={() => handleLogAllSets(currentPE)}
                 disabled={saveSetMutation.isPending}
                 data-testid="button-log-all-sets"
@@ -1055,6 +1058,7 @@ export default function Workout() {
               <Button
                 variant="ghost"
                 size="sm"
+                className="text-xs"
                 onClick={() => setCurrentExerciseIndex(prev => prev - 1)}
                 data-testid="button-prev-exercise"
               >
@@ -1067,7 +1071,7 @@ export default function Workout() {
               <Button
                 variant="ghost"
                 size="sm"
-                className="text-primary"
+                className="text-primary text-xs font-semibold"
                 onClick={() => setCurrentExerciseIndex(prev => prev + 1)}
                 data-testid="button-next-exercise"
               >
@@ -1076,6 +1080,25 @@ export default function Workout() {
               </Button>
             )}
           </div>
+
+          {currentExerciseIndex < sorted.length - 1 && (
+            <div className="px-4 mt-3">
+              <Card className="bg-muted/30 border-border/20" data-testid="card-next-exercise-preview">
+                <CardContent className="p-3 flex items-center gap-3">
+                  <div className="w-8 h-8 rounded-lg bg-muted flex items-center justify-center">
+                    <Dumbbell className="h-4 w-4 text-muted-foreground" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-medium">Up Next</p>
+                    <p className="text-sm font-semibold truncate">
+                      {exerciseMap.get(sorted[currentExerciseIndex + 1].exerciseId)?.name || "Next Exercise"}
+                    </p>
+                  </div>
+                  <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                </CardContent>
+              </Card>
+            </div>
+          )}
 
           {allDone && sorted.length > 0 && (
             <>

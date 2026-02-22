@@ -440,7 +440,7 @@ export default function Analytics() {
     <UpgradeGate feature="Advanced Analytics" requiredTier="pro" icon={BarChart3} description="Dive deep into volume tracking, strength curves, and muscle group balance. Available with LiftIQ Pro.">
     <div className="p-4 pb-24 space-y-5 max-w-lg mx-auto">
       <div className="space-y-1 pt-2">
-        <h1 className="text-2xl font-bold tracking-tight" data-testid="text-analytics-title">Analytics</h1>
+        <h1 className="text-2xl font-black tracking-tight" data-testid="text-analytics-title">Progress</h1>
         <p className="text-sm text-muted-foreground" data-testid="text-analytics-subtitle">Volume progression & strength curves</p>
       </div>
 

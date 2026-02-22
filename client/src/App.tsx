@@ -27,7 +27,7 @@ import ShareCard from "@/pages/share-card";
 import RecordsPage from "@/pages/records";
 import NutritionPage from "@/pages/nutrition";
 import ReportCardPage from "@/pages/report-card";
-import { Home, Dumbbell, BarChart3, Sun, Moon, Heart, Target, Zap, User, Sparkles, Brain, Activity as ActivityIcon, Trophy, UtensilsCrossed, ClipboardCheck, Video, Music, Shield, LogOut, Loader2 } from "lucide-react";
+import { Dumbbell, BarChart3, Sun, Moon, User, Loader2, Settings, BookOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import VideoCoach from "@/pages/video-coach";
 import ProgramBuilder from "@/pages/program-builder";
@@ -92,36 +92,29 @@ function BottomNav() {
   const [location] = useLocation();
 
   const items = [
-    { href: "/", icon: Home, label: "Home" },
-    { href: "/workout", icon: Dumbbell, label: "Train" },
-    { href: "/analytics", icon: ActivityIcon, label: "Analytics" },
-    { href: "/video-coach", icon: Video, label: "Coach" },
-    { href: "/recomp", icon: Sparkles, label: "Recomp" },
+    { href: "/", icon: Dumbbell, label: "Workout", match: ["/", "/workout", "/customize-plan", "/video-coach", "/ai-spotter"] },
+    { href: "/exercises", icon: User, label: "Exercises", match: ["/exercises"] },
+    { href: "/programs", icon: BookOpen, label: "Library", match: ["/programs", "/program-builder", "/ai-program", "/import-program"] },
+    { href: "/analytics", icon: BarChart3, label: "Progress", match: ["/analytics", "/body", "/activity", "/volume", "/records", "/report-card", "/nutrition", "/challenges", "/recomp"] },
+    { href: "/profile", icon: Settings, label: "Settings", match: ["/profile", "/pricing", "/recovery", "/recovery-score", "/cardio", "/creatine", "/workout-music"] },
   ];
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 glass-nav border-t border-border/50 z-50" data-testid="nav-bottom">
+    <nav className="fixed bottom-0 left-0 right-0 bg-card/95 backdrop-blur-xl border-t border-border/30 z-50 safe-area-bottom" data-testid="nav-bottom">
       <div className="max-w-lg mx-auto flex">
         {items.map((item) => {
-          const isActive = item.href === "/"
-            ? location === "/"
-            : location.startsWith(item.href);
+          const isActive = item.match.some(m => m === "/" ? location === "/" : location.startsWith(m));
 
           return (
             <Link key={item.href} href={item.href} className="flex-1">
               <div
-                className={`flex flex-col items-center py-2.5 gap-1 cursor-pointer transition-all duration-200 relative ${
-                  isActive ? "text-primary" : "text-muted-foreground hover:text-foreground/70"
+                className={`flex flex-col items-center py-2 gap-0.5 cursor-pointer transition-all duration-200 relative ${
+                  isActive ? "text-primary" : "text-muted-foreground"
                 }`}
                 data-testid={`nav-${item.label.toLowerCase()}`}
               >
-                {isActive && (
-                  <div className="absolute top-0 left-1/2 -translate-x-1/2 w-6 h-0.5 rounded-full bg-primary nav-indicator" />
-                )}
-                <div className={`p-1.5 rounded-xl transition-all duration-200 ${isActive ? "bg-primary/10" : ""}`}>
-                  <item.icon className={`h-5 w-5 transition-transform duration-200 ${isActive ? "scale-110" : ""}`} />
-                </div>
-                <span className={`text-[10px] transition-all duration-200 ${isActive ? "font-semibold" : "font-medium"}`}>{item.label}</span>
+                <item.icon className={`h-5 w-5 ${isActive ? "stroke-[2.5px]" : ""}`} />
+                <span className={`text-[10px] ${isActive ? "font-bold" : "font-medium"}`}>{item.label}</span>
               </div>
             </Link>
           );
@@ -155,43 +148,42 @@ function AppLayout() {
     return <Landing />;
   }
 
+  const hideHeader = location === "/workout";
+
   return (
     <div className="min-h-screen bg-background">
-      <header className="sticky top-0 z-50 glass-header border-b border-border/50">
-        <div className="max-w-lg mx-auto flex items-center justify-between gap-2 px-4 py-2.5">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg gradient-primary flex items-center justify-center shadow-sm">
-              <Dumbbell className="h-4 w-4 text-primary-foreground" />
+      {!hideHeader && (
+        <header className="sticky top-0 z-50 bg-background/90 backdrop-blur-xl border-b border-border/20">
+          <div className="max-w-lg mx-auto flex items-center justify-between gap-2 px-4 py-2.5">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg gradient-primary flex items-center justify-center shadow-sm">
+                <Dumbbell className="h-4 w-4 text-primary-foreground" />
+              </div>
+              <span className="font-extrabold text-base tracking-tight">LiftIQ</span>
             </div>
-            <span className="font-extrabold text-base tracking-tight">LiftIQ</span>
+            <div className="flex items-center gap-1">
+              {user.profileImageUrl && (
+                <Link href="/profile">
+                  <img
+                    src={user.profileImageUrl}
+                    alt={user.firstName || "Profile"}
+                    className="w-8 h-8 rounded-full object-cover border border-border/50 cursor-pointer"
+                    data-testid="img-user-avatar"
+                  />
+                </Link>
+              )}
+              {!user.profileImageUrl && (
+                <Link href="/profile">
+                  <Button variant="ghost" size="icon" className="rounded-full h-9 w-9" data-testid="button-profile-header">
+                    <User className="h-4 w-4" />
+                  </Button>
+                </Link>
+              )}
+              <ThemeToggle />
+            </div>
           </div>
-          <div className="flex items-center gap-1">
-            {user.profileImageUrl && (
-              <Link href="/profile">
-                <img
-                  src={user.profileImageUrl}
-                  alt={user.firstName || "Profile"}
-                  className="w-8 h-8 rounded-full object-cover border border-border/50 cursor-pointer"
-                  data-testid="img-user-avatar"
-                />
-              </Link>
-            )}
-            {!user.profileImageUrl && (
-              <Link href="/profile">
-                <Button variant="ghost" size="icon" className="rounded-full h-9 w-9" data-testid="button-profile-header">
-                  <User className="h-4 w-4" />
-                </Button>
-              </Link>
-            )}
-            <a href="/api/logout" data-testid="button-logout">
-              <Button variant="ghost" size="icon" className="rounded-full h-9 w-9">
-                <LogOut className="h-4 w-4" />
-              </Button>
-            </a>
-            <ThemeToggle />
-          </div>
-        </div>
-      </header>
+        </header>
+      )}
       <main className="pb-20">
         <ErrorBoundary>
           <Router />
