@@ -1,0 +1,20 @@
+This is a brilliant pivot. By framing the AI limitation as a "Weekly Form Check-In," you are turning a technical and financial constraint (expensive API limits) into a highly desirable, premium feature.
+You are essentially mirroring the exact dynamic of a real-life online personal trainer, which people already pay $150+ a month for.
+Here is a breakdown of why this strategy is a massive win for LiftIQ, along with how to execute it.
+1. The Economics (The Math Works)
+When you process video with GPT-4o, the OpenAI API charges based on the number of frames extracted and the length of your prompt.
+ * Let's conservatively estimate that a thorough 30-second set analysis costs you $0.15 in API tokens.
+ * If you allow 1 form check per week, that is 4 checks per month.
+ * Your total AI cost per user is $0.60 per month.
+ * If you charge $24.99/month for the Elite tier, your profit margins are massive, and you have entirely eliminated the risk of a "power user" bankrupting your server budget.
+2. The Psychology (Increased Retention)
+In the fitness coaching industry, "Weekly Check-ins" are the number one driver of client retention.
+ * The Routine: If users know they have one AI form check to "spend" each week, they will save it for their heaviest, most important lift (like a PR squat or deadlift).
+ * The Habit: It creates a dedicated habit loop. Every Sunday or Monday, they will log into LiftIQ specifically to use their check-in, keeping your app's weekly active user (WAU) metrics incredibly high.
+ * The Framing: Instead of saying, "You are limited to 1 AI scan," you market it as, "Submit your heaviest lift of the week to your AI Coach for a comprehensive biomechanical breakdown." It sounds exclusive and intentional.
+3. The Technical Implementation
+To enforce this in your backend (Express.js + PostgreSQL), you need to build a system that prevents users from spamming the endpoint while handling OpenAI's own rate limits.
+ * Database Tracking: In your Drizzle schema, add a last_form_check_date column to the users table.
+ * Express Middleware: Before the request hits the OpenAI API, write a quick middleware function that checks if last_form_check_date is less than 7 days ago. If it is, return a 429 Too Many Requests status with a friendly error message like, "Your AI Coach is reviewing your progress! Next check-in available on [Date]."
+ * UI Countdown: In the React frontend, lock the "AI Video Coach" button behind a sleek countdown timer once it's used. Visually seeing a timer count down to their next available check-in builds anticipation.
+Would you like me to write the Express.js middleware code to enforce this 7-day limit, or would you rather design the React UI component for the "Weekly Check-in" dashboard?
