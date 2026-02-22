@@ -9,6 +9,7 @@ import {
   ChevronDown, ChevronUp, ArrowUpRight, Weight, Layers,
   GitCompare, ArrowLeftRight,
 } from "lucide-react";
+import { UpgradeGate } from "@/components/upgrade-gate";
 import {
   AreaChart, Area, BarChart, Bar, LineChart, Line,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -436,6 +437,7 @@ export default function Analytics() {
   };
 
   return (
+    <UpgradeGate feature="Advanced Analytics" requiredTier="pro" icon={BarChart3} description="Dive deep into volume tracking, strength curves, and muscle group balance. Available with LiftIQ Pro.">
     <div className="p-4 pb-24 space-y-5 max-w-lg mx-auto">
       <div className="space-y-1 pt-2">
         <h1 className="text-2xl font-bold tracking-tight" data-testid="text-analytics-title">Analytics</h1>
@@ -835,5 +837,6 @@ export default function Analytics() {
         </>
       )}
     </div>
+    </UpgradeGate>
   );
 }

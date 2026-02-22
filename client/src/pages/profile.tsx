@@ -12,8 +12,9 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useLocation } from "wouter";
 import {
   User, ArrowLeft, ArrowRight, Check, Target, Flame,
-  Scale, Ruler, Activity, Dumbbell, ChevronRight, Beaker, Brain
+  Scale, Ruler, Activity, Dumbbell, ChevronRight, Beaker, Brain, Crown, Zap
 } from "lucide-react";
+import { useSubscription, getTierLabel, getTierColor } from "@/hooks/use-subscription";
 
 interface UserProfile {
   id: number;
@@ -457,6 +458,77 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
   );
 }
 
+function SubscriptionCard() {
+  const { data: subscription, isLoading } = useSubscription();
+  const [, setLocation] = useLocation();
+
+  if (isLoading || !subscription) return null;
+
+  const tier = subscription.tier;
+  const tierGradients: Record<string, string> = {
+    free: "from-slate-500/10 to-slate-600/10",
+    pro: "from-blue-500/10 to-cyan-500/10",
+    elite: "from-purple-500/10 to-pink-500/10",
+    lifetime: "from-amber-500/10 to-orange-500/10",
+  };
+  const tierBorders: Record<string, string> = {
+    free: "border-border/50",
+    pro: "border-blue-500/20",
+    elite: "border-purple-500/20",
+    lifetime: "border-amber-500/20",
+  };
+  const tierIcons: Record<string, any> = {
+    free: Dumbbell,
+    pro: Zap,
+    elite: Crown,
+    lifetime: Crown,
+  };
+
+  const TierIcon = tierIcons[tier] || Dumbbell;
+
+  return (
+    <Card className={`bg-gradient-to-br ${tierGradients[tier]} ${tierBorders[tier]}`} data-testid="card-subscription">
+      <CardContent className="p-4">
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="text-sm font-bold uppercase tracking-wider">Subscription</h3>
+          <Badge variant="secondary" className={`text-xs ${getTierColor(tier)}`} data-testid="badge-subscription-tier">
+            <TierIcon className="h-3 w-3 mr-1" />
+            {getTierLabel(tier)}
+          </Badge>
+        </div>
+        <div className="space-y-2">
+          {tier === "free" && (
+            <p className="text-sm text-muted-foreground">
+              Upgrade to unlock nutrition tracking, analytics, AI program generation, and more.
+            </p>
+          )}
+          {tier === "pro" && (
+            <p className="text-sm text-muted-foreground">
+              You have access to nutrition, analytics, AI programs, and body recomp. Upgrade to Elite for AI video coaching.
+            </p>
+          )}
+          {tier === "elite" && (
+            <p className="text-sm text-muted-foreground">
+              Full access to all features including weekly AI form check-ins.
+            </p>
+          )}
+          {tier === "lifetime" && (
+            <p className="text-sm text-muted-foreground">
+              Lifetime access to all Pro features. Thank you for your support!
+            </p>
+          )}
+          {(tier === "free" || tier === "pro") && (
+            <Button variant="outline" size="sm" onClick={() => setLocation("/pricing")} className="w-full mt-2" data-testid="button-manage-subscription">
+              {tier === "free" ? "View Plans" : "Upgrade Plan"}
+              <ChevronRight className="h-3.5 w-3.5 ml-1" />
+            </Button>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 function ProfileDashboard({ profile, programs }: { profile: UserProfile; programs: ProgramData[] }) {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
@@ -563,6 +635,8 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
           )}
         </CardContent>
       </Card>
+
+      <SubscriptionCard />
 
       {profile.goalType && (
         <Card data-testid="card-goal">

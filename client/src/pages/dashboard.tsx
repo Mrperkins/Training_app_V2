@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLocation } from "wouter";
 import { Dumbbell, TrendingUp, Scale, Clock, Flame, ChevronRight, Target, Zap, Activity, Heart, LayoutGrid, Beaker, User, Trophy, UtensilsCrossed, ClipboardCheck, Video, Music, Shield, Wrench, Battery } from "lucide-react";
+import { WeeklyCheckinCard } from "@/components/weekly-checkin-card";
 
 interface DashboardData {
   activeProgram: any;
@@ -121,6 +122,10 @@ export default function Dashboard() {
         <h1 className="text-2xl font-extrabold tracking-tight" data-testid="text-dashboard-title">
           {hasProgram ? data.program.name : "Your Training"}
         </h1>
+      </div>
+
+      <div className="animate-fade-in-up stagger-1">
+        <WeeklyCheckinCard />
       </div>
 
       {hasProgram ? (

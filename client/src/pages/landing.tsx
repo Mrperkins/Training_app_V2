@@ -14,6 +14,9 @@ export default function Landing() {
             <span className="font-extrabold text-lg tracking-tight">LiftIQ</span>
           </div>
           <div className="flex items-center gap-3">
+            <a href="/pricing" data-testid="link-pricing-nav">
+              <Button variant="ghost" size="sm">Pricing</Button>
+            </a>
             <a href="/api/login" data-testid="button-login-nav">
               <Button variant="ghost" size="sm">Log In</Button>
             </a>
@@ -167,6 +170,7 @@ export default function Landing() {
             <span className="font-bold text-sm">LiftIQ</span>
           </div>
           <div className="flex items-center gap-6 text-xs text-muted-foreground">
+            <a href="/pricing" className="hover:text-foreground transition-colors">Pricing</a>
             <a href="/privacy" className="hover:text-foreground transition-colors">Privacy Policy</a>
             <a href="/terms" className="hover:text-foreground transition-colors">Terms of Service</a>
           </div>

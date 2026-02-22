@@ -4,6 +4,14 @@
 A comprehensive fitness tracking app with evidence-based Powerbuilding and Fundamentals programs. Features AI-powered video coaching with real-time form analysis, smart progressive overload, recovery guidance, volume tracking, body composition analysis, nutrition logging, and gamified challenges.
 
 ## Recent Changes
+- **Feb 22 2026 (Session 12 - Pricing & Tiers)**: Implemented freemium pricing model and weekly AI check-in system:
+  - Schema: Added subscriptionTier (free/pro/elite/lifetime), lastFormCheckDate, formCheckCredits to userProfiles table
+  - Backend: GET/PATCH /api/subscription endpoints, tier-based feature gating, 7-day cooldown on /api/video-coach/analyze with 429 response
+  - Pricing Page: Public /pricing page with Free/Pro ($12.99/mo)/Elite ($24.99/mo)/Lifetime ($149.99) tiers, FAQ section
+  - Weekly Check-In Card: Dashboard component with countdown timer (elite), availability indicator, upgrade prompts (free/pro)
+  - Feature Gating: UpgradeGate component wrapping Pro features (nutrition, analytics, ai-program, recomp) and Elite features (video-coach, ai-spotter)
+  - Profile: Subscription card showing current tier with upgrade/view plans button
+  - Files: use-subscription.ts hook, weekly-checkin-card.tsx, upgrade-gate.tsx, pricing.tsx
 - **Feb 22 2026 (Session 11 - Launch Prep)**: Major launch preparation with authentication, data isolation, and legal compliance:
   - Replit Auth: Integrated OpenID Connect authentication (Google, GitHub, Apple, email). Users/sessions tables, passport middleware, isAuthenticated route protection.
   - Data Isolation: Added userId column to all user-facing tables (userPrograms, bodyComposition, dailyCheckIns, cardioProfiles, vo2TestResults, cardioPlans, creatineLogs, userProfiles, progressPhotos, recompSnapshots, nutritionLogs). Storage layer filters by userId. All user-data API routes protected with isAuthenticated middleware.
@@ -44,6 +52,10 @@ A comprehensive fitness tracking app with evidence-based Powerbuilding and Funda
 - `client/src/pages/privacy.tsx` - Privacy Policy
 - `client/src/pages/terms.tsx` - Terms of Service
 - `client/src/components/error-boundary.tsx` - Error boundary component
+- `client/src/hooks/use-subscription.ts` - Subscription tier hook with getTierLabel/getTierColor helpers
+- `client/src/components/weekly-checkin-card.tsx` - Weekly form check-in card with countdown timer
+- `client/src/components/upgrade-gate.tsx` - Feature gating component for Pro/Elite tiers
+- `client/src/pages/pricing.tsx` - Public pricing page with tier comparison
 
 ### Programs
 1. Powerbuilding 4x/Week (10 weeks, 4 days/week)

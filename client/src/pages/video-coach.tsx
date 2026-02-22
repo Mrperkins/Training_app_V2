@@ -12,6 +12,7 @@ import {
   CircleCheck, CircleAlert, Loader2,
 } from "lucide-react";
 import type { Exercise } from "@shared/schema";
+import { UpgradeGate } from "@/components/upgrade-gate";
 
 interface JointAngles {
   leftKnee: number;
@@ -501,6 +502,7 @@ export default function VideoCoach() {
   }
 
   return (
+    <UpgradeGate feature="AI Video Coach" requiredTier="elite" icon={Video} description="Get weekly biomechanical form analysis from your AI Coach. Submit your heaviest lift for a comprehensive breakdown.">
     <div className="max-w-lg mx-auto animate-fade-in">
       <div className="relative bg-black overflow-hidden" style={{ aspectRatio: "4/3" }}>
         <video
@@ -711,5 +713,6 @@ export default function VideoCoach() {
         )}
       </div>
     </div>
+    </UpgradeGate>
   );
 }

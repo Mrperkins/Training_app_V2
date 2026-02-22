@@ -12,6 +12,7 @@ import {
   TrendingUp, Star, ChevronDown, ChevronUp, Upload,
   Brain, Target, Award, Crown, Trash2, Eye
 } from "lucide-react";
+import { UpgradeGate } from "@/components/upgrade-gate";
 
 interface MuscleXP {
   shoulders: number;
@@ -850,6 +851,7 @@ export default function RecompQuest() {
   const s = stats || defaultStats;
 
   return (
+    <UpgradeGate feature="Body Recomp Quest" requiredTier="pro" icon={Sparkles} description="Gamified body recomposition tracking with muscle XP, achievement badges, and AI photo analysis. Available with LiftIQ Pro.">
     <div className="max-w-lg mx-auto p-4 space-y-4" data-testid="page-recomp">
       <HeroSection stats={s} />
 
@@ -873,5 +875,6 @@ export default function RecompQuest() {
         analyzingId={analyzingId}
       />
     </div>
+    </UpgradeGate>
   );
 }

@@ -198,6 +198,9 @@ export const userProfiles = pgTable("user_profiles", {
   recommendedFatG: integer("recommended_fat_g"),
   recommendedProgramId: integer("recommended_program_id"),
   onboardingCompleted: boolean("onboarding_completed").notNull().default(false),
+  subscriptionTier: text("subscription_tier").notNull().default("free"),
+  lastFormCheckDate: timestamp("last_form_check_date"),
+  formCheckCredits: integer("form_check_credits").notNull().default(1),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });

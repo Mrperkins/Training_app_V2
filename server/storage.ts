@@ -100,6 +100,9 @@ export interface IStorage {
   getAllNutritionLogs(userId: string): Promise<NutritionLog[]>;
   createNutritionLog(data: InsertNutritionLog): Promise<NutritionLog>;
   deleteNutritionLog(id: number): Promise<void>;
+
+  updateUserSubscriptionTier(userId: string, tier: string): Promise<UserProfile>;
+  recordFormCheck(userId: string): Promise<UserProfile>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -431,6 +434,36 @@ export class DatabaseStorage implements IStorage {
 
   async deleteNutritionLog(id: number): Promise<void> {
     await db.delete(nutritionLogs).where(eq(nutritionLogs.id, id));
+  }
+
+  async updateUserSubscriptionTier(userId: string, tier: string): Promise<UserProfile> {
+    const existing = await this.getUserProfile(userId);
+    if (existing) {
+      const [updated] = await db.update(userProfiles)
+        .set({ subscriptionTier: tier, updatedAt: new Date() })
+        .where(eq(userProfiles.id, existing.id))
+        .returning();
+      return updated;
+    }
+    const [created] = await db.insert(userProfiles)
+      .values({ userId, subscriptionTier: tier })
+      .returning();
+    return created;
+  }
+
+  async recordFormCheck(userId: string): Promise<UserProfile> {
+    const existing = await this.getUserProfile(userId);
+    if (existing) {
+      const [updated] = await db.update(userProfiles)
+        .set({ lastFormCheckDate: new Date(), formCheckCredits: 0, updatedAt: new Date() })
+        .where(eq(userProfiles.id, existing.id))
+        .returning();
+      return updated;
+    }
+    const [created] = await db.insert(userProfiles)
+      .values({ userId, lastFormCheckDate: new Date(), formCheckCredits: 0 })
+      .returning();
+    return created;
   }
 }
 

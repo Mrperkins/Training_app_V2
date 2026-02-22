@@ -8,7 +8,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Progress } from "@/components/ui/progress";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { Apple, Utensils, Plus, Trash2, ChevronLeft, ChevronRight, Flame } from "lucide-react";
+import { Apple, Utensils, Plus, Trash2, ChevronLeft, ChevronRight, Flame, UtensilsCrossed } from "lucide-react";
+import { UpgradeGate } from "@/components/upgrade-gate";
 
 interface NutritionLog {
   id: number;
@@ -166,6 +167,7 @@ export default function NutritionPage() {
   const isToday = selectedDate === getTodayStr();
 
   return (
+    <UpgradeGate feature="Nutrition Logging" requiredTier="pro" icon={UtensilsCrossed} description="Track your macros, calories, and meals to fuel your training. Available with LiftIQ Pro.">
     <div className="max-w-lg mx-auto px-4 py-6 space-y-4">
       <div className="flex items-center gap-3">
         <div className="p-2 rounded-md bg-primary/10">
@@ -393,5 +395,6 @@ export default function NutritionPage() {
         </CardContent>
       </Card>
     </div>
+    </UpgradeGate>
   );
 }

@@ -38,6 +38,7 @@ import AISpotter from "@/pages/ai-spotter";
 import ImportProgram from "@/pages/import-program";
 import Privacy from "@/pages/privacy";
 import Terms from "@/pages/terms";
+import Pricing from "@/pages/pricing";
 
 function Router() {
   return (
@@ -45,6 +46,7 @@ function Router() {
       <Route path="/" component={Dashboard} />
       <Route path="/programs" component={Programs} />
       <Route path="/import-program" component={ImportProgram} />
+      <Route path="/pricing" component={Pricing} />
       <Route path="/privacy" component={Privacy} />
       <Route path="/terms" component={Terms} />
       <Route path="/programs/:id" component={ProgramDetail} />
@@ -147,6 +149,7 @@ function AppLayout() {
   if (!user) {
     if (location === "/privacy") return <Privacy />;
     if (location === "/terms") return <Terms />;
+    if (location === "/pricing") return <Pricing />;
     return <Landing />;
   }
 

@@ -1818,8 +1818,94 @@ Use evidence-based exercise selection. Include compound movements first, then is
     }
   });
 
+  app.get("/api/subscription", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const profile = await storage.getUserProfile(userId);
+      const tier = profile?.subscriptionTier || "free";
+      const lastFormCheck = profile?.lastFormCheckDate || null;
+      const formCheckCredits = profile?.formCheckCredits ?? 1;
+
+      let nextCheckAvailable: string | null = null;
+      let canUseFormCheck = false;
+
+      if (tier === "elite") {
+        if (!lastFormCheck) {
+          canUseFormCheck = true;
+        } else {
+          const nextDate = new Date(lastFormCheck);
+          nextDate.setDate(nextDate.getDate() + 7);
+          if (new Date() >= nextDate) {
+            canUseFormCheck = true;
+          } else {
+            nextCheckAvailable = nextDate.toISOString();
+          }
+        }
+      }
+
+      res.json({
+        tier,
+        lastFormCheckDate: lastFormCheck,
+        formCheckCredits: tier === "elite" ? (canUseFormCheck ? 1 : 0) : 0,
+        nextCheckAvailable,
+        canUseFormCheck,
+        features: {
+          workoutLogging: true,
+          restTimers: true,
+          exerciseLibrary: true,
+          oneRepMax: true,
+          nutritionLogging: tier === "pro" || tier === "elite" || tier === "lifetime",
+          analytics: tier === "pro" || tier === "elite" || tier === "lifetime",
+          aiProgramGeneration: tier === "pro" || tier === "elite" || tier === "lifetime",
+          bodyRecomp: tier === "pro" || tier === "elite" || tier === "lifetime",
+          videoCoach: tier === "elite",
+          aiSpotter: tier === "elite",
+        },
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.patch("/api/subscription", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const { tier } = req.body;
+      if (!["free", "pro", "elite", "lifetime"].includes(tier)) {
+        return res.status(400).json({ message: "Invalid tier. Must be free, pro, elite, or lifetime" });
+      }
+      const profile = await storage.updateUserSubscriptionTier(userId, tier);
+      res.json({ tier: profile.subscriptionTier });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
   app.post("/api/video-coach/analyze", isAuthenticated, async (req, res) => {
     try {
+      const userId = getUserId(req);
+      const profile = await storage.getUserProfile(userId);
+      const tier = profile?.subscriptionTier || "free";
+
+      if (tier !== "elite") {
+        return res.status(403).json({
+          message: "AI Video Coach is available exclusively with the Elite plan.",
+          requiredTier: "elite",
+        });
+      }
+
+      const lastCheck = profile?.lastFormCheckDate;
+      if (lastCheck) {
+        const nextDate = new Date(lastCheck);
+        nextDate.setDate(nextDate.getDate() + 7);
+        if (new Date() < nextDate) {
+          return res.status(429).json({
+            message: "Your AI Coach is reviewing your progress! Next check-in available on " + nextDate.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }) + ".",
+            nextCheckAvailable: nextDate.toISOString(),
+          });
+        }
+      }
+
       const { exercise, reps, frameData } = req.body;
       if (!exercise || typeof exercise !== "string" || reps === undefined || typeof reps !== "number") {
         return res.status(400).json({ message: "Exercise name (string) and reps (number) required" });
@@ -1873,6 +1959,8 @@ Return ONLY valid JSON, no markdown.`;
       feedback.score = Math.max(1, Math.min(10, Math.round(feedback.score || 7)));
       feedback.goodPoints = Array.isArray(feedback.goodPoints) ? feedback.goodPoints.slice(0, 3) : [];
       feedback.tips = Array.isArray(feedback.tips) ? feedback.tips.slice(0, 3) : [];
+
+      await storage.recordFormCheck(userId);
 
       res.json(feedback);
     } catch (e: any) {
