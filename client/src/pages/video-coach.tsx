@@ -8,7 +8,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import {
   Video, Camera, Play, Square, RotateCcw, Check, X,
-  Eye, AlertTriangle, TrendingUp,
+  Eye, AlertTriangle, TrendingUp, Target, Sparkles,
   CircleCheck, CircleAlert, Loader2,
 } from "lucide-react";
 import type { Exercise } from "@shared/schema";
