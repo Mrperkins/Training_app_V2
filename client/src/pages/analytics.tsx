@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import {
   BarChart3, TrendingUp, TrendingDown, Dumbbell, Activity,
   ChevronDown, ChevronUp, ArrowUpRight, Weight, Layers,
+  GitCompare, ArrowLeftRight,
 } from "lucide-react";
 import {
   AreaChart, Area, BarChart, Bar, LineChart, Line,
@@ -113,6 +114,235 @@ function CustomTooltip({ active, payload, label }: any) {
           <span className="font-medium text-foreground">{p.value}</span>
         </div>
       ))}
+    </div>
+  );
+}
+
+type ComparisonPeriod = "week" | "month" | "30days";
+
+interface PeriodStats {
+  label: string;
+  totalVolume: number;
+  workouts: number;
+  avgSetsPerWorkout: number;
+  bestE1rm: number;
+}
+
+function getDateRange(period: ComparisonPeriod): { currentStart: Date; currentEnd: Date; priorStart: Date; priorEnd: Date } {
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+  if (period === "week") {
+    const dayOfWeek = today.getDay();
+    const currentStart = new Date(today);
+    currentStart.setDate(today.getDate() - dayOfWeek);
+    const currentEnd = new Date(today);
+    const priorEnd = new Date(currentStart);
+    priorEnd.setDate(priorEnd.getDate() - 1);
+    const priorStart = new Date(priorEnd);
+    priorStart.setDate(priorStart.getDate() - 6);
+    return { currentStart, currentEnd, priorStart, priorEnd };
+  }
+
+  if (period === "month") {
+    const currentStart = new Date(today.getFullYear(), today.getMonth(), 1);
+    const currentEnd = new Date(today);
+    const priorEnd = new Date(currentStart);
+    priorEnd.setDate(priorEnd.getDate() - 1);
+    const priorStart = new Date(priorEnd.getFullYear(), priorEnd.getMonth(), 1);
+    return { currentStart, currentEnd, priorStart, priorEnd };
+  }
+
+  const currentEnd = new Date(today);
+  const currentStart = new Date(today);
+  currentStart.setDate(currentStart.getDate() - 29);
+  const priorEnd = new Date(currentStart);
+  priorEnd.setDate(priorEnd.getDate() - 1);
+  const priorStart = new Date(priorEnd);
+  priorStart.setDate(priorStart.getDate() - 29);
+  return { currentStart, currentEnd, priorStart, priorEnd };
+}
+
+function isDateInRange(dateStr: string, start: Date, end: Date): boolean {
+  const d = new Date(dateStr + "T00:00:00");
+  return d >= start && d <= end;
+}
+
+function computePeriodStats(
+  totalVolumeHistory: Array<{ week: string; volume: number }>,
+  strengthCurves: Record<string, StrengthCurve>,
+  start: Date,
+  end: Date,
+  label: string
+): PeriodStats {
+  const matchingWeeks = totalVolumeHistory.filter(w => isDateInRange(w.week, start, end));
+  const totalVolume = matchingWeeks.reduce((s, w) => s + w.volume, 0);
+  const workouts = matchingWeeks.length;
+
+  let bestE1rm = 0;
+  let totalSets = 0;
+  let workoutDates = new Set<string>();
+
+  for (const curve of Object.values(strengthCurves)) {
+    for (const dp of curve.dataPoints) {
+      if (isDateInRange(dp.date, start, end)) {
+        if (dp.e1rm > bestE1rm) bestE1rm = dp.e1rm;
+        totalSets++;
+        workoutDates.add(dp.date);
+      }
+    }
+  }
+
+  const uniqueWorkouts = workoutDates.size || workouts;
+  const avgSetsPerWorkout = uniqueWorkouts > 0 ? Math.round((totalSets / uniqueWorkouts) * 10) / 10 : 0;
+
+  return { label, totalVolume, workouts: uniqueWorkouts || workouts, avgSetsPerWorkout, bestE1rm: Math.round(bestE1rm) };
+}
+
+function pctChange(current: number, prior: number): number {
+  if (prior === 0) return current > 0 ? 100 : 0;
+  return Math.round(((current - prior) / prior) * 100);
+}
+
+function ComparisonBar({ label, currentVal, priorVal, unit }: {
+  label: string; currentVal: number; priorVal: number; unit: string;
+}) {
+  const max = Math.max(currentVal, priorVal, 1);
+  const change = pctChange(currentVal, priorVal);
+
+  return (
+    <div className="space-y-2" data-testid={`comparison-bar-${label.toLowerCase().replace(/\s/g, "-")}`}>
+      <div className="flex items-center justify-between">
+        <p className="text-xs font-medium">{label}</p>
+        {change !== 0 && (
+          <Badge variant="secondary" className={`text-[9px] ${change > 0 ? "text-green-500" : "text-red-500"}`}>
+            {change > 0 ? <TrendingUp className="h-2.5 w-2.5 mr-0.5" /> : <TrendingDown className="h-2.5 w-2.5 mr-0.5" />}
+            {change > 0 ? "+" : ""}{change}%
+          </Badge>
+        )}
+      </div>
+      <div className="space-y-1.5">
+        <div className="flex items-center gap-2">
+          <div className="text-[10px] text-muted-foreground w-16 shrink-0">Current</div>
+          <div className="flex-1 h-4 bg-muted rounded-sm overflow-hidden">
+            <div
+              className="h-full bg-primary rounded-sm transition-all duration-500"
+              style={{ width: `${(currentVal / max) * 100}%` }}
+            />
+          </div>
+          <span className="text-[10px] font-semibold tabular-nums w-16 text-right">{currentVal.toLocaleString()} {unit}</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="text-[10px] text-muted-foreground w-16 shrink-0">Prior</div>
+          <div className="flex-1 h-4 bg-muted rounded-sm overflow-hidden">
+            <div
+              className="h-full bg-muted-foreground/30 rounded-sm transition-all duration-500"
+              style={{ width: `${(priorVal / max) * 100}%` }}
+            />
+          </div>
+          <span className="text-[10px] font-semibold tabular-nums w-16 text-right">{priorVal.toLocaleString()} {unit}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ProgressComparison({ data }: { data: AnalyticsData }) {
+  const [period, setPeriod] = useState<ComparisonPeriod>("week");
+
+  const comparison = useMemo(() => {
+    const { currentStart, currentEnd, priorStart, priorEnd } = getDateRange(period);
+    const current = computePeriodStats(data.totalVolumeHistory, data.strengthCurves, currentStart, currentEnd, "Current");
+    const prior = computePeriodStats(data.totalVolumeHistory, data.strengthCurves, priorStart, priorEnd, "Prior");
+    return { current, prior };
+  }, [data, period]);
+
+  const periodLabels: Record<ComparisonPeriod, string> = {
+    week: "This Week vs Last Week",
+    month: "This Month vs Last Month",
+    "30days": "Last 30 Days vs Prior 30 Days",
+  };
+
+  return (
+    <div className="space-y-4" data-testid="section-progress-comparison">
+      <div className="flex items-center gap-2">
+        <GitCompare className="h-4 w-4 text-primary" />
+        <h2 className="text-base font-bold" data-testid="text-progress-comparison-title">Progress Comparison</h2>
+      </div>
+
+      <div className="flex gap-1.5 flex-wrap" data-testid="tabs-comparison-period">
+        {(["week", "month", "30days"] as ComparisonPeriod[]).map(p => (
+          <Button
+            key={p}
+            variant={period === p ? "secondary" : "ghost"}
+            size="sm"
+            className="text-[10px]"
+            onClick={() => setPeriod(p)}
+            data-testid={`button-period-${p}`}
+          >
+            {p === "week" ? "Week" : p === "month" ? "Month" : "30 Days"}
+          </Button>
+        ))}
+      </div>
+
+      <Card data-testid="card-progress-comparison">
+        <CardContent className="p-4 space-y-1">
+          <div className="flex items-center gap-1.5 mb-3">
+            <ArrowLeftRight className="h-3 w-3 text-muted-foreground" />
+            <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium" data-testid="text-comparison-period-label">
+              {periodLabels[period]}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 mb-4">
+            <div className="text-center p-3 rounded-lg bg-primary/5 border border-primary/10">
+              <p className="text-[10px] text-muted-foreground uppercase tracking-wider">Current Period</p>
+              <p className="text-xl font-black tabular-nums mt-1" data-testid="text-current-volume">
+                {comparison.current.totalVolume >= 1000
+                  ? `${Math.round(comparison.current.totalVolume / 1000)}k`
+                  : comparison.current.totalVolume}
+              </p>
+              <p className="text-[10px] text-muted-foreground">lbs volume</p>
+            </div>
+            <div className="text-center p-3 rounded-lg bg-muted/50 border border-border">
+              <p className="text-[10px] text-muted-foreground uppercase tracking-wider">Prior Period</p>
+              <p className="text-xl font-black tabular-nums mt-1" data-testid="text-prior-volume">
+                {comparison.prior.totalVolume >= 1000
+                  ? `${Math.round(comparison.prior.totalVolume / 1000)}k`
+                  : comparison.prior.totalVolume}
+              </p>
+              <p className="text-[10px] text-muted-foreground">lbs volume</p>
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            <ComparisonBar
+              label="Total Volume"
+              currentVal={comparison.current.totalVolume}
+              priorVal={comparison.prior.totalVolume}
+              unit="lbs"
+            />
+            <ComparisonBar
+              label="Workouts"
+              currentVal={comparison.current.workouts}
+              priorVal={comparison.prior.workouts}
+              unit=""
+            />
+            <ComparisonBar
+              label="Avg Sets / Workout"
+              currentVal={comparison.current.avgSetsPerWorkout}
+              priorVal={comparison.prior.avgSetsPerWorkout}
+              unit=""
+            />
+            <ComparisonBar
+              label="Best e1RM"
+              currentVal={comparison.current.bestE1rm}
+              priorVal={comparison.prior.bestE1rm}
+              unit="lbs"
+            />
+          </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }
@@ -600,6 +830,8 @@ export default function Analytics() {
               )}
             </div>
           )}
+
+          <ProgressComparison data={data} />
         </>
       )}
     </div>

@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLocation } from "wouter";
-import { Dumbbell, TrendingUp, Scale, Clock, Flame, ChevronRight, Target, Zap, Activity, Heart, LayoutGrid, Beaker, User, Trophy, UtensilsCrossed, ClipboardCheck, Video } from "lucide-react";
+import { Dumbbell, TrendingUp, Scale, Clock, Flame, ChevronRight, Target, Zap, Activity, Heart, LayoutGrid, Beaker, User, Trophy, UtensilsCrossed, ClipboardCheck, Video, Music, Shield, Wrench, Battery } from "lucide-react";
 
 interface DashboardData {
   activeProgram: any;
@@ -386,6 +386,11 @@ export default function Dashboard() {
             { href: "/programs", icon: LayoutGrid, label: "Programs", desc: "Browse training", color: "bg-cyan-500/10", iconColor: "text-cyan-500", testId: "card-programs-link" },
             { href: "/creatine", icon: Beaker, label: "Creatine", desc: "Saturation tracker", color: "bg-teal-500/10", iconColor: "text-teal-500", testId: "card-creatine-link" },
             { href: "/cardio", icon: Zap, label: "Cardio", desc: "VO2max training", color: "bg-orange-500/10", iconColor: "text-orange-500", testId: "card-cardio-link" },
+            { href: "/challenges", icon: Trophy, label: "Challenges", desc: "Earn badges", color: "bg-yellow-500/10", iconColor: "text-yellow-500", testId: "card-challenges-link" },
+            { href: "/recovery-score", icon: Battery, label: "Wellness", desc: "Readiness score", color: "bg-green-500/10", iconColor: "text-green-500", testId: "card-wellness-link" },
+            { href: "/workout-music", icon: Music, label: "Music", desc: "Workout playlists", color: "bg-fuchsia-500/10", iconColor: "text-fuchsia-500", testId: "card-music-link" },
+            { href: "/ai-spotter", icon: Shield, label: "AI Spotter", desc: "Form guardian", color: "bg-rose-500/10", iconColor: "text-rose-500", testId: "card-spotter-link" },
+            { href: "/program-builder", icon: Wrench, label: "Build Program", desc: "Custom workouts", color: "bg-sky-500/10", iconColor: "text-sky-500", testId: "card-builder-link" },
             { href: "/profile", icon: User, label: "Profile", desc: "Goals & macros", color: "bg-slate-500/10", iconColor: "text-slate-500", testId: "card-profile-link" },
           ].map((item) => (
             <Card key={item.href} className="premium-card hover-elevate cursor-pointer" onClick={() => setLocation(item.href)} data-testid={item.testId}>

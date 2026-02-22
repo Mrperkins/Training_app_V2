@@ -1559,6 +1559,65 @@ Use evidence-based exercise selection. Include compound movements first, then is
     res.json({ success: true, message: "Streak freeze activated" });
   });
 
+  const customProgramSchema = z.object({
+    name: z.string().min(1),
+    description: z.string().optional(),
+    daysPerWeek: z.number().int().min(1).max(7),
+    totalWeeks: z.number().int().min(1).max(52),
+    days: z.array(z.object({
+      dayNumber: z.number().int().min(1),
+      dayLabel: z.string().optional(),
+      exercises: z.array(z.object({
+        exerciseId: z.number().int(),
+        sets: z.number().int().min(1).max(20).default(3),
+        reps: z.string().default("8-12"),
+        rpe: z.number().min(0).max(10).nullable().optional(),
+        restTime: z.string().nullable().optional(),
+        orderIndex: z.number().int().default(0),
+        notes: z.string().nullable().optional(),
+      })).optional().default([]),
+    })).min(1),
+  });
+
+  app.post("/api/custom-program", async (req, res) => {
+    const parsed = customProgramSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    try {
+      const { name, description, daysPerWeek, totalWeeks, days } = parsed.data;
+      const program = await storage.createProgram({
+        name,
+        description: description || "Custom program",
+        daysPerWeek,
+        totalWeeks,
+        type: "custom",
+      });
+      for (const day of days) {
+        const workout = await storage.createProgramWorkout({
+          programId: program.id,
+          weekNumber: 1,
+          dayNumber: day.dayNumber,
+          dayLabel: day.dayLabel || `Day ${day.dayNumber}`,
+        });
+        for (const ex of day.exercises) {
+          await storage.createProgramExercise({
+            programWorkoutId: workout.id,
+            exerciseId: ex.exerciseId,
+            orderIndex: ex.orderIndex,
+            sets: ex.sets,
+            reps: ex.reps,
+            rpe: ex.rpe ?? null,
+            restTime: ex.restTime ?? null,
+            notes: ex.notes ?? null,
+            supersetGroup: null,
+          });
+        }
+      }
+      res.json(program);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message || "Failed to create program" });
+    }
+  });
+
   app.post("/api/video-coach/analyze", async (req, res) => {
     try {
       const { exercise, reps, frameData } = req.body;

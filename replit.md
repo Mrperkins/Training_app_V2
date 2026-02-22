@@ -4,6 +4,16 @@
 A comprehensive fitness tracking app built around Jeff Nippard's Powerbuilding 4x/week and Fundamentals programs. Users can select programs, log workouts with weights/reps/RPE, receive progressive overload suggestions, and track body composition.
 
 ## Recent Changes
+- **Feb 22 2026 (Session 10)**: Added 6 new features - Custom Program Builder, Recovery & Wellness Score, Gamified Challenges, Dynamic Workout Music, AI Spotter Mode, Progress Comparison:
+  - Program Builder (/program-builder): Create custom workout programs with exercise selection, sets/reps/RPE/rest config, reorderable exercises, multi-day support, saved via /api/custom-program with Zod validation
+  - Recovery & Wellness Score (/recovery-score): Daily wellness check-in with sliders for sleep/soreness/stress/energy/mood, computed readiness score (0-100) with circular gauge, training recommendations, history chart
+  - Gamified Challenges (/challenges): Weekly/monthly/streak challenges with progress bars, join/complete flow, badge collection, auto-updated from adherence API, localStorage persistence
+  - Dynamic Workout Music (/workout-music): Tempo-matched playlist suggestions (100-180 BPM), animated equalizer, mood-based quick select, Spotify/Apple Music links, exercise-type recommendations
+  - AI Spotter Mode (/ai-spotter): Simulated real-time spotting with rep counter, form quality traffic light, safety alerts, post-set AI analysis via /api/video-coach/analyze, session history
+  - Progress Comparison: Added to analytics page - compare volume/workouts/e1RM between time periods (week/month/30-day), side-by-side bar visualization with % change
+  - Dashboard: Added quick access links for all new features
+  - API: /api/custom-program endpoint with full Zod schema validation
+- **Feb 22 2026 (Session 9)**: Added 10 features - Calendar View, Exercise Swap, Workout Notes, Confetti, Streak Freeze, Warm-up/Cool-down, Voice Coach, Form Cues, Workout Share
 - **Feb 22 2026 (Session 8)**: Added 8 new features - Rest Timer Enhancement, Personal Records Board, Report Cards, Exercise Library Enhancement, Social Sharing, Superset Support, Nutrition Logging:
   - Rest Timer: Sound alerts (triple beep via Web Audio API), smart rest defaults by exercise type (compound=180s, major muscle=150s, isolation=90s), parsed from programExercise.restTime
   - Personal Records Board (/records): Scans all set logs for best e1RM, 3RM, 5RM, volume per exercise; muscle group filtering; trophy/crown icons; CSS glow animations

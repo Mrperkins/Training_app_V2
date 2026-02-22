@@ -24,9 +24,14 @@ import ShareCard from "@/pages/share-card";
 import RecordsPage from "@/pages/records";
 import NutritionPage from "@/pages/nutrition";
 import ReportCardPage from "@/pages/report-card";
-import { Home, Dumbbell, BarChart3, Sun, Moon, Heart, Target, Zap, User, Sparkles, Brain, Activity as ActivityIcon, Trophy, UtensilsCrossed, ClipboardCheck, Video } from "lucide-react";
+import { Home, Dumbbell, BarChart3, Sun, Moon, Heart, Target, Zap, User, Sparkles, Brain, Activity as ActivityIcon, Trophy, UtensilsCrossed, ClipboardCheck, Video, Music, Shield } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import VideoCoach from "@/pages/video-coach";
+import ProgramBuilder from "@/pages/program-builder";
+import RecoveryScore from "@/pages/recovery-score";
+import Challenges from "@/pages/challenges";
+import WorkoutMusic from "@/pages/workout-music";
+import AISpotter from "@/pages/ai-spotter";
 
 function Router() {
   return (
@@ -50,6 +55,11 @@ function Router() {
       <Route path="/report-card" component={ReportCardPage} />
       <Route path="/share/:id" component={ShareCard} />
       <Route path="/video-coach" component={VideoCoach} />
+      <Route path="/program-builder" component={ProgramBuilder} />
+      <Route path="/recovery-score" component={RecoveryScore} />
+      <Route path="/challenges" component={Challenges} />
+      <Route path="/workout-music" component={WorkoutMusic} />
+      <Route path="/ai-spotter" component={AISpotter} />
       <Route path="/profile" component={ProfilePage} />
       <Route component={NotFound} />
     </Switch>
