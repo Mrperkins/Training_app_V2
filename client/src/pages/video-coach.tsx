@@ -228,21 +228,35 @@ export default function VideoCoach() {
       const vision = await FilesetResolver.forVisionTasks(
         "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm"
       );
-      const landmarker = await PoseLandmarker.createFromOptions(vision, {
-        baseOptions: {
-          modelAssetPath: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
-          delegate: "GPU",
-        },
-        runningMode: "VIDEO",
-        numPoses: 1,
-        minPoseDetectionConfidence: 0.5,
-        minTrackingConfidence: 0.5,
-      });
+      let landmarker;
+      try {
+        landmarker = await PoseLandmarker.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
+            delegate: "GPU",
+          },
+          runningMode: "VIDEO",
+          numPoses: 1,
+          minPoseDetectionConfidence: 0.5,
+          minTrackingConfidence: 0.5,
+        });
+      } catch {
+        landmarker = await PoseLandmarker.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
+            delegate: "CPU",
+          },
+          runningMode: "VIDEO",
+          numPoses: 1,
+          minPoseDetectionConfidence: 0.5,
+          minTrackingConfidence: 0.5,
+        });
+      }
       poseLandmarkerRef.current = landmarker;
       setPoseReady(true);
     } catch (err) {
       console.error("MediaPipe init failed:", err);
-      toast({ title: "Pose detection unavailable", description: "Your browser may not support GPU acceleration.", variant: "destructive" });
+      toast({ title: "Pose detection unavailable", description: "Your browser may not support this feature.", variant: "destructive" });
     }
     setLoadingPose(false);
   }, [toast]);
@@ -255,10 +269,16 @@ export default function VideoCoach() {
       });
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
-        videoRef.current.onloadeddata = () => {
-          setCameraReady(true);
+        videoRef.current.setAttribute("autoplay", "");
+        videoRef.current.setAttribute("playsinline", "");
+        videoRef.current.setAttribute("webkit-playsinline", "");
+        videoRef.current.onloadedmetadata = () => {
+          videoRef.current?.play().then(() => {
+            setCameraReady(true);
+          }).catch(() => {
+            setCameraReady(true);
+          });
         };
-        await videoRef.current.play();
       }
       setCameraActive(true);
       if (!poseLandmarkerRef.current) {
@@ -301,10 +321,7 @@ export default function VideoCoach() {
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
 
-    ctx.save();
-    ctx.scale(-1, 1);
-    ctx.drawImage(video, -canvas.width, 0, canvas.width, canvas.height);
-    ctx.restore();
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
 
     try {
       const result = poseLandmarkerRef.current.detectForVideo(video, now);
@@ -366,11 +383,22 @@ export default function VideoCoach() {
     setCompletedSets(prev => [...prev, { reps }]);
     setSetCount(prev => prev + 1);
 
-    if (canvasRef.current) {
-      setAnalyzingForm(true);
-      const frameData = canvasRef.current.toDataURL("image/jpeg", 0.7);
-      formAnalysisMutation.mutate({ exercise: selectedExercise, reps, frameData });
-    }
+    setAnalyzingForm(true);
+    let frameData = "";
+    try {
+      const captureCanvas = document.createElement("canvas");
+      const video = videoRef.current;
+      if (video && video.videoWidth > 0) {
+        captureCanvas.width = video.videoWidth;
+        captureCanvas.height = video.videoHeight;
+        const captureCtx = captureCanvas.getContext("2d");
+        if (captureCtx) {
+          captureCtx.drawImage(video, 0, 0);
+          frameData = captureCanvas.toDataURL("image/jpeg", 0.7);
+        }
+      }
+    } catch {}
+    formAnalysisMutation.mutate({ exercise: selectedExercise, reps, frameData });
   };
 
   const resetSession = () => {
@@ -468,15 +496,17 @@ export default function VideoCoach() {
       <div className="relative bg-black" style={{ aspectRatio: "4/3" }}>
         <video
           ref={videoRef}
-          className="absolute inset-0 w-full h-full object-cover"
+          className="absolute inset-0 w-full h-full object-cover z-[1]"
           style={{ transform: "scaleX(-1)" }}
           playsInline
+          autoPlay
           muted
           data-testid="video-camera-feed"
         />
         <canvas
           ref={canvasRef}
-          className="absolute inset-0 w-full h-full object-cover"
+          className="absolute inset-0 w-full h-full object-cover z-[2]"
+          style={{ pointerEvents: "none" }}
           data-testid="canvas-pose-overlay"
         />
 
