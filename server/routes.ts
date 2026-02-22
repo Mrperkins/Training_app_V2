@@ -32,6 +32,82 @@ export async function registerRoutes(
 ): Promise<Server> {
   await seedDatabase(storage);
 
+  app.get("/api/app-info", async (_req, res) => {
+    const exercises = await storage.getExercises();
+    const programs = await storage.getPrograms();
+    res.json({
+      name: "LiftIQ",
+      tagline: "Smart Fitness Tracking & AI Coaching",
+      description: "A comprehensive fitness tracking app built around Jeff Nippard's Powerbuilding and Fundamentals programs. Features AI-powered video coaching with real-time form analysis, smart progressive overload, recovery guidance, volume tracking, body composition analysis, nutrition logging, and gamified challenges. Premium Nike Training Club-style design with glassmorphism, gradients, and smooth animations.",
+      version: "1.0.0",
+      techStack: {
+        frontend: "React + TypeScript + Vite + TailwindCSS + shadcn/ui",
+        backend: "Express.js + TypeScript",
+        database: "PostgreSQL (Neon) with Drizzle ORM",
+        ai: "OpenAI GPT-4o (form analysis, program generation, progress photo analysis)",
+        poseDetection: "MediaPipe Pose Landmarker (real-time body tracking)"
+      },
+      stats: {
+        totalExercises: exercises.length,
+        totalPrograms: programs.length,
+        muscleGroups: Array.from(new Set(exercises.map(e => e.muscleGroup))),
+      },
+      features: [
+        { name: "Program Selection", path: "/programs", description: "Browse and start Jeff Nippard's Powerbuilding 4x/week or Fundamentals programs" },
+        { name: "Workout Logging", path: "/workout", description: "Log sets with weight, reps, RPE. Smart rest timer with audio alerts. Exercise swap and superset support." },
+        { name: "AI Video Coach", path: "/video-coach", description: "Real-time pose detection with MediaPipe, automatic rep counting, and AI-powered form analysis feedback" },
+        { name: "AI Spotter Mode", path: "/ai-spotter", description: "Simulated real-time spotting with rep counter, form quality traffic light, and post-set AI analysis" },
+        { name: "Smart Progression", description: "Automatic progressive overload suggestions based on previous performance and RPE" },
+        { name: "Analytics Dashboard", path: "/analytics", description: "Volume progression charts, strength curves (e1RM tracking), muscle group breakdown, progress comparison between time periods" },
+        { name: "Body Recomp Quest", path: "/recomp", description: "Gamified body composition tracker with RPG-style muscle XP, achievement badges, progress photo upload, and AI photo analysis" },
+        { name: "Personal Records", path: "/records", description: "Track best e1RM, 3RM, 5RM, and volume records per exercise with muscle group filtering" },
+        { name: "Nutrition Logging", path: "/nutrition", description: "Daily macro tracker with meal-type grouping, progress bars for calories/protein/carbs/fat against profile targets" },
+        { name: "Report Cards", path: "/report-card", description: "Weekly/monthly performance grades for adherence, set completion, volume trend, and body composition" },
+        { name: "Recovery & Wellness", path: "/recovery-score", description: "Daily wellness check-in with computed readiness score (0-100) and training recommendations" },
+        { name: "Custom Program Builder", path: "/program-builder", description: "Create custom workout programs with exercise selection, sets/reps/RPE configuration, and multi-day scheduling" },
+        { name: "AI Program Generator", path: "/programs", description: "Multi-step quiz generating complete personalized programs via OpenAI GPT-4o" },
+        { name: "Gamified Challenges", path: "/challenges", description: "Weekly/monthly fitness challenges with progress tracking and badge rewards" },
+        { name: "Workout Music", path: "/workout-music", description: "Tempo-matched playlist suggestions (100-180 BPM) with Spotify/Apple Music integration" },
+        { name: "Workout Calendar", path: "/calendar", description: "Calendar view of all completed workouts with daily detail drill-down" },
+        { name: "Exercise Library", path: "/exercises", description: "Complete exercise database with form cues, video guides, alternative exercises, and set history" },
+        { name: "Profile & Onboarding", path: "/profile", description: "Guided questionnaire for personal info, macro calculation (Mifflin-St Jeor TDEE), and program recommendations" },
+        { name: "VO2max Cardio Training", path: "/cardio", description: "Heart rate zone calculator, VO2max testing protocols, and personalized cardio programs" },
+        { name: "Creatine Tracker", path: "/creatine", description: "Creatine saturation monitoring with loading/maintenance phase tracking" },
+        { name: "Social Sharing", path: "/share", description: "Canvas-rendered workout summary cards with PNG download and Web Share API" },
+        { name: "Streak System", description: "Workout streak tracking with streak freeze system and confetti celebrations" },
+        { name: "Warm-up/Cool-down Generator", description: "Smart warm-up and cool-down routines based on workout type" },
+        { name: "Voice Coaching", description: "Audio coaching cues during workouts" },
+      ],
+      design: {
+        style: "Nike Training Club-inspired premium aesthetic",
+        theme: "Dark mode with glassmorphism, gradients, and smooth animations",
+        typography: "Inter font family",
+        components: "shadcn/ui component library with custom styling"
+      },
+      pages: [
+        "/", "/programs", "/programs/:id", "/workout", "/analytics", "/video-coach",
+        "/recomp", "/profile", "/cardio", "/creatine", "/volume", "/nutrition",
+        "/records", "/report-card", "/exercises", "/calendar", "/share/:id",
+        "/warmup-cooldown", "/program-builder", "/recovery-score", "/challenges",
+        "/workout-music", "/ai-spotter"
+      ],
+      apiEndpoints: [
+        "GET /api/app-info - This endpoint (app summary for AI assessment)",
+        "GET /api/exercises - All exercises with descriptions and alternatives",
+        "GET /api/programs - All available training programs",
+        "GET /api/dashboard - Dashboard overview with stats and recent activity",
+        "GET /api/analytics/overview - Volume progression and strength curves",
+        "GET /api/adherence - Workout adherence statistics",
+        "GET /api/personal-records - Personal records across all exercises",
+        "GET /api/body-composition - Body composition history",
+        "GET /api/volume-analytics - Detailed volume analytics by muscle group",
+        "POST /api/video-coach/analyze - AI form analysis from video frames",
+        "POST /api/ai-program/generate - AI-powered program generation",
+        "POST /api/custom-program - Create custom training programs",
+      ]
+    });
+  });
+
   app.get("/api/exercises", async (_req, res) => {
     const data = await storage.getExercises();
     res.json(data);
