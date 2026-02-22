@@ -24,8 +24,9 @@ import ShareCard from "@/pages/share-card";
 import RecordsPage from "@/pages/records";
 import NutritionPage from "@/pages/nutrition";
 import ReportCardPage from "@/pages/report-card";
-import { Home, Dumbbell, BarChart3, Sun, Moon, Heart, Target, Zap, User, Sparkles, Brain, Activity as ActivityIcon, Trophy, UtensilsCrossed, ClipboardCheck } from "lucide-react";
+import { Home, Dumbbell, BarChart3, Sun, Moon, Heart, Target, Zap, User, Sparkles, Brain, Activity as ActivityIcon, Trophy, UtensilsCrossed, ClipboardCheck, Video } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import VideoCoach from "@/pages/video-coach";
 
 function Router() {
   return (
@@ -48,6 +49,7 @@ function Router() {
       <Route path="/nutrition" component={NutritionPage} />
       <Route path="/report-card" component={ReportCardPage} />
       <Route path="/share/:id" component={ShareCard} />
+      <Route path="/video-coach" component={VideoCoach} />
       <Route path="/profile" component={ProfilePage} />
       <Route component={NotFound} />
     </Switch>
@@ -57,7 +59,7 @@ function Router() {
 function ThemeToggle() {
   const { theme, toggleTheme } = useTheme();
   return (
-    <Button variant="ghost" size="icon" onClick={toggleTheme} data-testid="button-theme-toggle">
+    <Button variant="ghost" size="icon" onClick={toggleTheme} className="rounded-full h-9 w-9 transition-all duration-200" data-testid="button-theme-toggle">
       {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
     </Button>
   );
@@ -68,15 +70,14 @@ function BottomNav() {
 
   const items = [
     { href: "/", icon: Home, label: "Home" },
-    { href: "/workout", icon: Dumbbell, label: "Workouts" },
-    { href: "/activity", icon: BarChart3, label: "Activity" },
+    { href: "/workout", icon: Dumbbell, label: "Train" },
     { href: "/analytics", icon: ActivityIcon, label: "Analytics" },
-    { href: "/cardio", icon: Zap, label: "Cardio" },
+    { href: "/video-coach", icon: Video, label: "Coach" },
     { href: "/recomp", icon: Sparkles, label: "Recomp" },
   ];
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 bg-card border-t border-border z-50" data-testid="nav-bottom">
+    <nav className="fixed bottom-0 left-0 right-0 glass-nav border-t border-border/50 z-50" data-testid="nav-bottom">
       <div className="max-w-lg mx-auto flex">
         {items.map((item) => {
           const isActive = item.href === "/"
@@ -86,13 +87,18 @@ function BottomNav() {
           return (
             <Link key={item.href} href={item.href} className="flex-1">
               <div
-                className={`flex flex-col items-center py-3 gap-1 cursor-pointer ${
-                  isActive ? "text-primary" : "text-muted-foreground"
+                className={`flex flex-col items-center py-2.5 gap-1 cursor-pointer transition-all duration-200 relative ${
+                  isActive ? "text-primary" : "text-muted-foreground hover:text-foreground/70"
                 }`}
                 data-testid={`nav-${item.label.toLowerCase()}`}
               >
-                <item.icon className="h-5 w-5" />
-                <span className="text-[10px] font-medium">{item.label}</span>
+                {isActive && (
+                  <div className="absolute top-0 left-1/2 -translate-x-1/2 w-6 h-0.5 rounded-full bg-primary nav-indicator" />
+                )}
+                <div className={`p-1.5 rounded-xl transition-all duration-200 ${isActive ? "bg-primary/10" : ""}`}>
+                  <item.icon className={`h-5 w-5 transition-transform duration-200 ${isActive ? "scale-110" : ""}`} />
+                </div>
+                <span className={`text-[10px] transition-all duration-200 ${isActive ? "font-semibold" : "font-medium"}`}>{item.label}</span>
               </div>
             </Link>
           );
@@ -105,15 +111,17 @@ function BottomNav() {
 function AppLayout() {
   return (
     <div className="min-h-screen bg-background">
-      <header className="sticky top-0 z-50 bg-card border-b border-border">
-        <div className="max-w-lg mx-auto flex items-center justify-between gap-2 px-4 py-2">
-          <div className="flex items-center gap-2">
-            <Dumbbell className="h-5 w-5 text-primary" />
-            <span className="font-bold text-sm">LiftIQ</span>
+      <header className="sticky top-0 z-50 glass-header border-b border-border/50">
+        <div className="max-w-lg mx-auto flex items-center justify-between gap-2 px-4 py-2.5">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg gradient-primary flex items-center justify-center shadow-sm">
+              <Dumbbell className="h-4 w-4 text-primary-foreground" />
+            </div>
+            <span className="font-extrabold text-base tracking-tight">LiftIQ</span>
           </div>
           <div className="flex items-center gap-1">
             <Link href="/profile">
-              <Button variant="ghost" size="icon" data-testid="button-profile-header">
+              <Button variant="ghost" size="icon" className="rounded-full h-9 w-9" data-testid="button-profile-header">
                 <User className="h-4 w-4" />
               </Button>
             </Link>
@@ -121,7 +129,7 @@ function AppLayout() {
           </div>
         </div>
       </header>
-      <main className="pb-16">
+      <main className="pb-20">
         <Router />
       </main>
       <BottomNav />

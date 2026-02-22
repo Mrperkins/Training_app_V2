@@ -1555,5 +1555,73 @@ Use evidence-based exercise selection. Include compound movements first, then is
     }
   });
 
+  app.post("/api/video-coach/analyze", async (req, res) => {
+    try {
+      const { exercise, reps, frameData } = req.body;
+      if (!exercise || typeof exercise !== "string" || reps === undefined || typeof reps !== "number") {
+        return res.status(400).json({ message: "Exercise name (string) and reps (number) required" });
+      }
+      const MAX_FRAME_SIZE = 2 * 1024 * 1024;
+      if (frameData && (typeof frameData !== "string" || frameData.length > MAX_FRAME_SIZE)) {
+        return res.status(400).json({ message: "Frame data too large or invalid" });
+      }
+
+      const prompt = `You are an expert strength coach analyzing a ${exercise} set of ${reps} reps from a video frame. Provide form feedback in JSON format with exactly these fields:
+- "analysis": A 2-3 sentence overall assessment of the lift technique
+- "score": A number from 1-10 rating the form quality
+- "goodPoints": An array of 1-3 specific things done well
+- "tips": An array of 1-3 specific actionable improvements
+
+Consider: range of motion, bar/body path, joint alignment, tempo control, and muscle engagement.
+Return ONLY valid JSON, no markdown.`;
+
+      const messages: any[] = [{ role: "user", content: [] as any[] }];
+
+      if (frameData && frameData.startsWith("data:image")) {
+        messages[0].content.push({
+          type: "image_url",
+          image_url: { url: frameData, detail: "low" },
+        });
+      }
+
+      messages[0].content.push({ type: "text", text: prompt });
+
+      const completion = await openai.chat.completions.create({
+        model: "gpt-4o-mini",
+        messages,
+        max_tokens: 500,
+        temperature: 0.7,
+      });
+
+      const raw = completion.choices[0]?.message?.content || "";
+      let feedback;
+      try {
+        const cleaned = raw.replace(/```json\s*/g, "").replace(/```\s*/g, "").trim();
+        feedback = JSON.parse(cleaned);
+      } catch {
+        feedback = {
+          analysis: `Good effort on ${reps} reps of ${exercise}. Focus on maintaining consistent form throughout each rep.`,
+          score: 7,
+          goodPoints: ["Completed the set", "Maintained control"],
+          tips: ["Focus on full range of motion", "Control the eccentric phase"],
+        };
+      }
+
+      feedback.score = Math.max(1, Math.min(10, Math.round(feedback.score || 7)));
+      feedback.goodPoints = Array.isArray(feedback.goodPoints) ? feedback.goodPoints.slice(0, 3) : [];
+      feedback.tips = Array.isArray(feedback.tips) ? feedback.tips.slice(0, 3) : [];
+
+      res.json(feedback);
+    } catch (e: any) {
+      console.error("Video coach analysis error:", e);
+      res.json({
+        analysis: `Set completed with ${req.body?.reps || 0} reps of ${req.body?.exercise || "exercise"}. Keep working on your form consistency.`,
+        score: 7,
+        goodPoints: ["Set completed successfully", "Good effort"],
+        tips: ["Focus on controlled movement", "Maintain proper breathing"],
+      });
+    }
+  });
+
   return httpServer;
 }

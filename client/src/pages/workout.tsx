@@ -9,7 +9,7 @@ import { useLocation } from "wouter";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import type { ProgramWorkout, ProgramExercise, Exercise, SetLog } from "@shared/schema";
-import { ArrowLeft, Check, Dumbbell, Play, RotateCcw, Info, ChevronRight, Timer, X, TrendingUp, TrendingDown, Minus, AlertTriangle, Link2, Share2 } from "lucide-react";
+import { ArrowLeft, Check, Dumbbell, Play, RotateCcw, Info, ChevronRight, Timer, X, TrendingUp, TrendingDown, Minus, AlertTriangle, Link2, Share2, Video } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 
 interface SetEntry {
@@ -446,7 +446,19 @@ export default function Workout() {
                   {currentExercise.muscleGroup.replace(/_/g, " ")}
                 </Badge>
               </div>
-              <ExerciseGuideDialog exercise={currentExercise} />
+              <div className="flex items-center gap-2 shrink-0">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-8 text-xs gap-1.5"
+                  onClick={() => setLocation("/video-coach")}
+                  data-testid="button-video-coach"
+                >
+                  <Video className="h-3.5 w-3.5" />
+                  Form Check
+                </Button>
+                <ExerciseGuideDialog exercise={currentExercise} />
+              </div>
             </div>
 
             <PreviousPerformance exerciseId={currentPE.exerciseId} />
