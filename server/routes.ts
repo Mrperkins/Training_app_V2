@@ -417,6 +417,130 @@ export async function registerRoutes(
     res.json({ currentWeek, lastWeek, targets });
   });
 
+  app.get("/api/analytics/overview", async (_req, res) => {
+    try {
+      const allLogs = await storage.getAllWorkoutLogs();
+      const allExercises = await storage.getExercises();
+      const allSets = await storage.getAllSetLogs();
+      const exMap = new Map(allExercises.map(e => [e.id, e]));
+
+      const setsByWorkout = new Map<number, typeof allSets>();
+      for (const s of allSets) {
+        if (!setsByWorkout.has(s.workoutLogId)) setsByWorkout.set(s.workoutLogId, []);
+        setsByWorkout.get(s.workoutLogId)!.push(s);
+      }
+
+      const weeklyVolume: Record<string, Record<string, number>> = {};
+      const exerciseStrength: Record<number, Array<{ date: string; weight: number; reps: number; e1rm: number }>> = {};
+      const weeklyTotalVolume: Record<string, number> = {};
+
+      const sortedLogs = [...allLogs]
+        .filter(l => l.completedAt)
+        .sort((a, b) => new Date(a.completedAt!).getTime() - new Date(b.completedAt!).getTime());
+
+      for (const log of sortedLogs) {
+        const logDate = new Date(log.completedAt!);
+        const weekStart = new Date(logDate);
+        weekStart.setDate(logDate.getDate() - logDate.getDay());
+        const weekKey = weekStart.toISOString().slice(0, 10);
+
+        const sets = setsByWorkout.get(log.id) || [];
+        for (const set of sets) {
+          if (!set.completed) continue;
+          const exercise = exMap.get(set.exerciseId);
+          if (!exercise) continue;
+
+          const mg = exercise.muscleGroup;
+          const setVolume = (set.weight || 0) * (set.reps || 0);
+          if (!weeklyVolume[weekKey]) weeklyVolume[weekKey] = {};
+          weeklyVolume[weekKey][mg] = (weeklyVolume[weekKey][mg] || 0) + setVolume;
+
+          weeklyTotalVolume[weekKey] = (weeklyTotalVolume[weekKey] || 0) + setVolume;
+
+          if (set.weight && set.weight > 0 && set.reps && set.reps > 0) {
+            if (!exerciseStrength[set.exerciseId]) exerciseStrength[set.exerciseId] = [];
+            const e1rm = Math.round(set.weight * (1 + set.reps / 30) * 10) / 10;
+            exerciseStrength[set.exerciseId].push({
+              date: logDate.toISOString().slice(0, 10),
+              weight: set.weight,
+              reps: set.reps,
+              e1rm,
+            });
+          }
+        }
+      }
+
+      const volumeHistory = Object.entries(weeklyVolume)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([week, muscles]) => ({
+          week,
+          ...muscles,
+          total: Object.values(muscles).reduce((s, v) => s + v, 0),
+        }));
+
+      const totalVolumeHistory = Object.entries(weeklyTotalVolume)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([week, volume]) => ({ week, volume: Math.round(volume) }));
+
+      const strengthCurves: Record<string, {
+        exerciseId: number;
+        exerciseName: string;
+        muscleGroup: string;
+        dataPoints: Array<{ date: string; weight: number; reps: number; e1rm: number }>;
+        bestE1rm: number;
+        latestE1rm: number;
+        progression: number;
+      }> = {};
+
+      for (const [exIdStr, points] of Object.entries(exerciseStrength)) {
+        const exId = Number(exIdStr);
+        const exercise = exMap.get(exId);
+        if (!exercise || points.length < 1) continue;
+
+        const dateGrouped: Record<string, typeof points[0]> = {};
+        for (const p of points) {
+          if (!dateGrouped[p.date] || p.e1rm > dateGrouped[p.date].e1rm) {
+            dateGrouped[p.date] = p;
+          }
+        }
+
+        const condensed = Object.values(dateGrouped).sort((a, b) => a.date.localeCompare(b.date));
+        const bestE1rm = Math.max(...condensed.map(p => p.e1rm));
+        const latestE1rm = condensed[condensed.length - 1].e1rm;
+        const firstE1rm = condensed[0].e1rm;
+        const progression = firstE1rm > 0 ? Math.round(((latestE1rm - firstE1rm) / firstE1rm) * 100) : 0;
+
+        strengthCurves[exercise.name] = {
+          exerciseId: exId,
+          exerciseName: exercise.name,
+          muscleGroup: exercise.muscleGroup,
+          dataPoints: condensed,
+          bestE1rm,
+          latestE1rm,
+          progression,
+        };
+      }
+
+      const muscleGroups = Object.keys(
+        Object.values(weeklyVolume).reduce((acc, wk) => {
+          for (const k of Object.keys(wk)) acc[k] = true;
+          return acc;
+        }, {} as Record<string, boolean>)
+      );
+
+      res.json({
+        volumeHistory,
+        totalVolumeHistory,
+        strengthCurves,
+        muscleGroups,
+        totalWorkouts: sortedLogs.length,
+      });
+    } catch (error) {
+      console.error("Analytics overview error:", error);
+      res.status(500).json({ message: "Failed to load analytics" });
+    }
+  });
+
   app.get("/api/adherence", async (_req, res) => {
     const activeProgram = await storage.getActiveUserProgram();
     if (!activeProgram) {

@@ -55,6 +55,7 @@ export interface IStorage {
   updateWorkoutLog(id: number, data: Partial<WorkoutLog>): Promise<WorkoutLog>;
 
   getSetLogs(workoutLogId: number): Promise<SetLog[]>;
+  getAllSetLogs(): Promise<SetLog[]>;
   createSetLog(log: InsertSetLog): Promise<SetLog>;
   updateSetLog(id: number, data: Partial<SetLog>): Promise<SetLog>;
   getLastSetLogs(exerciseId: number): Promise<SetLog[]>;
@@ -210,6 +211,10 @@ export class DatabaseStorage implements IStorage {
 
   async getSetLogs(workoutLogId: number): Promise<SetLog[]> {
     return db.select().from(setLogs).where(eq(setLogs.workoutLogId, workoutLogId));
+  }
+
+  async getAllSetLogs(): Promise<SetLog[]> {
+    return db.select().from(setLogs);
   }
 
   async createSetLog(log: InsertSetLog): Promise<SetLog> {

@@ -4,7 +4,7 @@
 A comprehensive fitness tracking app built around Jeff Nippard's Powerbuilding 4x/week and Fundamentals programs. Users can select programs, log workouts with weights/reps/RPE, receive progressive overload suggestions, and track body composition.
 
 ## Recent Changes
-- **Feb 22 2026 (Session 7)**: Renamed app to LiftIQ, improved body silhouette posture, added AI Program Builder:
+- **Feb 22 2026 (Session 7)**: Renamed app to LiftIQ, improved body silhouette posture, added AI Program Builder, added Analytics page:
   - Renamed app from NippardTracker to LiftIQ (header, branding)
   - Redesigned SVG body silhouette with natural athletic posture (wider shoulders, relaxed arms, balanced legs)
   - AI Program Builder: multi-step quiz (experience, goals, schedule, equipment, lifts, cardio, details)
@@ -13,6 +13,10 @@ A comprehensive fitness tracking app built around Jeff Nippard's Powerbuilding 4
   - Program preview UI with expandable days, cardio section, progression notes
   - Save & start program flow navigates to program detail page
   - Accessible from Programs page via prominent AI-powered card
+  - Analytics page: volume progression charts (stacked bar by muscle group, total area chart), strength curves (e1RM line charts per exercise)
+  - API endpoint /api/analytics/overview aggregates workout data into weekly volume history and per-exercise strength curves
+  - Muscle group filtering, expandable exercise cards with e1RM progression, stat summary cards
+  - Replaced "Volume" in bottom nav with "Analytics" (volume tracker still accessible at /volume)
 - **Feb 21 2026 (Session 6)**: Added Body Recomp Quest - gamified body composition analyzer:
   - SVG body silhouette with 6 muscle regions (shoulders, chest, arms, core, back, legs) that glow/scale based on workout XP
   - RPG-style muscle XP system computed from actual workout volume (weight × reps × 0.1)
@@ -74,6 +78,7 @@ A comprehensive fitness tracking app built around Jeff Nippard's Powerbuilding 4
 - `client/src/pages/profile.tsx` - Profile page with guided questionnaire and dashboard
 - `client/src/pages/recomp.tsx` - Body Recomp Quest with SVG silhouette, gamification, photo upload, AI analysis
 - `client/src/pages/ai-program.tsx` - AI Program Builder with multi-step quiz and program preview
+- `client/src/pages/analytics.tsx` - Analytics with volume progression charts and strength curves
 - `server/replit_integrations/image/client.ts` - OpenAI client for AI integrations
 
 ### Programs

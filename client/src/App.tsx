@@ -11,7 +11,7 @@ import ProgramDetail from "@/pages/program-detail";
 import Workout from "@/pages/workout";
 import BodyCompositionPage from "@/pages/body-composition";
 import ExercisesPage from "@/pages/exercises";
-import Activity from "@/pages/activity";
+import ActivityPage from "@/pages/activity";
 import Recovery from "@/pages/recovery";
 import Volume from "@/pages/volume";
 import Cardio from "@/pages/cardio";
@@ -19,7 +19,8 @@ import CreatinePage from "@/pages/creatine";
 import ProfilePage from "@/pages/profile";
 import RecompQuest from "@/pages/recomp";
 import AIProgramBuilder from "@/pages/ai-program";
-import { Home, Dumbbell, BarChart3, Sun, Moon, Heart, Target, Zap, User, Sparkles, Brain } from "lucide-react";
+import Analytics from "@/pages/analytics";
+import { Home, Dumbbell, BarChart3, Sun, Moon, Heart, Target, Zap, User, Sparkles, Brain, Activity as ActivityIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 function Router() {
@@ -31,13 +32,14 @@ function Router() {
       <Route path="/workout" component={Workout} />
       <Route path="/body" component={BodyCompositionPage} />
       <Route path="/exercises" component={ExercisesPage} />
-      <Route path="/activity" component={Activity} />
+      <Route path="/activity" component={ActivityPage} />
       <Route path="/recovery" component={Recovery} />
       <Route path="/volume" component={Volume} />
       <Route path="/cardio" component={Cardio} />
       <Route path="/creatine" component={CreatinePage} />
       <Route path="/recomp" component={RecompQuest} />
       <Route path="/ai-program" component={AIProgramBuilder} />
+      <Route path="/analytics" component={Analytics} />
       <Route path="/profile" component={ProfilePage} />
       <Route component={NotFound} />
     </Switch>
@@ -60,7 +62,7 @@ function BottomNav() {
     { href: "/", icon: Home, label: "Home" },
     { href: "/workout", icon: Dumbbell, label: "Workouts" },
     { href: "/activity", icon: BarChart3, label: "Activity" },
-    { href: "/volume", icon: Target, label: "Volume" },
+    { href: "/analytics", icon: ActivityIcon, label: "Analytics" },
     { href: "/cardio", icon: Zap, label: "Cardio" },
     { href: "/recomp", icon: Sparkles, label: "Recomp" },
   ];
