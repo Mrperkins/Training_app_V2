@@ -700,6 +700,15 @@ export default function Workout() {
     return sum + (parseInt(s.reps) || 0);
   }, 0);
 
+  const workoutMuscleGroups = useMemo(() => {
+    const groups = new Set<string>();
+    sorted.forEach(pe => {
+      const ex = exerciseMap.get(exerciseSwaps[pe.id] ?? pe.exerciseId);
+      if (ex) groups.add(ex.muscleGroup);
+    });
+    return Array.from(groups);
+  }, [sorted, exerciseMap, exerciseSwaps]);
+
   if (loadingActive) {
     return (
       <div className="p-4 space-y-4 max-w-lg mx-auto">
@@ -739,15 +748,6 @@ export default function Workout() {
   const nextIncompleteSetIndex = currentSets.findIndex(s => !s.completed);
 
   const allDone = sorted.every(pe => sets[pe.id]?.every(s => s.completed));
-
-  const workoutMuscleGroups = useMemo(() => {
-    const groups = new Set<string>();
-    sorted.forEach(pe => {
-      const ex = exerciseMap.get(exerciseSwaps[pe.id] ?? pe.exerciseId);
-      if (ex) groups.add(ex.muscleGroup);
-    });
-    return Array.from(groups);
-  }, [sorted, exerciseMap, exerciseSwaps]);
 
   const durationMin = Math.round(elapsed / 60000);
 
