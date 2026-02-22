@@ -1,0 +1,21 @@
+Because you are building a "super app" that combines the features of standard workout loggers (like Hevy) with advanced AI video coaching (which essentially replaces a real-life personal trainer), you have a lot of flexibility in your pricing.
+Based on the current market for fitness apps in 2026, you shouldn't underprice this. Apps that simply log workouts are cheap, but apps that actually coach form and analyze video command a premium.
+Here is a breakdown of what you can realistically charge once LiftIQ is polished, based on your competitors:
+1. The Market Averages
+ * Basic Trackers (Hevy, Strong): $3 to $5/month or $25 to $30/year.
+ * Standard AI Programmers (Fitbod, Freeletics): $10 to $15/month or $60 to $80/year.
+ * Premium AI/Video Coaching (Zing, Sweat): $20 to $35/month.
+ * Human/Hybrid Coaching (Future, Caliber Premium): $100 to $200+/month.
+2. Suggested Pricing Model for LiftIQ
+Because your app is feature-heavy, a Freemium model is your best bet to acquire users, with a hard paywall for the expensive AI features.
+| Tier | Price | What's Included | Target Audience |
+|---|---|---|---|
+| Basic (Free) | $0 | Standard workout logging, rest timers, 1-rep max tracking, basic exercise library. | Casual lifters who just want a beautiful, NTC-style tracker. |
+| LiftIQ Pro | $12.99/month (or $79.99/year) | Nutrition logging, Body Recomp RPG mechanics, analytics dashboard, AI program generation. | Intermediate lifters who would otherwise pay for Fitbod or MyFitnessPal. |
+| LiftIQ Elite | $24.99/month (or $149.99/year) | Everything + AI Video Coach & AI Spotter. Unlimited pose detection, form analysis, and audio cues. | Serious lifters looking for form correction without paying $75/hour for a real trainer. |
+| Lifetime Pass | $149.99 | One-time payment for LiftIQ Pro features. (See warning below about including Elite features here). | Users who hate subscriptions. |
+3. The Reality Check: Your Server Costs
+You need to be incredibly careful with how you price the AI Video Coach and AI Spotter Mode.
+Every time a user finishes a set and you send that metadata or video clip to OpenAI's GPT-4o API for form analysis, it costs you money. If a user does 20 sets per workout, 5 days a week, and requests GPT-4o analysis on every set, your API costs for that single user could easily exceed a cheap $5/month subscription.
+Recommendation: If you offer a Lifetime Pass, do not include unlimited GPT-4o video analysis, or a power user will eventually cost you more in API fees than they paid you. Keep the AI Video Coach locked behind the recurring monthly/yearly subscription so your revenue scales with your API costs.
+Would you like to brainstorm ideas for a "Credit System" to manage your GPT-4o API costs, or would you rather focus on how to market the app to your first 100 beta testers?

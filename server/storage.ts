@@ -1,5 +1,5 @@
 import { db } from "./db";
-import { eq, and, desc } from "drizzle-orm";
+import { eq, and, desc, inArray } from "drizzle-orm";
 import {
   exercises, programs, programWorkouts, programExercises,
   userPrograms, workoutLogs, setLogs, bodyComposition, dailyCheckIns,
@@ -42,62 +42,62 @@ export interface IStorage {
   getProgramExercises(programWorkoutId: number): Promise<ProgramExercise[]>;
   createProgramExercise(exercise: InsertProgramExercise): Promise<ProgramExercise>;
 
-  getActiveUserProgram(): Promise<UserProgram | undefined>;
-  getUserPrograms(): Promise<UserProgram[]>;
+  getActiveUserProgram(userId: string): Promise<UserProgram | undefined>;
+  getUserPrograms(userId: string): Promise<UserProgram[]>;
   getUserProgram(id: number): Promise<UserProgram | undefined>;
   createUserProgram(userProgram: InsertUserProgram): Promise<UserProgram>;
   updateUserProgram(id: number, data: Partial<UserProgram>): Promise<UserProgram>;
-  deactivateAllUserPrograms(): Promise<void>;
+  deactivateAllUserPrograms(userId: string): Promise<void>;
 
   getWorkoutLogs(userProgramId: number): Promise<WorkoutLog[]>;
-  getAllWorkoutLogs(): Promise<WorkoutLog[]>;
+  getAllWorkoutLogs(userId: string): Promise<WorkoutLog[]>;
   getWorkoutLog(id: number): Promise<WorkoutLog | undefined>;
   createWorkoutLog(log: InsertWorkoutLog): Promise<WorkoutLog>;
   updateWorkoutLog(id: number, data: Partial<WorkoutLog>): Promise<WorkoutLog>;
 
   getSetLogs(workoutLogId: number): Promise<SetLog[]>;
-  getAllSetLogs(): Promise<SetLog[]>;
+  getAllSetLogs(userId: string): Promise<SetLog[]>;
   createSetLog(log: InsertSetLog): Promise<SetLog>;
   updateSetLog(id: number, data: Partial<SetLog>): Promise<SetLog>;
-  getLastSetLogs(exerciseId: number): Promise<SetLog[]>;
-  getExerciseSetHistory(exerciseId: number): Promise<SetLog[]>;
+  getLastSetLogs(exerciseId: number, userId: string): Promise<SetLog[]>;
+  getExerciseSetHistory(exerciseId: number, userId: string): Promise<SetLog[]>;
 
-  getBodyCompositionEntries(): Promise<BodyComposition[]>;
+  getBodyCompositionEntries(userId: string): Promise<BodyComposition[]>;
   createBodyComposition(entry: InsertBodyComposition): Promise<BodyComposition>;
   deleteBodyComposition(id: number): Promise<void>;
 
-  getDailyCheckIns(): Promise<DailyCheckIn[]>;
-  getLatestCheckIn(): Promise<DailyCheckIn | undefined>;
+  getDailyCheckIns(userId: string): Promise<DailyCheckIn[]>;
+  getLatestCheckIn(userId: string): Promise<DailyCheckIn | undefined>;
   createDailyCheckIn(entry: InsertDailyCheckIn): Promise<DailyCheckIn>;
   deleteDailyCheckIn(id: number): Promise<void>;
 
-  getCardioProfile(): Promise<CardioProfile | undefined>;
+  getCardioProfile(userId: string): Promise<CardioProfile | undefined>;
   upsertCardioProfile(data: InsertCardioProfile): Promise<CardioProfile>;
   createVo2TestResult(data: InsertVo2TestResult): Promise<Vo2TestResult>;
-  getVo2TestResults(): Promise<Vo2TestResult[]>;
-  getActiveCardioPlan(): Promise<CardioPlan | undefined>;
+  getVo2TestResults(userId: string): Promise<Vo2TestResult[]>;
+  getActiveCardioPlan(userId: string): Promise<CardioPlan | undefined>;
   createCardioPlan(data: InsertCardioPlan): Promise<CardioPlan>;
-  getCardioPlans(): Promise<CardioPlan[]>;
+  getCardioPlans(userId: string): Promise<CardioPlan[]>;
 
-  getCreatineLogs(): Promise<CreatineLog[]>;
-  getCreatineLogByDate(logDate: string): Promise<CreatineLog | undefined>;
+  getCreatineLogs(userId: string): Promise<CreatineLog[]>;
+  getCreatineLogByDate(logDate: string, userId: string): Promise<CreatineLog | undefined>;
   upsertCreatineLog(data: InsertCreatineLog): Promise<CreatineLog>;
   deleteCreatineLog(id: number): Promise<void>;
 
-  getUserProfile(): Promise<UserProfile | undefined>;
+  getUserProfile(userId: string): Promise<UserProfile | undefined>;
   upsertUserProfile(data: InsertUserProfile): Promise<UserProfile>;
 
-  getProgressPhotos(): Promise<ProgressPhoto[]>;
+  getProgressPhotos(userId: string): Promise<ProgressPhoto[]>;
   getProgressPhoto(id: number): Promise<ProgressPhoto | undefined>;
   createProgressPhoto(data: InsertProgressPhoto): Promise<ProgressPhoto>;
   updateProgressPhoto(id: number, data: Partial<ProgressPhoto>): Promise<ProgressPhoto>;
   deleteProgressPhoto(id: number): Promise<void>;
 
-  getRecompSnapshots(): Promise<RecompSnapshot[]>;
+  getRecompSnapshots(userId: string): Promise<RecompSnapshot[]>;
   createRecompSnapshot(data: InsertRecompSnapshot): Promise<RecompSnapshot>;
 
-  getNutritionLogsByDate(logDate: string): Promise<NutritionLog[]>;
-  getAllNutritionLogs(): Promise<NutritionLog[]>;
+  getNutritionLogsByDate(logDate: string, userId: string): Promise<NutritionLog[]>;
+  getAllNutritionLogs(userId: string): Promise<NutritionLog[]>;
   createNutritionLog(data: InsertNutritionLog): Promise<NutritionLog>;
   deleteNutritionLog(id: number): Promise<void>;
 }
@@ -164,13 +164,13 @@ export class DatabaseStorage implements IStorage {
     return created;
   }
 
-  async getActiveUserProgram(): Promise<UserProgram | undefined> {
-    const [active] = await db.select().from(userPrograms).where(eq(userPrograms.isActive, true));
+  async getActiveUserProgram(userId: string): Promise<UserProgram | undefined> {
+    const [active] = await db.select().from(userPrograms).where(and(eq(userPrograms.isActive, true), eq(userPrograms.userId, userId)));
     return active;
   }
 
-  async getUserPrograms(): Promise<UserProgram[]> {
-    return db.select().from(userPrograms).orderBy(desc(userPrograms.startedAt));
+  async getUserPrograms(userId: string): Promise<UserProgram[]> {
+    return db.select().from(userPrograms).where(eq(userPrograms.userId, userId)).orderBy(desc(userPrograms.startedAt));
   }
 
   async getUserProgram(id: number): Promise<UserProgram | undefined> {
@@ -188,16 +188,19 @@ export class DatabaseStorage implements IStorage {
     return updated;
   }
 
-  async deactivateAllUserPrograms(): Promise<void> {
-    await db.update(userPrograms).set({ isActive: false });
+  async deactivateAllUserPrograms(userId: string): Promise<void> {
+    await db.update(userPrograms).set({ isActive: false }).where(eq(userPrograms.userId, userId));
   }
 
   async getWorkoutLogs(userProgramId: number): Promise<WorkoutLog[]> {
     return db.select().from(workoutLogs).where(eq(workoutLogs.userProgramId, userProgramId)).orderBy(desc(workoutLogs.completedAt));
   }
 
-  async getAllWorkoutLogs(): Promise<WorkoutLog[]> {
-    return db.select().from(workoutLogs).orderBy(desc(workoutLogs.completedAt));
+  async getAllWorkoutLogs(userId: string): Promise<WorkoutLog[]> {
+    const userProgramsList = await db.select().from(userPrograms).where(eq(userPrograms.userId, userId));
+    const userProgramIds = userProgramsList.map(up => up.id);
+    if (userProgramIds.length === 0) return [];
+    return db.select().from(workoutLogs).where(inArray(workoutLogs.userProgramId, userProgramIds)).orderBy(desc(workoutLogs.completedAt));
   }
 
   async getWorkoutLog(id: number): Promise<WorkoutLog | undefined> {
@@ -219,8 +222,14 @@ export class DatabaseStorage implements IStorage {
     return db.select().from(setLogs).where(eq(setLogs.workoutLogId, workoutLogId));
   }
 
-  async getAllSetLogs(): Promise<SetLog[]> {
-    return db.select().from(setLogs);
+  async getAllSetLogs(userId: string): Promise<SetLog[]> {
+    const userProgramsList = await db.select().from(userPrograms).where(eq(userPrograms.userId, userId));
+    const userProgramIds = userProgramsList.map(up => up.id);
+    if (userProgramIds.length === 0) return [];
+    const userWorkoutLogs = await db.select().from(workoutLogs).where(inArray(workoutLogs.userProgramId, userProgramIds));
+    const workoutLogIds = userWorkoutLogs.map(wl => wl.id);
+    if (workoutLogIds.length === 0) return [];
+    return db.select().from(setLogs).where(inArray(setLogs.workoutLogId, workoutLogIds));
   }
 
   async createSetLog(log: InsertSetLog): Promise<SetLog> {
@@ -233,22 +242,34 @@ export class DatabaseStorage implements IStorage {
     return updated;
   }
 
-  async getLastSetLogs(exerciseId: number): Promise<SetLog[]> {
+  async getLastSetLogs(exerciseId: number, userId: string): Promise<SetLog[]> {
+    const userProgramsList = await db.select().from(userPrograms).where(eq(userPrograms.userId, userId));
+    const userProgramIds = userProgramsList.map(up => up.id);
+    if (userProgramIds.length === 0) return [];
+    const userWorkoutLogs = await db.select().from(workoutLogs).where(inArray(workoutLogs.userProgramId, userProgramIds));
+    const workoutLogIds = userWorkoutLogs.map(wl => wl.id);
+    if (workoutLogIds.length === 0) return [];
     return db.select().from(setLogs)
-      .where(and(eq(setLogs.exerciseId, exerciseId), eq(setLogs.completed, true)))
+      .where(and(eq(setLogs.exerciseId, exerciseId), eq(setLogs.completed, true), inArray(setLogs.workoutLogId, workoutLogIds)))
       .orderBy(desc(setLogs.id))
       .limit(10);
   }
 
-  async getExerciseSetHistory(exerciseId: number): Promise<SetLog[]> {
+  async getExerciseSetHistory(exerciseId: number, userId: string): Promise<SetLog[]> {
+    const userProgramsList = await db.select().from(userPrograms).where(eq(userPrograms.userId, userId));
+    const userProgramIds = userProgramsList.map(up => up.id);
+    if (userProgramIds.length === 0) return [];
+    const userWorkoutLogs = await db.select().from(workoutLogs).where(inArray(workoutLogs.userProgramId, userProgramIds));
+    const workoutLogIds = userWorkoutLogs.map(wl => wl.id);
+    if (workoutLogIds.length === 0) return [];
     return db.select().from(setLogs)
-      .where(and(eq(setLogs.exerciseId, exerciseId), eq(setLogs.completed, true)))
+      .where(and(eq(setLogs.exerciseId, exerciseId), eq(setLogs.completed, true), inArray(setLogs.workoutLogId, workoutLogIds)))
       .orderBy(desc(setLogs.id))
       .limit(50);
   }
 
-  async getBodyCompositionEntries(): Promise<BodyComposition[]> {
-    return db.select().from(bodyComposition).orderBy(desc(bodyComposition.recordedAt));
+  async getBodyCompositionEntries(userId: string): Promise<BodyComposition[]> {
+    return db.select().from(bodyComposition).where(eq(bodyComposition.userId, userId)).orderBy(desc(bodyComposition.recordedAt));
   }
 
   async createBodyComposition(entry: InsertBodyComposition): Promise<BodyComposition> {
@@ -260,12 +281,12 @@ export class DatabaseStorage implements IStorage {
     await db.delete(bodyComposition).where(eq(bodyComposition.id, id));
   }
 
-  async getDailyCheckIns(): Promise<DailyCheckIn[]> {
-    return db.select().from(dailyCheckIns).orderBy(desc(dailyCheckIns.recordedAt));
+  async getDailyCheckIns(userId: string): Promise<DailyCheckIn[]> {
+    return db.select().from(dailyCheckIns).where(eq(dailyCheckIns.userId, userId)).orderBy(desc(dailyCheckIns.recordedAt));
   }
 
-  async getLatestCheckIn(): Promise<DailyCheckIn | undefined> {
-    const [latest] = await db.select().from(dailyCheckIns).orderBy(desc(dailyCheckIns.recordedAt)).limit(1);
+  async getLatestCheckIn(userId: string): Promise<DailyCheckIn | undefined> {
+    const [latest] = await db.select().from(dailyCheckIns).where(eq(dailyCheckIns.userId, userId)).orderBy(desc(dailyCheckIns.recordedAt)).limit(1);
     return latest;
   }
 
@@ -278,13 +299,13 @@ export class DatabaseStorage implements IStorage {
     await db.delete(dailyCheckIns).where(eq(dailyCheckIns.id, id));
   }
 
-  async getCardioProfile(): Promise<CardioProfile | undefined> {
-    const [profile] = await db.select().from(cardioProfiles).limit(1);
+  async getCardioProfile(userId: string): Promise<CardioProfile | undefined> {
+    const [profile] = await db.select().from(cardioProfiles).where(eq(cardioProfiles.userId, userId)).limit(1);
     return profile;
   }
 
   async upsertCardioProfile(data: InsertCardioProfile): Promise<CardioProfile> {
-    const existing = await this.getCardioProfile();
+    const existing = data.userId ? await this.getCardioProfile(data.userId) : undefined;
     if (existing) {
       const [updated] = await db.update(cardioProfiles).set(data).where(eq(cardioProfiles.id, existing.id)).returning();
       return updated;
@@ -298,36 +319,38 @@ export class DatabaseStorage implements IStorage {
     return created;
   }
 
-  async getVo2TestResults(): Promise<Vo2TestResult[]> {
-    return db.select().from(vo2TestResults).orderBy(desc(vo2TestResults.recordedAt));
+  async getVo2TestResults(userId: string): Promise<Vo2TestResult[]> {
+    return db.select().from(vo2TestResults).where(eq(vo2TestResults.userId, userId)).orderBy(desc(vo2TestResults.recordedAt));
   }
 
-  async getActiveCardioPlan(): Promise<CardioPlan | undefined> {
-    const [plan] = await db.select().from(cardioPlans).where(eq(cardioPlans.isActive, true)).orderBy(desc(cardioPlans.createdAt)).limit(1);
+  async getActiveCardioPlan(userId: string): Promise<CardioPlan | undefined> {
+    const [plan] = await db.select().from(cardioPlans).where(and(eq(cardioPlans.isActive, true), eq(cardioPlans.userId, userId))).orderBy(desc(cardioPlans.createdAt)).limit(1);
     return plan;
   }
 
   async createCardioPlan(data: InsertCardioPlan): Promise<CardioPlan> {
-    await db.update(cardioPlans).set({ isActive: false });
+    if (data.userId) {
+      await db.update(cardioPlans).set({ isActive: false }).where(eq(cardioPlans.userId, data.userId));
+    }
     const [created] = await db.insert(cardioPlans).values(data).returning();
     return created;
   }
 
-  async getCardioPlans(): Promise<CardioPlan[]> {
-    return db.select().from(cardioPlans).orderBy(desc(cardioPlans.createdAt));
+  async getCardioPlans(userId: string): Promise<CardioPlan[]> {
+    return db.select().from(cardioPlans).where(eq(cardioPlans.userId, userId)).orderBy(desc(cardioPlans.createdAt));
   }
 
-  async getCreatineLogs(): Promise<CreatineLog[]> {
-    return db.select().from(creatineLogs).orderBy(desc(creatineLogs.logDate));
+  async getCreatineLogs(userId: string): Promise<CreatineLog[]> {
+    return db.select().from(creatineLogs).where(eq(creatineLogs.userId, userId)).orderBy(desc(creatineLogs.logDate));
   }
 
-  async getCreatineLogByDate(logDate: string): Promise<CreatineLog | undefined> {
-    const [log] = await db.select().from(creatineLogs).where(eq(creatineLogs.logDate, logDate)).limit(1);
+  async getCreatineLogByDate(logDate: string, userId: string): Promise<CreatineLog | undefined> {
+    const [log] = await db.select().from(creatineLogs).where(and(eq(creatineLogs.logDate, logDate), eq(creatineLogs.userId, userId))).limit(1);
     return log;
   }
 
   async upsertCreatineLog(data: InsertCreatineLog): Promise<CreatineLog> {
-    const existing = await this.getCreatineLogByDate(data.logDate);
+    const existing = data.userId ? await this.getCreatineLogByDate(data.logDate, data.userId) : undefined;
     if (existing) {
       const [updated] = await db.update(creatineLogs)
         .set({ doseG: data.doseG, notes: data.notes })
@@ -343,13 +366,13 @@ export class DatabaseStorage implements IStorage {
     await db.delete(creatineLogs).where(eq(creatineLogs.id, id));
   }
 
-  async getUserProfile(): Promise<UserProfile | undefined> {
-    const [profile] = await db.select().from(userProfiles).limit(1);
+  async getUserProfile(userId: string): Promise<UserProfile | undefined> {
+    const [profile] = await db.select().from(userProfiles).where(eq(userProfiles.userId, userId)).limit(1);
     return profile;
   }
 
   async upsertUserProfile(data: InsertUserProfile): Promise<UserProfile> {
-    const existing = await this.getUserProfile();
+    const existing = data.userId ? await this.getUserProfile(data.userId) : undefined;
     if (existing) {
       const [updated] = await db.update(userProfiles)
         .set({ ...data, updatedAt: new Date() })
@@ -361,8 +384,8 @@ export class DatabaseStorage implements IStorage {
     return created;
   }
 
-  async getProgressPhotos(): Promise<ProgressPhoto[]> {
-    return db.select().from(progressPhotos).orderBy(desc(progressPhotos.recordedAt));
+  async getProgressPhotos(userId: string): Promise<ProgressPhoto[]> {
+    return db.select().from(progressPhotos).where(eq(progressPhotos.userId, userId)).orderBy(desc(progressPhotos.recordedAt));
   }
 
   async getProgressPhoto(id: number): Promise<ProgressPhoto | undefined> {
@@ -384,8 +407,8 @@ export class DatabaseStorage implements IStorage {
     await db.delete(progressPhotos).where(eq(progressPhotos.id, id));
   }
 
-  async getRecompSnapshots(): Promise<RecompSnapshot[]> {
-    return db.select().from(recompSnapshots).orderBy(desc(recompSnapshots.recordedAt));
+  async getRecompSnapshots(userId: string): Promise<RecompSnapshot[]> {
+    return db.select().from(recompSnapshots).where(eq(recompSnapshots.userId, userId)).orderBy(desc(recompSnapshots.recordedAt));
   }
 
   async createRecompSnapshot(data: InsertRecompSnapshot): Promise<RecompSnapshot> {
@@ -393,12 +416,12 @@ export class DatabaseStorage implements IStorage {
     return created;
   }
 
-  async getNutritionLogsByDate(logDate: string): Promise<NutritionLog[]> {
-    return db.select().from(nutritionLogs).where(eq(nutritionLogs.logDate, logDate)).orderBy(desc(nutritionLogs.createdAt));
+  async getNutritionLogsByDate(logDate: string, userId: string): Promise<NutritionLog[]> {
+    return db.select().from(nutritionLogs).where(and(eq(nutritionLogs.logDate, logDate), eq(nutritionLogs.userId, userId))).orderBy(desc(nutritionLogs.createdAt));
   }
 
-  async getAllNutritionLogs(): Promise<NutritionLog[]> {
-    return db.select().from(nutritionLogs).orderBy(desc(nutritionLogs.createdAt));
+  async getAllNutritionLogs(userId: string): Promise<NutritionLog[]> {
+    return db.select().from(nutritionLogs).where(eq(nutritionLogs.userId, userId)).orderBy(desc(nutritionLogs.createdAt));
   }
 
   async createNutritionLog(data: InsertNutritionLog): Promise<NutritionLog> {

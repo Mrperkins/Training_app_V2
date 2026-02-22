@@ -244,7 +244,7 @@ export default function ExercisesPage() {
     <div className="p-4 pb-24 space-y-4 max-w-lg mx-auto">
       <div className="space-y-1">
         <h1 className="text-2xl font-bold" data-testid="text-exercises-title">Exercise Library</h1>
-        <p className="text-sm text-muted-foreground">{exercises?.length || 0} exercises from Jeff Nippard's programs</p>
+        <p className="text-sm text-muted-foreground">{exercises?.length || 0} exercises in the library</p>
       </div>
 
       <div className="relative">

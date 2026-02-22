@@ -4,7 +4,10 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider, useTheme } from "@/lib/theme";
+import { useAuth } from "@/hooks/use-auth";
+import { ErrorBoundary } from "@/components/error-boundary";
 import NotFound from "@/pages/not-found";
+import Landing from "@/pages/landing";
 import Dashboard from "@/pages/dashboard";
 import Programs from "@/pages/programs";
 import ProgramDetail from "@/pages/program-detail";
@@ -24,7 +27,7 @@ import ShareCard from "@/pages/share-card";
 import RecordsPage from "@/pages/records";
 import NutritionPage from "@/pages/nutrition";
 import ReportCardPage from "@/pages/report-card";
-import { Home, Dumbbell, BarChart3, Sun, Moon, Heart, Target, Zap, User, Sparkles, Brain, Activity as ActivityIcon, Trophy, UtensilsCrossed, ClipboardCheck, Video, Music, Shield } from "lucide-react";
+import { Home, Dumbbell, BarChart3, Sun, Moon, Heart, Target, Zap, User, Sparkles, Brain, Activity as ActivityIcon, Trophy, UtensilsCrossed, ClipboardCheck, Video, Music, Shield, LogOut, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import VideoCoach from "@/pages/video-coach";
 import ProgramBuilder from "@/pages/program-builder";
@@ -32,12 +35,18 @@ import RecoveryScore from "@/pages/recovery-score";
 import Challenges from "@/pages/challenges";
 import WorkoutMusic from "@/pages/workout-music";
 import AISpotter from "@/pages/ai-spotter";
+import ImportProgram from "@/pages/import-program";
+import Privacy from "@/pages/privacy";
+import Terms from "@/pages/terms";
 
 function Router() {
   return (
     <Switch>
       <Route path="/" component={Dashboard} />
       <Route path="/programs" component={Programs} />
+      <Route path="/import-program" component={ImportProgram} />
+      <Route path="/privacy" component={Privacy} />
+      <Route path="/terms" component={Terms} />
       <Route path="/programs/:id" component={ProgramDetail} />
       <Route path="/workout" component={Workout} />
       <Route path="/body" component={BodyCompositionPage} />
@@ -119,6 +128,28 @@ function BottomNav() {
 }
 
 function AppLayout() {
+  const { user, isLoading } = useAuth();
+  const [location] = useLocation();
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-12 h-12 rounded-xl gradient-primary flex items-center justify-center shadow-lg">
+            <Dumbbell className="h-6 w-6 text-primary-foreground" />
+          </div>
+          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    if (location === "/privacy") return <Privacy />;
+    if (location === "/terms") return <Terms />;
+    return <Landing />;
+  }
+
   return (
     <div className="min-h-screen bg-background">
       <header className="sticky top-0 z-50 glass-header border-b border-border/50">
@@ -130,17 +161,36 @@ function AppLayout() {
             <span className="font-extrabold text-base tracking-tight">LiftIQ</span>
           </div>
           <div className="flex items-center gap-1">
-            <Link href="/profile">
-              <Button variant="ghost" size="icon" className="rounded-full h-9 w-9" data-testid="button-profile-header">
-                <User className="h-4 w-4" />
+            {user.profileImageUrl && (
+              <Link href="/profile">
+                <img
+                  src={user.profileImageUrl}
+                  alt={user.firstName || "Profile"}
+                  className="w-8 h-8 rounded-full object-cover border border-border/50 cursor-pointer"
+                  data-testid="img-user-avatar"
+                />
+              </Link>
+            )}
+            {!user.profileImageUrl && (
+              <Link href="/profile">
+                <Button variant="ghost" size="icon" className="rounded-full h-9 w-9" data-testid="button-profile-header">
+                  <User className="h-4 w-4" />
+                </Button>
+              </Link>
+            )}
+            <a href="/api/logout" data-testid="button-logout">
+              <Button variant="ghost" size="icon" className="rounded-full h-9 w-9">
+                <LogOut className="h-4 w-4" />
               </Button>
-            </Link>
+            </a>
             <ThemeToggle />
           </div>
         </div>
       </header>
       <main className="pb-20">
-        <Router />
+        <ErrorBoundary>
+          <Router />
+        </ErrorBoundary>
       </main>
       <BottomNav />
     </div>

@@ -4,6 +4,7 @@ import { storage } from "./storage";
 import { seedDatabase } from "./seed";
 import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema } from "@shared/schema";
 import { openai } from "./replit_integrations/image/client";
+import { setupAuth, registerAuthRoutes, isAuthenticated } from "./replit_integrations/auth";
 import { z } from "zod";
 import { listModalities, listTests, runTest, buildZones, generateVo2Program } from "./cardio-engine";
 import { simulateCreatineSaturation, buildDailyDosesFromLogs, makeLoadingPlan, getCreatineStatus } from "./creatine-engine";
@@ -30,7 +31,16 @@ export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
+  await setupAuth(app);
+  registerAuthRoutes(app);
   await seedDatabase(storage);
+
+  function getUserId(req: any): string {
+    if (!req.user?.claims?.sub) {
+      throw new Error("Unauthorized: No user ID found");
+    }
+    return req.user.claims.sub;
+  }
 
   app.get("/api/app-info", async (_req, res) => {
     const exercises = await storage.getExercises();
@@ -38,7 +48,7 @@ export async function registerRoutes(
     res.json({
       name: "LiftIQ",
       tagline: "Smart Fitness Tracking & AI Coaching",
-      description: "A comprehensive fitness tracking app built around Jeff Nippard's Powerbuilding and Fundamentals programs. Features AI-powered video coaching with real-time form analysis, smart progressive overload, recovery guidance, volume tracking, body composition analysis, nutrition logging, and gamified challenges. Premium Nike Training Club-style design with glassmorphism, gradients, and smooth animations.",
+      description: "A comprehensive fitness tracking app with evidence-based Powerbuilding and Fundamentals programs. Features AI-powered video coaching with real-time form analysis, smart progressive overload, recovery guidance, volume tracking, body composition analysis, nutrition logging, and gamified challenges.",
       version: "1.0.0",
       techStack: {
         frontend: "React + TypeScript + Vite + TailwindCSS + shadcn/ui",
@@ -53,7 +63,7 @@ export async function registerRoutes(
         muscleGroups: Array.from(new Set(exercises.map(e => e.muscleGroup))),
       },
       features: [
-        { name: "Program Selection", path: "/programs", description: "Browse and start Jeff Nippard's Powerbuilding 4x/week or Fundamentals programs" },
+        { name: "Program Selection", path: "/programs", description: "Browse and start Powerbuilding, Fundamentals, or custom training programs" },
         { name: "Workout Logging", path: "/workout", description: "Log sets with weight, reps, RPE. Smart rest timer with audio alerts. Exercise swap and superset support." },
         { name: "AI Video Coach", path: "/video-coach", description: "Real-time pose detection with MediaPipe, automatic rep counting, and AI-powered form analysis feedback" },
         { name: "AI Spotter Mode", path: "/ai-spotter", description: "Simulated real-time spotting with rep counter, form quality traffic light, and post-set AI analysis" },
@@ -140,75 +150,80 @@ export async function registerRoutes(
     res.json(exercises);
   });
 
-  app.get("/api/active-program", async (_req, res) => {
-    const active = await storage.getActiveUserProgram();
+  app.get("/api/active-program", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const active = await storage.getActiveUserProgram(userId);
     res.json(active || null);
   });
 
-  app.get("/api/user-programs", async (_req, res) => {
-    const data = await storage.getUserPrograms();
+  app.get("/api/user-programs", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const data = await storage.getUserPrograms(userId);
     res.json(data);
   });
 
-  app.post("/api/user-programs", async (req, res) => {
+  app.post("/api/user-programs", isAuthenticated, async (req, res) => {
     const parsed = insertUserProgramSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
-    await storage.deactivateAllUserPrograms();
-    const created = await storage.createUserProgram(parsed.data);
+    const userId = getUserId(req);
+    await storage.deactivateAllUserPrograms(userId);
+    const created = await storage.createUserProgram({ ...parsed.data, userId });
     res.json(created);
   });
 
-  app.patch("/api/user-programs/:id", async (req, res) => {
+  app.patch("/api/user-programs/:id", isAuthenticated, async (req, res) => {
     const parsed = updateUserProgramSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
     const updated = await storage.updateUserProgram(Number(req.params.id), parsed.data);
     res.json(updated);
   });
 
-  app.get("/api/user-programs/:id/workout-logs", async (req, res) => {
+  app.get("/api/user-programs/:id/workout-logs", isAuthenticated, async (req, res) => {
     const logs = await storage.getWorkoutLogs(Number(req.params.id));
     res.json(logs);
   });
 
-  app.post("/api/workout-logs", async (req, res) => {
+  app.post("/api/workout-logs", isAuthenticated, async (req, res) => {
     const parsed = insertWorkoutLogSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
     const created = await storage.createWorkoutLog(parsed.data);
     res.json(created);
   });
 
-  app.patch("/api/workout-logs/:id", async (req, res) => {
+  app.patch("/api/workout-logs/:id", isAuthenticated, async (req, res) => {
     const parsed = updateWorkoutLogSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
     const updated = await storage.updateWorkoutLog(Number(req.params.id), parsed.data);
     res.json(updated);
   });
 
-  app.get("/api/workout-logs/:id/sets", async (req, res) => {
+  app.get("/api/workout-logs/:id/sets", isAuthenticated, async (req, res) => {
     const sets = await storage.getSetLogs(Number(req.params.id));
     res.json(sets);
   });
 
-  app.post("/api/set-logs", async (req, res) => {
+  app.post("/api/set-logs", isAuthenticated, async (req, res) => {
     const parsed = insertSetLogSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
     const created = await storage.createSetLog(parsed.data);
     res.json(created);
   });
 
-  app.patch("/api/set-logs/:id", async (req, res) => {
+  app.patch("/api/set-logs/:id", isAuthenticated, async (req, res) => {
     const parsed = updateSetLogSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
     const updated = await storage.updateSetLog(Number(req.params.id), parsed.data);
     res.json(updated);
   });
 
-  app.get("/api/exercises/:id/last-sets", async (req, res) => {
-    const sets = await storage.getLastSetLogs(Number(req.params.id));
+  app.get("/api/exercises/:id/last-sets", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const sets = await storage.getLastSetLogs(Number(req.params.id), userId);
     res.json(sets);
   });
 
-  app.get("/api/exercises/:id/progression", async (req, res) => {
+  app.get("/api/exercises/:id/progression", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
     const exerciseId = Number(req.params.id);
     const targetRpe = req.query.targetRpe ? parseFloat(req.query.targetRpe as string) : null;
     const targetReps = req.query.targetReps ? parseInt(req.query.targetReps as string) : null;
@@ -216,7 +231,7 @@ export async function registerRoutes(
     const exercise = await storage.getExercise(exerciseId);
     if (!exercise) return res.status(404).json({ message: "Exercise not found" });
 
-    const allSets = await storage.getExerciseSetHistory(exerciseId);
+    const allSets = await storage.getExerciseSetHistory(exerciseId, userId);
     if (allSets.length === 0) {
       return res.json({
         suggestedWeight: 0,
@@ -315,43 +330,48 @@ export async function registerRoutes(
     });
   });
 
-  app.get("/api/body-composition", async (_req, res) => {
-    const entries = await storage.getBodyCompositionEntries();
+  app.get("/api/body-composition", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const entries = await storage.getBodyCompositionEntries(userId);
     res.json(entries);
   });
 
-  app.post("/api/body-composition", async (req, res) => {
+  app.post("/api/body-composition", isAuthenticated, async (req, res) => {
     const parsed = insertBodyCompositionSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
-    const created = await storage.createBodyComposition(parsed.data);
+    const userId = getUserId(req);
+    const created = await storage.createBodyComposition({ ...parsed.data, userId });
     res.json(created);
   });
 
-  app.delete("/api/body-composition/:id", async (req, res) => {
+  app.delete("/api/body-composition/:id", isAuthenticated, async (req, res) => {
     await storage.deleteBodyComposition(Number(req.params.id));
     res.json({ success: true });
   });
 
-  app.get("/api/daily-check-ins", async (_req, res) => {
-    const data = await storage.getDailyCheckIns();
+  app.get("/api/daily-check-ins", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const data = await storage.getDailyCheckIns(userId);
     res.json(data);
   });
 
-  app.post("/api/daily-check-ins", async (req, res) => {
+  app.post("/api/daily-check-ins", isAuthenticated, async (req, res) => {
     const parsed = insertDailyCheckInSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
-    const created = await storage.createDailyCheckIn(parsed.data);
+    const userId = getUserId(req);
+    const created = await storage.createDailyCheckIn({ ...parsed.data, userId });
     res.json(created);
   });
 
-  app.delete("/api/daily-check-ins/:id", async (req, res) => {
+  app.delete("/api/daily-check-ins/:id", isAuthenticated, async (req, res) => {
     await storage.deleteDailyCheckIn(Number(req.params.id));
     res.json({ success: true });
   });
 
-  app.get("/api/recovery-status", async (_req, res) => {
-    const latest = await storage.getLatestCheckIn();
-    const allCheckIns = await storage.getDailyCheckIns();
+  app.get("/api/recovery-status", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const latest = await storage.getLatestCheckIn(userId);
+    const allCheckIns = await storage.getDailyCheckIns(userId);
     const trend = allCheckIns.slice(0, 7).reverse();
 
     if (!latest) {
@@ -436,7 +456,8 @@ export async function registerRoutes(
     });
   });
 
-  app.get("/api/volume-analytics", async (_req, res) => {
+  app.get("/api/volume-analytics", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
     const targets: Record<string, { min: number; max: number; label: string }> = {
       quads: { min: 10, max: 20, label: "Quadriceps" },
       chest: { min: 10, max: 20, label: "Chest" },
@@ -458,7 +479,7 @@ export async function registerRoutes(
     const startOfLastWeek = new Date(startOfCurrentWeek);
     startOfLastWeek.setDate(startOfCurrentWeek.getDate() - 7);
 
-    const allLogs = await storage.getAllWorkoutLogs();
+    const allLogs = await storage.getAllWorkoutLogs(userId);
     const allExercises = await storage.getExercises();
     const exMap = new Map(allExercises.map(e => [e.id, e]));
 
@@ -493,11 +514,12 @@ export async function registerRoutes(
     res.json({ currentWeek, lastWeek, targets });
   });
 
-  app.get("/api/analytics/overview", async (_req, res) => {
+  app.get("/api/analytics/overview", isAuthenticated, async (req, res) => {
     try {
-      const allLogs = await storage.getAllWorkoutLogs();
+      const userId = getUserId(req);
+      const allLogs = await storage.getAllWorkoutLogs(userId);
       const allExercises = await storage.getExercises();
-      const allSets = await storage.getAllSetLogs();
+      const allSets = await storage.getAllSetLogs(userId);
       const exMap = new Map(allExercises.map(e => [e.id, e]));
 
       const setsByWorkout = new Map<number, typeof allSets>();
@@ -617,8 +639,9 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/adherence", async (_req, res) => {
-    const activeProgram = await storage.getActiveUserProgram();
+  app.get("/api/adherence", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const activeProgram = await storage.getActiveUserProgram(userId);
     if (!activeProgram) {
       return res.json({
         completionRate: 0,
@@ -755,9 +778,10 @@ export async function registerRoutes(
     });
   });
 
-  app.get("/api/activity", async (_req, res) => {
-    const allLogs = await storage.getAllWorkoutLogs();
-    const allUserPrograms = await storage.getUserPrograms();
+  app.get("/api/activity", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const allLogs = await storage.getAllWorkoutLogs(userId);
+    const allUserPrograms = await storage.getUserPrograms(userId);
     const upMap = new Map(allUserPrograms.map(up => [up.id, up]));
     const allPrograms = await storage.getPrograms();
     const progMap = new Map(allPrograms.map(p => [p.id, p]));
@@ -791,9 +815,10 @@ export async function registerRoutes(
     });
   });
 
-  app.get("/api/dashboard", async (_req, res) => {
-    const activeProgram = await storage.getActiveUserProgram();
-    const bodyEntries = await storage.getBodyCompositionEntries();
+  app.get("/api/dashboard", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const activeProgram = await storage.getActiveUserProgram(userId);
+    const bodyEntries = await storage.getBodyCompositionEntries(userId);
     let totalWorkouts = 0;
     let program = null;
     let recentWorkouts: any[] = [];
@@ -867,15 +892,17 @@ export async function registerRoutes(
     res.json(listTests());
   });
 
-  app.get("/api/cardio/profile", async (_req, res) => {
-    const profile = await storage.getCardioProfile();
+  app.get("/api/cardio/profile", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const profile = await storage.getCardioProfile(userId);
     res.json(profile || null);
   });
 
-  app.post("/api/cardio/profile", async (req, res) => {
+  app.post("/api/cardio/profile", isAuthenticated, async (req, res) => {
     const parsed = insertCardioProfileSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
-    const profile = await storage.upsertCardioProfile(parsed.data);
+    const userId = getUserId(req);
+    const profile = await storage.upsertCardioProfile({ ...parsed.data, userId });
     res.json(profile);
   });
 
@@ -884,14 +911,17 @@ export async function registerRoutes(
     inputs: z.record(z.unknown()),
   });
 
-  app.post("/api/cardio/run-test", async (req, res) => {
+  app.post("/api/cardio/run-test", isAuthenticated, async (req, res) => {
     const parsed = runTestBodySchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+
+    const userId = getUserId(req);
 
     try {
       const result = runTest(parsed.data.testId, parsed.data.inputs);
 
       await storage.createVo2TestResult({
+        userId,
         testId: result.testId,
         testName: result.name,
         estimatedVo2: result.estimatedVo2,
@@ -899,9 +929,10 @@ export async function registerRoutes(
       });
 
       if (result.estimatedVo2 != null) {
-        const profile = await storage.getCardioProfile();
+        const profile = await storage.getCardioProfile(userId);
         if (profile) {
           await storage.upsertCardioProfile({
+            userId,
             equipment: profile.equipment,
             preferredModality: profile.preferredModality,
             hrMax: profile.hrMax,
@@ -922,13 +953,15 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/cardio/test-results", async (_req, res) => {
-    const results = await storage.getVo2TestResults();
+  app.get("/api/cardio/test-results", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const results = await storage.getVo2TestResults(userId);
     res.json(results);
   });
 
-  app.post("/api/cardio/generate-plan", async (_req, res) => {
-    const profile = await storage.getCardioProfile();
+  app.post("/api/cardio/generate-plan", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const profile = await storage.getCardioProfile(userId);
     if (!profile) return res.status(400).json({ message: "No cardio profile found. Create a profile first." });
 
     const result = generateVo2Program({
@@ -942,6 +975,7 @@ export async function registerRoutes(
     });
 
     const plan = await storage.createCardioPlan({
+      userId,
       profileId: profile.id,
       plan: result.program,
       meta: result.meta,
@@ -951,36 +985,41 @@ export async function registerRoutes(
     res.json(plan);
   });
 
-  app.get("/api/cardio/plan", async (_req, res) => {
-    const plan = await storage.getActiveCardioPlan();
+  app.get("/api/cardio/plan", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const plan = await storage.getActiveCardioPlan(userId);
     res.json(plan || null);
   });
 
-  app.get("/api/cardio/zones", async (_req, res) => {
-    const profile = await storage.getCardioProfile();
+  app.get("/api/cardio/zones", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const profile = await storage.getCardioProfile(userId);
     if (!profile) return res.json(buildZones({ hrMax: null, hrRest: null }));
     res.json(buildZones({ hrMax: profile.hrMax, hrRest: profile.hrRest }));
   });
 
-  app.get("/api/creatine/logs", async (_req, res) => {
-    const logs = await storage.getCreatineLogs();
+  app.get("/api/creatine/logs", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const logs = await storage.getCreatineLogs(userId);
     res.json(logs);
   });
 
-  app.post("/api/creatine/log", async (req, res) => {
+  app.post("/api/creatine/log", isAuthenticated, async (req, res) => {
     const parsed = insertCreatineLogSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: "Invalid creatine log data", errors: parsed.error.errors });
-    const log = await storage.upsertCreatineLog(parsed.data);
+    const userId = getUserId(req);
+    const log = await storage.upsertCreatineLog({ ...parsed.data, userId });
     res.json(log);
   });
 
-  app.delete("/api/creatine/logs/:id", async (req, res) => {
+  app.delete("/api/creatine/logs/:id", isAuthenticated, async (req, res) => {
     await storage.deleteCreatineLog(Number(req.params.id));
     res.json({ success: true });
   });
 
-  app.get("/api/creatine/saturation", async (_req, res) => {
-    const logs = await storage.getCreatineLogs();
+  app.get("/api/creatine/saturation", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const logs = await storage.getCreatineLogs(userId);
     const dailyDoses = buildDailyDosesFromLogs(logs, 90);
     const simulation = simulateCreatineSaturation(dailyDoses);
     const current = simulation[simulation.length - 1] || { muscle: 0, brain: 0, doseG: 0, date: "", day: 0 };
@@ -993,7 +1032,7 @@ export async function registerRoutes(
     });
   });
 
-  app.post("/api/creatine/loading-plan", async (req, res) => {
+  app.post("/api/creatine/loading-plan", isAuthenticated, async (req, res) => {
     const schema = z.object({
       loadingDays: z.number().int().min(1).max(14).optional(),
       loadingDoseG: z.number().min(1).max(40).optional(),
@@ -1011,19 +1050,21 @@ export async function registerRoutes(
     res.json({ plan, simulation });
   });
 
-  app.get("/api/profile", async (_req, res) => {
-    const profile = await storage.getUserProfile();
+  app.get("/api/profile", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const profile = await storage.getUserProfile(userId);
     res.json(profile || null);
   });
 
-  app.post("/api/profile", async (req, res) => {
+  app.post("/api/profile", isAuthenticated, async (req, res) => {
     const parsed = insertUserProfileSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
-    const profile = await storage.upsertUserProfile(parsed.data);
+    const userId = getUserId(req);
+    const profile = await storage.upsertUserProfile({ ...parsed.data, userId });
     res.json(profile);
   });
 
-  app.post("/api/profile/calculate-macros", async (req, res) => {
+  app.post("/api/profile/calculate-macros", isAuthenticated, async (req, res) => {
     const schema = z.object({
       sex: z.enum(["male", "female"]),
       age: z.number().int().min(10).max(100),
@@ -1109,18 +1150,19 @@ export async function registerRoutes(
     });
   });
 
-  app.get("/api/progress-photos", async (_req, res) => {
-    const photos = await storage.getProgressPhotos();
+  app.get("/api/progress-photos", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const photos = await storage.getProgressPhotos(userId);
     res.json(photos);
   });
 
-  app.get("/api/progress-photos/:id", async (req, res) => {
+  app.get("/api/progress-photos/:id", isAuthenticated, async (req, res) => {
     const photo = await storage.getProgressPhoto(Number(req.params.id));
     if (!photo) return res.status(404).json({ message: "Photo not found" });
     res.json(photo);
   });
 
-  app.post("/api/progress-photos", async (req, res) => {
+  app.post("/api/progress-photos", isAuthenticated, async (req, res) => {
     try {
       const data = insertProgressPhotoSchema.parse(req.body);
       const maxSizeBytes = 5 * 1024 * 1024;
@@ -1133,25 +1175,27 @@ export async function registerRoutes(
       if (estimatedSize > maxSizeBytes) {
         return res.status(400).json({ message: "Image too large. Maximum 5MB allowed." });
       }
-      const photo = await storage.createProgressPhoto(data);
+      const userId = getUserId(req);
+      const photo = await storage.createProgressPhoto({ ...data, userId });
       res.json(photo);
     } catch (e: any) {
       res.status(400).json({ message: e.message });
     }
   });
 
-  app.delete("/api/progress-photos/:id", async (req, res) => {
+  app.delete("/api/progress-photos/:id", isAuthenticated, async (req, res) => {
     await storage.deleteProgressPhoto(Number(req.params.id));
     res.json({ ok: true });
   });
 
-  app.post("/api/progress-photos/:id/analyze", async (req, res) => {
+  app.post("/api/progress-photos/:id/analyze", isAuthenticated, async (req, res) => {
     try {
+      const userId = getUserId(req);
       const photoId = Number(req.params.id);
       const photo = await storage.getProgressPhoto(photoId);
       if (!photo) return res.status(404).json({ message: "Photo not found" });
 
-      const allPhotos = await storage.getProgressPhotos();
+      const allPhotos = await storage.getProgressPhotos(userId);
       const olderPhotos = allPhotos
         .filter(p => p.id !== photoId && p.poseType === photo.poseType && new Date(p.recordedAt!) < new Date(photo.recordedAt!))
         .sort((a, b) => new Date(b.recordedAt!).getTime() - new Date(a.recordedAt!).getTime());
@@ -1211,25 +1255,28 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/recomp-snapshots", async (_req, res) => {
-    const snapshots = await storage.getRecompSnapshots();
+  app.get("/api/recomp-snapshots", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const snapshots = await storage.getRecompSnapshots(userId);
     res.json(snapshots);
   });
 
-  app.post("/api/recomp-snapshots", async (req, res) => {
+  app.post("/api/recomp-snapshots", isAuthenticated, async (req, res) => {
     try {
       const data = insertRecompSnapshotSchema.parse(req.body);
-      const snapshot = await storage.createRecompSnapshot(data);
+      const userId = getUserId(req);
+      const snapshot = await storage.createRecompSnapshot({ ...data, userId });
       res.json(snapshot);
     } catch (e: any) {
       res.status(400).json({ message: e.message });
     }
   });
 
-  app.get("/api/recomp-stats", async (_req, res) => {
-    const photos = await storage.getProgressPhotos();
-    const snapshots = await storage.getRecompSnapshots();
-    const workoutLogs = await storage.getAllWorkoutLogs();
+  app.get("/api/recomp-stats", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const photos = await storage.getProgressPhotos(userId);
+    const snapshots = await storage.getRecompSnapshots(userId);
+    const workoutLogs = await storage.getAllWorkoutLogs(userId);
     const setLogsList = await Promise.all(
       workoutLogs.slice(0, 50).map(wl => storage.getSetLogs(wl.id))
     );
@@ -1314,7 +1361,7 @@ export async function registerRoutes(
     injuries: z.string().optional(),
   });
 
-  app.post("/api/ai-program/generate", async (req, res) => {
+  app.post("/api/ai-program/generate", isAuthenticated, async (req, res) => {
     try {
       const quiz = aiProgramQuizSchema.parse(req.body);
 
@@ -1402,7 +1449,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
     }
   });
 
-  app.post("/api/ai-program/save", async (req, res) => {
+  app.post("/api/ai-program/save", isAuthenticated, async (req, res) => {
     try {
       const { program } = req.body;
       if (!program || !program.programName || !Array.isArray(program.workouts) || program.workouts.length === 0) {
@@ -1472,33 +1519,106 @@ Use evidence-based exercise selection. Include compound movements first, then is
     }
   });
 
-  app.get("/api/nutrition-logs", async (req, res) => {
+  app.post("/api/programs/import", isAuthenticated, async (req, res) => {
+    try {
+      const body = req.body;
+      if (!body || !body.name || !Array.isArray(body.workouts) || body.workouts.length === 0) {
+        return res.status(400).json({ message: "Invalid program data. Must include name and workouts array." });
+      }
+      for (const w of body.workouts) {
+        if (!w.dayLabel || !Array.isArray(w.exercises)) {
+          return res.status(400).json({ message: "Each workout day must have a dayLabel and exercises array" });
+        }
+        for (const ex of w.exercises) {
+          if (!ex.name) {
+            return res.status(400).json({ message: "Each exercise must have a name" });
+          }
+        }
+      }
+
+      const createdProgram = await storage.createProgram({
+        name: body.name,
+        description: body.description || "",
+        daysPerWeek: body.daysPerWeek || body.workouts.length,
+        totalWeeks: body.totalWeeks || 8,
+        type: body.type || "custom",
+      });
+
+      for (const workout of body.workouts) {
+        const createdWorkout = await storage.createProgramWorkout({
+          programId: createdProgram.id,
+          weekNumber: 1,
+          dayNumber: workout.dayNumber || 1,
+          dayLabel: workout.dayLabel,
+        });
+
+        for (let i = 0; i < workout.exercises.length; i++) {
+          const ex = workout.exercises[i];
+
+          let exercise = await storage.getExerciseByName(ex.name);
+          if (!exercise) {
+            exercise = await storage.createExercise({
+              name: ex.name,
+              muscleGroup: ex.muscleGroup || "Full Body",
+              equipment: ex.equipment || "Barbell",
+              description: ex.notes || null,
+              instructions: null,
+              videoUrl: null,
+              notes: null,
+              alternatives: null,
+            });
+          }
+
+          await storage.createProgramExercise({
+            programWorkoutId: createdWorkout.id,
+            exerciseId: exercise.id,
+            orderIndex: i,
+            sets: ex.sets || 3,
+            reps: ex.reps || "8-10",
+            rpe: ex.rpe || null,
+            restTime: ex.restTime || null,
+            notes: ex.notes || null,
+          });
+        }
+      }
+
+      res.json({ programId: createdProgram.id, program: createdProgram });
+    } catch (e: any) {
+      console.error("Import program error:", e);
+      res.status(500).json({ message: "Failed to import program" });
+    }
+  });
+
+  app.get("/api/nutrition-logs", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
     const date = req.query.date as string | undefined;
     if (date) {
-      const logs = await storage.getNutritionLogsByDate(date);
+      const logs = await storage.getNutritionLogsByDate(date, userId);
       return res.json(logs);
     }
-    const logs = await storage.getAllNutritionLogs();
+    const logs = await storage.getAllNutritionLogs(userId);
     res.json(logs);
   });
 
-  app.post("/api/nutrition-logs", async (req, res) => {
+  app.post("/api/nutrition-logs", isAuthenticated, async (req, res) => {
     const parsed = insertNutritionLogSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
-    const created = await storage.createNutritionLog(parsed.data);
+    const userId = getUserId(req);
+    const created = await storage.createNutritionLog({ ...parsed.data, userId });
     res.json(created);
   });
 
-  app.delete("/api/nutrition-logs/:id", async (req, res) => {
+  app.delete("/api/nutrition-logs/:id", isAuthenticated, async (req, res) => {
     await storage.deleteNutritionLog(Number(req.params.id));
     res.json({ success: true });
   });
 
-  app.get("/api/personal-records", async (_req, res) => {
+  app.get("/api/personal-records", isAuthenticated, async (req, res) => {
     try {
-      const allSets = await storage.getAllSetLogs();
+      const userId = getUserId(req);
+      const allSets = await storage.getAllSetLogs(userId);
       const allExercises = await storage.getExercises();
-      const allWorkoutLogs = await storage.getAllWorkoutLogs();
+      const allWorkoutLogs = await storage.getAllWorkoutLogs(userId);
       const exMap = new Map(allExercises.map(e => [e.id, e]));
       const wlMap = new Map(allWorkoutLogs.map(wl => [wl.id, wl]));
 
@@ -1510,8 +1630,11 @@ Use evidence-based exercise selection. Include compound movements first, then is
         bestVolume: { weight: number; reps: number; volume: number; date: string | null } | null;
       }> = {};
 
+      const userWorkoutLogIds = new Set(allWorkoutLogs.map(wl => wl.id));
+
       for (const set of allSets) {
         if (!set.completed || !set.weight || !set.reps || set.weight <= 0) continue;
+        if (!userWorkoutLogIds.has(set.workoutLogId)) continue;
         const exercise = exMap.get(set.exerciseId);
         if (!exercise) continue;
 
@@ -1549,8 +1672,9 @@ Use evidence-based exercise selection. Include compound movements first, then is
     }
   });
 
-  app.get("/api/report-card", async (req, res) => {
+  app.get("/api/report-card", isAuthenticated, async (req, res) => {
     try {
+      const userId = getUserId(req);
       const period = (req.query.period as string) || "weekly";
       const now = new Date();
       const startDate = new Date(now);
@@ -1560,11 +1684,11 @@ Use evidence-based exercise selection. Include compound movements first, then is
         startDate.setDate(startDate.getDate() - 7);
       }
 
-      const allLogs = await storage.getAllWorkoutLogs();
-      const allSets = await storage.getAllSetLogs();
+      const allLogs = await storage.getAllWorkoutLogs(userId);
+      const allSets = await storage.getAllSetLogs(userId);
       const allExercises = await storage.getExercises();
-      const bodyEntries = await storage.getBodyCompositionEntries();
-      const activeProgram = await storage.getActiveUserProgram();
+      const bodyEntries = await storage.getBodyCompositionEntries(userId);
+      const activeProgram = await storage.getActiveUserProgram(userId);
       const exMap = new Map(allExercises.map(e => [e.id, e]));
 
       const periodLogs = allLogs.filter(l => l.completedAt && new Date(l.completedAt) >= startDate);
@@ -1631,7 +1755,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
     }
   });
 
-  app.post("/api/streak-freeze", async (_req, res) => {
+  app.post("/api/streak-freeze", isAuthenticated, async (_req, res) => {
     res.json({ success: true, message: "Streak freeze activated" });
   });
 
@@ -1655,7 +1779,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
     })).min(1),
   });
 
-  app.post("/api/custom-program", async (req, res) => {
+  app.post("/api/custom-program", isAuthenticated, async (req, res) => {
     const parsed = customProgramSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
     try {
@@ -1694,7 +1818,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
     }
   });
 
-  app.post("/api/video-coach/analyze", async (req, res) => {
+  app.post("/api/video-coach/analyze", isAuthenticated, async (req, res) => {
     try {
       const { exercise, reps, frameData } = req.body;
       if (!exercise || typeof exercise !== "string" || reps === undefined || typeof reps !== "number") {

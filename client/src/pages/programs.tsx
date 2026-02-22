@@ -49,7 +49,7 @@ export default function Programs() {
     <div className="pb-24 max-w-lg mx-auto">
       <div className="p-4 space-y-1">
         <h1 className="text-2xl font-bold" data-testid="text-programs-title">Programs</h1>
-        <p className="text-sm text-muted-foreground" data-testid="text-programs-subtitle">Jeff Nippard's training systems</p>
+        <p className="text-sm text-muted-foreground" data-testid="text-programs-subtitle">Evidence-based training programs</p>
       </div>
 
       <div className="space-y-3 px-4">

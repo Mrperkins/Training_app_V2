@@ -308,7 +308,7 @@ export default function Dashboard() {
               </div>
               <div>
                 <p className="font-extrabold text-xl tracking-tight">No Active Program</p>
-                <p className="text-sm text-muted-foreground mt-1.5">Choose a Jeff Nippard program to get started</p>
+                <p className="text-sm text-muted-foreground mt-1.5">Choose a program to get started</p>
               </div>
               <Button size="lg" className="h-12 px-8 rounded-xl font-bold glow-primary" onClick={() => setLocation("/programs")} data-testid="button-choose-program">
                 Browse Programs

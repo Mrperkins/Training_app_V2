@@ -3,6 +3,8 @@ import { pgTable, text, varchar, integer, real, serial, jsonb, boolean, timestam
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
+export * from "./models/auth";
+
 export const exercises = pgTable("exercises", {
   id: serial("id").primaryKey(),
   name: text("name").notNull(),
@@ -47,6 +49,7 @@ export const programExercises = pgTable("program_exercises", {
 
 export const userPrograms = pgTable("user_programs", {
   id: serial("id").primaryKey(),
+  userId: text("user_id"),
   programId: integer("program_id").notNull().references(() => programs.id),
   startedAt: timestamp("started_at").defaultNow(),
   currentWeek: integer("current_week").notNull().default(1),
@@ -77,6 +80,7 @@ export const setLogs = pgTable("set_logs", {
 
 export const bodyComposition = pgTable("body_composition", {
   id: serial("id").primaryKey(),
+  userId: text("user_id"),
   recordedAt: timestamp("recorded_at").defaultNow(),
   weight: real("weight"),
   bodyFatPercent: real("body_fat_percent"),
@@ -99,6 +103,7 @@ export const bodyComposition = pgTable("body_composition", {
 
 export const dailyCheckIns = pgTable("daily_check_ins", {
   id: serial("id").primaryKey(),
+  userId: text("user_id"),
   recordedAt: timestamp("recorded_at").defaultNow(),
   sleepHours: real("sleep_hours"),
   stressLevel: integer("stress_level"),
@@ -111,6 +116,7 @@ export const dailyCheckIns = pgTable("daily_check_ins", {
 
 export const cardioProfiles = pgTable("cardio_profiles", {
   id: serial("id").primaryKey(),
+  userId: text("user_id"),
   equipment: text("equipment").array().notNull(),
   preferredModality: text("preferred_modality"),
   hrMax: integer("hr_max"),
@@ -125,6 +131,7 @@ export const cardioProfiles = pgTable("cardio_profiles", {
 
 export const vo2TestResults = pgTable("vo2_test_results", {
   id: serial("id").primaryKey(),
+  userId: text("user_id"),
   testId: text("test_id").notNull(),
   testName: text("test_name").notNull(),
   estimatedVo2: real("estimated_vo2"),
@@ -135,6 +142,7 @@ export const vo2TestResults = pgTable("vo2_test_results", {
 
 export const cardioPlans = pgTable("cardio_plans", {
   id: serial("id").primaryKey(),
+  userId: text("user_id"),
   profileId: integer("profile_id").notNull().references(() => cardioProfiles.id),
   plan: jsonb("plan").notNull(),
   meta: jsonb("meta").notNull(),
@@ -173,6 +181,7 @@ export type InsertDailyCheckIn = z.infer<typeof insertDailyCheckInSchema>;
 
 export const userProfiles = pgTable("user_profiles", {
   id: serial("id").primaryKey(),
+  userId: text("user_id"),
   name: text("name"),
   age: integer("age"),
   sex: text("sex"),
@@ -199,6 +208,7 @@ export type InsertUserProfile = z.infer<typeof insertUserProfileSchema>;
 
 export const creatineLogs = pgTable("creatine_logs", {
   id: serial("id").primaryKey(),
+  userId: text("user_id"),
   logDate: text("log_date").notNull(),
   doseG: real("dose_g").notNull(),
   notes: text("notes"),
@@ -211,6 +221,7 @@ export type InsertCreatineLog = z.infer<typeof insertCreatineLogSchema>;
 
 export const progressPhotos = pgTable("progress_photos", {
   id: serial("id").primaryKey(),
+  userId: text("user_id"),
   photoData: text("photo_data").notNull(),
   poseType: text("pose_type").notNull(),
   weekLabel: text("week_label"),
@@ -222,6 +233,7 @@ export const progressPhotos = pgTable("progress_photos", {
 
 export const recompSnapshots = pgTable("recomp_snapshots", {
   id: serial("id").primaryKey(),
+  userId: text("user_id"),
   weightLb: real("weight_lb"),
   leanMassLb: real("lean_mass_lb"),
   fatMassLb: real("fat_mass_lb"),
@@ -239,6 +251,7 @@ export type InsertRecompSnapshot = z.infer<typeof insertRecompSnapshotSchema>;
 
 export const nutritionLogs = pgTable("nutrition_logs", {
   id: serial("id").primaryKey(),
+  userId: text("user_id"),
   logDate: text("log_date").notNull(),
   foodName: text("food_name").notNull(),
   calories: integer("calories").notNull(),
