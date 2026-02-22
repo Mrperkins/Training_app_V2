@@ -2,7 +2,7 @@ import type { Express } from "express";
 import { type Server } from "http";
 import { storage } from "./storage";
 import { seedDatabase } from "./seed";
-import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema } from "@shared/schema";
+import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema } from "@shared/schema";
 import { openai } from "./replit_integrations/image/client";
 import { z } from "zod";
 import { listModalities, listTests, runTest, buildZones, generateVo2Program } from "./cardio-engine";
@@ -1393,6 +1393,165 @@ Use evidence-based exercise selection. Include compound movements first, then is
     } catch (e: any) {
       console.error("Save AI program error:", e);
       res.status(500).json({ message: "Failed to save program" });
+    }
+  });
+
+  app.get("/api/nutrition-logs", async (req, res) => {
+    const date = req.query.date as string | undefined;
+    if (date) {
+      const logs = await storage.getNutritionLogsByDate(date);
+      return res.json(logs);
+    }
+    const logs = await storage.getAllNutritionLogs();
+    res.json(logs);
+  });
+
+  app.post("/api/nutrition-logs", async (req, res) => {
+    const parsed = insertNutritionLogSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    const created = await storage.createNutritionLog(parsed.data);
+    res.json(created);
+  });
+
+  app.delete("/api/nutrition-logs/:id", async (req, res) => {
+    await storage.deleteNutritionLog(Number(req.params.id));
+    res.json({ success: true });
+  });
+
+  app.get("/api/personal-records", async (_req, res) => {
+    try {
+      const allSets = await storage.getAllSetLogs();
+      const allExercises = await storage.getExercises();
+      const allWorkoutLogs = await storage.getAllWorkoutLogs();
+      const exMap = new Map(allExercises.map(e => [e.id, e]));
+      const wlMap = new Map(allWorkoutLogs.map(wl => [wl.id, wl]));
+
+      const exercisePRs: Record<number, {
+        exercise: { id: number; name: string; muscleGroup: string; equipment: string };
+        best1RM: { weight: number; reps: number; e1rm: number; date: string | null } | null;
+        best3RM: { weight: number; reps: number; e1rm: number; date: string | null } | null;
+        best5RM: { weight: number; reps: number; e1rm: number; date: string | null } | null;
+        bestVolume: { weight: number; reps: number; volume: number; date: string | null } | null;
+      }> = {};
+
+      for (const set of allSets) {
+        if (!set.completed || !set.weight || !set.reps || set.weight <= 0) continue;
+        const exercise = exMap.get(set.exerciseId);
+        if (!exercise) continue;
+
+        if (!exercisePRs[set.exerciseId]) {
+          exercisePRs[set.exerciseId] = {
+            exercise: { id: exercise.id, name: exercise.name, muscleGroup: exercise.muscleGroup, equipment: exercise.equipment },
+            best1RM: null, best3RM: null, best5RM: null, bestVolume: null,
+          };
+        }
+
+        const pr = exercisePRs[set.exerciseId];
+        const wl = wlMap.get(set.workoutLogId);
+        const date = wl?.completedAt ? new Date(wl.completedAt).toISOString().slice(0, 10) : null;
+        const e1rm = Math.round(set.weight * (1 + set.reps / 30) * 10) / 10;
+        const volume = set.weight * set.reps;
+
+        if (!pr.best1RM || e1rm > pr.best1RM.e1rm) {
+          pr.best1RM = { weight: set.weight, reps: set.reps, e1rm, date };
+        }
+        if (set.reps <= 3 && (!pr.best3RM || set.weight > pr.best3RM.weight)) {
+          pr.best3RM = { weight: set.weight, reps: set.reps, e1rm, date };
+        }
+        if (set.reps <= 5 && (!pr.best5RM || set.weight > pr.best5RM.weight)) {
+          pr.best5RM = { weight: set.weight, reps: set.reps, e1rm, date };
+        }
+        if (!pr.bestVolume || volume > pr.bestVolume.volume) {
+          pr.bestVolume = { weight: set.weight, reps: set.reps, volume, date };
+        }
+      }
+
+      res.json(Object.values(exercisePRs));
+    } catch (e: any) {
+      console.error("PR error:", e);
+      res.status(500).json({ message: "Failed to load PRs" });
+    }
+  });
+
+  app.get("/api/report-card", async (req, res) => {
+    try {
+      const period = (req.query.period as string) || "weekly";
+      const now = new Date();
+      const startDate = new Date(now);
+      if (period === "monthly") {
+        startDate.setDate(startDate.getDate() - 30);
+      } else {
+        startDate.setDate(startDate.getDate() - 7);
+      }
+
+      const allLogs = await storage.getAllWorkoutLogs();
+      const allSets = await storage.getAllSetLogs();
+      const allExercises = await storage.getExercises();
+      const bodyEntries = await storage.getBodyCompositionEntries();
+      const activeProgram = await storage.getActiveUserProgram();
+      const exMap = new Map(allExercises.map(e => [e.id, e]));
+
+      const periodLogs = allLogs.filter(l => l.completedAt && new Date(l.completedAt) >= startDate);
+      const prevStart = new Date(startDate);
+      if (period === "monthly") prevStart.setDate(prevStart.getDate() - 30);
+      else prevStart.setDate(prevStart.getDate() - 7);
+      const prevLogs = allLogs.filter(l => l.completedAt && new Date(l.completedAt) >= prevStart && new Date(l.completedAt) < startDate);
+
+      const setsByWorkout = new Map<number, typeof allSets>();
+      for (const s of allSets) {
+        if (!setsByWorkout.has(s.workoutLogId)) setsByWorkout.set(s.workoutLogId, []);
+        setsByWorkout.get(s.workoutLogId)!.push(s);
+      }
+
+      let periodVolume = 0, prevVolume = 0, periodSets = 0, completedSets = 0;
+      for (const log of periodLogs) {
+        const sets = setsByWorkout.get(log.id) || [];
+        for (const s of sets) {
+          periodSets++;
+          if (s.completed) { completedSets++; periodVolume += (s.weight || 0) * (s.reps || 0); }
+        }
+      }
+      for (const log of prevLogs) {
+        const sets = setsByWorkout.get(log.id) || [];
+        for (const s of sets) {
+          if (s.completed) prevVolume += (s.weight || 0) * (s.reps || 0);
+        }
+      }
+
+      const program = activeProgram ? await storage.getProgram(activeProgram.programId) : null;
+      const expectedWorkouts = program ? (period === "monthly" ? program.daysPerWeek * 4 : program.daysPerWeek) : (period === "monthly" ? 16 : 4);
+      const adherenceRate = Math.min(100, Math.round((periodLogs.length / Math.max(1, expectedWorkouts)) * 100));
+      const setCompletionRate = periodSets > 0 ? Math.round((completedSets / periodSets) * 100) : 0;
+      const volumeChange = prevVolume > 0 ? Math.round(((periodVolume - prevVolume) / prevVolume) * 100) : 0;
+
+      const letterGrade = (pct: number) => pct >= 90 ? "A" : pct >= 80 ? "B" : pct >= 70 ? "C" : pct >= 60 ? "D" : "F";
+
+      const recentBody = bodyEntries.filter(b => b.recordedAt && new Date(b.recordedAt) >= startDate);
+      const prevBody = bodyEntries.filter(b => b.recordedAt && new Date(b.recordedAt) >= prevStart && new Date(b.recordedAt) < startDate);
+      const avgWeight = recentBody.length > 0 ? recentBody.reduce((s, b) => s + (b.weight || 0), 0) / recentBody.length : null;
+      const prevAvgWeight = prevBody.length > 0 ? prevBody.reduce((s, b) => s + (b.weight || 0), 0) / prevBody.length : null;
+      const weightChange = avgWeight && prevAvgWeight ? Math.round((avgWeight - prevAvgWeight) * 10) / 10 : null;
+
+      const overallScore = Math.round((adherenceRate * 0.4 + setCompletionRate * 0.3 + Math.min(100, 50 + volumeChange) * 0.3));
+
+      res.json({
+        period,
+        workouts: periodLogs.length,
+        expectedWorkouts,
+        adherenceRate,
+        adherenceGrade: letterGrade(adherenceRate),
+        setCompletionRate,
+        completionGrade: letterGrade(setCompletionRate),
+        totalVolume: Math.round(periodVolume),
+        volumeChange,
+        volumeGrade: volumeChange >= 5 ? "A" : volumeChange >= 0 ? "B" : volumeChange >= -5 ? "C" : "D",
+        weightChange,
+        overallScore,
+        overallGrade: letterGrade(overallScore),
+      });
+    } catch (e: any) {
+      console.error("Report card error:", e);
+      res.status(500).json({ message: "Failed to generate report card" });
     }
   });
 

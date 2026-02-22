@@ -4,7 +4,7 @@ import {
   exercises, programs, programWorkouts, programExercises,
   userPrograms, workoutLogs, setLogs, bodyComposition, dailyCheckIns,
   cardioProfiles, vo2TestResults, cardioPlans, creatineLogs, userProfiles,
-  progressPhotos, recompSnapshots,
+  progressPhotos, recompSnapshots, nutritionLogs,
   type Exercise, type InsertExercise,
   type Program, type InsertProgram,
   type ProgramWorkout, type InsertProgramWorkout,
@@ -21,6 +21,7 @@ import {
   type UserProfile, type InsertUserProfile,
   type ProgressPhoto, type InsertProgressPhoto,
   type RecompSnapshot, type InsertRecompSnapshot,
+  type NutritionLog, type InsertNutritionLog,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -94,6 +95,11 @@ export interface IStorage {
 
   getRecompSnapshots(): Promise<RecompSnapshot[]>;
   createRecompSnapshot(data: InsertRecompSnapshot): Promise<RecompSnapshot>;
+
+  getNutritionLogsByDate(logDate: string): Promise<NutritionLog[]>;
+  getAllNutritionLogs(): Promise<NutritionLog[]>;
+  createNutritionLog(data: InsertNutritionLog): Promise<NutritionLog>;
+  deleteNutritionLog(id: number): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -385,6 +391,23 @@ export class DatabaseStorage implements IStorage {
   async createRecompSnapshot(data: InsertRecompSnapshot): Promise<RecompSnapshot> {
     const [created] = await db.insert(recompSnapshots).values(data).returning();
     return created;
+  }
+
+  async getNutritionLogsByDate(logDate: string): Promise<NutritionLog[]> {
+    return db.select().from(nutritionLogs).where(eq(nutritionLogs.logDate, logDate)).orderBy(desc(nutritionLogs.createdAt));
+  }
+
+  async getAllNutritionLogs(): Promise<NutritionLog[]> {
+    return db.select().from(nutritionLogs).orderBy(desc(nutritionLogs.createdAt));
+  }
+
+  async createNutritionLog(data: InsertNutritionLog): Promise<NutritionLog> {
+    const [created] = await db.insert(nutritionLogs).values(data).returning();
+    return created;
+  }
+
+  async deleteNutritionLog(id: number): Promise<void> {
+    await db.delete(nutritionLogs).where(eq(nutritionLogs.id, id));
   }
 }
 

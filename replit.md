@@ -4,6 +4,17 @@
 A comprehensive fitness tracking app built around Jeff Nippard's Powerbuilding 4x/week and Fundamentals programs. Users can select programs, log workouts with weights/reps/RPE, receive progressive overload suggestions, and track body composition.
 
 ## Recent Changes
+- **Feb 22 2026 (Session 8)**: Added 8 new features - Rest Timer Enhancement, Personal Records Board, Report Cards, Exercise Library Enhancement, Social Sharing, Superset Support, Nutrition Logging:
+  - Rest Timer: Sound alerts (triple beep via Web Audio API), smart rest defaults by exercise type (compound=180s, major muscle=150s, isolation=90s), parsed from programExercise.restTime
+  - Personal Records Board (/records): Scans all set logs for best e1RM, 3RM, 5RM, volume per exercise; muscle group filtering; trophy/crown icons; CSS glow animations
+  - Report Card (/report-card): Weekly/monthly toggle, overall grade (A-F) with circular ring, 4 grade cards (adherence, set completion, volume trend, body comp change)
+  - Exercise Library Enhancement: Form cues from instructions, alternative exercises list, video guide button, muscle group indicator SVG, exercise set history viewer, colored muscle group dots, smooth expand/collapse animation
+  - Social Sharing Cards (/share/:id): Canvas-rendered workout summary card (dark gradient, LiftIQ branding, stats grid, top exercises), PNG download, Web Share API support; auto-redirect after workout completion
+  - Superset & Circuit Support: supersetGroup column on programExercises, superset label + indented display in workout exercise list, visual grouping with border-left indicator
+  - Nutrition Log (/nutrition): Daily macro tracker with date navigation, progress bars for calories/protein/carbs/fat against profile targets, add food form with meal type, grouped entries by meal, delete support
+  - Dashboard: Added quick-link cards for PRs, Nutrition, Report Card
+  - Database: nutrition_logs table, supersetGroup column on program_exercises
+  - API: /api/nutrition-logs, /api/personal-records, /api/report-card endpoints
 - **Feb 22 2026 (Session 7)**: Renamed app to LiftIQ, improved body silhouette posture, added AI Program Builder, added Analytics page:
   - Renamed app from NippardTracker to LiftIQ (header, branding)
   - Redesigned SVG body silhouette with natural athletic posture (wider shoulders, relaxed arms, balanced legs)

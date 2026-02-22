@@ -20,7 +20,11 @@ import ProfilePage from "@/pages/profile";
 import RecompQuest from "@/pages/recomp";
 import AIProgramBuilder from "@/pages/ai-program";
 import Analytics from "@/pages/analytics";
-import { Home, Dumbbell, BarChart3, Sun, Moon, Heart, Target, Zap, User, Sparkles, Brain, Activity as ActivityIcon } from "lucide-react";
+import ShareCard from "@/pages/share-card";
+import RecordsPage from "@/pages/records";
+import NutritionPage from "@/pages/nutrition";
+import ReportCardPage from "@/pages/report-card";
+import { Home, Dumbbell, BarChart3, Sun, Moon, Heart, Target, Zap, User, Sparkles, Brain, Activity as ActivityIcon, Trophy, UtensilsCrossed, ClipboardCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 function Router() {
@@ -40,6 +44,10 @@ function Router() {
       <Route path="/recomp" component={RecompQuest} />
       <Route path="/ai-program" component={AIProgramBuilder} />
       <Route path="/analytics" component={Analytics} />
+      <Route path="/records" component={RecordsPage} />
+      <Route path="/nutrition" component={NutritionPage} />
+      <Route path="/report-card" component={ReportCardPage} />
+      <Route path="/share/:id" component={ShareCard} />
       <Route path="/profile" component={ProfilePage} />
       <Route component={NotFound} />
     </Switch>

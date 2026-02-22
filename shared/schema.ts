@@ -42,6 +42,7 @@ export const programExercises = pgTable("program_exercises", {
   rpe: real("rpe"),
   restTime: text("rest_time"),
   notes: text("notes"),
+  supersetGroup: integer("superset_group"),
 });
 
 export const userPrograms = pgTable("user_programs", {
@@ -235,6 +236,22 @@ export type ProgressPhoto = typeof progressPhotos.$inferSelect;
 export type InsertProgressPhoto = z.infer<typeof insertProgressPhotoSchema>;
 export type RecompSnapshot = typeof recompSnapshots.$inferSelect;
 export type InsertRecompSnapshot = z.infer<typeof insertRecompSnapshotSchema>;
+
+export const nutritionLogs = pgTable("nutrition_logs", {
+  id: serial("id").primaryKey(),
+  logDate: text("log_date").notNull(),
+  foodName: text("food_name").notNull(),
+  calories: integer("calories").notNull(),
+  proteinG: real("protein_g"),
+  carbsG: real("carbs_g"),
+  fatG: real("fat_g"),
+  mealType: text("meal_type"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertNutritionLogSchema = createInsertSchema(nutritionLogs).omit({ id: true, createdAt: true });
+export type NutritionLog = typeof nutritionLogs.$inferSelect;
+export type InsertNutritionLog = z.infer<typeof insertNutritionLogSchema>;
 
 export const insertCardioProfileSchema = createInsertSchema(cardioProfiles).omit({ id: true });
 export const insertVo2TestResultSchema = createInsertSchema(vo2TestResults).omit({ id: true, recordedAt: true });

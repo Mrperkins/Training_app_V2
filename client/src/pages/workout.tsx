@@ -9,7 +9,7 @@ import { useLocation } from "wouter";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import type { ProgramWorkout, ProgramExercise, Exercise, SetLog } from "@shared/schema";
-import { ArrowLeft, Check, Dumbbell, Play, RotateCcw, Info, ChevronRight, Timer, X, TrendingUp, TrendingDown, Minus, AlertTriangle } from "lucide-react";
+import { ArrowLeft, Check, Dumbbell, Play, RotateCcw, Info, ChevronRight, Timer, X, TrendingUp, TrendingDown, Minus, AlertTriangle, Link2, Share2 } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 
 interface SetEntry {
@@ -34,6 +34,41 @@ function formatElapsed(ms: number): string {
   return `${h}:${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
 }
 
+function playTimerSound() {
+  try {
+    const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
+    const playBeep = (freq: number, startTime: number, dur: number) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.frequency.value = freq;
+      osc.type = "sine";
+      gain.gain.setValueAtTime(0.3, startTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, startTime + dur);
+      osc.start(startTime);
+      osc.stop(startTime + dur);
+    };
+    playBeep(880, ctx.currentTime, 0.15);
+    playBeep(880, ctx.currentTime + 0.2, 0.15);
+    playBeep(1320, ctx.currentTime + 0.4, 0.3);
+  } catch {}
+}
+
+function getSmartRestDuration(exercise: Exercise | undefined, pe: ProgramExercise | undefined): number {
+  if (pe?.restTime) {
+    const match = pe.restTime.match(/(\d+)/);
+    if (match) return parseInt(match[1]) * 60;
+  }
+  if (!exercise) return 120;
+  const mg = exercise.muscleGroup.toLowerCase();
+  const name = exercise.name.toLowerCase();
+  const isCompound = ["squat", "deadlift", "bench press", "overhead press", "barbell row", "pull-up", "chin-up"].some(c => name.includes(c));
+  if (isCompound) return 180;
+  if (["quads", "back", "chest", "hamstrings", "glutes"].includes(mg)) return 150;
+  return 90;
+}
+
 function RestTimer({ duration, onComplete, onSkip }: {
   duration: number;
   onComplete: () => void;
@@ -48,6 +83,7 @@ function RestTimer({ duration, onComplete, onSkip }: {
       setRemaining(prev => {
         if (prev <= 1) {
           if (intervalRef.current) clearInterval(intervalRef.current);
+          playTimerSound();
           onComplete();
           return 0;
         }
@@ -251,7 +287,7 @@ export default function Workout() {
       queryClient.invalidateQueries({ queryKey: ["/api/active-program"] });
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
       toast({ title: "Workout Complete!", description: "Great session! Keep pushing." });
-      setLocation("/");
+      setLocation(`/share/${workoutLogId}`);
     },
   });
 
@@ -287,13 +323,8 @@ export default function Workout() {
       completed: true,
     });
 
-    const restStr = pe.restTime;
-    if (restStr) {
-      const match = restStr.match(/(\d+)/);
-      if (match) {
-        setRestDuration(parseInt(match[1]) * 60);
-      }
-    }
+    const exercise = exerciseMap.get(pe.exerciseId);
+    setRestDuration(getSmartRestDuration(exercise, pe));
 
     const allSets = sets[pe.id] || [];
     const allCompleted = allSets.every((s, i) => i === setIndex ? true : s.completed);
@@ -789,28 +820,39 @@ function ExerciseListDialog({
             const completedCount = exerciseSets.filter(s => s.completed).length;
             const allComplete = completedCount === exerciseSets.length && exerciseSets.length > 0;
             const isCurrent = i === currentIndex;
+            const isSuperset = pe.supersetGroup != null;
+            const prevSameGroup = i > 0 && sorted[i - 1].supersetGroup === pe.supersetGroup && isSuperset;
+            const nextSameGroup = i < sorted.length - 1 && sorted[i + 1].supersetGroup === pe.supersetGroup && isSuperset;
+            const isGroupStart = isSuperset && !prevSameGroup;
 
             return (
-              <button
-                key={pe.id}
-                onClick={() => { onSelect(i); setOpen(false); }}
-                className={`w-full text-left flex items-center flex-wrap gap-3 px-3 py-2.5 rounded-md transition-colors ${
-                  isCurrent ? "bg-primary/10 border border-primary/30" : "hover-elevate"
-                }`}
-                data-testid={`button-select-exercise-${i}`}
-              >
-                <span className="text-xs text-muted-foreground w-5 text-center">{i + 1}</span>
-                <div className="flex-1 min-w-0">
-                  <p className={`text-sm truncate ${allComplete ? "text-muted-foreground line-through" : ""}`}>
-                    {exercise?.name || "Exercise"}
-                  </p>
-                  <p className="text-[10px] text-muted-foreground">{pe.sets}x{pe.reps}</p>
-                </div>
-                {allComplete && <Check className="h-4 w-4 text-primary shrink-0" />}
-                {!allComplete && completedCount > 0 && (
-                  <span className="text-[10px] text-muted-foreground">{completedCount}/{pe.sets}</span>
+              <div key={pe.id}>
+                {isGroupStart && (
+                  <div className="flex items-center gap-1 px-3 pt-2 pb-1" data-testid={`label-superset-${pe.supersetGroup}`}>
+                    <Link2 className="h-3 w-3 text-primary" />
+                    <span className="text-[10px] font-semibold text-primary uppercase tracking-wide">Superset</span>
+                  </div>
                 )}
-              </button>
+                <button
+                  onClick={() => { onSelect(i); setOpen(false); }}
+                  className={`w-full text-left flex items-center flex-wrap gap-3 px-3 py-2.5 rounded-md transition-colors ${
+                    isCurrent ? "bg-primary/10 border border-primary/30" : "hover-elevate"
+                  } ${isSuperset ? "ml-3 border-l-2 border-primary/30" : ""}`}
+                  data-testid={`button-select-exercise-${i}`}
+                >
+                  <span className="text-xs text-muted-foreground w-5 text-center">{i + 1}</span>
+                  <div className="flex-1 min-w-0">
+                    <p className={`text-sm truncate ${allComplete ? "text-muted-foreground line-through" : ""}`}>
+                      {exercise?.name || "Exercise"}
+                    </p>
+                    <p className="text-[10px] text-muted-foreground">{pe.sets}x{pe.reps}</p>
+                  </div>
+                  {allComplete && <Check className="h-4 w-4 text-primary shrink-0" />}
+                  {!allComplete && completedCount > 0 && (
+                    <span className="text-[10px] text-muted-foreground">{completedCount}/{pe.sets}</span>
+                  )}
+                </button>
+              </div>
             );
           })}
         </div>
