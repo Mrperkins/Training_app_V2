@@ -1881,6 +1881,68 @@ Use evidence-based exercise selection. Include compound movements first, then is
     }
   });
 
+  app.get("/api/user-programs/:userProgramId/swaps", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const userProgramId = parseInt(req.params.userProgramId as string);
+      if (isNaN(userProgramId)) return res.status(400).json({ message: "Invalid user program ID" });
+      const userProgram = await storage.getUserProgram(userProgramId);
+      if (!userProgram || userProgram.userId !== userId) {
+        return res.status(404).json({ message: "Program not found" });
+      }
+      const swaps = await storage.getExerciseSwaps(userProgramId, userId);
+      res.json(swaps);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/user-programs/:userProgramId/swaps", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const userProgramId = parseInt(req.params.userProgramId as string);
+      if (isNaN(userProgramId)) return res.status(400).json({ message: "Invalid user program ID" });
+      const userProgram = await storage.getUserProgram(userProgramId);
+      if (!userProgram || userProgram.userId !== userId) {
+        return res.status(404).json({ message: "Program not found" });
+      }
+      const { programExerciseId, originalExerciseId, replacementExerciseId, reason } = req.body;
+      if (!programExerciseId || !originalExerciseId || !replacementExerciseId) {
+        return res.status(400).json({ message: "programExerciseId, originalExerciseId, and replacementExerciseId are required" });
+      }
+      const swap = await storage.createExerciseSwap({
+        userId,
+        userProgramId,
+        programExerciseId,
+        originalExerciseId,
+        replacementExerciseId,
+        reason: reason || null,
+      });
+      res.json(swap);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.delete("/api/user-programs/:userProgramId/swaps/:programExerciseId", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const userProgramId = parseInt(req.params.userProgramId as string);
+      const programExerciseId = parseInt(req.params.programExerciseId as string);
+      if (isNaN(userProgramId) || isNaN(programExerciseId)) {
+        return res.status(400).json({ message: "Invalid IDs" });
+      }
+      const userProgram = await storage.getUserProgram(userProgramId);
+      if (!userProgram || userProgram.userId !== userId) {
+        return res.status(404).json({ message: "Program not found" });
+      }
+      await storage.deleteExerciseSwapByProgramExercise(programExerciseId, userProgramId, userId);
+      res.json({ success: true });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
   app.post("/api/video-coach/analyze", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);

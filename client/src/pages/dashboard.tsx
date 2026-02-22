@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLocation } from "wouter";
-import { Dumbbell, TrendingUp, Scale, Clock, Flame, ChevronRight, Target, Zap, Activity, Heart, LayoutGrid, Beaker, User, Trophy, UtensilsCrossed, ClipboardCheck, Video, Music, Shield, Wrench, Battery } from "lucide-react";
+import { Dumbbell, TrendingUp, Scale, Clock, Flame, ChevronRight, Target, Zap, Activity, Heart, LayoutGrid, Beaker, User, Trophy, UtensilsCrossed, ClipboardCheck, Video, Music, Shield, Wrench, Battery, Repeat } from "lucide-react";
 import { WeeklyCheckinCard } from "@/components/weekly-checkin-card";
 
 interface DashboardData {
@@ -395,6 +395,7 @@ export default function Dashboard() {
             { href: "/recovery-score", icon: Battery, label: "Wellness", desc: "Readiness score", color: "bg-green-500/10", iconColor: "text-green-500", testId: "card-wellness-link" },
             { href: "/workout-music", icon: Music, label: "Music", desc: "Workout playlists", color: "bg-fuchsia-500/10", iconColor: "text-fuchsia-500", testId: "card-music-link" },
             { href: "/ai-spotter", icon: Shield, label: "AI Spotter", desc: "Form guardian", color: "bg-rose-500/10", iconColor: "text-rose-500", testId: "card-spotter-link" },
+            { href: "/customize-plan", icon: Repeat, label: "Customize Plan", desc: "Swap exercises", color: "bg-indigo-500/10", iconColor: "text-indigo-500", testId: "card-customize-link" },
             { href: "/program-builder", icon: Wrench, label: "Build Program", desc: "Custom workouts", color: "bg-sky-500/10", iconColor: "text-sky-500", testId: "card-builder-link" },
             { href: "/profile", icon: User, label: "Profile", desc: "Goals & macros", color: "bg-slate-500/10", iconColor: "text-slate-500", testId: "card-profile-link" },
           ].map((item) => (

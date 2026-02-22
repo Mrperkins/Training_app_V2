@@ -269,6 +269,21 @@ export const insertNutritionLogSchema = createInsertSchema(nutritionLogs).omit({
 export type NutritionLog = typeof nutritionLogs.$inferSelect;
 export type InsertNutritionLog = z.infer<typeof insertNutritionLogSchema>;
 
+export const exerciseSwaps = pgTable("exercise_swaps", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  userProgramId: integer("user_program_id").notNull().references(() => userPrograms.id),
+  programExerciseId: integer("program_exercise_id").notNull().references(() => programExercises.id),
+  originalExerciseId: integer("original_exercise_id").notNull().references(() => exercises.id),
+  replacementExerciseId: integer("replacement_exercise_id").notNull().references(() => exercises.id),
+  reason: text("reason"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertExerciseSwapSchema = createInsertSchema(exerciseSwaps).omit({ id: true, createdAt: true });
+export type ExerciseSwap = typeof exerciseSwaps.$inferSelect;
+export type InsertExerciseSwap = z.infer<typeof insertExerciseSwapSchema>;
+
 export const insertCardioProfileSchema = createInsertSchema(cardioProfiles).omit({ id: true });
 export const insertVo2TestResultSchema = createInsertSchema(vo2TestResults).omit({ id: true, recordedAt: true });
 export const insertCardioPlanSchema = createInsertSchema(cardioPlans).omit({ id: true, createdAt: true });

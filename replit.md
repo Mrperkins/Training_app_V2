@@ -4,6 +4,15 @@
 A comprehensive fitness tracking app with evidence-based Powerbuilding and Fundamentals programs. Features AI-powered video coaching with real-time form analysis, smart progressive overload, recovery guidance, volume tracking, body composition analysis, nutrition logging, and gamified challenges.
 
 ## Recent Changes
+- **Feb 22 2026 (Session 13 - Exercise Customization)**: Workout plan customization with evidence-based exercise substitutions:
+  - Schema: Added exerciseSwaps table (userId, userProgramId, programExerciseId, originalExerciseId, replacementExerciseId, reason)
+  - Backend: GET/POST/DELETE /api/user-programs/:id/swaps endpoints for persistent swap management
+  - Seed Data: Added 11 new exercises from PDF guidelines, updated alternatives for existing exercises (Lying Leg Curl, Military Press, Cable Flye, etc.)
+  - Enhanced ExerciseSwapDialog: "Recommended Substitutions" (evidence-based from PDF) vs "Other Alternatives" (same muscle group), search, swap status indicator, reset button
+  - Customize Plan Page: /customize-plan with collapsible workout days, per-exercise swap management, swap count badges
+  - Persistent Swaps: Workout page loads swaps from API (replaces local state), swaps persist across sessions
+  - Dashboard: Added "Customize Plan" quick link card
+  - Files: customize-plan.tsx, updated workout.tsx, seed.ts, storage.ts, routes.ts, schema.ts
 - **Feb 22 2026 (Session 12 - Pricing & Tiers)**: Implemented freemium pricing model and weekly AI check-in system:
   - Schema: Added subscriptionTier (free/pro/elite/lifetime), lastFormCheckDate, formCheckCredits to userProfiles table
   - Backend: GET/PATCH /api/subscription endpoints, tier-based feature gating, 7-day cooldown on /api/video-coach/analyze with 429 response

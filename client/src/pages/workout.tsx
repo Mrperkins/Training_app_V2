@@ -8,7 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useLocation } from "wouter";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import type { ProgramWorkout, ProgramExercise, Exercise, SetLog } from "@shared/schema";
+import type { ProgramWorkout, ProgramExercise, Exercise, SetLog, ExerciseSwap } from "@shared/schema";
 import { ArrowLeft, Check, Dumbbell, Play, RotateCcw, Info, ChevronRight, Timer, X, TrendingUp, TrendingDown, Minus, AlertTriangle, Link2, Share2, Video, Repeat, MessageSquare, Volume2, Flame, Copy } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -99,64 +99,141 @@ function ConfettiEffect() {
   );
 }
 
-function ExerciseSwapDialog({ currentExercise, exercises, onSwap }: {
+function ExerciseSwapDialog({ currentExercise, exercises, onSwap, isSwapped, onReset }: {
   currentExercise: Exercise;
   exercises: Exercise[];
-  onSwap: (newExerciseId: number) => void;
+  onSwap: (newExerciseId: number, reason?: string) => void;
+  isSwapped?: boolean;
+  onReset?: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const alternatives = exercises.filter(
-    e => e.muscleGroup === currentExercise.muscleGroup && e.id !== currentExercise.id
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const recommendedNames = currentExercise.alternatives || [];
+  const recommended = exercises.filter(
+    e => recommendedNames.some(alt => alt.toLowerCase() === e.name.toLowerCase()) && e.id !== currentExercise.id
+  );
+  const otherAlternatives = exercises.filter(
+    e => e.muscleGroup === currentExercise.muscleGroup && e.id !== currentExercise.id && !recommended.some(r => r.id === e.id)
   );
 
+  const filteredRecommended = searchQuery
+    ? recommended.filter(e => e.name.toLowerCase().includes(searchQuery.toLowerCase()))
+    : recommended;
+  const filteredOther = searchQuery
+    ? otherAlternatives.filter(e => e.name.toLowerCase().includes(searchQuery.toLowerCase()))
+    : otherAlternatives;
+
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-8 text-xs gap-1.5"
-          data-testid="button-swap-exercise"
-        >
-          <Repeat className="h-3.5 w-3.5" />
-          Swap
-        </Button>
-      </DialogTrigger>
+    <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) setSearchQuery(""); }}>
+      <div className="flex gap-1">
+        <DialogTrigger asChild>
+          <Button
+            variant="outline"
+            size="sm"
+            className={`h-8 text-xs gap-1.5 ${isSwapped ? "border-blue-500/50 text-blue-400" : ""}`}
+            data-testid="button-swap-exercise"
+          >
+            <Repeat className="h-3.5 w-3.5" />
+            {isSwapped ? "Swapped" : "Swap"}
+          </Button>
+        </DialogTrigger>
+        {isSwapped && onReset && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-8 text-xs gap-1 text-muted-foreground hover:text-foreground"
+            onClick={onReset}
+            data-testid="button-reset-swap"
+          >
+            <RotateCcw className="h-3 w-3" />
+            Reset
+          </Button>
+        )}
+      </div>
       <DialogContent className="max-h-[80vh] overflow-y-auto" data-testid="dialog-swap-exercise">
         <DialogHeader>
           <DialogTitle>Swap Exercise</DialogTitle>
         </DialogHeader>
         <p className="text-sm text-muted-foreground">
-          Alternatives for {currentExercise.muscleGroup.replace(/_/g, " ")}
+          Replace <span className="font-medium text-foreground">{currentExercise.name}</span>
         </p>
-        <div className="space-y-2 mt-2">
-          {alternatives.length === 0 && (
-            <p className="text-sm text-muted-foreground italic">No alternatives available.</p>
-          )}
-          {alternatives.map(alt => (
-            <div
-              key={alt.id}
-              className="flex items-center justify-between gap-2 flex-wrap rounded-md border border-border p-3"
-            >
-              <div className="min-w-0">
-                <p className="text-sm font-medium truncate">{alt.name}</p>
-                {alt.equipment && (
-                  <p className="text-xs text-muted-foreground">{alt.equipment}</p>
-                )}
-              </div>
-              <Button
-                size="sm"
-                onClick={() => {
-                  onSwap(alt.id);
-                  setOpen(false);
-                }}
-                data-testid={`button-select-swap-${alt.id}`}
-              >
-                Select
-              </Button>
+        <Input
+          placeholder="Search exercises..."
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          className="mt-2"
+          data-testid="input-swap-search"
+        />
+        {filteredRecommended.length > 0 && (
+          <div className="mt-3">
+            <p className="text-xs font-bold uppercase tracking-wider text-emerald-400 mb-2">
+              Recommended Substitutions
+            </p>
+            <div className="space-y-2">
+              {filteredRecommended.map(alt => (
+                <div
+                  key={alt.id}
+                  className="flex items-center justify-between gap-2 flex-wrap rounded-md border border-emerald-500/30 bg-emerald-500/5 p-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium truncate">{alt.name}</p>
+                    <p className="text-xs text-muted-foreground">{alt.equipment} · Similar movement pattern</p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="border-emerald-500/50 hover:bg-emerald-500/10"
+                    onClick={() => {
+                      onSwap(alt.id, "Recommended substitution");
+                      setOpen(false);
+                      setSearchQuery("");
+                    }}
+                    data-testid={`button-select-swap-recommended-${alt.id}`}
+                  >
+                    Select
+                  </Button>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
+          </div>
+        )}
+        {filteredOther.length > 0 && (
+          <div className="mt-3">
+            <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-2">
+              Other {currentExercise.muscleGroup.replace(/_/g, " ")} exercises
+            </p>
+            <div className="space-y-2">
+              {filteredOther.map(alt => (
+                <div
+                  key={alt.id}
+                  className="flex items-center justify-between gap-2 flex-wrap rounded-md border border-border p-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium truncate">{alt.name}</p>
+                    {alt.equipment && (
+                      <p className="text-xs text-muted-foreground">{alt.equipment}</p>
+                    )}
+                  </div>
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      onSwap(alt.id, "User preference");
+                      setOpen(false);
+                      setSearchQuery("");
+                    }}
+                    data-testid={`button-select-swap-${alt.id}`}
+                  >
+                    Select
+                  </Button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        {filteredRecommended.length === 0 && filteredOther.length === 0 && (
+          <p className="text-sm text-muted-foreground italic mt-2">No alternatives found.</p>
+        )}
       </DialogContent>
     </Dialog>
   );
@@ -366,7 +443,6 @@ export default function Workout() {
   const [elapsed, setElapsed] = useState(0);
   const [showRestTimer, setShowRestTimer] = useState(false);
   const [restDuration, setRestDuration] = useState(120);
-  const [exerciseSwaps, setExerciseSwaps] = useState<Record<number, number>>({});
   const [exerciseNotes, setExerciseNotes] = useState<Record<number, string>>({});
   const [showNotes, setShowNotes] = useState(false);
   const [showConfetti, setShowConfetti] = useState(false);
@@ -411,8 +487,38 @@ export default function Workout() {
   exercises?.forEach(e => exerciseMap.set(e.id, e));
 
   const programId = activeProgram?.programId;
+  const userProgramId = activeProgram?.id;
   const currentWeek = activeProgram?.currentWeek || 1;
   const currentDay = activeProgram?.currentDay || 1;
+
+  const { data: persistedSwaps } = useQuery<ExerciseSwap[]>({
+    queryKey: ["/api/user-programs", userProgramId, "swaps"],
+    enabled: !!userProgramId,
+  });
+
+  const exerciseSwaps = useMemo(() => {
+    const map: Record<number, number> = {};
+    persistedSwaps?.forEach(s => { map[s.programExerciseId] = s.replacementExerciseId; });
+    return map;
+  }, [persistedSwaps]);
+
+  const swapMutation = useMutation({
+    mutationFn: async ({ programExerciseId, originalExerciseId, replacementExerciseId, reason }: { programExerciseId: number; originalExerciseId: number; replacementExerciseId: number; reason?: string }) => {
+      return apiRequest("POST", `/api/user-programs/${userProgramId}/swaps`, { programExerciseId, originalExerciseId, replacementExerciseId, reason });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/user-programs", userProgramId, "swaps"] });
+    },
+  });
+
+  const resetSwapMutation = useMutation({
+    mutationFn: async (programExerciseId: number) => {
+      return apiRequest("DELETE", `/api/user-programs/${userProgramId}/swaps/${programExerciseId}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/user-programs", userProgramId, "swaps"] });
+    },
+  });
 
   const { data: workouts } = useQuery<ProgramWorkout[]>({
     queryKey: ["/api/programs", programId, "workouts"],
@@ -770,12 +876,21 @@ export default function Workout() {
                   <Video className="h-3.5 w-3.5" />
                   Form Check
                 </Button>
-                {exercises && (
+                {exercises && currentPE && (
                   <ExerciseSwapDialog
-                    currentExercise={currentExercise}
+                    currentExercise={exerciseMap.get(currentPE.exerciseId) || currentExercise}
                     exercises={exercises}
-                    onSwap={(newExerciseId) => {
-                      setExerciseSwaps(prev => ({ ...prev, [currentPE.id]: newExerciseId }));
+                    isSwapped={!!exerciseSwaps[currentPE.id]}
+                    onSwap={(newExerciseId, reason) => {
+                      swapMutation.mutate({
+                        programExerciseId: currentPE.id,
+                        originalExerciseId: currentPE.exerciseId,
+                        replacementExerciseId: newExerciseId,
+                        reason,
+                      });
+                    }}
+                    onReset={() => {
+                      resetSwapMutation.mutate(currentPE.id);
                     }}
                   />
                 )}

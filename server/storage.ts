@@ -4,7 +4,7 @@ import {
   exercises, programs, programWorkouts, programExercises,
   userPrograms, workoutLogs, setLogs, bodyComposition, dailyCheckIns,
   cardioProfiles, vo2TestResults, cardioPlans, creatineLogs, userProfiles,
-  progressPhotos, recompSnapshots, nutritionLogs,
+  progressPhotos, recompSnapshots, nutritionLogs, exerciseSwaps,
   type Exercise, type InsertExercise,
   type Program, type InsertProgram,
   type ProgramWorkout, type InsertProgramWorkout,
@@ -22,6 +22,7 @@ import {
   type ProgressPhoto, type InsertProgressPhoto,
   type RecompSnapshot, type InsertRecompSnapshot,
   type NutritionLog, type InsertNutritionLog,
+  type ExerciseSwap, type InsertExerciseSwap,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -103,6 +104,11 @@ export interface IStorage {
 
   updateUserSubscriptionTier(userId: string, tier: string): Promise<UserProfile>;
   recordFormCheck(userId: string): Promise<UserProfile>;
+
+  getExerciseSwaps(userProgramId: number, userId: string): Promise<ExerciseSwap[]>;
+  createExerciseSwap(data: InsertExerciseSwap): Promise<ExerciseSwap>;
+  deleteExerciseSwap(id: number, userId: string): Promise<void>;
+  deleteExerciseSwapByProgramExercise(programExerciseId: number, userProgramId: number, userId: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -464,6 +470,40 @@ export class DatabaseStorage implements IStorage {
       .values({ userId, lastFormCheckDate: new Date(), formCheckCredits: 0 })
       .returning();
     return created;
+  }
+
+  async getExerciseSwaps(userProgramId: number, userId: string): Promise<ExerciseSwap[]> {
+    return db.select().from(exerciseSwaps).where(
+      and(eq(exerciseSwaps.userProgramId, userProgramId), eq(exerciseSwaps.userId, userId))
+    );
+  }
+
+  async createExerciseSwap(data: InsertExerciseSwap): Promise<ExerciseSwap> {
+    await db.delete(exerciseSwaps).where(
+      and(
+        eq(exerciseSwaps.userProgramId, data.userProgramId),
+        eq(exerciseSwaps.programExerciseId, data.programExerciseId),
+        eq(exerciseSwaps.userId, data.userId)
+      )
+    );
+    const [created] = await db.insert(exerciseSwaps).values(data).returning();
+    return created;
+  }
+
+  async deleteExerciseSwap(id: number, userId: string): Promise<void> {
+    await db.delete(exerciseSwaps).where(
+      and(eq(exerciseSwaps.id, id), eq(exerciseSwaps.userId, userId))
+    );
+  }
+
+  async deleteExerciseSwapByProgramExercise(programExerciseId: number, userProgramId: number, userId: string): Promise<void> {
+    await db.delete(exerciseSwaps).where(
+      and(
+        eq(exerciseSwaps.programExerciseId, programExerciseId),
+        eq(exerciseSwaps.userProgramId, userProgramId),
+        eq(exerciseSwaps.userId, userId)
+      )
+    );
   }
 }
 

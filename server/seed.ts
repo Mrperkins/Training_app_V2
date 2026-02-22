@@ -51,7 +51,7 @@ const EXERCISES: ExerciseDef[] = [
   { name: "Pec Flye", muscleGroup: "chest", equipment: "machine", alternatives: ["Cable flye"] },
   { name: "Standing Calf Raise", muscleGroup: "calves", equipment: "machine", alternatives: ["Seated calf raise", "Leg press calf press"] },
   { name: "Seated Calf Raise", muscleGroup: "calves", equipment: "machine", alternatives: ["Standing calf raise", "Leg press calf press"] },
-  { name: "Romanian Deadlift", muscleGroup: "hamstrings", equipment: "barbell", alternatives: ["Good Morning"] },
+  { name: "Romanian Deadlift", muscleGroup: "hamstrings", equipment: "barbell", alternatives: ["Glute Ham Raise", "Good Morning", "Stiff-leg deadlift"] },
   { name: "Dumbbell Shrug", muscleGroup: "traps", equipment: "dumbbells", alternatives: ["T-bar shrug", "Smith machine shrug"] },
   { name: "Band Pull-Apart", muscleGroup: "shoulders", equipment: "band", alternatives: ["Bent over reverse dumbbell flye", "Reverse cable crossover"] },
   { name: "Good Morning", muscleGroup: "hamstrings", equipment: "barbell", alternatives: ["RDL", "Stiff-leg deadlift"] },
@@ -91,24 +91,24 @@ const EXERCISES: ExerciseDef[] = [
   { name: "Reverse Pec Deck", muscleGroup: "shoulders", equipment: "machine" },
   { name: "Cable Lateral Raise", muscleGroup: "shoulders", equipment: "cable" },
   { name: "Dumbbell Row", muscleGroup: "back", equipment: "dumbbells" },
-  { name: "Dumbbell Walking Lunge", muscleGroup: "quads", equipment: "dumbbells" },
-  { name: "Assisted Dip", muscleGroup: "chest", equipment: "machine" },
+  { name: "Dumbbell Walking Lunge", muscleGroup: "quads", equipment: "dumbbells", alternatives: ["Single Leg Dumbbell Hip Thrust", "Reverse Lunge"] },
+  { name: "Assisted Dip", muscleGroup: "chest", equipment: "machine", alternatives: ["Decline Dumbbell Press", "Decline Barbell Press"] },
   { name: "Single-Arm Cable Curl", muscleGroup: "biceps", equipment: "cable" },
   { name: "Neutral-Grip Pulldown", muscleGroup: "back", equipment: "cable" },
-  { name: "Lying Leg Curl", muscleGroup: "hamstrings", equipment: "machine" },
+  { name: "Lying Leg Curl", muscleGroup: "hamstrings", equipment: "machine", alternatives: ["Dumbbell Leg Curl", "Seated leg curl"] },
   { name: "Seated Face Pull", muscleGroup: "shoulders", equipment: "cable" },
   { name: "Single-Arm Rope Tricep Extension", muscleGroup: "triceps", equipment: "cable" },
   { name: "Lat Pulldown", muscleGroup: "back", equipment: "cable" },
-  { name: "Military Press", muscleGroup: "shoulders", equipment: "barbell" },
-  { name: "Cable Flye", muscleGroup: "chest", equipment: "cable" },
+  { name: "Military Press", muscleGroup: "shoulders", equipment: "barbell", alternatives: ["Standing Dumbbell Shoulder Press", "Dumbbell Seated Shoulder Press"] },
+  { name: "Cable Flye", muscleGroup: "chest", equipment: "cable", alternatives: ["Dumbbell Fly", "Pec Deck"] },
   { name: "Dumbbell Supinated Curl", muscleGroup: "biceps", equipment: "dumbbells" },
   { name: "Single-Leg Leg Extension", muscleGroup: "quads", equipment: "machine" },
   { name: "Single-Leg Lying Leg Curl", muscleGroup: "hamstrings", equipment: "machine" },
-  { name: "Machine Seated Hip Abduction", muscleGroup: "glutes", equipment: "machine" },
+  { name: "Machine Seated Hip Abduction", muscleGroup: "glutes", equipment: "machine", alternatives: ["Standing Cable Hip Abduction", "Band lateral walk"] },
   { name: "Crunch", muscleGroup: "core", equipment: "bodyweight" },
   { name: "Plank", muscleGroup: "core", equipment: "bodyweight" },
   { name: "Dumbbell Bench Press", muscleGroup: "chest", equipment: "dumbbells" },
-  { name: "Seated Cable Row", muscleGroup: "back", equipment: "cable" },
+  { name: "Seated Cable Row", muscleGroup: "back", equipment: "cable", alternatives: ["1-Arm Dumbbell Row", "Dumbbell Row"] },
   { name: "Reverse Lunge", muscleGroup: "quads", equipment: "dumbbells" },
   { name: "Behind-the-Neck Lat Pulldown", muscleGroup: "back", equipment: "cable" },
   { name: "Spider Curl", muscleGroup: "biceps", equipment: "dumbbells" },
@@ -126,6 +126,17 @@ const EXERCISES: ExerciseDef[] = [
   { name: "Overhead Dumbbell Tricep Extension", muscleGroup: "triceps", equipment: "dumbbells" },
   { name: "Machine Lateral Raise", muscleGroup: "shoulders", equipment: "machine" },
   { name: "Tricep Dip", muscleGroup: "triceps", equipment: "bodyweight" },
+  { name: "Supinated Pulldown", muscleGroup: "back", equipment: "cable", alternatives: ["Reverse Grip Assisted Pullup", "Chin-Up"] },
+  { name: "Standing Dumbbell Shoulder Press", muscleGroup: "shoulders", equipment: "dumbbells" },
+  { name: "Dumbbell Fly", muscleGroup: "chest", equipment: "dumbbells" },
+  { name: "Decline Dumbbell Press", muscleGroup: "chest", equipment: "dumbbells" },
+  { name: "Decline Barbell Press", muscleGroup: "chest", equipment: "barbell" },
+  { name: "Standing Cable Hip Abduction", muscleGroup: "glutes", equipment: "cable" },
+  { name: "Dumbbell Leg Curl", muscleGroup: "hamstrings", equipment: "dumbbells" },
+  { name: "Dumbbell Standing Calf Raise", muscleGroup: "calves", equipment: "dumbbells" },
+  { name: "Single Leg Dumbbell Hip Thrust", muscleGroup: "glutes", equipment: "dumbbells" },
+  { name: "Assisted Chin-Up", muscleGroup: "back", equipment: "machine", alternatives: ["Assisted pull-up", "Supinated Pulldown"] },
+  { name: "Bent Over Reverse Dumbbell Flye", muscleGroup: "shoulders", equipment: "dumbbells", alternatives: ["Reverse Pec Deck", "Reverse cable flye"] },
 ];
 
 async function createExercises(storage: IStorage): Promise<Map<string, number>> {
@@ -135,12 +146,15 @@ async function createExercises(storage: IStorage): Promise<Map<string, number>> 
     const desc = EXERCISE_DESCRIPTIONS[ex.name];
     const existing = await storage.getExerciseByName(ex.name);
     if (existing) {
-      const updates: Record<string, string | null> = {};
+      const updates: Record<string, any> = {};
       if (!existing.description && desc?.description) {
         updates.description = desc.description;
       }
       if (!existing.instructions && desc?.instructions) {
         updates.instructions = desc.instructions;
+      }
+      if (ex.alternatives && (!existing.alternatives || existing.alternatives.length === 0)) {
+        updates.alternatives = ex.alternatives;
       }
       if (Object.keys(updates).length > 0) {
         await storage.updateExercise(existing.id, updates);

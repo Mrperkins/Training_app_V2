@@ -39,6 +39,7 @@ import ImportProgram from "@/pages/import-program";
 import Privacy from "@/pages/privacy";
 import Terms from "@/pages/terms";
 import Pricing from "@/pages/pricing";
+import CustomizePlan from "@/pages/customize-plan";
 
 function Router() {
   return (
@@ -71,6 +72,7 @@ function Router() {
       <Route path="/challenges" component={Challenges} />
       <Route path="/workout-music" component={WorkoutMusic} />
       <Route path="/ai-spotter" component={AISpotter} />
+      <Route path="/customize-plan" component={CustomizePlan} />
       <Route path="/profile" component={ProfilePage} />
       <Route component={NotFound} />
     </Switch>
