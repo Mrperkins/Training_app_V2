@@ -18,7 +18,8 @@ import Cardio from "@/pages/cardio";
 import CreatinePage from "@/pages/creatine";
 import ProfilePage from "@/pages/profile";
 import RecompQuest from "@/pages/recomp";
-import { Home, Dumbbell, BarChart3, Sun, Moon, Heart, Target, Zap, User, Sparkles } from "lucide-react";
+import AIProgramBuilder from "@/pages/ai-program";
+import { Home, Dumbbell, BarChart3, Sun, Moon, Heart, Target, Zap, User, Sparkles, Brain } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 function Router() {
@@ -36,6 +37,7 @@ function Router() {
       <Route path="/cardio" component={Cardio} />
       <Route path="/creatine" component={CreatinePage} />
       <Route path="/recomp" component={RecompQuest} />
+      <Route path="/ai-program" component={AIProgramBuilder} />
       <Route path="/profile" component={ProfilePage} />
       <Route component={NotFound} />
     </Switch>
@@ -97,7 +99,7 @@ function AppLayout() {
         <div className="max-w-lg mx-auto flex items-center justify-between gap-2 px-4 py-2">
           <div className="flex items-center gap-2">
             <Dumbbell className="h-5 w-5 text-primary" />
-            <span className="font-bold text-sm">NippardTracker</span>
+            <span className="font-bold text-sm">LiftIQ</span>
           </div>
           <div className="flex items-center gap-1">
             <Link href="/profile">

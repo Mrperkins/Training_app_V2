@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLocation } from "wouter";
 import type { Program } from "@shared/schema";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Brain, Sparkles } from "lucide-react";
 
 import programPowerbuilding from "../assets/images/program-powerbuilding.png";
 import programFullbody from "../assets/images/program-fullbody.png";
@@ -53,6 +53,35 @@ export default function Programs() {
       </div>
 
       <div className="space-y-3 px-4">
+        <button
+          className="relative rounded-md overflow-hidden cursor-pointer group w-full text-left"
+          onClick={() => setLocation("/ai-program")}
+          data-testid="card-ai-program-builder"
+        >
+          <div className="aspect-[5/2] relative bg-gradient-to-br from-purple-950 via-indigo-950 to-slate-950">
+            <div className="absolute inset-0 opacity-30">
+              <div className="absolute top-6 right-8 w-28 h-28 rounded-full bg-purple-500/40 blur-3xl" />
+              <div className="absolute bottom-4 left-8 w-20 h-20 rounded-full bg-cyan-500/30 blur-2xl" />
+            </div>
+            <div className="absolute inset-0 flex items-center p-6">
+              <div className="flex items-center gap-4 w-full">
+                <div className="bg-purple-500/20 rounded-2xl p-4">
+                  <Brain className="h-8 w-8 text-purple-400" />
+                </div>
+                <div className="flex-1">
+                  <div className="flex items-center gap-1.5 mb-1">
+                    <Sparkles className="h-3 w-3 text-amber-400" />
+                    <span className="text-[9px] font-bold uppercase tracking-widest text-amber-400">AI Powered</span>
+                  </div>
+                  <h3 className="text-lg font-black text-white">Custom Program Builder</h3>
+                  <p className="text-[11px] text-slate-400 mt-0.5">Answer a few questions, get a personalized plan</p>
+                </div>
+                <ChevronRight className="h-5 w-5 text-slate-500" />
+              </div>
+            </div>
+          </div>
+        </button>
+
         {programs?.map((program) => {
           const isActive = activeProgram?.programId === program.id;
           const heroImage = PROGRAM_IMAGES[program.type];

@@ -1094,5 +1094,183 @@ export async function registerRoutes(
     });
   });
 
+  const aiProgramQuizSchema = z.object({
+    experienceLevel: z.enum(["beginner", "intermediate", "advanced"]),
+    primaryGoal: z.enum(["strength", "hypertrophy", "recomp", "fat_loss", "general_fitness"]),
+    daysPerWeek: z.number().int().min(2).max(6),
+    sessionLengthMin: z.number().int().min(20).max(120),
+    equipment: z.array(z.string()).min(1),
+    includeCardio: z.boolean(),
+    cardioGoal: z.enum(["vo2max", "endurance", "general", "none"]).optional(),
+    cardioDaysPerWeek: z.number().int().min(0).max(5).optional(),
+    currentLifts: z.object({
+      benchPress: z.number().optional(),
+      squat: z.number().optional(),
+      deadlift: z.number().optional(),
+      ohp: z.number().optional(),
+    }).optional(),
+    currentVo2max: z.number().optional(),
+    weakPoints: z.array(z.string()).optional(),
+    injuries: z.string().optional(),
+  });
+
+  app.post("/api/ai-program/generate", async (req, res) => {
+    try {
+      const quiz = aiProgramQuizSchema.parse(req.body);
+
+      const prompt = `You are an expert strength and conditioning coach. Based on the following client profile, create a complete training program.
+
+CLIENT PROFILE:
+- Experience: ${quiz.experienceLevel}
+- Primary Goal: ${quiz.primaryGoal}
+- Training Days/Week: ${quiz.daysPerWeek}
+- Session Length: ${quiz.sessionLengthMin} minutes
+- Equipment: ${quiz.equipment.join(", ")}
+- Include Cardio: ${quiz.includeCardio}
+${quiz.cardioGoal ? `- Cardio Goal: ${quiz.cardioGoal}` : ""}
+${quiz.cardioDaysPerWeek ? `- Cardio Days/Week: ${quiz.cardioDaysPerWeek}` : ""}
+${quiz.currentLifts ? `- Current Lifts (lbs): Bench ${quiz.currentLifts.benchPress || "unknown"}, Squat ${quiz.currentLifts.squat || "unknown"}, Deadlift ${quiz.currentLifts.deadlift || "unknown"}, OHP ${quiz.currentLifts.ohp || "unknown"}` : ""}
+${quiz.currentVo2max ? `- Current VO2max: ${quiz.currentVo2max}` : ""}
+${quiz.weakPoints?.length ? `- Weak Points: ${quiz.weakPoints.join(", ")}` : ""}
+${quiz.injuries ? `- Injuries/Limitations: ${quiz.injuries}` : ""}
+
+Generate a ${quiz.daysPerWeek}-day program for 8 weeks. For each training day, specify exercises with sets, reps, and RPE.
+
+RESPOND IN THIS EXACT JSON FORMAT:
+{
+  "programName": "string - creative program name",
+  "description": "string - 2-3 sentence program description",
+  "totalWeeks": 8,
+  "type": "${quiz.primaryGoal}",
+  "workouts": [
+    {
+      "dayNumber": 1,
+      "dayLabel": "string - e.g. Upper Body A",
+      "exercises": [
+        {
+          "name": "string - exercise name",
+          "muscleGroup": "string - one of: Chest, Back, Shoulders, Biceps, Triceps, Quads, Hamstrings, Glutes, Calves, Core, Full Body",
+          "equipment": "string - one of: Barbell, Dumbbell, Cable, Machine, Bodyweight, Band",
+          "sets": 3,
+          "reps": "8-10",
+          "rpe": 7.5,
+          "restTime": "90s",
+          "notes": "optional technique cue"
+        }
+      ]
+    }
+  ],
+  "cardioSessions": ${quiz.includeCardio ? `[
+    {
+      "dayLabel": "string",
+      "type": "Z2|TEMPO|VO2",
+      "modality": "string",
+      "durationMin": 30,
+      "notes": "string"
+    }
+  ]` : "[]"},
+  "progressionNotes": "string - how to progress week to week"
+}
+
+Use evidence-based exercise selection. Include compound movements first, then isolation. RPE should be appropriate for the experience level. Only use exercises that match the available equipment.`;
+
+      const completion = await openai.chat.completions.create({
+        model: "gpt-4o",
+        messages: [
+          { role: "system", content: "You are an expert strength coach and exercise scientist. Always respond with valid JSON only." },
+          { role: "user", content: prompt },
+        ],
+        max_tokens: 4000,
+        response_format: { type: "json_object" },
+      });
+
+      const resultText = completion.choices[0]?.message?.content || "{}";
+      let program;
+      try {
+        program = JSON.parse(resultText);
+      } catch {
+        return res.status(500).json({ message: "AI returned invalid program data" });
+      }
+
+      res.json({ program, quiz });
+    } catch (e: any) {
+      if (e instanceof z.ZodError) {
+        return res.status(400).json({ message: "Invalid quiz data", errors: e.errors });
+      }
+      console.error("AI program generation error:", e);
+      res.status(500).json({ message: "Failed to generate program" });
+    }
+  });
+
+  app.post("/api/ai-program/save", async (req, res) => {
+    try {
+      const { program } = req.body;
+      if (!program || !program.programName || !Array.isArray(program.workouts) || program.workouts.length === 0) {
+        return res.status(400).json({ message: "Invalid program data" });
+      }
+      for (const w of program.workouts) {
+        if (!w.dayLabel || !Array.isArray(w.exercises)) {
+          return res.status(400).json({ message: "Each workout day must have a label and exercises" });
+        }
+        for (const ex of w.exercises) {
+          if (!ex.name) {
+            return res.status(400).json({ message: "Each exercise must have a name" });
+          }
+        }
+      }
+
+      const createdProgram = await storage.createProgram({
+        name: program.programName,
+        description: program.description || "",
+        daysPerWeek: program.workouts.length,
+        totalWeeks: program.totalWeeks || 8,
+        type: program.type || "custom",
+      });
+
+      for (const workout of program.workouts) {
+        const createdWorkout = await storage.createProgramWorkout({
+          programId: createdProgram.id,
+          weekNumber: 1,
+          dayNumber: workout.dayNumber,
+          dayLabel: workout.dayLabel,
+        });
+
+        for (let i = 0; i < workout.exercises.length; i++) {
+          const ex = workout.exercises[i];
+
+          let exercise = await storage.getExerciseByName(ex.name);
+          if (!exercise) {
+            exercise = await storage.createExercise({
+              name: ex.name,
+              muscleGroup: ex.muscleGroup || "Full Body",
+              equipment: ex.equipment || "Barbell",
+              description: ex.notes || null,
+              instructions: null,
+              videoUrl: null,
+              notes: null,
+              alternatives: null,
+            });
+          }
+
+          await storage.createProgramExercise({
+            programWorkoutId: createdWorkout.id,
+            exerciseId: exercise.id,
+            orderIndex: i,
+            sets: ex.sets || 3,
+            reps: ex.reps || "8-10",
+            rpe: ex.rpe || null,
+            restTime: ex.restTime || null,
+            notes: ex.notes || null,
+          });
+        }
+      }
+
+      res.json({ programId: createdProgram.id, program: createdProgram });
+    } catch (e: any) {
+      console.error("Save AI program error:", e);
+      res.status(500).json({ message: "Failed to save program" });
+    }
+  });
+
   return httpServer;
 }

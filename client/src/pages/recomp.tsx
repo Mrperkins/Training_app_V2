@@ -112,33 +112,33 @@ function BodySilhouette({ muscleXP, selectedRegion, onSelectRegion }: {
 }) {
   const regions: Record<keyof MuscleXP, { path: string; cx: number; cy: number }> = {
     shoulders: {
-      path: "M 85 95 Q 80 85 70 88 Q 60 92 55 100 L 60 108 Q 70 102 80 100 Z M 115 95 Q 120 85 130 88 Q 140 92 145 100 L 140 108 Q 130 102 120 100 Z",
-      cx: 100, cy: 95,
+      path: "M 82 98 Q 78 92 68 90 Q 58 89 52 95 Q 50 99 52 104 L 58 106 Q 62 100 70 97 Q 76 95 82 98 Z M 118 98 Q 122 92 132 90 Q 142 89 148 95 Q 150 99 148 104 L 142 106 Q 138 100 130 97 Q 124 95 118 98 Z",
+      cx: 100, cy: 96,
     },
     chest: {
-      path: "M 80 100 Q 75 108 75 118 Q 80 124 90 124 Q 95 120 100 120 Q 105 120 110 124 Q 120 124 125 118 Q 125 108 120 100 Z",
+      path: "M 82 102 Q 78 107 77 114 Q 78 120 84 123 Q 90 125 96 122 L 100 120 L 104 122 Q 110 125 116 123 Q 122 120 123 114 Q 122 107 118 102 L 100 100 Z",
       cx: 100, cy: 112,
     },
     arms: {
-      path: "M 55 100 Q 48 110 45 125 Q 42 140 40 155 L 48 157 Q 50 142 53 128 Q 56 115 60 108 Z M 145 100 Q 152 110 155 125 Q 158 140 160 155 L 152 157 Q 150 142 147 128 Q 144 115 140 108 Z",
-      cx: 100, cy: 130,
+      path: "M 52 104 Q 46 112 42 124 Q 38 136 36 148 Q 35 155 37 160 L 44 162 Q 44 156 45 148 Q 47 136 50 124 Q 53 114 58 106 Z M 148 104 Q 154 112 158 124 Q 162 136 164 148 Q 165 155 163 160 L 156 162 Q 156 156 155 148 Q 153 136 150 124 Q 147 114 142 106 Z",
+      cx: 100, cy: 133,
     },
     core: {
-      path: "M 82 124 Q 80 135 80 148 Q 82 160 85 168 Q 92 172 100 172 Q 108 172 115 168 Q 118 160 120 148 Q 120 135 118 124 Z",
+      path: "M 84 123 Q 82 130 81 140 Q 80 150 81 160 Q 83 166 88 170 Q 94 173 100 173 Q 106 173 112 170 Q 117 166 119 160 Q 120 150 119 140 Q 118 130 116 123 Z",
       cx: 100, cy: 148,
     },
     back: {
-      path: "M 82 100 Q 78 108 76 118 L 80 124 L 82 124 Q 83 118 84 108 Q 85 102 85 98 Z M 118 100 Q 122 108 124 118 L 120 124 L 118 124 Q 117 118 116 108 Q 115 102 115 98 Z",
-      cx: 100, cy: 112,
+      path: "M 82 102 Q 78 107 77 114 L 78 120 L 82 118 Q 83 112 84 107 L 85 102 Z M 118 102 Q 122 107 123 114 L 122 120 L 118 118 Q 117 112 116 107 L 115 102 Z",
+      cx: 100, cy: 111,
     },
     legs: {
-      path: "M 85 172 Q 82 185 80 200 Q 78 220 76 240 Q 78 250 82 255 L 88 255 Q 90 240 92 220 Q 94 200 95 185 Q 97 178 100 175 Q 103 178 105 185 Q 106 200 108 220 Q 110 240 112 255 L 118 255 Q 122 250 124 240 Q 122 220 120 200 Q 118 185 115 172 Z",
-      cx: 100, cy: 215,
+      path: "M 88 173 Q 85 182 83 195 Q 80 210 78 228 Q 77 240 78 250 Q 80 256 84 258 L 90 258 Q 91 250 92 240 Q 93 225 95 210 Q 96 198 98 188 L 100 180 L 102 188 Q 104 198 105 210 Q 107 225 108 240 Q 109 250 110 258 L 116 258 Q 120 256 122 250 Q 123 240 122 228 Q 120 210 117 195 Q 115 182 112 173 Z",
+      cx: 100, cy: 218,
     },
   };
 
   return (
-    <svg viewBox="30 60 140 210" className="w-full h-full max-h-[400px]" data-testid="svg-body-silhouette">
+    <svg viewBox="25 55 150 220" className="w-full h-full max-h-[400px]" data-testid="svg-body-silhouette">
       <defs>
         {Object.entries(muscleXP).map(([region, xp]) => (
           <filter key={`glow-${region}`} id={`glow-${region}`}>
@@ -146,13 +146,10 @@ function BodySilhouette({ muscleXP, selectedRegion, onSelectRegion }: {
             <feComposite in="SourceGraphic" in2="blur" operator="over" />
           </filter>
         ))}
-        <linearGradient id="bodyBg" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#1e1b4b" />
-          <stop offset="100%" stopColor="#0f172a" />
-        </linearGradient>
       </defs>
 
-      <ellipse cx="100" cy="72" rx="18" ry="20" fill="#334155" stroke="#475569" strokeWidth="0.5" />
+      <ellipse cx="100" cy="72" rx="14" ry="16" fill="#334155" stroke="#475569" strokeWidth="0.5" />
+      <line x1="100" y1="88" x2="100" y2="100" stroke="#475569" strokeWidth="3" strokeLinecap="round" />
 
       {Object.entries(regions).map(([regionId, { path }]) => {
         const xp = muscleXP[regionId as keyof MuscleXP] || 0;

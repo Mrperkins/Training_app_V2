@@ -1,9 +1,18 @@
-# NippardTracker - Fitness Tracking App
+# LiftIQ - Fitness Tracking App
 
 ## Overview
 A comprehensive fitness tracking app built around Jeff Nippard's Powerbuilding 4x/week and Fundamentals programs. Users can select programs, log workouts with weights/reps/RPE, receive progressive overload suggestions, and track body composition.
 
 ## Recent Changes
+- **Feb 22 2026 (Session 7)**: Renamed app to LiftIQ, improved body silhouette posture, added AI Program Builder:
+  - Renamed app from NippardTracker to LiftIQ (header, branding)
+  - Redesigned SVG body silhouette with natural athletic posture (wider shoulders, relaxed arms, balanced legs)
+  - AI Program Builder: multi-step quiz (experience, goals, schedule, equipment, lifts, cardio, details)
+  - OpenAI generates complete structured programs with exercises, sets, reps, RPE, cardio sessions
+  - Generated programs saved as real DB programs (exercises, program_workouts, program_exercises)
+  - Program preview UI with expandable days, cardio section, progression notes
+  - Save & start program flow navigates to program detail page
+  - Accessible from Programs page via prominent AI-powered card
 - **Feb 21 2026 (Session 6)**: Added Body Recomp Quest - gamified body composition analyzer:
   - SVG body silhouette with 6 muscle regions (shoulders, chest, arms, core, back, legs) that glow/scale based on workout XP
   - RPG-style muscle XP system computed from actual workout volume (weight × reps × 0.1)
@@ -64,6 +73,7 @@ A comprehensive fitness tracking app built around Jeff Nippard's Powerbuilding 4
 - `client/src/pages/cardio.tsx` - VO2max cardio training system
 - `client/src/pages/profile.tsx` - Profile page with guided questionnaire and dashboard
 - `client/src/pages/recomp.tsx` - Body Recomp Quest with SVG silhouette, gamification, photo upload, AI analysis
+- `client/src/pages/ai-program.tsx` - AI Program Builder with multi-step quiz and program preview
 - `server/replit_integrations/image/client.ts` - OpenAI client for AI integrations
 
 ### Programs
