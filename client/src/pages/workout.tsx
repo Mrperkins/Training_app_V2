@@ -13,6 +13,26 @@ import { ArrowLeft, Check, Dumbbell, Play, RotateCcw, Info, ChevronRight, Timer,
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 
+import imgChest from "@/assets/images/exercise-chest.jpg";
+import imgBack from "@/assets/images/exercise-back.jpg";
+import imgShoulders from "@/assets/images/exercise-shoulders.jpg";
+import imgQuads from "@/assets/images/exercise-quads.jpg";
+import imgHamstrings from "@/assets/images/exercise-hamstrings.jpg";
+import imgGlutes from "@/assets/images/exercise-glutes.jpg";
+import imgBiceps from "@/assets/images/exercise-biceps.jpg";
+import imgTriceps from "@/assets/images/exercise-triceps.jpg";
+import imgCore from "@/assets/images/exercise-core.jpg";
+import imgCalves from "@/assets/images/exercise-calves.jpg";
+import imgTraps from "@/assets/images/exercise-traps.jpg";
+import imgDefault from "@/assets/images/exercise-default.jpg";
+
+const MUSCLE_IMAGES: Record<string, string> = {
+  chest: imgChest, back: imgBack, shoulders: imgShoulders,
+  quads: imgQuads, hamstrings: imgHamstrings, glutes: imgGlutes,
+  biceps: imgBiceps, triceps: imgTriceps, core: imgCore,
+  calves: imgCalves, traps: imgTraps, full_body: imgDefault,
+};
+
 interface SetEntry {
   setNumber: number;
   weight: string;
@@ -857,14 +877,25 @@ export default function Workout() {
             />
           )}
 
-          <div className="px-4 pt-4 pb-2">
+          <div className="relative">
+            <div className="aspect-[3/1] relative overflow-hidden">
+              <img
+                src={MUSCLE_IMAGES[currentExercise.muscleGroup] || imgDefault}
+                alt={currentExercise.muscleGroup}
+                className="absolute inset-0 w-full h-full object-cover"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-background via-background/60 to-background/20" />
+              <div className="absolute top-3 left-3">
+                <Badge className="bg-white/15 text-white border-0 text-[9px] font-bold uppercase tracking-wider backdrop-blur-sm">
+                  {currentExercise.muscleGroup.replace(/_/g, " ")}
+                </Badge>
+              </div>
+            </div>
+          </div>
+
+          <div className="px-4 -mt-8 relative z-10 pb-2">
             <div className="flex items-start justify-between gap-2 flex-wrap">
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 mb-1">
-                  <Badge className="bg-destructive/15 text-destructive border-destructive/20 text-[10px] uppercase tracking-wider font-semibold">
-                    {currentExercise.muscleGroup.replace(/_/g, " ")}
-                  </Badge>
-                </div>
                 <h2 className="text-xl font-black tracking-tight" data-testid="text-current-exercise">{currentExercise.name}</h2>
                 <p className="text-xs text-muted-foreground mt-0.5">{currentPE.sets} sets x {currentPE.reps} reps{currentPE.rpe ? ` @ RPE ${currentPE.rpe}` : ""}</p>
               </div>

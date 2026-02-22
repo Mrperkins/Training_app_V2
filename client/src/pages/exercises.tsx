@@ -8,6 +8,26 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { Exercise, SetLog } from "@shared/schema";
 import { Dumbbell, Search, ChevronDown, ChevronUp, X, Video, Info, ArrowRight, ExternalLink } from "lucide-react";
 
+import imgChest from "@/assets/images/exercise-chest.jpg";
+import imgBack from "@/assets/images/exercise-back.jpg";
+import imgShoulders from "@/assets/images/exercise-shoulders.jpg";
+import imgQuads from "@/assets/images/exercise-quads.jpg";
+import imgHamstrings from "@/assets/images/exercise-hamstrings.jpg";
+import imgGlutes from "@/assets/images/exercise-glutes.jpg";
+import imgBiceps from "@/assets/images/exercise-biceps.jpg";
+import imgTriceps from "@/assets/images/exercise-triceps.jpg";
+import imgCore from "@/assets/images/exercise-core.jpg";
+import imgCalves from "@/assets/images/exercise-calves.jpg";
+import imgTraps from "@/assets/images/exercise-traps.jpg";
+import imgDefault from "@/assets/images/exercise-default.jpg";
+
+const MUSCLE_IMAGES: Record<string, string> = {
+  chest: imgChest, back: imgBack, shoulders: imgShoulders,
+  quads: imgQuads, hamstrings: imgHamstrings, glutes: imgGlutes,
+  biceps: imgBiceps, triceps: imgTriceps, core: imgCore,
+  calves: imgCalves, traps: imgTraps, full_body: imgDefault,
+};
+
 const MUSCLE_GROUP_LABELS: Record<string, string> = {
   chest: "Chest",
   back: "Back",
@@ -306,14 +326,21 @@ export default function ExercisesPage() {
             >
               <CardHeader className="py-3 pb-2">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <MuscleGroupDot muscleGroup={exercise.muscleGroup} />
-                    <CardTitle className="text-sm truncate">{exercise.name}</CardTitle>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0">
+                      <img
+                        src={MUSCLE_IMAGES[exercise.muscleGroup] || imgDefault}
+                        alt={exercise.muscleGroup}
+                        className="w-full h-full object-cover"
+                        loading="lazy"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <CardTitle className="text-sm truncate">{exercise.name}</CardTitle>
+                      <p className="text-[10px] text-muted-foreground capitalize">{exercise.muscleGroup.replace(/_/g, " ")}</p>
+                    </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <Badge variant="secondary" className="text-xs">
-                      {MUSCLE_GROUP_LABELS[exercise.muscleGroup] || exercise.muscleGroup}
-                    </Badge>
                     {isExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
                   </div>
                 </div>

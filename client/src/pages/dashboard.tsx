@@ -10,6 +10,34 @@ import { useState, useMemo } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { Exercise } from "@shared/schema";
 
+import imgChest from "@/assets/images/exercise-chest.jpg";
+import imgBack from "@/assets/images/exercise-back.jpg";
+import imgShoulders from "@/assets/images/exercise-shoulders.jpg";
+import imgQuads from "@/assets/images/exercise-quads.jpg";
+import imgHamstrings from "@/assets/images/exercise-hamstrings.jpg";
+import imgGlutes from "@/assets/images/exercise-glutes.jpg";
+import imgBiceps from "@/assets/images/exercise-biceps.jpg";
+import imgTriceps from "@/assets/images/exercise-triceps.jpg";
+import imgCore from "@/assets/images/exercise-core.jpg";
+import imgCalves from "@/assets/images/exercise-calves.jpg";
+import imgTraps from "@/assets/images/exercise-traps.jpg";
+import imgDefault from "@/assets/images/exercise-default.jpg";
+
+const MUSCLE_IMAGES: Record<string, string> = {
+  chest: imgChest,
+  back: imgBack,
+  shoulders: imgShoulders,
+  quads: imgQuads,
+  hamstrings: imgHamstrings,
+  glutes: imgGlutes,
+  biceps: imgBiceps,
+  triceps: imgTriceps,
+  core: imgCore,
+  calves: imgCalves,
+  traps: imgTraps,
+  full_body: imgDefault,
+};
+
 interface DashboardData {
   activeProgram: any;
   program: any;
@@ -245,7 +273,7 @@ export default function Dashboard() {
           {data.todayExercises.length > 0 && (
             <div className="px-4 space-y-3 animate-fade-in-up stagger-2">
               {data.todayExercises.map((ex, i) => {
-                const exerciseData = exerciseMap.get(ex.name);
+                const muscleImg = MUSCLE_IMAGES[ex.muscleGroup] || imgDefault;
                 return (
                   <Card
                     key={ex.id}
@@ -253,19 +281,24 @@ export default function Dashboard() {
                     data-testid={`card-exercise-preview-${i}`}
                   >
                     <div className="relative">
-                      <div className="aspect-[16/9] bg-gradient-to-br from-muted to-muted/50 flex items-center justify-center relative overflow-hidden">
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
-                        <Dumbbell className="h-12 w-12 text-muted-foreground/30" />
+                      <div className="aspect-[16/9] relative overflow-hidden">
+                        <img
+                          src={muscleImg}
+                          alt={ex.muscleGroup}
+                          className="absolute inset-0 w-full h-full object-cover"
+                          loading="lazy"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-black/10" />
                         <div className="absolute top-3 left-3 flex items-center gap-2">
-                          <div className="w-7 h-7 rounded-md bg-primary/20 flex items-center justify-center">
-                            <Dumbbell className="h-3.5 w-3.5 text-primary" />
-                          </div>
-                          <span className="text-sm font-bold text-white drop-shadow-lg">{ex.name}</span>
+                          <Badge className="bg-white/15 text-white border-0 text-[9px] font-bold uppercase tracking-wider backdrop-blur-sm">
+                            {ex.muscleGroup.replace(/_/g, " ")}
+                          </Badge>
                         </div>
-                        <div className="absolute bottom-3 left-3">
-                          <span className="text-xs font-semibold text-white/90 drop-shadow-lg">
+                        <div className="absolute bottom-0 left-0 right-0 p-3">
+                          <p className="text-base font-black text-white drop-shadow-lg">{ex.name}</p>
+                          <p className="text-xs font-medium text-white/70 mt-0.5">
                             {ex.sets} sets x {ex.reps} reps
-                          </span>
+                          </p>
                         </div>
                       </div>
                     </div>
