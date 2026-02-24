@@ -11,10 +11,10 @@ import { ArrowLeft, Dumbbell, Clock, Target, Info, Repeat, Calendar, BarChart3, 
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useState } from "react";
 
-import programPowerbuilding from "../assets/images/program-powerbuilding.png";
-import programFullbody from "../assets/images/program-fullbody.png";
-import programUpperlower from "../assets/images/program-upperlower.png";
-import programBodypart from "../assets/images/program-bodypart.png";
+import programPowerbuilding from "../assets/images/program-powerbuilding.webp";
+import programFullbody from "../assets/images/program-fullbody.webp";
+import programUpperlower from "../assets/images/program-upperlower.webp";
+import programBodypart from "../assets/images/program-bodypart.webp";
 
 const PROGRAM_IMAGES: Record<string, string> = {
   powerbuilding: programPowerbuilding,

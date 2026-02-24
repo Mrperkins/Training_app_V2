@@ -1,6 +1,6 @@
 import { Dumbbell, Brain, BarChart3, Video, Shield, Zap, ArrowRight, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import heroImage from "@/assets/images/hero-fitness-new.jpg";
+import heroImage from "@/assets/images/hero-fitness-new.webp";
 
 export default function Landing() {
   return (

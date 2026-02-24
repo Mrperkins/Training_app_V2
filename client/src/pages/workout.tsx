@@ -13,18 +13,18 @@ import { ArrowLeft, Check, Dumbbell, Play, RotateCcw, Info, ChevronRight, Timer,
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 
-import imgChest from "@/assets/images/exercise-chest.png";
-import imgBack from "@/assets/images/exercise-back.png";
-import imgShoulders from "@/assets/images/exercise-shoulders.png";
-import imgQuads from "@/assets/images/exercise-quads.jpg";
-import imgHamstrings from "@/assets/images/exercise-hamstrings.png";
-import imgGlutes from "@/assets/images/exercise-glutes.png";
-import imgBiceps from "@/assets/images/exercise-biceps.jpg";
-import imgTriceps from "@/assets/images/exercise-triceps.png";
-import imgCore from "@/assets/images/exercise-core.jpg";
-import imgCalves from "@/assets/images/exercise-calves.png";
-import imgTraps from "@/assets/images/exercise-traps.png";
-import imgDefault from "@/assets/images/exercise-default.png";
+import imgChest from "@/assets/images/exercise-chest.webp";
+import imgBack from "@/assets/images/exercise-back.webp";
+import imgShoulders from "@/assets/images/exercise-shoulders.webp";
+import imgQuads from "@/assets/images/exercise-quads.webp";
+import imgHamstrings from "@/assets/images/exercise-hamstrings.webp";
+import imgGlutes from "@/assets/images/exercise-glutes.webp";
+import imgBiceps from "@/assets/images/exercise-biceps.webp";
+import imgTriceps from "@/assets/images/exercise-triceps.webp";
+import imgCore from "@/assets/images/exercise-core.webp";
+import imgCalves from "@/assets/images/exercise-calves.webp";
+import imgTraps from "@/assets/images/exercise-traps.webp";
+import imgDefault from "@/assets/images/exercise-default.webp";
 
 const MUSCLE_IMAGES: Record<string, string> = {
   chest: imgChest, back: imgBack, shoulders: imgShoulders,
@@ -883,6 +883,8 @@ export default function Workout() {
                 src={MUSCLE_IMAGES[currentExercise.muscleGroup] || imgDefault}
                 alt={currentExercise.muscleGroup}
                 className="absolute inset-0 w-full h-full object-cover"
+                loading="lazy"
+                decoding="async"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-background via-background/60 to-background/20" />
               <div className="absolute top-3 left-3">

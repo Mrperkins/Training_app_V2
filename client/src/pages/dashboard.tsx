@@ -13,18 +13,18 @@ import { useState, useMemo } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { Exercise } from "@shared/schema";
 
-import imgChest from "@/assets/images/exercise-chest.png";
-import imgBack from "@/assets/images/exercise-back.png";
-import imgShoulders from "@/assets/images/exercise-shoulders.png";
-import imgQuads from "@/assets/images/exercise-quads.jpg";
-import imgHamstrings from "@/assets/images/exercise-hamstrings.png";
-import imgGlutes from "@/assets/images/exercise-glutes.png";
-import imgBiceps from "@/assets/images/exercise-biceps.jpg";
-import imgTriceps from "@/assets/images/exercise-triceps.png";
-import imgCore from "@/assets/images/exercise-core.jpg";
-import imgCalves from "@/assets/images/exercise-calves.png";
-import imgTraps from "@/assets/images/exercise-traps.png";
-import imgDefault from "@/assets/images/exercise-default.png";
+import imgChest from "@/assets/images/exercise-chest.webp";
+import imgBack from "@/assets/images/exercise-back.webp";
+import imgShoulders from "@/assets/images/exercise-shoulders.webp";
+import imgQuads from "@/assets/images/exercise-quads.webp";
+import imgHamstrings from "@/assets/images/exercise-hamstrings.webp";
+import imgGlutes from "@/assets/images/exercise-glutes.webp";
+import imgBiceps from "@/assets/images/exercise-biceps.webp";
+import imgTriceps from "@/assets/images/exercise-triceps.webp";
+import imgCore from "@/assets/images/exercise-core.webp";
+import imgCalves from "@/assets/images/exercise-calves.webp";
+import imgTraps from "@/assets/images/exercise-traps.webp";
+import imgDefault from "@/assets/images/exercise-default.webp";
 
 const MUSCLE_IMAGES: Record<string, string> = {
   chest: imgChest,
