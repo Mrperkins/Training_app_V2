@@ -650,7 +650,7 @@ function CoachSection() {
               <ChevronRight className="h-4 w-4 text-muted-foreground" />
             </CardContent>
           </Card>
-          <Card className="cursor-pointer hover-elevate" onClick={() => setLocation("/workout")} data-testid="card-my-training">
+          <Card className="cursor-pointer hover-elevate" onClick={() => setLocation("/")} data-testid="card-my-training">
             <CardContent className="p-4 flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center shrink-0">
                 <Dumbbell className="h-5 w-5 text-primary" />

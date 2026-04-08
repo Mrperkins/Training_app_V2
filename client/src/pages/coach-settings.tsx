@@ -167,7 +167,7 @@ export default function CoachSettings() {
             variant="outline"
             size="sm"
             className="shrink-0 mt-1"
-            onClick={() => setLocation("/workout")}
+            onClick={() => setLocation("/")}
             data-testid="button-my-training-settings"
           >
             <Dumbbell className="h-3.5 w-3.5 mr-1.5" />

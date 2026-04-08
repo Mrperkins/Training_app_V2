@@ -29,7 +29,7 @@ import NutritionPage from "@/pages/nutrition";
 import ReportCardPage from "@/pages/report-card";
 import {
   Dumbbell, BarChart3, Sun, Moon, User, Loader2,
-  Settings, BookOpen, Users, Palette, Briefcase,
+  Settings, BookOpen, Users, Briefcase,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import VideoCoach from "@/pages/video-coach";
@@ -183,7 +183,7 @@ function CoachBottomNav() {
       icon: Users,
       label: "Clients",
       testId: "nav-coach-clients",
-      isActive: location === "/coach" || location.startsWith("/coach/client") || location.startsWith("/coach/report"),
+      isActive: location === "/coach" || location.startsWith("/coach/client"),
     },
     {
       href: "/programs",
@@ -193,18 +193,18 @@ function CoachBottomNav() {
       isActive: location.startsWith("/programs") || location.startsWith("/program-builder") || location.startsWith("/ai-program") || location.startsWith("/import-program"),
     },
     {
-      href: "/coach/settings",
-      icon: Palette,
-      label: "Branding",
-      testId: "nav-coach-branding",
-      isActive: location.startsWith("/coach/settings"),
+      href: "/coach",
+      icon: BarChart3,
+      label: "Reports",
+      testId: "nav-coach-reports",
+      isActive: location.startsWith("/coach/report"),
     },
     {
-      href: "/profile",
+      href: "/coach/settings",
       icon: Settings,
-      label: "Profile",
-      testId: "nav-coach-profile",
-      isActive: location.startsWith("/profile") || location.startsWith("/pricing"),
+      label: "Settings",
+      testId: "nav-coach-settings",
+      isActive: location.startsWith("/coach/settings"),
     },
   ];
 
@@ -353,7 +353,7 @@ function CoachAppShell({
 
   useEffect(() => {
     if (location === "/") setLocation("/coach");
-  }, [location]);
+  }, []); // Only on initial mount — coaches can navigate back to / freely
 
   const hideHeader = location === "/workout";
 
