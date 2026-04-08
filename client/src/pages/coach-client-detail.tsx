@@ -35,6 +35,7 @@ interface CoachAiReport {
   clientUserId: string;
   reportJson: AiReportJson;
   coachNotes: string | null;
+  shareToken: string | null;
   generatedAt: string | null;
 }
 
