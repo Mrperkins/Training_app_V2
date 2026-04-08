@@ -124,6 +124,8 @@ export async function setupAuth(app: Express) {
 
   app.get("/api/login", (req, res, next) => {
     ensureStrategy(req.hostname);
+    // Clear any stale loginIntent from a previous interrupted session
+    delete (req.session as any).loginIntent;
     // Store login intent (athlete | coach) for post-login role assignment
     const intent = req.query.intent;
     if (intent === "coach" || intent === "athlete") {

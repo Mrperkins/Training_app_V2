@@ -2294,8 +2294,12 @@ Return ONLY valid JSON, no markdown.`;
   app.get("/api/me/role", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const profile = await storage.getUserProfile(userId);
-      res.json({ role: profile?.role || "athlete" });
+      let profile = await storage.getUserProfile(userId);
+      // Ensure a profile row always exists (covers returnTo flows that bypass /api/post-login)
+      if (!profile) {
+        profile = await storage.upsertUserProfile({ userId, role: "athlete" });
+      }
+      res.json({ role: profile.role || "athlete" });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }
