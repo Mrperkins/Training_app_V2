@@ -2088,6 +2088,39 @@ Return ONLY valid JSON, no markdown.`;
     }
   });
 
+  app.get("/api/coach/branding", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const coachProfile = await storage.getCoachForClient(userId);
+      if (!coachProfile) return res.json(null);
+      const { coachUserId, id, createdAt, updatedAt, ...branding } = coachProfile;
+      res.json(branding);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.get("/api/c/:slug", async (req, res) => {
+    try {
+      const profile = await storage.getCoachProfileBySlug(req.params.slug);
+      if (!profile) return res.status(404).json({ message: "Coach not found" });
+      const coachUser = await authStorage.getUser(profile.coachUserId);
+      const displayName = profile.businessName ||
+        (coachUser?.firstName ? `${coachUser.firstName} ${coachUser.lastName || ""}`.trim() : "Coach");
+      res.json({
+        displayName,
+        slug: profile.slug,
+        bio: profile.bio,
+        tagline: profile.tagline,
+        logoUrl: profile.logoUrl,
+        brandColorHex: profile.brandColorHex,
+        heroImageUrl: profile.heroImageUrl,
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
   app.post("/api/coach/invite", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);

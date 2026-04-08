@@ -44,7 +44,10 @@ import { PWAInstallPrompt } from "@/components/pwa-install-prompt";
 import CoachDashboard from "@/pages/coach-dashboard";
 import CoachClientDetail from "@/pages/coach-client-detail";
 import CoachAiReport from "@/pages/coach-ai-report";
+import CoachSettings from "@/pages/coach-settings";
+import CoachLanding from "@/pages/coach-landing";
 import JoinInvite from "@/pages/join-invite";
+import { BrandingProvider, useBranding } from "@/lib/branding";
 
 function Router() {
   return (
@@ -80,9 +83,11 @@ function Router() {
       <Route path="/customize-plan" component={CustomizePlan} />
       <Route path="/profile" component={ProfilePage} />
       <Route path="/coach" component={CoachDashboard} />
+      <Route path="/coach/settings" component={CoachSettings} />
       <Route path="/coach/client/:clientId" component={CoachClientDetail} />
       <Route path="/coach/report/:reportId" component={CoachAiReport} />
       <Route path="/join/:token" component={JoinInvite} />
+      <Route path="/c/:slug" component={CoachLanding} />
       <Route component={NotFound} />
     </Switch>
   );
@@ -116,7 +121,7 @@ function BottomNav() {
     { href: "/profile", icon: Settings, label: "Settings", match: ["/profile", "/pricing", "/recovery", "/recovery-score", "/cardio", "/creatine", "/workout-music"] },
   ];
 
-  const coachItem = { href: "/coach", icon: Briefcase, label: "Coach", match: ["/coach"] };
+  const coachItem = { href: "/coach", icon: Briefcase, label: "Coach", match: ["/coach", "/coach/settings"] };
   const items = isCoach ? [...baseItems.slice(0, 4), coachItem, baseItems[4]] : baseItems;
 
   return (
@@ -144,6 +149,46 @@ function BottomNav() {
   );
 }
 
+function BrandedHeader({ user }: { user: { firstName?: string | null; profileImageUrl?: string | null } }) {
+  const { branding } = useBranding();
+  const appName = branding?.businessName || "LiftIQ";
+  return (
+    <div className="max-w-lg mx-auto flex items-center justify-between gap-2 px-4 py-2.5">
+      <Link href="/">
+        <div className="flex items-center gap-2.5 cursor-pointer">
+          {branding?.logoUrl ? (
+            <img src={branding.logoUrl} alt={appName} className="w-8 h-8 rounded-lg object-cover" />
+          ) : (
+            <div className="w-8 h-8 rounded-lg gradient-primary flex items-center justify-center shadow-sm">
+              <Dumbbell className="h-4 w-4 text-primary-foreground" />
+            </div>
+          )}
+          <span className="font-extrabold text-base tracking-tight" data-testid="text-app-name">{appName}</span>
+        </div>
+      </Link>
+      <div className="flex items-center gap-1">
+        {user.profileImageUrl ? (
+          <Link href="/profile">
+            <img
+              src={user.profileImageUrl}
+              alt={user.firstName || "Profile"}
+              className="w-8 h-8 rounded-full object-cover border border-border/50 cursor-pointer"
+              data-testid="img-user-avatar"
+            />
+          </Link>
+        ) : (
+          <Link href="/profile">
+            <Button variant="ghost" size="icon" className="rounded-full h-9 w-9" data-testid="button-profile-header">
+              <User className="h-4 w-4" />
+            </Button>
+          </Link>
+        )}
+        <ThemeToggle />
+      </div>
+    </div>
+  );
+}
+
 function AppLayout() {
   const { user, isLoading } = useAuth();
   const [location] = useLocation();
@@ -167,53 +212,29 @@ function AppLayout() {
     if (location === "/pricing") return <Pricing />;
     if (location.startsWith("/join/")) return <JoinInvite />;
     if (location.startsWith("/coach/report/")) return <CoachAiReport />;
+    if (location.startsWith("/c/")) return <CoachLanding />;
     return <Landing />;
   }
 
   const hideHeader = location === "/workout";
 
   return (
-    <div className="min-h-screen bg-background">
-      {!hideHeader && (
-        <header className="sticky top-0 z-50 bg-background/90 backdrop-blur-xl border-b border-border/20">
-          <div className="max-w-lg mx-auto flex items-center justify-between gap-2 px-4 py-2.5">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg gradient-primary flex items-center justify-center shadow-sm">
-                <Dumbbell className="h-4 w-4 text-primary-foreground" />
-              </div>
-              <span className="font-extrabold text-base tracking-tight">LiftIQ</span>
-            </div>
-            <div className="flex items-center gap-1">
-              {user.profileImageUrl && (
-                <Link href="/profile">
-                  <img
-                    src={user.profileImageUrl}
-                    alt={user.firstName || "Profile"}
-                    className="w-8 h-8 rounded-full object-cover border border-border/50 cursor-pointer"
-                    data-testid="img-user-avatar"
-                  />
-                </Link>
-              )}
-              {!user.profileImageUrl && (
-                <Link href="/profile">
-                  <Button variant="ghost" size="icon" className="rounded-full h-9 w-9" data-testid="button-profile-header">
-                    <User className="h-4 w-4" />
-                  </Button>
-                </Link>
-              )}
-              <ThemeToggle />
-            </div>
-          </div>
-        </header>
-      )}
-      <main className="pb-20">
-        <ErrorBoundary>
-          <Router />
-        </ErrorBoundary>
-      </main>
-      <BottomNav />
-      <PWAInstallPrompt />
-    </div>
+    <BrandingProvider>
+      <div className="min-h-screen bg-background">
+        {!hideHeader && (
+          <header className="sticky top-0 z-50 bg-background/90 backdrop-blur-xl border-b border-border/20">
+            <BrandedHeader user={user} />
+          </header>
+        )}
+        <main className="pb-20">
+          <ErrorBoundary>
+            <Router />
+          </ErrorBoundary>
+        </main>
+        <BottomNav />
+        <PWAInstallPrompt />
+      </div>
+    </BrandingProvider>
   );
 }
 

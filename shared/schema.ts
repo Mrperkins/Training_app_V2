@@ -300,7 +300,12 @@ export const coachProfiles = pgTable("coach_profiles", {
   id: serial("id").primaryKey(),
   coachUserId: text("coach_user_id").notNull().unique(),
   businessName: text("business_name"),
+  slug: text("slug").unique(),
   bio: text("bio"),
+  tagline: text("tagline"),
+  logoUrl: text("logo_url"),
+  brandColorHex: text("brand_color_hex"),
+  heroImageUrl: text("hero_image_url"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });

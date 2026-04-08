@@ -8,7 +8,7 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import {
   Users, UserPlus, Copy, ChevronRight, Dumbbell,
-  Clock, Briefcase, Activity, CheckCircle2, Link2
+  Clock, Briefcase, Activity, CheckCircle2, Link2, Palette
 } from "lucide-react";
 import { useState } from "react";
 
@@ -95,11 +95,23 @@ export default function CoachDashboard() {
   return (
     <div className="p-4 pb-24 space-y-5 max-w-lg mx-auto">
       <div className="space-y-1 pt-2">
-        <div className="flex items-center gap-2">
-          <Briefcase className="h-5 w-5 text-amber-400" />
-          <h1 className="text-2xl font-black tracking-tight" data-testid="text-coach-title">
-            {coachProfile?.businessName || "Coach Dashboard"}
-          </h1>
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Briefcase className="h-5 w-5 text-amber-400" />
+            <h1 className="text-2xl font-black tracking-tight" data-testid="text-coach-title">
+              {coachProfile?.businessName || "Coach Dashboard"}
+            </h1>
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-muted-foreground"
+            onClick={() => setLocation("/coach/settings")}
+            data-testid="button-coach-settings"
+          >
+            <Palette className="h-4 w-4 mr-1.5" />
+            Brand
+          </Button>
         </div>
         <p className="text-sm text-muted-foreground">
           {clients?.length ?? 0} client{(clients?.length ?? 0) !== 1 ? "s" : ""} on your roster

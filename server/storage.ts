@@ -117,6 +117,8 @@ export interface IStorage {
   deleteExerciseSwapByProgramExercise(programExerciseId: number, userProgramId: number, userId: string): Promise<void>;
 
   getCoachProfile(coachUserId: string): Promise<CoachProfile | undefined>;
+  getCoachProfileBySlug(slug: string): Promise<CoachProfile | undefined>;
+  getCoachForClient(clientUserId: string): Promise<CoachProfile | undefined>;
   upsertCoachProfile(data: InsertCoachProfile): Promise<CoachProfile>;
   getCoachClients(coachUserId: string): Promise<CoachClient[]>;
   getCoachClient(coachUserId: string, clientUserId: string): Promise<CoachClient | undefined>;
@@ -539,6 +541,17 @@ export class DatabaseStorage implements IStorage {
   async getCoachProfile(coachUserId: string): Promise<CoachProfile | undefined> {
     const [profile] = await db.select().from(coachProfiles).where(eq(coachProfiles.coachUserId, coachUserId)).limit(1);
     return profile;
+  }
+
+  async getCoachProfileBySlug(slug: string): Promise<CoachProfile | undefined> {
+    const [profile] = await db.select().from(coachProfiles).where(eq(coachProfiles.slug, slug)).limit(1);
+    return profile;
+  }
+
+  async getCoachForClient(clientUserId: string): Promise<CoachProfile | undefined> {
+    const [rel] = await db.select().from(coachClients).where(eq(coachClients.clientUserId, clientUserId)).limit(1);
+    if (!rel) return undefined;
+    return this.getCoachProfile(rel.coachUserId);
   }
 
   async upsertCoachProfile(data: InsertCoachProfile): Promise<CoachProfile> {
