@@ -49,6 +49,14 @@ export async function registerRoutes(
       await storage.upsertCoachProfile({ coachUserId: DEV_USER_ID, businessName: "LiftIQ Demo Coaching", bio: "Dev test coach account" });
     }
     console.log("[dev] Dev user seeded:", DEV_USER_ID);
+
+    // Dev-only role toggle endpoint
+    app.post("/api/dev/toggle-role", async (_req, res) => {
+      const profile = await storage.getUserProfile(DEV_USER_ID);
+      const next = profile?.role === "coach" ? "athlete" : "coach";
+      await storage.upsertUserProfile({ userId: DEV_USER_ID, role: next });
+      res.json({ role: next });
+    });
   }
 
   function getUserId(req: any): string {

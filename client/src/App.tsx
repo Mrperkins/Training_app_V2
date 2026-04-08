@@ -52,7 +52,7 @@ import CoachLanding from "@/pages/coach-landing";
 import JoinInvite from "@/pages/join-invite";
 import LoginChoice from "@/pages/login-choice";
 import { BrandingProvider, useBranding } from "@/lib/branding";
-import { useEffect, ElementType } from "react";
+import { useEffect, ElementType, useState } from "react";
 
 function Router() {
   return (
@@ -438,6 +438,34 @@ function AppLayout() {
   );
 }
 
+function DevRoleSwitcher() {
+  const { data: roleData } = useQuery<{ role: string }>({ queryKey: ["/api/me/role"] });
+  const [busy, setBusy] = useState(false);
+
+  if (!import.meta.env.DEV) return null;
+
+  const role = roleData?.role ?? "…";
+
+  async function toggle() {
+    setBusy(true);
+    await fetch("/api/dev/toggle-role", { method: "POST" });
+    queryClient.invalidateQueries({ queryKey: ["/api/me/role"] });
+    window.location.reload();
+  }
+
+  return (
+    <button
+      onClick={toggle}
+      disabled={busy}
+      data-testid="button-dev-role-switcher"
+      className="fixed bottom-24 right-3 z-[9999] flex items-center gap-1.5 rounded-full bg-black/80 border border-white/20 px-3 py-1.5 text-xs font-mono text-white/80 shadow-lg backdrop-blur hover:bg-black hover:text-white transition-colors"
+    >
+      {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Settings className="h-3 w-3 opacity-60" />}
+      DEV · {role}
+    </button>
+  );
+}
+
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
@@ -445,6 +473,7 @@ export default function App() {
         <TooltipProvider>
           <AppLayout />
           <Toaster />
+          <DevRoleSwitcher />
         </TooltipProvider>
       </ThemeProvider>
     </QueryClientProvider>
