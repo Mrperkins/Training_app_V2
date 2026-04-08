@@ -215,7 +215,7 @@ function CoachBottomNav() {
     >
       <div className="max-w-lg mx-auto flex">
         {coachNavItems.map((item) => (
-          <Link key={item.href} href={item.href} className="flex-1">
+          <Link key={item.testId} href={item.href} className="flex-1">
             <div
               className={`flex flex-col items-center py-2 gap-0.5 cursor-pointer transition-all duration-200 ${
                 item.isActive ? "text-primary" : "text-muted-foreground"
