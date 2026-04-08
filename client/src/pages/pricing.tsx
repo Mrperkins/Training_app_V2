@@ -102,10 +102,10 @@ export default function Pricing() {
               <span className="font-extrabold text-lg tracking-tight">LiftIQ</span>
             </div>
             <div className="flex items-center gap-3">
-              <a href="/api/login" data-testid="button-login-pricing">
+              <a href="/login-choice" data-testid="button-login-pricing">
                 <Button variant="ghost" size="sm">Log In</Button>
               </a>
-              <a href="/api/login" data-testid="button-signup-pricing">
+              <a href="/login-choice" data-testid="button-signup-pricing">
                 <Button size="sm" className="gradient-primary text-primary-foreground shadow-sm">
                   Get Started
                 </Button>
@@ -185,7 +185,7 @@ export default function Pricing() {
                       <Check className="h-4 w-4 mr-1" /> Current Plan
                     </Button>
                   ) : (
-                    <a href={user ? undefined : "/api/login"}>
+                    <a href={user ? undefined : "/login-choice"}>
                       <Button
                         className={`w-full ${tier.highlighted ? "gradient-primary text-primary-foreground" : ""}`}
                         variant={tier.highlighted ? "default" : "outline"}
@@ -227,7 +227,7 @@ export default function Pricing() {
                     <Check className="h-4 w-4 mr-1" /> Current Plan
                   </Button>
                 ) : (
-                  <a href={user ? undefined : "/api/login"}>
+                  <a href={user ? undefined : "/login-choice"}>
                     <Button variant="outline" className="border-amber-500/50" data-testid="button-select-lifetime">
                       Get Lifetime Access
                     </Button>
