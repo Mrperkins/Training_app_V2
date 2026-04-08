@@ -2262,6 +2262,10 @@ Return ONLY valid JSON, no markdown.`;
       if (programId && customWorkoutJson) {
         return res.status(400).json({ message: "Provide either programId or customWorkoutJson, not both" });
       }
+      const existingActive = await storage.getCoachAssignments(coachId, req.params.clientId);
+      for (const a of existingActive.filter(a => a.isActive)) {
+        await storage.deactivateCoachAssignment(a.id, coachId);
+      }
       if (programId) {
         const prog = await storage.getProgram(Number(programId));
         if (!prog) return res.status(404).json({ message: "Program not found" });
