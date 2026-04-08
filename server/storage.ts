@@ -5,6 +5,7 @@ import {
   userPrograms, workoutLogs, setLogs, bodyComposition, dailyCheckIns,
   cardioProfiles, vo2TestResults, cardioPlans, creatineLogs, userProfiles,
   progressPhotos, recompSnapshots, nutritionLogs, exerciseSwaps,
+  coachProfiles, coachClients, clientInvites,
   type Exercise, type InsertExercise,
   type Program, type InsertProgram,
   type ProgramWorkout, type InsertProgramWorkout,
@@ -23,6 +24,9 @@ import {
   type RecompSnapshot, type InsertRecompSnapshot,
   type NutritionLog, type InsertNutritionLog,
   type ExerciseSwap, type InsertExerciseSwap,
+  type CoachProfile, type InsertCoachProfile,
+  type CoachClient, type InsertCoachClient,
+  type ClientInvite, type InsertClientInvite,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -109,6 +113,18 @@ export interface IStorage {
   createExerciseSwap(data: InsertExerciseSwap): Promise<ExerciseSwap>;
   deleteExerciseSwap(id: number, userId: string): Promise<void>;
   deleteExerciseSwapByProgramExercise(programExerciseId: number, userProgramId: number, userId: string): Promise<void>;
+
+  getCoachProfile(coachUserId: string): Promise<CoachProfile | undefined>;
+  upsertCoachProfile(data: InsertCoachProfile): Promise<CoachProfile>;
+  getCoachClients(coachUserId: string): Promise<CoachClient[]>;
+  getCoachClient(coachUserId: string, clientUserId: string): Promise<CoachClient | undefined>;
+  addCoachClient(data: InsertCoachClient): Promise<CoachClient>;
+  removeCoachClient(coachUserId: string, clientUserId: string): Promise<void>;
+  getClientCoach(clientUserId: string): Promise<CoachClient | undefined>;
+  createClientInvite(data: InsertClientInvite): Promise<ClientInvite>;
+  getClientInvite(token: string): Promise<ClientInvite | undefined>;
+  acceptClientInvite(token: string, clientUserId: string): Promise<ClientInvite>;
+  upgradeUserToCoach(userId: string): Promise<UserProfile>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -504,6 +520,82 @@ export class DatabaseStorage implements IStorage {
         eq(exerciseSwaps.userId, userId)
       )
     );
+  }
+
+  async getCoachProfile(coachUserId: string): Promise<CoachProfile | undefined> {
+    const [profile] = await db.select().from(coachProfiles).where(eq(coachProfiles.coachUserId, coachUserId)).limit(1);
+    return profile;
+  }
+
+  async upsertCoachProfile(data: InsertCoachProfile): Promise<CoachProfile> {
+    const existing = await this.getCoachProfile(data.coachUserId);
+    if (existing) {
+      const [updated] = await db.update(coachProfiles)
+        .set({ ...data, updatedAt: new Date() })
+        .where(eq(coachProfiles.id, existing.id))
+        .returning();
+      return updated;
+    }
+    const [created] = await db.insert(coachProfiles).values(data).returning();
+    return created;
+  }
+
+  async getCoachClients(coachUserId: string): Promise<CoachClient[]> {
+    return db.select().from(coachClients).where(eq(coachClients.coachUserId, coachUserId)).orderBy(desc(coachClients.joinedAt));
+  }
+
+  async getCoachClient(coachUserId: string, clientUserId: string): Promise<CoachClient | undefined> {
+    const [rel] = await db.select().from(coachClients).where(
+      and(eq(coachClients.coachUserId, coachUserId), eq(coachClients.clientUserId, clientUserId))
+    ).limit(1);
+    return rel;
+  }
+
+  async addCoachClient(data: InsertCoachClient): Promise<CoachClient> {
+    const [created] = await db.insert(coachClients).values(data).returning();
+    return created;
+  }
+
+  async removeCoachClient(coachUserId: string, clientUserId: string): Promise<void> {
+    await db.delete(coachClients).where(
+      and(eq(coachClients.coachUserId, coachUserId), eq(coachClients.clientUserId, clientUserId))
+    );
+  }
+
+  async getClientCoach(clientUserId: string): Promise<CoachClient | undefined> {
+    const [rel] = await db.select().from(coachClients).where(eq(coachClients.clientUserId, clientUserId)).limit(1);
+    return rel;
+  }
+
+  async createClientInvite(data: InsertClientInvite): Promise<ClientInvite> {
+    const [created] = await db.insert(clientInvites).values(data).returning();
+    return created;
+  }
+
+  async getClientInvite(token: string): Promise<ClientInvite | undefined> {
+    const [invite] = await db.select().from(clientInvites).where(eq(clientInvites.token, token)).limit(1);
+    return invite;
+  }
+
+  async acceptClientInvite(token: string, clientUserId: string): Promise<ClientInvite> {
+    const [updated] = await db.update(clientInvites)
+      .set({ usedAt: new Date(), usedByUserId: clientUserId })
+      .where(eq(clientInvites.token, token))
+      .returning();
+    return updated;
+  }
+
+  async upgradeUserToCoach(userId: string): Promise<UserProfile> {
+    const existing = await this.getUserProfile(userId);
+    if (existing) {
+      const [updated] = await db.update(userProfiles)
+        .set({ role: "coach", updatedAt: new Date() })
+        .where(eq(userProfiles.id, existing.id))
+        .returning();
+      return updated;
+    }
+    const [created] = await db.insert(userProfiles).values({ userId, role: "coach" }).returning();
+    return created;
   }
 }
 

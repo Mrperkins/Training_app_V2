@@ -2,7 +2,7 @@ import type { Express } from "express";
 import { type Server } from "http";
 import { storage } from "./storage";
 import { seedDatabase } from "./seed";
-import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema } from "@shared/schema";
+import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertCoachProfileSchema } from "@shared/schema";
 import { openai } from "./replit_integrations/image/client";
 import { setupAuth, registerAuthRoutes, isAuthenticated } from "./replit_integrations/auth";
 import { z } from "zod";
@@ -2033,6 +2033,179 @@ Return ONLY valid JSON, no markdown.`;
         goodPoints: ["Set completed successfully", "Good effort"],
         tips: ["Focus on controlled movement", "Maintain proper breathing"],
       });
+    }
+  });
+
+  app.post("/api/coach/upgrade", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const profile = await storage.upgradeUserToCoach(userId);
+      await storage.upsertCoachProfile({ coachUserId: userId });
+      res.json(profile);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.get("/api/coach/profile", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const profile = await storage.getCoachProfile(userId);
+      res.json(profile || null);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.patch("/api/coach/profile", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const parsed = insertCoachProfileSchema.partial().safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      const profile = await storage.upsertCoachProfile({ coachUserId: userId, ...parsed.data });
+      res.json(profile);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/coach/invite", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const userProfile = await storage.getUserProfile(userId);
+      if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const crypto = await import("crypto");
+      const token = crypto.randomBytes(16).toString("hex");
+      const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+      const invite = await storage.createClientInvite({ coachUserId: userId, token, expiresAt });
+      res.json(invite);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.get("/api/coach/invite/:token", async (req, res) => {
+    try {
+      const invite = await storage.getClientInvite(req.params.token);
+      if (!invite) return res.status(404).json({ message: "Invite not found" });
+      if (invite.usedAt) return res.status(410).json({ message: "Invite already used" });
+      if (new Date() > new Date(invite.expiresAt)) return res.status(410).json({ message: "Invite expired" });
+      const coachProfile = await storage.getCoachProfile(invite.coachUserId);
+      res.json({ invite, coachProfile });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/coach/invite/:token/accept", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const invite = await storage.getClientInvite(req.params.token);
+      if (!invite) return res.status(404).json({ message: "Invite not found" });
+      if (invite.usedAt) return res.status(410).json({ message: "Invite already used" });
+      if (new Date() > new Date(invite.expiresAt)) return res.status(410).json({ message: "Invite expired" });
+      const existing = await storage.getCoachClient(invite.coachUserId, userId);
+      if (!existing) {
+        await storage.addCoachClient({ coachUserId: invite.coachUserId, clientUserId: userId });
+      }
+      await storage.acceptClientInvite(req.params.token, userId);
+      res.json({ success: true, coachUserId: invite.coachUserId });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.get("/api/coach/clients", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const userProfile = await storage.getUserProfile(userId);
+      if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const clients = await storage.getCoachClients(userId);
+      const enriched = await Promise.all(clients.map(async (c) => {
+        const workoutLogs = await storage.getAllWorkoutLogs(c.clientUserId);
+        const activeProgram = await storage.getActiveUserProgram(c.clientUserId);
+        let programName: string | null = null;
+        if (activeProgram) {
+          const prog = await storage.getProgram(activeProgram.programId);
+          programName = prog?.name || null;
+        }
+        const lastWorkout = workoutLogs[0]?.completedAt || null;
+        return { ...c, lastWorkout, programName, totalWorkouts: workoutLogs.length };
+      }));
+      res.json(enriched);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.get("/api/coach/clients/:clientId", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const userProfile = await storage.getUserProfile(userId);
+      if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const rel = await storage.getCoachClient(userId, req.params.clientId);
+      if (!rel) return res.status(403).json({ message: "Client not in your roster" });
+      const clientId = req.params.clientId;
+      const [profile, workoutLogs, checkIns, bodyComp, nutritionLogs, activeProgram] = await Promise.all([
+        storage.getUserProfile(clientId),
+        storage.getAllWorkoutLogs(clientId),
+        storage.getDailyCheckIns(clientId),
+        storage.getBodyCompositionEntries(clientId),
+        storage.getAllNutritionLogs(clientId),
+        storage.getActiveUserProgram(clientId),
+      ]);
+      let programName: string | null = null;
+      if (activeProgram) {
+        const prog = await storage.getProgram(activeProgram.programId);
+        programName = prog?.name || null;
+      }
+      const recentWorkouts = workoutLogs.slice(0, 10);
+      const recentCheckIns = checkIns.slice(0, 7);
+      const recentBodyComp = bodyComp.slice(0, 5);
+      const recentNutrition = nutritionLogs.slice(0, 14);
+      res.json({
+        rel,
+        profile,
+        recentWorkouts,
+        recentCheckIns,
+        recentBodyComp,
+        recentNutrition,
+        activeProgram: activeProgram ? { ...activeProgram, programName } : null,
+        stats: {
+          totalWorkouts: workoutLogs.length,
+          lastWorkout: workoutLogs[0]?.completedAt || null,
+          avgSleep: recentCheckIns.length > 0
+            ? recentCheckIns.reduce((s, c) => s + (c.sleepHours || 0), 0) / recentCheckIns.length
+            : null,
+          avgMood: recentCheckIns.length > 0
+            ? recentCheckIns.reduce((s, c) => s + (c.mood || 0), 0) / recentCheckIns.length
+            : null,
+        }
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.get("/api/me/coach", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const rel = await storage.getClientCoach(userId);
+      if (!rel) return res.json(null);
+      const coachProfile = await storage.getCoachProfile(rel.coachUserId);
+      res.json({ rel, coachProfile });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.get("/api/me/role", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const profile = await storage.getUserProfile(userId);
+      res.json({ role: profile?.role || "athlete" });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
     }
   });
 

@@ -13,7 +13,7 @@ import { useLocation } from "wouter";
 import {
   User, ArrowLeft, ArrowRight, Check, Target, Flame,
   Scale, Ruler, Activity, Dumbbell, ChevronRight, Beaker, Brain, Crown, Zap,
-  Heart, Bike, Droplets, Music
+  Heart, Bike, Droplets, Music, Users, Briefcase
 } from "lucide-react";
 import { useSubscription, getTierLabel, getTierColor } from "@/hooks/use-subscription";
 
@@ -530,6 +530,75 @@ function SubscriptionCard() {
   );
 }
 
+function CoachSection() {
+  const [, setLocation] = useLocation();
+  const { toast } = useToast();
+
+  const { data: role, refetch } = useQuery<{ role: string }>({
+    queryKey: ["/api/me/role"],
+  });
+
+  const upgradeMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/coach/upgrade");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/me/role"] });
+      refetch();
+      toast({ title: "Coach mode activated! Head to the Coach tab to get started." });
+    },
+    onError: () => toast({ title: "Failed to activate coach mode", variant: "destructive" }),
+  });
+
+  const isCoach = role?.role === "coach";
+
+  return (
+    <div>
+      <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-3">Coach Platform</h3>
+      {isCoach ? (
+        <Card className="cursor-pointer hover-elevate bg-gradient-to-br from-amber-950/40 to-orange-950/30 border-amber-800/30" onClick={() => setLocation("/coach")} data-testid="card-coach-dashboard">
+          <CardContent className="p-4 flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-500/20 flex items-center justify-center shrink-0">
+              <Briefcase className="h-5 w-5 text-amber-400" />
+            </div>
+            <div className="flex-1">
+              <p className="text-sm font-bold">Coach Dashboard</p>
+              <p className="text-[10px] text-muted-foreground">Manage clients & track progress</p>
+            </div>
+            <ChevronRight className="h-4 w-4 text-muted-foreground" />
+          </CardContent>
+        </Card>
+      ) : (
+        <Card className="bg-gradient-to-br from-amber-950/30 to-orange-950/20 border-amber-900/30" data-testid="card-coach-upgrade">
+          <CardContent className="p-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-500/20 flex items-center justify-center shrink-0 mt-0.5">
+                <Users className="h-5 w-5 text-amber-400" />
+              </div>
+              <div className="flex-1">
+                <p className="text-sm font-bold mb-0.5">Become a Coach</p>
+                <p className="text-[10px] text-muted-foreground mb-3">
+                  Turn on coach mode to manage clients, assign programs, and get AI analytics for each person you train.
+                </p>
+                <Button
+                  size="sm"
+                  onClick={() => upgradeMutation.mutate()}
+                  disabled={upgradeMutation.isPending}
+                  className="w-full bg-amber-500 hover:bg-amber-400 text-black font-bold"
+                  data-testid="button-become-coach"
+                >
+                  {upgradeMutation.isPending ? "Activating..." : "Activate Coach Mode"}
+                </Button>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}
+
 function ProfileDashboard({ profile, programs }: { profile: UserProfile; programs: ProgramData[] }) {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
@@ -805,6 +874,8 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
           </CardContent>
         </Card>
       )}
+
+      <CoachSection />
 
       <div>
         <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-3" data-testid="text-training-tools-label">Training Tools</h3>

@@ -1,6 +1,6 @@
 import { Switch, Route, useLocation, Link } from "wouter";
 import { queryClient } from "./lib/queryClient";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider, useTheme } from "@/lib/theme";
@@ -27,7 +27,7 @@ import ShareCard from "@/pages/share-card";
 import RecordsPage from "@/pages/records";
 import NutritionPage from "@/pages/nutrition";
 import ReportCardPage from "@/pages/report-card";
-import { Dumbbell, BarChart3, Sun, Moon, User, Loader2, Settings, BookOpen } from "lucide-react";
+import { Dumbbell, BarChart3, Sun, Moon, User, Loader2, Settings, BookOpen, Briefcase } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import VideoCoach from "@/pages/video-coach";
 import ProgramBuilder from "@/pages/program-builder";
@@ -41,6 +41,9 @@ import Terms from "@/pages/terms";
 import Pricing from "@/pages/pricing";
 import CustomizePlan from "@/pages/customize-plan";
 import { PWAInstallPrompt } from "@/components/pwa-install-prompt";
+import CoachDashboard from "@/pages/coach-dashboard";
+import CoachClientDetail from "@/pages/coach-client-detail";
+import JoinInvite from "@/pages/join-invite";
 
 function Router() {
   return (
@@ -75,6 +78,9 @@ function Router() {
       <Route path="/ai-spotter" component={AISpotter} />
       <Route path="/customize-plan" component={CustomizePlan} />
       <Route path="/profile" component={ProfilePage} />
+      <Route path="/coach" component={CoachDashboard} />
+      <Route path="/coach/client/:clientId" component={CoachClientDetail} />
+      <Route path="/join/:token" component={JoinInvite} />
       <Route component={NotFound} />
     </Switch>
   );
@@ -91,14 +97,25 @@ function ThemeToggle() {
 
 function BottomNav() {
   const [location] = useLocation();
+  const { user } = useAuth();
 
-  const items = [
+  const { data: roleData } = useQuery<{ role: string }>({
+    queryKey: ["/api/me/role"],
+    enabled: !!user,
+  });
+
+  const isCoach = roleData?.role === "coach";
+
+  const baseItems = [
     { href: "/", icon: Dumbbell, label: "Workout", match: ["/", "/workout", "/customize-plan", "/video-coach", "/ai-spotter"] },
     { href: "/exercises", icon: User, label: "Exercises", match: ["/exercises"] },
     { href: "/programs", icon: BookOpen, label: "Library", match: ["/programs", "/program-builder", "/ai-program", "/import-program"] },
     { href: "/analytics", icon: BarChart3, label: "Progress", match: ["/analytics", "/body", "/activity", "/volume", "/records", "/report-card", "/nutrition", "/challenges", "/recomp"] },
     { href: "/profile", icon: Settings, label: "Settings", match: ["/profile", "/pricing", "/recovery", "/recovery-score", "/cardio", "/creatine", "/workout-music"] },
   ];
+
+  const coachItem = { href: "/coach", icon: Briefcase, label: "Coach", match: ["/coach"] };
+  const items = isCoach ? [...baseItems.slice(0, 4), coachItem, baseItems[4]] : baseItems;
 
   return (
     <nav className="fixed bottom-0 left-0 right-0 bg-card/95 backdrop-blur-xl border-t border-border/30 z-50 safe-area-bottom" data-testid="nav-bottom">
@@ -146,6 +163,7 @@ function AppLayout() {
     if (location === "/privacy") return <Privacy />;
     if (location === "/terms") return <Terms />;
     if (location === "/pricing") return <Pricing />;
+    if (location.startsWith("/join/")) return <JoinInvite />;
     return <Landing />;
   }
 

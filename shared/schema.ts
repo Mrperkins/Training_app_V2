@@ -201,6 +201,7 @@ export const userProfiles = pgTable("user_profiles", {
   subscriptionTier: text("subscription_tier").notNull().default("free"),
   lastFormCheckDate: timestamp("last_form_check_date"),
   formCheckCredits: integer("form_check_credits").notNull().default(1),
+  role: text("role").notNull().default("athlete"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
@@ -294,3 +295,41 @@ export type Vo2TestResult = typeof vo2TestResults.$inferSelect;
 export type InsertVo2TestResult = z.infer<typeof insertVo2TestResultSchema>;
 export type CardioPlan = typeof cardioPlans.$inferSelect;
 export type InsertCardioPlan = z.infer<typeof insertCardioPlanSchema>;
+
+export const coachProfiles = pgTable("coach_profiles", {
+  id: serial("id").primaryKey(),
+  coachUserId: text("coach_user_id").notNull().unique(),
+  businessName: text("business_name"),
+  bio: text("bio"),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const coachClients = pgTable("coach_clients", {
+  id: serial("id").primaryKey(),
+  coachUserId: text("coach_user_id").notNull(),
+  clientUserId: text("client_user_id").notNull(),
+  notes: text("notes"),
+  joinedAt: timestamp("joined_at").defaultNow(),
+});
+
+export const clientInvites = pgTable("client_invites", {
+  id: serial("id").primaryKey(),
+  coachUserId: text("coach_user_id").notNull(),
+  token: text("token").notNull().unique(),
+  expiresAt: timestamp("expires_at").notNull(),
+  usedAt: timestamp("used_at"),
+  usedByUserId: text("used_by_user_id"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertCoachProfileSchema = createInsertSchema(coachProfiles).omit({ id: true, createdAt: true, updatedAt: true });
+export const insertCoachClientSchema = createInsertSchema(coachClients).omit({ id: true, joinedAt: true });
+export const insertClientInviteSchema = createInsertSchema(clientInvites).omit({ id: true, createdAt: true });
+
+export type CoachProfile = typeof coachProfiles.$inferSelect;
+export type InsertCoachProfile = z.infer<typeof insertCoachProfileSchema>;
+export type CoachClient = typeof coachClients.$inferSelect;
+export type InsertCoachClient = z.infer<typeof insertCoachClientSchema>;
+export type ClientInvite = typeof clientInvites.$inferSelect;
+export type InsertClientInvite = z.infer<typeof insertClientInviteSchema>;
