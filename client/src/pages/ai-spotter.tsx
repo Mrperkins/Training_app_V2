@@ -12,7 +12,6 @@ import {
   Activity, Play, Square, RotateCcw,
 } from "lucide-react";
 import type { Exercise } from "@shared/schema";
-import { UpgradeGate } from "@/components/upgrade-gate";
 
 type SpotterStatus = "ready" | "spotting" | "complete";
 type FormQuality = "green" | "yellow" | "red";
@@ -178,7 +177,6 @@ export default function AISpotter() {
   const StatusIcon = currentStatus.icon;
 
   return (
-    <UpgradeGate feature="AI Spotter Mode" requiredTier="elite" icon={Eye} description="Real-time AI spotting with rep counter, form quality indicators, and post-set analysis. Available with the Elite plan.">
     <div className="p-4 pb-24 max-w-lg mx-auto animate-fade-in-up">
       <div className="space-y-1 pt-2 mb-6">
         <p className="text-xs font-medium text-muted-foreground uppercase tracking-widest">AI-Powered</p>
@@ -431,6 +429,5 @@ export default function AISpotter() {
         </div>
       )}
     </div>
-    </UpgradeGate>
   );
 }

@@ -10,7 +10,6 @@ import {
   GitCompare, ArrowLeftRight, Scale, Apple, Trophy, Medal,
   ChevronRight,
 } from "lucide-react";
-import { UpgradeGate } from "@/components/upgrade-gate";
 import { useLocation } from "wouter";
 import {
   AreaChart, Area, BarChart, Bar, LineChart, Line,
@@ -453,7 +452,6 @@ export default function Analytics() {
   };
 
   return (
-    <UpgradeGate feature="Advanced Analytics" requiredTier="pro" icon={BarChart3} description="Dive deep into volume tracking, strength curves, and muscle group balance. Available with LiftIQ Pro.">
     <div className="p-4 pb-24 space-y-5 max-w-lg mx-auto">
       <div className="space-y-1 pt-2">
         <h1 className="text-2xl font-black tracking-tight" data-testid="text-analytics-title">Progress</h1>
@@ -892,6 +890,5 @@ export default function Analytics() {
         </>
       )}
     </div>
-    </UpgradeGate>
   );
 }
