@@ -137,6 +137,7 @@ export interface IStorage {
   createCoachAiReport(data: InsertCoachAiReport): Promise<CoachAiReport>;
   getCoachAiReports(coachUserId: string, clientUserId: string): Promise<CoachAiReport[]>;
   getCoachAiReport(id: number): Promise<CoachAiReport | undefined>;
+  getCoachAiReportByToken(token: string): Promise<CoachAiReport | undefined>;
   updateCoachAiReportNotes(id: number, coachUserId: string, notes: string): Promise<CoachAiReport>;
 }
 
@@ -655,6 +656,11 @@ export class DatabaseStorage implements IStorage {
 
   async getCoachAiReport(id: number): Promise<CoachAiReport | undefined> {
     const [report] = await db.select().from(coachAiReports).where(eq(coachAiReports.id, id));
+    return report;
+  }
+
+  async getCoachAiReportByToken(token: string): Promise<CoachAiReport | undefined> {
+    const [report] = await db.select().from(coachAiReports).where(eq(coachAiReports.shareToken, token));
     return report;
   }
 

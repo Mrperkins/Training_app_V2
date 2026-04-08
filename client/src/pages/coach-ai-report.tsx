@@ -37,9 +37,9 @@ export default function CoachAiReport() {
   const params = useParams<{ reportId: string }>();
 
   const { data, isLoading, error } = useQuery<ReportResponse>({
-    queryKey: ["/api/coach/ai-reports", params.reportId],
+    queryKey: ["/api/coach/ai-reports/share", params.reportId],
     queryFn: async () => {
-      const res = await fetch(`/api/coach/ai-reports/${params.reportId}`, { credentials: "include" });
+      const res = await fetch(`/api/coach/ai-reports/share/${params.reportId}`);
       if (!res.ok) throw new Error(await res.text());
       return res.json();
     },

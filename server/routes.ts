@@ -2395,7 +2395,7 @@ Return ONLY valid JSON, no markdown.`;
       const exerciseMap = new Map(exerciseList.map(e => [e.id, e]));
 
       const recentWorkoutIds = new Set(recentWorkouts.map(w => w.id));
-      const recentSetLogs = allSetLogs.filter((s: any) => s.workoutLogId && recentWorkoutIds.has(s.workoutLogId));
+      const recentSetLogs = allSetLogs.filter((s) => s.workoutLogId && recentWorkoutIds.has(s.workoutLogId));
 
       const muscleGroupVolume: Record<string, { sets: number; totalReps: number; maxWeight: number }> = {};
       for (const s of recentSetLogs) {
@@ -2469,9 +2469,18 @@ Return ONLY valid JSON with this exact structure:
       });
 
       const raw = completion.choices[0]?.message?.content || "{}";
-      let reportJson: any;
+      type AiReportJson = {
+        progressSummary: string;
+        volumeTrends: Array<{ muscleGroup: string; trend: string; detail: string }>;
+        recoveryStatus: string;
+        potentialPlateaus: string[];
+        injuryRiskFlags: string[];
+        recommendations: string[];
+        dataWindow: string;
+      };
+      let reportJson: AiReportJson;
       try {
-        reportJson = JSON.parse(raw);
+        reportJson = JSON.parse(raw) as AiReportJson;
       } catch {
         reportJson = { progressSummary: raw, volumeTrends: [], recoveryStatus: "", potentialPlateaus: [], injuryRiskFlags: [], recommendations: [], dataWindow };
       }
@@ -2518,14 +2527,16 @@ Return ONLY valid JSON with this exact structure:
     }
   });
 
-  app.get("/api/coach/ai-reports/:reportId", async (req, res) => {
+  app.get("/api/coach/ai-reports/share/:token", async (req, res) => {
     try {
-      const report = await storage.getCoachAiReport(Number(req.params.reportId));
+      const report = await storage.getCoachAiReportByToken(req.params.token);
       if (!report) return res.status(404).json({ message: "Report not found" });
-      const clientUser = await authStorage.getUser(report.clientUserId);
-      const clientProfile = await storage.getUserProfile(report.clientUserId);
-      const coachProfileData = await storage.getCoachProfile(report.coachUserId);
-      const coachUser = await authStorage.getUser(report.coachUserId);
+      const [clientUser, clientProfile, coachProfileData, coachUser] = await Promise.all([
+        authStorage.getUser(report.clientUserId),
+        storage.getUserProfile(report.clientUserId),
+        storage.getCoachProfile(report.coachUserId),
+        authStorage.getUser(report.coachUserId),
+      ]);
       const clientName = clientUser?.firstName
         ? `${clientUser.firstName} ${clientUser.lastName || ""}`.trim()
         : clientProfile?.name || "Client";

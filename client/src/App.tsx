@@ -166,6 +166,7 @@ function AppLayout() {
     if (location === "/terms") return <Terms />;
     if (location === "/pricing") return <Pricing />;
     if (location.startsWith("/join/")) return <JoinInvite />;
+    if (location.startsWith("/coach/report/")) return <CoachAiReport />;
     return <Landing />;
   }
 

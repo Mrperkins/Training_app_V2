@@ -331,6 +331,7 @@ export const coachAiReports = pgTable("coach_ai_reports", {
   clientUserId: text("client_user_id").notNull(),
   reportJson: jsonb("report_json").notNull(),
   coachNotes: text("coach_notes"),
+  shareToken: text("share_token").default(sql`gen_random_uuid()`),
   generatedAt: timestamp("generated_at").defaultNow(),
 });
 
@@ -360,6 +361,6 @@ export type InsertClientInvite = z.infer<typeof insertClientInviteSchema>;
 export type CoachAssignment = typeof coachAssignments.$inferSelect;
 export type InsertCoachAssignment = z.infer<typeof insertCoachAssignmentSchema>;
 
-export const insertCoachAiReportSchema = createInsertSchema(coachAiReports).omit({ id: true, generatedAt: true });
+export const insertCoachAiReportSchema = createInsertSchema(coachAiReports).omit({ id: true, generatedAt: true, shareToken: true });
 export type CoachAiReport = typeof coachAiReports.$inferSelect;
 export type InsertCoachAiReport = z.infer<typeof insertCoachAiReportSchema>;

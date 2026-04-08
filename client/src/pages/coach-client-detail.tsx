@@ -109,7 +109,8 @@ function AiReportView({
   const r = report.reportJson;
 
   const handleCopyLink = () => {
-    const url = `${window.location.origin}/coach/report/${report.id}`;
+    if (!report.shareToken) return;
+    const url = `${window.location.origin}/coach/report/${report.shareToken}`;
     navigator.clipboard.writeText(url).then(() => {
       alert("Link copied! Share it with your client.");
     });
