@@ -2138,15 +2138,22 @@ Return ONLY valid JSON, no markdown.`;
       if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
       const clients = await storage.getCoachClients(userId);
       const enriched = await Promise.all(clients.map(async (c) => {
-        const workoutLogs = await storage.getAllWorkoutLogs(c.clientUserId);
-        const activeProgram = await storage.getActiveUserProgram(c.clientUserId);
+        const [workoutLogs, activeProgram, clientUser, clientProfile] = await Promise.all([
+          storage.getAllWorkoutLogs(c.clientUserId),
+          storage.getActiveUserProgram(c.clientUserId),
+          authStorage.getUser(c.clientUserId),
+          storage.getUserProfile(c.clientUserId),
+        ]);
         let programName: string | null = null;
         if (activeProgram) {
           const prog = await storage.getProgram(activeProgram.programId);
           programName = prog?.name || null;
         }
+        const displayName = clientProfile?.name ||
+          (clientUser?.firstName ? `${clientUser.firstName} ${clientUser.lastName || ""}`.trim() : null);
+        const avatarUrl = clientUser?.profileImageUrl || null;
         const lastWorkout = workoutLogs[0]?.completedAt || null;
-        return { ...c, lastWorkout, programName, totalWorkouts: workoutLogs.length };
+        return { ...c, lastWorkout, programName, totalWorkouts: workoutLogs.length, displayName, avatarUrl };
       }));
       res.json(enriched);
     } catch (e: any) {
@@ -2162,13 +2169,14 @@ Return ONLY valid JSON, no markdown.`;
       const rel = await storage.getCoachClient(userId, req.params.clientId);
       if (!rel) return res.status(403).json({ message: "Client not in your roster" });
       const clientId = req.params.clientId;
-      const [profile, workoutLogs, checkIns, bodyComp, nutritionLogs, activeProgram] = await Promise.all([
+      const [profile, workoutLogs, checkIns, bodyComp, nutritionLogs, activeProgram, clientUser] = await Promise.all([
         storage.getUserProfile(clientId),
         storage.getAllWorkoutLogs(clientId),
         storage.getDailyCheckIns(clientId),
         storage.getBodyCompositionEntries(clientId),
         storage.getAllNutritionLogs(clientId),
         storage.getActiveUserProgram(clientId),
+        authStorage.getUser(clientId),
       ]);
       let programName: string | null = null;
       if (activeProgram) {
@@ -2179,10 +2187,22 @@ Return ONLY valid JSON, no markdown.`;
       const recentCheckIns = checkIns.slice(0, 7);
       const recentBodyComp = bodyComp.slice(0, 5);
       const recentNutrition = nutritionLogs.slice(0, 14);
+      const recentSetLogs = await Promise.all(
+        recentWorkouts.slice(0, 5).map(async (w) => {
+          const sets = await storage.getSetLogs(w.id);
+          return { workoutLogId: w.id, completedAt: w.completedAt, sets };
+        })
+      );
+      const displayName = profile?.name ||
+        (clientUser?.firstName ? `${clientUser.firstName} ${clientUser.lastName || ""}`.trim() : null);
+      const avatarUrl = clientUser?.profileImageUrl || null;
       res.json({
         rel,
         profile,
+        displayName,
+        avatarUrl,
         recentWorkouts,
+        recentSetLogs,
         recentCheckIns,
         recentBodyComp,
         recentNutrition,

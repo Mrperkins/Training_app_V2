@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -54,8 +55,14 @@ export default function JoinInvite() {
       toast({ title: "You've joined your coach's roster!" });
       setLocation("/");
     },
-    onError: (e: any) => toast({ title: e.message || "Failed to accept invite", variant: "destructive" }),
+    onError: (e: Error) => toast({ title: e.message || "Failed to accept invite", variant: "destructive" }),
   });
+
+  useEffect(() => {
+    if (user && data && !data.invite.usedAt && !acceptMutation.isPending && !acceptMutation.isSuccess && !acceptMutation.isError) {
+      acceptMutation.mutate();
+    }
+  }, [user, data]);
 
   if (isLoading) {
     return (
@@ -121,19 +128,16 @@ export default function JoinInvite() {
               >
                 Sign In to Accept Invite
               </Button>
+            ) : acceptMutation.isSuccess ? (
+              <div className="flex items-center justify-center gap-2 py-2 text-green-400" data-testid="text-invite-accepted">
+                <CheckCircle2 className="h-5 w-5" />
+                <span className="font-semibold text-sm">Joined! Redirecting...</span>
+              </div>
             ) : (
-              <Button
-                className="w-full bg-amber-500 hover:bg-amber-400 text-black font-bold"
-                onClick={() => acceptMutation.mutate()}
-                disabled={acceptMutation.isPending}
-                data-testid="button-accept-invite"
-              >
-                {acceptMutation.isPending ? (
-                  <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Joining...</>
-                ) : (
-                  <><CheckCircle2 className="h-4 w-4 mr-2" />Accept & Join</>
-                )}
-              </Button>
+              <div className="flex items-center justify-center gap-2 py-2 text-muted-foreground" data-testid="text-invite-processing">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span className="text-sm">Accepting invite...</span>
+              </div>
             )}
 
             <p className="text-[10px] text-muted-foreground text-center">

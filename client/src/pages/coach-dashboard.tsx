@@ -21,6 +21,8 @@ interface EnrichedClient {
   lastWorkout: string | null;
   programName: string | null;
   totalWorkouts: number;
+  displayName: string | null;
+  avatarUrl: string | null;
 }
 
 interface CoachProfile {
@@ -169,12 +171,16 @@ export default function CoachDashboard() {
               >
                 <CardContent className="p-4">
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-                      <Users className="h-5 w-5 text-primary" />
+                    <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0 overflow-hidden">
+                      {client.avatarUrl ? (
+                        <img src={client.avatarUrl} alt={client.displayName || "Client"} className="w-10 h-10 object-cover" loading="lazy" />
+                      ) : (
+                        <Users className="h-5 w-5 text-primary" />
+                      )}
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold truncate" data-testid={`text-client-id-${client.id}`}>
-                        Client #{client.clientUserId.slice(0, 8)}
+                      <p className="text-sm font-semibold truncate" data-testid={`text-client-name-${client.id}`}>
+                        {client.displayName || `Client #${client.clientUserId.slice(0, 8)}`}
                       </p>
                       <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                         {client.programName && (

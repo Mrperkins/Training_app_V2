@@ -7,8 +7,23 @@ import { useLocation, useParams } from "wouter";
 import {
   ArrowLeft, Dumbbell, Moon, Activity, Scale,
   Apple, TrendingUp, Flame, ChevronRight,
-  Heart, BarChart2, Users
+  Heart, BarChart2, Users, type LucideIcon
 } from "lucide-react";
+
+interface SetLogEntry {
+  id: number;
+  exerciseId: number | null;
+  weight: number | null;
+  reps: number | null;
+  rpe: number | null;
+  completed: boolean | null;
+}
+
+interface WorkoutSetGroup {
+  workoutLogId: number;
+  completedAt: string | null;
+  sets: SetLogEntry[];
+}
 
 interface ClientDetail {
   rel: { coachUserId: string; clientUserId: string; joinedAt: string | null; notes: string | null };
@@ -16,7 +31,10 @@ interface ClientDetail {
     name?: string; age?: number; sex?: string; currentWeightLb?: number;
     goalType?: string; recommendedCalories?: number; role?: string;
   } | null;
+  displayName: string | null;
+  avatarUrl: string | null;
   recentWorkouts: Array<{ id: number; completedAt: string | null; duration: number | null; notes: string | null }>;
+  recentSetLogs: WorkoutSetGroup[];
   recentCheckIns: Array<{ id: number; recordedAt: string | null; sleepHours: number | null; mood: number | null; stressLevel: number | null; sorenessLevel: number | null; energy: number | null }>;
   recentBodyComp: Array<{ id: number; recordedAt: string | null; weight: number | null; bodyFatPercent: number | null }>;
   recentNutrition: Array<{ id: number; logDate: string; foodName: string; calories: number; proteinG: number | null }>;
@@ -24,7 +42,7 @@ interface ClientDetail {
   stats: { totalWorkouts: number; lastWorkout: string | null; avgSleep: number | null; avgMood: number | null };
 }
 
-function StatBox({ label, value, unit, icon: Icon, color }: { label: string; value: string | number | null; unit?: string; icon: any; color: string }) {
+function StatBox({ label, value, unit, icon: Icon, color }: { label: string; value: string | number | null; unit?: string; icon: LucideIcon; color: string }) {
   return (
     <div className="text-center p-3 rounded-xl bg-muted/20 border border-border/30">
       <Icon className={`h-4 w-4 mx-auto mb-1 ${color}`} />
@@ -78,7 +96,7 @@ export default function CoachClientDetail() {
     );
   }
 
-  const { profile, recentWorkouts, recentCheckIns, recentBodyComp, recentNutrition, activeProgram, stats } = data;
+  const { profile, displayName, avatarUrl, recentWorkouts, recentSetLogs, recentCheckIns, recentBodyComp, recentNutrition, activeProgram, stats } = data;
 
   const totalCaloriesToday = recentNutrition
     .filter(n => n.logDate === new Date().toISOString().split("T")[0])
@@ -90,9 +108,16 @@ export default function CoachClientDetail() {
         <Button variant="ghost" size="icon" onClick={() => setLocation("/coach")} data-testid="button-back-coach">
           <ArrowLeft className="h-5 w-5" />
         </Button>
+        <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0 overflow-hidden">
+          {avatarUrl ? (
+            <img src={avatarUrl} alt={displayName || "Client"} className="w-10 h-10 object-cover" loading="lazy" />
+          ) : (
+            <Users className="h-5 w-5 text-primary" />
+          )}
+        </div>
         <div className="flex-1">
           <h1 className="text-xl font-black tracking-tight" data-testid="text-client-name">
-            {profile?.name || `Client`}
+            {displayName || profile?.name || "Client"}
           </h1>
           <p className="text-xs text-muted-foreground">
             {profile?.age && `${profile.age} yrs · `}
@@ -132,20 +157,47 @@ export default function CoachClientDetail() {
         <div>
           <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-3">Recent Workouts</h3>
           <div className="space-y-2">
-            {recentWorkouts.slice(0, 5).map((w) => (
-              <Card key={w.id} data-testid={`card-workout-${w.id}`}>
-                <CardContent className="p-3.5 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Dumbbell className="h-4 w-4 text-primary" />
-                    <div>
-                      <p className="text-sm font-medium">{formatDate(w.completedAt)}</p>
-                      {w.duration && <p className="text-[10px] text-muted-foreground">{Math.round(w.duration / 60)} min</p>}
+            {recentWorkouts.slice(0, 5).map((w) => {
+              const setGroup = recentSetLogs.find(sg => sg.workoutLogId === w.id);
+              const completedSets = setGroup?.sets.filter(s => s.completed) ?? [];
+              return (
+                <Card key={w.id} data-testid={`card-workout-${w.id}`}>
+                  <CardContent className="p-3.5 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <Dumbbell className="h-4 w-4 text-primary" />
+                        <div>
+                          <p className="text-sm font-medium">{formatDate(w.completedAt)}</p>
+                          {w.duration && <p className="text-[10px] text-muted-foreground">{Math.round(w.duration / 60)} min</p>}
+                        </div>
+                      </div>
+                      {completedSets.length > 0 && (
+                        <span className="text-[10px] text-muted-foreground tabular-nums" data-testid={`text-sets-${w.id}`}>
+                          {completedSets.length} sets
+                        </span>
+                      )}
                     </div>
-                  </div>
-                  {w.notes && <p className="text-[10px] text-muted-foreground max-w-[140px] truncate">{w.notes}</p>}
-                </CardContent>
-              </Card>
-            ))}
+                    {completedSets.length > 0 && (
+                      <div className="space-y-1 pl-6">
+                        {completedSets.slice(0, 4).map((s, i) => (
+                          <div key={s.id} className="flex items-center gap-2 text-[11px]" data-testid={`row-set-${s.id}`}>
+                            <span className="text-muted-foreground w-4 text-right tabular-nums">{i + 1}.</span>
+                            <span className="font-medium tabular-nums">
+                              {s.weight ? `${s.weight} lbs` : "BW"} × {s.reps ?? "—"} reps
+                            </span>
+                            {s.rpe && <span className="text-muted-foreground">RPE {s.rpe}</span>}
+                          </div>
+                        ))}
+                        {completedSets.length > 4 && (
+                          <p className="text-[10px] text-muted-foreground pl-4">+{completedSets.length - 4} more sets</p>
+                        )}
+                      </div>
+                    )}
+                    {w.notes && <p className="text-[10px] text-muted-foreground pl-6 italic">{w.notes}</p>}
+                  </CardContent>
+                </Card>
+              );
+            })}
           </div>
         </div>
       )}
