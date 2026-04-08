@@ -2085,6 +2085,9 @@ Return ONLY valid JSON, no markdown.`;
       const profile = await storage.upsertCoachProfile({ ...parsed.data, coachUserId: userId });
       res.json(profile);
     } catch (e: any) {
+      if (e.code === "23505" && e.constraint?.includes("slug")) {
+        return res.status(409).json({ message: "That URL slug is already taken. Please choose a different one." });
+      }
       res.status(500).json({ message: e.message });
     }
   });

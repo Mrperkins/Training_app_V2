@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dumbbell, ArrowRight, Star, CheckCircle2, Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { applyBrandColor, PENDING_COACH_SLUG_KEY, BRANDING_QUERY_KEY } from "@/lib/branding";
+import { applyBrandColor, PENDING_COACH_SLUG_KEY, BRANDING_QUERY_KEY, useBranding } from "@/lib/branding";
 import { useAuth } from "@/hooks/use-auth";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -27,6 +27,8 @@ export default function CoachLanding() {
   const { toast } = useToast();
   const [joined, setJoined] = useState(false);
 
+  const { branding: providerBranding } = useBranding();
+
   const { data, isLoading, error } = useQuery<CoachLandingData>({
     queryKey: ["/api/c", params.slug],
     queryFn: async () => {
@@ -38,7 +40,10 @@ export default function CoachLanding() {
 
   useEffect(() => {
     if (data?.brandColorHex) applyBrandColor(data.brandColorHex);
-    return () => applyBrandColor(null);
+    return () => {
+      const restoredColor = providerBranding?.brandColorHex ?? null;
+      applyBrandColor(restoredColor);
+    };
   }, [data?.brandColorHex]);
 
   const joinMutation = useMutation({
