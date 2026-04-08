@@ -27,7 +27,10 @@ import ShareCard from "@/pages/share-card";
 import RecordsPage from "@/pages/records";
 import NutritionPage from "@/pages/nutrition";
 import ReportCardPage from "@/pages/report-card";
-import { Dumbbell, BarChart3, Sun, Moon, User, Loader2, Settings, BookOpen, Briefcase } from "lucide-react";
+import {
+  Dumbbell, BarChart3, Sun, Moon, User, Loader2,
+  Settings, BookOpen, Users, Palette, Briefcase,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import VideoCoach from "@/pages/video-coach";
 import ProgramBuilder from "@/pages/program-builder";
@@ -48,6 +51,7 @@ import CoachSettings from "@/pages/coach-settings";
 import CoachLanding from "@/pages/coach-landing";
 import JoinInvite from "@/pages/join-invite";
 import { BrandingProvider, useBranding } from "@/lib/branding";
+import { useEffect, ElementType } from "react";
 
 function Router() {
   return (
@@ -96,60 +100,143 @@ function Router() {
 function ThemeToggle() {
   const { theme, toggleTheme } = useTheme();
   return (
-    <Button variant="ghost" size="icon" onClick={toggleTheme} className="rounded-full h-9 w-9 transition-all duration-200" data-testid="button-theme-toggle">
+    <Button
+      variant="ghost"
+      size="icon"
+      onClick={toggleTheme}
+      className="rounded-full h-9 w-9 transition-all duration-200"
+      data-testid="button-theme-toggle"
+    >
       {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
     </Button>
   );
 }
 
-function BottomNav() {
-  const [location] = useLocation();
-  const { user } = useAuth();
-
-  const { data: roleData } = useQuery<{ role: string }>({
-    queryKey: ["/api/me/role"],
-    enabled: !!user,
-  });
-
-  const isCoach = roleData?.role === "coach";
-
-  const baseItems = [
-    { href: "/", icon: Dumbbell, label: "Workout", match: ["/", "/workout", "/customize-plan", "/video-coach", "/ai-spotter"] },
-    { href: "/exercises", icon: User, label: "Exercises", match: ["/exercises"] },
-    { href: "/programs", icon: BookOpen, label: "Library", match: ["/programs", "/program-builder", "/ai-program", "/import-program"] },
-    { href: "/analytics", icon: BarChart3, label: "Progress", match: ["/analytics", "/body", "/activity", "/volume", "/records", "/report-card", "/nutrition", "/challenges", "/recomp"] },
-    { href: "/profile", icon: Settings, label: "Settings", match: ["/profile", "/pricing", "/recovery", "/recovery-score", "/cardio", "/creatine", "/workout-music"] },
-  ];
-
-  const coachItem = { href: "/coach", icon: Briefcase, label: "Coach", match: ["/coach", "/coach/settings"] };
-  const items = isCoach ? [...baseItems.slice(0, 4), coachItem, baseItems[4]] : baseItems;
-
+function LoadingScreen() {
   return (
-    <nav className="fixed bottom-0 left-0 right-0 bg-card/95 backdrop-blur-xl border-t border-border/30 z-50 safe-area-bottom" data-testid="nav-bottom">
-      <div className="max-w-lg mx-auto flex">
-        {items.map((item) => {
-          const isActive = item.match.some(m => m === "/" ? location === "/" : location.startsWith(m));
+    <div className="min-h-screen bg-background flex items-center justify-center">
+      <div className="flex flex-col items-center gap-3">
+        <div className="w-12 h-12 rounded-xl gradient-primary flex items-center justify-center shadow-lg">
+          <Dumbbell className="h-6 w-6 text-primary-foreground" />
+        </div>
+        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+      </div>
+    </div>
+  );
+}
 
-          return (
-            <Link key={item.href} href={item.href} className="flex-1">
-              <div
-                className={`flex flex-col items-center py-2 gap-0.5 cursor-pointer transition-all duration-200 relative ${
-                  isActive ? "text-primary" : "text-muted-foreground"
-                }`}
-                data-testid={`nav-${item.label.toLowerCase()}`}
-              >
-                <item.icon className={`h-5 w-5 ${isActive ? "stroke-[2.5px]" : ""}`} />
-                <span className={`text-[10px] ${isActive ? "font-bold" : "font-medium"}`}>{item.label}</span>
-              </div>
-            </Link>
-          );
-        })}
+function NavItem({
+  href,
+  icon: Icon,
+  label,
+  match,
+  testId,
+}: {
+  href: string;
+  icon: ElementType;
+  label: string;
+  match: string[];
+  testId: string;
+}) {
+  const [location] = useLocation();
+  const isActive = match.some((m) =>
+    m === "/" ? location === "/" : location.startsWith(m)
+  );
+  return (
+    <Link href={href} className="flex-1">
+      <div
+        className={`flex flex-col items-center py-2 gap-0.5 cursor-pointer transition-all duration-200 ${
+          isActive ? "text-primary" : "text-muted-foreground"
+        }`}
+        data-testid={testId}
+      >
+        <Icon className={`h-5 w-5 ${isActive ? "stroke-[2.5px]" : ""}`} />
+        <span className={`text-[10px] ${isActive ? "font-bold" : "font-medium"}`}>{label}</span>
+      </div>
+    </Link>
+  );
+}
+
+function ClientBottomNav() {
+  return (
+    <nav
+      className="fixed bottom-0 left-0 right-0 bg-card/95 backdrop-blur-xl border-t border-border/30 z-50 safe-area-bottom"
+      data-testid="nav-bottom"
+    >
+      <div className="max-w-lg mx-auto flex">
+        <NavItem href="/" icon={Dumbbell} label="Workout" match={["/", "/workout", "/customize-plan", "/video-coach", "/ai-spotter"]} testId="nav-workout" />
+        <NavItem href="/exercises" icon={User} label="Exercises" match={["/exercises"]} testId="nav-exercises" />
+        <NavItem href="/programs" icon={BookOpen} label="Library" match={["/programs", "/program-builder", "/ai-program", "/import-program"]} testId="nav-library" />
+        <NavItem href="/analytics" icon={BarChart3} label="Progress" match={["/analytics", "/body", "/activity", "/volume", "/records", "/report-card", "/nutrition", "/challenges", "/recomp"]} testId="nav-progress" />
+        <NavItem href="/profile" icon={Settings} label="Profile" match={["/profile", "/pricing", "/recovery", "/recovery-score", "/cardio", "/creatine", "/workout-music"]} testId="nav-profile" />
       </div>
     </nav>
   );
 }
 
-function BrandedHeader({ user }: { user: { firstName?: string | null; profileImageUrl?: string | null } }) {
+function CoachBottomNav() {
+  const [location] = useLocation();
+
+  const coachNavItems = [
+    {
+      href: "/coach",
+      icon: Users,
+      label: "Clients",
+      testId: "nav-coach-clients",
+      isActive: location === "/coach" || location.startsWith("/coach/client") || location.startsWith("/coach/report"),
+    },
+    {
+      href: "/programs",
+      icon: BookOpen,
+      label: "Programs",
+      testId: "nav-coach-programs",
+      isActive: location.startsWith("/programs") || location.startsWith("/program-builder") || location.startsWith("/ai-program") || location.startsWith("/import-program"),
+    },
+    {
+      href: "/coach/settings",
+      icon: Palette,
+      label: "Branding",
+      testId: "nav-coach-branding",
+      isActive: location.startsWith("/coach/settings"),
+    },
+    {
+      href: "/profile",
+      icon: Settings,
+      label: "Profile",
+      testId: "nav-coach-profile",
+      isActive: location.startsWith("/profile") || location.startsWith("/pricing"),
+    },
+  ];
+
+  return (
+    <nav
+      className="fixed bottom-0 left-0 right-0 bg-card/95 backdrop-blur-xl border-t border-border/30 z-50 safe-area-bottom"
+      data-testid="nav-bottom-coach"
+    >
+      <div className="max-w-lg mx-auto flex">
+        {coachNavItems.map((item) => (
+          <Link key={item.href} href={item.href} className="flex-1">
+            <div
+              className={`flex flex-col items-center py-2 gap-0.5 cursor-pointer transition-all duration-200 ${
+                item.isActive ? "text-primary" : "text-muted-foreground"
+              }`}
+              data-testid={item.testId}
+            >
+              <item.icon className={`h-5 w-5 ${item.isActive ? "stroke-[2.5px]" : ""}`} />
+              <span className={`text-[10px] ${item.isActive ? "font-bold" : "font-medium"}`}>{item.label}</span>
+            </div>
+          </Link>
+        ))}
+      </div>
+    </nav>
+  );
+}
+
+function BrandedHeader({
+  user,
+}: {
+  user: { firstName?: string | null; profileImageUrl?: string | null };
+}) {
   const { branding } = useBranding();
   const appName = branding?.businessName || "LiftIQ";
   return (
@@ -163,7 +250,9 @@ function BrandedHeader({ user }: { user: { firstName?: string | null; profileIma
               <Dumbbell className="h-4 w-4 text-primary-foreground" />
             </div>
           )}
-          <span className="font-extrabold text-base tracking-tight" data-testid="text-app-name">{appName}</span>
+          <span className="font-extrabold text-base tracking-tight" data-testid="text-app-name">
+            {appName}
+          </span>
         </div>
       </Link>
       <div className="flex items-center gap-1">
@@ -189,33 +278,109 @@ function BrandedHeader({ user }: { user: { firstName?: string | null; profileIma
   );
 }
 
-function AppLayout() {
-  const { user, isLoading } = useAuth();
-  const [location] = useLocation();
+function CoachHeader({
+  user,
+}: {
+  user: { firstName?: string | null; profileImageUrl?: string | null };
+}) {
+  const { data: coachProfile } = useQuery<{
+    businessName: string | null;
+    logoUrl: string | null;
+  } | null>({
+    queryKey: ["/api/coach/profile"],
+    staleTime: 5 * 60 * 1000,
+  });
 
-  if (isLoading) {
-    return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-12 h-12 rounded-xl gradient-primary flex items-center justify-center shadow-lg">
-            <Dumbbell className="h-6 w-6 text-primary-foreground" />
+  const appName = coachProfile?.businessName || "LiftIQ Coach";
+
+  return (
+    <div className="max-w-lg mx-auto flex items-center justify-between gap-2 px-4 py-2.5">
+      <Link href="/coach">
+        <div className="flex items-center gap-2.5 cursor-pointer">
+          {coachProfile?.logoUrl ? (
+            <img
+              src={coachProfile.logoUrl}
+              alt={appName}
+              className="w-8 h-8 rounded-lg object-cover"
+            />
+          ) : (
+            <div className="w-8 h-8 rounded-lg gradient-primary flex items-center justify-center shadow-sm">
+              <Briefcase className="h-4 w-4 text-primary-foreground" />
+            </div>
+          )}
+          <div className="flex flex-col">
+            <span
+              className="font-extrabold text-base tracking-tight leading-none"
+              data-testid="text-coach-app-name"
+            >
+              {appName}
+            </span>
+            <span className="text-[9px] text-muted-foreground uppercase tracking-widest leading-none mt-0.5">
+              Coach Platform
+            </span>
           </div>
-          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
         </div>
+      </Link>
+      <div className="flex items-center gap-1">
+        {user.profileImageUrl ? (
+          <Link href="/profile">
+            <img
+              src={user.profileImageUrl}
+              alt={user.firstName || "Profile"}
+              className="w-8 h-8 rounded-full object-cover border border-border/50 cursor-pointer"
+              data-testid="img-coach-avatar"
+            />
+          </Link>
+        ) : (
+          <Link href="/profile">
+            <Button variant="ghost" size="icon" className="rounded-full h-9 w-9" data-testid="button-coach-profile-header">
+              <User className="h-4 w-4" />
+            </Button>
+          </Link>
+        )}
+        <ThemeToggle />
       </div>
-    );
-  }
+    </div>
+  );
+}
 
-  if (!user) {
-    if (location === "/privacy") return <Privacy />;
-    if (location === "/terms") return <Terms />;
-    if (location === "/pricing") return <Pricing />;
-    if (location.startsWith("/join/")) return <JoinInvite />;
-    if (location.startsWith("/coach/report/")) return <CoachAiReport />;
-    if (location.startsWith("/c/")) return <CoachLanding />;
-    return <Landing />;
-  }
+function CoachAppShell({
+  user,
+}: {
+  user: { firstName?: string | null; profileImageUrl?: string | null };
+}) {
+  const [location, setLocation] = useLocation();
 
+  useEffect(() => {
+    if (location === "/") setLocation("/coach");
+  }, [location]);
+
+  const hideHeader = location === "/workout";
+
+  return (
+    <div className="min-h-screen bg-background">
+      {!hideHeader && (
+        <header className="sticky top-0 z-50 bg-background/90 backdrop-blur-xl border-b border-border/20">
+          <CoachHeader user={user} />
+        </header>
+      )}
+      <main className="pb-20">
+        <ErrorBoundary>
+          <Router />
+        </ErrorBoundary>
+      </main>
+      <CoachBottomNav />
+      <PWAInstallPrompt />
+    </div>
+  );
+}
+
+function ClientAppShell({
+  user,
+}: {
+  user: { firstName?: string | null; profileImageUrl?: string | null };
+}) {
+  const [location] = useLocation();
   const hideHeader = location === "/workout";
 
   return (
@@ -231,10 +396,43 @@ function AppLayout() {
             <Router />
           </ErrorBoundary>
         </main>
-        <BottomNav />
+        <ClientBottomNav />
         <PWAInstallPrompt />
       </div>
     </BrandingProvider>
+  );
+}
+
+function AppLayout() {
+  const { user, isLoading } = useAuth();
+  const [location] = useLocation();
+
+  const { data: roleData, isLoading: roleLoading } = useQuery<{ role: string }>({
+    queryKey: ["/api/me/role"],
+    enabled: !!user,
+    staleTime: 10 * 60 * 1000,
+  });
+
+  if (isLoading) return <LoadingScreen />;
+
+  if (!user) {
+    if (location === "/privacy") return <Privacy />;
+    if (location === "/terms") return <Terms />;
+    if (location === "/pricing") return <Pricing />;
+    if (location.startsWith("/join/")) return <JoinInvite />;
+    if (location.startsWith("/coach/report/")) return <CoachAiReport />;
+    if (location.startsWith("/c/")) return <CoachLanding />;
+    return <Landing />;
+  }
+
+  if (roleLoading) return <LoadingScreen />;
+
+  const isCoach = roleData?.role === "coach";
+
+  return isCoach ? (
+    <CoachAppShell user={user} />
+  ) : (
+    <ClientAppShell user={user} />
   );
 }
 

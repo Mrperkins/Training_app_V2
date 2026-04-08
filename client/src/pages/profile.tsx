@@ -637,18 +637,32 @@ function CoachSection() {
     <div>
       <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-3">Coach Platform</h3>
       {isCoach ? (
-        <Card className="cursor-pointer hover-elevate bg-gradient-to-br from-amber-950/40 to-orange-950/30 border-amber-800/30" onClick={() => setLocation("/coach")} data-testid="card-coach-dashboard">
-          <CardContent className="p-4 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/20 flex items-center justify-center shrink-0">
-              <Briefcase className="h-5 w-5 text-amber-400" />
-            </div>
-            <div className="flex-1">
-              <p className="text-sm font-bold">Coach Dashboard</p>
-              <p className="text-[10px] text-muted-foreground">Manage clients & track progress</p>
-            </div>
-            <ChevronRight className="h-4 w-4 text-muted-foreground" />
-          </CardContent>
-        </Card>
+        <div className="space-y-2">
+          <Card className="cursor-pointer hover-elevate bg-gradient-to-br from-amber-950/40 to-orange-950/30 border-amber-800/30" onClick={() => setLocation("/coach")} data-testid="card-coach-dashboard">
+            <CardContent className="p-4 flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-500/20 flex items-center justify-center shrink-0">
+                <Briefcase className="h-5 w-5 text-amber-400" />
+              </div>
+              <div className="flex-1">
+                <p className="text-sm font-bold">Coach Dashboard</p>
+                <p className="text-[10px] text-muted-foreground">Manage clients & track progress</p>
+              </div>
+              <ChevronRight className="h-4 w-4 text-muted-foreground" />
+            </CardContent>
+          </Card>
+          <Card className="cursor-pointer hover-elevate" onClick={() => setLocation("/workout")} data-testid="card-my-training">
+            <CardContent className="p-4 flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center shrink-0">
+                <Dumbbell className="h-5 w-5 text-primary" />
+              </div>
+              <div className="flex-1">
+                <p className="text-sm font-bold">My Training</p>
+                <p className="text-[10px] text-muted-foreground">Log your own workouts & view progress</p>
+              </div>
+              <ChevronRight className="h-4 w-4 text-muted-foreground" />
+            </CardContent>
+          </Card>
+        </div>
       ) : (
         <Card className="bg-gradient-to-br from-amber-950/30 to-orange-950/20 border-amber-900/30" data-testid="card-coach-upgrade">
           <CardContent className="p-4">

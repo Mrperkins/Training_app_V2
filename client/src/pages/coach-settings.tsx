@@ -11,6 +11,7 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Dumbbell, Palette, Globe, Eye, EyeOff, Link, Loader2, Save, Check, Briefcase, Upload } from "lucide-react";
+import { useLocation } from "wouter";
 import { applyBrandColor } from "@/lib/branding";
 
 interface CoachProfile {
@@ -44,6 +45,7 @@ const PRESET_COLORS = [
 
 export default function CoachSettings() {
   const { toast } = useToast();
+  const [, setLocation] = useLocation();
   const [previewColor, setPreviewColor] = useState<string | null>(null);
   const [copiedSlug, setCopiedSlug] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
@@ -155,8 +157,23 @@ export default function CoachSettings() {
   return (
     <div className="max-w-lg mx-auto pb-24" data-testid="page-coach-settings">
       <div className="px-4 pt-6 pb-4">
-        <h1 className="text-2xl font-black tracking-tight">Brand Settings</h1>
-        <p className="text-sm text-muted-foreground mt-1">Customize how your clients experience the app.</p>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-black tracking-tight">Brand Settings</h1>
+            <p className="text-sm text-muted-foreground mt-1">Customize how your clients experience the app.</p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="shrink-0 mt-1"
+            onClick={() => setLocation("/workout")}
+            data-testid="button-my-training-settings"
+          >
+            <Dumbbell className="h-3.5 w-3.5 mr-1.5" />
+            My Training
+          </Button>
+        </div>
       </div>
 
       <Form {...form}>
