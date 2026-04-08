@@ -42,12 +42,13 @@ export default function CoachLanding() {
   }, [data?.brandColorHex]);
 
   const joinMutation = useMutation({
-    mutationFn: async () => {
-      return apiRequest("POST", `/api/c/${params.slug}/join`);
+    mutationFn: async (): Promise<{ alreadyJoined?: boolean; message?: string }> => {
+      const res = await apiRequest("POST", `/api/c/${params.slug}/join`);
+      return res.json();
     },
-    onSuccess: (res: { alreadyJoined?: boolean }) => {
+    onSuccess: (result) => {
       setJoined(true);
-      if (res.alreadyJoined) {
+      if (result.alreadyJoined) {
         toast({ title: "Already connected", description: `You're already on ${data?.displayName}'s roster.` });
       } else {
         toast({ title: "Joined!", description: `You're now connected with ${data?.displayName}.` });

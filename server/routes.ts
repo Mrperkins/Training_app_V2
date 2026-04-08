@@ -2079,9 +2079,10 @@ Return ONLY valid JSON, no markdown.`;
       const userId = getUserId(req);
       const userProfile = await storage.getUserProfile(userId);
       if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
-      const parsed = insertCoachProfileSchema.partial().safeParse(req.body);
+      const { coachUserId: _ignored, ...bodyRest } = req.body;
+      const parsed = insertCoachProfileSchema.partial().safeParse(bodyRest);
       if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
-      const profile = await storage.upsertCoachProfile({ coachUserId: userId, ...parsed.data });
+      const profile = await storage.upsertCoachProfile({ ...parsed.data, coachUserId: userId });
       res.json(profile);
     } catch (e: any) {
       res.status(500).json({ message: e.message });
