@@ -8,6 +8,19 @@ import memoize from "memoizee";
 import connectPg from "connect-pg-simple";
 import { authStorage } from "./storage";
 
+const IS_DEV = process.env.NODE_ENV === "development";
+export const DEV_USER_ID = "dev-test-user";
+
+export const DEV_USER = {
+  id: DEV_USER_ID,
+  email: "coach@liftiq.test",
+  firstName: "Alex",
+  lastName: "Coach",
+  profileImageUrl: null,
+  createdAt: new Date().toISOString(),
+  updatedAt: new Date().toISOString(),
+};
+
 const getOidcConfig = memoize(
   async () => {
     return await client.discovery(
@@ -19,7 +32,7 @@ const getOidcConfig = memoize(
 );
 
 export function getSession() {
-  const sessionTtl = 7 * 24 * 60 * 60 * 1000; // 1 week
+  const sessionTtl = 7 * 24 * 60 * 60 * 1000;
   const pgStore = connectPg(session);
   const sessionStore = new pgStore({
     conString: process.env.DATABASE_URL,
@@ -34,7 +47,7 @@ export function getSession() {
     saveUninitialized: false,
     cookie: {
       httpOnly: true,
-      secure: true,
+      secure: !IS_DEV,
       maxAge: sessionTtl,
     },
   });
@@ -63,6 +76,15 @@ async function upsertUser(claims: any) {
 export async function setupAuth(app: Express) {
   app.set("trust proxy", 1);
   app.use(getSession());
+
+  if (IS_DEV) {
+    console.log("[dev] Auth bypass enabled — all requests authenticated as dev-test-user");
+    app.get("/api/login", (_req, res) => res.redirect("/"));
+    app.get("/api/logout", (_req, res) => res.redirect("/"));
+    app.get("/api/callback", (_req, res) => res.redirect("/"));
+    return;
+  }
+
   app.use(passport.initialize());
   app.use(passport.session());
 
@@ -78,10 +100,8 @@ export async function setupAuth(app: Express) {
     verified(null, user);
   };
 
-  // Keep track of registered strategies
   const registeredStrategies = new Set<string>();
 
-  // Helper function to ensure strategy exists for a domain
   const ensureStrategy = (domain: string) => {
     const strategyName = `replitauth:${domain}`;
     if (!registeredStrategies.has(strategyName)) {
@@ -134,6 +154,11 @@ export async function setupAuth(app: Express) {
 }
 
 export const isAuthenticated: RequestHandler = async (req, res, next) => {
+  if (IS_DEV) {
+    (req as any).user = { claims: { sub: DEV_USER_ID } };
+    return next();
+  }
+
   const user = req.user as any;
 
   if (!req.isAuthenticated() || !user.expires_at) {

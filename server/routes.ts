@@ -4,7 +4,8 @@ import { storage } from "./storage";
 import { seedDatabase } from "./seed";
 import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertCoachProfileSchema } from "@shared/schema";
 import { openai } from "./replit_integrations/image/client";
-import { setupAuth, registerAuthRoutes, isAuthenticated } from "./replit_integrations/auth";
+import { setupAuth, registerAuthRoutes, isAuthenticated, DEV_USER_ID, DEV_USER } from "./replit_integrations/auth";
+import { authStorage } from "./replit_integrations/auth/storage";
 import { z } from "zod";
 import { listModalities, listTests, runTest, buildZones, generateVo2Program } from "./cardio-engine";
 import { simulateCreatineSaturation, buildDailyDosesFromLogs, makeLoadingPlan, getCreatineStatus } from "./creatine-engine";
@@ -34,6 +35,21 @@ export async function registerRoutes(
   await setupAuth(app);
   registerAuthRoutes(app);
   await seedDatabase(storage);
+
+  if (process.env.NODE_ENV === "development") {
+    await authStorage.upsertUser({ id: DEV_USER_ID, email: DEV_USER.email, firstName: DEV_USER.firstName, lastName: DEV_USER.lastName, profileImageUrl: null });
+    const existingProfile = await storage.getUserProfile(DEV_USER_ID);
+    if (!existingProfile) {
+      await storage.upsertUserProfile({ userId: DEV_USER_ID, role: "coach" });
+    } else if (!existingProfile.role) {
+      await storage.upsertUserProfile({ userId: DEV_USER_ID, role: "coach" });
+    }
+    const existingCoach = await storage.getCoachProfile(DEV_USER_ID);
+    if (!existingCoach) {
+      await storage.upsertCoachProfile({ coachUserId: DEV_USER_ID, businessName: "LiftIQ Demo Coaching", bio: "Dev test coach account" });
+    }
+    console.log("[dev] Dev user seeded:", DEV_USER_ID);
+  }
 
   function getUserId(req: any): string {
     if (!req.user?.claims?.sub) {
