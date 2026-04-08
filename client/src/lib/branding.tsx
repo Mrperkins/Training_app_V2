@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, ReactNode } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { apiRequest } from "@/lib/queryClient";
 
@@ -57,12 +57,15 @@ function applyBrandColor(hex: string | null) {
 
 export const PENDING_COACH_SLUG_KEY = "liftiq_pending_coach_slug";
 
+export const BRANDING_QUERY_KEY = ["/api/coach/branding"] as const;
+
 export function BrandingProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const hasDoneSlugJoin = useRef(false);
+  const qc = useQueryClient();
 
   const { data: branding, isLoading } = useQuery<CoachBranding | null>({
-    queryKey: ["/api/coach/branding"],
+    queryKey: BRANDING_QUERY_KEY,
     enabled: !!user,
     staleTime: 5 * 60 * 1000,
     queryFn: async () => {
@@ -74,7 +77,11 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
 
   const joinMutation = useMutation({
     mutationFn: async (slug: string) => {
-      return apiRequest("POST", `/api/c/${slug}/join`);
+      const res = await apiRequest("POST", `/api/c/${slug}/join`);
+      return res.json() as Promise<{ alreadyJoined?: boolean }>;
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: BRANDING_QUERY_KEY });
     },
   });
 

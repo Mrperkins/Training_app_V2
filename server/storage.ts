@@ -549,7 +549,10 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getCoachForClient(clientUserId: string): Promise<CoachProfile | undefined> {
-    const [rel] = await db.select().from(coachClients).where(eq(coachClients.clientUserId, clientUserId)).limit(1);
+    const [rel] = await db.select().from(coachClients)
+      .where(eq(coachClients.clientUserId, clientUserId))
+      .orderBy(desc(coachClients.joinedAt))
+      .limit(1);
     if (!rel) return undefined;
     return this.getCoachProfile(rel.coachUserId);
   }

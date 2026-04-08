@@ -4,9 +4,9 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dumbbell, ArrowRight, Star, CheckCircle2, Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { applyBrandColor, PENDING_COACH_SLUG_KEY } from "@/lib/branding";
+import { applyBrandColor, PENDING_COACH_SLUG_KEY, BRANDING_QUERY_KEY } from "@/lib/branding";
 import { useAuth } from "@/hooks/use-auth";
-import { apiRequest } from "@/lib/queryClient";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 
 interface CoachLandingData {
@@ -47,6 +47,7 @@ export default function CoachLanding() {
       return res.json();
     },
     onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: BRANDING_QUERY_KEY });
       setJoined(true);
       if (result.alreadyJoined) {
         toast({ title: "Already connected", description: `You're already on ${data?.displayName}'s roster.` });
