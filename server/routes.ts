@@ -2114,8 +2114,24 @@ Return ONLY valid JSON, no markdown.`;
         tagline: profile.tagline,
         logoUrl: profile.logoUrl,
         brandColorHex: profile.brandColorHex,
+        accentColorHex: profile.accentColorHex,
         heroImageUrl: profile.heroImageUrl,
       });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/c/:slug/join", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const profile = await storage.getCoachProfileBySlug(req.params.slug);
+      if (!profile) return res.status(404).json({ message: "Coach not found" });
+      if (profile.coachUserId === userId) return res.status(400).json({ message: "Cannot join your own roster" });
+      const existing = await storage.getCoachClient(profile.coachUserId, userId);
+      if (existing) return res.json({ message: "Already on this coach's roster", alreadyJoined: true });
+      const rel = await storage.addCoachClient({ coachUserId: profile.coachUserId, clientUserId: userId });
+      res.json({ message: "Successfully joined coach roster", rel });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }

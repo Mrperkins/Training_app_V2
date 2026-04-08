@@ -1,10 +1,13 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { useParams, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Dumbbell, ArrowRight, Star } from "lucide-react";
-import { useEffect } from "react";
+import { Dumbbell, ArrowRight, Star, CheckCircle2, Loader2 } from "lucide-react";
+import { useEffect, useState } from "react";
 import { applyBrandColor } from "@/lib/branding";
+import { useAuth } from "@/hooks/use-auth";
+import { apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 
 interface CoachLandingData {
   displayName: string;
@@ -13,12 +16,18 @@ interface CoachLandingData {
   tagline: string | null;
   logoUrl: string | null;
   brandColorHex: string | null;
+  accentColorHex: string | null;
   heroImageUrl: string | null;
 }
+
+const PENDING_COACH_SLUG_KEY = "liftiq_pending_coach_slug";
 
 export default function CoachLanding() {
   const params = useParams<{ slug: string }>();
   const [, setLocation] = useLocation();
+  const { user } = useAuth();
+  const { toast } = useToast();
+  const [joined, setJoined] = useState(false);
 
   const { data, isLoading, error } = useQuery<CoachLandingData>({
     queryKey: ["/api/c", params.slug],
@@ -30,11 +39,36 @@ export default function CoachLanding() {
   });
 
   useEffect(() => {
-    if (data?.brandColorHex) {
-      applyBrandColor(data.brandColorHex);
-    }
+    if (data?.brandColorHex) applyBrandColor(data.brandColorHex);
     return () => applyBrandColor(null);
   }, [data?.brandColorHex]);
+
+  const joinMutation = useMutation({
+    mutationFn: async () => {
+      return apiRequest("POST", `/api/c/${params.slug}/join`);
+    },
+    onSuccess: (res: { alreadyJoined?: boolean }) => {
+      setJoined(true);
+      if (res.alreadyJoined) {
+        toast({ title: "Already connected", description: `You're already on ${data?.displayName}'s roster.` });
+      } else {
+        toast({ title: "Joined!", description: `You're now connected with ${data?.displayName}.` });
+      }
+      setTimeout(() => setLocation("/"), 1500);
+    },
+    onError: (err: Error) => {
+      toast({ title: "Couldn't join", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const handleJoinCta = () => {
+    if (!user) {
+      sessionStorage.setItem(PENDING_COACH_SLUG_KEY, params.slug);
+      setLocation("/");
+      return;
+    }
+    joinMutation.mutate();
+  };
 
   const primaryColor = data?.brandColorHex || "hsl(var(--primary))";
 
@@ -128,26 +162,53 @@ export default function CoachLanding() {
           className="rounded-2xl p-6 mb-6 text-center"
           style={{ backgroundColor: `${primaryColor}15`, border: `1px solid ${primaryColor}30` }}
         >
-          <p className="text-base font-semibold mb-1">Ready to transform your training?</p>
-          <p className="text-xs text-muted-foreground mb-4">
-            Join {data.displayName}'s coaching platform and get personalized workouts, progress tracking, and direct coach feedback.
+          <p className="text-base font-semibold mb-1">
+            {joined ? "You're connected!" : "Ready to transform your training?"}
           </p>
-          <Button
-            className="w-full font-bold text-base py-6"
-            style={{ backgroundColor: primaryColor, borderColor: primaryColor }}
-            onClick={() => setLocation("/")}
-            data-testid="button-join-coach"
-          >
-            Get Started Free
-            <ArrowRight className="ml-2 h-5 w-5" />
-          </Button>
+          <p className="text-xs text-muted-foreground mb-4">
+            {joined
+              ? `You've joined ${data.displayName}'s coaching platform.`
+              : !user
+              ? `Sign in to join ${data.displayName}'s coaching platform and get personalized workouts, progress tracking, and AI analytics.`
+              : `Join ${data.displayName}'s coaching platform and get personalized workouts, progress tracking, and AI analytics.`
+            }
+          </p>
+          {joined ? (
+            <Button
+              className="w-full font-bold text-base py-6"
+              style={{ backgroundColor: primaryColor, borderColor: primaryColor }}
+              onClick={() => setLocation("/")}
+              data-testid="button-go-app"
+            >
+              <CheckCircle2 className="mr-2 h-5 w-5" />
+              Open App
+            </Button>
+          ) : (
+            <Button
+              className="w-full font-bold text-base py-6"
+              style={{ backgroundColor: primaryColor, borderColor: primaryColor }}
+              onClick={handleJoinCta}
+              disabled={joinMutation.isPending}
+              data-testid="button-join-coach"
+            >
+              {joinMutation.isPending ? (
+                <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+              ) : (
+                <ArrowRight className="mr-2 h-5 w-5" />
+              )}
+              {user ? `Join ${data.displayName}` : "Get Started Free"}
+            </Button>
+          )}
+          {!user && (
+            <p className="text-[10px] text-muted-foreground mt-2">You'll be prompted to sign in first</p>
+          )}
         </div>
 
         <div className="grid grid-cols-3 gap-3 mb-8">
           {[
             { label: "Personalized", sub: "workout programs" },
             { label: "AI-powered", sub: "progress analytics" },
-            { label: "Direct", sub: "coach messaging" },
+            { label: "Direct", sub: "coach feedback" },
           ].map((item) => (
             <div
               key={item.label}

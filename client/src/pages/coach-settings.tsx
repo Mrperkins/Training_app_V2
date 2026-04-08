@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -10,7 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Dumbbell, Palette, Globe, Eye, Link, Loader2, Save, Check, Briefcase } from "lucide-react";
+import { Dumbbell, Palette, Globe, Eye, EyeOff, Link, Loader2, Save, Check, Briefcase, Upload } from "lucide-react";
 import { applyBrandColor } from "@/lib/branding";
 
 interface CoachProfile {
@@ -20,6 +20,7 @@ interface CoachProfile {
   tagline: string | null;
   logoUrl: string | null;
   brandColorHex: string | null;
+  accentColorHex: string | null;
   heroImageUrl: string | null;
 }
 
@@ -28,9 +29,10 @@ const settingsSchema = z.object({
   slug: z.string().min(2).max(40).regex(/^[a-z0-9-]+$/, "Only lowercase letters, numbers, and hyphens").optional().or(z.literal("")),
   bio: z.string().max(500).optional(),
   tagline: z.string().max(120).optional(),
-  logoUrl: z.string().url("Must be a valid URL").optional().or(z.literal("")),
+  logoUrl: z.string().optional(),
   heroImageUrl: z.string().url("Must be a valid URL").optional().or(z.literal("")),
   brandColorHex: z.string().regex(/^#[0-9a-fA-F]{6}$/, "Must be a valid hex color like #ff6b00").optional().or(z.literal("")),
+  accentColorHex: z.string().regex(/^#[0-9a-fA-F]{6}$/, "Must be a valid hex color like #ff6b00").optional().or(z.literal("")),
 });
 
 type SettingsValues = z.infer<typeof settingsSchema>;
@@ -44,6 +46,9 @@ export default function CoachSettings() {
   const { toast } = useToast();
   const [previewColor, setPreviewColor] = useState<string | null>(null);
   const [copiedSlug, setCopiedSlug] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
+  const [logoPreview, setLogoPreview] = useState<string | null>(null);
+  const logoInputRef = useRef<HTMLInputElement>(null);
 
   const { data: profile, isLoading } = useQuery<CoachProfile | null>({
     queryKey: ["/api/coach/profile"],
@@ -59,6 +64,7 @@ export default function CoachSettings() {
       logoUrl: "",
       heroImageUrl: "",
       brandColorHex: "",
+      accentColorHex: "",
     },
   });
 
@@ -72,8 +78,10 @@ export default function CoachSettings() {
         logoUrl: profile.logoUrl || "",
         heroImageUrl: profile.heroImageUrl || "",
         brandColorHex: profile.brandColorHex || "",
+        accentColorHex: profile.accentColorHex || "",
       });
       if (profile.brandColorHex) setPreviewColor(profile.brandColorHex);
+      if (profile.logoUrl) setLogoPreview(profile.logoUrl);
     }
   }, [profile]);
 
@@ -97,14 +105,14 @@ export default function CoachSettings() {
   });
 
   const watchedColor = form.watch("brandColorHex");
+  const watchedAccent = form.watch("accentColorHex");
   const watchedSlug = form.watch("slug");
   const watchedBizName = form.watch("businessName");
-  const watchedLogo = form.watch("logoUrl");
   const watchedTagline = form.watch("tagline");
 
-  const onColorChange = (hex: string) => {
-    form.setValue("brandColorHex", hex);
-    setPreviewColor(hex);
+  const onColorChange = (hex: string, field: "brandColorHex" | "accentColorHex") => {
+    form.setValue(field, hex);
+    if (field === "brandColorHex") setPreviewColor(hex);
   };
 
   const copySlugLink = () => {
@@ -114,6 +122,26 @@ export default function CoachSettings() {
       setCopiedSlug(true);
       setTimeout(() => setCopiedSlug(false), 2000);
     });
+  };
+
+  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      toast({ title: "Invalid file", description: "Please upload an image file.", variant: "destructive" });
+      return;
+    }
+    if (file.size > 500 * 1024) {
+      toast({ title: "File too large", description: "Logo must be under 500KB.", variant: "destructive" });
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const dataUrl = ev.target?.result as string;
+      setLogoPreview(dataUrl);
+      form.setValue("logoUrl", dataUrl);
+    };
+    reader.readAsDataURL(file);
   };
 
   if (isLoading) {
@@ -222,18 +250,39 @@ export default function CoachSettings() {
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <FormField control={form.control} name="logoUrl" render={({ field }) => (
-                <FormItem>
-                  <FormLabel className="text-xs">Logo URL</FormLabel>
-                  <FormControl>
-                    <Input {...field} placeholder="https://..." data-testid="input-logo-url" />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )} />
+              <div>
+                <p className="text-xs font-medium mb-2">Logo</p>
+                <div className="flex items-center gap-3">
+                  {logoPreview && (
+                    <img src={logoPreview} alt="Logo preview" className="w-12 h-12 rounded-lg object-cover border border-border" data-testid="img-logo-preview" />
+                  )}
+                  <div className="flex-1 space-y-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="w-full"
+                      onClick={() => logoInputRef.current?.click()}
+                      data-testid="button-upload-logo"
+                    >
+                      <Upload className="h-3.5 w-3.5 mr-2" />
+                      Upload Logo
+                    </Button>
+                    <input ref={logoInputRef} type="file" accept="image/*" className="sr-only" onChange={handleLogoUpload} data-testid="input-logo-file" />
+                    <FormField control={form.control} name="logoUrl" render={({ field }) => (
+                      <FormItem>
+                        <FormControl>
+                          <Input {...field} placeholder="or paste URL..." className="text-xs" data-testid="input-logo-url" onChange={(e) => { field.onChange(e); setLogoPreview(e.target.value || null); }} />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )} />
+                  </div>
+                </div>
+              </div>
 
               <div>
-                <p className="text-xs font-medium mb-2">Brand Color</p>
+                <p className="text-xs font-medium mb-2">Primary Brand Color</p>
                 <div className="flex flex-wrap gap-2 mb-2">
                   {PRESET_COLORS.map((color) => (
                     <button
@@ -241,25 +290,47 @@ export default function CoachSettings() {
                       type="button"
                       className={`w-8 h-8 rounded-full border-2 transition-all ${watchedColor === color ? "border-white scale-110" : "border-transparent"}`}
                       style={{ backgroundColor: color }}
-                      onClick={() => onColorChange(color)}
+                      onClick={() => onColorChange(color, "brandColorHex")}
                       data-testid={`button-color-${color.replace("#", "")}`}
                     />
                   ))}
-                  <label className="w-8 h-8 rounded-full border-2 border-dashed border-muted-foreground flex items-center justify-center cursor-pointer" title="Custom color">
-                    <input
-                      type="color"
-                      className="sr-only"
-                      value={watchedColor || "#eab308"}
-                      onChange={(e) => onColorChange(e.target.value)}
-                      data-testid="input-custom-color"
-                    />
+                  <label className="w-8 h-8 rounded-full border-2 border-dashed border-muted-foreground flex items-center justify-center cursor-pointer">
+                    <input type="color" className="sr-only" value={watchedColor || "#eab308"} onChange={(e) => onColorChange(e.target.value, "brandColorHex")} data-testid="input-custom-color" />
                     <span className="text-[10px] text-muted-foreground">+</span>
                   </label>
                 </div>
                 <FormField control={form.control} name="brandColorHex" render={({ field }) => (
                   <FormItem>
                     <FormControl>
-                      <Input {...field} placeholder="#eab308" data-testid="input-brand-color-hex" />
+                      <Input {...field} placeholder="#eab308" data-testid="input-brand-color-hex" onChange={(e) => { field.onChange(e); if (/^#[0-9a-fA-F]{6}$/.test(e.target.value)) setPreviewColor(e.target.value); }} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )} />
+              </div>
+
+              <div>
+                <p className="text-xs font-medium mb-2">Accent Color</p>
+                <div className="flex flex-wrap gap-2 mb-2">
+                  {PRESET_COLORS.map((color) => (
+                    <button
+                      key={color}
+                      type="button"
+                      className={`w-8 h-8 rounded-full border-2 transition-all ${watchedAccent === color ? "border-white scale-110" : "border-transparent"}`}
+                      style={{ backgroundColor: color }}
+                      onClick={() => onColorChange(color, "accentColorHex")}
+                      data-testid={`button-accent-${color.replace("#", "")}`}
+                    />
+                  ))}
+                  <label className="w-8 h-8 rounded-full border-2 border-dashed border-muted-foreground flex items-center justify-center cursor-pointer">
+                    <input type="color" className="sr-only" value={watchedAccent || "#f97316"} onChange={(e) => onColorChange(e.target.value, "accentColorHex")} data-testid="input-custom-accent" />
+                    <span className="text-[10px] text-muted-foreground">+</span>
+                  </label>
+                </div>
+                <FormField control={form.control} name="accentColorHex" render={({ field }) => (
+                  <FormItem>
+                    <FormControl>
+                      <Input {...field} placeholder="#f97316" data-testid="input-accent-color-hex" />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -268,20 +339,31 @@ export default function CoachSettings() {
             </CardContent>
           </Card>
 
-          {(watchedBizName || watchedLogo || previewColor) && (
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full"
+            onClick={() => setShowPreview(!showPreview)}
+            data-testid="button-preview-brand"
+          >
+            {showPreview ? <EyeOff className="h-4 w-4 mr-2" /> : <Eye className="h-4 w-4 mr-2" />}
+            {showPreview ? "Hide Preview" : "Preview Your Branded App"}
+          </Button>
+
+          {showPreview && (
             <Card className="border-dashed" data-testid="card-brand-preview">
               <CardHeader className="pb-2">
                 <CardTitle className="text-xs font-bold flex items-center gap-2">
                   <Eye className="h-3.5 w-3.5" />
-                  Branded Header Preview
+                  Branded App Preview
                 </CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="rounded-lg overflow-hidden border border-border/30 bg-background/50">
                   <div className="flex items-center justify-between px-4 py-3 bg-background border-b border-border/20">
                     <div className="flex items-center gap-2.5">
-                      {watchedLogo ? (
-                        <img src={watchedLogo} alt="Logo" className="w-8 h-8 rounded-lg object-cover" />
+                      {logoPreview ? (
+                        <img src={logoPreview} alt="Logo" className="w-8 h-8 rounded-lg object-cover" />
                       ) : (
                         <div
                           className="w-8 h-8 rounded-lg flex items-center justify-center"
@@ -290,21 +372,25 @@ export default function CoachSettings() {
                           <Dumbbell className="h-4 w-4 text-white" />
                         </div>
                       )}
-                      <span
-                        className="font-extrabold text-base tracking-tight"
-                        style={{ color: previewColor || undefined }}
-                      >
+                      <span className="font-extrabold text-base tracking-tight" style={{ color: previewColor || undefined }}>
                         {watchedBizName || "Your Brand"}
                       </span>
                     </div>
-                    <div
-                      className="w-8 h-8 rounded-full"
-                      style={{ background: previewColor ? `${previewColor}33` : "hsl(var(--muted))" }}
-                    />
+                    <div className="w-8 h-8 rounded-full" style={{ background: previewColor ? `${previewColor}33` : "hsl(var(--muted))" }} />
                   </div>
                   {watchedTagline && (
                     <p className="text-[10px] text-center text-muted-foreground py-2 italic">{watchedTagline}</p>
                   )}
+                  <div className="px-4 py-3 space-y-2">
+                    <div className="h-3 rounded bg-muted/50 w-3/4" />
+                    <div className="h-8 rounded" style={{ background: previewColor ? `${previewColor}20` : "hsl(var(--muted))" }} />
+                    <div className="h-3 rounded bg-muted/30 w-1/2" />
+                  </div>
+                  <div className="px-4 pb-3 flex gap-2">
+                    {[1, 2, 3].map((i) => (
+                      <div key={i} className="flex-1 h-16 rounded-lg" style={{ background: previewColor ? `${previewColor}15` : "hsl(var(--muted))" }} />
+                    ))}
+                  </div>
                 </div>
               </CardContent>
             </Card>
@@ -328,4 +414,3 @@ export default function CoachSettings() {
     </div>
   );
 }
-

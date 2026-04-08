@@ -305,6 +305,7 @@ export const coachProfiles = pgTable("coach_profiles", {
   tagline: text("tagline"),
   logoUrl: text("logo_url"),
   brandColorHex: text("brand_color_hex"),
+  accentColorHex: text("accent_color_hex"),
   heroImageUrl: text("hero_image_url"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
