@@ -1,5 +1,5 @@
 import { sql, relations } from "drizzle-orm";
-import { pgTable, text, varchar, integer, real, serial, jsonb, boolean, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, integer, real, serial, jsonb, boolean, timestamp, unique } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -311,7 +311,9 @@ export const coachClients = pgTable("coach_clients", {
   clientUserId: text("client_user_id").notNull(),
   notes: text("notes"),
   joinedAt: timestamp("joined_at").defaultNow(),
-});
+}, (t) => [
+  unique("coach_client_unique").on(t.coachUserId, t.clientUserId),
+]);
 
 export const clientInvites = pgTable("client_invites", {
   id: serial("id").primaryKey(),

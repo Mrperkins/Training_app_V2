@@ -9,6 +9,11 @@ import { apiRequest } from "@/lib/queryClient";
 import { useAuth } from "@/hooks/use-auth";
 import { Briefcase, Users, CheckCircle2, AlertCircle, Loader2 } from "lucide-react";
 
+function extractTokenFromPath(path: string): string | undefined {
+  const match = path.match(/\/join\/([^/]+)/);
+  return match?.[1];
+}
+
 interface InviteData {
   invite: {
     token: string;
@@ -23,9 +28,9 @@ interface InviteData {
 }
 
 export default function JoinInvite() {
-  const [, setLocation] = useLocation();
+  const [location, setLocation] = useLocation();
   const params = useParams<{ token: string }>();
-  const token = params.token;
+  const token = params.token ?? extractTokenFromPath(location);
   const { toast } = useToast();
   const { user } = useAuth();
 
