@@ -1073,10 +1073,11 @@ export async function registerRoutes(
   });
 
   app.post("/api/profile", isAuthenticated, async (req, res) => {
-    const parsed = insertUserProfileSchema.safeParse(req.body);
+    const parsed = insertUserProfileSchema.omit({ role: true }).safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
     const userId = getUserId(req);
-    const profile = await storage.upsertUserProfile({ ...parsed.data, userId });
+    const existingProfile = await storage.getUserProfile(userId);
+    const profile = await storage.upsertUserProfile({ ...parsed.data, userId, role: existingProfile?.role || "athlete" });
     res.json(profile);
   });
 
@@ -2076,6 +2077,8 @@ Return ONLY valid JSON, no markdown.`;
   app.patch("/api/coach/profile", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
+      const userProfile = await storage.getUserProfile(userId);
+      if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
       const parsed = insertCoachProfileSchema.partial().safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
       const profile = await storage.upsertCoachProfile({ coachUserId: userId, ...parsed.data });
