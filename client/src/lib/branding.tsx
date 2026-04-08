@@ -1,6 +1,7 @@
-import { createContext, useContext, useEffect, ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { createContext, useContext, useEffect, useRef, ReactNode } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
+import { apiRequest } from "@/lib/queryClient";
 
 export interface CoachBranding {
   businessName: string | null;
@@ -54,8 +55,11 @@ function applyBrandColor(hex: string | null) {
   }
 }
 
+export const PENDING_COACH_SLUG_KEY = "liftiq_pending_coach_slug";
+
 export function BrandingProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
+  const hasDoneSlugJoin = useRef(false);
 
   const { data: branding, isLoading } = useQuery<CoachBranding | null>({
     queryKey: ["/api/coach/branding"],
@@ -67,6 +71,21 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
       return res.json();
     },
   });
+
+  const joinMutation = useMutation({
+    mutationFn: async (slug: string) => {
+      return apiRequest("POST", `/api/c/${slug}/join`);
+    },
+  });
+
+  useEffect(() => {
+    if (!user || hasDoneSlugJoin.current) return;
+    const pendingSlug = sessionStorage.getItem(PENDING_COACH_SLUG_KEY);
+    if (!pendingSlug) return;
+    hasDoneSlugJoin.current = true;
+    sessionStorage.removeItem(PENDING_COACH_SLUG_KEY);
+    joinMutation.mutate(pendingSlug);
+  }, [user]);
 
   useEffect(() => {
     applyBrandColor(branding?.brandColorHex ?? null);

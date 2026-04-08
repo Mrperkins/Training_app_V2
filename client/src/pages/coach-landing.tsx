@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dumbbell, ArrowRight, Star, CheckCircle2, Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { applyBrandColor } from "@/lib/branding";
+import { applyBrandColor, PENDING_COACH_SLUG_KEY } from "@/lib/branding";
 import { useAuth } from "@/hooks/use-auth";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -19,8 +19,6 @@ interface CoachLandingData {
   accentColorHex: string | null;
   heroImageUrl: string | null;
 }
-
-const PENDING_COACH_SLUG_KEY = "liftiq_pending_coach_slug";
 
 export default function CoachLanding() {
   const params = useParams<{ slug: string }>();
