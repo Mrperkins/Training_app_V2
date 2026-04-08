@@ -1,12 +1,13 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLocation } from "wouter";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 import {
   Dumbbell, ChevronRight, Zap, Clock, Flame, Pencil, Info,
-  Video, Bot
+  Video, Bot, ClipboardList, CheckCircle2
 } from "lucide-react";
 import { WeeklyCheckinCard } from "@/components/weekly-checkin-card";
 import { useState, useMemo } from "react";
@@ -222,6 +223,78 @@ function PlanOverviewModal({ open, onClose, program, activeProgram, totalWorkout
   );
 }
 
+interface EnrichedAssignment {
+  id: number;
+  programId: number | null;
+  programName: string | null;
+  customWorkoutJson: { exercises: Array<{ name: string; sets: number; reps: string; rpe: number }> } | null;
+  note: string | null;
+  isActive: boolean;
+  seenByClient: boolean;
+  coachName: string;
+  assignedAt: string | null;
+}
+
+function CoachAssignmentBanner() {
+  const { data: assignments } = useQuery<EnrichedAssignment[]>({
+    queryKey: ["/api/me/assignments"],
+  });
+
+  const seenMutation = useMutation({
+    mutationFn: async (id: number) => {
+      const res = await apiRequest("PATCH", `/api/me/assignments/${id}/seen`);
+      return res.json();
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/me/assignments"] }),
+  });
+
+  const active = assignments?.filter(a => a.isActive) ?? [];
+  if (!active.length) return null;
+  const unseenCount = active.filter(a => !a.seenByClient).length;
+
+  return (
+    <div className="px-4 pt-3" data-testid="section-dashboard-coach-assignments">
+      <div className="flex items-center gap-2 mb-2">
+        <ClipboardList className="h-3.5 w-3.5 text-amber-400" />
+        <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">From Your Coach</span>
+        {unseenCount > 0 && (
+          <Badge className="text-[9px] bg-amber-500 text-black border-0 font-bold ml-auto">{unseenCount} New</Badge>
+        )}
+      </div>
+      <div className="space-y-2">
+        {active.map(a => (
+          <Card key={a.id} className="border-amber-600/30 bg-gradient-to-r from-amber-950/40 to-transparent" data-testid={`card-dashboard-assignment-${a.id}`}>
+            <CardContent className="p-3 flex items-center gap-2">
+              {a.programId ? (
+                <Dumbbell className="h-4 w-4 text-amber-400 shrink-0" />
+              ) : (
+                <ClipboardList className="h-4 w-4 text-amber-400 shrink-0" />
+              )}
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-semibold truncate" data-testid={`text-dashboard-assignment-name-${a.id}`}>
+                  {a.programName || "Custom Workout"}
+                </p>
+                {a.note && <p className="text-[10px] text-muted-foreground italic truncate">"{a.note}"</p>}
+              </div>
+              {!a.seenByClient && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7 text-muted-foreground hover:text-amber-400 shrink-0"
+                  onClick={() => seenMutation.mutate(a.id)}
+                  data-testid={`button-dashboard-seen-${a.id}`}
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                </Button>
+              )}
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function Dashboard() {
   const [, setLocation] = useLocation();
   const [showPlanOverview, setShowPlanOverview] = useState(false);
@@ -267,6 +340,8 @@ export default function Dashboard() {
       <div className="animate-fade-in-up">
         <WeeklyCheckinCard />
       </div>
+
+      <CoachAssignmentBanner />
 
       {hasProgram ? (
         <>

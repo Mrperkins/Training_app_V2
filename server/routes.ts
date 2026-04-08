@@ -2255,13 +2255,31 @@ Return ONLY valid JSON, no markdown.`;
       if (coachProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
       const rel = await storage.getCoachClient(coachId, req.params.clientId);
       if (!rel) return res.status(403).json({ message: "Client not in your roster" });
-      const schema = insertCoachAssignmentSchema.omit({ coachUserId: true, clientUserId: true, seenByClient: true, isActive: true });
-      const parsed = schema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      const { programId, customWorkoutJson, note } = req.body;
+      if (!programId && !customWorkoutJson) {
+        return res.status(400).json({ message: "Either programId or customWorkoutJson must be provided" });
+      }
+      if (programId && customWorkoutJson) {
+        return res.status(400).json({ message: "Provide either programId or customWorkoutJson, not both" });
+      }
+      if (programId) {
+        const prog = await storage.getProgram(Number(programId));
+        if (!prog) return res.status(404).json({ message: "Program not found" });
+        await storage.deactivateAllUserPrograms(req.params.clientId);
+        await storage.createUserProgram({
+          userId: req.params.clientId,
+          programId: Number(programId),
+          isActive: true,
+          currentWeek: 1,
+          currentDay: 1,
+        });
+      }
       const assignment = await storage.createCoachAssignment({
         coachUserId: coachId,
         clientUserId: req.params.clientId,
-        ...parsed.data,
+        programId: programId ? Number(programId) : null,
+        customWorkoutJson: customWorkoutJson || null,
+        note: note || null,
         isActive: true,
         seenByClient: false,
       });
