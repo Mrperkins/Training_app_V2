@@ -325,9 +325,22 @@ export const clientInvites = pgTable("client_invites", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
+export const coachAssignments = pgTable("coach_assignments", {
+  id: serial("id").primaryKey(),
+  coachUserId: text("coach_user_id").notNull(),
+  clientUserId: text("client_user_id").notNull(),
+  programId: integer("program_id"),
+  customWorkoutJson: jsonb("custom_workout_json"),
+  note: text("note"),
+  isActive: boolean("is_active").notNull().default(true),
+  seenByClient: boolean("seen_by_client").notNull().default(false),
+  assignedAt: timestamp("assigned_at").defaultNow(),
+});
+
 export const insertCoachProfileSchema = createInsertSchema(coachProfiles).omit({ id: true, createdAt: true, updatedAt: true });
 export const insertCoachClientSchema = createInsertSchema(coachClients).omit({ id: true, joinedAt: true });
 export const insertClientInviteSchema = createInsertSchema(clientInvites).omit({ id: true, createdAt: true });
+export const insertCoachAssignmentSchema = createInsertSchema(coachAssignments).omit({ id: true, assignedAt: true });
 
 export type CoachProfile = typeof coachProfiles.$inferSelect;
 export type InsertCoachProfile = z.infer<typeof insertCoachProfileSchema>;
@@ -335,3 +348,5 @@ export type CoachClient = typeof coachClients.$inferSelect;
 export type InsertCoachClient = z.infer<typeof insertCoachClientSchema>;
 export type ClientInvite = typeof clientInvites.$inferSelect;
 export type InsertClientInvite = z.infer<typeof insertClientInviteSchema>;
+export type CoachAssignment = typeof coachAssignments.$inferSelect;
+export type InsertCoachAssignment = z.infer<typeof insertCoachAssignmentSchema>;

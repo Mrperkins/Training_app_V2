@@ -5,7 +5,7 @@ import {
   userPrograms, workoutLogs, setLogs, bodyComposition, dailyCheckIns,
   cardioProfiles, vo2TestResults, cardioPlans, creatineLogs, userProfiles,
   progressPhotos, recompSnapshots, nutritionLogs, exerciseSwaps,
-  coachProfiles, coachClients, clientInvites,
+  coachProfiles, coachClients, clientInvites, coachAssignments,
   type Exercise, type InsertExercise,
   type Program, type InsertProgram,
   type ProgramWorkout, type InsertProgramWorkout,
@@ -27,6 +27,7 @@ import {
   type CoachProfile, type InsertCoachProfile,
   type CoachClient, type InsertCoachClient,
   type ClientInvite, type InsertClientInvite,
+  type CoachAssignment, type InsertCoachAssignment,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -125,6 +126,12 @@ export interface IStorage {
   getClientInvite(token: string): Promise<ClientInvite | undefined>;
   acceptClientInvite(token: string, clientUserId: string): Promise<ClientInvite>;
   upgradeUserToCoach(userId: string): Promise<UserProfile>;
+
+  createCoachAssignment(data: InsertCoachAssignment): Promise<CoachAssignment>;
+  getCoachAssignments(coachUserId: string, clientUserId: string): Promise<CoachAssignment[]>;
+  getClientAssignments(clientUserId: string): Promise<CoachAssignment[]>;
+  markAssignmentSeen(id: number): Promise<CoachAssignment>;
+  deactivateCoachAssignment(id: number, coachUserId: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -596,6 +603,37 @@ export class DatabaseStorage implements IStorage {
     }
     const [created] = await db.insert(userProfiles).values({ userId, role: "coach" }).returning();
     return created;
+  }
+
+  async createCoachAssignment(data: InsertCoachAssignment): Promise<CoachAssignment> {
+    const [created] = await db.insert(coachAssignments).values(data).returning();
+    return created;
+  }
+
+  async getCoachAssignments(coachUserId: string, clientUserId: string): Promise<CoachAssignment[]> {
+    return db.select().from(coachAssignments)
+      .where(and(eq(coachAssignments.coachUserId, coachUserId), eq(coachAssignments.clientUserId, clientUserId)))
+      .orderBy(desc(coachAssignments.assignedAt));
+  }
+
+  async getClientAssignments(clientUserId: string): Promise<CoachAssignment[]> {
+    return db.select().from(coachAssignments)
+      .where(eq(coachAssignments.clientUserId, clientUserId))
+      .orderBy(desc(coachAssignments.assignedAt));
+  }
+
+  async markAssignmentSeen(id: number): Promise<CoachAssignment> {
+    const [updated] = await db.update(coachAssignments)
+      .set({ seenByClient: true })
+      .where(eq(coachAssignments.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deactivateCoachAssignment(id: number, coachUserId: string): Promise<void> {
+    await db.update(coachAssignments)
+      .set({ isActive: false })
+      .where(and(eq(coachAssignments.id, id), eq(coachAssignments.coachUserId, coachUserId)));
   }
 }
 

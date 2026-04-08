@@ -13,7 +13,7 @@ import { useLocation } from "wouter";
 import {
   User, ArrowLeft, ArrowRight, Check, Target, Flame,
   Scale, Ruler, Activity, Dumbbell, ChevronRight, Beaker, Brain, Crown, Zap,
-  Heart, Bike, Droplets, Music, Users, Briefcase
+  Heart, Bike, Droplets, Music, Users, Briefcase, ClipboardList
 } from "lucide-react";
 import { useSubscription, getTierLabel, getTierColor } from "@/hooks/use-subscription";
 
@@ -530,6 +530,86 @@ function SubscriptionCard() {
   );
 }
 
+interface EnrichedAssignment {
+  id: number;
+  programId: number | null;
+  programName: string | null;
+  customWorkoutJson: { exercises: Array<{ name: string; sets: number; reps: string; rpe: number }> } | null;
+  note: string | null;
+  isActive: boolean;
+  seenByClient: boolean;
+  assignedAt: string | null;
+  coachName: string;
+}
+
+function formatAssignDate(date: string | null): string {
+  if (!date) return "";
+  return new Date(date).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+function ClientAssignmentsSection() {
+  const { data: role } = useQuery<{ role: string }>({ queryKey: ["/api/me/role"] });
+  const { data: assignments } = useQuery<EnrichedAssignment[]>({
+    queryKey: ["/api/me/assignments"],
+    enabled: role?.role !== "coach",
+  });
+
+  if (role?.role === "coach") return null;
+  if (!assignments?.length) return null;
+
+  const active = assignments.filter(a => a.isActive);
+  const past = assignments.filter(a => !a.isActive);
+
+  return (
+    <div data-testid="section-my-assignments">
+      <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-3">From Your Coach</h3>
+      <div className="space-y-2">
+        {active.map(a => (
+          <Card key={a.id} className="border-amber-600/30 bg-gradient-to-br from-amber-950/40 to-orange-950/20" data-testid={`card-assignment-profile-${a.id}`}>
+            <CardContent className="p-3.5">
+              <div className="flex items-start gap-2">
+                {a.programId ? (
+                  <Dumbbell className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
+                ) : (
+                  <ClipboardList className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
+                )}
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <p className="text-sm font-semibold truncate">{a.programName || "Custom Workout"}</p>
+                    {!a.seenByClient && (
+                      <Badge className="text-[9px] bg-amber-500 text-black border-0 uppercase font-bold shrink-0">New</Badge>
+                    )}
+                  </div>
+                  <p className="text-[10px] text-muted-foreground">From {a.coachName} · {formatAssignDate(a.assignedAt)}</p>
+                  {a.note && <p className="text-[10px] text-amber-200/80 italic mt-0.5">"{a.note}"</p>}
+                  {a.customWorkoutJson?.exercises?.length ? (
+                    <p className="text-[10px] text-muted-foreground mt-0.5">
+                      {a.customWorkoutJson.exercises.length} exercise{a.customWorkoutJson.exercises.length !== 1 ? "s" : ""}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+        {past.slice(0, 3).map(a => (
+          <Card key={a.id} className="opacity-60" data-testid={`card-past-assignment-profile-${a.id}`}>
+            <CardContent className="p-3 flex items-center gap-2">
+              {a.programId ? (
+                <Dumbbell className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+              ) : (
+                <ClipboardList className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+              )}
+              <p className="text-xs font-medium flex-1 truncate">{a.programName || "Custom Workout"}</p>
+              <p className="text-[10px] text-muted-foreground shrink-0">{formatAssignDate(a.assignedAt)}</p>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function CoachSection() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
@@ -876,6 +956,8 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
       )}
 
       <CoachSection />
+
+      <ClientAssignmentsSection />
 
       <div>
         <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-3" data-testid="text-training-tools-label">Training Tools</h3>

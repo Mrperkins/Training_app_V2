@@ -2,7 +2,7 @@ import type { Express } from "express";
 import { type Server } from "http";
 import { storage } from "./storage";
 import { seedDatabase } from "./seed";
-import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertCoachProfileSchema } from "@shared/schema";
+import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertCoachProfileSchema, insertCoachAssignmentSchema } from "@shared/schema";
 import { openai } from "./replit_integrations/image/client";
 import { setupAuth, registerAuthRoutes, isAuthenticated, DEV_USER_ID, DEV_USER } from "./replit_integrations/auth";
 import { authStorage } from "./replit_integrations/auth/storage";
@@ -2243,6 +2243,99 @@ Return ONLY valid JSON, no markdown.`;
       const userId = getUserId(req);
       const profile = await storage.getUserProfile(userId);
       res.json({ role: profile?.role || "athlete" });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/coach/clients/:clientId/assignments", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const coachProfile = await storage.getUserProfile(coachId);
+      if (coachProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const rel = await storage.getCoachClient(coachId, req.params.clientId);
+      if (!rel) return res.status(403).json({ message: "Client not in your roster" });
+      const schema = insertCoachAssignmentSchema.omit({ coachUserId: true, clientUserId: true, seenByClient: true, isActive: true });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      const assignment = await storage.createCoachAssignment({
+        coachUserId: coachId,
+        clientUserId: req.params.clientId,
+        ...parsed.data,
+        isActive: true,
+        seenByClient: false,
+      });
+      res.json(assignment);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.get("/api/coach/clients/:clientId/assignments", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const coachProfile = await storage.getUserProfile(coachId);
+      if (coachProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const rel = await storage.getCoachClient(coachId, req.params.clientId);
+      if (!rel) return res.status(403).json({ message: "Client not in your roster" });
+      const assignments = await storage.getCoachAssignments(coachId, req.params.clientId);
+      const enriched = await Promise.all(assignments.map(async (a) => {
+        let programName: string | null = null;
+        if (a.programId) {
+          const prog = await storage.getProgram(a.programId);
+          programName = prog?.name || null;
+        }
+        return { ...a, programName };
+      }));
+      res.json(enriched);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.delete("/api/coach/clients/:clientId/assignments/:id", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const coachProfile = await storage.getUserProfile(coachId);
+      if (coachProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      await storage.deactivateCoachAssignment(Number(req.params.id), coachId);
+      res.json({ ok: true });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.get("/api/me/assignments", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const assignments = await storage.getClientAssignments(userId);
+      const enriched = await Promise.all(assignments.map(async (a) => {
+        let programName: string | null = null;
+        if (a.programId) {
+          const prog = await storage.getProgram(a.programId);
+          programName = prog?.name || null;
+        }
+        const coachUser = await authStorage.getUser(a.coachUserId);
+        const coachProfile = await storage.getCoachProfile(a.coachUserId);
+        const coachName = coachProfile?.businessName ||
+          (coachUser?.firstName ? `${coachUser.firstName} ${coachUser.lastName || ""}`.trim() : "Your Coach");
+        return { ...a, programName, coachName };
+      }));
+      res.json(enriched);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.patch("/api/me/assignments/:id/seen", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const assignments = await storage.getClientAssignments(userId);
+      const assignment = assignments.find(a => a.id === Number(req.params.id));
+      if (!assignment) return res.status(404).json({ message: "Assignment not found" });
+      if (assignment.clientUserId !== userId) return res.status(403).json({ message: "Forbidden" });
+      const updated = await storage.markAssignmentSeen(Number(req.params.id));
+      res.json(updated);
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }

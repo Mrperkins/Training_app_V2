@@ -1,10 +1,12 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLocation } from "wouter";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 import type { Program } from "@shared/schema";
-import { ChevronRight, Brain, Sparkles, Clock, Calendar, Dumbbell } from "lucide-react";
+import { ChevronRight, Brain, Sparkles, Clock, Calendar, Dumbbell, ClipboardList, CheckCircle2 } from "lucide-react";
 
 import programPowerbuilding from "../assets/images/program-powerbuilding.webp";
 import programFullbody from "../assets/images/program-fullbody.webp";
@@ -32,6 +34,97 @@ const PROGRAM_SUBTITLE: Record<string, string> = {
   fundamentals_bodypart: "Maximum volume per muscle",
 };
 
+interface EnrichedAssignment {
+  id: number;
+  programId: number | null;
+  programName: string | null;
+  customWorkoutJson: { exercises: Array<{ name: string; sets: number; reps: string; rpe: number }> } | null;
+  note: string | null;
+  isActive: boolean;
+  seenByClient: boolean;
+  assignedAt: string | null;
+  coachName: string;
+}
+
+function CoachAssignmentBanner() {
+  const { data: assignments } = useQuery<EnrichedAssignment[]>({
+    queryKey: ["/api/me/assignments"],
+  });
+
+  const seenMutation = useMutation({
+    mutationFn: async (id: number) => {
+      const res = await apiRequest("PATCH", `/api/me/assignments/${id}/seen`);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/me/assignments"] });
+    },
+  });
+
+  const active = assignments?.filter(a => a.isActive) ?? [];
+  if (!active.length) return null;
+
+  return (
+    <div className="px-4 mb-4 space-y-3" data-testid="section-coach-assignments">
+      <div className="flex items-center gap-2">
+        <ClipboardList className="h-4 w-4 text-amber-400" />
+        <h2 className="text-xs font-bold uppercase tracking-widest text-muted-foreground">From Your Coach</h2>
+      </div>
+      {active.map(a => (
+        <Card key={a.id} className="border-amber-600/30 bg-gradient-to-br from-amber-950/40 to-orange-950/20" data-testid={`card-coach-assignment-${a.id}`}>
+          <CardContent className="p-4 space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-1.5 mb-1">
+                  {a.programId ? (
+                    <Dumbbell className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+                  ) : (
+                    <ClipboardList className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+                  )}
+                  <p className="text-sm font-bold truncate" data-testid={`text-coach-assignment-name-${a.id}`}>
+                    {a.programName || "Custom Workout"}
+                  </p>
+                  {!a.seenByClient && (
+                    <Badge className="ml-1 text-[9px] bg-amber-500 text-black border-0 uppercase font-bold shrink-0">New</Badge>
+                  )}
+                </div>
+                <p className="text-[10px] text-muted-foreground">From {a.coachName}</p>
+                {a.note && (
+                  <p className="text-[11px] text-amber-200/80 italic mt-1">"{a.note}"</p>
+                )}
+              </div>
+              {!a.seenByClient && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7 text-muted-foreground hover:text-amber-400 shrink-0"
+                  onClick={() => seenMutation.mutate(a.id)}
+                  data-testid={`button-mark-seen-${a.id}`}
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                </Button>
+              )}
+            </div>
+
+            {a.customWorkoutJson?.exercises && a.customWorkoutJson.exercises.length > 0 && (
+              <div className="space-y-1 pt-1 border-t border-amber-800/30">
+                {a.customWorkoutJson.exercises.map((ex, i) => (
+                  <div key={i} className="flex items-center justify-between text-[11px]" data-testid={`row-exercise-${a.id}-${i}`}>
+                    <span className="font-medium">{ex.name}</span>
+                    <span className="text-muted-foreground tabular-nums">
+                      {ex.sets} × {ex.reps} reps · RPE {ex.rpe}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
 export default function Programs() {
   const [, setLocation] = useLocation();
 
@@ -54,10 +147,12 @@ export default function Programs() {
 
   return (
     <div className="pb-24 max-w-lg mx-auto">
-      <div className="px-4 pt-4 pb-2">
+      <div className="px-4 pt-4 pb-3">
         <h1 className="text-2xl font-black tracking-tight" data-testid="text-programs-title">Library</h1>
         <p className="text-sm text-muted-foreground mt-0.5" data-testid="text-programs-subtitle">Evidence-based training programs</p>
       </div>
+
+      <CoachAssignmentBanner />
 
       <div className="space-y-4 px-4 pt-2">
         <button
