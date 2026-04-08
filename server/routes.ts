@@ -2301,6 +2301,35 @@ Return ONLY valid JSON, no markdown.`;
     }
   });
 
+  // Post-login redirect handler: assigns role for new users based on login intent
+  // then redirects to the appropriate app experience
+  app.get("/api/post-login", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const intent: string = (req.session as any).loginIntent || "athlete";
+      delete (req.session as any).loginIntent;
+
+      const existingProfile = await storage.getUserProfile(userId);
+      if (!existingProfile) {
+        // Brand new user — apply the role they chose at login
+        const role = intent === "coach" ? "coach" : "athlete";
+        await storage.upsertUserProfile({ userId, role });
+        if (role === "coach") {
+          return res.redirect("/coach");
+        }
+        return res.redirect("/");
+      }
+
+      // Existing user — honour their stored role, ignore the intent
+      if (existingProfile.role === "coach") {
+        return res.redirect("/coach");
+      }
+      return res.redirect("/");
+    } catch (e: any) {
+      return res.redirect("/");
+    }
+  });
+
   app.post("/api/coach/clients/:clientId/assignments", isAuthenticated, async (req, res) => {
     try {
       const coachId = getUserId(req);

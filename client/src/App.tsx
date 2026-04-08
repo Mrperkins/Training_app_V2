@@ -50,6 +50,7 @@ import CoachAiReport from "@/pages/coach-ai-report";
 import CoachSettings from "@/pages/coach-settings";
 import CoachLanding from "@/pages/coach-landing";
 import JoinInvite from "@/pages/join-invite";
+import LoginChoice from "@/pages/login-choice";
 import { BrandingProvider, useBranding } from "@/lib/branding";
 import { useEffect, ElementType } from "react";
 
@@ -419,6 +420,7 @@ function AppLayout() {
     if (location === "/privacy") return <Privacy />;
     if (location === "/terms") return <Terms />;
     if (location === "/pricing") return <Pricing />;
+    if (location === "/login-choice") return <LoginChoice />;
     if (location.startsWith("/join/")) return <JoinInvite />;
     if (location.startsWith("/coach/report/")) return <CoachAiReport />;
     if (location.startsWith("/c/")) return <CoachLanding />;

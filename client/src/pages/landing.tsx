@@ -1,4 +1,4 @@
-import { Dumbbell, Brain, BarChart3, Video, Shield, Zap, ArrowRight, ChevronRight } from "lucide-react";
+import { Dumbbell, Brain, BarChart3, Video, Shield, Zap, ArrowRight, ChevronRight, Users, Briefcase } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import heroImage from "@/assets/images/hero-fitness-new.webp";
 
@@ -17,10 +17,10 @@ export default function Landing() {
             <a href="/pricing" data-testid="link-pricing-nav">
               <Button variant="ghost" size="sm">Pricing</Button>
             </a>
-            <a href="/api/login" data-testid="button-login-nav">
+            <a href="/login-choice" data-testid="button-login-nav">
               <Button variant="ghost" size="sm">Log In</Button>
             </a>
-            <a href="/api/login" data-testid="button-signup-nav">
+            <a href="/login-choice" data-testid="button-signup-nav">
               <Button size="sm" className="gradient-primary text-primary-foreground shadow-sm">
                 Get Started
               </Button>
@@ -52,15 +52,22 @@ export default function Landing() {
               </span>
             </h1>
             <p className="text-lg text-white/70 mb-8 max-w-md leading-relaxed">
-              Real-time AI form coaching, smart progressive overload, 
-              body recomposition tracking, and personalized programs 
+              Real-time AI form coaching, smart progressive overload,
+              body recomposition tracking, and personalized programs
               that adapt to you.
             </p>
             <div className="flex flex-col sm:flex-row gap-3">
-              <a href="/api/login" data-testid="button-get-started-hero">
-                <Button size="lg" className="gradient-primary text-primary-foreground shadow-lg px-8 text-base">
-                  Start Training Free
+              <a href="/api/login?intent=athlete" data-testid="button-get-started-hero">
+                <Button size="lg" className="gradient-primary text-primary-foreground shadow-lg px-7 text-base">
+                  <Dumbbell className="h-4 w-4 mr-2" />
+                  I'm an Athlete
                   <ArrowRight className="h-4 w-4 ml-2" />
+                </Button>
+              </a>
+              <a href="/api/login?intent=coach" data-testid="button-coach-login-hero">
+                <Button size="lg" variant="outline" className="border-white/30 text-white hover:bg-white/10 hover:border-white/50 px-7 text-base bg-transparent">
+                  <Briefcase className="h-4 w-4 mr-2" />
+                  I'm a Coach
                 </Button>
               </a>
             </div>
@@ -146,18 +153,28 @@ export default function Landing() {
 
       <section className="py-16 px-4 border-t border-border/50">
         <div className="max-w-6xl mx-auto text-center">
-          <h2 className="text-2xl md:text-3xl font-extrabold tracking-tight mb-4">
+          <h2 className="text-2xl md:text-3xl font-extrabold tracking-tight mb-3">
             Ready to Transform Your Training?
           </h2>
           <p className="text-muted-foreground mb-8 max-w-md mx-auto">
-            Join LiftIQ and start training with AI-powered coaching today.
+            Join LiftIQ — whether you're here to train or to coach.
           </p>
-          <a href="/api/login" data-testid="button-get-started-cta">
-            <Button size="lg" className="gradient-primary text-primary-foreground shadow-lg px-10 text-base">
-              Get Started Free
-              <ChevronRight className="h-4 w-4 ml-1" />
-            </Button>
-          </a>
+          <div className="flex flex-col sm:flex-row gap-3 justify-center">
+            <a href="/api/login?intent=athlete" data-testid="button-cta-athlete">
+              <Button size="lg" className="gradient-primary text-primary-foreground shadow-lg px-8 text-base">
+                <Dumbbell className="h-4 w-4 mr-2" />
+                Start Training Free
+                <ChevronRight className="h-4 w-4 ml-1" />
+              </Button>
+            </a>
+            <a href="/api/login?intent=coach" data-testid="button-cta-coach">
+              <Button size="lg" variant="outline" className="px-8 text-base">
+                <Users className="h-4 w-4 mr-2" />
+                Coach Platform
+                <ChevronRight className="h-4 w-4 ml-1" />
+              </Button>
+            </a>
+          </div>
         </div>
       </section>
 

@@ -127,6 +127,13 @@ export async function setupAuth(app: Express) {
     if (req.query.returnTo && typeof req.query.returnTo === "string") {
       (req.session as any).returnTo = req.query.returnTo;
     }
+    // Store login intent (athlete | coach) for post-login role assignment
+    const intent = req.query.intent;
+    if (intent === "coach" || intent === "athlete") {
+      (req.session as any).loginIntent = intent;
+    }
+    // Route through post-login handler after OAuth completes
+    (req.session as any).returnTo = "/api/post-login";
     passport.authenticate(`replitauth:${req.hostname}`, {
       prompt: "login consent",
       scope: ["openid", "email", "profile", "offline_access"],
@@ -136,7 +143,7 @@ export async function setupAuth(app: Express) {
   app.get("/api/callback", (req, res, next) => {
     ensureStrategy(req.hostname);
     passport.authenticate(`replitauth:${req.hostname}`, {
-      successReturnToOrRedirect: "/",
+      successReturnToOrRedirect: "/api/post-login",
       failureRedirect: "/api/login",
     })(req, res, next);
   });
