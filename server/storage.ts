@@ -5,7 +5,7 @@ import {
   userPrograms, workoutLogs, setLogs, bodyComposition, dailyCheckIns,
   cardioProfiles, vo2TestResults, cardioPlans, creatineLogs, userProfiles,
   progressPhotos, recompSnapshots, nutritionLogs, exerciseSwaps,
-  coachProfiles, coachClients, clientInvites, coachAssignments,
+  coachProfiles, coachClients, clientInvites, coachAssignments, coachAiReports,
   type Exercise, type InsertExercise,
   type Program, type InsertProgram,
   type ProgramWorkout, type InsertProgramWorkout,
@@ -28,6 +28,7 @@ import {
   type CoachClient, type InsertCoachClient,
   type ClientInvite, type InsertClientInvite,
   type CoachAssignment, type InsertCoachAssignment,
+  type CoachAiReport, type InsertCoachAiReport,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -132,6 +133,11 @@ export interface IStorage {
   getClientAssignments(clientUserId: string): Promise<CoachAssignment[]>;
   markAssignmentSeen(id: number): Promise<CoachAssignment>;
   deactivateCoachAssignment(id: number, coachUserId: string): Promise<void>;
+
+  createCoachAiReport(data: InsertCoachAiReport): Promise<CoachAiReport>;
+  getCoachAiReports(coachUserId: string, clientUserId: string): Promise<CoachAiReport[]>;
+  getCoachAiReport(id: number): Promise<CoachAiReport | undefined>;
+  updateCoachAiReportNotes(id: number, coachUserId: string, notes: string): Promise<CoachAiReport>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -634,6 +640,30 @@ export class DatabaseStorage implements IStorage {
     await db.update(coachAssignments)
       .set({ isActive: false })
       .where(and(eq(coachAssignments.id, id), eq(coachAssignments.coachUserId, coachUserId)));
+  }
+
+  async createCoachAiReport(data: InsertCoachAiReport): Promise<CoachAiReport> {
+    const [created] = await db.insert(coachAiReports).values(data).returning();
+    return created;
+  }
+
+  async getCoachAiReports(coachUserId: string, clientUserId: string): Promise<CoachAiReport[]> {
+    return db.select().from(coachAiReports)
+      .where(and(eq(coachAiReports.coachUserId, coachUserId), eq(coachAiReports.clientUserId, clientUserId)))
+      .orderBy(desc(coachAiReports.generatedAt));
+  }
+
+  async getCoachAiReport(id: number): Promise<CoachAiReport | undefined> {
+    const [report] = await db.select().from(coachAiReports).where(eq(coachAiReports.id, id));
+    return report;
+  }
+
+  async updateCoachAiReportNotes(id: number, coachUserId: string, notes: string): Promise<CoachAiReport> {
+    const [updated] = await db.update(coachAiReports)
+      .set({ coachNotes: notes })
+      .where(and(eq(coachAiReports.id, id), eq(coachAiReports.coachUserId, coachUserId)))
+      .returning();
+    return updated;
   }
 }
 

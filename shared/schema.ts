@@ -325,6 +325,15 @@ export const clientInvites = pgTable("client_invites", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
+export const coachAiReports = pgTable("coach_ai_reports", {
+  id: serial("id").primaryKey(),
+  coachUserId: text("coach_user_id").notNull(),
+  clientUserId: text("client_user_id").notNull(),
+  reportJson: jsonb("report_json").notNull(),
+  coachNotes: text("coach_notes"),
+  generatedAt: timestamp("generated_at").defaultNow(),
+});
+
 export const coachAssignments = pgTable("coach_assignments", {
   id: serial("id").primaryKey(),
   coachUserId: text("coach_user_id").notNull(),
@@ -350,3 +359,7 @@ export type ClientInvite = typeof clientInvites.$inferSelect;
 export type InsertClientInvite = z.infer<typeof insertClientInviteSchema>;
 export type CoachAssignment = typeof coachAssignments.$inferSelect;
 export type InsertCoachAssignment = z.infer<typeof insertCoachAssignmentSchema>;
+
+export const insertCoachAiReportSchema = createInsertSchema(coachAiReports).omit({ id: true, generatedAt: true });
+export type CoachAiReport = typeof coachAiReports.$inferSelect;
+export type InsertCoachAiReport = z.infer<typeof insertCoachAiReportSchema>;

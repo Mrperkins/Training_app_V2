@@ -2363,5 +2363,179 @@ Return ONLY valid JSON, no markdown.`;
     }
   });
 
+  app.post("/api/coach/clients/:clientId/ai-report", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const coachProfile = await storage.getUserProfile(coachId);
+      if (coachProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const rel = await storage.getCoachClient(coachId, req.params.clientId);
+      if (!rel) return res.status(403).json({ message: "Client not in your roster" });
+
+      const clientId = req.params.clientId;
+      const fourWeeksAgo = new Date(Date.now() - 28 * 24 * 60 * 60 * 1000);
+
+      const [allWorkouts, allSetLogs, checkIns, bodyComps, nutritionLogs, userProgs, exerciseList, clientUser, clientProfile] = await Promise.all([
+        storage.getAllWorkoutLogs(clientId),
+        storage.getAllSetLogs(clientId),
+        storage.getDailyCheckIns(clientId),
+        storage.getBodyCompositionEntries(clientId),
+        storage.getAllNutritionLogs(clientId),
+        storage.getUserPrograms(clientId),
+        storage.getExercises(),
+        authStorage.getUser(clientId),
+        storage.getUserProfile(clientId),
+      ]);
+
+      const recentWorkouts = allWorkouts.filter(w => w.completedAt && new Date(w.completedAt) >= fourWeeksAgo);
+      const recentCheckIns = checkIns.filter(c => c.recordedAt && new Date(c.recordedAt) >= fourWeeksAgo);
+      const recentNutrition = nutritionLogs.filter(n => n.logDate && new Date(n.logDate) >= fourWeeksAgo);
+      const latestBodyComp = bodyComps[0];
+      const activeProgram = userProgs.find(p => p.isActive);
+
+      const exerciseMap = new Map(exerciseList.map(e => [e.id, e]));
+
+      const recentWorkoutIds = new Set(recentWorkouts.map(w => w.id));
+      const recentSetLogs = allSetLogs.filter((s: any) => s.workoutLogId && recentWorkoutIds.has(s.workoutLogId));
+
+      const muscleGroupVolume: Record<string, { sets: number; totalReps: number; maxWeight: number }> = {};
+      for (const s of recentSetLogs) {
+        if (!s.exerciseId || !s.completed) continue;
+        const ex = exerciseMap.get(s.exerciseId);
+        if (!ex) continue;
+        const mg = ex.muscleGroup;
+        if (!muscleGroupVolume[mg]) muscleGroupVolume[mg] = { sets: 0, totalReps: 0, maxWeight: 0 };
+        muscleGroupVolume[mg].sets += 1;
+        muscleGroupVolume[mg].totalReps += s.reps ?? 0;
+        if ((s.weight ?? 0) > muscleGroupVolume[mg].maxWeight) muscleGroupVolume[mg].maxWeight = s.weight ?? 0;
+      }
+
+      const avgSleep = recentCheckIns.length ? (recentCheckIns.reduce((s, c) => s + (c.sleepHours ?? 0), 0) / recentCheckIns.length).toFixed(1) : "N/A";
+      const avgMood = recentCheckIns.length ? (recentCheckIns.reduce((s, c) => s + (c.mood ?? 0), 0) / recentCheckIns.length).toFixed(1) : "N/A";
+      const avgStress = recentCheckIns.length ? (recentCheckIns.reduce((s, c) => s + (c.stressLevel ?? 0), 0) / recentCheckIns.length).toFixed(1) : "N/A";
+      const avgSoreness = recentCheckIns.length ? (recentCheckIns.reduce((s, c) => s + (c.sorenessLevel ?? 0), 0) / recentCheckIns.length).toFixed(1) : "N/A";
+
+      const avgCalories = recentNutrition.length ? Math.round(recentNutrition.reduce((s, n) => s + (n.calories ?? 0), 0) / recentNutrition.length) : null;
+      const avgProtein = recentNutrition.length ? Math.round(recentNutrition.reduce((s, n) => s + (n.proteinG ?? 0), 0) / recentNutrition.length) : null;
+
+      const clientName = clientUser?.firstName
+        ? `${clientUser.firstName} ${clientUser.lastName || ""}`.trim()
+        : clientProfile?.name || "the client";
+
+      const dataWindow = `${fourWeeksAgo.toLocaleDateString("en-US", { month: "short", day: "numeric" })} – ${new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`;
+
+      const prompt = `You are an expert strength coach. Analyze this athlete's training data for the last 4 weeks and return a structured JSON coaching report.
+
+ATHLETE: ${clientName}
+Goal: ${clientProfile?.goalType?.replace(/_/g, " ") || "general fitness"}
+Current weight: ${latestBodyComp?.weight ? `${latestBodyComp.weight} lbs` : "unknown"}
+Body fat: ${latestBodyComp?.bodyFatPercent ? `${latestBodyComp.bodyFatPercent}%` : "unknown"}
+Active program: ${activeProgram ? `Program ID ${activeProgram.programId}, Week ${activeProgram.currentWeek}` : "none"}
+
+TRAINING (last 4 weeks, ${recentWorkouts.length} sessions):
+${Object.entries(muscleGroupVolume).map(([mg, v]) => `- ${mg}: ${v.sets} sets, max ${v.maxWeight} lbs`).join("\n") || "No set data available"}
+
+RECOVERY (${recentCheckIns.length} check-ins):
+- Avg sleep: ${avgSleep}h
+- Avg mood: ${avgMood}/5
+- Avg stress: ${avgStress}/10
+- Avg soreness: ${avgSoreness}/10
+
+NUTRITION (${recentNutrition.length} log entries):
+- Avg calories: ${avgCalories ?? "N/A"}
+- Avg protein: ${avgProtein ? `${avgProtein}g` : "N/A"}
+
+Return ONLY valid JSON with this exact structure:
+{
+  "progressSummary": "2-3 sentence overall progress summary",
+  "volumeTrends": [
+    { "muscleGroup": "string", "trend": "increasing|maintaining|declining", "detail": "one sentence" }
+  ],
+  "recoveryStatus": "2 sentence assessment of recovery quality and sleep",
+  "potentialPlateaus": ["specific concern as a string"],
+  "injuryRiskFlags": ["specific risk flag or 'None identified' if none"],
+  "recommendations": ["specific actionable recommendation (3-5 total)"],
+  "dataWindow": "${dataWindow}"
+}`;
+
+      const completion = await openai.chat.completions.create({
+        model: "gpt-4o",
+        messages: [
+          { role: "system", content: "You are an expert strength coach and exercise scientist. Always respond with valid JSON only, no markdown." },
+          { role: "user", content: prompt },
+        ],
+        max_tokens: 1500,
+        temperature: 0.5,
+        response_format: { type: "json_object" },
+      });
+
+      const raw = completion.choices[0]?.message?.content || "{}";
+      let reportJson: any;
+      try {
+        reportJson = JSON.parse(raw);
+      } catch {
+        reportJson = { progressSummary: raw, volumeTrends: [], recoveryStatus: "", potentialPlateaus: [], injuryRiskFlags: [], recommendations: [], dataWindow };
+      }
+
+      const report = await storage.createCoachAiReport({
+        coachUserId: coachId,
+        clientUserId: clientId,
+        reportJson,
+        coachNotes: null,
+      });
+
+      res.json(report);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.get("/api/coach/clients/:clientId/ai-reports", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const coachProfile = await storage.getUserProfile(coachId);
+      if (coachProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const rel = await storage.getCoachClient(coachId, req.params.clientId);
+      if (!rel) return res.status(403).json({ message: "Client not in your roster" });
+      const reports = await storage.getCoachAiReports(coachId, req.params.clientId);
+      res.json(reports);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.patch("/api/coach/ai-reports/:reportId/notes", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const coachProfile = await storage.getUserProfile(coachId);
+      if (coachProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const { notes } = req.body;
+      if (typeof notes !== "string") return res.status(400).json({ message: "notes must be a string" });
+      const updated = await storage.updateCoachAiReportNotes(Number(req.params.reportId), coachId, notes);
+      if (!updated) return res.status(404).json({ message: "Report not found" });
+      res.json(updated);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.get("/api/coach/ai-reports/:reportId", async (req, res) => {
+    try {
+      const report = await storage.getCoachAiReport(Number(req.params.reportId));
+      if (!report) return res.status(404).json({ message: "Report not found" });
+      const clientUser = await authStorage.getUser(report.clientUserId);
+      const clientProfile = await storage.getUserProfile(report.clientUserId);
+      const coachProfileData = await storage.getCoachProfile(report.coachUserId);
+      const coachUser = await authStorage.getUser(report.coachUserId);
+      const clientName = clientUser?.firstName
+        ? `${clientUser.firstName} ${clientUser.lastName || ""}`.trim()
+        : clientProfile?.name || "Client";
+      const coachName = coachProfileData?.businessName ||
+        (coachUser?.firstName ? `${coachUser.firstName} ${coachUser.lastName || ""}`.trim() : "Coach");
+      res.json({ ...report, clientName, coachName });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
   return httpServer;
 }

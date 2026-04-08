@@ -43,6 +43,7 @@ import CustomizePlan from "@/pages/customize-plan";
 import { PWAInstallPrompt } from "@/components/pwa-install-prompt";
 import CoachDashboard from "@/pages/coach-dashboard";
 import CoachClientDetail from "@/pages/coach-client-detail";
+import CoachAiReport from "@/pages/coach-ai-report";
 import JoinInvite from "@/pages/join-invite";
 
 function Router() {
@@ -80,6 +81,7 @@ function Router() {
       <Route path="/profile" component={ProfilePage} />
       <Route path="/coach" component={CoachDashboard} />
       <Route path="/coach/client/:clientId" component={CoachClientDetail} />
+      <Route path="/coach/report/:reportId" component={CoachAiReport} />
       <Route path="/join/:token" component={JoinInvite} />
       <Route component={NotFound} />
     </Switch>

@@ -13,9 +13,30 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import {
   ArrowLeft, Dumbbell, Moon, Flame, Heart, BarChart2, Users,
-  Plus, Trash2, ClipboardList, CheckCircle2, X, type LucideIcon
+  Plus, Trash2, ClipboardList, CheckCircle2, X, Brain, Sparkles,
+  TrendingUp, TrendingDown, Minus, AlertTriangle, Lightbulb, Link2,
+  ChevronDown, ChevronUp, type LucideIcon
 } from "lucide-react";
 import type { Program } from "@shared/schema";
+
+interface AiReportJson {
+  progressSummary: string;
+  volumeTrends: Array<{ muscleGroup: string; trend: "increasing" | "maintaining" | "declining"; detail: string }>;
+  recoveryStatus: string;
+  potentialPlateaus: string[];
+  injuryRiskFlags: string[];
+  recommendations: string[];
+  dataWindow: string;
+}
+
+interface CoachAiReport {
+  id: number;
+  coachUserId: string;
+  clientUserId: string;
+  reportJson: AiReportJson;
+  coachNotes: string | null;
+  generatedAt: string | null;
+}
 
 interface SetLogEntry {
   id: number;
@@ -69,6 +90,209 @@ interface ClientDetail {
   stats: { totalWorkouts: number; lastWorkout: string | null; avgSleep: number | null; avgMood: number | null };
 }
 
+function TrendIcon({ trend }: { trend: string }) {
+  if (trend === "increasing") return <TrendingUp className="h-3.5 w-3.5 text-green-400" />;
+  if (trend === "declining") return <TrendingDown className="h-3.5 w-3.5 text-red-400" />;
+  return <Minus className="h-3.5 w-3.5 text-muted-foreground" />;
+}
+
+function AiReportView({
+  report, clientId, editingNotes, setEditingNotes, onSaveNotes, isSavingNotes
+}: {
+  report: CoachAiReport;
+  clientId: string;
+  editingNotes: string | null;
+  setEditingNotes: (v: string | null) => void;
+  onSaveNotes: (notes: string) => void;
+  isSavingNotes: boolean;
+}) {
+  const r = report.reportJson;
+
+  const handleCopyLink = () => {
+    const url = `${window.location.origin}/coach/report/${report.id}`;
+    navigator.clipboard.writeText(url).then(() => {
+      alert("Link copied! Share it with your client.");
+    });
+  };
+
+  return (
+    <div className="space-y-3" data-testid="section-ai-report-view">
+      <div className="flex items-center justify-between">
+        <p className="text-[10px] text-muted-foreground">
+          {report.generatedAt ? new Date(report.generatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : ""}
+          {r.dataWindow ? ` · ${r.dataWindow}` : ""}
+        </p>
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-6 text-[10px] gap-1 px-2"
+          onClick={handleCopyLink}
+          data-testid="button-copy-report-link"
+        >
+          <Link2 className="h-3 w-3" /> Share
+        </Button>
+      </div>
+
+      <Card className="border-purple-700/20 bg-gradient-to-br from-purple-950/30 to-indigo-950/20" data-testid="card-progress-summary">
+        <CardContent className="p-4 space-y-2">
+          <div className="flex items-center gap-1.5 mb-1">
+            <Sparkles className="h-3.5 w-3.5 text-purple-400" />
+            <h4 className="text-xs font-bold uppercase tracking-wider">Progress Summary</h4>
+          </div>
+          <p className="text-sm leading-relaxed" data-testid="text-progress-summary">{r.progressSummary}</p>
+        </CardContent>
+      </Card>
+
+      {r.volumeTrends?.length > 0 && (
+        <Card data-testid="card-volume-trends">
+          <CardContent className="p-4">
+            <div className="flex items-center gap-1.5 mb-3">
+              <TrendingUp className="h-3.5 w-3.5 text-primary" />
+              <h4 className="text-xs font-bold uppercase tracking-wider">Volume Trends</h4>
+            </div>
+            <div className="space-y-2">
+              {r.volumeTrends.map((vt, i) => (
+                <div key={i} className="flex items-start gap-2" data-testid={`row-volume-trend-${i}`}>
+                  <TrendIcon trend={vt.trend} />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-semibold capitalize">{vt.muscleGroup.replace(/_/g, " ")}</span>
+                      <Badge variant="secondary" className={`text-[9px] px-1.5 py-0 ${vt.trend === "increasing" ? "text-green-400 bg-green-400/10" : vt.trend === "declining" ? "text-red-400 bg-red-400/10" : "text-muted-foreground"}`}>
+                        {vt.trend}
+                      </Badge>
+                    </div>
+                    <p className="text-[10px] text-muted-foreground">{vt.detail}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      <Card data-testid="card-recovery-status">
+        <CardContent className="p-4">
+          <div className="flex items-center gap-1.5 mb-2">
+            <Heart className="h-3.5 w-3.5 text-pink-400" />
+            <h4 className="text-xs font-bold uppercase tracking-wider">Recovery Status</h4>
+          </div>
+          <p className="text-sm leading-relaxed" data-testid="text-recovery-status">{r.recoveryStatus}</p>
+        </CardContent>
+      </Card>
+
+      {((r.potentialPlateaus?.length > 0) || (r.injuryRiskFlags?.length > 0)) && (
+        <Card className="border-amber-700/20 bg-amber-950/10" data-testid="card-flags">
+          <CardContent className="p-4 space-y-3">
+            {r.potentialPlateaus?.length > 0 && (
+              <div>
+                <div className="flex items-center gap-1.5 mb-2">
+                  <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-amber-400">Potential Plateaus</h4>
+                </div>
+                <ul className="space-y-1">
+                  {r.potentialPlateaus.map((p, i) => (
+                    <li key={i} className="text-xs text-muted-foreground flex items-start gap-1.5" data-testid={`item-plateau-${i}`}>
+                      <span className="text-amber-500 mt-0.5 shrink-0">•</span>{p}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {r.injuryRiskFlags?.length > 0 && r.injuryRiskFlags.some(f => f.toLowerCase() !== "none identified") && (
+              <div>
+                <div className="flex items-center gap-1.5 mb-2">
+                  <AlertTriangle className="h-3.5 w-3.5 text-red-400" />
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-red-400">Injury Risk Flags</h4>
+                </div>
+                <ul className="space-y-1">
+                  {r.injuryRiskFlags.map((f, i) => (
+                    <li key={i} className="text-xs text-muted-foreground flex items-start gap-1.5" data-testid={`item-risk-${i}`}>
+                      <span className="text-red-500 mt-0.5 shrink-0">•</span>{f}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {r.recommendations?.length > 0 && (
+        <Card className="border-green-700/20 bg-green-950/10" data-testid="card-recommendations">
+          <CardContent className="p-4">
+            <div className="flex items-center gap-1.5 mb-3">
+              <Lightbulb className="h-3.5 w-3.5 text-green-400" />
+              <h4 className="text-xs font-bold uppercase tracking-wider text-green-400">Coaching Recommendations</h4>
+            </div>
+            <ol className="space-y-2">
+              {r.recommendations.map((rec, i) => (
+                <li key={i} className="flex items-start gap-2" data-testid={`item-rec-${i}`}>
+                  <span className="text-[10px] font-black text-green-400 tabular-nums mt-0.5 shrink-0">{i + 1}.</span>
+                  <p className="text-xs leading-relaxed">{rec}</p>
+                </li>
+              ))}
+            </ol>
+          </CardContent>
+        </Card>
+      )}
+
+      <Card data-testid="card-coach-notes">
+        <CardContent className="p-4">
+          <div className="flex items-center justify-between mb-2">
+            <h4 className="text-xs font-bold uppercase tracking-wider">Coach Notes</h4>
+            {editingNotes === null && (
+              <button
+                className="text-[10px] text-primary hover:underline font-medium"
+                onClick={() => setEditingNotes(report.coachNotes || "")}
+                data-testid="button-edit-notes"
+              >
+                {report.coachNotes ? "Edit" : "Add note"}
+              </button>
+            )}
+          </div>
+          {editingNotes !== null ? (
+            <div className="space-y-2">
+              <Textarea
+                value={editingNotes}
+                onChange={e => setEditingNotes(e.target.value)}
+                placeholder="Add your coaching notes, observations, or adjustments..."
+                className="text-sm resize-none"
+                rows={4}
+                autoFocus
+                data-testid="input-coach-notes"
+              />
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  className="flex-1 h-8 text-xs"
+                  onClick={() => onSaveNotes(editingNotes)}
+                  disabled={isSavingNotes}
+                  data-testid="button-save-notes"
+                >
+                  {isSavingNotes ? "Saving..." : "Save"}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-8 text-xs"
+                  onClick={() => setEditingNotes(null)}
+                  data-testid="button-cancel-notes"
+                >
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground italic" data-testid="text-coach-notes">
+              {report.coachNotes || "No notes yet."}
+            </p>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
 function StatBox({ label, value, unit, icon: Icon, color }: { label: string; value: string | number | null; unit?: string; icon: LucideIcon; color: string }) {
   return (
     <div className="text-center p-3 rounded-xl bg-muted/20 border border-border/30">
@@ -103,6 +327,9 @@ export default function CoachClientDetail() {
   const [assignNote, setAssignNote] = useState("");
   const [customExercises, setCustomExercises] = useState<CustomExercise[]>([{ ...EMPTY_EXERCISE }]);
   const [customNote, setCustomNote] = useState("");
+  const [selectedReport, setSelectedReport] = useState<CoachAiReport | null>(null);
+  const [editingNotes, setEditingNotes] = useState<string | null>(null);
+  const [showReportHistory, setShowReportHistory] = useState(false);
 
   const { data, isLoading, error } = useQuery<ClientDetail>({
     queryKey: ["/api/coach/clients", clientId],
@@ -175,6 +402,44 @@ export default function CoachClientDetail() {
     onSuccess: () => {
       toast({ title: "Assignment removed" });
       refetchAssignments();
+    },
+    onError: (e: Error) => toast({ title: e.message, variant: "destructive" }),
+  });
+
+  const { data: aiReports, refetch: refetchReports } = useQuery<CoachAiReport[]>({
+    queryKey: ["/api/coach/clients", clientId, "ai-reports"],
+    queryFn: async () => {
+      const res = await fetch(`/api/coach/clients/${clientId}/ai-reports`, { credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+  });
+
+  const generateReportMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", `/api/coach/clients/${clientId}/ai-report`);
+      if (!res.ok) throw new Error(await res.text());
+      return res.json() as Promise<CoachAiReport>;
+    },
+    onSuccess: (report) => {
+      toast({ title: "AI analysis generated!" });
+      setSelectedReport(report);
+      refetchReports();
+    },
+    onError: (e: Error) => toast({ title: e.message || "Analysis failed", variant: "destructive" }),
+  });
+
+  const updateNotesMutation = useMutation({
+    mutationFn: async ({ reportId, notes }: { reportId: number; notes: string }) => {
+      const res = await apiRequest("PATCH", `/api/coach/ai-reports/${reportId}/notes`, { notes });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json() as Promise<CoachAiReport>;
+    },
+    onSuccess: (updated) => {
+      toast({ title: "Notes saved" });
+      setSelectedReport(updated);
+      setEditingNotes(null);
+      refetchReports();
     },
     onError: (e: Error) => toast({ title: e.message, variant: "destructive" }),
   });
@@ -493,6 +758,106 @@ export default function CoachClientDetail() {
           </CardContent>
         </Card>
       )}
+
+      <div data-testid="section-ai-insights">
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-2">
+            <Brain className="h-4 w-4 text-purple-400" />
+            <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground">AI Insights</h3>
+          </div>
+          <Button
+            size="sm"
+            className="h-7 text-xs gap-1 bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-bold"
+            onClick={() => generateReportMutation.mutate()}
+            disabled={generateReportMutation.isPending}
+            data-testid="button-generate-ai-report"
+          >
+            <Sparkles className="h-3 w-3" />
+            {generateReportMutation.isPending ? "Analyzing..." : "Generate Analysis"}
+          </Button>
+        </div>
+
+        {generateReportMutation.isPending && (
+          <Card className="border-purple-700/30 bg-purple-950/20" data-testid="card-ai-loading">
+            <CardContent className="p-6 text-center space-y-3">
+              <Brain className="h-8 w-8 text-purple-400 mx-auto animate-pulse" />
+              <p className="text-sm font-medium">Analyzing 4 weeks of training data...</p>
+              <p className="text-xs text-muted-foreground">GPT-4o is reviewing workouts, recovery, and nutrition</p>
+            </CardContent>
+          </Card>
+        )}
+
+        {selectedReport && !generateReportMutation.isPending && (
+          <AiReportView
+            report={selectedReport}
+            clientId={clientId}
+            editingNotes={editingNotes}
+            setEditingNotes={setEditingNotes}
+            onSaveNotes={(notes) => updateNotesMutation.mutate({ reportId: selectedReport.id, notes })}
+            isSavingNotes={updateNotesMutation.isPending}
+          />
+        )}
+
+        {!selectedReport && !generateReportMutation.isPending && aiReports && aiReports.length > 0 && (
+          <Card className="border-dashed border-border/50" data-testid="card-no-selected-report">
+            <CardContent className="p-4 text-center">
+              <p className="text-xs text-muted-foreground">
+                {aiReports.length} past report{aiReports.length !== 1 ? "s" : ""} available.{" "}
+                <button
+                  className="text-purple-400 hover:underline font-medium"
+                  onClick={() => { setShowReportHistory(true); }}
+                  data-testid="button-view-history"
+                >
+                  View history
+                </button>
+                {" "}or generate a new analysis.
+              </p>
+            </CardContent>
+          </Card>
+        )}
+
+        {!selectedReport && !generateReportMutation.isPending && (!aiReports || aiReports.length === 0) && (
+          <Card className="border-dashed border-purple-900/40 bg-purple-950/10" data-testid="card-ai-empty">
+            <CardContent className="p-5 text-center space-y-2">
+              <Sparkles className="h-6 w-6 text-purple-400/60 mx-auto" />
+              <p className="text-xs text-muted-foreground">No reports yet. Generate an AI analysis to get personalized coaching insights for this client.</p>
+            </CardContent>
+          </Card>
+        )}
+
+        {aiReports && aiReports.length > 0 && (
+          <div className="mt-3">
+            <button
+              className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-muted-foreground hover:text-foreground transition-colors"
+              onClick={() => setShowReportHistory(!showReportHistory)}
+              data-testid="button-toggle-report-history"
+            >
+              {showReportHistory ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+              Report History ({aiReports.length})
+            </button>
+            {showReportHistory && (
+              <div className="mt-2 space-y-1.5">
+                {aiReports.map(r => (
+                  <button
+                    key={r.id}
+                    className={`w-full text-left p-3 rounded-xl border transition-colors flex items-center justify-between ${selectedReport?.id === r.id ? "border-purple-600 bg-purple-950/30" : "border-border/40 hover:border-border"}`}
+                    onClick={() => { setSelectedReport(r); setEditingNotes(null); }}
+                    data-testid={`button-select-report-${r.id}`}
+                  >
+                    <div>
+                      <p className="text-xs font-semibold">
+                        {r.generatedAt ? new Date(r.generatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "Report"}
+                      </p>
+                      {r.coachNotes && <p className="text-[10px] text-muted-foreground truncate max-w-[200px] italic">"{r.coachNotes}"</p>}
+                    </div>
+                    <Brain className="h-4 w-4 text-purple-400 shrink-0" />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
 
       <Dialog open={showProgramDialog} onOpenChange={setShowProgramDialog}>
         <DialogContent className="max-w-sm mx-auto max-h-[85vh] overflow-y-auto">
