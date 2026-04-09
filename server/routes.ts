@@ -2,6 +2,7 @@ import type { Express } from "express";
 import { type Server } from "http";
 import { storage } from "./storage";
 import { seedDatabase } from "./seed";
+import { seedDummyClients } from "./seed-dev-clients";
 import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertCoachProfileSchema, insertCoachAssignmentSchema } from "@shared/schema";
 import { openai } from "./replit_integrations/image/client";
 import { setupAuth, registerAuthRoutes, isAuthenticated, DEV_USER_ID, DEV_USER } from "./replit_integrations/auth";
@@ -49,6 +50,14 @@ export async function registerRoutes(
       await storage.upsertCoachProfile({ coachUserId: DEV_USER_ID, businessName: "LiftIQ Demo Coaching", bio: "Dev test coach account" });
     }
     console.log("[dev] Dev user seeded:", DEV_USER_ID);
+
+    // Seed 60 dummy clients (runs async so startup is not blocked)
+    storage.getCoachClients(DEV_USER_ID).then(async (existing) => {
+      if (existing.length < 60) {
+        console.log("[dev] Seeding dummy clients...");
+        await seedDummyClients(storage, authStorage, DEV_USER_ID);
+      }
+    }).catch((e) => console.error("[dev] Client seed failed:", e.message));
 
     // Dev-only role toggle endpoint
     app.post("/api/dev/toggle-role", async (_req, res) => {
