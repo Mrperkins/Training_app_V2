@@ -48,6 +48,7 @@ import CoachDashboard from "@/pages/coach-dashboard";
 import CoachClientDetail from "@/pages/coach-client-detail";
 import CoachAiReport from "@/pages/coach-ai-report";
 import CoachSettings from "@/pages/coach-settings";
+import RevenuePage from "@/pages/revenue";
 import CoachLanding from "@/pages/coach-landing";
 import JoinInvite from "@/pages/join-invite";
 import LoginChoice from "@/pages/login-choice";
@@ -88,6 +89,7 @@ function Router() {
       <Route path="/customize-plan" component={CustomizePlan} />
       <Route path="/profile" component={ProfilePage} />
       <Route path="/coach" component={CoachDashboard} />
+      <Route path="/coach/revenue" component={RevenuePage} />
       <Route path="/coach/settings" component={CoachSettings} />
       <Route path="/coach/client/:clientId" component={CoachClientDetail} />
       <Route path="/coach/report/:reportId" component={CoachAiReport} />
@@ -194,11 +196,11 @@ function CoachBottomNav() {
       isActive: location.startsWith("/programs") || location.startsWith("/program-builder") || location.startsWith("/ai-program") || location.startsWith("/import-program"),
     },
     {
-      href: "/coach",
+      href: "/coach/revenue",
       icon: BarChart3,
       label: "Reports",
       testId: "nav-coach-reports",
-      isActive: location.startsWith("/coach/report"),
+      isActive: location.startsWith("/coach/report") || location.startsWith("/coach/revenue"),
     },
     {
       href: "/coach/settings",

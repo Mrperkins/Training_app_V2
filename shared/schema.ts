@@ -370,3 +370,17 @@ export type InsertCoachAssignment = z.infer<typeof insertCoachAssignmentSchema>;
 export const insertCoachAiReportSchema = createInsertSchema(coachAiReports).omit({ id: true, generatedAt: true, shareToken: true });
 export type CoachAiReport = typeof coachAiReports.$inferSelect;
 export type InsertCoachAiReport = z.infer<typeof insertCoachAiReportSchema>;
+
+export const coachPayments = pgTable("coach_payments", {
+  id: serial("id").primaryKey(),
+  coachUserId: text("coach_user_id").notNull(),
+  clientUserId: text("client_user_id").notNull(),
+  amountCents: integer("amount_cents").notNull(),
+  status: text("status").notNull().default("paid"),
+  note: text("note"),
+  paidAt: timestamp("paid_at").defaultNow(),
+});
+
+export const insertCoachPaymentSchema = createInsertSchema(coachPayments).omit({ id: true, paidAt: true });
+export type CoachPayment = typeof coachPayments.$inferSelect;
+export type InsertCoachPayment = z.infer<typeof insertCoachPaymentSchema>;

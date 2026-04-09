@@ -2,8 +2,8 @@ import type { Express } from "express";
 import { type Server } from "http";
 import { storage } from "./storage";
 import { seedDatabase } from "./seed";
-import { seedDummyClients } from "./seed-dev-clients";
-import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertCoachProfileSchema, insertCoachAssignmentSchema } from "@shared/schema";
+import { seedDummyClients, seedDevPayments } from "./seed-dev-clients";
+import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema } from "@shared/schema";
 import { openai } from "./replit_integrations/image/client";
 import { setupAuth, registerAuthRoutes, isAuthenticated, DEV_USER_ID, DEV_USER } from "./replit_integrations/auth";
 import { authStorage } from "./replit_integrations/auth/storage";
@@ -58,6 +58,9 @@ export async function registerRoutes(
         await seedDummyClients(storage, authStorage, DEV_USER_ID);
       }
     }).catch((e) => console.error("[dev] Client seed failed:", e.message));
+
+    // Seed payment history for dummy clients (idempotent — skips if already seeded)
+    seedDevPayments(DEV_USER_ID).catch((e) => console.error("[dev] Payment seed failed:", e.message));
 
     // Dev-only role toggle endpoint
     app.post("/api/dev/toggle-role", async (_req, res) => {
@@ -2646,6 +2649,33 @@ Return ONLY valid JSON with this exact structure:
       const coachName = coachProfileData?.businessName ||
         (coachUser?.firstName ? `${coachUser.firstName} ${coachUser.lastName || ""}`.trim() : "Coach");
       res.json({ ...report, clientName, coachName });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Revenue tracker
+  app.get("/api/coach/revenue", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const profile = await storage.getUserProfile(coachId);
+      if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const payments = await storage.getCoachPayments(coachId);
+      res.json(payments);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/coach/revenue", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const profile = await storage.getUserProfile(coachId);
+      if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const parsed = insertCoachPaymentSchema.safeParse({ ...req.body, coachUserId: coachId });
+      if (!parsed.success) return res.status(400).json({ message: "Invalid data", errors: parsed.error.errors });
+      const payment = await storage.createCoachPayment(parsed.data);
+      res.json(payment);
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }

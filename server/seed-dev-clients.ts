@@ -1,7 +1,8 @@
 import type { IStorage } from "./storage";
 import type { IAuthStorage } from "./replit_integrations/auth/storage";
 import { db } from "./db";
-import { bodyComposition, workoutLogs } from "@shared/schema";
+import { bodyComposition, workoutLogs, coachPayments } from "@shared/schema";
+import { eq, and } from "drizzle-orm";
 
 const FIRST_NAMES = [
   "James","Liam","Noah","Oliver","William","Benjamin","Elijah","Lucas","Mason","Logan",
@@ -183,7 +184,80 @@ export async function seedDummyClients(
         }
       }
     }
+
+    // 6. Payment history — monthly subscription payments since joining
+    // Monthly rates: $100-$250/month based on client index bucket
+    const monthlyRateCents =
+      i % 4 === 0 ? 10000 :  // $100
+      i % 4 === 1 ? 14900 :  // $149
+      i % 4 === 2 ? 19900 :  // $199
+      24900;                  // $249
+
+    const joinDaysAgo = randInt(30, 365);
+    const monthsAsClient = Math.floor(joinDaysAgo / 30);
+
+    for (let m = 0; m <= monthsAsClient; m++) {
+      const daysBack = joinDaysAgo - m * 30;
+      if (daysBack < 0) continue;
+      const status = daysBack < 5 && Math.random() < 0.1 ? "pending" : "paid";
+      const notes = [
+        "Monthly coaching subscription",
+        "Monthly subscription",
+        "Coaching plan - monthly",
+        null,
+      ][i % 4];
+      await db.insert(coachPayments).values({
+        coachUserId,
+        clientUserId: userId,
+        amountCents: monthlyRateCents,
+        status,
+        note: notes,
+        paidAt: daysAgo(daysBack),
+      });
+    }
   }
 
   console.log(`[dev] Seeded 60 dummy clients for coach ${coachUserId}`);
+}
+
+export async function seedDevPayments(coachUserId: string) {
+  const clientLinks = await db.select().from(coachPayments)
+    .where(eq(coachPayments.coachUserId, coachUserId));
+  if (clientLinks.length > 0) return; // already seeded
+
+  // Fetch all dummy client IDs
+  const dummyIds = Array.from({ length: 60 }, (_, i) =>
+    `dev-dummy-client-${String(i + 1).padStart(3, "0")}`
+  );
+
+  const monthlyRates = [10000, 14900, 19900, 24900];
+  const noteOptions = [
+    "Monthly coaching subscription",
+    "Monthly subscription",
+    "Coaching plan - monthly",
+    null,
+  ];
+
+  for (let i = 0; i < dummyIds.length; i++) {
+    const userId = dummyIds[i];
+    const monthlyRateCents = monthlyRates[i % 4];
+    const joinDaysAgo = randInt(30, 365);
+    const monthsAsClient = Math.floor(joinDaysAgo / 30);
+
+    for (let m = 0; m <= monthsAsClient; m++) {
+      const daysBack = joinDaysAgo - m * 30;
+      if (daysBack < 0) continue;
+      const status = daysBack < 5 && Math.random() < 0.1 ? "pending" : "paid";
+      await db.insert(coachPayments).values({
+        coachUserId,
+        clientUserId: userId,
+        amountCents: monthlyRateCents,
+        status,
+        note: noteOptions[i % 4],
+        paidAt: daysAgo(daysBack),
+      });
+    }
+  }
+
+  console.log(`[dev] Seeded payments for 60 dummy clients for coach ${coachUserId}`);
 }

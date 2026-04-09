@@ -5,7 +5,7 @@ import {
   userPrograms, workoutLogs, setLogs, bodyComposition, dailyCheckIns,
   cardioProfiles, vo2TestResults, cardioPlans, creatineLogs, userProfiles,
   progressPhotos, recompSnapshots, nutritionLogs, exerciseSwaps,
-  coachProfiles, coachClients, clientInvites, coachAssignments, coachAiReports,
+  coachProfiles, coachClients, clientInvites, coachAssignments, coachAiReports, coachPayments,
   type Exercise, type InsertExercise,
   type Program, type InsertProgram,
   type ProgramWorkout, type InsertProgramWorkout,
@@ -29,6 +29,7 @@ import {
   type ClientInvite, type InsertClientInvite,
   type CoachAssignment, type InsertCoachAssignment,
   type CoachAiReport, type InsertCoachAiReport,
+  type CoachPayment, type InsertCoachPayment,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -141,6 +142,10 @@ export interface IStorage {
   getCoachAiReport(id: number): Promise<CoachAiReport | undefined>;
   getCoachAiReportByToken(token: string): Promise<CoachAiReport | undefined>;
   updateCoachAiReportNotes(id: number, coachUserId: string, notes: string): Promise<CoachAiReport>;
+
+  createCoachPayment(data: InsertCoachPayment): Promise<CoachPayment>;
+  getCoachPayments(coachUserId: string): Promise<CoachPayment[]>;
+  getCoachPaymentsCount(coachUserId: string): Promise<number>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -686,6 +691,23 @@ export class DatabaseStorage implements IStorage {
       .where(and(eq(coachAiReports.id, id), eq(coachAiReports.coachUserId, coachUserId)))
       .returning();
     return updated;
+  }
+
+  async createCoachPayment(data: InsertCoachPayment): Promise<CoachPayment> {
+    const [created] = await db.insert(coachPayments).values(data).returning();
+    return created;
+  }
+
+  async getCoachPayments(coachUserId: string): Promise<CoachPayment[]> {
+    return db.select().from(coachPayments)
+      .where(eq(coachPayments.coachUserId, coachUserId))
+      .orderBy(desc(coachPayments.paidAt));
+  }
+
+  async getCoachPaymentsCount(coachUserId: string): Promise<number> {
+    const rows = await db.select().from(coachPayments)
+      .where(eq(coachPayments.coachUserId, coachUserId));
+    return rows.length;
   }
 }
 
