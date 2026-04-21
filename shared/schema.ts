@@ -894,6 +894,20 @@ export const insertBillingDunningEventSchema = createInsertSchema(billingDunning
 export type BillingDunningEvent = typeof billingDunningEvents.$inferSelect;
 export type InsertBillingDunningEvent = z.infer<typeof insertBillingDunningEventSchema>;
 
+// ── Stripe webhook event idempotency ──────────────────────────────────────────
+// Stripe retries the same event id on transient failures and may re-deliver
+// hours later. Persist processed event ids so dedupe survives restarts and
+// replicas — an in-memory Set alone would re-apply events after a redeploy.
+export const stripeProcessedEvents = pgTable("stripe_processed_events", {
+  eventId: text("event_id").primaryKey(),
+  type: text("type").notNull(),
+  processedAt: timestamp("processed_at").defaultNow().notNull(),
+});
+
+export const insertStripeProcessedEventSchema = createInsertSchema(stripeProcessedEvents).omit({ processedAt: true });
+export type StripeProcessedEvent = typeof stripeProcessedEvents.$inferSelect;
+export type InsertStripeProcessedEvent = z.infer<typeof insertStripeProcessedEventSchema>;
+
 // Trainer billing tier catalogue (single source of truth used by client + server).
 // Names follow the VOLT_AI spec (Starter / Professional / Elite / Enterprise).
 export const TRAINER_TIERS = [
