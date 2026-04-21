@@ -237,9 +237,9 @@ function HeroSection({ stats }: { stats: RecompStats }) {
             <span className="text-[var(--t3)]">Level {stats.recompLevel} → {stats.recompLevel + 1}</span>
             <span className="text-purple-300 font-medium">{stats.streakMultiplier}x Multiplier</span>
           </div>
-          <div className="h-2 bg-[var(--ink-2)] rounded-full overflow-hidden">
+          <div className="h-[2px] bg-[var(--ink-5)] overflow-hidden">
             <div
-              className="h-full bg-[var(--ink-2)] rounded-full transition-all duration-700"
+              className="h-full bg-[var(--volt)] transition-all duration-700"
               style={{ width: `${Math.min(100, Math.max(0, levelProgress))}%` }}
               data-testid="progress-level"
             />
