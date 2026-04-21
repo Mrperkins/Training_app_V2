@@ -3,6 +3,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
@@ -43,6 +44,7 @@ export default function CoachApprovals() {
   const [editingId, setEditingId] = useState<number | null>(initialEditId);
   const [editWeight, setEditWeight] = useState("");
   const [editReps, setEditReps] = useState("");
+  const [editReasoning, setEditReasoning] = useState("");
 
   const suggestionsQuery = useQuery<ProgressionSuggestion[]>({
     queryKey: ["/api/coach/progression/suggestions", "pending"],
@@ -61,11 +63,25 @@ export default function CoachApprovals() {
     if (!target) return;
     setEditWeight(target.proposedWeight != null ? String(target.proposedWeight) : "");
     setEditReps(target.proposedReps != null ? String(target.proposedReps) : "");
+    setEditReasoning(target.reasoning ?? "");
   }, [initialEditId, suggestionsQuery.data]);
 
-  const scanProgression = useMutation({
-    mutationFn: () => apiRequest("POST", "/api/coach/progression/scan"),
-    onSuccess: (r: any) => {
+  // When the user clicks Edit on a row, hydrate from that row.
+  useEffect(() => {
+    if (editingId == null || !suggestionsQuery.data) return;
+    const target = suggestionsQuery.data.find(s => s.id === editingId);
+    if (!target) return;
+    setEditWeight(target.proposedWeight != null ? String(target.proposedWeight) : "");
+    setEditReps(target.proposedReps != null ? String(target.proposedReps) : "");
+    setEditReasoning(target.reasoning ?? "");
+  }, [editingId]);
+
+  const scanProgression = useMutation<{ emitted?: number }, Error, void>({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/coach/progression/scan");
+      return (await res.json()) as { emitted?: number };
+    },
+    onSuccess: (r) => {
       queryClient.invalidateQueries({ queryKey: ["/api/coach/progression/suggestions"] });
       toast({ title: "AI scan complete", description: `${r?.emitted ?? 0} new suggestions` });
     },
@@ -87,19 +103,23 @@ export default function CoachApprovals() {
     },
   });
 
-  const bulkApprove = useMutation({
-    mutationFn: (ids: number[]) => apiRequest("POST", "/api/coach/progression/suggestions/bulk-approve", { ids }),
-    onSuccess: (r: any) => {
+  const bulkApprove = useMutation<{ approved?: number }, Error, number[]>({
+    mutationFn: async (ids) => {
+      const res = await apiRequest("POST", "/api/coach/progression/suggestions/bulk-approve", { ids });
+      return (await res.json()) as { approved?: number };
+    },
+    onSuccess: (r) => {
       queryClient.invalidateQueries({ queryKey: ["/api/coach/progression/suggestions"] });
       toast({ title: "Bulk approved", description: `${r?.approved ?? 0} suggestions pushed` });
     },
   });
 
   const saveEdit = useMutation({
-    mutationFn: (data: { id: number; proposedWeight: number; proposedReps: number }) =>
+    mutationFn: (data: { id: number; proposedWeight: number; proposedReps: number; reasoning?: string }) =>
       apiRequest("PATCH", `/api/coach/progression/suggestions/${data.id}`, {
         proposedWeight: data.proposedWeight,
         proposedReps: data.proposedReps,
+        ...(data.reasoning !== undefined ? { reasoning: data.reasoning } : {}),
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/coach/progression/suggestions"] });
@@ -205,6 +225,16 @@ export default function CoachApprovals() {
                           />
                         </div>
                       </div>
+                      <div>
+                        <label className="text-[10px] uppercase text-muted-foreground">Reasoning</label>
+                        <Textarea
+                          value={editReasoning}
+                          onChange={e => setEditReasoning(e.target.value)}
+                          rows={2}
+                          data-testid={`input-edit-reasoning-${s.id}`}
+                          className="text-xs"
+                        />
+                      </div>
                       <div className="flex gap-1.5">
                         <Button
                           size="sm"
@@ -213,7 +243,12 @@ export default function CoachApprovals() {
                             const w = parseFloat(editWeight);
                             const r = parseInt(editReps, 10);
                             if (isFinite(w) && isFinite(r)) {
-                              saveEdit.mutate({ id: s.id, proposedWeight: w, proposedReps: r });
+                              saveEdit.mutate({
+                                id: s.id,
+                                proposedWeight: w,
+                                proposedReps: r,
+                                reasoning: editReasoning.trim() || undefined,
+                              });
                             }
                           }}
                           disabled={saveEdit.isPending}

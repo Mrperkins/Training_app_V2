@@ -587,18 +587,25 @@ export async function registerRoutes(
     }
   });
 
+  const editSuggestionSchema = z.object({
+    proposedWeight: z.number().nullable().optional(),
+    proposedReps: z.number().int().nullable().optional(),
+    proposedSets: z.number().int().nullable().optional(),
+    reasoning: z.string().optional(),
+  });
   app.patch("/api/coach/progression/suggestions/:id", isAuthenticated, async (req, res) => {
     try {
       const coachId = getUserId(req);
       const profile = await storage.getUserProfile(coachId);
       if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
       const id = parseInt(req.params.id, 10);
-      const { proposedWeight, proposedReps, proposedSets, reasoning } = req.body || {};
-      const patch: any = { edited: true };
-      if (proposedWeight !== undefined) patch.proposedWeight = proposedWeight;
-      if (proposedReps !== undefined) patch.proposedReps = proposedReps;
-      if (proposedSets !== undefined) patch.proposedSets = proposedSets;
-      if (reasoning !== undefined) patch.reasoning = reasoning;
+      const parsed = editSuggestionSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      const patch: Partial<ProgressionSuggestion> = { edited: true };
+      if (parsed.data.proposedWeight !== undefined) patch.proposedWeight = parsed.data.proposedWeight;
+      if (parsed.data.proposedReps !== undefined) patch.proposedReps = parsed.data.proposedReps;
+      if (parsed.data.proposedSets !== undefined) patch.proposedSets = parsed.data.proposedSets;
+      if (parsed.data.reasoning !== undefined) patch.reasoning = parsed.data.reasoning;
       const updated = await storage.updateProgressionSuggestion(id, coachId, patch);
       if (!updated) return res.status(404).json({ message: "Not found" });
       res.json(updated);
@@ -642,6 +649,9 @@ export async function registerRoutes(
       const id = parseInt(req.params.id, 10);
       const sug = await storage.getProgressionSuggestion(id);
       if (!sug || sug.coachUserId !== coachId) return res.status(404).json({ message: "Not found" });
+      if (sug.status !== "pending") {
+        return res.status(409).json({ message: `Cannot approve suggestion in status '${sug.status}'` });
+      }
       const updated = await applyApprovedSuggestion(coachId, sug);
       res.json(updated);
     } catch (e: any) {
@@ -654,8 +664,16 @@ export async function registerRoutes(
       const coachId = getUserId(req);
       const profile = await storage.getUserProfile(coachId);
       if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
-      const { ids, clientUserId } = req.body || {};
-      let targetIds: number[] = Array.isArray(ids) ? ids.map((n: any) => parseInt(n, 10)) : [];
+      const bulkSchema = z.object({
+        ids: z.array(z.union([z.number(), z.string()])).optional(),
+        clientUserId: z.string().optional(),
+      });
+      const parsed = bulkSchema.safeParse(req.body || {});
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      const { ids, clientUserId } = parsed.data;
+      let targetIds: number[] = Array.isArray(ids)
+        ? ids.map((n) => (typeof n === "number" ? n : parseInt(n, 10))).filter(n => Number.isFinite(n))
+        : [];
       if (targetIds.length === 0 && clientUserId) {
         const pending = await storage.getProgressionSuggestionsForCoach(coachId, { status: "pending", clientUserId });
         targetIds = pending.map(p => p.id);

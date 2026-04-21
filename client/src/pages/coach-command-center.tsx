@@ -341,9 +341,12 @@ function PendingApprovalsSection({ setLocation }: { setLocation: (s: string) => 
       return res.json();
     },
   });
-  const scanProgression = useMutation({
-    mutationFn: () => apiRequest("POST", "/api/coach/progression/scan"),
-    onSuccess: (r: any) => {
+  const scanProgression = useMutation<{ emitted?: number }, Error, void>({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/coach/progression/scan");
+      return (await res.json()) as { emitted?: number };
+    },
+    onSuccess: (r) => {
       queryClient.invalidateQueries({ queryKey: ["/api/coach/progression/suggestions"] });
       toast({ title: "AI scan complete", description: `${r?.emitted ?? 0} new progression suggestions` });
     },

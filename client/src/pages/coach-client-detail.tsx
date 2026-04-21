@@ -1107,9 +1107,12 @@ function ClientAutoProgression({ clientUserId }: { clientUserId: string }) {
       toast({ title: "Dismissed" });
     },
   });
-  const bulk = useMutation({
-    mutationFn: () => apiRequest("POST", `/api/coach/progression/suggestions/bulk-approve`, { clientUserId }),
-    onSuccess: (r: any) => {
+  const bulk = useMutation<{ approved?: number }, Error, void>({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", `/api/coach/progression/suggestions/bulk-approve`, { clientUserId });
+      return (await res.json()) as { approved?: number };
+    },
+    onSuccess: (r) => {
       queryClient.invalidateQueries({ queryKey: ["/api/coach/progression/suggestions"] });
       toast({ title: "Bulk approved", description: `${r?.approved ?? 0} suggestions pushed` });
     },

@@ -181,7 +181,9 @@ export async function evaluateClient(coachUserId: string, clientUserId: string):
     const aggs = aggregateSessions(setsByWorkout, completedAtByLog, targetReps);
     const decision = decide(aggs, targetReps, targetSets, UPPER_BODY_GROUPS.has(exercise.muscleGroup.toLowerCase()));
     if (!decision) continue;
-    if (decision.type === "maintain") continue; // do not surface "no change" suggestions
+    // "maintain" decisions are persisted as informational suggestions (the
+    // coach can still see "no change recommended" entries); they carry the
+    // proposed values equal to current targets.
 
     // Idempotency: skip if open suggestion already exists for this client+exercise
     const existing = await storage.findOpenSuggestion(coachUserId, clientUserId, programExerciseId, exerciseId);
