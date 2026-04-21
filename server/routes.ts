@@ -5636,7 +5636,7 @@ async function registerWearableAndBillingRoutes(
   });
 
   // ── Trainer billing ──────────────────────────────────────────────────────
-  app.get("/api/coach/billing/tiers", async (_req, res) => {
+  app.get("/api/coach/billing/tiers", isAuthenticated, async (_req, res) => {
     res.json({ tiers: TRAINER_TIERS, configured: stripeSvc.isStripeConfigured() });
   });
 

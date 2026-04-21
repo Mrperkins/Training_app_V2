@@ -8,7 +8,7 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import {
   Users, UserPlus, Copy, ChevronRight, Dumbbell,
-  Clock, Briefcase, Activity, CheckCircle2, Link2, Palette, Upload
+  Clock, Briefcase, Activity, CheckCircle2, Link2, Palette, Upload, CreditCard
 } from "lucide-react";
 import { useState } from "react";
 import { PATHWAYS, type PathwayKey, ADAPTED_SESSION_LABELS, type AdaptedSessionType } from "@shared/pathways";
@@ -125,6 +125,16 @@ export default function CoachDashboard() {
             >
               <Palette className="h-4 w-4 mr-1.5" />
               Brand
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-muted-foreground"
+              onClick={() => setLocation("/coach/billing")}
+              data-testid="button-coach-billing"
+            >
+              <CreditCard className="h-4 w-4 mr-1.5" />
+              Billing
             </Button>
           </div>
         </div>

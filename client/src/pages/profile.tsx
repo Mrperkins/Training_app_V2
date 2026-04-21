@@ -1092,6 +1092,7 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
           {[
             { href: "/creatine", icon: Droplets, label: "Creatine Tracker", desc: "Track saturation levels", color: "text-blue-500", bg: "bg-blue-500/10" },
             { href: "/workout-music", icon: Music, label: "Workout Music", desc: "Playlists for training", color: "text-fuchsia-500", bg: "bg-fuchsia-500/10" },
+            { href: "/connections", icon: Heart, label: "Wearable Connections", desc: "Sync Garmin, WHOOP, HealthKit", color: "text-pink-500", bg: "bg-pink-500/10" },
           ].map((item) => (
             <Card key={item.href} className="cursor-pointer" onClick={() => setLocation(item.href)} data-testid={`card-wellness-${item.label.toLowerCase().replace(/\s+/g, "-")}`}>
               <CardContent className="p-3.5 flex items-center gap-3">
