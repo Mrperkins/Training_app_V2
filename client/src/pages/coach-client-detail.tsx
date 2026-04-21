@@ -1335,7 +1335,7 @@ function ClientNsvStrip({ clientId }: { clientId: string }) {
 interface AssessmentRecord {
   id: number;
   assessmentType: "nasm_opt" | "fms" | "parq_plus" | "y_balance" | "rom" | "adaptive";
-  resultJson: any;
+  resultJson: { summary?: string } & Record<string, unknown>;
   contraindications: string[];
   hasDisqualifier: boolean;
   acknowledgedByCoach: boolean;

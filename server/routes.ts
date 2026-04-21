@@ -2105,7 +2105,8 @@ ${assessments.map((a) => {
     rom: "Range of Motion",
     adaptive: "Disability/Adaptive Profile",
   } as Record<string, string>)[a.assessmentType] || a.assessmentType;
-  const summary = (a.resultJson as any)?.summary || JSON.stringify(a.resultJson);
+  const rj = (a.resultJson ?? {}) as { summary?: unknown };
+  const summary = typeof rj.summary === "string" ? rj.summary : JSON.stringify(a.resultJson);
   return `- ${label}: ${summary}`;
 }).join("\n")}
 ${assessmentContraindications.length ? `\nASSESSMENT CONTRAINDICATIONS (must avoid): ${assessmentContraindications.join(", ")}` : ""}
@@ -2531,9 +2532,6 @@ Use evidence-based exercise selection. Include compound movements first, then is
       "All ROM joints must be present",
     ),
   }).passthrough();
-
-  // Y-Balance numeric fields are also strings in the form; coerce or allow "".
-  const ybNumeric = z.union([z.literal(""), z.coerce.number().min(0).max(200)]);
 
   const adaptiveResultSchema = z.object({
     classification: z.enum([

@@ -208,7 +208,11 @@ function AssessmentForm({ type, existing, onClose }: {
   );
 }
 
-type SubmitPayload = { resultJson: any; contraindications: string[]; hasDisqualifier: boolean };
+type SubmitPayload = {
+  resultJson: AssessmentResultJson;
+  contraindications: string[];
+  hasDisqualifier: boolean;
+};
 
 interface FormProps {
   existing: ClinicalAssessment | null;
