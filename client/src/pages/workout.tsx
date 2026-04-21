@@ -10,9 +10,16 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import type { ProgramWorkout, ProgramExercise, Exercise, SetLog, ExerciseSwap } from "@shared/schema";
 import { ArrowLeft, Check, Dumbbell, Play, RotateCcw, Info, ChevronRight, Timer, X, TrendingUp, TrendingDown, Minus, AlertTriangle, Link2, Share2, Video, Repeat, MessageSquare, Volume2, Flame, Copy, Sparkles } from "lucide-react";
-import { ADAPTED_SESSION_LABELS } from "@shared/pathways";
+import { ADAPTED_SESSION_LABELS, type AdaptedSessionType } from "@shared/pathways";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+
+interface TodayCheckInResponse {
+  id: number;
+  recordedAt: string | null;
+  adaptedSessionType: AdaptedSessionType | null;
+  adaptationReason: string | null;
+}
 
 import imgChest from "@/assets/images/exercise-chest.webp";
 import imgBack from "@/assets/images/exercise-back.webp";
@@ -563,11 +570,11 @@ export default function Workout() {
     enabled: !!todayWorkout?.id,
   });
 
-  const { data: todayCheckIn, isLoading: loadingCheckIn, isFetched: checkInFetched } = useQuery<any>({
+  const { data: todayCheckIn, isLoading: loadingCheckIn, isFetched: checkInFetched } = useQuery<TodayCheckInResponse | null>({
     queryKey: ["/api/check-in/today"],
   });
-  const adaptation = todayCheckIn?.adaptedSessionType && todayCheckIn.adaptedSessionType !== "proceed" && todayCheckIn.adaptedSessionType !== "planned"
-    ? { type: todayCheckIn.adaptedSessionType as string, reason: todayCheckIn.adaptationReason as string | null }
+  const adaptation = todayCheckIn?.adaptedSessionType && todayCheckIn.adaptedSessionType !== "proceed"
+    ? { type: todayCheckIn.adaptedSessionType, reason: todayCheckIn.adaptationReason }
     : null;
 
   const sortedRaw = programExercises?.sort((a, b) => a.orderIndex - b.orderIndex) || [];
@@ -673,12 +680,12 @@ export default function Workout() {
   useEffect(() => {
     // Wait until /api/check-in/today has resolved so the created workout
     // log is deterministically tagged with the correct adaptation (or null).
+    // Even rest/mobility days create a tagged log row so streak/analytics
+    // have a canonical completion record for the adapted session.
     if (activeProgram && todayWorkout && !workoutLogId && checkInFetched && !loadingCheckIn) {
-      // Don't create a strength-session log for rest/mobility days.
-      if (adaptation?.type === "rest" || adaptation?.type === "mobility") return;
       createWorkoutLogMutation.mutate();
     }
-  }, [activeProgram, todayWorkout, checkInFetched, loadingCheckIn, adaptation?.type]);
+  }, [activeProgram, todayWorkout, checkInFetched, loadingCheckIn]);
 
   const handleSetUpdate = (peId: number, setIndex: number, field: keyof SetEntry, value: string | boolean) => {
     setSets(prev => {

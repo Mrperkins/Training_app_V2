@@ -10,7 +10,7 @@ import { authStorage } from "./replit_integrations/auth/storage";
 import { z } from "zod";
 import { listModalities, listTests, runTest, buildZones, generateVo2Program } from "./cardio-engine";
 import { simulateCreatineSaturation, buildDailyDosesFromLogs, makeLoadingPlan, getCreatineStatus } from "./creatine-engine";
-import { computeAdaptation, type PathwayKey, PATHWAY_KEYS } from "@shared/pathways";
+import { computeAdaptation, type PathwayKey, PATHWAY_KEYS, PATHWAYS } from "@shared/pathways";
 
 const updateUserProgramSchema = z.object({
   currentWeek: z.number().int().min(1).optional(),
@@ -1470,6 +1470,22 @@ export async function registerRoutes(
     try {
       const quiz = aiProgramQuizSchema.parse(req.body);
 
+      // Pull the athlete's selected pathway so the AI plan respects clinical
+      // guardrails (red flags, contraindications, default goal type).
+      const userId = getUserId(req);
+      const profileForAi = await storage.getUserProfile(userId);
+      const pathwayKey = profileForAi?.pathway as PathwayKey | null | undefined;
+      const pathwayDef = pathwayKey ? PATHWAYS[pathwayKey] : null;
+      const pathwayBlock = pathwayDef
+        ? `
+
+PATHWAY GUARDRAILS — ${pathwayDef.label.toUpperCase()}${pathwayDef.badge ? ` (${pathwayDef.badge})` : ""}:
+${pathwayDef.description} Ideal for: ${pathwayDef.idealFor}
+- Contraindications (avoid these movements/loading patterns): ${pathwayDef.contraindications.join(", ") || "none"}
+- Hard red flags (regress / refer if present): ${pathwayDef.redFlags.join(", ") || "none"}
+You MUST honor these guardrails: never program movements that could trigger any of the contraindications or red flags listed above. ${pathwayDef.clinical ? "This is a CLINICAL pathway — start conservative, prefer regressions, and progress only when symptoms are absent." : "Prefer regressions when in doubt."}`
+        : "";
+
       const prompt = `You are an expert strength and conditioning coach. Based on the following client profile, create a complete training program.
 
 CLIENT PROFILE:
@@ -1484,7 +1500,7 @@ ${quiz.cardioDaysPerWeek ? `- Cardio Days/Week: ${quiz.cardioDaysPerWeek}` : ""}
 ${quiz.currentLifts ? `- Current Lifts (lbs): Bench ${quiz.currentLifts.benchPress || "unknown"}, Squat ${quiz.currentLifts.squat || "unknown"}, Deadlift ${quiz.currentLifts.deadlift || "unknown"}, OHP ${quiz.currentLifts.ohp || "unknown"}` : ""}
 ${quiz.currentVo2max ? `- Current VO2max: ${quiz.currentVo2max}` : ""}
 ${quiz.weakPoints?.length ? `- Weak Points: ${quiz.weakPoints.join(", ")}` : ""}
-${quiz.injuries ? `- Injuries/Limitations: ${quiz.injuries}` : ""}
+${quiz.injuries ? `- Injuries/Limitations: ${quiz.injuries}` : ""}${pathwayBlock}
 
 Generate a ${quiz.daysPerWeek}-day program for 8 weeks. For each training day, specify exercises with sets, reps, and RPE.
 
