@@ -112,7 +112,7 @@ export default function JoinInvite() {
           <p className="text-sm text-muted-foreground mt-1">has invited you to their coaching roster</p>
         </div>
 
-        <Card className="bg-gradient-to-br from-amber-950/40 to-orange-950/30 border-amber-800/30">
+        <Card className="bg-[var(--ink-2)] border-amber-800/30">
           <CardContent className="p-5 space-y-4">
             {data.coachProfile?.bio && (
               <p className="text-sm text-muted-foreground text-center italic">"{data.coachProfile.bio}"</p>

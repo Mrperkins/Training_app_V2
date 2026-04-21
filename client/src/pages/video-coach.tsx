@@ -458,7 +458,7 @@ export default function VideoCoach() {
           <Link href="/form-audit">
             <Card className="cursor-pointer hover-elevate active-elevate-2 border-blue-500/30 h-full" data-testid="card-form-audit">
               <CardContent className="p-4 flex flex-col items-start gap-2">
-                <div className="w-9 h-9 rounded-lg bg-blue-500/10 border border-blue-500/30 flex items-center justify-center">
+                <div className="w-9 h-9 rounded-lg bg-[var(--volt)] text-black/10 border border-blue-500/30 flex items-center justify-center">
                   <Upload className="h-4 w-4 text-blue-400" />
                 </div>
                 <div>

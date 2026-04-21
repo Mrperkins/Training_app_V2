@@ -170,7 +170,7 @@ export default function AISpotter() {
   const statusConfig = {
     ready: { label: "Ready", color: "bg-emerald-500", textColor: "text-emerald-400", icon: Target },
     spotting: { label: "Spotting...", color: "bg-amber-500", textColor: "text-amber-400", icon: Eye },
-    complete: { label: "Set Complete", color: "bg-blue-500", textColor: "text-blue-400", icon: CircleCheck },
+    complete: { label: "Set Complete", color: "bg-[var(--volt)] text-black", textColor: "text-blue-400", icon: CircleCheck },
   };
 
   const currentStatus = statusConfig[status];

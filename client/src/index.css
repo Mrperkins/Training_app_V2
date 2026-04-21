@@ -179,40 +179,19 @@ h1, h2, h3 {
   letter-spacing: 0.01em;
 }
 
-/* VOLT rebrand sweep: kill bespoke purple/cyan/indigo/slate gradients on
-   athlete & coach pages. Replace with flat ink-2 surface + 1px ink-5 seam.
-   Pulls every page that still uses Tailwind gradient utilities into the
-   VOLT idiom without per-page edits.
-   Note: text colors and arbitrary box-shadow values are intentionally
-   left alone so functional feedback (form-quality rings, status icons,
-   slider handles) and category icon coloring stay intact. */
+/* VOLT defensive net: any residual template-literal gradient that uses an
+   off-brand hue (purple/cyan/indigo/violet) gets neutralized to flat ink-2.
+   Per-page sweeps cover the static cases; this catches dynamic ones such
+   as `bg-gradient-to-br ${tier.gradient}` where the tier object still
+   references hsl gradients. Functional shadow/text-color rules are NOT
+   forced — pages keep their semantic feedback colors. */
 [class*="bg-gradient-to-"][class*="from-purple"],
 [class*="bg-gradient-to-"][class*="from-violet"],
 [class*="bg-gradient-to-"][class*="from-indigo"],
 [class*="bg-gradient-to-"][class*="from-fuchsia"],
-[class*="bg-gradient-to-"][class*="from-pink"],
-[class*="bg-gradient-to-"][class*="from-rose"],
-[class*="bg-gradient-to-"][class*="from-cyan"],
-[class*="bg-gradient-to-"][class*="from-sky"],
-[class*="bg-gradient-to-"][class*="from-blue"],
-[class*="bg-gradient-to-"][class*="from-slate"] {
-  background-image: none !important;
-  background-color: var(--ink-2) !important;
-}
-
-/* Replace bespoke slate-900/950 page surfaces with the VOLT ink-2. */
-.bg-slate-900,
-.bg-slate-950,
-.bg-slate-800 {
-  background-color: var(--ink-2) !important;
-}
-
-/* Off-brand solid blue CTAs → volt yellow on ink. */
-.bg-blue-600,
-.hover\:bg-blue-700:hover,
-.bg-blue-500 {
-  background-color: var(--volt) !important;
-  color: var(--ink) !important;
+[class*="bg-gradient-to-"][class*="from-cyan"] {
+  background-image: none;
+  background-color: var(--ink-2);
 }
 
 .nav-indicator {

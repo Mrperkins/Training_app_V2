@@ -25,7 +25,7 @@ const tiers = [
     gradient: "from-slate-500/10 to-slate-600/10",
     borderColor: "border-border/50",
     icon: Dumbbell,
-    iconColor: "text-slate-500",
+    iconColor: "text-[var(--t4)]",
   },
   {
     id: "pro",
@@ -131,7 +131,7 @@ export default function Pricing() {
           </div>
           <h1 className="text-3xl md:text-5xl font-extrabold tracking-tight mb-4">
             Train Like a Pro.{" "}
-            <span className="bg-clip-text text-transparent bg-gradient-to-r from-blue-500 via-purple-500 to-pink-500">
+            <span className="bg-clip-text text-transparent bg-[var(--ink-2)]">
               Pay What Fits.
             </span>
           </h1>
@@ -201,7 +201,7 @@ export default function Pricing() {
           })}
         </div>
 
-        <Card className="bg-gradient-to-r from-amber-500/10 to-orange-500/10 border-amber-500/30" data-testid="card-tier-lifetime">
+        <Card className="bg-[var(--ink-2)] border-amber-500/30" data-testid="card-tier-lifetime">
           <CardContent className="p-6">
             <div className="flex flex-col md:flex-row md:items-center gap-6">
               <div className="flex-1">

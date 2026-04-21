@@ -71,7 +71,7 @@ function CoachAssignmentBanner() {
         <h2 className="text-xs font-bold uppercase tracking-widest text-muted-foreground">From Your Coach</h2>
       </div>
       {active.map(a => (
-        <Card key={a.id} className="border-amber-600/30 bg-gradient-to-br from-amber-950/40 to-orange-950/20" data-testid={`card-coach-assignment-${a.id}`}>
+        <Card key={a.id} className="border-amber-600/30 bg-[var(--ink-2)]" data-testid={`card-coach-assignment-${a.id}`}>
           <CardContent className="p-4 space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div className="flex-1 min-w-0">
@@ -160,7 +160,7 @@ export default function Programs() {
           onClick={() => setLocation("/ai-program")}
           data-testid="card-ai-program-builder"
         >
-          <div className="aspect-[5/2] relative bg-gradient-to-br from-purple-950 via-indigo-950 to-slate-950">
+          <div className="aspect-[5/2] relative bg-[var(--ink-2)]">
             <div className="absolute inset-0 opacity-30">
               <div className="absolute top-6 right-8 w-28 h-28 rounded-full bg-purple-500/40 blur-3xl" />
               <div className="absolute bottom-4 left-8 w-20 h-20 rounded-full bg-cyan-500/30 blur-2xl" />
@@ -176,9 +176,9 @@ export default function Programs() {
                     <span className="text-[9px] font-bold uppercase tracking-widest text-amber-400">AI Powered</span>
                   </div>
                   <h3 className="text-lg font-black text-white">Custom Program Builder</h3>
-                  <p className="text-[11px] text-slate-400 mt-0.5">Answer a few questions, get a personalized plan</p>
+                  <p className="text-[11px] text-[var(--t3)] mt-0.5">Answer a few questions, get a personalized plan</p>
                 </div>
-                <ChevronRight className="h-5 w-5 text-slate-500" />
+                <ChevronRight className="h-5 w-5 text-[var(--t4)]" />
               </div>
             </div>
           </div>

@@ -195,7 +195,7 @@ function HeroSection({ stats }: { stats: RecompStats }) {
     : 0;
 
   return (
-    <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-indigo-950 via-purple-950 to-slate-950 p-6" data-testid="hero-recomp">
+    <div className="relative overflow-hidden rounded-2xl bg-[var(--ink-2)] p-6" data-testid="hero-recomp">
       <div className="absolute inset-0 opacity-20">
         <div className="absolute top-4 right-4 w-32 h-32 rounded-full bg-purple-500/30 blur-3xl" />
         <div className="absolute bottom-4 left-4 w-24 h-24 rounded-full bg-cyan-500/20 blur-2xl" />
@@ -214,32 +214,32 @@ function HeroSection({ stats }: { stats: RecompStats }) {
               <Crown className="h-4 w-4 text-amber-400" />
             </div>
             <div className="text-2xl font-black text-white" data-testid="text-recomp-level">{stats.recompLevel}</div>
-            <div className="text-[10px] text-slate-400 uppercase tracking-wider">Level</div>
+            <div className="text-[10px] text-[var(--t3)] uppercase tracking-wider">Level</div>
           </div>
           <div className="bg-white/5 backdrop-blur rounded-xl p-3 text-center border border-white/10">
             <div className="flex items-center justify-center gap-1 mb-1">
               <Zap className="h-4 w-4 text-cyan-400" />
             </div>
             <div className="text-2xl font-black text-white" data-testid="text-total-xp">{stats.totalXP.toLocaleString()}</div>
-            <div className="text-[10px] text-slate-400 uppercase tracking-wider">Total XP</div>
+            <div className="text-[10px] text-[var(--t3)] uppercase tracking-wider">Total XP</div>
           </div>
           <div className="bg-white/5 backdrop-blur rounded-xl p-3 text-center border border-white/10">
             <div className="flex items-center justify-center gap-1 mb-1">
               <Flame className="h-4 w-4 text-orange-400" />
             </div>
             <div className="text-2xl font-black text-white" data-testid="text-streak">{stats.streakDays}d</div>
-            <div className="text-[10px] text-slate-400 uppercase tracking-wider">Streak</div>
+            <div className="text-[10px] text-[var(--t3)] uppercase tracking-wider">Streak</div>
           </div>
         </div>
 
         <div className="space-y-1">
           <div className="flex items-center justify-between text-xs">
-            <span className="text-slate-400">Level {stats.recompLevel} → {stats.recompLevel + 1}</span>
+            <span className="text-[var(--t3)]">Level {stats.recompLevel} → {stats.recompLevel + 1}</span>
             <span className="text-purple-300 font-medium">{stats.streakMultiplier}x Multiplier</span>
           </div>
-          <div className="h-2 bg-slate-800 rounded-full overflow-hidden">
+          <div className="h-2 bg-[var(--ink-2)] rounded-full overflow-hidden">
             <div
-              className="h-full bg-gradient-to-r from-purple-500 to-cyan-400 rounded-full transition-all duration-700"
+              className="h-full bg-[var(--ink-2)] rounded-full transition-all duration-700"
               style={{ width: `${Math.min(100, Math.max(0, levelProgress))}%` }}
               data-testid="progress-level"
             />
@@ -256,7 +256,7 @@ function MuscleXPCard({ muscleXP, selectedRegion, onSelectRegion }: {
   onSelectRegion: (region: keyof MuscleXP) => void;
 }) {
   return (
-    <Card className="border-0 bg-gradient-to-br from-slate-900 to-slate-950 overflow-hidden" data-testid="card-muscle-xp">
+    <Card className="border-0 bg-[var(--ink-2)] overflow-hidden" data-testid="card-muscle-xp">
       <CardContent className="p-0">
         <div className="p-4 pb-2">
           <div className="flex items-center gap-2 mb-3">
@@ -294,19 +294,19 @@ function MuscleXPCard({ muscleXP, selectedRegion, onSelectRegion }: {
                   <div className="flex items-center justify-between mb-1">
                     <div className="flex items-center gap-1.5">
                       <Icon className="h-3 w-3" style={{ color }} />
-                      <span className="text-xs font-medium text-slate-300">{label}</span>
+                      <span className="text-xs font-medium text-[var(--t2)]">{label}</span>
                     </div>
                     <Badge variant="outline" className="text-[9px] px-1.5 py-0 h-4 border-0" style={{ backgroundColor: color + "20", color }}>
                       Lv.{level}
                     </Badge>
                   </div>
-                  <div className="h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                  <div className="h-1.5 bg-[var(--ink-2)] rounded-full overflow-hidden">
                     <div
                       className="h-full rounded-full transition-all duration-500"
                       style={{ width: `${progress}%`, backgroundColor: color }}
                     />
                   </div>
-                  <div className="text-[9px] text-slate-500 mt-0.5">{xp.toLocaleString()} XP</div>
+                  <div className="text-[9px] text-[var(--t4)] mt-0.5">{xp.toLocaleString()} XP</div>
                 </button>
               );
             })}
@@ -337,7 +337,7 @@ function AchievementsSection({ achievements }: { achievements: Achievement[] }) 
   };
 
   return (
-    <Card className="border-0 bg-gradient-to-br from-slate-900 to-slate-950" data-testid="card-achievements">
+    <Card className="border-0 bg-[var(--ink-2)]" data-testid="card-achievements">
       <CardContent className="p-4">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
@@ -357,16 +357,16 @@ function AchievementsSection({ achievements }: { achievements: Achievement[] }) 
                 key={ach.id}
                 className={`relative rounded-xl p-2.5 text-center transition-all ${
                   ach.unlocked
-                    ? "bg-gradient-to-b from-amber-500/20 to-amber-600/5 border border-amber-500/20"
+                    ? "bg-[var(--ink-2)] border border-amber-500/20"
                     : "bg-white/3 border border-white/5 opacity-40"
                 }`}
                 data-testid={`achievement-${ach.id}`}
               >
-                <Icon className={`h-5 w-5 mx-auto mb-1 ${ach.unlocked ? "text-amber-400" : "text-slate-600"}`} />
-                <div className={`text-[9px] font-bold leading-tight ${ach.unlocked ? "text-white" : "text-slate-500"}`}>
+                <Icon className={`h-5 w-5 mx-auto mb-1 ${ach.unlocked ? "text-amber-400" : "text-[var(--t4)]"}`} />
+                <div className={`text-[9px] font-bold leading-tight ${ach.unlocked ? "text-white" : "text-[var(--t4)]"}`}>
                   {ach.name}
                 </div>
-                <div className="text-[8px] text-slate-500 mt-0.5 leading-tight">{ach.description}</div>
+                <div className="text-[8px] text-[var(--t4)] mt-0.5 leading-tight">{ach.description}</div>
               </div>
             );
           })}
@@ -376,7 +376,7 @@ function AchievementsSection({ achievements }: { achievements: Achievement[] }) 
           <Button
             variant="ghost"
             size="sm"
-            className="w-full mt-2 text-xs text-slate-400"
+            className="w-full mt-2 text-xs text-[var(--t3)]"
             onClick={() => setExpanded(!expanded)}
             data-testid="button-toggle-achievements"
           >
@@ -415,7 +415,7 @@ function PhotoUpload({ onUpload }: { onUpload: (data: string, poseType: string, 
   };
 
   return (
-    <Card className="border-0 bg-gradient-to-br from-slate-900 to-slate-950" data-testid="card-photo-upload">
+    <Card className="border-0 bg-[var(--ink-2)]" data-testid="card-photo-upload">
       <CardContent className="p-4">
         <div className="flex items-center gap-2 mb-3">
           <Camera className="h-4 w-4 text-cyan-400" />
@@ -434,12 +434,12 @@ function PhotoUpload({ onUpload }: { onUpload: (data: string, poseType: string, 
 
         {!preview ? (
           <button
-            className="w-full h-40 border-2 border-dashed border-slate-700 rounded-xl flex flex-col items-center justify-center gap-2 hover:border-cyan-500/50 hover:bg-cyan-500/5 transition-all"
+            className="w-full h-40 border-2 border-dashed border-[var(--ink-5)] rounded-xl flex flex-col items-center justify-center gap-2 hover:border-cyan-500/50 hover:bg-cyan-500/5 transition-all"
             onClick={() => fileRef.current?.click()}
             data-testid="button-select-photo"
           >
-            <Upload className="h-8 w-8 text-slate-500" />
-            <span className="text-xs text-slate-400">Tap to capture or upload photo</span>
+            <Upload className="h-8 w-8 text-[var(--t4)]" />
+            <span className="text-xs text-[var(--t3)]">Tap to capture or upload photo</span>
           </button>
         ) : (
           <div className="space-y-3">
@@ -456,29 +456,29 @@ function PhotoUpload({ onUpload }: { onUpload: (data: string, poseType: string, 
 
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="text-[10px] text-slate-400 uppercase tracking-wider mb-1 block">Pose</label>
+                <label className="text-[10px] text-[var(--t3)] uppercase tracking-wider mb-1 block">Pose</label>
                 <select
                   value={selectedPose}
                   onChange={(e) => setSelectedPose(e.target.value)}
-                  className="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white"
+                  className="w-full bg-[var(--ink-2)] border border-[var(--ink-5)] rounded-lg px-2 py-1.5 text-xs text-white"
                   data-testid="select-pose-type"
                 >
                   {POSE_TYPES.map(p => <option key={p} value={p}>{p}</option>)}
                 </select>
               </div>
               <div>
-                <label className="text-[10px] text-slate-400 uppercase tracking-wider mb-1 block">Week</label>
+                <label className="text-[10px] text-[var(--t3)] uppercase tracking-wider mb-1 block">Week</label>
                 <input
                   value={weekLabel}
                   onChange={(e) => setWeekLabel(e.target.value)}
-                  className="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white"
+                  className="w-full bg-[var(--ink-2)] border border-[var(--ink-5)] rounded-lg px-2 py-1.5 text-xs text-white"
                   data-testid="input-week-label"
                 />
               </div>
             </div>
 
             <Button
-              className="w-full bg-gradient-to-r from-cyan-500 to-purple-500 text-white font-bold"
+              className="w-full bg-[var(--ink-2)] text-white font-bold"
               onClick={handleUpload}
               data-testid="button-upload-photo"
             >
@@ -513,11 +513,11 @@ function PhotoGallery({ photos, onAnalyze, analyzingId }: {
 
   if (photos.length === 0) {
     return (
-      <Card className="border-0 bg-gradient-to-br from-slate-900 to-slate-950" data-testid="card-photo-gallery-empty">
+      <Card className="border-0 bg-[var(--ink-2)]" data-testid="card-photo-gallery-empty">
         <CardContent className="p-6 text-center">
-          <Camera className="h-10 w-10 text-slate-600 mx-auto mb-2" />
-          <p className="text-sm text-slate-400">No progress photos yet</p>
-          <p className="text-xs text-slate-500 mt-1">Upload your first photo to start tracking</p>
+          <Camera className="h-10 w-10 text-[var(--t4)] mx-auto mb-2" />
+          <p className="text-sm text-[var(--t3)]">No progress photos yet</p>
+          <p className="text-xs text-[var(--t4)] mt-1">Upload your first photo to start tracking</p>
         </CardContent>
       </Card>
     );
@@ -525,7 +525,7 @@ function PhotoGallery({ photos, onAnalyze, analyzingId }: {
 
   if (compareMode && selectedPhoto && comparePhoto) {
     return (
-      <Card className="border-0 bg-gradient-to-br from-slate-900 to-slate-950" data-testid="card-photo-compare">
+      <Card className="border-0 bg-[var(--ink-2)]" data-testid="card-photo-compare">
         <CardContent className="p-4">
           <div className="flex items-center justify-between mb-3">
             <span className="text-sm font-bold text-white">Before / After</span>
@@ -572,7 +572,7 @@ function PhotoGallery({ photos, onAnalyze, analyzingId }: {
 
           <div className="flex justify-between mt-2">
             <span className="text-[10px] text-cyan-400">{selectedPhoto.weekLabel || "Current"} - {selectedPhoto.poseType}</span>
-            <span className="text-[10px] text-slate-400">{comparePhoto.weekLabel || "Previous"} - {comparePhoto.poseType}</span>
+            <span className="text-[10px] text-[var(--t3)]">{comparePhoto.weekLabel || "Previous"} - {comparePhoto.poseType}</span>
           </div>
         </CardContent>
       </Card>
@@ -581,10 +581,10 @@ function PhotoGallery({ photos, onAnalyze, analyzingId }: {
 
   if (selectedPhoto) {
     return (
-      <Card className="border-0 bg-gradient-to-br from-slate-900 to-slate-950" data-testid="card-photo-detail">
+      <Card className="border-0 bg-[var(--ink-2)]" data-testid="card-photo-detail">
         <CardContent className="p-4">
           <div className="flex items-center justify-between mb-3">
-            <Button variant="ghost" size="sm" className="text-xs text-slate-400" onClick={() => setSelectedPhoto(null)} data-testid="button-back-gallery">
+            <Button variant="ghost" size="sm" className="text-xs text-[var(--t3)]" onClick={() => setSelectedPhoto(null)} data-testid="button-back-gallery">
               ← Gallery
             </Button>
             <div className="flex gap-1">
@@ -627,20 +627,20 @@ function PhotoGallery({ photos, onAnalyze, analyzingId }: {
               <Badge variant="outline" className="text-[10px] border-purple-500/30 text-purple-300">
                 {selectedPhoto.poseType}
               </Badge>
-              <span className="text-[10px] text-slate-500 ml-2">{selectedPhoto.weekLabel}</span>
+              <span className="text-[10px] text-[var(--t4)] ml-2">{selectedPhoto.weekLabel}</span>
             </div>
-            <span className="text-[10px] text-slate-500">
+            <span className="text-[10px] text-[var(--t4)]">
               {new Date(selectedPhoto.recordedAt).toLocaleDateString()}
             </span>
           </div>
 
           {selectedPhoto.aiAnalysis ? (
-            <div className="bg-gradient-to-br from-purple-500/10 to-cyan-500/10 border border-purple-500/20 rounded-xl p-3">
+            <div className="bg-[var(--ink-2)] border border-purple-500/20 rounded-xl p-3">
               <div className="flex items-center gap-1.5 mb-2">
                 <Brain className="h-3.5 w-3.5 text-purple-400" />
                 <span className="text-xs font-bold text-purple-300">AI Analysis</span>
               </div>
-              <p className="text-xs text-slate-300 leading-relaxed mb-3" data-testid="text-ai-analysis">{selectedPhoto.aiAnalysis}</p>
+              <p className="text-xs text-[var(--t2)] leading-relaxed mb-3" data-testid="text-ai-analysis">{selectedPhoto.aiAnalysis}</p>
 
               {selectedPhoto.aiRegionHighlights && (
                 <div className="grid grid-cols-2 gap-1.5">
@@ -655,7 +655,7 @@ function PhotoGallery({ photos, onAnalyze, analyzingId }: {
                         }`} />
                         <span className="text-[10px] font-medium text-white capitalize">{region}</span>
                       </div>
-                      <span className="text-[9px] text-slate-400">{data.detail}</span>
+                      <span className="text-[9px] text-[var(--t3)]">{data.detail}</span>
                     </div>
                   ))}
                 </div>
@@ -663,7 +663,7 @@ function PhotoGallery({ photos, onAnalyze, analyzingId }: {
             </div>
           ) : (
             <Button
-              className="w-full bg-gradient-to-r from-purple-600 to-indigo-600 text-white"
+              className="w-full bg-[var(--ink-2)] text-white"
               onClick={() => onAnalyze(selectedPhoto.id)}
               disabled={analyzingId === selectedPhoto.id}
               data-testid="button-analyze-photo"
@@ -687,7 +687,7 @@ function PhotoGallery({ photos, onAnalyze, analyzingId }: {
   }
 
   return (
-    <Card className="border-0 bg-gradient-to-br from-slate-900 to-slate-950" data-testid="card-photo-gallery">
+    <Card className="border-0 bg-[var(--ink-2)]" data-testid="card-photo-gallery">
       <CardContent className="p-4">
         <div className="flex items-center gap-2 mb-3">
           <Camera className="h-4 w-4 text-cyan-400" />
@@ -709,7 +709,7 @@ function PhotoGallery({ photos, onAnalyze, analyzingId }: {
               <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent" />
               <div className="absolute bottom-1.5 left-1.5 right-1.5">
                 <div className="text-[8px] font-bold text-white">{photo.weekLabel || "—"}</div>
-                <div className="text-[7px] text-slate-300">{photo.poseType}</div>
+                <div className="text-[7px] text-[var(--t2)]">{photo.poseType}</div>
               </div>
               {photo.aiAnalysis && (
                 <div className="absolute top-1.5 right-1.5">
@@ -727,49 +727,49 @@ function PhotoGallery({ photos, onAnalyze, analyzingId }: {
 function StatsCards({ stats }: { stats: RecompStats }) {
   return (
     <div className="grid grid-cols-2 gap-2" data-testid="section-stats-cards">
-      <Card className="border-0 bg-gradient-to-br from-emerald-950 to-slate-950">
+      <Card className="border-0 bg-[var(--ink-2)]">
         <CardContent className="p-3">
           <div className="flex items-center gap-1.5 mb-1">
             <Flame className="h-3.5 w-3.5 text-emerald-400" />
             <span className="text-[10px] text-emerald-400 font-medium">Workouts</span>
           </div>
           <div className="text-xl font-black text-white" data-testid="text-workout-count">{stats.workoutCount}</div>
-          <div className="text-[9px] text-slate-500">Total completed</div>
+          <div className="text-[9px] text-[var(--t4)]">Total completed</div>
         </CardContent>
       </Card>
 
-      <Card className="border-0 bg-gradient-to-br from-orange-950 to-slate-950">
+      <Card className="border-0 bg-[var(--ink-2)]">
         <CardContent className="p-3">
           <div className="flex items-center gap-1.5 mb-1">
             <TrendingUp className="h-3.5 w-3.5 text-orange-400" />
             <span className="text-[10px] text-orange-400 font-medium">Streak Bonus</span>
           </div>
           <div className="text-xl font-black text-white" data-testid="text-streak-multiplier">{stats.streakMultiplier}x</div>
-          <div className="text-[9px] text-slate-500">XP multiplier</div>
+          <div className="text-[9px] text-[var(--t4)]">XP multiplier</div>
         </CardContent>
       </Card>
 
       {stats.latestSnapshot && (
         <>
-          <Card className="border-0 bg-gradient-to-br from-blue-950 to-slate-950">
+          <Card className="border-0 bg-[var(--ink-2)]">
             <CardContent className="p-3">
               <div className="flex items-center gap-1.5 mb-1">
                 <Target className="h-3.5 w-3.5 text-blue-400" />
                 <span className="text-[10px] text-blue-400 font-medium">Weight</span>
               </div>
               <div className="text-xl font-black text-white" data-testid="text-weight">{stats.latestSnapshot.weightLb || "—"}</div>
-              <div className="text-[9px] text-slate-500">lbs</div>
+              <div className="text-[9px] text-[var(--t4)]">lbs</div>
             </CardContent>
           </Card>
 
-          <Card className="border-0 bg-gradient-to-br from-pink-950 to-slate-950">
+          <Card className="border-0 bg-[var(--ink-2)]">
             <CardContent className="p-3">
               <div className="flex items-center gap-1.5 mb-1">
                 <Shield className="h-3.5 w-3.5 text-pink-400" />
                 <span className="text-[10px] text-pink-400 font-medium">Lean Mass</span>
               </div>
               <div className="text-xl font-black text-white" data-testid="text-lean-mass">{stats.latestSnapshot.leanMassLb || "—"}</div>
-              <div className="text-[9px] text-slate-500">lbs</div>
+              <div className="text-[9px] text-[var(--t4)]">lbs</div>
             </CardContent>
           </Card>
         </>

@@ -139,9 +139,9 @@ function HeroCard({ profile }: { profile: CardioProfile | null }) {
   const circumference = 2 * Math.PI * 52;
 
   return (
-    <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 p-6" data-testid="card-cardio-hero">
-      <div className="absolute inset-0 bg-gradient-to-tr from-blue-600/10 via-transparent to-cyan-500/10" />
-      <div className="absolute top-0 right-0 w-48 h-48 bg-blue-500/5 rounded-full -translate-y-12 translate-x-12" />
+    <div className="relative overflow-hidden rounded-2xl bg-[var(--ink-2)] p-6" data-testid="card-cardio-hero">
+      <div className="absolute inset-0 bg-[var(--ink-2)] opacity-30" />
+      <div className="absolute top-0 right-0 w-48 h-48 bg-[var(--volt)] text-black/5 rounded-full -translate-y-12 translate-x-12" />
 
       <div className="relative flex items-center gap-6">
         <div className="relative shrink-0">
@@ -171,7 +171,7 @@ function HeroCard({ profile }: { profile: CardioProfile | null }) {
             <span className="text-3xl font-bold text-white tabular-nums" data-testid="text-hero-vo2">
               {vo2 ? vo2.toFixed(1) : "—"}
             </span>
-            <span className="text-[10px] text-slate-400 uppercase tracking-wider">VO2max</span>
+            <span className="text-[10px] text-[var(--t3)] uppercase tracking-wider">VO2max</span>
           </div>
         </div>
 
@@ -179,7 +179,7 @@ function HeroCard({ profile }: { profile: CardioProfile | null }) {
           <div>
             <Badge
               variant="secondary"
-              className={`text-[10px] mb-1.5 ${vo2 ? "bg-white/10 border-white/10 text-white" : "bg-white/5 text-slate-400"}`}
+              className={`text-[10px] mb-1.5 ${vo2 ? "bg-white/10 border-white/10 text-white" : "bg-white/5 text-[var(--t3)]"}`}
               data-testid="badge-fitness-level"
             >
               {vo2Label(vo2)}
@@ -197,19 +197,19 @@ function HeroCard({ profile }: { profile: CardioProfile | null }) {
             {profile?.hrMax && (
               <div>
                 <p className="text-lg font-bold text-white tabular-nums" data-testid="text-hero-hrmax">{profile.hrMax}</p>
-                <p className="text-[10px] text-slate-400">HR Max</p>
+                <p className="text-[10px] text-[var(--t3)]">HR Max</p>
               </div>
             )}
             {profile?.daysPerWeek && (
               <div>
                 <p className="text-lg font-bold text-white tabular-nums" data-testid="text-hero-days">{profile.daysPerWeek}</p>
-                <p className="text-[10px] text-slate-400">Days/Wk</p>
+                <p className="text-[10px] text-[var(--t3)]">Days/Wk</p>
               </div>
             )}
             {profile?.hrRest && (
               <div>
                 <p className="text-lg font-bold text-white tabular-nums" data-testid="text-hero-hrrest">{profile.hrRest}</p>
-                <p className="text-[10px] text-slate-400">HR Rest</p>
+                <p className="text-[10px] text-[var(--t3)]">HR Rest</p>
               </div>
             )}
           </div>

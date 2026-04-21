@@ -245,7 +245,7 @@ export default function CustomizePlan() {
 
       <div className="flex-1 overflow-y-auto">
         <div className="p-4">
-          <Card className="mb-4 bg-gradient-to-br from-blue-500/10 to-purple-500/10 border-blue-500/20">
+          <Card className="mb-4 bg-[var(--ink-2)] border-blue-500/20">
             <CardContent className="p-4">
               <p className="text-sm">
                 Swap exercises based on your equipment, preferences, or injury needs. Recommended substitutions are evidence-based alternatives that target the same muscles with similar movement patterns.

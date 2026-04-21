@@ -46,7 +46,7 @@ const MUSCLE_GROUP_LABELS: Record<string, string> = {
 
 const MUSCLE_GROUP_COLORS: Record<string, string> = {
   chest: "bg-red-500",
-  back: "bg-blue-500",
+  back: "bg-[var(--volt)] text-black",
   shoulders: "bg-orange-500",
   quads: "bg-emerald-500",
   hamstrings: "bg-teal-500",

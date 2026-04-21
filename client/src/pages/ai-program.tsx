@@ -95,7 +95,7 @@ function StepIndicator({ currentStep, totalSteps }: { currentStep: number; total
         <div
           key={i}
           className={`h-1 flex-1 rounded-full transition-all duration-300 ${
-            i <= currentStep ? "bg-gradient-to-r from-purple-500 to-cyan-400" : "bg-slate-800"
+            i <= currentStep ? "bg-[var(--ink-2)]" : "bg-[var(--ink-2)]"
           }`}
         />
       ))}
@@ -113,7 +113,7 @@ function ExperienceStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizDa
   return (
     <div className="space-y-3">
       <h3 className="text-lg font-bold text-white">What's your training experience?</h3>
-      <p className="text-sm text-slate-400">This helps us set the right intensity and volume</p>
+      <p className="text-sm text-[var(--t3)]">This helps us set the right intensity and volume</p>
       <div className="space-y-2 mt-4">
         {levels.map(({ value, label, desc, icon: Icon }) => (
           <button
@@ -121,7 +121,7 @@ function ExperienceStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizDa
             className={`w-full text-left p-4 rounded-xl border transition-all ${
               quiz.experienceLevel === value
                 ? "border-purple-500/50 bg-purple-500/10"
-                : "border-slate-800 bg-slate-900/50 hover:border-slate-700"
+                : "border-[var(--ink-5)] bg-[var(--ink-2)]/50 hover:border-[var(--ink-5)]"
             }`}
             onClick={() => setQuiz({ ...quiz, experienceLevel: value })}
             data-testid={`button-experience-${value}`}
@@ -130,7 +130,7 @@ function ExperienceStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizDa
               <Icon className="h-6 w-6 text-purple-400" />
               <div>
                 <div className="font-bold text-white">{label}</div>
-                <div className="text-xs text-slate-400">{desc}</div>
+                <div className="text-xs text-[var(--t3)]">{desc}</div>
               </div>
               {quiz.experienceLevel === value && <Check className="h-5 w-5 text-purple-400 ml-auto" />}
             </div>
@@ -145,7 +145,7 @@ function GoalsStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData) =
   return (
     <div className="space-y-3">
       <h3 className="text-lg font-bold text-white">What's your primary goal?</h3>
-      <p className="text-sm text-slate-400">We'll optimize your program for this</p>
+      <p className="text-sm text-[var(--t3)]">We'll optimize your program for this</p>
       <div className="space-y-2 mt-4">
         {Object.entries(GOAL_INFO).map(([key, { label, icon: Icon, desc, color }]) => (
           <button
@@ -153,7 +153,7 @@ function GoalsStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData) =
             className={`w-full text-left p-4 rounded-xl border transition-all ${
               quiz.primaryGoal === key
                 ? "border-purple-500/50 bg-purple-500/10"
-                : "border-slate-800 bg-slate-900/50 hover:border-slate-700"
+                : "border-[var(--ink-5)] bg-[var(--ink-2)]/50 hover:border-[var(--ink-5)]"
             }`}
             onClick={() => setQuiz({ ...quiz, primaryGoal: key as QuizData["primaryGoal"] })}
             data-testid={`button-goal-${key}`}
@@ -162,7 +162,7 @@ function GoalsStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData) =
               <Icon className={`h-5 w-5 ${color}`} />
               <div>
                 <div className="font-bold text-white">{label}</div>
-                <div className="text-xs text-slate-400">{desc}</div>
+                <div className="text-xs text-[var(--t3)]">{desc}</div>
               </div>
               {quiz.primaryGoal === key && <Check className="h-5 w-5 text-purple-400 ml-auto" />}
             </div>
@@ -177,10 +177,10 @@ function ScheduleStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData
   return (
     <div className="space-y-4">
       <h3 className="text-lg font-bold text-white">How much time do you have?</h3>
-      <p className="text-sm text-slate-400">We'll fit your program to your schedule</p>
+      <p className="text-sm text-[var(--t3)]">We'll fit your program to your schedule</p>
 
       <div>
-        <Label className="text-xs text-slate-400 uppercase tracking-wider">Training days per week</Label>
+        <Label className="text-xs text-[var(--t3)] uppercase tracking-wider">Training days per week</Label>
         <div className="flex gap-2 mt-2">
           {[2, 3, 4, 5, 6].map(d => (
             <button
@@ -188,7 +188,7 @@ function ScheduleStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData
               className={`flex-1 py-3 rounded-xl text-center font-bold transition-all ${
                 quiz.daysPerWeek === d
                   ? "bg-purple-500/20 border border-purple-500/50 text-purple-300"
-                  : "bg-slate-900 border border-slate-800 text-slate-400 hover:border-slate-700"
+                  : "bg-[var(--ink-2)] border border-[var(--ink-5)] text-[var(--t3)] hover:border-[var(--ink-5)]"
               }`}
               onClick={() => setQuiz({ ...quiz, daysPerWeek: d })}
               data-testid={`button-days-${d}`}
@@ -200,7 +200,7 @@ function ScheduleStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData
       </div>
 
       <div>
-        <Label className="text-xs text-slate-400 uppercase tracking-wider">Session length (minutes)</Label>
+        <Label className="text-xs text-[var(--t3)] uppercase tracking-wider">Session length (minutes)</Label>
         <div className="flex gap-2 mt-2">
           {[30, 45, 60, 75, 90].map(m => (
             <button
@@ -208,7 +208,7 @@ function ScheduleStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData
               className={`flex-1 py-3 rounded-xl text-center font-bold text-sm transition-all ${
                 quiz.sessionLengthMin === m
                   ? "bg-cyan-500/20 border border-cyan-500/50 text-cyan-300"
-                  : "bg-slate-900 border border-slate-800 text-slate-400 hover:border-slate-700"
+                  : "bg-[var(--ink-2)] border border-[var(--ink-5)] text-[var(--t3)] hover:border-[var(--ink-5)]"
               }`}
               onClick={() => setQuiz({ ...quiz, sessionLengthMin: m })}
               data-testid={`button-session-${m}`}
@@ -234,7 +234,7 @@ function EquipmentStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizDat
   return (
     <div className="space-y-3">
       <h3 className="text-lg font-bold text-white">What equipment do you have?</h3>
-      <p className="text-sm text-slate-400">Select all that apply</p>
+      <p className="text-sm text-[var(--t3)]">Select all that apply</p>
       <div className="grid grid-cols-3 gap-2 mt-4">
         {EQUIPMENT_OPTIONS.map(eq => (
           <button
@@ -242,7 +242,7 @@ function EquipmentStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizDat
             className={`p-3 rounded-xl text-center text-xs font-medium transition-all ${
               quiz.equipment.includes(eq)
                 ? "bg-purple-500/20 border border-purple-500/50 text-purple-300"
-                : "bg-slate-900 border border-slate-800 text-slate-400 hover:border-slate-700"
+                : "bg-[var(--ink-2)] border border-[var(--ink-5)] text-[var(--t3)] hover:border-[var(--ink-5)]"
             }`}
             onClick={() => toggle(eq)}
             data-testid={`button-equip-${eq.toLowerCase().replace(/\s+/g, "-")}`}
@@ -267,7 +267,7 @@ function LiftsStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData) =
   return (
     <div className="space-y-4">
       <h3 className="text-lg font-bold text-white">Current strength levels</h3>
-      <p className="text-sm text-slate-400">Enter approximate 1RM in lbs (optional)</p>
+      <p className="text-sm text-[var(--t3)]">Enter approximate 1RM in lbs (optional)</p>
       <div className="grid grid-cols-2 gap-3 mt-4">
         {[
           { key: "benchPress" as const, label: "Bench Press" },
@@ -276,13 +276,13 @@ function LiftsStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData) =
           { key: "ohp" as const, label: "OHP" },
         ].map(({ key, label }) => (
           <div key={key}>
-            <Label className="text-[10px] text-slate-500 uppercase tracking-wider">{label}</Label>
+            <Label className="text-[10px] text-[var(--t4)] uppercase tracking-wider">{label}</Label>
             <Input
               type="number"
               placeholder="lbs"
               value={quiz.currentLifts[key] || ""}
               onChange={(e) => updateLift(key, e.target.value)}
-              className="bg-slate-900 border-slate-800 text-white mt-1"
+              className="bg-[var(--ink-2)] border-[var(--ink-5)] text-white mt-1"
               data-testid={`input-lift-${key}`}
             />
           </div>
@@ -296,14 +296,14 @@ function CardioStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData) 
   return (
     <div className="space-y-4">
       <h3 className="text-lg font-bold text-white">Cardio & Conditioning</h3>
-      <p className="text-sm text-slate-400">Include cardiovascular training in your program?</p>
+      <p className="text-sm text-[var(--t3)]">Include cardiovascular training in your program?</p>
 
       <div className="flex gap-3 mt-4">
         <button
           className={`flex-1 p-4 rounded-xl text-center transition-all ${
             quiz.includeCardio
               ? "bg-cyan-500/20 border border-cyan-500/50 text-cyan-300"
-              : "bg-slate-900 border border-slate-800 text-slate-400 hover:border-slate-700"
+              : "bg-[var(--ink-2)] border border-[var(--ink-5)] text-[var(--t3)] hover:border-[var(--ink-5)]"
           }`}
           onClick={() => setQuiz({ ...quiz, includeCardio: true })}
           data-testid="button-cardio-yes"
@@ -314,8 +314,8 @@ function CardioStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData) 
         <button
           className={`flex-1 p-4 rounded-xl text-center transition-all ${
             !quiz.includeCardio
-              ? "bg-slate-700/50 border border-slate-600 text-slate-300"
-              : "bg-slate-900 border border-slate-800 text-slate-400 hover:border-slate-700"
+              ? "bg-slate-700/50 border border-slate-600 text-[var(--t2)]"
+              : "bg-[var(--ink-2)] border border-[var(--ink-5)] text-[var(--t3)] hover:border-[var(--ink-5)]"
           }`}
           onClick={() => setQuiz({ ...quiz, includeCardio: false })}
           data-testid="button-cardio-no"
@@ -328,7 +328,7 @@ function CardioStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData) 
       {quiz.includeCardio && (
         <div className="space-y-3 mt-2">
           <div>
-            <Label className="text-xs text-slate-400 uppercase tracking-wider">Cardio Goal</Label>
+            <Label className="text-xs text-[var(--t3)] uppercase tracking-wider">Cardio Goal</Label>
             <div className="grid grid-cols-2 gap-2 mt-2">
               {[
                 { value: "vo2max" as const, label: "VO2max", icon: Zap },
@@ -340,7 +340,7 @@ function CardioStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData) 
                   className={`p-3 rounded-xl flex items-center gap-2 transition-all ${
                     quiz.cardioGoal === value
                       ? "bg-cyan-500/20 border border-cyan-500/50 text-cyan-300"
-                      : "bg-slate-900 border border-slate-800 text-slate-400 hover:border-slate-700"
+                      : "bg-[var(--ink-2)] border border-[var(--ink-5)] text-[var(--t3)] hover:border-[var(--ink-5)]"
                   }`}
                   onClick={() => setQuiz({ ...quiz, cardioGoal: value })}
                   data-testid={`button-cardio-goal-${value}`}
@@ -353,7 +353,7 @@ function CardioStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData) 
           </div>
 
           <div>
-            <Label className="text-xs text-slate-400 uppercase tracking-wider">Cardio days per week</Label>
+            <Label className="text-xs text-[var(--t3)] uppercase tracking-wider">Cardio days per week</Label>
             <div className="flex gap-2 mt-2">
               {[1, 2, 3, 4, 5].map(d => (
                 <button
@@ -361,7 +361,7 @@ function CardioStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData) 
                   className={`flex-1 py-2.5 rounded-xl text-center font-bold transition-all ${
                     quiz.cardioDaysPerWeek === d
                       ? "bg-cyan-500/20 border border-cyan-500/50 text-cyan-300"
-                      : "bg-slate-900 border border-slate-800 text-slate-400 hover:border-slate-700"
+                      : "bg-[var(--ink-2)] border border-[var(--ink-5)] text-[var(--t3)] hover:border-[var(--ink-5)]"
                   }`}
                   onClick={() => setQuiz({ ...quiz, cardioDaysPerWeek: d })}
                   data-testid={`button-cardio-days-${d}`}
@@ -373,13 +373,13 @@ function CardioStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData) 
           </div>
 
           <div>
-            <Label className="text-[10px] text-slate-500 uppercase tracking-wider">Current VO2max (optional)</Label>
+            <Label className="text-[10px] text-[var(--t4)] uppercase tracking-wider">Current VO2max (optional)</Label>
             <Input
               type="number"
               placeholder="e.g. 42"
               value={quiz.currentVo2max || ""}
               onChange={(e) => setQuiz({ ...quiz, currentVo2max: e.target.value ? Number(e.target.value) : undefined })}
-              className="bg-slate-900 border-slate-800 text-white mt-1"
+              className="bg-[var(--ink-2)] border-[var(--ink-5)] text-white mt-1"
               data-testid="input-vo2max"
             />
           </div>
@@ -401,10 +401,10 @@ function DetailsStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData)
   return (
     <div className="space-y-4">
       <h3 className="text-lg font-bold text-white">Any weak points or limitations?</h3>
-      <p className="text-sm text-slate-400">Help us customize your program further</p>
+      <p className="text-sm text-[var(--t3)]">Help us customize your program further</p>
 
       <div>
-        <Label className="text-xs text-slate-400 uppercase tracking-wider">Weak muscle groups</Label>
+        <Label className="text-xs text-[var(--t3)] uppercase tracking-wider">Weak muscle groups</Label>
         <div className="flex flex-wrap gap-1.5 mt-2">
           {MUSCLE_WEAK_POINTS.map(wp => (
             <button
@@ -412,7 +412,7 @@ function DetailsStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData)
               className={`px-3 py-1.5 rounded-full text-xs font-medium transition-all ${
                 quiz.weakPoints.includes(wp)
                   ? "bg-orange-500/20 border border-orange-500/50 text-orange-300"
-                  : "bg-slate-900 border border-slate-800 text-slate-400 hover:border-slate-700"
+                  : "bg-[var(--ink-2)] border border-[var(--ink-5)] text-[var(--t3)] hover:border-[var(--ink-5)]"
               }`}
               onClick={() => toggleWeak(wp)}
               data-testid={`button-weak-${wp.toLowerCase()}`}
@@ -424,12 +424,12 @@ function DetailsStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData)
       </div>
 
       <div>
-        <Label className="text-[10px] text-slate-500 uppercase tracking-wider">Injuries / Limitations</Label>
+        <Label className="text-[10px] text-[var(--t4)] uppercase tracking-wider">Injuries / Limitations</Label>
         <Input
           placeholder="e.g. Lower back pain, bad knees..."
           value={quiz.injuries}
           onChange={(e) => setQuiz({ ...quiz, injuries: e.target.value })}
-          className="bg-slate-900 border-slate-800 text-white mt-1"
+          className="bg-[var(--ink-2)] border-[var(--ink-5)] text-white mt-1"
           data-testid="input-injuries"
         />
       </div>
@@ -446,7 +446,7 @@ function ProgramPreview({ program, onSave, saving }: {
 
   return (
     <div className="space-y-4" data-testid="section-program-preview">
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-purple-950 via-indigo-950 to-slate-950 p-6">
+      <div className="relative overflow-hidden rounded-2xl bg-[var(--ink-2)] p-6">
         <div className="absolute inset-0 opacity-20">
           <div className="absolute top-4 right-4 w-32 h-32 rounded-full bg-purple-500/30 blur-3xl" />
         </div>
@@ -456,7 +456,7 @@ function ProgramPreview({ program, onSave, saving }: {
             <span className="text-[10px] font-bold uppercase tracking-widest text-amber-400">AI Generated</span>
           </div>
           <h2 className="text-xl font-black text-white mb-1" data-testid="text-program-name">{program.programName}</h2>
-          <p className="text-xs text-slate-400 leading-relaxed mb-3" data-testid="text-program-desc">{program.description}</p>
+          <p className="text-xs text-[var(--t3)] leading-relaxed mb-3" data-testid="text-program-desc">{program.description}</p>
           <div className="flex gap-2">
             <Badge variant="outline" className="text-[10px] border-purple-500/30 text-purple-300">
               {program.totalWeeks} Weeks
@@ -474,7 +474,7 @@ function ProgramPreview({ program, onSave, saving }: {
       </div>
 
       {program.workouts.map((workout, idx) => (
-        <Card key={idx} className="border-0 bg-gradient-to-br from-slate-900 to-slate-950">
+        <Card key={idx} className="border-0 bg-[var(--ink-2)]">
           <CardContent className="p-0">
             <button
               className="w-full p-4 flex items-center justify-between text-left"
@@ -483,9 +483,9 @@ function ProgramPreview({ program, onSave, saving }: {
             >
               <div>
                 <div className="text-sm font-bold text-white">Day {workout.dayNumber}: {workout.dayLabel}</div>
-                <div className="text-[10px] text-slate-500">{workout.exercises.length} exercises</div>
+                <div className="text-[10px] text-[var(--t4)]">{workout.exercises.length} exercises</div>
               </div>
-              {expandedDay === idx ? <ChevronLeft className="h-4 w-4 text-slate-500 rotate-90" /> : <ChevronRight className="h-4 w-4 text-slate-500 rotate-90" />}
+              {expandedDay === idx ? <ChevronLeft className="h-4 w-4 text-[var(--t4)] rotate-90" /> : <ChevronRight className="h-4 w-4 text-[var(--t4)] rotate-90" />}
             </button>
 
             {expandedDay === idx && (
@@ -494,16 +494,16 @@ function ProgramPreview({ program, onSave, saving }: {
                   <div key={i} className="bg-white/5 rounded-lg p-3" data-testid={`exercise-${idx}-${i}`}>
                     <div className="flex items-center justify-between mb-1">
                       <span className="text-xs font-bold text-white">{ex.name}</span>
-                      <Badge variant="outline" className="text-[8px] px-1.5 py-0 h-4 border-slate-700 text-slate-400">
+                      <Badge variant="outline" className="text-[8px] px-1.5 py-0 h-4 border-[var(--ink-5)] text-[var(--t3)]">
                         {ex.equipment}
                       </Badge>
                     </div>
-                    <div className="flex items-center gap-3 text-[10px] text-slate-400">
+                    <div className="flex items-center gap-3 text-[10px] text-[var(--t3)]">
                       <span>{ex.sets} × {ex.reps}</span>
                       {ex.rpe && <span>RPE {ex.rpe}</span>}
                       {ex.restTime && <span>Rest {ex.restTime}</span>}
                     </div>
-                    {ex.notes && <div className="text-[9px] text-slate-500 mt-1">{ex.notes}</div>}
+                    {ex.notes && <div className="text-[9px] text-[var(--t4)] mt-1">{ex.notes}</div>}
                   </div>
                 ))}
               </div>
@@ -513,7 +513,7 @@ function ProgramPreview({ program, onSave, saving }: {
       ))}
 
       {program.cardioSessions.length > 0 && (
-        <Card className="border-0 bg-gradient-to-br from-emerald-950 to-slate-950">
+        <Card className="border-0 bg-[var(--ink-2)]">
           <CardContent className="p-4">
             <div className="flex items-center gap-2 mb-3">
               <Heart className="h-4 w-4 text-emerald-400" />
@@ -526,8 +526,8 @@ function ProgramPreview({ program, onSave, saving }: {
                     <span className="text-xs font-bold text-white">{s.dayLabel}</span>
                     <Badge variant="outline" className="text-[8px] border-emerald-500/30 text-emerald-300">{s.type}</Badge>
                   </div>
-                  <div className="text-[10px] text-slate-400">{s.modality} · {s.durationMin} min</div>
-                  {s.notes && <div className="text-[9px] text-slate-500 mt-1">{s.notes}</div>}
+                  <div className="text-[10px] text-[var(--t3)]">{s.modality} · {s.durationMin} min</div>
+                  {s.notes && <div className="text-[9px] text-[var(--t4)] mt-1">{s.notes}</div>}
                 </div>
               ))}
             </div>
@@ -536,19 +536,19 @@ function ProgramPreview({ program, onSave, saving }: {
       )}
 
       {program.progressionNotes && (
-        <Card className="border-0 bg-gradient-to-br from-amber-950/50 to-slate-950">
+        <Card className="border-0 bg-[var(--ink-2)]">
           <CardContent className="p-4">
             <div className="flex items-center gap-2 mb-2">
               <TrendingUp className="h-4 w-4 text-amber-400" />
               <span className="text-sm font-bold text-white">Progression Plan</span>
             </div>
-            <p className="text-xs text-slate-400 leading-relaxed" data-testid="text-progression">{program.progressionNotes}</p>
+            <p className="text-xs text-[var(--t3)] leading-relaxed" data-testid="text-progression">{program.progressionNotes}</p>
           </CardContent>
         </Card>
       )}
 
       <Button
-        className="w-full bg-gradient-to-r from-purple-600 to-cyan-500 text-white font-bold py-6 text-base"
+        className="w-full bg-[var(--volt)] hover:bg-[var(--volt-hi)] text-black font-bold py-6 text-base rounded-none"
         onClick={onSave}
         disabled={saving}
         data-testid="button-save-program"
@@ -671,16 +671,16 @@ export default function AIProgramBuilder() {
       <div className="max-w-lg mx-auto p-4">
         <div className="flex flex-col items-center justify-center min-h-[60vh] gap-4">
           <div className="relative">
-            <div className="h-20 w-20 rounded-full border-4 border-purple-500/20 border-t-purple-500 animate-spin" />
-            <Brain className="h-8 w-8 text-purple-400 absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2" />
+            <div className="h-20 w-20 rounded-full border-2 border-[var(--ink-5)] border-t-[var(--volt)] animate-spin" />
+            <Brain className="h-8 w-8 text-[var(--volt)] absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2" />
           </div>
           <h3 className="text-lg font-bold text-white">Building Your Program</h3>
-          <p className="text-sm text-slate-400 text-center max-w-xs">
+          <p className="text-sm text-[var(--t3)] text-center max-w-xs">
             AI is designing a custom {quiz.daysPerWeek}-day {GOAL_INFO[quiz.primaryGoal]?.label.toLowerCase()} program tailored to your profile...
           </p>
           <div className="flex gap-1 mt-2">
             {[0, 1, 2].map(i => (
-              <div key={i} className="w-2 h-2 rounded-full bg-purple-500 animate-bounce" style={{ animationDelay: `${i * 0.2}s` }} />
+              <div key={i} className="w-2 h-2 rounded-full bg-[var(--volt)] animate-bounce" style={{ animationDelay: `${i * 0.2}s` }} />
             ))}
           </div>
         </div>
@@ -694,7 +694,7 @@ export default function AIProgramBuilder() {
         <Button
           variant="ghost"
           size="sm"
-          className="text-xs text-slate-400 mb-4"
+          className="text-xs text-[var(--t3)] mb-4"
           onClick={() => { setGeneratedProgram(null); setStep(STEPS.length - 1); }}
           data-testid="button-back-quiz"
         >
@@ -721,18 +721,14 @@ export default function AIProgramBuilder() {
 
   return (
     <div className="max-w-lg mx-auto p-4" data-testid="page-ai-program">
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-purple-950 via-indigo-950 to-slate-950 p-5 mb-4">
-        <div className="absolute inset-0 opacity-20">
-          <div className="absolute top-2 right-2 w-24 h-24 rounded-full bg-purple-500/30 blur-3xl" />
-          <div className="absolute bottom-2 left-2 w-16 h-16 rounded-full bg-cyan-500/20 blur-2xl" />
-        </div>
-        <div className="relative z-10 flex items-center gap-3">
-          <div className="bg-purple-500/20 rounded-xl p-2.5">
-            <Brain className="h-6 w-6 text-purple-400" />
+      <div className="relative rounded-none bg-[var(--ink-2)] border border-[var(--ink-5)] p-5 mb-4">
+        <div className="flex items-center gap-3">
+          <div className="bg-[var(--volt)] rounded-none p-2.5">
+            <Brain className="h-6 w-6 text-black" />
           </div>
           <div>
             <h2 className="text-lg font-black text-white">AI Program Builder</h2>
-            <p className="text-[10px] text-slate-400">Personalized training, powered by AI</p>
+            <p className="text-[10px] text-[var(--t3)]">Personalized training, powered by AI</p>
           </div>
         </div>
       </div>
@@ -747,7 +743,7 @@ export default function AIProgramBuilder() {
         {step > 0 && (
           <Button
             variant="outline"
-            className="flex-1 border-slate-800 text-slate-300"
+            className="flex-1 border-[var(--ink-5)] text-[var(--t2)]"
             onClick={() => setStep(step - 1)}
             data-testid="button-prev-step"
           >
@@ -755,7 +751,7 @@ export default function AIProgramBuilder() {
           </Button>
         )}
         <Button
-          className={`flex-1 bg-gradient-to-r from-purple-600 to-cyan-500 text-white font-bold ${step === 0 ? "w-full" : ""}`}
+          className={`flex-1 bg-[var(--ink-2)] text-white font-bold ${step === 0 ? "w-full" : ""}`}
           onClick={handleNext}
           disabled={!canAdvance()}
           data-testid="button-next-step"

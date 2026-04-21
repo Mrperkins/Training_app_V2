@@ -637,7 +637,7 @@ function ClientAssignmentsSection() {
       <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-3">From Your Coach</h3>
       <div className="space-y-2">
         {active.map(a => (
-          <Card key={a.id} className="border-amber-600/30 bg-gradient-to-br from-amber-950/40 to-orange-950/20" data-testid={`card-assignment-profile-${a.id}`}>
+          <Card key={a.id} className="border-amber-600/30 bg-[var(--ink-2)]" data-testid={`card-assignment-profile-${a.id}`}>
             <CardContent className="p-3.5">
               <div className="flex items-start gap-2">
                 {a.programId ? (
@@ -710,7 +710,7 @@ function CoachSection() {
       <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-3">Coach Platform</h3>
       {isCoach ? (
         <div className="space-y-2">
-          <Card className="cursor-pointer hover-elevate bg-gradient-to-br from-amber-950/40 to-orange-950/30 border-amber-800/30" onClick={() => setLocation("/coach")} data-testid="card-coach-dashboard">
+          <Card className="cursor-pointer hover-elevate bg-[var(--ink-2)] border-amber-800/30" onClick={() => setLocation("/coach")} data-testid="card-coach-dashboard">
             <CardContent className="p-4 flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-amber-500/20 flex items-center justify-center shrink-0">
                 <Briefcase className="h-5 w-5 text-amber-400" />
@@ -736,7 +736,7 @@ function CoachSection() {
           </Card>
         </div>
       ) : (
-        <Card className="bg-gradient-to-br from-amber-950/30 to-orange-950/20 border-amber-900/30" data-testid="card-coach-upgrade">
+        <Card className="bg-[var(--ink-2)] border-amber-900/30" data-testid="card-coach-upgrade">
           <CardContent className="p-4">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-amber-500/20 flex items-center justify-center shrink-0 mt-0.5">
@@ -954,7 +954,7 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
                   const fatPct = total > 0 ? ((profile.recommendedFatG || 0) * 9 / total) * 100 : 34;
                   return (
                     <>
-                      <div className="bg-blue-500 rounded-l-full" style={{ width: `${proteinPct}%` }} />
+                      <div className="bg-[var(--volt)] text-black rounded-l-full" style={{ width: `${proteinPct}%` }} />
                       <div className="bg-green-500" style={{ width: `${carbsPct}%` }} />
                       <div className="bg-yellow-500 rounded-r-full" style={{ width: `${fatPct}%` }} />
                     </>
@@ -962,7 +962,7 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
                 })()}
               </div>
               <div className="flex justify-between text-[9px] text-muted-foreground mt-1">
-                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-blue-500" /> Protein</span>
+                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[var(--volt)] text-black" /> Protein</span>
                 <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-green-500" /> Carbs</span>
                 <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-yellow-500" /> Fat</span>
               </div>
@@ -1090,7 +1090,7 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
         <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-3" data-testid="text-wellness-tools-label">Wellness</h3>
         <div className="space-y-2">
           {[
-            { href: "/creatine", icon: Droplets, label: "Creatine Tracker", desc: "Track saturation levels", color: "text-blue-500", bg: "bg-blue-500/10" },
+            { href: "/creatine", icon: Droplets, label: "Creatine Tracker", desc: "Track saturation levels", color: "text-blue-500", bg: "bg-[var(--volt)] text-black/10" },
             { href: "/workout-music", icon: Music, label: "Workout Music", desc: "Playlists for training", color: "text-fuchsia-500", bg: "bg-fuchsia-500/10" },
             { href: "/connections", icon: Heart, label: "Wearable Connections", desc: "Sync Garmin, WHOOP, HealthKit", color: "text-pink-500", bg: "bg-pink-500/10" },
           ].map((item) => (

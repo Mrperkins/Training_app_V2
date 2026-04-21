@@ -213,7 +213,7 @@ function DayCard({
 
   return (
     <Card
-      className="border-0 bg-gradient-to-br from-slate-900 to-slate-950"
+      className="border-0 bg-[var(--ink-2)]"
       data-testid={`card-day-${day.dayNumber}`}
     >
       <CardContent className="p-4 space-y-3">
@@ -524,35 +524,35 @@ export default function ProgramBuilder() {
         </div>
       </div>
 
-      <Card className="border-0 bg-gradient-to-br from-purple-950 via-indigo-950 to-slate-950">
+      <Card className="border-0 bg-[var(--ink-2)]">
         <CardContent className="p-4 space-y-4">
           <div>
-            <label className="text-[10px] text-slate-400 uppercase tracking-wider">
+            <label className="text-[10px] text-[var(--t3)] uppercase tracking-wider">
               Program Name
             </label>
             <Input
               value={programName}
               onChange={(e) => setProgramName(e.target.value)}
               placeholder="e.g. Upper/Lower Hypertrophy"
-              className="bg-white/5 border-slate-800 mt-1"
+              className="bg-white/5 border-[var(--ink-5)] mt-1"
               data-testid="input-program-name"
             />
           </div>
           <div>
-            <label className="text-[10px] text-slate-400 uppercase tracking-wider">
+            <label className="text-[10px] text-[var(--t3)] uppercase tracking-wider">
               Description (optional)
             </label>
             <Input
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Brief description..."
-              className="bg-white/5 border-slate-800 mt-1"
+              className="bg-white/5 border-[var(--ink-5)] mt-1"
               data-testid="input-program-description"
             />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-[10px] text-slate-400 uppercase tracking-wider">
+              <label className="text-[10px] text-[var(--t3)] uppercase tracking-wider">
                 Days / Week
               </label>
               <Select
@@ -560,7 +560,7 @@ export default function ProgramBuilder() {
                 onValueChange={(v) => updateDaysPerWeek(parseInt(v))}
               >
                 <SelectTrigger
-                  className="bg-white/5 border-slate-800 mt-1"
+                  className="bg-white/5 border-[var(--ink-5)] mt-1"
                   data-testid="select-days-per-week"
                 >
                   <SelectValue />
@@ -575,7 +575,7 @@ export default function ProgramBuilder() {
               </Select>
             </div>
             <div>
-              <label className="text-[10px] text-slate-400 uppercase tracking-wider">
+              <label className="text-[10px] text-[var(--t3)] uppercase tracking-wider">
                 Total Weeks
               </label>
               <Select
@@ -583,7 +583,7 @@ export default function ProgramBuilder() {
                 onValueChange={(v) => setTotalWeeks(parseInt(v))}
               >
                 <SelectTrigger
-                  className="bg-white/5 border-slate-800 mt-1"
+                  className="bg-white/5 border-[var(--ink-5)] mt-1"
                   data-testid="select-total-weeks"
                 >
                   <SelectValue />
@@ -639,7 +639,7 @@ export default function ProgramBuilder() {
           {daysPerWeek} day{daysPerWeek !== 1 ? "s" : ""}
         </div>
         <Button
-          className="bg-gradient-to-r from-purple-600 to-cyan-500 text-white font-bold gap-2"
+          className="bg-[var(--ink-2)] text-white font-bold gap-2"
           onClick={handleSave}
           disabled={saveMutation.isPending}
           data-testid="button-save-program"

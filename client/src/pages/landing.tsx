@@ -47,7 +47,7 @@ export default function Landing() {
             </div>
             <h1 className="text-4xl md:text-6xl font-extrabold text-white leading-tight tracking-tight mb-5">
               Train Smarter.<br />
-              <span className="bg-clip-text text-transparent bg-gradient-to-r from-blue-400 via-purple-400 to-pink-400">
+              <span className="bg-clip-text text-transparent bg-[var(--ink-2)]">
                 Lift Stronger.
               </span>
             </h1>
