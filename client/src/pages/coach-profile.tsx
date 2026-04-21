@@ -1,5 +1,7 @@
 import { useEffect, useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -70,6 +72,27 @@ function tierColor(id: string): string {
 export default function CoachProfilePage() {
   const [, setLocation] = useLocation();
   const { user, logout } = useAuth();
+  const { toast } = useToast();
+
+  const portal = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/coach/billing/portal");
+      return res.json();
+    },
+    onSuccess: (r: any) => {
+      if (r?.url) {
+        window.location.href = r.url;
+        return;
+      }
+      toast({
+        title: "Stripe portal unavailable",
+        description: r?.message || "Connect Stripe to manage payment methods directly.",
+        variant: "destructive",
+      });
+    },
+    onError: (e: any) =>
+      toast({ title: "Portal failed", description: e.message, variant: "destructive" }),
+  });
 
   const { data: role } = useQuery<{ role: string }>({
     queryKey: ["/api/me/role"],
@@ -413,15 +436,21 @@ export default function CoachProfilePage() {
         </h3>
         <div className="space-y-2">
           {[
-            { href: "/coach/settings", icon: Palette, label: "Branding & White-Label", desc: "Business name, logo, colors", color: "text-fuchsia-400", bg: "bg-fuchsia-500/10" },
-            { href: "/coach/migration", icon: Upload, label: "Bulk Import", desc: "Migrate athletes from another platform", color: "text-sky-400", bg: "bg-sky-500/10" },
-            { href: "/coach/billing", icon: CreditCard, label: "Subscription & Billing", desc: "Plan, payments, dunning", color: "text-emerald-400", bg: "bg-emerald-500/10" },
-            { href: "/connections", icon: Heart, label: "Wearable Connections", desc: "Connect your own Garmin / WHOOP", color: "text-pink-400", bg: "bg-pink-500/10" },
+            { kind: "link" as const, href: "/coach/settings", icon: Palette, label: "Branding & White-Label", desc: "Business name, logo, colors", color: "text-fuchsia-400", bg: "bg-fuchsia-500/10" },
+            { kind: "link" as const, href: "/coach/migration", icon: Upload, label: "Bulk Import", desc: "Migrate athletes from another platform", color: "text-sky-400", bg: "bg-sky-500/10" },
+            { kind: "portal" as const, icon: CreditCard, label: "Stripe Billing Portal", desc: "Update card, view invoices, cancel", color: "text-emerald-400", bg: "bg-emerald-500/10" },
+            { kind: "link" as const, href: "/connections", icon: Heart, label: "Wearable Connections", desc: "Connect your own Garmin / WHOOP", color: "text-pink-400", bg: "bg-pink-500/10" },
           ].map(item => (
             <Card
-              key={item.href}
+              key={item.label}
               className="cursor-pointer hover-elevate"
-              onClick={() => setLocation(item.href)}
+              onClick={() => {
+                if (item.kind === "portal") {
+                  if (!portal.isPending) portal.mutate();
+                } else {
+                  setLocation(item.href);
+                }
+              }}
               data-testid={`card-coach-setting-${item.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
             >
               <CardContent className="p-3.5 flex items-center gap-3">
@@ -432,7 +461,11 @@ export default function CoachProfilePage() {
                   <p className="text-sm font-semibold">{item.label}</p>
                   <p className="text-[10px] text-muted-foreground">{item.desc}</p>
                 </div>
-                <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
+                {item.kind === "portal" ? (
+                  <ExternalLink className="h-4 w-4 text-muted-foreground shrink-0" />
+                ) : (
+                  <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
+                )}
               </CardContent>
             </Card>
           ))}
