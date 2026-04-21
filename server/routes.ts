@@ -3578,12 +3578,10 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       const profile = await storage.getCoachProfileBySlug(req.params.slug);
       if (!profile) return res.status(404).json({ message: "Coach not found" });
       if (profile.coachUserId === userId) return res.status(400).json({ message: "Cannot join your own roster" });
-      const existing = await storage.getCoachClient(profile.coachUserId, userId);
-      if (existing) return res.json({ message: "Already on this coach's roster", alreadyJoined: true });
-      const slot = await checkCoachSlotAvailability(profile.coachUserId);
-      if (!slot.ok) return res.status(402).json({ message: slot.message, code: "SLOT_LIMIT" });
-      const rel = await storage.addCoachClient({ coachUserId: profile.coachUserId, clientUserId: userId });
-      res.json({ message: "Successfully joined coach roster", rel });
+      const result = await enforceAndAddCoachClient(profile.coachUserId, userId);
+      if (!result.ok) return res.status(402).json({ message: result.message, code: "SLOT_LIMIT" });
+      if (result.alreadyJoined) return res.json({ message: "Already on this coach's roster", alreadyJoined: true });
+      res.json({ message: "Successfully joined coach roster" });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }
@@ -3626,12 +3624,8 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       if (!invite) return res.status(404).json({ message: "Invite not found" });
       if (invite.usedAt) return res.status(410).json({ message: "Invite already used" });
       if (new Date() > new Date(invite.expiresAt)) return res.status(410).json({ message: "Invite expired" });
-      const existing = await storage.getCoachClient(invite.coachUserId, userId);
-      if (!existing) {
-        const slot = await checkCoachSlotAvailability(invite.coachUserId);
-        if (!slot.ok) return res.status(402).json({ message: slot.message, code: "SLOT_LIMIT" });
-        await storage.addCoachClient({ coachUserId: invite.coachUserId, clientUserId: userId });
-      }
+      const result = await enforceAndAddCoachClient(invite.coachUserId, userId);
+      if (!result.ok) return res.status(402).json({ message: result.message, code: "SLOT_LIMIT" });
       await storage.acceptClientInvite(req.params.token, userId);
       res.json({ success: true, coachUserId: invite.coachUserId });
     } catch (e: any) {
@@ -5281,14 +5275,10 @@ async function registerImportRoutes(app: Express): Promise<void> {
       }
 
       // Token now belongs to this session — finish provisioning.
-      const existing = await storage.getCoachClient(payload.coachUserId, userId);
-      if (!existing) {
-        const slot = await checkCoachSlotAvailability(payload.coachUserId);
-        if (!slot.ok) {
-          await storage.updateImportRow(row.id, { status: "failed", smsError: slot.message ?? "slot limit" });
-          return res.status(402).json({ message: slot.message, code: "SLOT_LIMIT" });
-        }
-        await storage.addCoachClient({ coachUserId: payload.coachUserId, clientUserId: userId });
+      const slotResult = await enforceAndAddCoachClient(payload.coachUserId, userId);
+      if (!slotResult.ok) {
+        await storage.updateImportRow(row.id, { status: "failed", smsError: slotResult.message });
+        return res.status(402).json({ message: slotResult.message, code: "SLOT_LIMIT" });
       }
       await storage.updateImportRow(row.id, {
         status: "activated",
@@ -5710,13 +5700,43 @@ async function registerWearableAndBillingRoutes(
 // Module-scope slot enforcement helper. Used by both registerRoutes and
 // registerImportRoutes to gate any path that adds a coach-client relationship.
 async function checkCoachSlotAvailability(coachUserId: string): Promise<{ ok: boolean; message?: string; count?: number; limit?: number }> {
-  const { TRAINER_TIERS } = await import("@shared/schema");
-  const profile = await storage.getCoachProfile(coachUserId);
-  const tier = TRAINER_TIERS.find(t => t.id === (profile?.billingTier || "starter")) || TRAINER_TIERS[0];
-  const limit = profile?.clientSlotLimit ?? tier.clientSlots;
+  const limit = await getCoachSlotLimit(coachUserId);
   const count = await storage.getCoachClientCount(coachUserId);
   if (count >= limit) {
     return { ok: false, count, limit, message: `Client slot limit reached (${count}/${limit}). Upgrade your plan to add more athletes.` };
   }
   return { ok: true, count, limit };
+}
+
+// Resolve a coach's effective client slot limit (custom override or tier default).
+async function getCoachSlotLimit(coachUserId: string): Promise<number> {
+  const { TRAINER_TIERS } = await import("@shared/schema");
+  const profile = await storage.getCoachProfile(coachUserId);
+  const tier = TRAINER_TIERS.find(t => t.id === (profile?.billingTier || "starter")) || TRAINER_TIERS[0];
+  return profile?.clientSlotLimit ?? tier.clientSlots;
+}
+
+// Atomically reserve a slot and insert the coach-client relationship inside a
+// single transaction guarded by a per-coach advisory lock. This prevents two
+// concurrent invite/accept/join requests for the same coach from racing past
+// the cap. Returns a result whose shape mirrors the existing 402 SLOT_LIMIT
+// response so callers can preserve the established UI contract.
+async function enforceAndAddCoachClient(
+  coachUserId: string,
+  clientUserId: string,
+): Promise<
+  | { ok: true; alreadyJoined: boolean; count: number }
+  | { ok: false; message: string; count: number; limit: number }
+> {
+  const limit = await getCoachSlotLimit(coachUserId);
+  const result = await storage.tryAddCoachClientAtomic(coachUserId, clientUserId, limit);
+  if (!result.ok) {
+    return {
+      ok: false,
+      count: result.count,
+      limit: result.limit,
+      message: `Client slot limit reached (${result.count}/${result.limit}). Upgrade your plan to add more athletes.`,
+    };
+  }
+  return { ok: true, alreadyJoined: result.alreadyJoined, count: result.count };
 }

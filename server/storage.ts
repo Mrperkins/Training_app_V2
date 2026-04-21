@@ -153,6 +153,14 @@ export interface IStorage {
   getCoachClients(coachUserId: string): Promise<CoachClient[]>;
   getCoachClient(coachUserId: string, clientUserId: string): Promise<CoachClient | undefined>;
   addCoachClient(data: InsertCoachClient): Promise<CoachClient>;
+  tryAddCoachClientAtomic(
+    coachUserId: string,
+    clientUserId: string,
+    limit: number,
+  ): Promise<
+    | { ok: true; rel: CoachClient; count: number; alreadyJoined: boolean }
+    | { ok: false; count: number; limit: number }
+  >;
   removeCoachClient(coachUserId: string, clientUserId: string): Promise<void>;
   getClientCoach(clientUserId: string): Promise<CoachClient | undefined>;
   createClientInvite(data: InsertClientInvite): Promise<ClientInvite>;
@@ -744,6 +752,48 @@ export class DatabaseStorage implements IStorage {
   async addCoachClient(data: InsertCoachClient): Promise<CoachClient> {
     const [created] = await db.insert(coachClients).values(data).returning();
     return created;
+  }
+
+  async tryAddCoachClientAtomic(
+    coachUserId: string,
+    clientUserId: string,
+    limit: number,
+  ): Promise<
+    | { ok: true; rel: CoachClient; count: number; alreadyJoined: boolean }
+    | { ok: false; count: number; limit: number }
+  > {
+    return await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${coachUserId}))`);
+
+      const [existing] = await tx
+        .select()
+        .from(coachClients)
+        .where(
+          and(
+            eq(coachClients.coachUserId, coachUserId),
+            eq(coachClients.clientUserId, clientUserId),
+          ),
+        )
+        .limit(1);
+
+      const rows = await tx
+        .select({ id: coachClients.id })
+        .from(coachClients)
+        .where(eq(coachClients.coachUserId, coachUserId));
+      const count = rows.length;
+
+      if (existing) {
+        return { ok: true as const, rel: existing, count, alreadyJoined: true };
+      }
+      if (count >= limit) {
+        return { ok: false as const, count, limit };
+      }
+      const [created] = await tx
+        .insert(coachClients)
+        .values({ coachUserId, clientUserId })
+        .returning();
+      return { ok: true as const, rel: created, count: count + 1, alreadyJoined: false };
+    });
   }
 
   async removeCoachClient(coachUserId: string, clientUserId: string): Promise<void> {
