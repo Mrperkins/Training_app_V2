@@ -1016,7 +1016,7 @@ export default function Workout() {
 
       {currentPE && currentExercise && (
         <div className="flex-1 overflow-y-auto pb-24">
-          {showWarmup && currentExerciseIndex === 0 && (
+          {!focusMode && showWarmup && currentExerciseIndex === 0 && (
             <WarmupCooldown
               type="warmup"
               muscleGroups={workoutMuscleGroups}
@@ -1024,7 +1024,7 @@ export default function Workout() {
             />
           )}
 
-          <div className="relative">
+          <div className={`relative ${focusMode ? "hidden" : ""}`}>
             <div className="aspect-[3/1] relative overflow-hidden">
               <img
                 src={MUSCLE_IMAGES[currentExercise.muscleGroup] || imgDefault}
@@ -1042,13 +1042,13 @@ export default function Workout() {
             </div>
           </div>
 
-          <div className="px-4 -mt-8 relative z-10 pb-2">
-            <div className="flex items-start justify-between gap-2 flex-wrap">
-              <div className="min-w-0 flex-1">
-                <h2 className="text-xl font-black tracking-tight" data-testid="text-current-exercise">{currentExercise.name}</h2>
-                <p className="text-xs text-muted-foreground mt-0.5">{currentPE.sets} sets x {currentPE.reps} reps{currentPE.rpe ? ` @ RPE ${currentPE.rpe}` : ""}</p>
+          <div className={`px-4 relative z-10 pb-2 ${focusMode ? "pt-6 text-center" : "-mt-8"}`}>
+            <div className={`flex items-start justify-between gap-2 flex-wrap ${focusMode ? "flex-col items-center" : ""}`}>
+              <div className={`min-w-0 ${focusMode ? "w-full" : "flex-1"}`}>
+                <h2 className={`font-black tracking-tight ${focusMode ? "text-3xl" : "text-xl"}`} data-testid="text-current-exercise">{currentExercise.name}</h2>
+                <p className={`text-muted-foreground mt-0.5 ${focusMode ? "text-sm" : "text-xs"}`}>{currentPE.sets} sets x {currentPE.reps} reps{currentPE.rpe ? ` @ RPE ${currentPE.rpe}` : ""}</p>
               </div>
-              <div className="flex items-center gap-1 shrink-0">
+              <div className={`flex items-center gap-1 shrink-0 ${focusMode ? "hidden" : ""}`}>
                 <Button
                   variant="ghost"
                   size="icon"
@@ -1080,7 +1080,7 @@ export default function Workout() {
               </div>
             </div>
 
-            <PreviousPerformance exerciseId={currentPE.exerciseId} />
+            {!focusMode && <PreviousPerformance exerciseId={currentPE.exerciseId} />}
           </div>
 
           {showRestTimer && (

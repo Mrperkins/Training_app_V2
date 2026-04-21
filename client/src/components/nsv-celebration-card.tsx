@@ -70,7 +70,7 @@ export function NsvCelebrationCard() {
                   className="h-8 text-xs font-bold flex-1"
                   onClick={() => {
                     shareMutation.mutate(unshared.id);
-                    setLocation(`/share/nsv-${unshared.id}`);
+                    setLocation(`/share/nsv/${unshared.id}`);
                   }}
                   data-testid={`button-share-nsv-${unshared.id}`}
                 >

@@ -402,7 +402,9 @@ export async function registerRoutes(
       const log = await storage.getWorkoutLog(id);
       if (!log) return res.status(404).json({ message: "Workout log not found" });
 
-      // Authorize: user must own this log via their user_program
+      // Authorize: user must own this log via their user_program. Standalone
+      // micro logs (no user_program) cannot be rated through this endpoint.
+      if (log.userProgramId == null) return res.status(400).json({ message: "Cannot rate standalone session" });
       const up = await storage.getUserProgram(log.userProgramId);
       if (!up || up.userId !== userId) return res.status(403).json({ message: "Forbidden" });
 
@@ -1485,8 +1487,8 @@ export async function registerRoutes(
 
     for (const log of allLogs) {
       const sets = await storage.getSetLogs(log.id);
-      const workout = await storage.getProgramWorkout(log.programWorkoutId);
-      const up = upMap.get(log.userProgramId);
+      const workout = log.programWorkoutId != null ? await storage.getProgramWorkout(log.programWorkoutId) : null;
+      const up = log.userProgramId != null ? upMap.get(log.userProgramId) : null;
       const program = up ? progMap.get(up.programId) : null;
       const volume = sets.reduce((sum, s) => sum + ((s.weight || 0) * (s.reps || 0)), 0);
       if (log.duration) totalMinutes += log.duration;
@@ -3980,38 +3982,36 @@ Return ONLY valid JSON with this exact structure:
       if (!session) return res.status(404).json({ message: "Not found" });
       if (session.workoutLogId) return res.json({ session, idempotent: true });
 
-      // Persist as a workout log without a programWorkout reference: use a synthetic
-      // user_program/program_workout to satisfy FK constraints. We attach to the
-      // user's active program if one exists; otherwise we skip the log row and just
-      // mark the micro session complete (degraded mode).
+      // Persist as a workout log so micros always count toward streak/adherence.
+      // Attach to the user's active program when present; otherwise the log carries
+      // null user_program / program_workout references (schema permits this for
+      // sessionType="micro").
       const active = await storage.getActiveUserProgram(userId);
-      let workoutLogId = 0;
+      let userProgramId: number | null = null;
+      let programWorkoutId: number | null = null;
       if (active) {
+        userProgramId = active.id;
         const workouts = await storage.getProgramWorkouts(active.programId);
-        const firstPw = workouts[0];
-        if (firstPw) {
-          const log = await storage.createWorkoutLog({
-            userProgramId: active.id,
-            programWorkoutId: firstPw.id,
-            duration: Math.round(input.durationSeconds / 60),
-            notes: input.notes ?? `Micro: ${(session.plan as any)?.name ?? session.focus}`,
-            sessionType: "micro",
-          });
-          workoutLogId = log.id;
-        }
+        if (workouts[0]) programWorkoutId = workouts[0].id;
       }
+      const planMeta = (session.plan ?? {}) as { name?: unknown };
+      const planName = typeof planMeta.name === "string" ? planMeta.name : null;
+      const log = await storage.createWorkoutLog({
+        userProgramId,
+        programWorkoutId,
+        duration: Math.round(input.durationSeconds / 60),
+        notes: input.notes ?? `Micro: ${planName ?? session.focus}`,
+        sessionType: "micro",
+      });
+      const workoutLogId = log.id;
 
-      const completed = workoutLogId > 0
-        ? await storage.completeMicroSession(id, userId, workoutLogId)
-        : session;
+      const completed = await storage.completeMicroSession(id, userId, workoutLogId);
 
       // Trigger NSV scan even for micros so streak milestones fire.
-      if (workoutLogId > 0) {
-        try {
-          const { scanWorkoutCompletion } = await import("./nsv-engine");
-          await scanWorkoutCompletion(userId, workoutLogId);
-        } catch (err) { console.error("nsv micro scan failed:", err); }
-      }
+      try {
+        const { scanWorkoutCompletion } = await import("./nsv-engine");
+        await scanWorkoutCompletion(userId, workoutLogId);
+      } catch (err) { console.error("nsv micro scan failed:", err); }
 
       res.json({ session: completed, workoutLogId });
     } catch (e: unknown) {

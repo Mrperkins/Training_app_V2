@@ -59,8 +59,8 @@ export const userPrograms = pgTable("user_programs", {
 
 export const workoutLogs = pgTable("workout_logs", {
   id: serial("id").primaryKey(),
-  userProgramId: integer("user_program_id").notNull().references(() => userPrograms.id),
-  programWorkoutId: integer("program_workout_id").notNull().references(() => programWorkouts.id),
+  userProgramId: integer("user_program_id").references(() => userPrograms.id),
+  programWorkoutId: integer("program_workout_id").references(() => programWorkouts.id),
   completedAt: timestamp("completed_at").defaultNow(),
   duration: integer("duration"),
   notes: text("notes"),
