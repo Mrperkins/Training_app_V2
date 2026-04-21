@@ -925,21 +925,25 @@ export default function Workout() {
       <div className="max-w-lg mx-auto min-h-screen flex flex-col bg-background">
         {showConfetti && <ConfettiEffect />}
         <div className="flex-1 flex items-center justify-center p-4">
-          <Card className="w-full" data-testid="card-share-workout">
-            <CardContent className="p-6 space-y-4 text-center">
-              <h2 className="text-xl font-bold">Great workout!</h2>
+          <Card className="w-full relative overflow-hidden volt-pr-glow" data-testid="card-share-workout" style={{ borderTop: `2px solid var(--volt)` }}>
+            <CelebrateBurst size={220} particles={14} testId="burst-share-workout" />
+            <CardContent className="p-6 space-y-4 text-center relative z-10">
+              <div className="mx-auto h-16 w-16 rounded-full border-2 flex items-center justify-center volt-celebrate-pop" style={{ borderColor: `var(--volt)`, background: `color-mix(in srgb, var(--volt) 12%, transparent)` }}>
+                <Trophy className="h-7 w-7" style={{ color: `var(--volt)` }} />
+              </div>
+              <h2 className="font-display text-2xl tracking-widest uppercase volt-celebrate-pop" style={{ color: `var(--volt)` }}>Great Workout</h2>
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <p className="text-2xl font-bold tabular-nums">{durationMin}</p>
-                  <p className="text-xs text-muted-foreground">min</p>
+                  <p className="text-2xl font-black tabular-nums volt-count-pop" style={{ color: `var(--volt)` }}>{durationMin}</p>
+                  <p className="text-[10px] uppercase tracking-widest text-muted-foreground mt-0.5">min</p>
                 </div>
                 <div>
-                  <p className="text-2xl font-bold tabular-nums">{totalVolume.toLocaleString()}</p>
-                  <p className="text-xs text-muted-foreground">lbs</p>
+                  <p className="text-2xl font-black tabular-nums volt-count-pop" style={{ color: `var(--volt)` }}>{totalVolume.toLocaleString()}</p>
+                  <p className="text-[10px] uppercase tracking-widest text-muted-foreground mt-0.5">lbs</p>
                 </div>
                 <div>
-                  <p className="text-2xl font-bold tabular-nums">{totalReps}</p>
-                  <p className="text-xs text-muted-foreground">reps</p>
+                  <p className="text-2xl font-black tabular-nums volt-count-pop" style={{ color: `var(--volt)` }}>{totalReps}</p>
+                  <p className="text-[10px] uppercase tracking-widest text-muted-foreground mt-0.5">reps</p>
                 </div>
               </div>
               {latestInsight && (
@@ -2104,11 +2108,12 @@ function PostWorkoutRating({
     <div className="max-w-lg mx-auto min-h-screen flex flex-col bg-background overflow-y-auto" data-testid="screen-post-workout-rating">
       {phase === "rate" && (
         <div className="flex-1 px-5 pt-8 pb-8 space-y-6" data-testid="phase-rate">
-          <div className="text-center space-y-3">
-            <div className="mx-auto h-16 w-16 rounded-full bg-primary/15 border-2 border-primary/40 flex items-center justify-center">
+          <div className="text-center space-y-3 relative">
+            <CelebrateBurst size={200} particles={14} testId="burst-session-complete" />
+            <div className="mx-auto h-16 w-16 rounded-full bg-primary/15 border-2 border-primary/40 flex items-center justify-center volt-celebrate-pop relative z-10">
               <Trophy className="h-7 w-7 text-primary" />
             </div>
-            <p className="font-display text-3xl tracking-widest uppercase text-primary leading-none" data-testid="text-session-complete">Session<br/>Complete</p>
+            <p className="font-display text-3xl tracking-widest uppercase text-primary leading-none volt-celebrate-pop relative z-10" data-testid="text-session-complete">Session<br/>Complete</p>
             <p className="text-xs text-muted-foreground" data-testid="text-session-meta">{sessionStats.sessionLabel || "Today's session"} · {sessionStats.elapsed}</p>
           </div>
 

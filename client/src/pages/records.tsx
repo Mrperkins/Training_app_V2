@@ -8,6 +8,8 @@ import {
   Trophy, Crown, Medal, Dumbbell, Weight, Repeat, Calendar,
   Flame, Target,
 } from "lucide-react";
+import { C } from "@/lib/volt";
+import { CelebrateBurst } from "@/components/celebrate-burst";
 
 interface PRRecord {
   weight: number;
@@ -174,36 +176,47 @@ export default function RecordsPage() {
   return (
     <div className="p-4 pb-24 space-y-5 max-w-lg mx-auto">
       <div
-        className="relative overflow-hidden rounded-md p-5"
+        className="relative overflow-hidden p-5 volt-pr-glow"
         style={{
-          background: "linear-gradient(135deg, hsl(var(--primary)) 0%, hsl(var(--primary) / 0.6) 50%, hsl(var(--primary) / 0.3) 100%)",
+          background: C.ink2,
+          borderTop: `2px solid ${C.volt}`,
+          borderBottom: `1px solid ${C.seam}`,
         }}
         data-testid="section-hero"
       >
-        <div className="absolute inset-0 bg-black/40" />
+        <CelebrateBurst size={180} color={C.volt} particles={10} testId="burst-records" />
         <div className="relative z-10">
           <div className="flex items-center gap-2 mb-2">
-            <Trophy className="h-5 w-5 text-white" />
-            <h1 className="text-2xl font-bold tracking-tight text-white" data-testid="text-records-title">
+            <Trophy className="h-5 w-5" style={{ color: C.volt }} />
+            <h1 className="font-display text-2xl tracking-widest uppercase" style={{ color: C.volt }} data-testid="text-records-title">
               Personal Records
             </h1>
           </div>
-          <p className="text-sm text-white/70" data-testid="text-records-subtitle">
-            Your all-time best lifts
+          <p className="text-xs uppercase tracking-widest text-muted-foreground" data-testid="text-records-subtitle">
+            All-time best lifts
           </p>
-          <div className="flex items-center gap-4 mt-3">
+          <div className="flex items-center gap-4 mt-4">
             <div>
-              <p className="text-3xl font-black text-white tabular-nums" data-testid="text-total-prs">
+              <p
+                key={totalPRs}
+                className="text-3xl font-black tabular-nums volt-count-pop"
+                style={{ color: C.volt }}
+                data-testid="text-total-prs"
+              >
                 {totalPRs}
               </p>
-              <p className="text-[10px] uppercase tracking-wider text-white/60 font-medium">Total PRs</p>
+              <p className="text-[10px] uppercase tracking-widest text-muted-foreground mt-0.5">Total PRs</p>
             </div>
-            <div className="w-px h-10 bg-white/20" />
+            <div style={{ width: 1, height: 36, background: C.seam }} />
             <div>
-              <p className="text-3xl font-black text-white tabular-nums" data-testid="text-exercises-with-prs">
+              <p
+                key={`ex-${filtered.length}`}
+                className="text-3xl font-black tabular-nums volt-count-pop text-foreground"
+                data-testid="text-exercises-with-prs"
+              >
                 {filtered.length}
               </p>
-              <p className="text-[10px] uppercase tracking-wider text-white/60 font-medium">Exercises</p>
+              <p className="text-[10px] uppercase tracking-widest text-muted-foreground mt-0.5">Exercises</p>
             </div>
           </div>
         </div>

@@ -939,14 +939,25 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
                 </div>
                 {goalProgress !== null && (
                   <>
-                    <div className="w-full bg-border rounded-full h-2">
+                    <div className="w-full bg-border rounded-full h-2 relative overflow-hidden">
                       <div
-                        className="bg-primary h-2 rounded-full transition-all"
+                        className="bg-primary h-2 rounded-full transition-all duration-700 ease-out relative overflow-hidden"
                         style={{ width: `${goalProgress}%` }}
                         data-testid="progress-goal"
-                      />
+                      >
+                        <div
+                          aria-hidden
+                          className="absolute inset-y-0 w-1/3"
+                          style={{
+                            background: "linear-gradient(90deg, transparent, rgba(255,255,255,0.45), transparent)",
+                            animation: "volt-progress-shimmer 2.2s ease-in-out infinite",
+                          }}
+                        />
+                      </div>
                     </div>
-                    <p className="text-xs text-center text-muted-foreground" data-testid="text-goal-progress">{goalProgress}% progress</p>
+                    <p className="text-xs text-center text-muted-foreground" data-testid="text-goal-progress">
+                      <span key={goalProgress} className="inline-block volt-count-pop tabular-nums">{goalProgress}%</span> progress
+                    </p>
                   </>
                 )}
               </div>

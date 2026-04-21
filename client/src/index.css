@@ -79,6 +79,38 @@
   animation: slide-up 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes volt-celebrate-pop {
+  0% { opacity: 0; transform: scale(0.4); }
+  60% { opacity: 1; transform: scale(1.18); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes volt-sparkle {
+  0% { opacity: 0; transform: translate(0, 0) scale(0.4); }
+  20% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.9); }
+}
+
+@keyframes volt-count-pop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.18); }
+  100% { transform: scale(1); }
+}
+
+@keyframes volt-progress-shimmer {
+  0% { transform: translateX(-120%); }
+  100% { transform: translateX(220%); }
+}
+
+@keyframes volt-pr-glow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(213, 246, 78, 0); }
+  50% { box-shadow: 0 0 18px 1px rgba(213, 246, 78, 0.35); }
+}
+
+.volt-celebrate-pop { animation: volt-celebrate-pop 0.55s cubic-bezier(.18,1.2,.36,1) both; }
+.volt-count-pop { animation: volt-count-pop 0.5s cubic-bezier(.34,1.56,.64,1); }
+.volt-pr-glow { animation: volt-pr-glow 2.6s ease-in-out infinite; }
+
 .stagger-1 { animation-delay: 0.05s; }
 .stagger-2 { animation-delay: 0.1s; }
 .stagger-3 { animation-delay: 0.15s; }
