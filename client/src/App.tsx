@@ -29,7 +29,7 @@ import NutritionPage from "@/pages/nutrition";
 import ReportCardPage from "@/pages/report-card";
 import {
   Dumbbell, BarChart3, Zap, User, Loader2,
-  Settings, BookOpen, Users, Briefcase,
+  Settings, BookOpen, Users, Briefcase, Inbox, Megaphone,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import VideoCoach from "@/pages/video-coach";
@@ -46,6 +46,8 @@ import CustomizePlan from "@/pages/customize-plan";
 import { PWAInstallPrompt } from "@/components/pwa-install-prompt";
 import CoachDashboard from "@/pages/coach-dashboard";
 import CoachCommandCenter from "@/pages/coach-command-center";
+import CoachTriage from "@/pages/coach-triage";
+import CoachBroadcast from "@/pages/coach-broadcast";
 import CoachClientDetail from "@/pages/coach-client-detail";
 import CoachAiReport from "@/pages/coach-ai-report";
 import CoachSettings from "@/pages/coach-settings";
@@ -90,6 +92,8 @@ function Router() {
       <Route path="/customize-plan" component={CustomizePlan} />
       <Route path="/profile" component={ProfilePage} />
       <Route path="/coach" component={CoachCommandCenter} />
+      <Route path="/coach/triage" component={CoachTriage} />
+      <Route path="/coach/broadcast" component={CoachBroadcast} />
       <Route path="/coach/roster" component={CoachDashboard} />
       <Route path="/coach/revenue" component={RevenuePage} />
       <Route path="/coach/settings" component={CoachSettings} />
@@ -183,18 +187,25 @@ function CoachBottomNav() {
       isActive: location.startsWith("/coach/roster") || location.startsWith("/coach/client"),
     },
     {
+      href: "/coach/triage",
+      icon: Inbox,
+      label: "Triage",
+      testId: "nav-coach-triage",
+      isActive: location.startsWith("/coach/triage"),
+    },
+    {
+      href: "/coach/broadcast",
+      icon: Megaphone,
+      label: "Cast",
+      testId: "nav-coach-broadcast",
+      isActive: location.startsWith("/coach/broadcast"),
+    },
+    {
       href: "/video-coach",
       icon: BarChart3,
       label: "Form",
       testId: "nav-coach-form",
       isActive: location.startsWith("/video-coach"),
-    },
-    {
-      href: "/coach/settings",
-      icon: Settings,
-      label: "Settings",
-      testId: "nav-coach-settings",
-      isActive: location.startsWith("/coach/settings") || location.startsWith("/coach/revenue") || location.startsWith("/coach/report"),
     },
   ];
 

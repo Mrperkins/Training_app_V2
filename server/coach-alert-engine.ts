@@ -97,6 +97,40 @@ async function ruleNutritionGap(clientUserId: string): Promise<RuleResult | null
   return null;
 }
 
+async function rulePersonalRecord(clientUserId: string): Promise<RuleResult | null> {
+  const logs = await storage.getAllWorkoutLogs(clientUserId);
+  const lastLog = logs[0];
+  if (!lastLog?.completedAt) return null;
+  const ageMs = Date.now() - new Date(lastLog.completedAt).getTime();
+  if (ageMs > 3 * DAY_MS) return null;
+  const lastSets = await storage.getSetLogs(lastLog.id);
+  const completedSets = lastSets.filter(s => s.completed && s.weight && s.reps);
+  if (completedSets.length === 0) return null;
+  const epley = (w: number, r: number) => w * (1 + r / 30);
+  const exerciseIds = Array.from(new Set(completedSets.map(s => s.exerciseId)));
+  for (const exId of exerciseIds) {
+    const recentForEx = completedSets.filter(s => s.exerciseId === exId);
+    const recentMax = Math.max(...recentForEx.map(s => epley(s.weight!, s.reps!)));
+    const history = await storage.getExerciseSetHistory(exId, clientUserId);
+    const priorOnly = history.filter(s => s.workoutLogId !== lastLog.id && s.weight && s.reps);
+    if (priorOnly.length < 3) continue;
+    const priorMax = Math.max(...priorOnly.map(s => epley(s.weight!, s.reps!)));
+    if (recentMax >= priorMax + 2.5) {
+      const exercise = await storage.getExercise(exId);
+      return {
+        type: "pr",
+        severity: "info",
+        message: `New ${exercise?.name || "lift"} PR — estimated 1RM ${recentMax.toFixed(0)} lbs (prev ${priorMax.toFixed(0)})`,
+        suggestedAction: "Send a congratulations note and consider planning the next progression",
+        payload: { exerciseId: exId, exerciseName: exercise?.name, recentE1rm: recentMax, priorE1rm: priorMax, workoutLogId: lastLog.id },
+        workoutLogId: lastLog.id,
+        resolved: false,
+      };
+    }
+  }
+  return null;
+}
+
 async function ruleBilling(coachUserId: string, clientUserId: string): Promise<RuleResult | null> {
   const payments = await storage.getCoachPayments(coachUserId);
   const recent = payments.filter(p => p.clientUserId === clientUserId).slice(0, 5);
@@ -130,6 +164,7 @@ export async function scanCoachRoster(coachUserId: string): Promise<{ scanned: n
       rulePainReported(cid),
       ruleNutritionGap(cid),
       ruleBilling(coachUserId, cid),
+      rulePersonalRecord(cid),
     ];
     const results = await Promise.all(rules);
     for (const r of results) {
