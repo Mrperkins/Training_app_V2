@@ -24,6 +24,7 @@ import RecompQuest from "@/pages/recomp";
 import AIProgramBuilder from "@/pages/ai-program";
 import Analytics from "@/pages/analytics";
 import ShareCard from "@/pages/share-card";
+import MicroSession from "@/pages/micro-session";
 import RecordsPage from "@/pages/records";
 import NutritionPage from "@/pages/nutrition";
 import ReportCardPage from "@/pages/report-card";
@@ -84,7 +85,10 @@ function Router() {
       <Route path="/records" component={RecordsPage} />
       <Route path="/nutrition" component={NutritionPage} />
       <Route path="/report-card" component={ReportCardPage} />
+      <Route path="/share/nsv/:id" component={ShareCard} />
       <Route path="/share/:id" component={ShareCard} />
+      <Route path="/micro" component={MicroSession} />
+      <Route path="/micro-session" component={MicroSession} />
       <Route path="/video-coach" component={VideoCoach} />
       <Route path="/program-builder" component={ProgramBuilder} />
       <Route path="/recovery-score" component={RecoveryScore} />

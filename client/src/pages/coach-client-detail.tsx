@@ -16,7 +16,7 @@ import {
   ArrowLeft, Dumbbell, Moon, Flame, Heart, BarChart2, Users,
   Plus, Trash2, ClipboardList, CheckCircle2, Check, X, Brain, Sparkles,
   TrendingUp, TrendingDown, Minus, AlertTriangle, Lightbulb, Link2,
-  ChevronDown, ChevronUp, type LucideIcon
+  ChevronDown, ChevronUp, Trophy, type LucideIcon
 } from "lucide-react";
 import type { Program } from "@shared/schema";
 import { PATHWAYS, type PathwayKey, ADAPTED_SESSION_LABELS, type AdaptedSessionType } from "@shared/pathways";
@@ -552,6 +552,8 @@ export default function CoachClientDetail() {
         <StatBox label="Avg Mood" value={stats.avgMood ? moodLabel(Math.round(stats.avgMood)) : null} icon={Heart} color="text-pink-400" />
         <StatBox label="Calories" value={totalCaloriesToday || null} unit="cal" icon={Flame} color="text-orange-400" />
       </div>
+
+      <ClientNsvStrip clientId={clientId} />
 
       <Tabs defaultValue="plan" className="w-full" data-testid="tabs-client-detail">
       <TabsList className="grid grid-cols-2 w-full mb-3">
@@ -1197,5 +1199,62 @@ function ClientAutoProgression({ clientUserId }: { clientUserId: string }) {
         </div>
       )}
     </div>
+  );
+}
+
+interface ClientNsv {
+  id: number;
+  type: string;
+  title: string;
+  description: string | null;
+  shared: boolean;
+  createdAt: string;
+}
+
+function ClientNsvStrip({ clientId }: { clientId: string }) {
+  const { data, isLoading } = useQuery<ClientNsv[]>({
+    queryKey: ["/api/coach/clients", clientId, "nsvs"],
+    queryFn: async () => {
+      const res = await fetch(`/api/coach/clients/${clientId}/nsvs?limit=10`, { credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+  });
+
+  if (isLoading) return <Skeleton className="h-20 w-full" data-testid="skeleton-client-nsvs" />;
+  if (!data || data.length === 0) return null;
+
+  return (
+    <Card className="border-amber-500/30 bg-gradient-to-br from-amber-950/20 to-transparent" data-testid="card-client-nsvs">
+      <CardContent className="p-3 space-y-2">
+        <div className="flex items-center gap-2">
+          <Trophy className="h-3.5 w-3.5 text-amber-400" />
+          <h3 className="text-[11px] font-bold uppercase tracking-widest text-amber-400">Recent Wins</h3>
+          <span className="text-[10px] text-muted-foreground ml-auto" data-testid="text-nsv-count">{data.length}</span>
+        </div>
+        <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
+          {data.slice(0, 8).map(nsv => (
+            <div
+              key={nsv.id}
+              className="shrink-0 w-44 rounded-md border border-border/40 bg-card/60 p-2.5"
+              data-testid={`card-client-nsv-${nsv.id}`}
+            >
+              <div className="flex items-center gap-1 mb-1">
+                <Sparkles className="h-3 w-3 text-amber-400 shrink-0" />
+                <span className="text-[9px] font-bold uppercase tracking-wider text-amber-400/80 truncate">
+                  {nsv.type.replace(/_/g, " ")}
+                </span>
+              </div>
+              <p className="text-xs font-bold leading-snug line-clamp-2" data-testid={`text-client-nsv-title-${nsv.id}`}>
+                {nsv.title}
+              </p>
+              {nsv.description && (
+                <p className="text-[10px] text-muted-foreground mt-1 leading-snug line-clamp-2">{nsv.description}</p>
+              )}
+            </div>
+          ))}
+        </div>
+      </CardContent>
+    </Card>
   );
 }

@@ -7,10 +7,11 @@ import { useLocation } from "wouter";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import {
   Dumbbell, ChevronRight, Zap, Clock, Flame, Pencil, Info,
-  Video, Bot, ClipboardList, CheckCircle2
+  Video, Bot, ClipboardList, CheckCircle2, Timer
 } from "lucide-react";
 import { WeeklyCheckinCard } from "@/components/weekly-checkin-card";
 import { MorningCheckInCard } from "@/components/morning-checkin-card";
+import { NsvCelebrationCard } from "@/components/nsv-celebration-card";
 import { useState, useMemo } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { Exercise } from "@shared/schema";
@@ -345,6 +346,27 @@ export default function Dashboard() {
       </div>
 
       <CoachAssignmentBanner />
+
+      <NsvCelebrationCard />
+
+      <div className="px-4 pt-3" data-testid="section-quick-session">
+        <Card
+          className="border-amber-500/30 bg-gradient-to-r from-amber-950/40 to-transparent cursor-pointer hover-elevate"
+          onClick={() => setLocation("/micro")}
+          data-testid="card-quick-session"
+        >
+          <CardContent className="p-3 flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-amber-500/15 flex items-center justify-center shrink-0">
+              <Timer className="h-4 w-4 text-amber-400" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-bold">Got 10 minutes?</p>
+              <p className="text-[11px] text-muted-foreground">AI-built micro session — bodyweight or whatever you have.</p>
+            </div>
+            <ChevronRight className="h-4 w-4 text-muted-foreground" />
+          </CardContent>
+        </Card>
+      </div>
 
       {hasProgram ? (
         <>

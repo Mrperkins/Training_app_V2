@@ -9,7 +9,7 @@ import { useLocation } from "wouter";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import type { ProgramWorkout, ProgramExercise, Exercise, SetLog, ExerciseSwap } from "@shared/schema";
-import { ArrowLeft, Check, Dumbbell, Play, RotateCcw, Info, ChevronRight, ChevronUp, ChevronDown, Timer, X, TrendingUp, TrendingDown, Minus, AlertTriangle, Link2, Share2, Video, Repeat, MessageSquare, Volume2, Flame, Copy, Sparkles, Cpu, Send, Mic, Trophy, Activity, Heart, Star, Zap } from "lucide-react";
+import { ArrowLeft, Check, Dumbbell, Play, RotateCcw, Info, ChevronRight, ChevronUp, ChevronDown, Timer, X, TrendingUp, TrendingDown, Minus, AlertTriangle, Link2, Share2, Video, Repeat, MessageSquare, Volume2, Flame, Copy, Sparkles, Cpu, Send, Mic, Trophy, Activity, Heart, Star, Zap, Maximize2, Minimize2 } from "lucide-react";
 import { ADAPTED_SESSION_LABELS, type AdaptedSessionType } from "@shared/pathways";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -466,6 +466,7 @@ export default function Workout() {
   const { toast } = useToast();
   const [workoutLogId, setWorkoutLogId] = useState<number | null>(null);
   const [currentExerciseIndex, setCurrentExerciseIndex] = useState(0);
+  const [focusMode, setFocusMode] = useState(false);
   const [sets, setSets] = useState<Record<number, SetEntry[]>>({});
   const [startTime] = useState(Date.now());
   const [elapsed, setElapsed] = useState(0);
@@ -975,17 +976,30 @@ export default function Workout() {
               data-testid={voiceCoachEnabled ? "icon-voice-on" : "icon-voice-off"}
             />
           </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className={`h-8 w-8 toggle-elevate ${focusMode ? "toggle-elevated" : ""}`}
+            onClick={() => setFocusMode(prev => !prev)}
+            data-testid="button-toggle-focus"
+            aria-label={focusMode ? "Exit focus mode" : "Enter focus mode"}
+          >
+            {focusMode ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+          </Button>
         </div>
-        <ExerciseListDialog
-          sorted={sorted}
-          exerciseMap={exerciseMap}
-          currentIndex={currentExerciseIndex}
-          sets={sets}
-          onSelect={setCurrentExerciseIndex}
-        />
+        {!focusMode && (
+          <ExerciseListDialog
+            sorted={sorted}
+            exerciseMap={exerciseMap}
+            currentIndex={currentExerciseIndex}
+            sets={sets}
+            onSelect={setCurrentExerciseIndex}
+          />
+        )}
+        {focusMode && <span className="text-[10px] font-bold tracking-widest uppercase text-amber-400" data-testid="text-focus-badge">Focus</span>}
       </div>
 
-      <div className="grid grid-cols-3 bg-card/50 border-b border-border/20">
+      <div className={`grid grid-cols-3 bg-card/50 border-b border-border/20 ${focusMode ? "hidden" : ""}`}>
         <div className="flex flex-col items-center py-2">
           <span className="text-[10px] text-muted-foreground uppercase tracking-wider font-medium">Time</span>
           <span className="text-sm font-bold tabular-nums" data-testid="text-elapsed-time">{formatElapsed(elapsed)}</span>

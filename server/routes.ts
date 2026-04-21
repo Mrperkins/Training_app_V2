@@ -464,6 +464,11 @@ export async function registerRoutes(
         }
       }
 
+      try {
+        const { scanWorkoutCompletion } = await import("./nsv-engine");
+        await scanWorkoutCompletion(userId, id);
+      } catch (err) { console.error("nsv scan failed:", err); }
+
       res.json({ workoutLog: updated, alertEmitted });
     } catch (e: any) {
       console.error("rating error:", e);
@@ -940,6 +945,10 @@ export async function registerRoutes(
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
     const userId = getUserId(req);
     const created = await storage.createBodyComposition({ ...parsed.data, userId });
+    try {
+      const { scanBodyComposition } = await import("./nsv-engine");
+      await scanBodyComposition(userId);
+    } catch (err) { console.error("nsv body scan failed:", err); }
     res.json(created);
   });
 
@@ -959,6 +968,10 @@ export async function registerRoutes(
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
     const userId = getUserId(req);
     const created = await storage.createDailyCheckIn({ ...parsed.data, userId });
+    try {
+      const { scanDailyCheckIn } = await import("./nsv-engine");
+      await scanDailyCheckIn(userId);
+    } catch (err) { console.error("nsv checkin scan failed:", err); }
     res.json(created);
   });
 
@@ -3838,6 +3851,172 @@ Return ONLY valid JSON with this exact structure:
     } catch (e: unknown) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid body", errors: e.errors });
       const msg = e instanceof Error ? e.message : "Reply failed";
+      res.status(500).json({ message: msg });
+    }
+  });
+
+  // ── Task #13: Non-Scale Victories ────────────────────────────────────────
+  app.get("/api/me/nsvs", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const limit = Math.min(Number(req.query.limit) || 25, 100);
+      const list = await storage.getNonScaleVictories(userId, limit);
+      res.json(list);
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  app.post("/api/me/nsvs/:id/share", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const id = Number(req.params.id);
+      const nsv = await storage.getNonScaleVictory(id);
+      if (!nsv || nsv.userId !== userId) return res.status(404).json({ message: "Not found" });
+      const updated = await storage.markNonScaleVictoryShared(id, userId);
+      res.json(updated);
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  app.get("/api/coach/clients/:clientId/nsvs", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const profile = await storage.getUserProfile(coachId);
+      if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const clientId = req.params.clientId;
+      const rel = await storage.getCoachClient(coachId, clientId);
+      if (!rel) return res.status(403).json({ message: "Not your client" });
+      const limit = Math.min(Number(req.query.limit) || 25, 100);
+      const list = await storage.getNonScaleVictories(clientId, limit);
+      res.json(list);
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  // ── Task #13: Micro-workout generator (Claude) ───────────────────────────
+  const microGenSchema = z.object({
+    durationMinutes: z.number().int().min(5).max(45),
+    focus: z.enum(["full_body", "upper", "lower", "push", "pull", "core"]),
+    equipment: z.array(z.enum(["bodyweight", "dumbbells", "bands", "kettlebell", "bench"])).min(1),
+  });
+
+  const microPlanSchema = z.object({
+    name: z.string(),
+    summary: z.string(),
+    exercises: z.array(z.object({
+      name: z.string(),
+      sets: z.number().int().min(1).max(10),
+      reps: z.string(),
+      restSeconds: z.number().int().min(0).max(300),
+      notes: z.string().optional().default(""),
+    })).min(2).max(8),
+  });
+
+  app.post("/api/workouts/micro-session", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const input = microGenSchema.parse(req.body);
+
+      const sys = `You are VOLT AI building a focused micro-workout. Output STRICT JSON only matching this shape:\n{ "name": string, "summary": string, "exercises": [{ "name": string, "sets": int, "reps": string, "restSeconds": int, "notes": string }] }\nNo prose, no markdown, no code fences. 2-6 exercises that fit the time budget (each set ~45s + rest). Use only the provided equipment. Reps may be a range like "8-12" or duration like "30s".`;
+      const usr = `Build a ${input.durationMinutes}-minute ${input.focus.replace("_", " ")} micro-session. Equipment available: ${input.equipment.join(", ")}.`;
+
+      let parsedPlan: z.infer<typeof microPlanSchema>;
+      try {
+        const msg = await anthropic.messages.create({
+          model: "claude-sonnet-4-5",
+          max_tokens: 800,
+          system: sys,
+          messages: [{ role: "user", content: usr }],
+        });
+        const text = extractAnthropicText(msg);
+        const start = text.indexOf("{");
+        const end = text.lastIndexOf("}");
+        const json = start >= 0 && end > start ? text.slice(start, end + 1) : text;
+        parsedPlan = microPlanSchema.parse(JSON.parse(json));
+      } catch (err) {
+        console.error("micro generation failed, using fallback:", err);
+        parsedPlan = {
+          name: `${input.durationMinutes}-min ${input.focus.replace("_", " ")} burst`,
+          summary: "Quick conditioning circuit. Move with intent — quality over quantity.",
+          exercises: [
+            { name: "Bodyweight squats", sets: 3, reps: "12-15", restSeconds: 30, notes: "Drive through heels" },
+            { name: "Push-ups", sets: 3, reps: "8-12", restSeconds: 30, notes: "Full range" },
+            { name: "Plank", sets: 3, reps: "30s", restSeconds: 30, notes: "Brace hard" },
+          ],
+        };
+      }
+
+      const created = await storage.createMicroSession({
+        userId,
+        durationMinutes: input.durationMinutes,
+        focus: input.focus,
+        equipment: input.equipment,
+        plan: parsedPlan,
+      });
+      res.json({ session: created, plan: parsedPlan });
+    } catch (e: unknown) {
+      if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid input", errors: e.errors });
+      const msg = e instanceof Error ? e.message : "Generation failed";
+      res.status(500).json({ message: msg });
+    }
+  });
+
+  app.get("/api/workouts/micro-session/:id", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const session = await storage.getMicroSession(Number(req.params.id), userId);
+      if (!session) return res.status(404).json({ message: "Not found" });
+      res.json(session);
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  app.post("/api/workouts/micro-session/:id/complete", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const id = Number(req.params.id);
+      const schema = z.object({
+        durationSeconds: z.number().int().min(0),
+        notes: z.string().max(500).optional(),
+      });
+      const input = schema.parse(req.body);
+      const session = await storage.getMicroSession(id, userId);
+      if (!session) return res.status(404).json({ message: "Not found" });
+      if (session.workoutLogId) return res.json({ session, idempotent: true });
+
+      // Persist as a workout log without a programWorkout reference: use a synthetic
+      // user_program/program_workout to satisfy FK constraints. We attach to the
+      // user's active program if one exists; otherwise we skip the log row and just
+      // mark the micro session complete (degraded mode).
+      const active = await storage.getActiveUserProgram(userId);
+      let workoutLogId = 0;
+      if (active) {
+        const workouts = await storage.getProgramWorkouts(active.programId);
+        const firstPw = workouts[0];
+        if (firstPw) {
+          const log = await storage.createWorkoutLog({
+            userProgramId: active.id,
+            programWorkoutId: firstPw.id,
+            duration: Math.round(input.durationSeconds / 60),
+            notes: input.notes ?? `Micro: ${(session.plan as any)?.name ?? session.focus}`,
+            sessionType: "micro",
+          });
+          workoutLogId = log.id;
+        }
+      }
+
+      const completed = workoutLogId > 0
+        ? await storage.completeMicroSession(id, userId, workoutLogId)
+        : session;
+
+      // Trigger NSV scan even for micros so streak milestones fire.
+      if (workoutLogId > 0) {
+        try {
+          const { scanWorkoutCompletion } = await import("./nsv-engine");
+          await scanWorkoutCompletion(userId, workoutLogId);
+        } catch (err) { console.error("nsv micro scan failed:", err); }
+      }
+
+      res.json({ session: completed, workoutLogId });
+    } catch (e: unknown) {
+      if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid input", errors: e.errors });
+      const msg = e instanceof Error ? e.message : "Failed";
       res.status(500).json({ message: msg });
     }
   });

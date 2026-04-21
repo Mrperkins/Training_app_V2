@@ -3,8 +3,62 @@ import { useRoute } from "wouter";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Download, Share2, Dumbbell, Trophy } from "lucide-react";
-import type { SetLog, Exercise } from "@shared/schema";
+import { Download, Share2, Dumbbell, Trophy, Sparkles, Zap } from "lucide-react";
+import type { SetLog, Exercise, NonScaleVictory } from "@shared/schema";
+
+function drawNsvCanvas(nsv: NonScaleVictory) {
+  const canvas = document.createElement("canvas");
+  const dpr = 2;
+  const w = 600;
+  const h = 800;
+  canvas.width = w * dpr;
+  canvas.height = h * dpr;
+  const ctx = canvas.getContext("2d")!;
+  ctx.scale(dpr, dpr);
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, "#3a1f00");
+  grad.addColorStop(1, "#1a1a2e");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = "rgba(251,191,36,0.12)";
+  ctx.beginPath(); ctx.arc(w / 2, 320, 220, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "bold 28px system-ui, -apple-system, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText("VOLT", w / 2, 60);
+  ctx.fillStyle = "#fbbf24";
+  ctx.font = "600 14px system-ui, -apple-system, sans-serif";
+  ctx.fillText("NON-SCALE WIN", w / 2, 110);
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "bold 36px system-ui, -apple-system, sans-serif";
+  wrapText(ctx, nsv.title, w / 2, 320, w - 80, 44);
+  if (nsv.description) {
+    ctx.fillStyle = "rgba(255,255,255,0.7)";
+    ctx.font = "400 18px system-ui, -apple-system, sans-serif";
+    wrapText(ctx, nsv.description, w / 2, 480, w - 80, 26);
+  }
+  ctx.fillStyle = "rgba(255,255,255,0.25)";
+  ctx.font = "400 12px system-ui, -apple-system, sans-serif";
+  ctx.fillText("Powered by VOLT", w / 2, h - 30);
+  return canvas;
+}
+
+function wrapText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, maxWidth: number, lineHeight: number) {
+  const words = text.split(" ");
+  let line = "";
+  let yy = y;
+  for (const word of words) {
+    const test = line + word + " ";
+    if (ctx.measureText(test).width > maxWidth && line) {
+      ctx.fillText(line.trim(), x, yy);
+      line = word + " ";
+      yy += lineHeight;
+    } else {
+      line = test;
+    }
+  }
+  if (line) ctx.fillText(line.trim(), x, yy);
+}
 
 interface ExerciseVolume {
   name: string;
@@ -194,8 +248,95 @@ function drawCardToCanvas(
   return canvas;
 }
 
+function NsvShare({ id }: { id: number }) {
+  const { data: nsvs, isLoading } = useQuery<NonScaleVictory[]>({ queryKey: ["/api/me/nsvs"] });
+  const nsv = nsvs?.find(n => n.id === id);
+
+  const handleDownload = () => {
+    if (!nsv) return;
+    const canvas = drawNsvCanvas(nsv);
+    const link = document.createElement("a");
+    link.download = "volt-win.png";
+    link.href = canvas.toDataURL("image/png");
+    link.click();
+  };
+
+  const handleShare = async () => {
+    if (!nsv) return;
+    const canvas = drawNsvCanvas(nsv);
+    try {
+      const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/png"));
+      if (blob && navigator.share) {
+        const file = new File([blob], "volt-win.png", { type: "image/png" });
+        await navigator.share({ files: [file], title: "VOLT Win" });
+      } else { handleDownload(); }
+    } catch { handleDownload(); }
+  };
+
+  if (isLoading) {
+    return <div className="p-4 max-w-md mx-auto"><Skeleton className="h-[500px] w-full" /></div>;
+  }
+  if (!nsv) {
+    return (
+      <div className="p-4 text-center space-y-3 max-w-md mx-auto" data-testid="share-nsv-empty">
+        <Sparkles className="h-12 w-12 mx-auto text-muted-foreground" />
+        <p className="font-semibold">Win not found</p>
+        <p className="text-sm text-muted-foreground">This celebration is no longer available.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="p-4 max-w-md mx-auto space-y-4" data-testid="share-nsv-page">
+      <Card className="overflow-visible">
+        <CardContent className="p-0">
+          <div
+            className="rounded-md p-6 text-white"
+            style={{ background: "linear-gradient(180deg, #3a1f00 0%, #1a1a2e 100%)" }}
+            data-testid="share-nsv-visual"
+          >
+            <div className="text-center mb-4">
+              <div className="flex items-center justify-center gap-2 mb-2">
+                <Zap className="h-5 w-5" fill="currentColor" />
+                <span className="font-display text-xl tracking-wider">VOLT</span>
+              </div>
+              <div className="h-px bg-white/15 mx-4 mb-3" />
+              <div className="flex items-center justify-center gap-2">
+                <Sparkles className="h-4 w-4 text-amber-400" />
+                <span className="text-sm font-semibold tracking-widest uppercase text-amber-400">Non-Scale Win</span>
+              </div>
+            </div>
+            <div className="py-12 text-center">
+              <p className="text-3xl font-black leading-tight" data-testid="text-nsv-share-title">{nsv.title}</p>
+              {nsv.description && (
+                <p className="text-sm text-white/70 mt-4 leading-relaxed px-2" data-testid="text-nsv-share-desc">
+                  {nsv.description}
+                </p>
+              )}
+            </div>
+            <p className="text-center text-xs text-white/25">Powered by VOLT</p>
+          </div>
+        </CardContent>
+      </Card>
+      <div className="flex gap-2">
+        <Button className="flex-1" onClick={handleDownload} data-testid="button-download-nsv">
+          <Download className="mr-2 h-4 w-4" /> Download
+        </Button>
+        <Button variant="outline" className="flex-1" onClick={handleShare} data-testid="button-share-nsv">
+          <Share2 className="mr-2 h-4 w-4" /> Share
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export default function ShareCard() {
+  const [, nsvParams] = useRoute("/share/nsv/:id");
   const [, params] = useRoute("/share/:id");
+  if (nsvParams?.id) {
+    const id = parseInt(nsvParams.id, 10);
+    if (Number.isFinite(id)) return <NsvShare id={id} />;
+  }
   const workoutLogId = params?.id;
 
   const { data: sets, isLoading: loadingSets } = useQuery<SetLog[]>({

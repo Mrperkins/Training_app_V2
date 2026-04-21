@@ -70,6 +70,7 @@ export const workoutLogs = pgTable("workout_logs", {
   ratingTags: text("rating_tags").array(),
   ratingNote: text("rating_note"),
   aiInsight: text("ai_insight"),
+  sessionType: text("session_type").notNull().default("standard"),
 });
 
 export const setLogs = pgTable("set_logs", {
@@ -504,6 +505,40 @@ export const insertClientNotificationSchema = createInsertSchema(clientNotificat
 });
 export type ClientNotification = typeof clientNotifications.$inferSelect;
 export type InsertClientNotification = z.infer<typeof insertClientNotificationSchema>;
+
+export const nonScaleVictories = pgTable("non_scale_victories", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  type: text("type").notNull(),
+  title: text("title").notNull(),
+  description: text("description"),
+  payload: jsonb("payload"),
+  dedupeKey: text("dedupe_key").notNull(),
+  shared: boolean("shared").notNull().default(false),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (t) => [
+  unique("nsv_user_dedupe_unique").on(t.userId, t.dedupeKey),
+]);
+
+export const insertNonScaleVictorySchema = createInsertSchema(nonScaleVictories).omit({ id: true, createdAt: true });
+export type NonScaleVictory = typeof nonScaleVictories.$inferSelect;
+export type InsertNonScaleVictory = z.infer<typeof insertNonScaleVictorySchema>;
+
+export const microSessions = pgTable("micro_sessions", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  durationMinutes: integer("duration_minutes").notNull(),
+  focus: text("focus").notNull(),
+  equipment: text("equipment").array().notNull(),
+  plan: jsonb("plan").notNull(),
+  workoutLogId: integer("workout_log_id"),
+  completedAt: timestamp("completed_at"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertMicroSessionSchema = createInsertSchema(microSessions).omit({ id: true, createdAt: true, completedAt: true, workoutLogId: true });
+export type MicroSession = typeof microSessions.$inferSelect;
+export type InsertMicroSession = z.infer<typeof insertMicroSessionSchema>;
 
 export const messageThreads = pgTable("message_threads", {
   id: serial("id").primaryKey(),

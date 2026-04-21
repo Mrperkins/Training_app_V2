@@ -8,6 +8,7 @@ import {
   coachProfiles, coachClients, clientInvites, coachAssignments, coachAiReports, coachPayments, coachAlerts, coachBriefings,
   progressionSuggestions, clientProgramTargets, clientNotifications,
   messageThreads, clientMessages, broadcasts, broadcastDeliveries,
+  nonScaleVictories, microSessions,
   type Exercise, type InsertExercise,
   type Program, type InsertProgram,
   type ProgramWorkout, type InsertProgramWorkout,
@@ -41,6 +42,8 @@ import {
   type ClientMessage, type InsertClientMessage,
   type Broadcast, type InsertBroadcast,
   type BroadcastDelivery,
+  type NonScaleVictory, type InsertNonScaleVictory,
+  type MicroSession, type InsertMicroSession,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -200,6 +203,16 @@ export interface IStorage {
   markBroadcastOpened(broadcastId: number, clientUserId: string): Promise<void>;
   markBroadcastReplied(broadcastId: number, clientUserId: string, threadId: number): Promise<void>;
   getBroadcastsForClient(clientUserId: string): Promise<Array<Broadcast & { delivery: BroadcastDelivery }>>;
+
+  createNonScaleVictory(data: InsertNonScaleVictory): Promise<NonScaleVictory | undefined>;
+  getNonScaleVictories(userId: string, limit?: number): Promise<NonScaleVictory[]>;
+  getNonScaleVictory(id: number): Promise<NonScaleVictory | undefined>;
+  markNonScaleVictoryShared(id: number, userId: string): Promise<NonScaleVictory>;
+
+  createMicroSession(data: InsertMicroSession): Promise<MicroSession>;
+  getMicroSession(id: number, userId: string): Promise<MicroSession | undefined>;
+  completeMicroSession(id: number, userId: string, workoutLogId: number): Promise<MicroSession>;
+  getRecentMicroSessions(userId: string, limit?: number): Promise<MicroSession[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -1060,6 +1073,60 @@ export class DatabaseStorage implements IStorage {
       .where(eq(broadcastDeliveries.clientUserId, clientUserId))
       .orderBy(desc(broadcasts.sentAt));
     return rows.map(r => ({ ...r.b, delivery: r.d }));
+  }
+
+  async createNonScaleVictory(data: InsertNonScaleVictory): Promise<NonScaleVictory | undefined> {
+    try {
+      const [created] = await db.insert(nonScaleVictories).values(data).onConflictDoNothing().returning();
+      return created;
+    } catch (e) {
+      console.error("createNonScaleVictory failed:", e);
+      return undefined;
+    }
+  }
+
+  async getNonScaleVictories(userId: string, limit = 25): Promise<NonScaleVictory[]> {
+    return db.select().from(nonScaleVictories)
+      .where(eq(nonScaleVictories.userId, userId))
+      .orderBy(desc(nonScaleVictories.createdAt))
+      .limit(limit);
+  }
+
+  async getNonScaleVictory(id: number): Promise<NonScaleVictory | undefined> {
+    const [v] = await db.select().from(nonScaleVictories).where(eq(nonScaleVictories.id, id));
+    return v;
+  }
+
+  async markNonScaleVictoryShared(id: number, userId: string): Promise<NonScaleVictory> {
+    const [updated] = await db.update(nonScaleVictories).set({ shared: true })
+      .where(and(eq(nonScaleVictories.id, id), eq(nonScaleVictories.userId, userId))).returning();
+    return updated;
+  }
+
+  async createMicroSession(data: InsertMicroSession): Promise<MicroSession> {
+    const [created] = await db.insert(microSessions).values(data).returning();
+    return created;
+  }
+
+  async getMicroSession(id: number, userId: string): Promise<MicroSession | undefined> {
+    const [s] = await db.select().from(microSessions)
+      .where(and(eq(microSessions.id, id), eq(microSessions.userId, userId)));
+    return s;
+  }
+
+  async completeMicroSession(id: number, userId: string, workoutLogId: number): Promise<MicroSession> {
+    const [updated] = await db.update(microSessions)
+      .set({ workoutLogId, completedAt: new Date() })
+      .where(and(eq(microSessions.id, id), eq(microSessions.userId, userId)))
+      .returning();
+    return updated;
+  }
+
+  async getRecentMicroSessions(userId: string, limit = 10): Promise<MicroSession[]> {
+    return db.select().from(microSessions)
+      .where(eq(microSessions.userId, userId))
+      .orderBy(desc(microSessions.createdAt))
+      .limit(limit);
   }
 }
 
