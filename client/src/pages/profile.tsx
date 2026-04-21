@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { PATHWAYS, PATHWAY_KEYS, type PathwayKey } from "@shared/pathways";
 import { useSubscription, getTierLabel, getTierColor } from "@/hooks/use-subscription";
+import { C, Ic, Label as VLabel, tint } from "@/lib/volt";
 
 interface UserProfile {
   id: number;
@@ -808,69 +809,101 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
     : null;
 
   return (
-    <div className="p-4 pb-24 space-y-5 max-w-lg mx-auto">
-      <div className="flex items-center gap-3 pt-2">
-        <Button variant="ghost" size="icon" onClick={() => setLocation("/")} data-testid="button-back-dashboard">
-          <ArrowLeft className="h-5 w-5" />
-        </Button>
-        <div className="flex-1">
-          <h1 className="text-xl font-black tracking-tight" data-testid="text-profile-title">Settings</h1>
-          <p className="text-xs text-muted-foreground">Personal info & goals</p>
+    <div style={{ padding: "16px 20px 96px", maxWidth: 512, margin: "0 auto", display: "flex", flexDirection: "column", gap: 20 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, paddingTop: 4 }}>
+        <button
+          onClick={() => setLocation("/")}
+          data-testid="button-back-dashboard"
+          style={{ width: 32, height: 32, background: "transparent", border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
+        >
+          <Ic n="arrow" sz={18} col={C.t2} sx={{ transform: "rotate(180deg)" }} />
+        </button>
+        <div style={{ flex: 1 }}>
+          <h1
+            data-testid="text-profile-title"
+            style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 24, fontWeight: 700, lineHeight: 1.1, letterSpacing: -0.5 }}
+          >Settings</h1>
+          <div style={{ color: C.t4, fontSize: 11, marginTop: 2, fontFamily: "'DM Sans',sans-serif" }}>
+            Personal info &amp; goals
+          </div>
         </div>
-        <Button variant="outline" size="sm" onClick={() => resetMutation.mutate()} data-testid="button-edit-profile">
+        <button
+          onClick={() => resetMutation.mutate()}
+          data-testid="button-edit-profile"
+          style={{
+            padding: "6px 12px", background: "transparent",
+            border: `1px solid ${C.seam}`, color: C.t2, cursor: "pointer",
+            fontSize: 11, fontWeight: 700, letterSpacing: 0.6,
+            textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+          }}
+        >
           Edit
-        </Button>
+        </button>
       </div>
 
-      <Card data-testid="card-personal-info">
-        <CardContent className="p-4">
-          <div className="flex items-center gap-4 mb-4">
-            <div className="w-14 h-14 rounded-full bg-primary/10 flex items-center justify-center">
-              <User className="h-7 w-7 text-primary" />
-            </div>
-            <div>
-              <h2 className="text-lg font-bold" data-testid="text-profile-name">{profile.name || "User"}</h2>
-              <p className="text-sm text-muted-foreground">
-                {profile.age && `${profile.age} yrs`}
-                {profile.sex && ` · ${profile.sex === "male" ? "Male" : "Female"}`}
-              </p>
+      <div
+        data-testid="card-personal-info"
+        style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.volt}`, padding: 16 }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 14 }}>
+          <div style={{
+            width: 48, height: 48, background: tint(C.volt, 8),
+            border: `1px solid ${tint(C.volt, 16)}`,
+            display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+          }}>
+            <Ic n="person" sz={22} col={C.volt} />
+          </div>
+          <div>
+            <h2
+              data-testid="text-profile-name"
+              style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 20, fontWeight: 700, lineHeight: 1.1 }}
+            >{profile.name || "User"}</h2>
+            <div style={{ color: C.t4, fontSize: 12, marginTop: 2, fontFamily: "'DM Sans',sans-serif" }}>
+              {profile.age && `${profile.age} yrs`}
+              {profile.sex && ` · ${profile.sex === "male" ? "Male" : "Female"}`}
             </div>
           </div>
+        </div>
 
-          <div className="grid grid-cols-3 gap-3">
-            {profile.heightInches && (
-              <div className="text-center p-2 rounded-lg bg-muted/30">
-                <Ruler className="h-3.5 w-3.5 text-muted-foreground mx-auto mb-1" />
-                <p className="text-sm font-bold" data-testid="text-profile-height">{formatHeight(profile.heightInches)}</p>
-                <p className="text-[9px] text-muted-foreground">Height</p>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 1, background: C.seam, border: `1px solid ${C.seam}` }}>
+          {profile.heightInches && (
+            <div style={{ background: C.ink2, padding: 10, textAlign: "center" }}>
+              <Ic n="ruler" sz={12} col={C.t4} />
+              <div data-testid="text-profile-height" style={{ color: C.t1, fontFamily: "'DM Sans',sans-serif", fontSize: 14, fontWeight: 700, marginTop: 4, fontVariantNumeric: "tabular-nums" }}>
+                {formatHeight(profile.heightInches)}
               </div>
-            )}
-            {profile.currentWeightLb && (
-              <div className="text-center p-2 rounded-lg bg-muted/30">
-                <Scale className="h-3.5 w-3.5 text-muted-foreground mx-auto mb-1" />
-                <p className="text-sm font-bold" data-testid="text-profile-weight">{profile.currentWeightLb} lb</p>
-                <p className="text-[9px] text-muted-foreground">Weight</p>
-              </div>
-            )}
-            {profile.bodyFatPercent && (
-              <div className="text-center p-2 rounded-lg bg-muted/30">
-                <Activity className="h-3.5 w-3.5 text-muted-foreground mx-auto mb-1" />
-                <p className="text-sm font-bold" data-testid="text-profile-bodyfat">{profile.bodyFatPercent}%</p>
-                <p className="text-[9px] text-muted-foreground">Body Fat</p>
-              </div>
-            )}
-          </div>
-
-          {profile.activityLevel && (
-            <div className="mt-3 pt-3 border-t border-border">
-              <p className="text-xs text-muted-foreground">Activity Level</p>
-              <p className="text-sm font-medium" data-testid="text-profile-activity">
-                {ACTIVITY_LABELS[profile.activityLevel] || profile.activityLevel}
-              </p>
+              <div style={{ color: C.t4, fontSize: 9, fontWeight: 600, letterSpacing: 1, textTransform: "uppercase", marginTop: 2 }}>Height</div>
             </div>
           )}
-        </CardContent>
-      </Card>
+          {profile.currentWeightLb && (
+            <div style={{ background: C.ink2, padding: 10, textAlign: "center" }}>
+              <Ic n="scale" sz={12} col={C.t4} />
+              <div data-testid="text-profile-weight" style={{ color: C.t1, fontFamily: "'DM Sans',sans-serif", fontSize: 14, fontWeight: 700, marginTop: 4, fontVariantNumeric: "tabular-nums" }}>
+                {profile.currentWeightLb} lb
+              </div>
+              <div style={{ color: C.t4, fontSize: 9, fontWeight: 600, letterSpacing: 1, textTransform: "uppercase", marginTop: 2 }}>Weight</div>
+            </div>
+          )}
+          {profile.bodyFatPercent && (
+            <div style={{ background: C.ink2, padding: 10, textAlign: "center" }}>
+              <Ic n="activity" sz={12} col={C.t4} />
+              <div data-testid="text-profile-bodyfat" style={{ color: C.t1, fontFamily: "'DM Sans',sans-serif", fontSize: 14, fontWeight: 700, marginTop: 4, fontVariantNumeric: "tabular-nums" }}>
+                {profile.bodyFatPercent}%
+              </div>
+              <div style={{ color: C.t4, fontSize: 9, fontWeight: 600, letterSpacing: 1, textTransform: "uppercase", marginTop: 2 }}>Body Fat</div>
+            </div>
+          )}
+        </div>
+
+        {profile.activityLevel && (
+          <div style={{ marginTop: 14, paddingTop: 12, borderTop: `1px solid ${C.seam}` }}>
+            <VLabel>Activity Level</VLabel>
+            <div data-testid="text-profile-activity" style={{ color: C.t1, fontSize: 13, fontWeight: 600, marginTop: 4, fontFamily: "'DM Sans',sans-serif" }}>
+              {ACTIVITY_LABELS[profile.activityLevel] || profile.activityLevel}
+            </div>
+          </div>
+        )}
+      </div>
 
       <SubscriptionCard />
 
@@ -1060,55 +1093,65 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
 
       <ClientAssignmentsSection />
 
-      <div>
-        <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-3" data-testid="text-training-tools-label">Training Tools</h3>
-        <div className="space-y-2">
-          {[
-            { href: "/assessments", icon: ClipboardList, label: "Assessments", desc: "PAR-Q+, FMS, NASM OPT & more", color: "text-purple-500", bg: "bg-purple-500/10" },
-            { href: "/program-builder", icon: Dumbbell, label: "Program Builder", desc: "Build custom training programs", color: "text-orange-500", bg: "bg-orange-500/10" },
-            { href: "/recovery", icon: Heart, label: "Recovery Guidance", desc: "Rest & muscle recovery tips", color: "text-pink-500", bg: "bg-pink-500/10" },
-            { href: "/recovery-score", icon: Activity, label: "Readiness Score", desc: "Daily training readiness", color: "text-sky-500", bg: "bg-sky-500/10" },
-            { href: "/cardio", icon: Bike, label: "Cardio Tracker", desc: "Log cardio sessions", color: "text-rose-500", bg: "bg-rose-500/10" },
-          ].map((item) => (
-            <Card key={item.href} className="cursor-pointer" onClick={() => setLocation(item.href)} data-testid={`card-training-${item.label.toLowerCase().replace(/\s+/g, "-")}`}>
-              <CardContent className="p-3.5 flex items-center gap-3">
-                <div className={`w-10 h-10 rounded-xl ${item.bg} flex items-center justify-center shrink-0`}>
-                  <item.icon className={`h-5 w-5 ${item.color}`} />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-semibold">{item.label}</p>
-                  <p className="text-[10px] text-muted-foreground">{item.desc}</p>
-                </div>
-                <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      </div>
+      {(() => {
+        const VoltRow = ({ item, kind }: { item: { href: string; icIc: string; label: string; desc: string; color: string }; kind: string }) => (
+          <button
+            onClick={() => setLocation(item.href)}
+            data-testid={`card-${kind}-${item.label.toLowerCase().replace(/\s+/g, "-")}`}
+            style={{
+              width: "100%", display: "flex", alignItems: "center", gap: 12,
+              padding: "12px 14px", background: C.ink2, border: "none",
+              cursor: "pointer", textAlign: "left",
+            }}
+          >
+            <div style={{ width: 3, height: 32, background: item.color, flexShrink: 0 }} />
+            <div style={{
+              width: 32, height: 32, background: tint(item.color, 8),
+              border: `1px solid ${tint(item.color, 16)}`,
+              display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+            }}>
+              <Ic n={item.icIc} sz={15} col={item.color} />
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ color: C.t1, fontSize: 13, fontWeight: 700, fontFamily: "'DM Sans',sans-serif" }}>{item.label}</div>
+              <div style={{ color: C.t4, fontSize: 10, marginTop: 2, fontFamily: "'DM Sans',sans-serif" }}>{item.desc}</div>
+            </div>
+            <Ic n="chevR" sz={12} col={C.t4} />
+          </button>
+        );
 
-      <div>
-        <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-3" data-testid="text-wellness-tools-label">Wellness</h3>
-        <div className="space-y-2">
-          {[
-            { href: "/creatine", icon: Droplets, label: "Creatine Tracker", desc: "Track saturation levels", color: "text-[var(--volt)]", bg: "bg-[var(--ink-2)]" },
-            { href: "/workout-music", icon: Music, label: "Workout Music", desc: "Playlists for training", color: "text-fuchsia-500", bg: "bg-fuchsia-500/10" },
-            { href: "/connections", icon: Heart, label: "Wearable Connections", desc: "Sync Garmin, WHOOP, HealthKit", color: "text-pink-500", bg: "bg-pink-500/10" },
-          ].map((item) => (
-            <Card key={item.href} className="cursor-pointer" onClick={() => setLocation(item.href)} data-testid={`card-wellness-${item.label.toLowerCase().replace(/\s+/g, "-")}`}>
-              <CardContent className="p-3.5 flex items-center gap-3">
-                <div className={`w-10 h-10 rounded-xl ${item.bg} flex items-center justify-center shrink-0`}>
-                  <item.icon className={`h-5 w-5 ${item.color}`} />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-semibold">{item.label}</p>
-                  <p className="text-[10px] text-muted-foreground">{item.desc}</p>
-                </div>
-                <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      </div>
+        const trainingTools = [
+          { href: "/assessments", icIc: "menu", label: "Assessments", desc: "PAR-Q+, FMS, NASM OPT & more", color: C.orchid },
+          { href: "/program-builder", icIc: "trophy", label: "Program Builder", desc: "Build custom training programs", color: C.amber },
+          { href: "/recovery", icIc: "heart", label: "Recovery Guidance", desc: "Rest & muscle recovery tips", color: "#ec4899" },
+          { href: "/recovery-score", icIc: "activity", label: "Readiness Score", desc: "Daily training readiness", color: C.sapphire },
+          { href: "/cardio", icIc: "activity", label: "Cardio Tracker", desc: "Log cardio sessions", color: C.crimson },
+        ];
+
+        const wellnessTools = [
+          { href: "/creatine", icIc: "drop", label: "Creatine Tracker", desc: "Track saturation levels", color: C.volt },
+          { href: "/workout-music", icIc: "activity", label: "Workout Music", desc: "Playlists for training", color: "#d946ef" },
+          { href: "/connections", icIc: "heart", label: "Wearable Connections", desc: "Sync Garmin, WHOOP, HealthKit", color: "#ec4899" },
+        ];
+
+        return (
+          <>
+            <div>
+              <VLabel style={{ marginBottom: 10 }}><span data-testid="text-training-tools-label">Training Tools</span></VLabel>
+              <div style={{ display: "flex", flexDirection: "column", gap: 1, background: C.seam, border: `1px solid ${C.seam}` }}>
+                {trainingTools.map(item => <VoltRow key={item.href} item={item} kind="training" />)}
+              </div>
+            </div>
+
+            <div>
+              <VLabel style={{ marginBottom: 10 }}><span data-testid="text-wellness-tools-label">Wellness</span></VLabel>
+              <div style={{ display: "flex", flexDirection: "column", gap: 1, background: C.seam, border: `1px solid ${C.seam}` }}>
+                {wellnessTools.map(item => <VoltRow key={item.href} item={item} kind="wellness" />)}
+              </div>
+            </div>
+          </>
+        );
+      })()}
     </div>
   );
 }

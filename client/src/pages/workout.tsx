@@ -13,6 +13,7 @@ import { ArrowLeft, Check, Dumbbell, Play, RotateCcw, Info, ChevronRight, Chevro
 import { ADAPTED_SESSION_LABELS, type AdaptedSessionType } from "@shared/pathways";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { C, Ic, tint } from "@/lib/volt";
 
 interface TodayCheckInResponse {
   id: number;
@@ -803,11 +804,39 @@ export default function Workout() {
 
   if (!activeProgram) {
     return (
-      <div className="p-4 pb-24 text-center space-y-4 max-w-lg mx-auto">
-        <Dumbbell className="h-12 w-12 mx-auto text-muted-foreground" />
-        <p className="font-semibold">No Active Program</p>
-        <p className="text-sm text-muted-foreground">Select a program first</p>
-        <Button onClick={() => setLocation("/programs")} data-testid="button-go-programs">Choose Program</Button>
+      <div style={{ padding: "16px 20px 96px", maxWidth: 512, margin: "0 auto" }}>
+        <div style={{
+          background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.volt}`,
+          padding: "48px 24px", display: "flex", flexDirection: "column", alignItems: "center", gap: 16, textAlign: "center",
+        }}>
+          <div style={{
+            width: 56, height: 56, background: tint(C.volt, 8),
+            border: `1px solid ${tint(C.volt, 16)}`,
+            display: "flex", alignItems: "center", justifyContent: "center",
+          }}>
+            <Ic n="trophy" sz={26} col={C.volt} />
+          </div>
+          <div>
+            <div style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 22, fontWeight: 700, lineHeight: 1.1 }}>
+              No Active Program
+            </div>
+            <div style={{ color: C.t4, fontSize: 12, marginTop: 6, fontFamily: "'DM Sans',sans-serif" }}>
+              Select a program first
+            </div>
+          </div>
+          <button
+            onClick={() => setLocation("/programs")}
+            data-testid="button-go-programs"
+            style={{
+              marginTop: 4, padding: "10px 20px", background: C.volt, color: "#000",
+              border: `1px solid ${C.volt}`, cursor: "pointer",
+              fontSize: 12, fontWeight: 700, letterSpacing: 0.8,
+              textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+            }}
+          >
+            Choose Program
+          </button>
+        </div>
       </div>
     );
   }

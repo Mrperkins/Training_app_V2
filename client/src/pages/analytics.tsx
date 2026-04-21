@@ -10,6 +10,7 @@ import {
   GitCompare, ArrowLeftRight, Scale, Apple, Trophy, Medal,
   ChevronRight,
 } from "lucide-react";
+import { C, Ic, Label as VLabel, tint } from "@/lib/volt";
 import { useLocation } from "wouter";
 import {
   AreaChart, Area, BarChart, Bar, LineChart, Line,
@@ -78,29 +79,53 @@ function StatCard({ label, value, sub, icon: Icon, trend }: {
   label: string; value: string | number; sub?: string;
   icon: typeof BarChart3; trend?: number;
 }) {
+  const slug = label.toLowerCase().replace(/\s/g, "-");
+  const trendColor = trend !== undefined && trend > 0 ? C.emerald : C.crimson;
   return (
-    <Card data-testid={`card-stat-${label.toLowerCase().replace(/\s/g, "-")}`}>
-      <CardContent className="p-4">
-        <div className="flex items-start justify-between">
-          <div>
-            <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">{label}</p>
-            <p className="text-2xl font-black mt-1 tabular-nums" data-testid={`text-stat-${label.toLowerCase().replace(/\s/g, "-")}`}>{value}</p>
-            {sub && <p className="text-[10px] text-muted-foreground mt-0.5">{sub}</p>}
-          </div>
-          <div className="flex flex-col items-end gap-1">
-            <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center">
-              <Icon className="h-4 w-4 text-primary" />
-            </div>
-            {trend !== undefined && trend !== 0 && (
-              <Badge variant="secondary" className={`text-[9px] ${trend > 0 ? "text-green-500" : "text-red-500"}`}>
-                {trend > 0 ? <TrendingUp className="h-2.5 w-2.5 mr-0.5" /> : <TrendingDown className="h-2.5 w-2.5 mr-0.5" />}
-                {trend > 0 ? "+" : ""}{trend}%
-              </Badge>
-            )}
-          </div>
+    <div
+      data-testid={`card-stat-${slug}`}
+      style={{
+        background: C.ink2, border: `1px solid ${C.seam}`,
+        borderLeft: `2px solid ${C.volt}`, padding: 14,
+        display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8,
+      }}
+    >
+      <div style={{ minWidth: 0, flex: 1 }}>
+        <div style={{ color: C.t4, fontSize: 9, fontWeight: 700, letterSpacing: 1.2, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif" }}>
+          {label}
         </div>
-      </CardContent>
-    </Card>
+        <div
+          data-testid={`text-stat-${slug}`}
+          style={{
+            color: C.t1, fontFamily: "'Rajdhani',sans-serif",
+            fontSize: 26, fontWeight: 700, lineHeight: 1.1, marginTop: 4,
+            fontVariantNumeric: "tabular-nums",
+          }}
+        >{value}</div>
+        {sub && (
+          <div style={{ color: C.t4, fontSize: 10, marginTop: 2, fontFamily: "'DM Sans',sans-serif" }}>{sub}</div>
+        )}
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
+        <div style={{
+          width: 28, height: 28, background: tint(C.volt, 8),
+          border: `1px solid ${tint(C.volt, 16)}`,
+          display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+        }}>
+          <Icon className="h-3.5 w-3.5" style={{ color: C.volt }} />
+        </div>
+        {trend !== undefined && trend !== 0 && (
+          <span style={{
+            display: "inline-flex", alignItems: "center", gap: 2,
+            padding: "1px 5px", border: `1px solid ${tint(trendColor, 24)}`,
+            color: trendColor, fontSize: 9, fontWeight: 700,
+            fontVariantNumeric: "tabular-nums", fontFamily: "'DM Sans',sans-serif",
+          }}>
+            {trend > 0 ? "+" : ""}{trend}%
+          </span>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -353,16 +378,16 @@ type ViewMode = "volume" | "strength";
 type VolumeChartType = "stacked" | "total";
 
 const TRACKING_TOOLS = [
-  { href: "/body", icon: Scale, label: "Body Comp", color: "text-emerald-500", bg: "bg-emerald-500/10" },
-  { href: "/nutrition", icon: Apple, label: "Nutrition", color: "text-green-500", bg: "bg-green-500/10" },
-  { href: "/volume", icon: BarChart3, label: "Volume", color: "text-violet-500", bg: "bg-violet-500/10" },
-  { href: "/records", icon: Medal, label: "Records", color: "text-indigo-500", bg: "bg-indigo-500/10" },
+  { href: "/body", icIc: "scale", label: "Body Comp", color: C.emerald },
+  { href: "/nutrition", icIc: "drop", label: "Nutrition", color: C.emerald },
+  { href: "/volume", icIc: "bar", label: "Volume", color: C.sapphire },
+  { href: "/records", icIc: "trophy", label: "Records", color: C.orchid },
 ];
 
 const PROGRESS_TOOLS = [
-  { href: "/report-card", icon: Trophy, label: "Report Card", color: "text-lime-500", bg: "bg-lime-500/10" },
-  { href: "/challenges", icon: Trophy, label: "Challenges", color: "text-yellow-500", bg: "bg-yellow-500/10" },
-  { href: "/recomp", icon: Activity, label: "Recomp", color: "text-teal-500", bg: "bg-teal-500/10" },
+  { href: "/report-card", icIc: "trophy", label: "Report Card", color: C.volt },
+  { href: "/challenges", icIc: "trophy", label: "Challenges", color: C.amber },
+  { href: "/recomp", icIc: "activity", label: "Recomp", color: C.emerald },
 ];
 
 export default function Analytics() {
@@ -451,64 +476,86 @@ export default function Analytics() {
     });
   };
 
+  const renderToolRow = (tool: typeof TRACKING_TOOLS[number]) => (
+    <button
+      key={tool.href}
+      onClick={() => setLocation(tool.href)}
+      data-testid={`tool-${tool.label.toLowerCase().replace(/\s+/g, "-")}`}
+      style={{
+        width: "100%", display: "flex", alignItems: "center", gap: 12,
+        padding: "12px 14px", background: C.ink2, border: "none",
+        cursor: "pointer", textAlign: "left",
+      }}
+    >
+      <div style={{ width: 3, height: 24, background: tool.color, flexShrink: 0 }} />
+      <div style={{
+        width: 26, height: 26, background: tint(tool.color, 8),
+        border: `1px solid ${tint(tool.color, 16)}`,
+        display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+      }}>
+        <Ic n={tool.icIc} sz={13} col={tool.color} />
+      </div>
+      <span style={{ flex: 1, color: C.t1, fontSize: 13, fontWeight: 700, fontFamily: "'DM Sans',sans-serif" }}>
+        {tool.label}
+      </span>
+      <Ic n="chevR" sz={12} col={C.t4} />
+    </button>
+  );
+
   return (
-    <div className="p-4 pb-24 space-y-5 max-w-lg mx-auto">
-      <div className="space-y-1 pt-2">
-        <h1 className="text-2xl font-black tracking-tight" data-testid="text-analytics-title">Progress</h1>
-        <p className="text-sm text-muted-foreground" data-testid="text-analytics-subtitle">Volume progression & strength curves</p>
+    <div style={{ padding: "16px 20px 96px", maxWidth: 512, margin: "0 auto", display: "flex", flexDirection: "column", gap: 20 }}>
+      <div>
+        <h1
+          data-testid="text-analytics-title"
+          style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 28, fontWeight: 700, lineHeight: 1.1, letterSpacing: -0.5 }}
+        >Progress</h1>
+        <div
+          data-testid="text-analytics-subtitle"
+          style={{ color: C.t3, fontSize: 13, marginTop: 4, fontFamily: "'DM Sans',sans-serif" }}
+        >Volume progression &amp; strength curves</div>
       </div>
 
-      <div className="space-y-4" data-testid="nav-progress-links">
+      <div data-testid="nav-progress-links" style={{ display: "flex", flexDirection: "column", gap: 18 }}>
         <div>
-          <h2 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-2" data-testid="text-section-tracking">Tracking</h2>
-          <div className="grid grid-cols-4 gap-2">
-            {TRACKING_TOOLS.map((tool) => (
-              <button
-                key={tool.href}
-                onClick={() => setLocation(tool.href)}
-                className="flex flex-col items-center gap-1.5 p-3 rounded-xl bg-card border border-border/30 transition-colors"
-                data-testid={`tool-${tool.label.toLowerCase().replace(/\s+/g, "-")}`}
-              >
-                <div className={`w-10 h-10 rounded-xl ${tool.bg} flex items-center justify-center`}>
-                  <tool.icon className={`h-5 w-5 ${tool.color}`} />
-                </div>
-                <span className="text-[10px] font-semibold text-muted-foreground leading-tight text-center">{tool.label}</span>
-              </button>
-            ))}
+          <VLabel style={{ marginBottom: 10 }} ><span data-testid="text-section-tracking">Tracking</span></VLabel>
+          <div style={{ display: "flex", flexDirection: "column", gap: 1, background: C.seam, border: `1px solid ${C.seam}` }}>
+            {TRACKING_TOOLS.map(renderToolRow)}
           </div>
         </div>
         <div>
-          <h2 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-2" data-testid="text-section-progress">Progress</h2>
-          <div className="grid grid-cols-4 gap-2">
-            {PROGRESS_TOOLS.map((tool) => (
-              <button
-                key={tool.href}
-                onClick={() => setLocation(tool.href)}
-                className="flex flex-col items-center gap-1.5 p-3 rounded-xl bg-card border border-border/30 transition-colors"
-                data-testid={`tool-${tool.label.toLowerCase().replace(/\s+/g, "-")}`}
-              >
-                <div className={`w-10 h-10 rounded-xl ${tool.bg} flex items-center justify-center`}>
-                  <tool.icon className={`h-5 w-5 ${tool.color}`} />
-                </div>
-                <span className="text-[10px] font-semibold text-muted-foreground leading-tight text-center">{tool.label}</span>
-              </button>
-            ))}
+          <VLabel style={{ marginBottom: 10 }}><span data-testid="text-section-progress">Progress</span></VLabel>
+          <div style={{ display: "flex", flexDirection: "column", gap: 1, background: C.seam, border: `1px solid ${C.seam}` }}>
+            {PROGRESS_TOOLS.map(renderToolRow)}
           </div>
         </div>
       </div>
 
       {!hasData ? (
-        <Card data-testid="card-analytics-empty">
-          <CardContent className="py-16 text-center space-y-4">
-            <div className="mx-auto w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center">
-              <BarChart3 className="h-8 w-8 text-primary" />
+        <div
+          data-testid="card-analytics-empty"
+          style={{
+            background: C.ink2, border: `1px solid ${C.seam}`,
+            borderLeft: `2px solid ${C.volt}`,
+            padding: "48px 20px", textAlign: "center",
+            display: "flex", flexDirection: "column", alignItems: "center", gap: 14,
+          }}
+        >
+          <div style={{
+            width: 48, height: 48, background: tint(C.volt, 8),
+            border: `1px solid ${tint(C.volt, 16)}`,
+            display: "flex", alignItems: "center", justifyContent: "center",
+          }}>
+            <Ic n="bar" sz={22} col={C.volt} />
+          </div>
+          <div>
+            <div style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 20, fontWeight: 700, lineHeight: 1.1 }}>
+              No workout data yet
             </div>
-            <div>
-              <p className="font-semibold text-lg">No workout data yet</p>
-              <p className="text-sm text-muted-foreground mt-1">Complete workouts to see your analytics here</p>
+            <div style={{ color: C.t4, fontSize: 12, marginTop: 6, fontFamily: "'DM Sans',sans-serif" }}>
+              Complete workouts to see your analytics here
             </div>
-          </CardContent>
-        </Card>
+          </div>
+        </div>
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3">

@@ -1,12 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState, useMemo } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Exercise, SetLog } from "@shared/schema";
-import { Dumbbell, Search, ChevronDown, ChevronUp, X, Video, Info, ArrowRight, ExternalLink } from "lucide-react";
+import { C, Ic, Label, tint } from "@/lib/volt";
 
 import imgChest from "@/assets/images/exercise-chest.webp";
 import imgBack from "@/assets/images/exercise-back.webp";
@@ -76,12 +72,19 @@ const MUSCLE_GROUP_TEXT_COLORS: Record<string, string> = {
   full_body: "text-fuchsia-500",
 };
 
+const MUSCLE_DOT_HEX: Record<string, string> = {
+  chest: "#ef4444", back: C.volt, shoulders: "#f59e0b", quads: C.emerald,
+  hamstrings: "#14b8a6", glutes: "#ec4899", biceps: "#8b5cf6",
+  triceps: "#6366f1", core: "#facc15", calves: "#84cc16",
+  traps: "#06b6d4", forearms: "#f59e0b", full_body: "#d946ef",
+};
+
 function MuscleGroupDot({ muscleGroup }: { muscleGroup: string }) {
-  const colorClass = MUSCLE_GROUP_COLORS[muscleGroup] || "bg-gray-500";
+  const color = MUSCLE_DOT_HEX[muscleGroup] || C.t4;
   return (
     <span
-      className={`inline-block w-2.5 h-2.5 rounded-full shrink-0 ${colorClass}`}
       data-testid={`dot-muscle-${muscleGroup}`}
+      style={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", background: color, flexShrink: 0 }}
     />
   );
 }
@@ -137,26 +140,27 @@ function ExerciseHistory({ exerciseId }: { exerciseId: number }) {
 
   if (!showHistory) {
     return (
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={(e) => {
-          e.stopPropagation();
-          setShowHistory(true);
-        }}
+      <button
+        onClick={(e) => { e.stopPropagation(); setShowHistory(true); }}
         data-testid={`button-view-history-${exerciseId}`}
+        style={{
+          display: "inline-flex", alignItems: "center", gap: 6,
+          padding: "6px 10px", background: "transparent",
+          border: `1px solid ${C.seam}`, color: C.t2, cursor: "pointer",
+          fontSize: 11, fontWeight: 600, fontFamily: "'DM Sans',sans-serif",
+        }}
       >
-        <Info className="h-3.5 w-3.5 mr-1.5" />
+        <Ic n="activity" sz={12} col={C.t3} />
         View History
-      </Button>
+      </button>
     );
   }
 
   if (isLoading) {
     return (
-      <div className="space-y-1.5" data-testid={`history-loading-${exerciseId}`}>
-        <p className="text-xs font-medium">Recent Sets</p>
-        {[1, 2, 3].map(i => <Skeleton key={i} className="h-5 w-full" />)}
+      <div data-testid={`history-loading-${exerciseId}`}>
+        <Label style={{ marginBottom: 8 }}>Recent Sets</Label>
+        {[1, 2, 3].map(i => <Skeleton key={i} className="h-5 w-full mb-1" />)}
       </div>
     );
   }
@@ -164,23 +168,29 @@ function ExerciseHistory({ exerciseId }: { exerciseId: number }) {
   if (!lastSets || lastSets.length === 0) {
     return (
       <div data-testid={`history-empty-${exerciseId}`}>
-        <p className="text-xs font-medium mb-1">Recent Sets</p>
-        <p className="text-xs text-muted-foreground">No logged sets yet</p>
+        <Label style={{ marginBottom: 6 }}>Recent Sets</Label>
+        <div style={{ color: C.t4, fontSize: 12, fontFamily: "'DM Sans',sans-serif" }}>No logged sets yet</div>
       </div>
     );
   }
 
   return (
     <div data-testid={`history-sets-${exerciseId}`}>
-      <p className="text-xs font-medium mb-1.5">Recent Sets</p>
-      <div className="space-y-1">
-        {lastSets.slice(0, 5).map((set, i) => (
+      <Label style={{ marginBottom: 8 }}>Recent Sets</Label>
+      <div>
+        {lastSets.slice(0, 5).map((set, i, arr) => (
           <div
             key={set.id || i}
-            className="flex items-center gap-3 text-xs text-muted-foreground py-1 border-b border-border last:border-0"
             data-testid={`history-set-${exerciseId}-${i}`}
+            style={{
+              display: "flex", alignItems: "center", gap: 14,
+              padding: "6px 0",
+              borderBottom: i < arr.length - 1 ? `1px solid ${C.seam}` : "none",
+              fontSize: 12, color: C.t3, fontFamily: "'DM Sans',sans-serif",
+              fontVariantNumeric: "tabular-nums",
+            }}
           >
-            <span className="font-medium text-foreground">Set {set.setNumber}</span>
+            <span style={{ color: C.t1, fontWeight: 600 }}>Set {set.setNumber}</span>
             <span>{set.weight ? `${set.weight} lbs` : "--"}</span>
             <span>{set.reps ? `${set.reps} reps` : "--"}</span>
             {set.rpe ? <span>RPE {set.rpe}</span> : null}
@@ -262,171 +272,204 @@ export default function ExercisesPage() {
     );
   }
 
+  const chipBase = (active: boolean): React.CSSProperties => ({
+    display: "inline-flex", alignItems: "center", gap: 6,
+    padding: "6px 10px", cursor: "pointer", flexShrink: 0,
+    background: active ? C.volt : C.ink2,
+    color: active ? "#000" : C.t2,
+    border: active ? `1px solid ${C.volt}` : `1px solid ${C.seam}`,
+    fontSize: 11, fontWeight: 700,
+    letterSpacing: 0.4, fontFamily: "'DM Sans',sans-serif",
+  });
+
   return (
-    <div className="p-4 pb-24 space-y-4 max-w-lg mx-auto">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-black tracking-tight" data-testid="text-exercises-title">Exercises</h1>
-        <p className="text-sm text-muted-foreground">{exercises?.length || 0} exercises in the library</p>
+    <div style={{ padding: "16px 20px 96px", maxWidth: 512, margin: "0 auto", display: "flex", flexDirection: "column", gap: 16 }}>
+      <div>
+        <h1
+          data-testid="text-exercises-title"
+          style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 28, fontWeight: 700, lineHeight: 1.1, letterSpacing: -0.5 }}
+        >Exercises</h1>
+        <div style={{ color: C.t3, fontSize: 13, marginTop: 4, fontFamily: "'DM Sans',sans-serif" }}>
+          {exercises?.length || 0} exercises in the library
+        </div>
       </div>
 
-      <div className="relative">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-        <Input
+      <div style={{ position: "relative" }}>
+        <div style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)" }}>
+          <Ic n="grip" sz={14} col={C.t4} />
+        </div>
+        <input
           placeholder="Search exercises..."
           value={search}
           onChange={e => setSearch(e.target.value)}
-          className="pl-9"
           data-testid="input-search-exercises"
+          style={{
+            width: "100%", padding: "10px 36px 10px 34px",
+            background: C.ink2, border: `1px solid ${C.seam}`,
+            color: C.t1, fontSize: 13, fontFamily: "'DM Sans',sans-serif",
+            outline: "none",
+          }}
         />
         {search && (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7"
+          <button
             onClick={() => setSearch("")}
             data-testid="button-clear-search"
+            style={{
+              position: "absolute", right: 6, top: "50%", transform: "translateY(-50%)",
+              width: 26, height: 26, background: "transparent", border: "none", cursor: "pointer",
+              display: "flex", alignItems: "center", justifyContent: "center",
+            }}
           >
-            <X className="h-3 w-3" />
-          </Button>
+            <Ic n="close" sz={12} col={C.t3} />
+          </button>
         )}
       </div>
 
-      <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-hide flex-wrap">
-        <Button
-          variant={selectedMuscle === null ? "default" : "outline"}
-          size="sm"
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        <button
           onClick={() => setSelectedMuscle(null)}
           data-testid="button-filter-all"
+          style={chipBase(selectedMuscle === null)}
         >
           All
-        </Button>
+        </button>
         {muscleGroups.map(mg => (
-          <Button
+          <button
             key={mg}
-            variant={selectedMuscle === mg ? "default" : "outline"}
-            size="sm"
             onClick={() => setSelectedMuscle(mg === selectedMuscle ? null : mg)}
             data-testid={`button-filter-${mg}`}
+            style={chipBase(selectedMuscle === mg)}
           >
             <MuscleGroupDot muscleGroup={mg} />
             {MUSCLE_GROUP_LABELS[mg] || mg}
-          </Button>
+          </button>
         ))}
       </div>
 
-      <p className="text-xs text-muted-foreground">{filtered.length} exercise{filtered.length !== 1 ? "s" : ""}</p>
+      <Label>{filtered.length} exercise{filtered.length !== 1 ? "s" : ""}</Label>
 
-      <div className="space-y-2">
+      <div style={{ display: "flex", flexDirection: "column", gap: 1, background: C.seam, border: `1px solid ${C.seam}` }}>
         {filtered.map(exercise => {
           const isExpanded = expandedId === exercise.id;
+          const dotColor = MUSCLE_DOT_HEX[exercise.muscleGroup.toLowerCase().replace(/\s+/g, "_")] || C.t4;
           return (
-            <Card
+            <div
               key={exercise.id}
-              className="cursor-pointer hover-elevate"
-              onClick={() => setExpandedId(isExpanded ? null : exercise.id)}
-              data-testid={`card-exercise-${exercise.id}`}
+              style={{ background: C.ink2 }}
             >
-              <CardHeader className="py-3 pb-2">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0">
-                      <img
-                        src={MUSCLE_IMAGES[exercise.muscleGroup] || imgDefault}
-                        alt={exercise.muscleGroup}
-                        className="w-full h-full object-cover"
-                        loading="lazy"
-                      />
-                    </div>
-                    <div className="min-w-0">
-                      <CardTitle className="text-sm truncate">{exercise.name}</CardTitle>
-                      <p className="text-[10px] text-muted-foreground capitalize">{exercise.muscleGroup.replace(/_/g, " ")}</p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    {isExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-                  </div>
-                </div>
-              </CardHeader>
-              <div
-                className="overflow-hidden transition-all duration-300 ease-in-out"
+              <button
+                onClick={() => setExpandedId(isExpanded ? null : exercise.id)}
+                data-testid={`card-exercise-${exercise.id}`}
                 style={{
-                  maxHeight: isExpanded ? "1000px" : "0px",
-                  opacity: isExpanded ? 1 : 0,
+                  width: "100%", display: "flex", alignItems: "center", gap: 12,
+                  padding: "12px 14px", background: "none", border: "none",
+                  cursor: "pointer", textAlign: "left",
                 }}
               >
-                <CardContent className="pt-0 space-y-3">
-                  <div className="flex gap-2 flex-wrap">
-                    <Badge variant="outline" data-testid={`badge-equipment-${exercise.id}`}>
-                      <Dumbbell className="h-3 w-3 mr-1" />
+                <div style={{ width: 3, height: 36, background: dotColor, flexShrink: 0 }} />
+                <div style={{ width: 40, height: 40, overflow: "hidden", flexShrink: 0 }}>
+                  <img
+                    src={MUSCLE_IMAGES[exercise.muscleGroup] || imgDefault}
+                    alt={exercise.muscleGroup}
+                    loading="lazy"
+                    style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                  />
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{
+                    color: C.t1, fontSize: 14, fontWeight: 700,
+                    fontFamily: "'DM Sans',sans-serif",
+                    whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
+                  }}>{exercise.name}</div>
+                  <div style={{
+                    color: C.t4, fontSize: 9, fontWeight: 600, letterSpacing: 1.5,
+                    textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+                    marginTop: 3,
+                  }}>{exercise.muscleGroup.replace(/_/g, " ")}</div>
+                </div>
+                <Ic n="chevD" sz={12} col={C.t4} sx={{ transform: isExpanded ? "rotate(180deg)" : "none", transition: "transform 0.2s" }} />
+              </button>
+
+              {isExpanded && (
+                <div style={{ padding: "0 14px 16px 30px", display: "flex", flexDirection: "column", gap: 12 }}>
+                  <div style={{ height: 1, background: C.seam }} />
+
+                  <div>
+                    <span
+                      data-testid={`badge-equipment-${exercise.id}`}
+                      style={{
+                        display: "inline-flex", alignItems: "center", gap: 5,
+                        padding: "3px 8px", border: `1px solid ${C.seam}`,
+                        color: C.t3, fontSize: 10, fontWeight: 600,
+                        letterSpacing: 0.6, fontFamily: "'DM Sans',sans-serif",
+                      }}
+                    >
+                      <Ic n="trophy" sz={10} col={C.t4} />
                       {exercise.equipment}
-                    </Badge>
+                    </span>
                   </div>
 
                   <MuscleGroupIndicator muscleGroup={exercise.muscleGroup} />
 
                   {exercise.description && (
-                    <p className="text-sm text-muted-foreground" data-testid={`text-description-${exercise.id}`}>{exercise.description}</p>
+                    <div
+                      data-testid={`text-description-${exercise.id}`}
+                      style={{ color: C.t3, fontSize: 13, lineHeight: 1.5, fontFamily: "'DM Sans',sans-serif" }}
+                    >{exercise.description}</div>
                   )}
 
-                  {exercise.instructions && (
-                    <div data-testid={`section-form-cues-${exercise.id}`}>
-                      <div className="flex items-center gap-1.5 mb-1.5">
-                        <Info className="h-3.5 w-3.5 text-muted-foreground" />
-                        <p className="text-xs font-medium">Form Cues</p>
-                      </div>
-                      <ul className="space-y-1 list-disc list-inside">
+                  <div data-testid={`section-form-cues-${exercise.id}`}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
+                      <Ic n="activity" sz={12} col={C.t4} />
+                      <Label>Form Cues</Label>
+                    </div>
+                    {exercise.instructions && (
+                      <ul style={{ margin: 0, paddingLeft: 16, marginBottom: 8 }}>
                         {parseFormCues(exercise.instructions).map((cue, i) => (
                           <li
                             key={i}
-                            className="text-sm text-muted-foreground leading-relaxed"
                             data-testid={`text-cue-${exercise.id}-${i}`}
-                          >
-                            {cue}
-                          </li>
+                            style={{ color: C.t3, fontSize: 12, lineHeight: 1.5, fontFamily: "'DM Sans',sans-serif" }}
+                          >{cue}</li>
                         ))}
                       </ul>
-                      <div className="flex gap-1.5 flex-wrap mt-2">
-                        {getFormCuesForMuscle(exercise.muscleGroup).map((cue, i) => (
-                          <Badge key={i} variant="outline" className="text-[10px]" data-testid={`badge-form-cue-${exercise.id}-${i}`}>
-                            {cue}
-                          </Badge>
-                        ))}
-                      </div>
+                    )}
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      {getFormCuesForMuscle(exercise.muscleGroup).map((cue, i) => (
+                        <span
+                          key={i}
+                          data-testid={`badge-form-cue-${exercise.id}-${i}`}
+                          style={{
+                            padding: "2px 6px", border: `1px solid ${C.seam}`,
+                            color: C.t3, fontSize: 10, fontFamily: "'DM Sans',sans-serif",
+                          }}
+                        >{cue}</span>
+                      ))}
                     </div>
-                  )}
-
-                  {!exercise.instructions && (
-                    <div data-testid={`section-form-cues-${exercise.id}`}>
-                      <div className="flex items-center gap-1.5 mb-1.5">
-                        <Info className="h-3.5 w-3.5 text-muted-foreground" />
-                        <p className="text-xs font-medium">Form Cues</p>
-                      </div>
-                      <div className="flex gap-1.5 flex-wrap">
-                        {getFormCuesForMuscle(exercise.muscleGroup).map((cue, i) => (
-                          <Badge key={i} variant="outline" className="text-[10px]" data-testid={`badge-form-cue-${exercise.id}-${i}`}>
-                            {cue}
-                          </Badge>
-                        ))}
-                      </div>
-                    </div>
-                  )}
+                  </div>
 
                   {exercise.notes && (
-                    <p className="text-sm text-muted-foreground" data-testid={`text-notes-${exercise.id}`}>{exercise.notes}</p>
+                    <div
+                      data-testid={`text-notes-${exercise.id}`}
+                      style={{ color: C.t4, fontSize: 12, fontStyle: "italic", fontFamily: "'DM Sans',sans-serif" }}
+                    >{exercise.notes}</div>
                   )}
 
                   {exercise.alternatives && exercise.alternatives.length > 0 && (
                     <div data-testid={`section-alternatives-${exercise.id}`}>
-                      <p className="text-xs font-medium mb-1.5">Alternative Exercises</p>
-                      <div className="space-y-1">
-                        {exercise.alternatives.map((alt, i) => (
+                      <Label style={{ marginBottom: 8 }}>Alternative Exercises</Label>
+                      <div>
+                        {exercise.alternatives.map((alt, i, arr) => (
                           <div
                             key={i}
-                            className="flex items-center gap-2 py-1 border-b border-border last:border-0"
                             data-testid={`alt-exercise-${exercise.id}-${i}`}
+                            style={{
+                              display: "flex", alignItems: "center", gap: 8, padding: "5px 0",
+                              borderBottom: i < arr.length - 1 ? `1px solid ${C.seam}` : "none",
+                            }}
                           >
-                            <ArrowRight className="h-3 w-3 text-muted-foreground shrink-0" />
-                            <span className="text-sm">{alt}</span>
+                            <Ic n="arrow" sz={11} col={C.t4} />
+                            <span style={{ color: C.t2, fontSize: 12, fontFamily: "'DM Sans',sans-serif" }}>{alt}</span>
                           </div>
                         ))}
                       </div>
@@ -434,31 +477,41 @@ export default function ExercisesPage() {
                   )}
 
                   {exercise.videoUrl && (
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <Badge variant="secondary" className="text-[10px]" data-testid={`badge-demo-${exercise.id}`}>
-                        <Video className="h-3 w-3 mr-1" />
-                        Demo
-                      </Badge>
-                      <Button
-                        variant="outline"
-                        size="sm"
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <span
+                        data-testid={`badge-demo-${exercise.id}`}
+                        style={{
+                          display: "inline-flex", alignItems: "center", gap: 5,
+                          padding: "3px 8px", background: tint(C.volt, 8),
+                          border: `1px solid ${tint(C.volt, 16)}`, color: C.volt,
+                          fontSize: 10, fontWeight: 700, letterSpacing: 0.6,
+                          textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+                        }}
+                      >Demo</span>
+                      <button
                         onClick={(e) => {
                           e.stopPropagation();
                           window.open(exercise.videoUrl!, "_blank", "noopener,noreferrer");
                         }}
                         data-testid={`button-video-${exercise.id}`}
+                        style={{
+                          display: "inline-flex", alignItems: "center", gap: 6,
+                          padding: "6px 10px", background: "transparent",
+                          border: `1px solid ${C.seam}`, color: C.t2, cursor: "pointer",
+                          fontSize: 11, fontWeight: 600, fontFamily: "'DM Sans',sans-serif",
+                        }}
                       >
-                        <Video className="h-3.5 w-3.5 mr-1.5" />
+                        <Ic n="activity" sz={11} col={C.t3} />
                         Watch Form Guide
-                        <ExternalLink className="h-3 w-3 ml-1" />
-                      </Button>
+                        <Ic n="arrow" sz={10} col={C.t4} />
+                      </button>
                     </div>
                   )}
 
                   <ExerciseHistory exerciseId={exercise.id} />
-                </CardContent>
-              </div>
-            </Card>
+                </div>
+              )}
+            </div>
           );
         })}
       </div>
