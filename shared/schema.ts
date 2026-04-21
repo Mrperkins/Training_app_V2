@@ -275,6 +275,8 @@ export const nutritionLogs = pgTable("nutrition_logs", {
   carbsG: real("carbs_g"),
   fatG: real("fat_g"),
   mealType: text("meal_type"),
+  loggedBy: text("logged_by").notNull().default("athlete"),
+  source: text("source").notNull().default("manual"),
   createdAt: timestamp("created_at").defaultNow(),
 });
 
@@ -541,6 +543,39 @@ export const microSessions = pgTable("micro_sessions", {
 export const insertMicroSessionSchema = createInsertSchema(microSessions).omit({ id: true, createdAt: true, completedAt: true, workoutLogId: true });
 export type MicroSession = typeof microSessions.$inferSelect;
 export type InsertMicroSession = z.infer<typeof insertMicroSessionSchema>;
+
+export const userSupplements = pgTable("user_supplements", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  name: text("name").notNull(),
+  dose: text("dose"),
+  schedule: text("schedule"),
+  timing: text("timing"),
+  notes: text("notes"),
+  isActive: boolean("is_active").notNull().default(true),
+  insightText: text("insight_text"),
+  insightUpdatedAt: timestamp("insight_updated_at"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const supplementLogs = pgTable("supplement_logs", {
+  id: serial("id").primaryKey(),
+  userSupplementId: integer("user_supplement_id").notNull().references(() => userSupplements.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull(),
+  logDate: text("log_date").notNull(),
+  takenAt: timestamp("taken_at").defaultNow(),
+}, (t) => [
+  unique("supplement_log_daily_unique").on(t.userSupplementId, t.logDate),
+]);
+
+export const insertUserSupplementSchema = createInsertSchema(userSupplements).omit({
+  id: true, createdAt: true, insightText: true, insightUpdatedAt: true,
+});
+export const insertSupplementLogSchema = createInsertSchema(supplementLogs).omit({ id: true, takenAt: true });
+export type UserSupplement = typeof userSupplements.$inferSelect;
+export type InsertUserSupplement = z.infer<typeof insertUserSupplementSchema>;
+export type SupplementLog = typeof supplementLogs.$inferSelect;
+export type InsertSupplementLog = z.infer<typeof insertSupplementLogSchema>;
 
 export const messageThreads = pgTable("message_threads", {
   id: serial("id").primaryKey(),

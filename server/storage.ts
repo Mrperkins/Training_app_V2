@@ -8,7 +8,7 @@ import {
   coachProfiles, coachClients, clientInvites, coachAssignments, coachAiReports, coachPayments, coachAlerts, coachBriefings,
   progressionSuggestions, clientProgramTargets, clientNotifications,
   messageThreads, clientMessages, broadcasts, broadcastDeliveries,
-  nonScaleVictories, microSessions,
+  nonScaleVictories, microSessions, userSupplements, supplementLogs,
   type Exercise, type InsertExercise,
   type Program, type InsertProgram,
   type ProgramWorkout, type InsertProgramWorkout,
@@ -44,6 +44,8 @@ import {
   type BroadcastDelivery,
   type NonScaleVictory, type InsertNonScaleVictory,
   type MicroSession, type InsertMicroSession,
+  type UserSupplement, type InsertUserSupplement,
+  type SupplementLog, type InsertSupplementLog,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -89,6 +91,7 @@ export interface IStorage {
   deleteBodyComposition(id: number): Promise<void>;
 
   getDailyCheckIns(userId: string): Promise<DailyCheckIn[]>;
+  getRecentCheckIns(userId: string, days: number): Promise<DailyCheckIn[]>;
   getLatestCheckIn(userId: string): Promise<DailyCheckIn | undefined>;
   createDailyCheckIn(entry: InsertDailyCheckIn): Promise<DailyCheckIn>;
   deleteDailyCheckIn(id: number): Promise<void>;
@@ -213,6 +216,15 @@ export interface IStorage {
   getMicroSession(id: number, userId: string): Promise<MicroSession | undefined>;
   completeMicroSession(id: number, userId: string, workoutLogId: number): Promise<MicroSession>;
   getRecentMicroSessions(userId: string, limit?: number): Promise<MicroSession[]>;
+
+  getUserSupplements(userId: string): Promise<UserSupplement[]>;
+  getUserSupplement(id: number): Promise<UserSupplement | undefined>;
+  createUserSupplement(data: InsertUserSupplement): Promise<UserSupplement>;
+  updateUserSupplement(id: number, userId: string, data: Partial<UserSupplement>): Promise<UserSupplement>;
+  deleteUserSupplement(id: number, userId: string): Promise<void>;
+  logSupplementTaken(data: InsertSupplementLog): Promise<SupplementLog | undefined>;
+  getSupplementLogs(userSupplementId: number, sinceDate?: string): Promise<SupplementLog[]>;
+  getRecentSupplementLogs(userId: string, sinceDate: string): Promise<SupplementLog[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -397,6 +409,14 @@ export class DatabaseStorage implements IStorage {
 
   async getDailyCheckIns(userId: string): Promise<DailyCheckIn[]> {
     return db.select().from(dailyCheckIns).where(eq(dailyCheckIns.userId, userId)).orderBy(desc(dailyCheckIns.recordedAt));
+  }
+
+  async getRecentCheckIns(userId: string, days: number): Promise<DailyCheckIn[]> {
+    const since = new Date();
+    since.setDate(since.getDate() - days);
+    return db.select().from(dailyCheckIns)
+      .where(and(eq(dailyCheckIns.userId, userId), sql`${dailyCheckIns.recordedAt} >= ${since}`))
+      .orderBy(desc(dailyCheckIns.recordedAt));
   }
 
   async getLatestCheckIn(userId: string): Promise<DailyCheckIn | undefined> {
@@ -1128,6 +1148,51 @@ export class DatabaseStorage implements IStorage {
       .where(eq(microSessions.userId, userId))
       .orderBy(desc(microSessions.createdAt))
       .limit(limit);
+  }
+
+  async getUserSupplements(userId: string): Promise<UserSupplement[]> {
+    return db.select().from(userSupplements)
+      .where(eq(userSupplements.userId, userId))
+      .orderBy(desc(userSupplements.createdAt));
+  }
+
+  async getUserSupplement(id: number): Promise<UserSupplement | undefined> {
+    const [s] = await db.select().from(userSupplements).where(eq(userSupplements.id, id));
+    return s;
+  }
+
+  async createUserSupplement(data: InsertUserSupplement): Promise<UserSupplement> {
+    const [created] = await db.insert(userSupplements).values(data).returning();
+    return created;
+  }
+
+  async updateUserSupplement(id: number, userId: string, data: Partial<UserSupplement>): Promise<UserSupplement> {
+    const [updated] = await db.update(userSupplements).set(data)
+      .where(and(eq(userSupplements.id, id), eq(userSupplements.userId, userId)))
+      .returning();
+    return updated;
+  }
+
+  async deleteUserSupplement(id: number, userId: string): Promise<void> {
+    await db.delete(userSupplements)
+      .where(and(eq(userSupplements.id, id), eq(userSupplements.userId, userId)));
+  }
+
+  async logSupplementTaken(data: InsertSupplementLog): Promise<SupplementLog | undefined> {
+    const [created] = await db.insert(supplementLogs).values(data).onConflictDoNothing().returning();
+    return created;
+  }
+
+  async getSupplementLogs(userSupplementId: number, sinceDate?: string): Promise<SupplementLog[]> {
+    const conds = [eq(supplementLogs.userSupplementId, userSupplementId)];
+    if (sinceDate) conds.push(sql`${supplementLogs.logDate} >= ${sinceDate}`);
+    return db.select().from(supplementLogs).where(and(...conds)).orderBy(desc(supplementLogs.logDate));
+  }
+
+  async getRecentSupplementLogs(userId: string, sinceDate: string): Promise<SupplementLog[]> {
+    return db.select().from(supplementLogs)
+      .where(and(eq(supplementLogs.userId, userId), sql`${supplementLogs.logDate} >= ${sinceDate}`))
+      .orderBy(desc(supplementLogs.logDate));
   }
 }
 

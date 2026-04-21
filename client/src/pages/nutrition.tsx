@@ -1,14 +1,20 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { useState } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useState, useRef } from "react";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Progress } from "@/components/ui/progress";
+import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { Apple, Utensils, Plus, Trash2, ChevronLeft, ChevronRight, Flame, UtensilsCrossed } from "lucide-react";
+import {
+  Camera, Plus, Trash2, ChevronLeft, ChevronRight, Cpu, Check, Leaf,
+  Pill, ShieldCheck, Sparkles, ChevronDown, ChevronUp,
+} from "lucide-react";
+import type { UserSupplement } from "@shared/schema";
 
 interface NutritionLog {
   id: number;
@@ -19,6 +25,8 @@ interface NutritionLog {
   carbsG: number | null;
   fatG: number | null;
   mealType: string | null;
+  loggedBy: string;
+  source: string;
   createdAt: string;
 }
 
@@ -29,43 +37,63 @@ interface UserProfile {
   recommendedFatG: number | null;
 }
 
+interface QuickAddItem {
+  foodName: string;
+  calories: number;
+  proteinG: number | null;
+  carbsG: number | null;
+  fatG: number | null;
+  mealType: string;
+  count: number;
+}
+
+interface SupplementWithStatus extends UserSupplement {
+  takenToday: boolean;
+}
+
+interface PhotoAnalysisResult {
+  foodName: string;
+  calories: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+  context: string;
+}
+
 const MEAL_ORDER = ["Breakfast", "Lunch", "Dinner", "Snack"];
 
-function formatDate(dateStr: string): string {
-  const d = new Date(dateStr + "T00:00:00");
-  return d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+function getTodayStr() { return new Date().toISOString().split("T")[0]; }
+function shiftDate(s: string, d: number) {
+  const dt = new Date(s + "T00:00:00"); dt.setDate(dt.getDate() + d);
+  return dt.toISOString().split("T")[0];
+}
+function fileToBase64(file: File): Promise<{ base64: string; mediaType: string }> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = reader.result as string;
+      const [meta, b64] = result.split(",");
+      const mt = /data:([^;]+)/.exec(meta)?.[1] || "image/jpeg";
+      resolve({ base64: b64, mediaType: mt });
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
 }
 
-function getTodayStr(): string {
-  return new Date().toISOString().split("T")[0];
-}
-
-function shiftDate(dateStr: string, delta: number): string {
-  const d = new Date(dateStr + "T00:00:00");
-  d.setDate(d.getDate() + delta);
-  return d.toISOString().split("T")[0];
-}
-
-function MacroBar({ label, consumed, target, color }: {
-  label: string;
-  consumed: number;
-  target: number;
-  color: string;
+function MacroRing({ label, cur, target, color, testId }: {
+  label: string; cur: number; target: number; color: string; testId: string;
 }) {
-  const pct = target > 0 ? Math.min((consumed / target) * 100, 100) : 0;
+  const pct = target > 0 ? Math.min(100, (cur / target) * 100) : 0;
   return (
-    <div className="space-y-1" data-testid={`macro-bar-${label.toLowerCase()}`}>
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-medium">{label}</span>
-        <span className="text-xs text-muted-foreground">
-          {Math.round(consumed)} / {target}{label === "Calories" ? "" : "g"}
-        </span>
+    <div className="flex-1 rounded-xl border bg-card p-3" data-testid={testId}>
+      <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</div>
+      <div className="mb-2 flex items-baseline gap-1">
+        <span className="font-bebas text-2xl leading-none" style={{ color }} data-testid={`${testId}-current`}>{Math.round(cur)}</span>
+        <span className="text-[11px] text-muted-foreground">/ {target}{label === "Calories" ? "" : "g"}</span>
       </div>
-      <div className="h-2 w-full rounded-full bg-muted/50 overflow-hidden">
-        <div
-          className="h-full rounded-full transition-all duration-500"
-          style={{ width: `${pct}%`, backgroundColor: color }}
-        />
+      <div className="h-1 w-full overflow-hidden rounded-full bg-muted/40">
+        <div className="h-full rounded-full transition-all duration-500" style={{ width: `${pct}%`, backgroundColor: color }} />
       </div>
     </div>
   );
@@ -74,12 +102,27 @@ function MacroBar({ label, consumed, target, color }: {
 export default function NutritionPage() {
   const { toast } = useToast();
   const [selectedDate, setSelectedDate] = useState(getTodayStr());
+  const [photoOpen, setPhotoOpen] = useState(false);
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [photoResult, setPhotoResult] = useState<PhotoAnalysisResult | null>(null);
+  const [photoMealType, setPhotoMealType] = useState("Lunch");
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [manualOpen, setManualOpen] = useState(false);
   const [foodName, setFoodName] = useState("");
   const [calories, setCalories] = useState("");
   const [proteinG, setProteinG] = useState("");
   const [carbsG, setCarbsG] = useState("");
   const [fatG, setFatG] = useState("");
   const [mealType, setMealType] = useState("Breakfast");
+
+  const [suppOpen, setSuppOpen] = useState(false);
+  const [suppName, setSuppName] = useState("");
+  const [suppDose, setSuppDose] = useState("");
+  const [suppTiming, setSuppTiming] = useState("");
+  const [suppSchedule, setSuppSchedule] = useState("Daily");
+  const [suppExpanded, setSuppExpanded] = useState(true);
 
   const { data: logs, isLoading: logsLoading } = useQuery<NutritionLog[]>({
     queryKey: ["/api/nutrition-logs", selectedDate],
@@ -89,309 +132,479 @@ export default function NutritionPage() {
       return res.json();
     },
   });
-
-  const { data: profile, isLoading: profileLoading } = useQuery<UserProfile>({
-    queryKey: ["/api/user-profile"],
+  const { data: profile } = useQuery<UserProfile>({ queryKey: ["/api/user-profile"] });
+  const { data: quickAdd } = useQuery<{ bucket: string; items: QuickAddItem[] }>({
+    queryKey: ["/api/nutrition/quick-add"],
+  });
+  const { data: supplements, isLoading: suppLoading } = useQuery<SupplementWithStatus[]>({
+    queryKey: ["/api/supplements"],
   });
 
-  const addMutation = useMutation({
-    mutationFn: async () => {
-      await apiRequest("POST", "/api/nutrition-logs", {
-        logDate: selectedDate,
-        foodName,
-        calories: parseInt(calories),
-        proteinG: proteinG ? parseFloat(proteinG) : null,
-        carbsG: carbsG ? parseFloat(carbsG) : null,
-        fatG: fatG ? parseFloat(fatG) : null,
-        mealType,
-      });
+  const addLogMutation = useMutation({
+    mutationFn: async (payload: Partial<NutritionLog> & { logDate: string; foodName: string; calories: number; mealType: string; source: string }) => {
+      await apiRequest("POST", "/api/nutrition-logs", payload);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/nutrition-logs", selectedDate] });
-      toast({ title: "Food added", description: `${foodName} logged successfully.` });
-      setFoodName("");
-      setCalories("");
-      setProteinG("");
-      setCarbsG("");
-      setFatG("");
+      queryClient.invalidateQueries({ queryKey: ["/api/nutrition/quick-add"] });
     },
-    onError: () => {
-      toast({ title: "Error", description: "Failed to add food entry.", variant: "destructive" });
-    },
+    onError: () => toast({ title: "Failed to add meal", variant: "destructive" }),
   });
 
   const deleteMutation = useMutation({
-    mutationFn: async (id: number) => {
-      await apiRequest("DELETE", `/api/nutrition-logs/${id}`);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/nutrition-logs", selectedDate] });
-      toast({ title: "Entry deleted" });
-    },
-    onError: () => {
-      toast({ title: "Error", description: "Failed to delete entry.", variant: "destructive" });
-    },
+    mutationFn: async (id: number) => { await apiRequest("DELETE", `/api/nutrition-logs/${id}`); },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/nutrition-logs", selectedDate] }),
   });
 
-  const totalCalories = logs?.reduce((s, l) => s + l.calories, 0) ?? 0;
-  const totalProtein = logs?.reduce((s, l) => s + (l.proteinG ?? 0), 0) ?? 0;
-  const totalCarbs = logs?.reduce((s, l) => s + (l.carbsG ?? 0), 0) ?? 0;
-  const totalFat = logs?.reduce((s, l) => s + (l.fatG ?? 0), 0) ?? 0;
+  const addSupplementMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("POST", "/api/supplements", {
+        name: suppName, dose: suppDose, schedule: suppSchedule, timing: suppTiming, isActive: true,
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/supplements"] });
+      setSuppName(""); setSuppDose(""); setSuppTiming(""); setSuppOpen(false);
+      toast({ title: "Supplement added" });
+    },
+    onError: () => toast({ title: "Failed to add supplement", variant: "destructive" }),
+  });
 
-  const targetCalories = profile?.recommendedCalories ?? 2000;
-  const targetProtein = profile?.recommendedProteinG ?? 150;
-  const targetCarbs = profile?.recommendedCarbsG ?? 250;
-  const targetFat = profile?.recommendedFatG ?? 65;
+  const logSupplementMutation = useMutation({
+    mutationFn: async (id: number) => { await apiRequest("POST", `/api/supplements/${id}/log`); },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/supplements"] }),
+  });
+
+  const deleteSupplementMutation = useMutation({
+    mutationFn: async (id: number) => { await apiRequest("DELETE", `/api/supplements/${id}`); },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/supplements"] }),
+  });
+
+  const handlePhotoSelect = async (file: File) => {
+    setPhotoFile(file);
+    setPhotoResult(null);
+    const reader = new FileReader();
+    reader.onload = () => setPhotoPreview(reader.result as string);
+    reader.readAsDataURL(file);
+  };
+
+  const analyzePhoto = async () => {
+    if (!photoFile) return;
+    setAnalyzing(true);
+    try {
+      const { base64, mediaType } = await fileToBase64(photoFile);
+      const res = await apiRequest("POST", "/api/nutrition/photo-analyze", {
+        imageBase64: base64,
+        mediaType: ["image/jpeg", "image/png", "image/webp"].includes(mediaType) ? mediaType : "image/jpeg",
+      });
+      const data = (await res.json()) as PhotoAnalysisResult;
+      setPhotoResult(data);
+    } catch (e) {
+      toast({ title: "Analysis failed", description: e instanceof Error ? e.message : "Try again", variant: "destructive" });
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
+  const confirmPhotoLog = () => {
+    if (!photoResult) return;
+    addLogMutation.mutate({
+      logDate: selectedDate,
+      foodName: photoResult.foodName,
+      calories: photoResult.calories,
+      proteinG: photoResult.proteinG,
+      carbsG: photoResult.carbsG,
+      fatG: photoResult.fatG,
+      mealType: photoMealType,
+      source: "photo",
+    }, {
+      onSuccess: () => {
+        toast({ title: "Meal logged from photo" });
+        setPhotoOpen(false); setPhotoFile(null); setPhotoPreview(null); setPhotoResult(null);
+      },
+    });
+  };
+
+  const handleQuickAdd = (item: QuickAddItem) => {
+    addLogMutation.mutate({
+      logDate: selectedDate,
+      foodName: item.foodName,
+      calories: item.calories,
+      proteinG: item.proteinG,
+      carbsG: item.carbsG,
+      fatG: item.fatG,
+      mealType: item.mealType,
+      source: "quick-add",
+    }, {
+      onSuccess: () => toast({ title: `${item.foodName} added` }),
+    });
+  };
+
+  const handleManualSubmit = () => {
+    if (!foodName.trim() || !calories) {
+      toast({ title: "Name and calories required", variant: "destructive" });
+      return;
+    }
+    addLogMutation.mutate({
+      logDate: selectedDate,
+      foodName,
+      calories: parseInt(calories),
+      proteinG: proteinG ? parseFloat(proteinG) : null,
+      carbsG: carbsG ? parseFloat(carbsG) : null,
+      fatG: fatG ? parseFloat(fatG) : null,
+      mealType,
+      source: "manual",
+    }, {
+      onSuccess: () => {
+        toast({ title: `${foodName} logged` });
+        setFoodName(""); setCalories(""); setProteinG(""); setCarbsG(""); setFatG("");
+        setManualOpen(false);
+      },
+    });
+  };
+
+  const totals = (logs ?? []).reduce(
+    (a, l) => ({
+      cal: a.cal + l.calories,
+      p: a.p + (l.proteinG ?? 0),
+      c: a.c + (l.carbsG ?? 0),
+      f: a.f + (l.fatG ?? 0),
+    }),
+    { cal: 0, p: 0, c: 0, f: 0 },
+  );
+  const targetCal = profile?.recommendedCalories ?? 2000;
+  const targetP = profile?.recommendedProteinG ?? 165;
+  const targetC = profile?.recommendedCarbsG ?? 250;
+  const targetF = profile?.recommendedFatG ?? 75;
 
   const grouped: Record<string, NutritionLog[]> = {};
   for (const meal of MEAL_ORDER) {
-    const items = logs?.filter(l => l.mealType === meal) ?? [];
-    if (items.length > 0) grouped[meal] = items;
+    const items = (logs ?? []).filter(l => l.mealType === meal);
+    if (items.length) grouped[meal] = items;
   }
-  const uncategorized = logs?.filter(l => !l.mealType || !MEAL_ORDER.includes(l.mealType)) ?? [];
-  if (uncategorized.length > 0) grouped["Other"] = uncategorized;
-
-  const handleSubmit = () => {
-    if (!foodName.trim()) {
-      toast({ title: "Missing info", description: "Please enter a food name.", variant: "destructive" });
-      return;
-    }
-    if (!calories || isNaN(parseInt(calories)) || parseInt(calories) <= 0) {
-      toast({ title: "Missing info", description: "Please enter valid calories.", variant: "destructive" });
-      return;
-    }
-    addMutation.mutate();
-  };
-
-  const isToday = selectedDate === getTodayStr();
+  const other = (logs ?? []).filter(l => !l.mealType || !MEAL_ORDER.includes(l.mealType));
+  if (other.length) grouped["Other"] = other;
 
   return (
-    <div className="max-w-lg mx-auto px-4 py-6 space-y-4">
-      <div className="flex items-center gap-3">
-        <div className="p-2 rounded-md bg-primary/10">
-          <Apple className="h-5 w-5 text-primary" />
+    <div className="container mx-auto max-w-2xl space-y-4 p-4 pb-32">
+      {/* Header */}
+      <div>
+        <div className="text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">Nutrition</div>
+        <h1 className="font-bebas text-4xl leading-none tracking-wide" data-testid="text-page-title">
+          FUEL <span className="text-[hsl(73,100%,50%)]">DASHBOARD</span>
+        </h1>
+      </div>
+
+      {/* Date nav */}
+      <div className="flex items-center justify-between rounded-xl border bg-card px-3 py-2">
+        <Button variant="ghost" size="icon" onClick={() => setSelectedDate(shiftDate(selectedDate, -1))} data-testid="button-prev-day">
+          <ChevronLeft className="h-4 w-4" />
+        </Button>
+        <div className="text-sm font-medium" data-testid="text-selected-date">
+          {new Date(selectedDate + "T00:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
         </div>
-        <div>
-          <h1 className="text-lg font-bold" data-testid="text-nutrition-title">Nutrition Log</h1>
-          <p className="text-xs text-muted-foreground">Track your daily food intake</p>
+        <Button variant="ghost" size="icon" onClick={() => setSelectedDate(shiftDate(selectedDate, 1))} data-testid="button-next-day">
+          <ChevronRight className="h-4 w-4" />
+        </Button>
+      </div>
+
+      {/* Macro rings */}
+      <div className="flex gap-2">
+        <MacroRing label="Protein" cur={totals.p} target={targetP} color="hsl(73,100%,50%)" testId="macro-protein" />
+        <MacroRing label="Carbs" cur={totals.c} target={targetC} color="hsl(217,91%,60%)" testId="macro-carbs" />
+        <MacroRing label="Fat" cur={totals.f} target={targetF} color="hsl(38,92%,55%)" testId="macro-fat" />
+      </div>
+      <div className="rounded-xl border bg-card p-3">
+        <div className="mb-1 flex items-baseline justify-between">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Calories</span>
+          <span className="text-xs text-muted-foreground" data-testid="text-calorie-summary">{Math.round(totals.cal)} / {targetCal}</span>
+        </div>
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted/40">
+          <div className="h-full rounded-full bg-[hsl(73,100%,50%)]" style={{ width: `${Math.min(100, (totals.cal / targetCal) * 100)}%` }} />
         </div>
       </div>
 
-      <Card>
-        <CardContent className="pt-4 pb-4">
-          <div className="flex items-center justify-between gap-2">
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => setSelectedDate(shiftDate(selectedDate, -1))}
-              data-testid="button-prev-day"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </Button>
-            <div className="text-center">
-              <p className="text-sm font-semibold" data-testid="text-selected-date">
-                {isToday ? "Today" : formatDate(selectedDate)}
-              </p>
-              {isToday && (
-                <p className="text-xs text-muted-foreground">{formatDate(selectedDate)}</p>
-              )}
-            </div>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => setSelectedDate(shiftDate(selectedDate, 1))}
-              data-testid="button-next-day"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
+      {/* Photo log CTA */}
+      <button
+        type="button"
+        onClick={() => setPhotoOpen(true)}
+        className="flex w-full items-center justify-center gap-3 rounded-2xl border-2 border-dashed bg-card p-5 transition hover:border-[hsl(73,100%,50%)]/50 hover-elevate active-elevate-2"
+        data-testid="button-open-photo"
+      >
+        <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[hsl(73,100%,50%)]/30 bg-[hsl(73,100%,50%)]/10">
+          <Camera className="h-5 w-5 text-[hsl(73,100%,50%)]" />
+        </div>
+        <div className="text-left">
+          <div className="text-sm font-semibold">Log a meal</div>
+          <div className="text-xs text-muted-foreground">Snap a photo — AI estimates macros instantly</div>
+        </div>
+      </button>
 
-      {profileLoading || logsLoading ? (
-        <Skeleton className="h-32 w-full" />
-      ) : (
-        <Card>
-          <CardContent className="pt-5 pb-4 space-y-3">
-            <div className="flex items-center gap-2 mb-1">
-              <Flame className="h-4 w-4 text-muted-foreground" />
-              <h3 className="text-sm font-semibold" data-testid="text-macros-title">Daily Macros</h3>
-            </div>
-            <MacroBar label="Calories" consumed={totalCalories} target={targetCalories} color="hsl(25, 95%, 53%)" />
-            <MacroBar label="Protein" consumed={totalProtein} target={targetProtein} color="hsl(142, 71%, 45%)" />
-            <MacroBar label="Carbs" consumed={totalCarbs} target={targetCarbs} color="hsl(217, 91%, 60%)" />
-            <MacroBar label="Fat" consumed={totalFat} target={targetFat} color="hsl(48, 96%, 53%)" />
-          </CardContent>
-        </Card>
+      {/* Quick-add tiles */}
+      {quickAdd && quickAdd.items.length > 0 && (
+        <div>
+          <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+            Quick-Add — Your {quickAdd.bucket} Regulars
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {quickAdd.items.map((q) => (
+              <button
+                key={q.foodName}
+                onClick={() => handleQuickAdd(q)}
+                disabled={addLogMutation.isPending}
+                className="rounded-xl border bg-card px-3 py-2 text-left transition hover-elevate active-elevate-2"
+                data-testid={`button-quick-add-${q.foodName.toLowerCase().replace(/\s+/g, "-")}`}
+              >
+                <div className="text-sm font-semibold">{q.foodName}</div>
+                <div className="text-[10px] text-muted-foreground">{q.calories} cal · used {q.count}×</div>
+              </button>
+            ))}
+          </div>
+        </div>
       )}
 
-      <Card>
-        <CardContent className="pt-5 pb-4">
-          <div className="flex items-center gap-2 mb-3">
-            <Plus className="h-4 w-4 text-muted-foreground" />
-            <h3 className="text-sm font-semibold" data-testid="text-add-food-title">Add Food</h3>
+      {/* Recovery Stack (supplements) */}
+      <div>
+        <div className="mb-2 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Pill className="h-4 w-4 text-[hsl(280,90%,70%)]" />
+            <span className="text-sm font-semibold">Recovery Stack</span>
+            <Badge variant="outline" className="border-[hsl(280,90%,70%)]/40 text-[10px] text-[hsl(280,90%,70%)]">Science-Backed</Badge>
           </div>
-          <div className="space-y-3">
-            <Input
-              placeholder="Food name"
-              value={foodName}
-              onChange={(e) => setFoodName(e.target.value)}
-              data-testid="input-food-name"
-            />
-            <div className="grid grid-cols-2 gap-2">
-              <Input
-                type="number"
-                placeholder="Calories"
-                value={calories}
-                onChange={(e) => setCalories(e.target.value)}
-                data-testid="input-calories"
-              />
-              <Input
-                type="number"
-                placeholder="Protein (g)"
-                value={proteinG}
-                onChange={(e) => setProteinG(e.target.value)}
-                data-testid="input-protein"
-              />
-              <Input
-                type="number"
-                placeholder="Carbs (g)"
-                value={carbsG}
-                onChange={(e) => setCarbsG(e.target.value)}
-                data-testid="input-carbs"
-              />
-              <Input
-                type="number"
-                placeholder="Fat (g)"
-                value={fatG}
-                onChange={(e) => setFatG(e.target.value)}
-                data-testid="input-fat"
-              />
-            </div>
-            <Select value={mealType} onValueChange={setMealType}>
-              <SelectTrigger data-testid="select-meal-type">
-                <SelectValue placeholder="Meal type" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="Breakfast">Breakfast</SelectItem>
-                <SelectItem value="Lunch">Lunch</SelectItem>
-                <SelectItem value="Dinner">Dinner</SelectItem>
-                <SelectItem value="Snack">Snack</SelectItem>
-              </SelectContent>
-            </Select>
-            <Button
-              className="w-full"
-              onClick={handleSubmit}
-              disabled={addMutation.isPending}
-              data-testid="button-add-food"
-            >
-              {addMutation.isPending ? "Adding..." : "Add Entry"}
+          <div className="flex gap-1">
+            <Button variant="ghost" size="icon" onClick={() => setSuppExpanded(!suppExpanded)} data-testid="button-toggle-stack">
+              {suppExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => setSuppOpen(true)} data-testid="button-add-supplement">
+              <Plus className="h-3 w-3" /> Add
             </Button>
           </div>
-        </CardContent>
-      </Card>
-
-      {logsLoading ? (
-        <Skeleton className="h-40 w-full" />
-      ) : Object.keys(grouped).length > 0 ? (
-        Object.entries(grouped).map(([meal, items]) => (
-          <Card key={meal}>
-            <CardContent className="pt-4 pb-3">
-              <div className="flex items-center gap-2 mb-3">
-                <Utensils className="h-4 w-4 text-muted-foreground" />
-                <h3 className="text-sm font-semibold" data-testid={`text-meal-header-${meal.toLowerCase()}`}>{meal}</h3>
-                <span className="text-xs text-muted-foreground">
-                  {items.reduce((s, i) => s + i.calories, 0)} cal
-                </span>
+        </div>
+        {suppExpanded && (
+          <div className="overflow-hidden rounded-xl border bg-card">
+            {suppLoading ? (
+              <div className="space-y-2 p-3"><Skeleton className="h-12" /><Skeleton className="h-12" /></div>
+            ) : !supplements || supplements.length === 0 ? (
+              <div className="p-4 text-center text-sm text-muted-foreground" data-testid="text-supplements-empty">
+                Add your first supplement to track adherence and discover correlations with recovery.
               </div>
-              <div className="space-y-1.5">
-                {items.map((entry) => (
-                  <div
-                    key={entry.id}
-                    className="flex items-center justify-between gap-2 p-2 rounded-md bg-muted/30"
-                    data-testid={`row-food-${entry.id}`}
-                  >
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs font-medium truncate" data-testid={`text-food-name-${entry.id}`}>
-                        {entry.foodName}
-                      </p>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-[10px] text-muted-foreground">{entry.calories} cal</span>
-                        {entry.proteinG != null && (
-                          <span className="text-[10px] text-muted-foreground">P: {entry.proteinG}g</span>
-                        )}
-                        {entry.carbsG != null && (
-                          <span className="text-[10px] text-muted-foreground">C: {entry.carbsG}g</span>
-                        )}
-                        {entry.fatG != null && (
-                          <span className="text-[10px] text-muted-foreground">F: {entry.fatG}g</span>
-                        )}
-                      </div>
-                    </div>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => deleteMutation.mutate(entry.id)}
-                      disabled={deleteMutation.isPending}
-                      data-testid={`button-delete-food-${entry.id}`}
-                    >
-                      <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
-                    </Button>
+            ) : supplements.map((s, i) => (
+              <div
+                key={s.id}
+                className={`flex items-center gap-3 px-3 py-3 ${i < supplements.length - 1 ? "border-b" : ""}`}
+                data-testid={`row-supplement-${s.id}`}
+              >
+                <div className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md border ${s.takenToday ? "border-emerald-500/60 bg-emerald-500/10" : "border-border bg-muted/30"}`}>
+                  {s.takenToday ? <Check className="h-4 w-4 text-emerald-500" /> : <Leaf className="h-4 w-4 text-muted-foreground" />}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-semibold truncate" data-testid={`text-supplement-name-${s.id}`}>{s.name}</span>
                   </div>
-                ))}
+                  <div className="text-[11px] text-muted-foreground">
+                    {[s.dose, s.timing].filter(Boolean).join(" · ") || s.schedule || "—"}
+                  </div>
+                  {s.insightText && (
+                    <div className="mt-0.5 flex items-center gap-1 text-[11px] text-[hsl(280,90%,70%)]" data-testid={`text-insight-${s.id}`}>
+                      <Sparkles className="h-3 w-3" />{s.insightText}
+                    </div>
+                  )}
+                </div>
+                <Button
+                  size="sm"
+                  variant={s.takenToday ? "outline" : "default"}
+                  disabled={s.takenToday || logSupplementMutation.isPending}
+                  onClick={() => logSupplementMutation.mutate(s.id)}
+                  className={s.takenToday ? "border-emerald-500/60 text-emerald-500" : ""}
+                  data-testid={`button-log-supplement-${s.id}`}
+                >
+                  {s.takenToday ? "Done" : "Log"}
+                </Button>
+                <Button size="icon" variant="ghost" onClick={() => deleteSupplementMutation.mutate(s.id)} data-testid={`button-delete-supplement-${s.id}`}>
+                  <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
+                </Button>
               </div>
-            </CardContent>
-          </Card>
-        ))
-      ) : (
-        <Card>
-          <CardContent className="pt-5 pb-5">
-            <p className="text-xs text-muted-foreground text-center" data-testid="text-no-entries">
-              No food entries for this day. Add your first meal above.
-            </p>
-          </CardContent>
-        </Card>
-      )}
+            ))}
+          </div>
+        )}
+      </div>
 
-      <Card>
-        <CardContent className="pt-5 pb-4">
-          <div className="flex items-center gap-2 mb-3">
-            <Flame className="h-4 w-4 text-muted-foreground" />
-            <h3 className="text-sm font-semibold" data-testid="text-summary-title">Daily Summary</h3>
+      {/* Today's meals */}
+      <div>
+        <div className="mb-2 flex items-center justify-between">
+          <span className="text-sm font-semibold">Today's Meals</span>
+          <Button variant="outline" size="sm" onClick={() => setManualOpen(true)} data-testid="button-open-manual">
+            <Plus className="h-3 w-3" /> Manual
+          </Button>
+        </div>
+        {logsLoading ? (
+          <div className="space-y-2"><Skeleton className="h-20" /><Skeleton className="h-20" /></div>
+        ) : Object.keys(grouped).length === 0 ? (
+          <Card><CardContent className="py-6 text-center text-sm text-muted-foreground" data-testid="text-no-meals">
+            No meals logged yet. Snap a photo or use a quick-add tile.
+          </CardContent></Card>
+        ) : (
+          <div className="space-y-3">
+            {Object.entries(grouped).map(([meal, items]) => (
+              <div key={meal}>
+                <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{meal}</div>
+                <Card>
+                  <CardContent className="divide-y p-0">
+                    {items.map(l => (
+                      <div key={l.id} className="flex items-center justify-between p-3" data-testid={`row-meal-${l.id}`}>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            {l.source === "photo" && <Camera className="h-3 w-3 text-[hsl(73,100%,50%)]" />}
+                            <span className="truncate text-sm font-medium" data-testid={`text-meal-name-${l.id}`}>{l.foodName}</span>
+                            {l.loggedBy === "trainer" && (
+                              <Badge variant="outline" className="border-[hsl(73,100%,50%)]/40 text-[9px] text-[hsl(73,100%,50%)]" data-testid={`badge-trainer-logged-${l.id}`}>
+                                <ShieldCheck className="mr-0.5 h-2.5 w-2.5" />Trainer logged
+                              </Badge>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-muted-foreground">
+                            {l.calories} cal · {Math.round(l.proteinG ?? 0)}p / {Math.round(l.carbsG ?? 0)}c / {Math.round(l.fatG ?? 0)}f
+                          </div>
+                        </div>
+                        <Button size="icon" variant="ghost" onClick={() => deleteMutation.mutate(l.id)} data-testid={`button-delete-meal-${l.id}`}>
+                          <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
+                        </Button>
+                      </div>
+                    ))}
+                  </CardContent>
+                </Card>
+              </div>
+            ))}
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="p-3 rounded-md bg-muted/30 text-center">
-              <p className="text-lg font-bold" style={{ color: "hsl(25, 95%, 53%)" }} data-testid="text-summary-calories">
-                {Math.round(totalCalories)}
-              </p>
-              <p className="text-[10px] text-muted-foreground">Calories</p>
+        )}
+      </div>
+
+      {/* Photo dialog */}
+      <Dialog open={photoOpen} onOpenChange={(v) => { setPhotoOpen(v); if (!v) { setPhotoFile(null); setPhotoPreview(null); setPhotoResult(null); } }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader><DialogTitle>Snap a meal</DialogTitle></DialogHeader>
+          <div className="space-y-3">
+            {photoPreview ? (
+              <img src={photoPreview} alt="meal preview" className="aspect-[4/3] w-full rounded-lg object-cover" data-testid="img-photo-preview" />
+            ) : (
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed bg-muted/30 hover-elevate"
+                data-testid="button-pick-photo"
+              >
+                <Camera className="h-8 w-8 text-muted-foreground" />
+                <span className="text-sm text-muted-foreground">Tap to take or upload a photo</span>
+              </button>
+            )}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="hidden"
+              onChange={(e) => { const f = e.target.files?.[0]; if (f) handlePhotoSelect(f); }}
+              data-testid="input-photo-file"
+            />
+            {photoResult ? (
+              <div className="space-y-2 rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3" data-testid="card-photo-result">
+                <div className="flex items-center gap-2 text-sm font-semibold text-emerald-500">
+                  <Cpu className="h-4 w-4" />AI Analysis
+                </div>
+                <div className="text-sm font-semibold" data-testid="text-photo-name">{photoResult.foodName}</div>
+                <div className="text-xs">
+                  {photoResult.calories} cal · {photoResult.proteinG}p / {photoResult.carbsG}c / {photoResult.fatG}f
+                </div>
+                {photoResult.context && <div className="text-xs text-muted-foreground">{photoResult.context}</div>}
+                <Select value={photoMealType} onValueChange={setPhotoMealType}>
+                  <SelectTrigger data-testid="select-photo-meal"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {MEAL_ORDER.map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : analyzing ? (
+              <div className="flex items-center justify-center gap-2 py-3 text-sm text-muted-foreground" data-testid="status-analyzing">
+                <Cpu className="h-4 w-4 animate-pulse" />Analyzing macros…
+              </div>
+            ) : null}
+          </div>
+          <DialogFooter className="gap-2">
+            {photoResult ? (
+              <>
+                <Button variant="outline" onClick={() => setPhotoResult(null)} data-testid="button-reanalyze">Re-analyze</Button>
+                <Button onClick={confirmPhotoLog} disabled={addLogMutation.isPending} data-testid="button-confirm-log">
+                  <Check className="h-4 w-4" /> Log this meal
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button variant="outline" onClick={() => setPhotoOpen(false)} data-testid="button-cancel-photo">Cancel</Button>
+                <Button onClick={analyzePhoto} disabled={!photoFile || analyzing} data-testid="button-analyze">
+                  <Cpu className="h-4 w-4" /> Analyze
+                </Button>
+              </>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Manual entry */}
+      <Dialog open={manualOpen} onOpenChange={setManualOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader><DialogTitle>Manual entry</DialogTitle></DialogHeader>
+          <div className="space-y-3">
+            <div>
+              <Label htmlFor="m-name">Food</Label>
+              <Input id="m-name" value={foodName} onChange={(e) => setFoodName(e.target.value)} data-testid="input-manual-name" />
             </div>
-            <div className="p-3 rounded-md bg-muted/30 text-center">
-              <p className="text-lg font-bold" style={{ color: "hsl(142, 71%, 45%)" }} data-testid="text-summary-protein">
-                {Math.round(totalProtein)}g
-              </p>
-              <p className="text-[10px] text-muted-foreground">Protein</p>
-            </div>
-            <div className="p-3 rounded-md bg-muted/30 text-center">
-              <p className="text-lg font-bold" style={{ color: "hsl(217, 91%, 60%)" }} data-testid="text-summary-carbs">
-                {Math.round(totalCarbs)}g
-              </p>
-              <p className="text-[10px] text-muted-foreground">Carbs</p>
-            </div>
-            <div className="p-3 rounded-md bg-muted/30 text-center">
-              <p className="text-lg font-bold" style={{ color: "hsl(48, 96%, 53%)" }} data-testid="text-summary-fat">
-                {Math.round(totalFat)}g
-              </p>
-              <p className="text-[10px] text-muted-foreground">Fat</p>
+            <div className="grid grid-cols-2 gap-2">
+              <div><Label htmlFor="m-cal">Calories</Label><Input id="m-cal" type="number" value={calories} onChange={(e) => setCalories(e.target.value)} data-testid="input-manual-calories" /></div>
+              <div><Label htmlFor="m-meal">Meal</Label>
+                <Select value={mealType} onValueChange={setMealType}>
+                  <SelectTrigger id="m-meal" data-testid="select-manual-meal"><SelectValue /></SelectTrigger>
+                  <SelectContent>{MEAL_ORDER.map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+              <div><Label htmlFor="m-p">Protein g</Label><Input id="m-p" type="number" value={proteinG} onChange={(e) => setProteinG(e.target.value)} data-testid="input-manual-protein" /></div>
+              <div><Label htmlFor="m-c">Carbs g</Label><Input id="m-c" type="number" value={carbsG} onChange={(e) => setCarbsG(e.target.value)} data-testid="input-manual-carbs" /></div>
+              <div><Label htmlFor="m-f">Fat g</Label><Input id="m-f" type="number" value={fatG} onChange={(e) => setFatG(e.target.value)} data-testid="input-manual-fat" /></div>
             </div>
           </div>
-          {logs && logs.length > 0 && (
-            <p className="text-[10px] text-muted-foreground text-center mt-3" data-testid="text-entry-count">
-              {logs.length} {logs.length === 1 ? "entry" : "entries"} logged
-            </p>
-          )}
-        </CardContent>
-      </Card>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setManualOpen(false)}>Cancel</Button>
+            <Button onClick={handleManualSubmit} disabled={addLogMutation.isPending} data-testid="button-manual-submit">Add</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Add supplement dialog */}
+      <Dialog open={suppOpen} onOpenChange={setSuppOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader><DialogTitle>Add to Recovery Stack</DialogTitle></DialogHeader>
+          <div className="space-y-3">
+            <div><Label htmlFor="s-name">Name</Label><Input id="s-name" value={suppName} onChange={(e) => setSuppName(e.target.value)} placeholder="e.g. Creatine Monohydrate" data-testid="input-supp-name" /></div>
+            <div className="grid grid-cols-2 gap-2">
+              <div><Label htmlFor="s-dose">Dose</Label><Input id="s-dose" value={suppDose} onChange={(e) => setSuppDose(e.target.value)} placeholder="5g" data-testid="input-supp-dose" /></div>
+              <div><Label htmlFor="s-timing">Timing</Label><Input id="s-timing" value={suppTiming} onChange={(e) => setSuppTiming(e.target.value)} placeholder="Post-workout" data-testid="input-supp-timing" /></div>
+            </div>
+            <div>
+              <Label>Schedule</Label>
+              <Select value={suppSchedule} onValueChange={setSuppSchedule}>
+                <SelectTrigger data-testid="select-supp-schedule"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Daily">Daily</SelectItem>
+                  <SelectItem value="Workout days">Workout days</SelectItem>
+                  <SelectItem value="As needed">As needed</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setSuppOpen(false)}>Cancel</Button>
+            <Button onClick={() => addSupplementMutation.mutate()} disabled={!suppName || addSupplementMutation.isPending} data-testid="button-supp-submit">Add</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

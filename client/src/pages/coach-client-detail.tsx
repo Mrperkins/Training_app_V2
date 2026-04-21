@@ -336,6 +336,13 @@ export default function CoachClientDetail() {
   const [selectedReport, setSelectedReport] = useState<CoachAiReport | null>(null);
   const [editingNotes, setEditingNotes] = useState<string | null>(null);
   const [showReportHistory, setShowReportHistory] = useState(false);
+  const [trainerMealOpen, setTrainerMealOpen] = useState(false);
+  const [tmName, setTmName] = useState("");
+  const [tmCalories, setTmCalories] = useState("");
+  const [tmProtein, setTmProtein] = useState("");
+  const [tmCarbs, setTmCarbs] = useState("");
+  const [tmFat, setTmFat] = useState("");
+  const [tmMealType, setTmMealType] = useState("Lunch");
 
   const { data, isLoading, error } = useQuery<ClientDetail>({
     queryKey: ["/api/coach/clients", clientId],
@@ -446,6 +453,30 @@ export default function CoachClientDetail() {
       setSelectedReport(updated);
       setEditingNotes(null);
       refetchReports();
+    },
+    onError: (e: Error) => toast({ title: e.message, variant: "destructive" }),
+  });
+
+  const trainerLogMealMutation = useMutation({
+    mutationFn: async () => {
+      if (!clientId) throw new Error("No client");
+      const today = new Date().toISOString().split("T")[0];
+      const res = await apiRequest("POST", `/api/coach/clients/${clientId}/nutrition-logs`, {
+        logDate: today,
+        foodName: tmName,
+        calories: parseInt(tmCalories) || 0,
+        proteinG: tmProtein ? parseFloat(tmProtein) : null,
+        carbsG: tmCarbs ? parseFloat(tmCarbs) : null,
+        fatG: tmFat ? parseFloat(tmFat) : null,
+        mealType: tmMealType,
+      });
+      if (!res.ok) throw new Error(await res.text());
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/clients", clientId] });
+      toast({ title: "Meal logged for client" });
+      setTmName(""); setTmCalories(""); setTmProtein(""); setTmCarbs(""); setTmFat("");
+      setTrainerMealOpen(false);
     },
     onError: (e: Error) => toast({ title: e.message, variant: "destructive" }),
   });
@@ -755,9 +786,14 @@ export default function CoachClientDetail() {
         </div>
       )}
 
-      {recentNutrition.length > 0 && (
-        <div>
-          <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-3">Recent Nutrition</h3>
+      <div>
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Recent Nutrition</h3>
+          <Button size="sm" variant="outline" onClick={() => setTrainerMealOpen(true)} data-testid="button-trainer-log-meal">
+            <Plus className="h-3 w-3" />Log meal
+          </Button>
+        </div>
+        {recentNutrition.length > 0 ? (
           <Card>
             <CardContent className="p-4">
               <div className="space-y-2">
@@ -776,8 +812,10 @@ export default function CoachClientDetail() {
               </div>
             </CardContent>
           </Card>
-        </div>
-      )}
+        ) : (
+          <Card><CardContent className="p-4 text-xs text-muted-foreground text-center">No nutrition logged yet.</CardContent></Card>
+        )}
+      </div>
 
       {pastAssignments.length > 0 && (
         <div>
@@ -1057,6 +1095,36 @@ export default function CoachClientDetail() {
             >
               {assignCustomMutation.isPending ? "Assigning..." : "Assign Workout"}
             </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={trainerMealOpen} onOpenChange={setTrainerMealOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader><DialogTitle>Log meal for {displayName}</DialogTitle></DialogHeader>
+          <div className="space-y-3">
+            <p className="text-xs text-muted-foreground">This meal will appear in the client's nutrition feed marked "Trainer logged".</p>
+            <div><Label htmlFor="tm-name">Food</Label><Input id="tm-name" value={tmName} onChange={(e) => setTmName(e.target.value)} data-testid="input-trainer-meal-name" /></div>
+            <div className="grid grid-cols-2 gap-2">
+              <div><Label htmlFor="tm-cal">Calories</Label><Input id="tm-cal" type="number" value={tmCalories} onChange={(e) => setTmCalories(e.target.value)} data-testid="input-trainer-meal-calories" /></div>
+              <div>
+                <Label htmlFor="tm-meal">Meal</Label>
+                <select id="tm-meal" value={tmMealType} onChange={(e) => setTmMealType(e.target.value)} className="w-full rounded-md border bg-background px-3 py-2 text-sm" data-testid="select-trainer-meal-type">
+                  {["Breakfast","Lunch","Dinner","Snack"].map(m => <option key={m} value={m}>{m}</option>)}
+                </select>
+              </div>
+              <div><Label htmlFor="tm-p">Protein g</Label><Input id="tm-p" type="number" value={tmProtein} onChange={(e) => setTmProtein(e.target.value)} data-testid="input-trainer-meal-protein" /></div>
+              <div><Label htmlFor="tm-c">Carbs g</Label><Input id="tm-c" type="number" value={tmCarbs} onChange={(e) => setTmCarbs(e.target.value)} data-testid="input-trainer-meal-carbs" /></div>
+              <div><Label htmlFor="tm-f">Fat g</Label><Input id="tm-f" type="number" value={tmFat} onChange={(e) => setTmFat(e.target.value)} data-testid="input-trainer-meal-fat" /></div>
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" onClick={() => setTrainerMealOpen(false)}>Cancel</Button>
+            <Button
+              onClick={() => trainerLogMealMutation.mutate()}
+              disabled={!tmName || !tmCalories || trainerLogMealMutation.isPending}
+              data-testid="button-trainer-meal-submit"
+            >Log meal</Button>
           </div>
         </DialogContent>
       </Dialog>

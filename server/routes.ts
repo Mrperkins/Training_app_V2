@@ -3,7 +3,7 @@ import { type Server } from "http";
 import { storage } from "./storage";
 import { seedDatabase } from "./seed";
 import { seedDummyClients, seedDevPayments } from "./seed-dev-clients";
-import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, type ProgressionSuggestion } from "@shared/schema";
+import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, type ProgressionSuggestion } from "@shared/schema";
 import { openai } from "./replit_integrations/image/client";
 import Anthropic from "@anthropic-ai/sdk";
 
@@ -2333,6 +2333,136 @@ Use evidence-based exercise selection. Include compound movements first, then is
     res.json({ success: true });
   });
 
+  // ─── Photo-based meal logging via Claude Vision ───
+  app.post("/api/nutrition/photo-analyze", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const schema = z.object({
+      imageBase64: z.string().min(50),
+      mediaType: z.enum(["image/jpeg", "image/png", "image/webp"]).default("image/jpeg"),
+      hint: z.string().max(200).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    const profile = await storage.getUserProfile(userId);
+    const pathway = profile?.pathway || "general";
+    try {
+      const sys = `You are VOLT AI nutrition vision. Analyze the meal photo and estimate macros. The user's pathway is "${pathway}". Respond ONLY with strict JSON matching this shape, no prose, no fence:
+{"foodName":"<short descriptive name 2-5 words>","calories":<int>,"proteinG":<int>,"carbsG":<int>,"fatG":<int>,"context":"<one sentence why this fits/doesn't fit the pathway>"}`;
+      const completion = await anthropic.messages.create({
+        model: "claude-sonnet-4-6",
+        max_tokens: 700,
+        system: sys,
+        messages: [{
+          role: "user",
+          content: [
+            { type: "image", source: { type: "base64", media_type: parsed.data.mediaType, data: parsed.data.imageBase64 } },
+            { type: "text", text: parsed.data.hint ? `Hint from user: ${parsed.data.hint}` : "Analyze this meal." },
+          ],
+        }],
+      });
+      const raw = extractAnthropicText(completion).trim();
+      const j0 = raw.indexOf("{"); const j1 = raw.lastIndexOf("}");
+      const slice = j0 >= 0 && j1 > j0 ? raw.slice(j0, j1 + 1) : raw;
+      const obj = JSON.parse(slice) as { foodName?: string; calories?: number; proteinG?: number; carbsG?: number; fatG?: number; context?: string };
+      res.json({
+        foodName: (obj.foodName || "Meal").slice(0, 80),
+        calories: Math.max(0, Math.round(Number(obj.calories) || 0)),
+        proteinG: Math.max(0, Math.round(Number(obj.proteinG) || 0)),
+        carbsG: Math.max(0, Math.round(Number(obj.carbsG) || 0)),
+        fatG: Math.max(0, Math.round(Number(obj.fatG) || 0)),
+        context: (obj.context || "").slice(0, 280),
+      });
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Vision analysis failed";
+      res.status(502).json({ message });
+    }
+  });
+
+  // ─── Predictive quick-add tiles based on past patterns ───
+  app.get("/api/nutrition/quick-add", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const all = await storage.getAllNutritionLogs(userId);
+    const hour = new Date().getHours();
+    const bucket = hour < 10 ? "Breakfast" : hour < 14 ? "Lunch" : hour < 18 ? "Snack" : "Dinner";
+    const inBucket = all.filter(l => l.mealType === bucket);
+    const counts = new Map<string, { log: typeof all[number]; count: number }>();
+    for (const l of inBucket) {
+      const key = l.foodName.toLowerCase().trim();
+      const cur = counts.get(key);
+      if (cur) cur.count += 1;
+      else counts.set(key, { log: l, count: 1 });
+    }
+    const top = Array.from(counts.values()).sort((a, b) => b.count - a.count).slice(0, 4)
+      .map(({ log, count }) => ({
+        foodName: log.foodName,
+        calories: log.calories,
+        proteinG: log.proteinG,
+        carbsG: log.carbsG,
+        fatG: log.fatG,
+        mealType: bucket,
+        count,
+      }));
+    res.json({ bucket, items: top });
+  });
+
+  // ─── Supplements CRUD ───
+  app.get("/api/supplements", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const items = await storage.getUserSupplements(userId);
+    const today = new Date().toISOString().split("T")[0];
+    const enriched = await Promise.all(items.map(async (s) => {
+      const logs = await storage.getSupplementLogs(s.id, today);
+      return { ...s, takenToday: logs.length > 0 };
+    }));
+    res.json(enriched);
+  });
+
+  app.post("/api/supplements", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const parsed = insertUserSupplementSchema.safeParse({ ...req.body, userId });
+    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    const created = await storage.createUserSupplement(parsed.data);
+    res.json(created);
+  });
+
+  app.patch("/api/supplements/:id", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const id = Number(req.params.id);
+    const existing = await storage.getUserSupplement(id);
+    if (!existing || existing.userId !== userId) return res.status(404).json({ message: "Not found" });
+    const updated = await storage.updateUserSupplement(id, userId, req.body);
+    res.json(updated);
+  });
+
+  app.delete("/api/supplements/:id", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    await storage.deleteUserSupplement(Number(req.params.id), userId);
+    res.json({ success: true });
+  });
+
+  app.post("/api/supplements/:id/log", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
+    const existing = await storage.getUserSupplement(id);
+    if (!existing || existing.userId !== userId) return res.status(404).json({ message: "Not found" });
+    const today = new Date().toISOString().split("T")[0];
+    try {
+      const log = await storage.logSupplementTaken({ userSupplementId: id, userId, logDate: today });
+      if (log) return res.json({ logged: true });
+      return res.status(200).json({ logged: false, alreadyLogged: true, message: "Already logged today" });
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Failed to log supplement";
+      res.status(500).json({ message });
+    }
+  });
+
+  app.post("/api/supplements/refresh-correlations", isAuthenticated, async (_req, res) => {
+    const { refreshAllSupplementCorrelations } = await import("./supplement-correlation");
+    const result = await refreshAllSupplementCorrelations();
+    res.json(result);
+  });
+
   app.get("/api/personal-records", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
@@ -3170,6 +3300,23 @@ Return ONLY valid JSON, no markdown.`;
       res.json(updated);
     } catch (e: any) {
       res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/coach/clients/:clientId/nutrition-logs", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const coachProfile = await storage.getUserProfile(coachId);
+      if (coachProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const rel = await storage.getCoachClient(coachId, req.params.clientId);
+      if (!rel) return res.status(403).json({ message: "Client not in your roster" });
+      const parsed = insertNutritionLogSchema.safeParse({ ...req.body, userId: req.params.clientId, loggedBy: "trainer", source: req.body.source || "manual" });
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      const created = await storage.createNutritionLog(parsed.data);
+      res.json(created);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Failed";
+      res.status(500).json({ message });
     }
   });
 

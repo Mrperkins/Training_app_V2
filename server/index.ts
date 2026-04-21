@@ -101,6 +101,7 @@ app.use((req, res, next) => {
       log(`serving on port ${port}`);
       import("./coach-alert-engine").then(m => m.startAlertEngineScheduler()).catch(e => log(`alert-engine bootstrap failed: ${e.message}`));
       import("./progression-engine").then(m => m.startProgressionEngineScheduler()).catch(e => log(`progression-engine bootstrap failed: ${e.message}`));
+      import("./supplement-correlation").then(m => m.startSupplementCorrelationScheduler()).catch(e => log(`supplement-correlation bootstrap failed: ${e.message}`));
     },
   );
 })();
