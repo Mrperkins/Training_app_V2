@@ -250,7 +250,7 @@ Return the Program JSON only.`;
     throw new Error("Could not parse the AI rehab program. Please retry.");
   }
 
-  parsed.type = "rehab" as any;
+  parsed.type = "rehab";
   parsed.totalWeeks = 4;
   parsed.daysPerWeek = parsed.daysPerWeek || review.intake.daysPerWeek;
   parsed.description = parsed.description || `4-week ${review.tier.replace("_", " ")} rehab program — pain-gated.`;

@@ -2460,7 +2460,8 @@ Use evidence-based exercise selection. Include compound movements first, then is
       try {
         const profile = await storage.getUserProfile(userId);
         if (profile && profile.pathway !== "rehab") {
-          await storage.upsertUserProfile({ ...(profile as any), userId, pathway: "rehab" } as any);
+          const { id: _omit, createdAt: _c, updatedAt: _u, ...rest } = profile as Record<string, unknown> as { id?: number; createdAt?: unknown; updatedAt?: unknown };
+          await storage.upsertUserProfile({ ...rest, userId, pathway: "rehab" } as Parameters<typeof storage.upsertUserProfile>[0]);
         }
       } catch (e) {
         console.warn("Could not set rehab pathway on profile:", e);
