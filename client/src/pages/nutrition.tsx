@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import {
-  Camera, Plus, Trash2, ChevronLeft, ChevronRight, Cpu, Check, Leaf,
+  Camera, Plus, Trash2, Pencil, ChevronLeft, ChevronRight, Cpu, Check, Leaf,
   Pill, ShieldCheck, Sparkles, ChevronDown, ChevronUp,
 } from "lucide-react";
 import type { UserSupplement } from "@shared/schema";
@@ -118,6 +118,7 @@ export default function NutritionPage() {
   const [mealType, setMealType] = useState("Breakfast");
 
   const [suppOpen, setSuppOpen] = useState(false);
+  const [editingSupp, setEditingSupp] = useState<SupplementWithStatus | null>(null);
   const [suppName, setSuppName] = useState("");
   const [suppDose, setSuppDose] = useState("");
   const [suppTiming, setSuppTiming] = useState("");
@@ -158,17 +159,36 @@ export default function NutritionPage() {
 
   const addSupplementMutation = useMutation({
     mutationFn: async () => {
-      await apiRequest("POST", "/api/supplements", {
-        name: suppName, dose: suppDose, schedule: suppSchedule, timing: suppTiming, isActive: true,
-      });
+      const body = { name: suppName, dose: suppDose, schedule: suppSchedule, timing: suppTiming, isActive: true };
+      if (editingSupp) {
+        await apiRequest("PATCH", `/api/supplements/${editingSupp.id}`, body);
+      } else {
+        await apiRequest("POST", "/api/supplements", body);
+      }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/supplements"] });
-      setSuppName(""); setSuppDose(""); setSuppTiming(""); setSuppOpen(false);
-      toast({ title: "Supplement added" });
+      const wasEdit = !!editingSupp;
+      setEditingSupp(null);
+      setSuppName(""); setSuppDose(""); setSuppTiming(""); setSuppSchedule("Daily"); setSuppOpen(false);
+      toast({ title: wasEdit ? "Supplement updated" : "Supplement added" });
     },
-    onError: () => toast({ title: "Failed to add supplement", variant: "destructive" }),
+    onError: () => toast({ title: "Failed to save supplement", variant: "destructive" }),
   });
+
+  function openEditSupplement(s: SupplementWithStatus) {
+    setEditingSupp(s);
+    setSuppName(s.name);
+    setSuppDose(s.dose ?? "");
+    setSuppTiming(s.timing ?? "");
+    setSuppSchedule(s.schedule ?? "Daily");
+    setSuppOpen(true);
+  }
+  function openAddSupplement() {
+    setEditingSupp(null);
+    setSuppName(""); setSuppDose(""); setSuppTiming(""); setSuppSchedule("Daily");
+    setSuppOpen(true);
+  }
 
   const logSupplementMutation = useMutation({
     mutationFn: async (id: number) => { await apiRequest("POST", `/api/supplements/${id}/log`); },
@@ -420,6 +440,9 @@ export default function NutritionPage() {
                 >
                   {s.takenToday ? "Done" : "Log"}
                 </Button>
+                <Button size="icon" variant="ghost" onClick={() => openEditSupplement(s)} data-testid={`button-edit-supplement-${s.id}`}>
+                  <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
+                </Button>
                 <Button size="icon" variant="ghost" onClick={() => deleteSupplementMutation.mutate(s.id)} data-testid={`button-delete-supplement-${s.id}`}>
                   <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
                 </Button>
@@ -508,11 +531,17 @@ export default function NutritionPage() {
             {photoResult ? (
               <div className="space-y-2 rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3" data-testid="card-photo-result">
                 <div className="flex items-center gap-2 text-sm font-semibold text-emerald-500">
-                  <Cpu className="h-4 w-4" />AI Analysis
+                  <Cpu className="h-4 w-4" />AI Analysis · edit if needed
                 </div>
-                <div className="text-sm font-semibold" data-testid="text-photo-name">{photoResult.foodName}</div>
-                <div className="text-xs">
-                  {photoResult.calories} cal · {photoResult.proteinG}p / {photoResult.carbsG}c / {photoResult.fatG}f
+                <div>
+                  <Label htmlFor="p-name" className="text-xs">Food</Label>
+                  <Input id="p-name" value={photoResult.foodName} onChange={(e) => setPhotoResult({ ...photoResult, foodName: e.target.value })} data-testid="input-photo-name" />
+                </div>
+                <div className="grid grid-cols-4 gap-2">
+                  <div><Label htmlFor="p-cal" className="text-xs">Cal</Label><Input id="p-cal" type="number" value={photoResult.calories} onChange={(e) => setPhotoResult({ ...photoResult, calories: parseInt(e.target.value) || 0 })} data-testid="input-photo-cal" /></div>
+                  <div><Label htmlFor="p-p" className="text-xs">Protein</Label><Input id="p-p" type="number" value={photoResult.proteinG} onChange={(e) => setPhotoResult({ ...photoResult, proteinG: parseFloat(e.target.value) || 0 })} data-testid="input-photo-protein" /></div>
+                  <div><Label htmlFor="p-c" className="text-xs">Carbs</Label><Input id="p-c" type="number" value={photoResult.carbsG} onChange={(e) => setPhotoResult({ ...photoResult, carbsG: parseFloat(e.target.value) || 0 })} data-testid="input-photo-carbs" /></div>
+                  <div><Label htmlFor="p-f" className="text-xs">Fat</Label><Input id="p-f" type="number" value={photoResult.fatG} onChange={(e) => setPhotoResult({ ...photoResult, fatG: parseFloat(e.target.value) || 0 })} data-testid="input-photo-fat" /></div>
                 </div>
                 {photoResult.context && <div className="text-xs text-muted-foreground">{photoResult.context}</div>}
                 <Select value={photoMealType} onValueChange={setPhotoMealType}>
@@ -580,7 +609,7 @@ export default function NutritionPage() {
       {/* Add supplement dialog */}
       <Dialog open={suppOpen} onOpenChange={setSuppOpen}>
         <DialogContent className="max-w-md">
-          <DialogHeader><DialogTitle>Add to Recovery Stack</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{editingSupp ? "Edit supplement" : "Add to Recovery Stack"}</DialogTitle></DialogHeader>
           <div className="space-y-3">
             <div><Label htmlFor="s-name">Name</Label><Input id="s-name" value={suppName} onChange={(e) => setSuppName(e.target.value)} placeholder="e.g. Creatine Monohydrate" data-testid="input-supp-name" /></div>
             <div className="grid grid-cols-2 gap-2">

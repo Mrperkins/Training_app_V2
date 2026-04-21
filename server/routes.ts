@@ -2457,10 +2457,42 @@ Use evidence-based exercise selection. Include compound movements first, then is
     }
   });
 
-  app.post("/api/supplements/refresh-correlations", isAuthenticated, async (_req, res) => {
-    const { refreshAllSupplementCorrelations } = await import("./supplement-correlation");
-    const result = await refreshAllSupplementCorrelations();
-    res.json(result);
+  // Per-user only — refresh insights for the current user's own supplements.
+  app.post("/api/supplements/refresh-correlations", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const { computeSupplementCorrelation } = await import("./supplement-correlation");
+    const items = await storage.getUserSupplements(userId);
+    let updated = 0;
+    for (const s of items) {
+      try {
+        const insight = await computeSupplementCorrelation(userId, s.id);
+        await storage.updateUserSupplement(s.id, userId, { insightText: insight, insightUpdatedAt: new Date() });
+        if (insight) updated++;
+      } catch { /* continue */ }
+    }
+    res.json({ updated, scanned: items.length });
+  });
+
+  // Top supplement insight (highest absolute lift) for surfacing on dashboard.
+  app.get("/api/supplements/top-insight", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const items = await storage.getUserSupplements(userId);
+    const withInsight = items.filter(s => s.insightText && /[-+]?\d+%/.test(s.insightText));
+    if (withInsight.length === 0) return res.json({ insight: null });
+    const score = (s: typeof withInsight[number]) => {
+      const m = s.insightText?.match(/([-+]?)(\d+)%/);
+      return m ? parseInt(m[2], 10) : 0;
+    };
+    withInsight.sort((a, b) => score(b) - score(a));
+    const top = withInsight[0];
+    res.json({
+      insight: {
+        supplementId: top.id,
+        supplementName: top.name,
+        text: top.insightText,
+        updatedAt: top.insightUpdatedAt,
+      },
+    });
   });
 
   app.get("/api/personal-records", isAuthenticated, async (req, res) => {

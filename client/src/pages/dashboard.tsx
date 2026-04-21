@@ -7,7 +7,7 @@ import { useLocation } from "wouter";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import {
   Dumbbell, ChevronRight, Zap, Clock, Flame, Pencil, Info,
-  Video, Bot, ClipboardList, CheckCircle2, Timer
+  Video, Bot, ClipboardList, CheckCircle2, Timer, Sparkles, Pill
 } from "lucide-react";
 import { WeeklyCheckinCard } from "@/components/weekly-checkin-card";
 import { MorningCheckInCard } from "@/components/morning-checkin-card";
@@ -309,6 +309,9 @@ export default function Dashboard() {
   const { data: exercises } = useQuery<Exercise[]>({
     queryKey: ["/api/exercises"],
   });
+  const { data: topInsight } = useQuery<{ insight: { supplementId: number; supplementName: string; text: string } | null }>({
+    queryKey: ["/api/supplements/top-insight"],
+  });
 
   const exerciseMap = useMemo(() => {
     const map = new Map<string, Exercise>();
@@ -340,6 +343,29 @@ export default function Dashboard() {
       <WeekCalendar />
 
       <MorningCheckInCard />
+
+      {topInsight?.insight && (
+        <div className="px-4 pt-3" data-testid="section-supplement-insight">
+          <Card
+            className="border-[hsl(280,90%,70%)]/30 bg-gradient-to-r from-[hsl(280,90%,70%)]/10 to-transparent cursor-pointer hover-elevate"
+            onClick={() => setLocation("/nutrition")}
+            data-testid="card-supplement-insight"
+          >
+            <CardContent className="p-3 flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-[hsl(280,90%,70%)]/15 flex items-center justify-center shrink-0">
+                <Pill className="h-4 w-4 text-[hsl(280,90%,70%)]" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-semibold truncate" data-testid="text-insight-supplement">{topInsight.insight.supplementName}</div>
+                <div className="flex items-center gap-1 text-[11px] text-[hsl(280,90%,70%)]" data-testid="text-insight-text">
+                  <Sparkles className="h-3 w-3" />{topInsight.insight.text}
+                </div>
+              </div>
+              <ChevronRight className="h-4 w-4 text-muted-foreground" />
+            </CardContent>
+          </Card>
+        </div>
+      )}
 
       <div className="animate-fade-in-up">
         <WeeklyCheckinCard />
