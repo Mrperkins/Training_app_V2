@@ -202,6 +202,35 @@ export default function Programs() {
           <Ic n="chevR" sz={14} col={C.t4} />
         </button>
 
+        <button
+          onClick={() => setLocation("/rehab-intake")}
+          data-testid="card-rehab-intake"
+          style={{
+            width: "100%", textAlign: "left", background: C.ink2,
+            border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.crimson}`,
+            padding: "16px 18px", cursor: "pointer", display: "flex",
+            alignItems: "center", gap: 14,
+          }}
+        >
+          <div style={{
+            width: 44, height: 44, background: tint(C.crimson, 10),
+            border: `1px solid ${tint(C.crimson, 20)}`,
+            display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+          }}>
+            <Ic n="heart" sz={20} col={C.crimson} />
+          </div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <Label color={C.crimson} style={{ marginBottom: 4 }}>REHAB · Clinical</Label>
+            <div style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 18, fontWeight: 700, lineHeight: 1.1 }}>
+              Rehab Intake & Plan
+            </div>
+            <div style={{ color: C.t4, fontSize: 11, marginTop: 4, fontFamily: "'DM Sans',sans-serif" }}>
+              Validated screening &rarr; tailored, pain-gated rehab program
+            </div>
+          </div>
+          <Ic n="chevR" sz={14} col={C.t4} />
+        </button>
+
         {programs?.map((program) => {
           const isActive = activeProgram?.programId === program.id;
           const heroImage = PROGRAM_IMAGES[program.type];

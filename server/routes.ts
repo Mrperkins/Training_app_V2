@@ -2386,6 +2386,94 @@ Use evidence-based exercise selection. Include compound movements first, then is
     }
   });
 
+  // --------------------------------------------------------------------------
+  // Document import: PDF / DOCX / TXT → AI-extracted program JSON (preview only)
+  // --------------------------------------------------------------------------
+  {
+    const multerMod = await import("multer");
+    const multer = (multerMod as unknown as { default: typeof import("multer") }).default;
+    const docUpload = multer({
+      storage: multer.memoryStorage(),
+      limits: { fileSize: 10 * 1024 * 1024 },
+    });
+
+    app.post("/api/programs/import-document", isAuthenticated, docUpload.single("file"), async (req, res) => {
+      try {
+        const file = (req as any).file as Express.Multer.File | undefined;
+        if (!file) return res.status(400).json({ message: "No file uploaded." });
+        const { extractTextFromBuffer, extractProgramFromText } = await import("./program-document-extractor");
+        const text = await extractTextFromBuffer(file.buffer, file.mimetype, file.originalname);
+        const program = await extractProgramFromText(text);
+        res.json({ program });
+      } catch (e: any) {
+        console.error("Document import error:", e);
+        res.status(400).json({ message: e?.message || "Failed to extract program from document." });
+      }
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // Rehab Pathway: clinically-validated intake → tailored program
+  // --------------------------------------------------------------------------
+  app.post("/api/rehab-program/review", isAuthenticated, async (req, res) => {
+    try {
+      const { REHAB_INTAKE_SCHEMA, reviewIntake } = await import("./rehab-program-service");
+      const intake = REHAB_INTAKE_SCHEMA.parse(req.body);
+      const review = reviewIntake(intake);
+      res.json(review);
+    } catch (e: any) {
+      if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid intake", errors: e.errors });
+      console.error("Rehab review error:", e);
+      res.status(500).json({ message: e?.message || "Failed to review intake" });
+    }
+  });
+
+  app.post("/api/rehab-program/generate", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const { REHAB_INTAKE_SCHEMA, reviewIntake, generateRehabProgram } = await import("./rehab-program-service");
+      const intake = REHAB_INTAKE_SCHEMA.parse(req.body);
+      const review = reviewIntake(intake);
+
+      // Persist intake regardless of gate outcome — referral state is part of the record.
+      await storage.upsertClinicalAssessment({
+        userId,
+        assessmentType: "rehab_intake",
+        resultJson: { intake, review } as any,
+        contraindications: review.redFlagReasons,
+        hasDisqualifier: review.redFlagReasons.length > 0 || review.parqFlags.length > 0,
+        acknowledgedByCoach: false,
+        status: review.cleared ? "complete" : "needs_clearance",
+      });
+
+      if (!review.cleared) {
+        return res.status(403).json({
+          message: review.gateMessage,
+          code: "REHAB_GATE",
+          review,
+        });
+      }
+
+      const program = await generateRehabProgram(review);
+
+      // Mark the user's pathway as rehab so downstream guardrails apply.
+      try {
+        const profile = await storage.getUserProfile(userId);
+        if (profile && profile.pathway !== "rehab") {
+          await storage.upsertUserProfile({ ...(profile as any), userId, pathway: "rehab" } as any);
+        }
+      } catch (e) {
+        console.warn("Could not set rehab pathway on profile:", e);
+      }
+
+      res.json({ program, review });
+    } catch (e: any) {
+      if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid intake", errors: e.errors });
+      console.error("Rehab generate error:", e);
+      res.status(500).json({ message: e?.message || "Failed to generate rehab program" });
+    }
+  });
+
   app.get("/api/nutrition-logs", isAuthenticated, async (req, res) => {
     const userId = getUserId(req);
     const date = req.query.date as string | undefined;
@@ -2483,7 +2571,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
   });
 
   // ─── Clinical Assessments (NASM OPT, FMS, PAR-Q+, Y-Balance, ROM, Adaptive) ───
-  const assessmentTypeSchema = z.enum(["nasm_opt", "fms", "parq_plus", "y_balance", "rom", "adaptive"]);
+  const assessmentTypeSchema = z.enum(["nasm_opt", "fms", "parq_plus", "y_balance", "rom", "adaptive", "rehab_intake"]);
   const upsertAssessmentSchema = z.object({
     resultJson: z.record(z.any()),
     contraindications: z.array(z.string()).optional().default([]),

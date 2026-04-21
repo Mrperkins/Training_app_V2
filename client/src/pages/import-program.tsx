@@ -11,11 +11,13 @@ import {
   Upload,
   FileJson,
   FileSpreadsheet,
+  FileText,
   ArrowLeft,
   Loader2,
   Eye,
   Dumbbell,
   Calendar,
+  Sparkles,
 } from "lucide-react";
 
 interface ImportExercise {
@@ -141,6 +143,46 @@ export default function ImportProgram() {
   const [parseError, setParseError] = useState<string | null>(null);
   const jsonFileRef = useRef<HTMLInputElement>(null);
   const csvFileRef = useRef<HTMLInputElement>(null);
+  const docFileRef = useRef<HTMLInputElement>(null);
+
+  const docExtractMutation = useMutation({
+    mutationFn: async (file: File) => {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/programs/import-document", {
+        method: "POST",
+        body: fd,
+        credentials: "include",
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ message: "Failed to read document" }));
+        throw new Error(err.message || "Failed to read document");
+      }
+      return (await res.json()) as { program: ImportProgram };
+    },
+    onSuccess: ({ program }) => {
+      setParsedProgram(program);
+      setJsonText(JSON.stringify(program, null, 2));
+      setParseError(null);
+      toast({
+        title: "Document parsed",
+        description: `Extracted ${program.workouts.length} day(s). Review and tap Import.`,
+      });
+    },
+    onError: (e: Error) => {
+      setParseError(e.message);
+      toast({ title: "Could not read document", description: e.message, variant: "destructive" });
+    },
+  });
+
+  function handleDocFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setParseError(null);
+    setParsedProgram(null);
+    docExtractMutation.mutate(file);
+    if (docFileRef.current) docFileRef.current.value = "";
+  }
 
   const importMutation = useMutation({
     mutationFn: async (program: ImportProgram) => {
@@ -284,7 +326,34 @@ export default function ImportProgram() {
             onChange={handleCsvFile}
             data-testid="input-csv-file"
           />
+
+          <Button
+            variant="outline"
+            onClick={() => docFileRef.current?.click()}
+            disabled={docExtractMutation.isPending}
+            data-testid="button-upload-doc"
+          >
+            {docExtractMutation.isPending ? (
+              <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+            ) : (
+              <FileText className="h-4 w-4 mr-1" />
+            )}
+            {docExtractMutation.isPending ? "Reading…" : "Upload PDF / Doc"}
+            <Sparkles className="h-3 w-3 ml-1 opacity-70" />
+          </Button>
+          <input
+            ref={docFileRef}
+            type="file"
+            accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown"
+            className="hidden"
+            onChange={handleDocFile}
+            data-testid="input-doc-file"
+          />
         </div>
+
+        <p className="text-xs text-muted-foreground" data-testid="text-doc-hint">
+          PDF and Word documents (.pdf, .docx) are read by AI to extract a structured program. Review the parsed result before importing.
+        </p>
 
         <Textarea
           value={jsonText}
