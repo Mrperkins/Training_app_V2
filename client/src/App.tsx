@@ -486,29 +486,53 @@ function AppLayout() {
 
 function DevRoleSwitcher() {
   const { data: roleData } = useQuery<{ role: string }>({ queryKey: ["/api/me/role"] });
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"coach" | "athlete" | null>(null);
 
-  if (!import.meta.env.DEV) return null;
+  const role = roleData?.role ?? "athlete";
 
-  const role = roleData?.role ?? "…";
-
-  async function toggle() {
-    setBusy(true);
-    await fetch("/api/dev/toggle-role", { method: "POST" });
-    queryClient.invalidateQueries({ queryKey: ["/api/me/role"] });
-    window.location.reload();
+  async function setRole(next: "coach" | "athlete") {
+    if (role === next || busy) return;
+    setBusy(next);
+    try {
+      await fetch("/api/dev/set-role", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role: next }),
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/me/role"] });
+      window.location.reload();
+    } catch {
+      setBusy(null);
+    }
   }
 
+  const baseBtn = "px-3 py-1.5 text-[11px] font-bold uppercase tracking-widest transition-colors";
+  const active = "bg-[var(--volt)] text-black";
+  const idle = "text-white/70 hover:text-white";
+
   return (
-    <button
-      onClick={toggle}
-      disabled={busy}
-      data-testid="button-dev-role-switcher"
-      className="fixed bottom-24 right-3 z-[9999] flex items-center gap-1.5 rounded-full bg-black/80 border border-white/20 px-3 py-1.5 text-xs font-mono text-white/80 shadow-lg backdrop-blur hover:bg-black hover:text-white transition-colors"
+    <div
+      data-testid="role-switcher"
+      className="fixed bottom-24 right-3 z-[9999] flex items-center gap-0 rounded-full border border-white/20 bg-black/80 shadow-lg backdrop-blur overflow-hidden"
     >
-      {busy ? <Dots size={4} color={C.t2} /> : <Settings className="h-3 w-3 opacity-60" />}
-      DEV · {role}
-    </button>
+      <button
+        onClick={() => setRole("athlete")}
+        disabled={!!busy}
+        data-testid="button-role-athlete"
+        className={`${baseBtn} rounded-l-full ${role === "athlete" ? active : idle}`}
+      >
+        {busy === "athlete" ? <Dots size={4} color={C.t2} /> : "Athlete"}
+      </button>
+      <span className="w-px h-4 bg-white/20" />
+      <button
+        onClick={() => setRole("coach")}
+        disabled={!!busy}
+        data-testid="button-role-coach"
+        className={`${baseBtn} rounded-r-full ${role === "coach" ? active : idle}`}
+      >
+        {busy === "coach" ? <Dots size={4} color={C.t2} /> : "Trainer"}
+      </button>
+    </div>
   );
 }
 

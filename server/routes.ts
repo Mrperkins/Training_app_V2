@@ -76,15 +76,21 @@ export async function registerRoutes(
 
     // Seed payment history for dummy clients (idempotent — skips if already seeded)
     seedDevPayments(DEV_USER_ID).catch((e) => console.error("[dev] Payment seed failed:", e.message));
-
-    // Dev-only role toggle endpoint
-    app.post("/api/dev/toggle-role", async (_req, res) => {
-      const profile = await storage.getUserProfile(DEV_USER_ID);
-      const next = profile?.role === "coach" ? "athlete" : "coach";
-      await storage.upsertUserProfile({ userId: DEV_USER_ID, role: next });
-      res.json({ role: next });
-    });
   }
+
+  // Role toggle endpoint — available in all environments while auth is bypassed.
+  app.post("/api/dev/toggle-role", async (_req, res) => {
+    const profile = await storage.getUserProfile(DEV_USER_ID);
+    const next = profile?.role === "coach" ? "athlete" : "coach";
+    await storage.upsertUserProfile({ userId: DEV_USER_ID, role: next });
+    res.json({ role: next });
+  });
+  app.post("/api/dev/set-role", async (req, res) => {
+    const desired = (req.body?.role ?? "").toString().toLowerCase();
+    const next = desired === "coach" ? "coach" : "athlete";
+    await storage.upsertUserProfile({ userId: DEV_USER_ID, role: next });
+    res.json({ role: next });
+  });
 
   function getUserId(req: any): string {
     if (!req.user?.claims?.sub) {
