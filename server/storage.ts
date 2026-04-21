@@ -5,7 +5,7 @@ import {
   userPrograms, workoutLogs, setLogs, bodyComposition, dailyCheckIns,
   cardioProfiles, vo2TestResults, cardioPlans, creatineLogs, userProfiles,
   progressPhotos, recompSnapshots, nutritionLogs, exerciseSwaps,
-  coachProfiles, coachClients, clientInvites, coachAssignments, coachAiReports, coachPayments, coachAlerts,
+  coachProfiles, coachClients, clientInvites, coachAssignments, coachAiReports, coachPayments, coachAlerts, coachBriefings,
   type Exercise, type InsertExercise,
   type Program, type InsertProgram,
   type ProgramWorkout, type InsertProgramWorkout,
@@ -31,6 +31,7 @@ import {
   type CoachAiReport, type InsertCoachAiReport,
   type CoachPayment, type InsertCoachPayment,
   type CoachAlert, type InsertCoachAlert,
+  type CoachBriefing, type InsertCoachBriefing,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -149,8 +150,14 @@ export interface IStorage {
   getCoachPaymentsCount(coachUserId: string): Promise<number>;
 
   createCoachAlert(data: InsertCoachAlert): Promise<CoachAlert>;
-  getCoachAlerts(coachUserId: string, opts?: { unseenOnly?: boolean; limit?: number }): Promise<CoachAlert[]>;
+  getCoachAlerts(coachUserId: string, opts?: { unseenOnly?: boolean; openOnly?: boolean; limit?: number }): Promise<CoachAlert[]>;
   markCoachAlertSeen(id: number, coachUserId: string): Promise<CoachAlert>;
+  resolveCoachAlert(id: number, coachUserId: string, resolution?: string): Promise<CoachAlert>;
+  snoozeCoachAlert(id: number, coachUserId: string, until: Date): Promise<CoachAlert>;
+  findOpenAlertByTypeClient(coachUserId: string, clientUserId: string, type: string): Promise<CoachAlert | undefined>;
+
+  getCoachBriefingForDate(coachUserId: string, briefingDate: string): Promise<CoachBriefing | undefined>;
+  upsertCoachBriefing(data: InsertCoachBriefing): Promise<CoachBriefing>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -720,11 +727,14 @@ export class DatabaseStorage implements IStorage {
     return created;
   }
 
-  async getCoachAlerts(coachUserId: string, opts: { unseenOnly?: boolean; limit?: number } = {}): Promise<CoachAlert[]> {
-    const where = opts.unseenOnly
-      ? and(eq(coachAlerts.coachUserId, coachUserId), sql`${coachAlerts.seenAt} IS NULL`)
-      : eq(coachAlerts.coachUserId, coachUserId);
-    const q = db.select().from(coachAlerts).where(where).orderBy(desc(coachAlerts.createdAt));
+  async getCoachAlerts(coachUserId: string, opts: { unseenOnly?: boolean; openOnly?: boolean; limit?: number } = {}): Promise<CoachAlert[]> {
+    const conds = [eq(coachAlerts.coachUserId, coachUserId)];
+    if (opts.unseenOnly) conds.push(sql`${coachAlerts.seenAt} IS NULL`);
+    if (opts.openOnly) {
+      conds.push(eq(coachAlerts.resolved, false));
+      conds.push(sql`(${coachAlerts.snoozedUntil} IS NULL OR ${coachAlerts.snoozedUntil} < NOW())`);
+    }
+    const q = db.select().from(coachAlerts).where(and(...conds)).orderBy(desc(coachAlerts.createdAt));
     return opts.limit ? q.limit(opts.limit) : q;
   }
 
@@ -734,6 +744,53 @@ export class DatabaseStorage implements IStorage {
       .where(and(eq(coachAlerts.id, id), eq(coachAlerts.coachUserId, coachUserId)))
       .returning();
     return updated;
+  }
+
+  async resolveCoachAlert(id: number, coachUserId: string, resolution?: string): Promise<CoachAlert> {
+    const [updated] = await db.update(coachAlerts)
+      .set({ resolved: true, resolvedAt: new Date(), resolution: resolution || null, seenAt: new Date() })
+      .where(and(eq(coachAlerts.id, id), eq(coachAlerts.coachUserId, coachUserId)))
+      .returning();
+    return updated;
+  }
+
+  async snoozeCoachAlert(id: number, coachUserId: string, until: Date): Promise<CoachAlert> {
+    const [updated] = await db.update(coachAlerts)
+      .set({ snoozedUntil: until, seenAt: new Date() })
+      .where(and(eq(coachAlerts.id, id), eq(coachAlerts.coachUserId, coachUserId)))
+      .returning();
+    return updated;
+  }
+
+  async findOpenAlertByTypeClient(coachUserId: string, clientUserId: string, type: string): Promise<CoachAlert | undefined> {
+    const [row] = await db.select().from(coachAlerts).where(and(
+      eq(coachAlerts.coachUserId, coachUserId),
+      eq(coachAlerts.clientUserId, clientUserId),
+      eq(coachAlerts.type, type),
+      eq(coachAlerts.resolved, false),
+    )).orderBy(desc(coachAlerts.createdAt)).limit(1);
+    return row;
+  }
+
+  async getCoachBriefingForDate(coachUserId: string, briefingDate: string): Promise<CoachBriefing | undefined> {
+    const [row] = await db.select().from(coachBriefings).where(and(
+      eq(coachBriefings.coachUserId, coachUserId),
+      eq(coachBriefings.briefingDate, briefingDate),
+    )).limit(1);
+    return row;
+  }
+
+  async upsertCoachBriefing(data: InsertCoachBriefing): Promise<CoachBriefing> {
+    const existing = await this.getCoachBriefingForDate(data.coachUserId, data.briefingDate);
+    if (existing) {
+      const [updated] = await db.update(coachBriefings)
+        .set({ body: data.body, rosterSnapshot: data.rosterSnapshot, generatedAt: new Date() })
+        .where(eq(coachBriefings.id, existing.id))
+        .returning();
+      return updated;
+    }
+    const [created] = await db.insert(coachBriefings).values(data).returning();
+    return created;
   }
 }
 

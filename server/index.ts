@@ -99,6 +99,7 @@ app.use((req, res, next) => {
     },
     () => {
       log(`serving on port ${port}`);
+      import("./coach-alert-engine").then(m => m.startAlertEngineScheduler()).catch(e => log(`alert-engine bootstrap failed: ${e.message}`));
     },
   );
 })();

@@ -403,10 +403,31 @@ export const coachAlerts = pgTable("coach_alerts", {
   severity: text("severity").notNull().default("info"),
   workoutLogId: integer("workout_log_id"),
   payload: jsonb("payload"),
+  message: text("message"),
+  suggestedAction: text("suggested_action"),
+  resolved: boolean("resolved").notNull().default(false),
+  resolvedAt: timestamp("resolved_at"),
+  resolution: text("resolution"),
+  snoozedUntil: timestamp("snoozed_until"),
   seenAt: timestamp("seen_at"),
   createdAt: timestamp("created_at").defaultNow(),
 });
 
-export const insertCoachAlertSchema = createInsertSchema(coachAlerts).omit({ id: true, createdAt: true, seenAt: true });
+export const insertCoachAlertSchema = createInsertSchema(coachAlerts).omit({ id: true, createdAt: true, seenAt: true, resolvedAt: true });
 export type CoachAlert = typeof coachAlerts.$inferSelect;
 export type InsertCoachAlert = z.infer<typeof insertCoachAlertSchema>;
+
+export const coachBriefings = pgTable("coach_briefings", {
+  id: serial("id").primaryKey(),
+  coachUserId: text("coach_user_id").notNull(),
+  briefingDate: text("briefing_date").notNull(),
+  body: text("body").notNull(),
+  rosterSnapshot: jsonb("roster_snapshot"),
+  generatedAt: timestamp("generated_at").defaultNow(),
+}, (t) => [
+  unique("coach_briefing_unique").on(t.coachUserId, t.briefingDate),
+]);
+
+export const insertCoachBriefingSchema = createInsertSchema(coachBriefings).omit({ id: true, generatedAt: true });
+export type CoachBriefing = typeof coachBriefings.$inferSelect;
+export type InsertCoachBriefing = z.infer<typeof insertCoachBriefingSchema>;

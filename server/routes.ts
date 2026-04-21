@@ -484,6 +484,75 @@ export async function registerRoutes(
     }
   });
 
+  app.post("/api/coach/alerts/:id/resolve", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const profile = await storage.getUserProfile(coachId);
+      if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const resolution = typeof req.body?.resolution === "string" ? req.body.resolution : undefined;
+      const updated = await storage.resolveCoachAlert(Number(req.params.id), coachId, resolution);
+      if (!updated) return res.status(404).json({ message: "Alert not found" });
+      res.json(updated);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/coach/alerts/:id/snooze", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const profile = await storage.getUserProfile(coachId);
+      if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const hours = Number(req.body?.hours) || 24;
+      const until = new Date(Date.now() + hours * 60 * 60 * 1000);
+      const updated = await storage.snoozeCoachAlert(Number(req.params.id), coachId, until);
+      if (!updated) return res.status(404).json({ message: "Alert not found" });
+      res.json(updated);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/coach/alerts/scan", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const profile = await storage.getUserProfile(coachId);
+      if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const { scanCoachRoster } = await import("./coach-alert-engine");
+      const result = await scanCoachRoster(coachId);
+      res.json(result);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // ── VOLT AI Morning Briefing (Task #10) ──────────────────────────────────
+  app.get("/api/coach/briefing", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const profile = await storage.getUserProfile(coachId);
+      if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const { getOrGenerateBriefing } = await import("./coach-briefing-service");
+      const briefing = await getOrGenerateBriefing(coachId, false);
+      res.json(briefing);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/coach/briefing/regenerate", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const profile = await storage.getUserProfile(coachId);
+      if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const { getOrGenerateBriefing } = await import("./coach-briefing-service");
+      const briefing = await getOrGenerateBriefing(coachId, true);
+      res.json(briefing);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
   app.get("/api/workout-logs/:id/sets", isAuthenticated, async (req, res) => {
     const sets = await storage.getSetLogs(Number(req.params.id));
     res.json(sets);

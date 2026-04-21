@@ -45,6 +45,7 @@ import Pricing from "@/pages/pricing";
 import CustomizePlan from "@/pages/customize-plan";
 import { PWAInstallPrompt } from "@/components/pwa-install-prompt";
 import CoachDashboard from "@/pages/coach-dashboard";
+import CoachCommandCenter from "@/pages/coach-command-center";
 import CoachClientDetail from "@/pages/coach-client-detail";
 import CoachAiReport from "@/pages/coach-ai-report";
 import CoachSettings from "@/pages/coach-settings";
@@ -88,7 +89,8 @@ function Router() {
       <Route path="/ai-spotter" component={AISpotter} />
       <Route path="/customize-plan" component={CustomizePlan} />
       <Route path="/profile" component={ProfilePage} />
-      <Route path="/coach" component={CoachDashboard} />
+      <Route path="/coach" component={CoachCommandCenter} />
+      <Route path="/coach/roster" component={CoachDashboard} />
       <Route path="/coach/revenue" component={RevenuePage} />
       <Route path="/coach/settings" component={CoachSettings} />
       <Route path="/coach/client/:clientId" component={CoachClientDetail} />
@@ -168,31 +170,31 @@ function CoachBottomNav() {
   const coachNavItems = [
     {
       href: "/coach",
+      icon: Zap,
+      label: "Center",
+      testId: "nav-coach-center",
+      isActive: location === "/coach",
+    },
+    {
+      href: "/coach/roster",
       icon: Users,
-      label: "Clients",
-      testId: "nav-coach-clients",
-      isActive: location === "/coach" || location.startsWith("/coach/client"),
+      label: "Roster",
+      testId: "nav-coach-roster",
+      isActive: location.startsWith("/coach/roster") || location.startsWith("/coach/client"),
     },
     {
-      href: "/programs",
-      icon: BookOpen,
-      label: "Programs",
-      testId: "nav-coach-programs",
-      isActive: location.startsWith("/programs") || location.startsWith("/program-builder") || location.startsWith("/ai-program") || location.startsWith("/import-program"),
-    },
-    {
-      href: "/coach/revenue",
+      href: "/video-coach",
       icon: BarChart3,
-      label: "Reports",
-      testId: "nav-coach-reports",
-      isActive: location.startsWith("/coach/report") || location.startsWith("/coach/revenue"),
+      label: "Form",
+      testId: "nav-coach-form",
+      isActive: location.startsWith("/video-coach"),
     },
     {
       href: "/coach/settings",
       icon: Settings,
       label: "Settings",
       testId: "nav-coach-settings",
-      isActive: location.startsWith("/coach/settings"),
+      isActive: location.startsWith("/coach/settings") || location.startsWith("/coach/revenue") || location.startsWith("/coach/report"),
     },
   ];
 

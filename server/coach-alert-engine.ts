@@ -1,0 +1,170 @@
+import { storage } from "./storage";
+import { log } from "./index";
+import type { InsertCoachAlert } from "@shared/schema";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+type RuleResult = Omit<InsertCoachAlert, "coachUserId" | "clientUserId">;
+
+async function ruleMissedSessions(clientUserId: string): Promise<RuleResult | null> {
+  const logs = await storage.getAllWorkoutLogs(clientUserId);
+  const last = logs[0];
+  const now = Date.now();
+  const lastTs = last?.completedAt ? new Date(last.completedAt).getTime() : 0;
+  const daysSince = lastTs ? Math.floor((now - lastTs) / DAY_MS) : 999;
+  if (daysSince >= 4) {
+    return {
+      type: "missed",
+      severity: daysSince >= 7 ? "high" : "medium",
+      message: `No completed sessions in ${daysSince === 999 ? "the last 30+" : daysSince} days`,
+      suggestedAction: "Send a check-in message and confirm scheduling",
+      payload: { daysSince },
+      resolved: false,
+    };
+  }
+  return null;
+}
+
+async function rulePoorRecovery(clientUserId: string): Promise<RuleResult | null> {
+  const checks = await storage.getDailyCheckIns(clientUserId);
+  const recent = checks.slice(0, 3);
+  if (recent.length < 2) return null;
+  const avgSleep = recent.reduce((s, c) => s + (c.sleepHours || 0), 0) / recent.length;
+  const avgStress = recent.reduce((s, c) => s + (c.stressLevel || 0), 0) / recent.length;
+  const avgSoreness = recent.reduce((s, c) => s + (c.sorenessLevel || 0), 0) / recent.length;
+  const flagged = avgSleep > 0 && avgSleep < 5.5;
+  const highStrain = avgStress >= 7 || avgSoreness >= 7;
+  if (flagged || highStrain) {
+    return {
+      type: "hrv",
+      severity: "medium",
+      message: flagged
+        ? `Avg sleep ${avgSleep.toFixed(1)}h over last ${recent.length} check-ins`
+        : `Stress ${avgStress.toFixed(0)}/10, soreness ${avgSoreness.toFixed(0)}/10`,
+      suggestedAction: "Schedule a deload day or reduce intensity 20%",
+      payload: { avgSleep, avgStress, avgSoreness },
+      resolved: false,
+    };
+  }
+  return null;
+}
+
+async function rulePainReported(clientUserId: string): Promise<RuleResult | null> {
+  const checks = await storage.getDailyCheckIns(clientUserId);
+  const latest = checks[0];
+  if (!latest?.painLocation) return null;
+  const ageMs = latest.recordedAt ? Date.now() - new Date(latest.recordedAt).getTime() : DAY_MS * 99;
+  if (ageMs > 3 * DAY_MS) return null;
+  return {
+    type: "pain",
+    severity: "high",
+    message: `Pain reported: ${latest.painLocation}`,
+    suggestedAction: "Swap loaded compounds and consider mobility focus",
+    payload: { painLocation: latest.painLocation, recordedAt: latest.recordedAt },
+    resolved: false,
+  };
+}
+
+async function ruleNutritionGap(clientUserId: string): Promise<RuleResult | null> {
+  const profile = await storage.getUserProfile(clientUserId);
+  const target = profile?.recommendedProteinG;
+  if (!target || target < 50) return null;
+  const today = new Date().toISOString().slice(0, 10);
+  let totalProtein = 0;
+  let daysWithLogs = 0;
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(Date.now() - i * DAY_MS).toISOString().slice(0, 10);
+    const logs = await storage.getNutritionLogsByDate(d, clientUserId);
+    if (logs.length > 0) {
+      daysWithLogs += 1;
+      totalProtein += logs.reduce((s, l) => s + (l.proteinG || 0), 0);
+    }
+  }
+  if (daysWithLogs < 2) return null;
+  const avgProtein = totalProtein / daysWithLogs;
+  const pctOfTarget = avgProtein / target;
+  if (pctOfTarget < 0.7) {
+    const shortPct = Math.round((1 - pctOfTarget) * 100);
+    return {
+      type: "nutrition",
+      severity: "medium",
+      message: `Protein ${shortPct}% below target (${avgProtein.toFixed(0)}g vs ${target}g)`,
+      suggestedAction: "Send protein-rich meal templates",
+      payload: { avgProtein, targetProtein: target, daysAnalyzed: daysWithLogs },
+      resolved: false,
+    };
+  }
+  return null;
+}
+
+async function ruleBilling(coachUserId: string, clientUserId: string): Promise<RuleResult | null> {
+  const payments = await storage.getCoachPayments(coachUserId);
+  const recent = payments.filter(p => p.clientUserId === clientUserId).slice(0, 5);
+  const failed = recent.find(p => p.status === "failed");
+  if (!failed) return null;
+  return {
+    type: "billing",
+    severity: "high",
+    message: `Last invoice failed${failed.note ? `: ${failed.note}` : ""}`,
+    suggestedAction: "Retry payment or message client to update card",
+    payload: { paymentId: failed.id, amountCents: failed.amountCents },
+    resolved: false,
+  };
+}
+
+async function emitIfNew(coachUserId: string, clientUserId: string, rule: RuleResult): Promise<boolean> {
+  const existing = await storage.findOpenAlertByTypeClient(coachUserId, clientUserId, rule.type);
+  if (existing) return false;
+  await storage.createCoachAlert({ ...rule, coachUserId, clientUserId });
+  return true;
+}
+
+export async function scanCoachRoster(coachUserId: string): Promise<{ scanned: number; emitted: number }> {
+  const clients = await storage.getCoachClients(coachUserId);
+  let emitted = 0;
+  for (const c of clients) {
+    const cid = c.clientUserId;
+    const rules: Array<Promise<RuleResult | null>> = [
+      ruleMissedSessions(cid),
+      rulePoorRecovery(cid),
+      rulePainReported(cid),
+      ruleNutritionGap(cid),
+      ruleBilling(coachUserId, cid),
+    ];
+    const results = await Promise.all(rules);
+    for (const r of results) {
+      if (r && (await emitIfNew(coachUserId, cid, r))) emitted += 1;
+    }
+  }
+  return { scanned: clients.length, emitted };
+}
+
+export async function scanAllCoaches(): Promise<void> {
+  const { db } = await import("./db");
+  const { coachProfiles } = await import("@shared/schema");
+  const coaches = await db.select().from(coachProfiles);
+  let totalEmitted = 0;
+  for (const coach of coaches) {
+    try {
+      const r = await scanCoachRoster(coach.coachUserId);
+      totalEmitted += r.emitted;
+    } catch (e) {
+      log(`alert-engine: error scanning coach ${coach.coachUserId}: ${(e as Error).message}`, "alert-engine");
+    }
+  }
+  log(`alert-engine: scanned ${coaches.length} coaches, emitted ${totalEmitted} new alerts`, "alert-engine");
+}
+
+let intervalHandle: NodeJS.Timeout | null = null;
+
+export function startAlertEngineScheduler(intervalMs: number = 15 * 60 * 1000): void {
+  if (intervalHandle) return;
+  if (process.env.NODE_ENV === "test") return;
+  log(`alert-engine: scheduler starting (every ${Math.round(intervalMs / 60000)}m)`, "alert-engine");
+  setTimeout(() => {
+    scanAllCoaches().catch(e => log(`alert-engine: initial scan failed: ${e.message}`, "alert-engine"));
+  }, 30 * 1000);
+  intervalHandle = setInterval(() => {
+    scanAllCoaches().catch(e => log(`alert-engine: scan failed: ${e.message}`, "alert-engine"));
+  }, intervalMs);
+}

@@ -1,0 +1,74 @@
+import { storage } from "./storage";
+import { openai } from "./replit_integrations/image/client";
+import type { CoachBriefing } from "@shared/schema";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function todayKey(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+async function buildRosterSummary(coachUserId: string) {
+  const clients = await storage.getCoachClients(coachUserId);
+  const summary = await Promise.all(clients.map(async (c) => {
+    const profile = await storage.getUserProfile(c.clientUserId);
+    const checks = await storage.getDailyCheckIns(c.clientUserId);
+    const latest = checks[0];
+    const logs = await storage.getAllWorkoutLogs(c.clientUserId);
+    const lastLog = logs[0];
+    const lastTs = lastLog?.completedAt ? new Date(lastLog.completedAt).getTime() : 0;
+    const daysSince = lastTs ? Math.floor((Date.now() - lastTs) / DAY_MS) : null;
+    const last30Logs = logs.filter(l => l.completedAt && Date.now() - new Date(l.completedAt).getTime() < 30 * DAY_MS);
+    const adherence = Math.min(100, Math.round((last30Logs.length / 12) * 100));
+    return {
+      name: profile?.name || "Unnamed",
+      goal: profile?.goalType || "general fitness",
+      pathway: profile?.pathway || "—",
+      daysSinceLastWorkout: daysSince,
+      adherencePct: adherence,
+      latestSleep: latest?.sleepHours || null,
+      latestStress: latest?.stressLevel || null,
+      latestSoreness: latest?.sorenessLevel || null,
+      painLocation: latest?.painLocation || null,
+    };
+  }));
+  return summary;
+}
+
+async function generateBriefingText(roster: any[]): Promise<string> {
+  if (roster.length === 0) {
+    return "No clients on roster yet. Once you add clients, VOLT AI will generate a daily briefing covering priority client, today's actions, and a strategic insight.";
+  }
+  const summary = roster.map(c =>
+    `${c.name} — ${c.goal}, adherence ${c.adherencePct}%, last workout ${c.daysSinceLastWorkout ?? "never"}d ago, sleep ${c.latestSleep ?? "—"}h, stress ${c.latestStress ?? "—"}/10${c.painLocation ? `, PAIN: ${c.painLocation}` : ""}`
+  ).join("\n");
+  const dayName = new Date().toLocaleDateString("en-US", { weekday: "long" });
+  try {
+    const completion = await openai.chat.completions.create({
+      model: "gpt-5.1",
+      messages: [
+        { role: "system", content: "You are VOLT AI, a strength coach's intelligent assistant. Generate a concise morning briefing for the trainer. Format as exactly 3 short labeled paragraphs separated by blank lines: 'PRIORITY CLIENT:', 'TODAY'S ACTIONS:' (2-3 specific items), 'STRATEGIC INSIGHT:' (one observation). Be direct, no fluff. Under 180 words total." },
+        { role: "user", content: `Today is ${dayName}. Generate the trainer's morning briefing based on this client roster:\n\n${summary}` },
+      ],
+    });
+    return completion.choices[0]?.message?.content?.trim() || "Briefing generation returned empty.";
+  } catch (e) {
+    return `Briefing temporarily unavailable. Roster snapshot: ${roster.length} active client${roster.length === 1 ? "" : "s"}, ${roster.filter(c => c.painLocation).length} flagged with pain reports.`;
+  }
+}
+
+export async function getOrGenerateBriefing(coachUserId: string, force = false): Promise<CoachBriefing> {
+  const date = todayKey();
+  if (!force) {
+    const existing = await storage.getCoachBriefingForDate(coachUserId, date);
+    if (existing) return existing;
+  }
+  const roster = await buildRosterSummary(coachUserId);
+  const body = await generateBriefingText(roster);
+  return storage.upsertCoachBriefing({
+    coachUserId,
+    briefingDate: date,
+    body,
+    rosterSnapshot: roster,
+  });
+}
