@@ -5509,7 +5509,13 @@ async function registerWearableAndBillingRoutes(app: Express): Promise<void> {
 
       const origin = `${req.protocol}://${req.get("host")}`;
       const redirectUri = `${origin}/api/wearables/${provider}/callback`;
-      const state = `${userId}.${Date.now()}`;
+      // OAuth state binds the callback to this user/provider so a stolen code
+      // can't be redeemed against a different account. Stored in the session
+      // so the callback can verify it server-side.
+      const crypto = await import("crypto");
+      const stateNonce = crypto.randomBytes(16).toString("hex");
+      const state = `${userId}.${provider}.${stateNonce}`;
+      (req.session as any).wearableOauthState = { state, userId, provider, issuedAt: Date.now() };
       const url = cfg.authorizeUrl(state, redirectUri);
       res.json({ configured: true, authorizeUrl: url });
     } catch (e: any) {
@@ -5517,14 +5523,36 @@ async function registerWearableAndBillingRoutes(app: Express): Promise<void> {
     }
   });
 
-  // OAuth callback — exchanges code for token and stores connection.
+  // OAuth callback — verifies state, exchanges code for tokens (when keys
+  // are present) and stores the connection. State validation prevents CSRF
+  // and account-cross-binding attacks.
   app.get("/api/wearables/:provider/callback", isAuthenticated, async (req, res) => {
     const provider = req.params.provider;
     if (!isProvider(provider)) return res.redirect("/connections?error=unknown_provider");
     const userId = getUserId(req);
-    // Real exchange would happen here; in absence of creds, mark connected.
+    const stored = (req.session as any).wearableOauthState as { state: string; userId: string; provider: string; issuedAt: number } | undefined;
+    const incomingState = String(req.query.state || "");
+    if (!stored || stored.state !== incomingState || stored.userId !== userId || stored.provider !== provider) {
+      return res.redirect("/connections?error=invalid_state");
+    }
+    if (Date.now() - stored.issuedAt > 10 * 60 * 1000) {
+      return res.redirect("/connections?error=state_expired");
+    }
+    delete (req.session as any).wearableOauthState;
+
+    const code = String(req.query.code || "");
+    const cfg = wearables.WEARABLE_PROVIDER_CONFIGS[provider];
+    let connectionUpdate: { accessToken?: string; refreshToken?: string; expiresAt?: Date | null } = {};
+    if (code && cfg.configured) {
+      try {
+        connectionUpdate = await wearables.exchangeOAuthCode(provider, code, `${req.protocol}://${req.get("host")}/api/wearables/${provider}/callback`);
+      } catch (e: any) {
+        log(`wearables: token exchange failed (${provider}): ${e.message}`, "wearables");
+      }
+    }
     await storage.upsertWearableConnection({
       userId, provider, status: "connected", lastSyncAt: new Date(),
+      ...connectionUpdate,
     });
     res.redirect("/connections?connected=" + provider);
   });
@@ -5547,8 +5575,8 @@ async function registerWearableAndBillingRoutes(app: Express): Promise<void> {
       const conns = await storage.listWearableConnections(userId);
       let synced = 0;
       for (const c of conns) {
-        if (c.status === "connected") {
-          synced += await wearables.syncConnectionData(userId, c.provider as any);
+        if (c.status === "connected" && isProvider(c.provider)) {
+          synced += await wearables.syncConnectionData(userId, c.provider);
         }
       }
       res.json({ ok: true, synced });

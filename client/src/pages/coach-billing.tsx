@@ -84,7 +84,7 @@ export default function CoachBillingPage() {
               <p className="font-bold text-amber-300 mb-1">Stripe is not configured</p>
               <p className="text-muted-foreground">
                 Tier upgrades won't be processed until <code className="px-1 rounded bg-muted">STRIPE_SECRET_KEY</code> and the
-                price IDs <code className="px-1 rounded bg-muted">STRIPE_PRICE_PRO/BUSINESS/SCALE</code> are added to your environment secrets.
+                price IDs <code className="px-1 rounded bg-muted">STRIPE_PRICE_PROFESSIONAL / ELITE / ENTERPRISE</code> are added to your environment secrets.
                 You can still preview tiers and downgrade to the free Starter plan.
               </p>
             </div>

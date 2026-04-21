@@ -149,7 +149,15 @@ function buildKpis(payments: Payment[], range: Range) {
   const activeClients = new Set(paid.map(p => p.clientUserId)).size;
   const avgPerClient = activeClients > 0 ? Math.round(mrr / mrrClients.size) : 0;
 
-  return { current, previous, growthPct, mrr, activeClients, avgPerClient };
+  // Net revenue after Stripe processing fees (2.9% + 30¢ per successful charge).
+  // Coaches care about take-home, not gross — see /coach/billing for plan cost.
+  const STRIPE_PCT = 0.029;
+  const STRIPE_FIXED_CENTS = 30;
+  const paidInRange = paid.filter(p => new Date(p.paidAt!) >= rangeStart);
+  const feesCents = paidInRange.reduce((s, p) => s + Math.round(p.amountCents * STRIPE_PCT) + STRIPE_FIXED_CENTS, 0);
+  const netCurrent = Math.max(0, current - feesCents);
+
+  return { current, previous, growthPct, mrr, activeClients, avgPerClient, netCurrent, feesCents };
 }
 
 const RANGE_LABELS: Record<Range, string> = {
@@ -248,6 +256,17 @@ export default function RevenuePage() {
                       {Math.abs(kpis.growthPct).toFixed(1)}% vs prior
                     </div>
                   )}
+                </CardContent>
+              </Card>
+
+              <Card className="border-border/40" data-testid="card-kpi-net">
+                <CardContent className="p-4">
+                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1.5">
+                    <DollarSign className="h-3.5 w-3.5 text-green-400" />
+                    Net (after fees)
+                  </div>
+                  <p className="text-2xl font-extrabold tracking-tight" data-testid="text-net-revenue">{fmtK(kpis.netCurrent)}</p>
+                  <p className="text-xs text-muted-foreground mt-1" data-testid="text-fees">Stripe fees ~{fmtK(kpis.feesCents)}</p>
                 </CardContent>
               </Card>
 

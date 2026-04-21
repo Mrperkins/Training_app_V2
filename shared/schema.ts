@@ -894,12 +894,13 @@ export const insertBillingDunningEventSchema = createInsertSchema(billingDunning
 export type BillingDunningEvent = typeof billingDunningEvents.$inferSelect;
 export type InsertBillingDunningEvent = z.infer<typeof insertBillingDunningEventSchema>;
 
-// Trainer billing tier catalogue (single source of truth used by client + server)
+// Trainer billing tier catalogue (single source of truth used by client + server).
+// Names follow the VOLT_AI spec (Starter / Professional / Elite / Enterprise).
 export const TRAINER_TIERS = [
   { id: "starter", name: "Starter", priceCents: 0, clientSlots: 5, blurb: "Try the platform with up to 5 athletes." },
-  { id: "pro", name: "Pro", priceCents: 4900, clientSlots: 25, blurb: "For growing coaches with active rosters." },
-  { id: "business", name: "Business", priceCents: 14900, clientSlots: 100, blurb: "Full feature set + bulk roster tools." },
-  { id: "scale", name: "Scale", priceCents: 39900, clientSlots: 9999, blurb: "White-glove tier — unlimited athletes." },
+  { id: "professional", name: "Professional", priceCents: 4900, clientSlots: 25, blurb: "For growing coaches with active rosters." },
+  { id: "elite", name: "Elite", priceCents: 14900, clientSlots: 100, blurb: "Full feature set + bulk roster tools." },
+  { id: "enterprise", name: "Enterprise", priceCents: 39900, clientSlots: 9999, blurb: "White-glove tier — unlimited athletes." },
 ] as const;
 export type TrainerTierId = typeof TRAINER_TIERS[number]["id"];
 

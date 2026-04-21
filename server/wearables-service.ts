@@ -64,6 +64,67 @@ export const WEARABLE_PROVIDER_CONFIGS: Record<WearableProvider, ProviderConfig>
   },
 };
 
+/**
+ * Exchange an OAuth authorization code for access/refresh tokens against the
+ * provider's token endpoint. Returns empty object on any failure so the
+ * caller can still record a connection in degraded mode.
+ */
+export async function exchangeOAuthCode(
+  provider: WearableProvider,
+  code: string,
+  redirectUri: string,
+): Promise<{ accessToken?: string; refreshToken?: string; expiresAt?: Date | null }> {
+  if (provider === "garmin") {
+    const id = process.env.GARMIN_CLIENT_ID;
+    const secret = process.env.GARMIN_CLIENT_SECRET;
+    if (!id || !secret) return {};
+    const body = new URLSearchParams({
+      grant_type: "authorization_code",
+      code,
+      client_id: id,
+      client_secret: secret,
+      redirect_uri: redirectUri,
+    });
+    const resp = await fetch("https://diauth.garmin.com/di-oauth2-service/oauth/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body,
+    });
+    if (!resp.ok) throw new Error(`garmin token exchange ${resp.status}`);
+    const json = await resp.json() as { access_token: string; refresh_token?: string; expires_in?: number };
+    return {
+      accessToken: json.access_token,
+      refreshToken: json.refresh_token,
+      expiresAt: json.expires_in ? new Date(Date.now() + json.expires_in * 1000) : null,
+    };
+  }
+  if (provider === "whoop") {
+    const id = process.env.WHOOP_CLIENT_ID;
+    const secret = process.env.WHOOP_CLIENT_SECRET;
+    if (!id || !secret) return {};
+    const body = new URLSearchParams({
+      grant_type: "authorization_code",
+      code,
+      client_id: id,
+      client_secret: secret,
+      redirect_uri: redirectUri,
+    });
+    const resp = await fetch("https://api.prod.whoop.com/oauth/oauth2/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body,
+    });
+    if (!resp.ok) throw new Error(`whoop token exchange ${resp.status}`);
+    const json = await resp.json() as { access_token: string; refresh_token?: string; expires_in?: number };
+    return {
+      accessToken: json.access_token,
+      refreshToken: json.refresh_token,
+      expiresAt: json.expires_in ? new Date(Date.now() + json.expires_in * 1000) : null,
+    };
+  }
+  return {};
+}
+
 export function getProviderStatus() {
   return Object.values(WEARABLE_PROVIDER_CONFIGS).map(p => ({
     id: p.id,

@@ -12,7 +12,9 @@ async function getStripe(): Promise<any> {
   if (!process.env.STRIPE_SECRET_KEY) return null;
   try {
     const Stripe = (await import("stripe")).default;
-    stripeSingleton = new Stripe(process.env.STRIPE_SECRET_KEY, { apiVersion: "2024-11-20.acacia" as any });
+    // Omit apiVersion so the SDK pins to its own default for the installed
+    // version — avoids drift if the spec string ever changes.
+    stripeSingleton = new Stripe(process.env.STRIPE_SECRET_KEY);
     return stripeSingleton;
   } catch (e) {
     log(`stripe: package not installed (${(e as Error).message})`, "stripe");
@@ -200,8 +202,14 @@ async function lookupCoachIdByCustomer(customerId: string): Promise<string | nul
 }
 
 /**
- * Run dunning escalation: for any past_due coach, emit D3 / D7 notifications.
- * Persists each notice via recordDunningEvent (unique per coach+invoice+day) so it doesn't repeat.
+ * Run dunning escalation: for any past_due coach, emit D3 / D7 notifications
+ * and a Command Center billing alert. Persists each notice via
+ * recordDunningEvent (unique per coach+invoice+day) so it doesn't repeat.
+ *
+ * Notification dispatch: writes a high-severity coach alert keyed to the coach
+ * themselves (clientUserId === coachUserId). The Command Center surfaces these
+ * in the existing alert feed; an email/SMS bridge can subscribe later via the
+ * same alert table without changing the dunning trigger logic.
  */
 export async function runDunningSweep(): Promise<{ scanned: number; emitted: number }> {
   const { db } = await import("./db");
@@ -210,18 +218,52 @@ export async function runDunningSweep(): Promise<{ scanned: number; emitted: num
   const pastDue = coaches.filter(c => c.billingStatus === "past_due");
   let emitted = 0;
   for (const c of pastDue) {
-    // Without an invoice id, key by coach+date for repeat protection.
     const today = new Date();
+    const invoiceKey = c.stripeSubscriptionId || `unknown-${today.toISOString().slice(0, 10)}`;
     for (const day of [3, 7] as const) {
       const written = await storage.recordDunningEvent({
         coachUserId: c.coachUserId,
-        stripeInvoiceId: c.stripeSubscriptionId || `unknown-${today.toISOString().slice(0, 10)}`,
+        stripeInvoiceId: invoiceKey,
         dayOffset: day,
       });
-      if (written) emitted += 1;
+      if (written) {
+        emitted += 1;
+        await emitBillingAlert(c.coachUserId, day, "Payment still failing — update your card to keep your roster active.");
+      }
     }
   }
   return { scanned: pastDue.length, emitted };
+}
+
+async function emitBillingAlert(coachUserId: string, dayOffset: number, msg: string): Promise<void> {
+  try {
+    // Reuse the open-alert dedupe so we don't pile up duplicates between sweeps.
+    const existing = await storage.findOpenAlertByTypeClient(coachUserId, coachUserId, "billing");
+    if (existing) return;
+    await storage.createCoachAlert({
+      coachUserId,
+      clientUserId: coachUserId,
+      type: "billing",
+      severity: dayOffset >= 7 ? "high" : "medium",
+      message: `Trainer billing past due (D${dayOffset}): ${msg}`,
+      suggestedAction: "Update payment method in /coach/billing",
+      payload: { dayOffset } as any,
+      resolved: false,
+    });
+  } catch (e) {
+    log(`stripe: failed to emit billing alert: ${(e as Error).message}`, "stripe");
+  }
+}
+
+let dunningHandle: NodeJS.Timeout | null = null;
+export function startDunningScheduler(intervalMs: number = 12 * 60 * 60 * 1000): void {
+  if (dunningHandle) return;
+  if (process.env.NODE_ENV === "test") return;
+  log(`stripe: dunning sweep scheduling every ${Math.round(intervalMs / 60000)}m`, "stripe");
+  setTimeout(() => runDunningSweep().catch(e => log(`stripe: initial dunning failed ${e.message}`, "stripe")), 90 * 1000);
+  dunningHandle = setInterval(() => {
+    runDunningSweep().catch(e => log(`stripe: dunning failed ${e.message}`, "stripe"));
+  }, intervalMs);
 }
 
 export async function verifyWebhookSignature(rawBody: Buffer, signature: string): Promise<any | null> {
