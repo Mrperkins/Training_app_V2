@@ -1568,12 +1568,6 @@ function ExerciseListDialog({
   );
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-
-// ─────────────────────────────────────────────────────────────────────────────
-// VOLT AI — Live workout chat bar (SSE streaming + inline swap chip)
-// Quick prompts and copy mirror the canonical volt-workout mockup.
-// ─────────────────────────────────────────────────────────────────────────────
 const QUICK_PROMPTS = [
   "Is this weight right for me?",
   "Swap this exercise",
@@ -1661,6 +1655,10 @@ function WorkoutChatBar({
           exercise: exerciseContext,
           sessionContext,
           availableExercises,
+          history: messages
+            .filter(m => !m.streaming && m.text.trim().length > 0)
+            .slice(-10)
+            .map(m => ({ role: m.role, text: m.text })),
         }),
       });
       if (!res.ok || !res.body) throw new Error(`Chat request failed (${res.status})`);
@@ -1847,11 +1845,6 @@ function WorkoutChatBar({
   );
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// VOLT — Post-workout rating loop
-// 3 phases: rate → detail (rating-specific tags + free note) → AI insight
-// Tags + labels mirror the canonical volt-workout mockup.
-// ─────────────────────────────────────────────────────────────────────────────
 type RatingId = "great" | "good" | "okay" | "tough" | "poor";
 
 interface RatingTier {

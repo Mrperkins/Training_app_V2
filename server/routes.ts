@@ -238,6 +238,7 @@ export async function registerRoutes(
   // optional structured equipment-swap suggestion at end of stream.
   // (OpenAI gpt-5.1 used in lieu of Anthropic per environment availability.)
   app.post("/api/workout/chat", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
     const schema = z.object({
       question: z.string().min(1).max(2000),
       exercise: z.object({
@@ -261,10 +262,29 @@ export async function registerRoutes(
         name: z.string(),
         equipment: z.string().optional(),
       })).max(40).optional().default([]),
+      history: z.array(z.object({
+        role: z.enum(["user", "assistant"]),
+        text: z.string().max(2000),
+      })).max(12).optional().default([]),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
-    const { question, exercise, sessionContext, availableExercises } = parsed.data;
+    const { question, exercise, sessionContext, availableExercises, history } = parsed.data;
+
+    let lastPerformance = exercise.last;
+    if (!lastPerformance && exercise.currentExerciseId) {
+      try {
+        const recent = await storage.getExerciseSetHistory(exercise.currentExerciseId, userId);
+        if (recent.length > 0) {
+          const top = recent.slice(0, 5);
+          lastPerformance = top
+            .map(s => `${s.weight ?? "?"}lb × ${s.reps ?? "?"}${s.rpe ? ` @RPE${s.rpe}` : ""}`)
+            .join(", ");
+        }
+      } catch (err) {
+        console.error("Failed to load prior performance:", err);
+      }
+    }
 
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache, no-transform");
@@ -280,15 +300,19 @@ export async function registerRoutes(
     try {
       const altList = availableExercises.map(e => `• ${e.name}${e.equipment ? ` (${e.equipment})` : ""}`).join("\n") || "(none provided)";
       const system = `You are VOLT AI, an elite personal trainer assistant embedded in a live workout session. You are direct, precise, and energizing — like a knowledgeable coach standing next to the athlete. Keep responses under 3 sentences.\n\nIf the athlete asks to swap, says equipment is unavailable, or you recommend a substitute, suggest ONE specific replacement from the candidate alternatives below and append exactly the marker [[SWAP:<Exact Exercise Name>]] at the very end of your reply (must match an alternative verbatim). The marker is stripped from the displayed text and surfaced as a tap-to-apply chip.\n\nCandidate alternatives (same muscle group):\n${altList}`;
-      const userPrompt = `Session: ${sessionContext.sessionLabel ?? "Today's workout"} · Pathway: ${sessionContext.pathway ?? "general"}.\nExercise ${sessionContext.exerciseIndex + 1}/${sessionContext.totalExercises}: ${exercise.name}${exercise.muscle ? ` (${exercise.muscle})` : ""}.\nTarget: ${exercise.target ?? "n/a"}. Last session performance: ${exercise.last ?? "no prior data"}.\nSets completed this session: ${sessionContext.setsCompleted}. Elapsed: ${sessionContext.elapsed}.\n\nAthlete question: ${question}`;
+      const sessionPreamble = `Session: ${sessionContext.sessionLabel ?? "Today's workout"} · Pathway: ${sessionContext.pathway ?? "general"}.\nExercise ${sessionContext.exerciseIndex + 1}/${sessionContext.totalExercises}: ${exercise.name}${exercise.muscle ? ` (${exercise.muscle})` : ""}.\nTarget: ${exercise.target ?? "n/a"}. Prior performance (recent sets): ${lastPerformance ?? "no prior data"}.\nSets completed this session: ${sessionContext.setsCompleted}. Elapsed: ${sessionContext.elapsed}.`;
+
+      const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
+        { role: "system", content: system },
+        { role: "system", content: sessionPreamble },
+        ...history.map(h => ({ role: h.role, content: h.text })),
+        { role: "user", content: question },
+      ];
 
       const stream = await openai.chat.completions.create({
         model: "gpt-5.1",
         stream: true,
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content: userPrompt },
-        ],
+        messages,
         max_completion_tokens: 400,
       });
 
