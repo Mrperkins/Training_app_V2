@@ -5,6 +5,7 @@ import { Link, useLocation } from "wouter";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useAuth } from "@/hooks/use-auth";
 import { C, Ic, Label, Num, Delta, ThinBar, Arc, Rule, Dots, tint } from "@/lib/volt";
+import { VoltSlideMenu } from "@/components/volt-client-shell";
 import type { ReactNode } from "react";
 import type { User } from "@shared/models/auth";
 
@@ -678,145 +679,8 @@ function CustomizeDrawer({ order, onSave, onClose }: {
   );
 }
 
-// Slide-out menu mirrors every athlete-side route in client/src/App.tsx.
-const NAV_GROUPS: { title: string; items: { label: string; href: string; icon: string; color?: string }[] }[] = [
-  {
-    title: "Train",
-    items: [
-      { label: "Today's Workout", href: "/workout", icon: "bolt", color: C.volt },
-      { label: "Programs", href: "/programs", icon: "trophy" },
-      { label: "AI Program Builder", href: "/ai-program", icon: "cpu" },
-      { label: "Program Builder", href: "/program-builder", icon: "pencil" },
-      { label: "Customize Plan", href: "/customize-plan", icon: "pencil" },
-      { label: "Import Program", href: "/import-program", icon: "plus" },
-      { label: "Exercise Library", href: "/exercises", icon: "person" },
-      { label: "Micro Session", href: "/micro", icon: "activity" },
-      { label: "AI Spotter", href: "/ai-spotter", icon: "cpu" },
-      { label: "Form Audit", href: "/form-audit", icon: "check" },
-      { label: "Video Coach", href: "/video-coach", icon: "person" },
-      { label: "Workout Music", href: "/workout-music", icon: "activity" },
-    ],
-  },
-  {
-    title: "Progress",
-    items: [
-      { label: "Activity Feed", href: "/activity", icon: "activity" },
-      { label: "Analytics", href: "/analytics", icon: "trend" },
-      { label: "Body Comp", href: "/body", icon: "ruler" },
-      { label: "Volume", href: "/volume", icon: "bar" },
-      { label: "Personal Records", href: "/records", icon: "trophy" },
-      { label: "Nutrition", href: "/nutrition", icon: "drop" },
-      { label: "Recomp Quest", href: "/recomp", icon: "trend" },
-      { label: "Challenges", href: "/challenges", icon: "trophy" },
-      { label: "Report Card", href: "/report-card", icon: "check" },
-      { label: "Assessments", href: "/assessments", icon: "check" },
-    ],
-  },
-  {
-    title: "Recovery",
-    items: [
-      { label: "Daily Check-in", href: "/recovery", icon: "heart" },
-      { label: "Recovery Score", href: "/recovery-score", icon: "activity" },
-      { label: "Cardio", href: "/cardio", icon: "activity" },
-      { label: "Creatine", href: "/creatine", icon: "drop" },
-    ],
-  },
-  {
-    title: "Account",
-    items: [
-      { label: "Profile", href: "/profile", icon: "person" },
-      { label: "Connections", href: "/connections", icon: "refresh" },
-      { label: "Coach Feedback", href: "/coach-feedback", icon: "pencil" },
-      { label: "Messages", href: "/messages", icon: "pencil" },
-      { label: "Pricing", href: "/pricing", icon: "bolt" },
-    ],
-  },
-];
-
-function SlideMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const [location, setLocation] = useLocation();
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [open, onClose]);
-  // Auto-close if the location changes externally (e.g., browser back/forward).
-  const initialLocation = useRef(location);
-  useEffect(() => {
-    if (open && location !== initialLocation.current) onClose();
-    initialLocation.current = location;
-  }, [location, open, onClose]);
-
-  if (!open) return null;
-  return (
-    <div style={{ position: "fixed", inset: 0, zIndex: 700, display: "flex" }}>
-      <div onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.85)", backdropFilter: "blur(12px)", animation: "fadeIn 0.2s ease" }} />
-      <div style={{
-        position: "relative",
-        width: "min(280px, 80vw)",
-        background: C.ink2,
-        borderRight: `1px solid ${C.seam}`,
-        height: "100%",
-        display: "flex", flexDirection: "column",
-        animation: "slideInLeft 0.28s cubic-bezier(.4,0,.2,1)",
-      }}>
-        <div style={{ padding: "16px 20px", display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: `1px solid ${C.seam}` }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <div style={{ width: 28, height: 28, borderRadius: 7, background: C.volt, display: "flex", alignItems: "center", justifyContent: "center" }}>
-              <Ic n="bolt" sz={14} col="#000" />
-            </div>
-            <span style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 16, fontWeight: 700, letterSpacing: 3, color: C.t1 }}>VOLT</span>
-          </div>
-          <button data-testid="button-menu-close" onClick={onClose} style={{ background: "none", border: `1px solid ${C.seam}`, borderRadius: "50%", width: 28, height: 28, display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <Ic n="close" sz={11} col={C.t3} />
-          </button>
-        </div>
-        <div style={{ flex: 1, overflowY: "auto", padding: "16px 0" }}>
-          {NAV_GROUPS.map(group => (
-            <div key={group.title} style={{ padding: "10px 20px 14px" }}>
-              <Label color={C.t5} style={{ marginBottom: 10 }}>{group.title}</Label>
-              <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                {group.items.map(item => (
-                  <button
-                    key={item.href}
-                    data-testid={`menu-link-${item.href.replace(/\//g, "-")}`}
-                    onClick={() => { setLocation(item.href); onClose(); }}
-                    style={{
-                      display: "flex", alignItems: "center", gap: 12,
-                      padding: "10px 8px", borderRadius: 6,
-                      background: "none", border: "none", textAlign: "left",
-                      cursor: "pointer",
-                    }}
-                  >
-                    <div style={{
-                      width: 26, height: 26, borderRadius: 6,
-                      background: tint(item.color || C.t4, 8),
-                      border: `1px solid ${tint(item.color || C.seam, 16)}`,
-                      display: "flex", alignItems: "center", justifyContent: "center",
-                    }}>
-                      <Ic n={item.icon} sz={12} col={item.color || C.t3} />
-                    </div>
-                    <span style={{ color: C.t2, fontSize: 13, fontWeight: 500, fontFamily: "'DM Sans',sans-serif" }}>{item.label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-        <div style={{ padding: "12px 20px", borderTop: `1px solid ${C.seam}` }}>
-          <a href="/api/logout" data-testid="menu-link-logout" style={{
-            display: "flex", alignItems: "center", gap: 10,
-            padding: "10px 8px", borderRadius: 6, textDecoration: "none",
-          }}>
-            <Ic n="logout" sz={13} col={C.t4} />
-            <span style={{ color: C.t3, fontSize: 13, fontWeight: 500, fontFamily: "'DM Sans',sans-serif" }}>Sign out</span>
-          </a>
-        </div>
-      </div>
-    </div>
-  );
-}
+// Slide-out menu and nav groups live in client/src/components/volt-client-shell.tsx
+// so every athlete page shares the same header and navigation via the app shell.
 
 function loadOrder(userId: string | undefined): WidgetId[] {
   if (typeof window === "undefined" || !userId) return DEFAULT_ORDER;
@@ -1073,7 +937,7 @@ export default function Dashboard() {
           }}
         />
       )}
-      <SlideMenu open={menu} onClose={() => setMenu(false)} />
+      <VoltSlideMenu open={menu} onClose={() => setMenu(false)} />
     </div>
   );
 }

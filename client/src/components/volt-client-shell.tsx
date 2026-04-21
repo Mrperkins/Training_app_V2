@@ -1,0 +1,278 @@
+import { useEffect, useRef } from "react";
+import { Link, useLocation } from "wouter";
+import { C, Ic, Label, tint } from "@/lib/volt";
+
+export type NavItem = { label: string; href: string; icon: string; color?: string };
+export type NavGroup = { title: string; items: NavItem[] };
+
+export const ATHLETE_NAV_GROUPS: NavGroup[] = [
+  {
+    title: "Train",
+    items: [
+      { label: "Today's Workout", href: "/workout", icon: "bolt", color: C.volt },
+      { label: "Programs", href: "/programs", icon: "trophy" },
+      { label: "AI Program Builder", href: "/ai-program", icon: "cpu" },
+      { label: "Program Builder", href: "/program-builder", icon: "pencil" },
+      { label: "Customize Plan", href: "/customize-plan", icon: "pencil" },
+      { label: "Import Program", href: "/import-program", icon: "plus" },
+      { label: "Exercise Library", href: "/exercises", icon: "person" },
+      { label: "Micro Session", href: "/micro", icon: "activity" },
+      { label: "AI Spotter", href: "/ai-spotter", icon: "cpu" },
+      { label: "Form Audit", href: "/form-audit", icon: "check" },
+      { label: "Video Coach", href: "/video-coach", icon: "person" },
+      { label: "Workout Music", href: "/workout-music", icon: "activity" },
+    ],
+  },
+  {
+    title: "Progress",
+    items: [
+      { label: "Activity Feed", href: "/activity", icon: "activity" },
+      { label: "Analytics", href: "/analytics", icon: "trend" },
+      { label: "Body Comp", href: "/body", icon: "ruler" },
+      { label: "Volume", href: "/volume", icon: "bar" },
+      { label: "Personal Records", href: "/records", icon: "trophy" },
+      { label: "Nutrition", href: "/nutrition", icon: "drop" },
+      { label: "Recomp Quest", href: "/recomp", icon: "trend" },
+      { label: "Challenges", href: "/challenges", icon: "trophy" },
+      { label: "Report Card", href: "/report-card", icon: "check" },
+      { label: "Assessments", href: "/assessments", icon: "check" },
+    ],
+  },
+  {
+    title: "Recovery",
+    items: [
+      { label: "Daily Check-in", href: "/recovery", icon: "heart" },
+      { label: "Recovery Score", href: "/recovery-score", icon: "activity" },
+      { label: "Cardio", href: "/cardio", icon: "activity" },
+      { label: "Creatine", href: "/creatine", icon: "drop" },
+    ],
+  },
+  {
+    title: "Account",
+    items: [
+      { label: "Profile", href: "/profile", icon: "person" },
+      { label: "Connections", href: "/connections", icon: "refresh" },
+      { label: "Coach Feedback", href: "/coach-feedback", icon: "pencil" },
+      { label: "Messages", href: "/messages", icon: "pencil" },
+      { label: "Pricing", href: "/pricing", icon: "bolt" },
+    ],
+  },
+];
+
+export function VoltSlideMenu({
+  open,
+  onClose,
+  groups = ATHLETE_NAV_GROUPS,
+}: {
+  open: boolean;
+  onClose: () => void;
+  groups?: NavGroup[];
+}) {
+  const [location, setLocation] = useLocation();
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [open, onClose]);
+  const initialLocation = useRef(location);
+  useEffect(() => {
+    if (open && location !== initialLocation.current) onClose();
+    initialLocation.current = location;
+  }, [location, open, onClose]);
+
+  if (!open) return null;
+  return (
+    <div style={{ position: "fixed", inset: 0, zIndex: 700, display: "flex" }}>
+      <div
+        onClick={onClose}
+        style={{
+          position: "absolute", inset: 0,
+          background: "rgba(0,0,0,0.85)", backdropFilter: "blur(12px)",
+          animation: "fadeIn 0.2s ease",
+        }}
+      />
+      <div
+        style={{
+          position: "relative",
+          width: "min(280px, 80vw)",
+          background: C.ink2,
+          borderRight: `1px solid ${C.seam}`,
+          height: "100%",
+          display: "flex", flexDirection: "column",
+          animation: "slideInLeft 0.28s cubic-bezier(.4,0,.2,1)",
+        }}
+      >
+        <div
+          style={{
+            padding: "16px 20px",
+            display: "flex", justifyContent: "space-between", alignItems: "center",
+            borderBottom: `1px solid ${C.seam}`,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <div
+              style={{
+                width: 28, height: 28, borderRadius: 7, background: C.volt,
+                display: "flex", alignItems: "center", justifyContent: "center",
+              }}
+            >
+              <Ic n="bolt" sz={14} col="#000" />
+            </div>
+            <span
+              style={{
+                fontFamily: "'Rajdhani',sans-serif", fontSize: 16, fontWeight: 700,
+                letterSpacing: 3, color: C.t1,
+              }}
+            >VOLT</span>
+          </div>
+          <button
+            data-testid="button-menu-close"
+            onClick={onClose}
+            style={{
+              background: "none", border: `1px solid ${C.seam}`, borderRadius: "50%",
+              width: 28, height: 28,
+              display: "flex", alignItems: "center", justifyContent: "center",
+            }}
+          >
+            <Ic n="close" sz={11} col={C.t3} />
+          </button>
+        </div>
+        <div style={{ flex: 1, overflowY: "auto", padding: "16px 0" }}>
+          {groups.map(group => (
+            <div key={group.title} style={{ padding: "10px 20px 14px" }}>
+              <Label color={C.t5} style={{ marginBottom: 10 }}>{group.title}</Label>
+              <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                {group.items.map(item => (
+                  <button
+                    key={item.href}
+                    data-testid={`menu-link-${item.href.replace(/\//g, "-")}`}
+                    onClick={() => { setLocation(item.href); onClose(); }}
+                    style={{
+                      display: "flex", alignItems: "center", gap: 12,
+                      padding: "10px 8px", borderRadius: 6,
+                      background: "none", border: "none", textAlign: "left",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: 26, height: 26, borderRadius: 6,
+                        background: tint(item.color || C.t4, 8),
+                        border: `1px solid ${tint(item.color || C.seam, 16)}`,
+                        display: "flex", alignItems: "center", justifyContent: "center",
+                      }}
+                    >
+                      <Ic n={item.icon} sz={12} col={item.color || C.t3} />
+                    </div>
+                    <span
+                      style={{
+                        color: C.t2, fontSize: 13, fontWeight: 500,
+                        fontFamily: "'DM Sans',sans-serif",
+                      }}
+                    >{item.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div style={{ padding: "12px 20px", borderTop: `1px solid ${C.seam}` }}>
+          <a
+            href="/api/logout"
+            data-testid="menu-link-logout"
+            style={{
+              display: "flex", alignItems: "center", gap: 10,
+              padding: "10px 8px", borderRadius: 6, textDecoration: "none",
+            }}
+          >
+            <Ic n="logout" sz={13} col={C.t4} />
+            <span
+              style={{
+                color: C.t3, fontSize: 13, fontWeight: 500,
+                fontFamily: "'DM Sans',sans-serif",
+              }}
+            >Sign out</span>
+          </a>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function VoltClientHeader({
+  user,
+  onMenu,
+  appName = "VOLT",
+  logoUrl,
+}: {
+  user: { firstName?: string | null; profileImageUrl?: string | null };
+  onMenu: () => void;
+  appName?: string;
+  logoUrl?: string | null;
+}) {
+  return (
+    <div
+      className="max-w-lg mx-auto"
+      style={{
+        padding: "13px 20px",
+        display: "flex", alignItems: "center", justifyContent: "space-between",
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <button
+          data-testid="button-open-menu"
+          onClick={onMenu}
+          style={{
+            background: "none", border: `1px solid ${C.seam}`,
+            borderRadius: "50%", width: 30, height: 30,
+            display: "flex", alignItems: "center", justifyContent: "center",
+            cursor: "pointer",
+          }}
+        >
+          <Ic n="menu" sz={13} col={C.t3} />
+        </button>
+        <Link href="/">
+          <div style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer" }}>
+            {logoUrl ? (
+              <img
+                src={logoUrl}
+                alt={appName}
+                style={{ width: 26, height: 26, objectFit: "cover", borderRadius: 6 }}
+              />
+            ) : null}
+            <span
+              data-testid="text-app-name"
+              style={{
+                fontFamily: "'Rajdhani',sans-serif", fontSize: 18, fontWeight: 700,
+                letterSpacing: 3.5, color: C.t1,
+              }}
+            >{appName}</span>
+          </div>
+        </Link>
+      </div>
+      <Link href="/profile">
+        <div
+          data-testid="link-profile-avatar"
+          style={{
+            width: 30, height: 30, borderRadius: "50%",
+            background: C.ink4, border: `1.5px solid ${tint(C.volt, 25)}`,
+            display: "flex", alignItems: "center", justifyContent: "center",
+            cursor: "pointer", overflow: "hidden",
+          }}
+        >
+          {user.profileImageUrl ? (
+            <img
+              src={user.profileImageUrl}
+              alt={user.firstName || "Profile"}
+              style={{ width: "100%", height: "100%", objectFit: "cover" }}
+              data-testid="img-user-avatar"
+            />
+          ) : (
+            <Ic n="person" sz={14} col={C.volt} />
+          )}
+        </div>
+      </Link>
+    </div>
+  );
+}

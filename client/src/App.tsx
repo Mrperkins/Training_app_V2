@@ -67,9 +67,10 @@ import LoginChoice from "@/pages/login-choice";
 import AssessmentsPage from "@/pages/assessments";
 import CoachMigration from "@/pages/coach-migration";
 import MigrateLanding from "@/pages/migrate-landing";
-import { BrandingProvider, useBranding } from "@/lib/branding";
+import { BrandingProvider } from "@/lib/branding";
 import { useEffect, ElementType, useState } from "react";
 import { CoachSlideMenu } from "@/components/coach-slide-menu";
+import { VoltClientHeader, VoltSlideMenu } from "@/components/volt-client-shell";
 import { C, Ic, Dots, tint } from "@/lib/volt";
 
 function Router() {
@@ -267,54 +268,6 @@ function CoachBottomNav() {
   );
 }
 
-function BrandedHeader({
-  user,
-}: {
-  user: { firstName?: string | null; profileImageUrl?: string | null };
-}) {
-  const { branding } = useBranding();
-  const appName = branding?.businessName || "VOLT";
-  return (
-    <div className="max-w-lg mx-auto flex items-center justify-between gap-2 px-4 py-2.5">
-      <Link href="/">
-        <div className="flex items-center gap-2.5 cursor-pointer">
-          {branding?.logoUrl ? (
-            <img src={branding.logoUrl} alt={appName} className="w-8 h-8 object-cover" style={{ borderRadius: 2 }} />
-          ) : (
-            <div
-              className="w-8 h-8 flex items-center justify-center"
-              style={{ background: "var(--volt)", borderRadius: 2 }}
-            >
-              <Zap className="h-4 w-4" style={{ color: "var(--ink)" }} fill="currentColor" />
-            </div>
-          )}
-          <span className="font-display text-xl" data-testid="text-app-name">
-            {appName}
-          </span>
-        </div>
-      </Link>
-      <div className="flex items-center gap-1">
-        {user.profileImageUrl ? (
-          <Link href="/profile">
-            <img
-              src={user.profileImageUrl}
-              alt={user.firstName || "Profile"}
-              className="w-8 h-8 rounded-full object-cover border border-border/50 cursor-pointer"
-              data-testid="img-user-avatar"
-            />
-          </Link>
-        ) : (
-          <Link href="/profile">
-            <Button variant="ghost" size="icon" className="rounded-full h-9 w-9" data-testid="button-profile-header">
-              <User className="h-4 w-4" />
-            </Button>
-          </Link>
-        )}
-      </div>
-    </div>
-  );
-}
-
 function CoachHeader({
   user,
   onMenu,
@@ -464,16 +417,24 @@ function ClientAppShell({
   user: { firstName?: string | null; profileImageUrl?: string | null };
 }) {
   const [location] = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
   // VOLT home (/) and the workout screen own their own topbars. Skip the
-  // default branded header on those routes so we don't double-stack.
+  // default header on those routes so we don't double-stack.
   const hideHeader = location === "/" || location === "/workout";
 
   return (
     <BrandingProvider>
-      <div className="min-h-screen bg-background">
+      <div className="min-h-screen" style={{ background: C.ink, color: C.t1 }}>
         {!hideHeader && (
-          <header className="sticky top-0 z-50 bg-background/90 backdrop-blur-xl border-b border-border/20">
-            <BrandedHeader user={user} />
+          <header
+            className="sticky top-0 z-50"
+            style={{
+              background: tint(C.ink, 94),
+              backdropFilter: "blur(24px) saturate(180%)",
+              borderBottom: `1px solid ${C.seam}`,
+            }}
+          >
+            <VoltClientHeader user={user} onMenu={() => setMenuOpen(true)} />
           </header>
         )}
         <main className="pb-20">
@@ -482,6 +443,7 @@ function ClientAppShell({
           </ErrorBoundary>
         </main>
         <ClientBottomNav />
+        <VoltSlideMenu open={menuOpen} onClose={() => setMenuOpen(false)} />
         <PWAInstallPrompt />
       </div>
     </BrandingProvider>
