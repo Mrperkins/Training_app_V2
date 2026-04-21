@@ -637,4 +637,39 @@ export const insertBroadcastSchema = createInsertSchema(broadcasts).omit({
 });
 export type Broadcast = typeof broadcasts.$inferSelect;
 export type InsertBroadcast = z.infer<typeof insertBroadcastSchema>;
+
+// =============================================================================
+// Clinical assessments (NASM OPT, FMS, PAR-Q+, Y-Balance, ROM, Adaptive)
+// =============================================================================
+export const clinicalAssessments = pgTable("clinical_assessments", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  assessmentType: text("assessment_type").notNull(),
+  resultJson: jsonb("result_json").notNull(),
+  contraindications: text("contraindications").array().notNull().default(sql`ARRAY[]::text[]`),
+  hasDisqualifier: boolean("has_disqualifier").notNull().default(false),
+  acknowledgedByCoach: boolean("acknowledged_by_coach").notNull().default(false),
+  status: text("status").notNull().default("complete"),
+  completedAt: timestamp("completed_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+}, (t) => [
+  unique("clinical_assessment_user_type_unique").on(t.userId, t.assessmentType),
+]);
+
+export const insertClinicalAssessmentSchema = createInsertSchema(clinicalAssessments).omit({
+  id: true, completedAt: true, updatedAt: true,
+});
+export type ClinicalAssessment = typeof clinicalAssessments.$inferSelect;
+export type InsertClinicalAssessment = z.infer<typeof insertClinicalAssessmentSchema>;
+
+export const ASSESSMENT_TYPES = [
+  "nasm_opt",
+  "fms",
+  "parq_plus",
+  "y_balance",
+  "rom",
+  "adaptive",
+] as const;
+export type AssessmentType = typeof ASSESSMENT_TYPES[number];
 export type BroadcastDelivery = typeof broadcastDeliveries.$inferSelect;
+
