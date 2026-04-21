@@ -586,6 +586,8 @@ export default function CoachClientDetail() {
 
       <ClientNsvStrip clientId={clientId} />
 
+      <ClientAssessmentsSection clientId={clientId} />
+
       <Tabs defaultValue="plan" className="w-full" data-testid="tabs-client-detail">
       <TabsList className="grid grid-cols-2 w-full mb-3">
         <TabsTrigger value="plan" data-testid="tab-plan">Plan</TabsTrigger>
@@ -1322,6 +1324,142 @@ function ClientNsvStrip({ clientId }: { clientId: string }) {
             </div>
           ))}
         </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+interface AssessmentRecord {
+  id: number;
+  assessmentType: "nasm_opt" | "fms" | "parq_plus" | "y_balance" | "rom" | "adaptive";
+  resultJson: any;
+  contraindications: string[];
+  hasDisqualifier: boolean;
+  acknowledgedByCoach: boolean;
+  status: string;
+  completedAt: string | null;
+}
+
+const ASSESSMENT_LABELS: Record<string, string> = {
+  parq_plus: "PAR-Q+",
+  nasm_opt: "NASM OPT",
+  fms: "FMS",
+  y_balance: "Y-Balance",
+  rom: "ROM",
+  adaptive: "Adaptive",
+};
+
+function ClientAssessmentsSection({ clientId }: { clientId: string }) {
+  const { toast } = useToast();
+  const { data, refetch } = useQuery<AssessmentRecord[]>({
+    queryKey: ["/api/coach/clients", clientId, "assessments"],
+    queryFn: async () => {
+      const res = await fetch(`/api/coach/clients/${clientId}/assessments`, { credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+  });
+
+  const reRequestMutation = useMutation({
+    mutationFn: async (type: string) => {
+      const res = await apiRequest("POST", `/api/coach/clients/${clientId}/assessments/${type}/request-reassessment`);
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    onSuccess: () => { toast({ title: "Re-assessment requested" }); refetch(); },
+    onError: (e: Error) => toast({ title: e.message, variant: "destructive" }),
+  });
+
+  const ackMutation = useMutation({
+    mutationFn: async (type: string) => {
+      const res = await apiRequest("POST", `/api/coach/clients/${clientId}/assessments/${type}/acknowledge`);
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    onSuccess: () => { toast({ title: "Medical clearance acknowledged" }); refetch(); },
+    onError: (e: Error) => toast({ title: e.message, variant: "destructive" }),
+  });
+
+  if (!data || data.length === 0) {
+    return (
+      <Card data-testid="card-client-assessments-empty">
+        <CardContent className="p-3.5">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider">Assessments</p>
+              <p className="text-[10px] text-muted-foreground">No assessments completed yet.</p>
+            </div>
+            <ClipboardList className="h-4 w-4 text-muted-foreground" />
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <Card data-testid="card-client-assessments">
+      <CardContent className="p-3.5 space-y-2">
+        <div className="flex items-center justify-between">
+          <p className="text-xs font-bold uppercase tracking-wider">Assessments</p>
+          <ClipboardList className="h-4 w-4 text-muted-foreground" />
+        </div>
+        {data.map(a => (
+          <div
+            key={a.id}
+            className="rounded-md border border-border/50 p-2.5 space-y-1.5"
+            data-testid={`row-client-assessment-${a.assessmentType}`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-xs font-semibold truncate">{ASSESSMENT_LABELS[a.assessmentType] || a.assessmentType}</span>
+                {a.hasDisqualifier && !a.acknowledgedByCoach && (
+                  <Badge variant="outline" className="text-[9px] border-rose-500/40 text-rose-300 px-1.5 py-0">FLAGGED</Badge>
+                )}
+                {a.status === "needs_reassessment" && (
+                  <Badge variant="outline" className="text-[9px] border-amber-500/40 text-amber-300 px-1.5 py-0">RE-REQUESTED</Badge>
+                )}
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                {a.hasDisqualifier && !a.acknowledgedByCoach && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-6 text-[10px] gap-1 px-2 border-emerald-500/40 text-emerald-300"
+                    onClick={() => ackMutation.mutate(a.assessmentType)}
+                    disabled={ackMutation.isPending}
+                    data-testid={`button-ack-${a.assessmentType}`}
+                  >
+                    <Check className="h-3 w-3" /> Acknowledge
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-6 text-[10px] gap-1 px-2"
+                  onClick={() => reRequestMutation.mutate(a.assessmentType)}
+                  disabled={reRequestMutation.isPending}
+                  data-testid={`button-rerequest-${a.assessmentType}`}
+                >
+                  <ClipboardList className="h-3 w-3" /> Re-request
+                </Button>
+              </div>
+            </div>
+            {a.resultJson?.summary && (
+              <p className="text-[10px] text-muted-foreground" data-testid={`text-assessment-summary-${a.assessmentType}`}>
+                {a.resultJson.summary}
+              </p>
+            )}
+            {a.contraindications?.length > 0 && (
+              <div className="flex flex-wrap gap-1">
+                {a.contraindications.map((c, i) => (
+                  <Badge key={i} variant="outline" className="text-[9px] px-1.5 py-0 border-amber-500/40 text-amber-300">
+                    {c}
+                  </Badge>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
       </CardContent>
     </Card>
   );

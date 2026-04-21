@@ -2075,6 +2075,43 @@ export async function registerRoutes(
       const profileForAi = await storage.getUserProfile(userId);
       const pathwayKey = profileForAi?.pathway as PathwayKey | null | undefined;
       const pathwayDef = pathwayKey ? PATHWAYS[pathwayKey] : null;
+
+      // PAR-Q+ medical-clearance gate. If the athlete has a flagged disqualifier
+      // and no coach has acknowledged it, block plan generation.
+      const parq = await storage.getClinicalAssessment(userId, "parq_plus");
+      if (parq?.hasDisqualifier && !parq.acknowledgedByCoach) {
+        return res.status(403).json({
+          message: "Medical clearance required",
+          code: "PARQ_GATE",
+          detail: "Your PAR-Q+ flagged a contraindication. A coach must acknowledge clearance before a program can be generated. Please consult your physician.",
+        });
+      }
+
+      // Pull all assessments to inject as a structured summary for the AI prompt.
+      const assessments = await storage.getClinicalAssessments(userId);
+      const assessmentContraindications = Array.from(new Set(
+        assessments.flatMap((a) => a.contraindications || [])
+      ));
+      const assessmentBlock = assessments.length
+        ? `
+
+CLINICAL ASSESSMENT SUMMARY (athlete-reported, not a substitute for medical exam):
+${assessments.map((a) => {
+  const label = ({
+    nasm_opt: "NASM OPT Postural",
+    fms: "Functional Movement Screen",
+    parq_plus: "PAR-Q+",
+    y_balance: "Y-Balance Test",
+    rom: "Range of Motion",
+    adaptive: "Disability/Adaptive Profile",
+  } as Record<string, string>)[a.assessmentType] || a.assessmentType;
+  const summary = (a.resultJson as any)?.summary || JSON.stringify(a.resultJson);
+  return `- ${label}: ${summary}`;
+}).join("\n")}
+${assessmentContraindications.length ? `\nASSESSMENT CONTRAINDICATIONS (must avoid): ${assessmentContraindications.join(", ")}` : ""}
+You MUST honor every assessment-based contraindication. In the program description, briefly cite which contraindications shaped exercise selection.`
+        : "";
+
       const pathwayBlock = pathwayDef
         ? `
 
@@ -2099,7 +2136,7 @@ ${quiz.cardioDaysPerWeek ? `- Cardio Days/Week: ${quiz.cardioDaysPerWeek}` : ""}
 ${quiz.currentLifts ? `- Current Lifts (lbs): Bench ${quiz.currentLifts.benchPress || "unknown"}, Squat ${quiz.currentLifts.squat || "unknown"}, Deadlift ${quiz.currentLifts.deadlift || "unknown"}, OHP ${quiz.currentLifts.ohp || "unknown"}` : ""}
 ${quiz.currentVo2max ? `- Current VO2max: ${quiz.currentVo2max}` : ""}
 ${quiz.weakPoints?.length ? `- Weak Points: ${quiz.weakPoints.join(", ")}` : ""}
-${quiz.injuries ? `- Injuries/Limitations: ${quiz.injuries}` : ""}${pathwayBlock}
+${quiz.injuries ? `- Injuries/Limitations: ${quiz.injuries}` : ""}${pathwayBlock}${assessmentBlock}
 
 Generate a ${quiz.daysPerWeek}-day program for 8 weeks. For each training day, specify exercises with sets, reps, and RPE.
 
@@ -2403,6 +2440,171 @@ Use evidence-based exercise selection. Include compound movements first, then is
         count,
       }));
     res.json({ bucket, items: top });
+  });
+
+  // ─── Clinical Assessments (NASM OPT, FMS, PAR-Q+, Y-Balance, ROM, Adaptive) ───
+  const assessmentTypeSchema = z.enum(["nasm_opt", "fms", "parq_plus", "y_balance", "rom", "adaptive"]);
+  const upsertAssessmentSchema = z.object({
+    resultJson: z.record(z.any()),
+    contraindications: z.array(z.string()).optional().default([]),
+    hasDisqualifier: z.boolean().optional().default(false),
+  }).strict();
+
+  const PARQ_QUESTION_IDS = [
+    "heartCondition",
+    "chestPainActivity",
+    "chestPainRest",
+    "balanceLoss",
+    "boneJointProblem",
+    "bloodPressureMeds",
+    "otherReason",
+  ] as const;
+  const parqAnswerSchema = z.enum(["yes", "no"]);
+  const parqResultSchema = z.object({
+    heartCondition: parqAnswerSchema,
+    chestPainActivity: parqAnswerSchema,
+    chestPainRest: parqAnswerSchema,
+    balanceLoss: parqAnswerSchema,
+    boneJointProblem: parqAnswerSchema,
+    bloodPressureMeds: parqAnswerSchema,
+    otherReason: parqAnswerSchema,
+    notes: z.string().max(2000).optional().default(""),
+  }).passthrough();
+
+  app.get("/api/assessments", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const items = await storage.getClinicalAssessments(userId);
+      res.json(items);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.get("/api/assessments/:type", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const type = assessmentTypeSchema.parse(req.params.type);
+      const item = await storage.getClinicalAssessment(userId, type);
+      res.json(item || null);
+    } catch (e: any) {
+      if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid assessment type" });
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.put("/api/assessments/:type", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const type = assessmentTypeSchema.parse(req.params.type);
+      const body = upsertAssessmentSchema.parse(req.body);
+
+      let resultJson = body.resultJson;
+      let contraindications = body.contraindications;
+      let hasDisqualifier = body.hasDisqualifier;
+
+      // Server-side derivation for medically gated assessments. Never trust the
+      // client to set hasDisqualifier on PAR-Q+ — recompute from validated answers.
+      if (type === "parq_plus") {
+        const parq = parqResultSchema.parse(body.resultJson);
+        const flagged = PARQ_QUESTION_IDS.filter((q) => parq[q] === "yes");
+        const yesCount = flagged.length;
+        hasDisqualifier = yesCount > 0;
+
+        // Sticky-flag enforcement: once flagged and unacknowledged, the athlete
+        // cannot self-clear by resubmitting all "no". The flag persists until
+        // either (a) the coach acknowledges medical clearance, or (b) the coach
+        // explicitly requests a reassessment (status === "needs_reassessment").
+        const existing = await storage.getClinicalAssessment(userId, "parq_plus");
+        if (
+          existing &&
+          existing.hasDisqualifier &&
+          !existing.acknowledgedByCoach &&
+          existing.status !== "needs_reassessment"
+        ) {
+          return res.status(409).json({
+            message: "Medical clearance required",
+            code: "PARQ_LOCKED",
+            detail:
+              "Your PAR-Q+ has unresolved risk flags. Your coach must acknowledge clearance or request a reassessment before you can update this form.",
+          });
+        }
+
+        contraindications = hasDisqualifier ? ["medical-clearance-needed"] : [];
+        resultJson = {
+          ...parq,
+          flagged,
+          summary: hasDisqualifier
+            ? `${yesCount} risk flag(s) identified`
+            : "Cleared, no risk flags",
+        };
+      }
+
+      const saved = await storage.upsertClinicalAssessment({
+        userId,
+        assessmentType: type,
+        resultJson,
+        contraindications,
+        hasDisqualifier,
+        acknowledgedByCoach: false,
+        status: "complete",
+      });
+      res.json(saved);
+    } catch (e: any) {
+      if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid data", errors: e.errors });
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Coach: list a client's assessments
+  app.get("/api/coach/clients/:clientId/assessments", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const coachProfile = await storage.getUserProfile(coachId);
+      if (coachProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const rel = await storage.getCoachClient(coachId, req.params.clientId);
+      if (!rel) return res.status(403).json({ message: "Client not in your roster" });
+      const items = await storage.getClinicalAssessments(req.params.clientId);
+      res.json(items);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Coach: request re-assessment (flips status to 'needs_reassessment')
+  app.post("/api/coach/clients/:clientId/assessments/:type/request-reassessment", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const coachProfile = await storage.getUserProfile(coachId);
+      if (coachProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const rel = await storage.getCoachClient(coachId, req.params.clientId);
+      if (!rel) return res.status(403).json({ message: "Client not in your roster" });
+      const type = assessmentTypeSchema.parse(req.params.type);
+      const updated = await storage.setAssessmentStatus(req.params.clientId, type, "needs_reassessment");
+      if (!updated) return res.status(404).json({ message: "Assessment not found" });
+      res.json(updated);
+    } catch (e: any) {
+      if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid assessment type" });
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Coach: acknowledge a PAR-Q+ disqualifier so client can proceed with plan generation
+  app.post("/api/coach/clients/:clientId/assessments/:type/acknowledge", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const coachProfile = await storage.getUserProfile(coachId);
+      if (coachProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const rel = await storage.getCoachClient(coachId, req.params.clientId);
+      if (!rel) return res.status(403).json({ message: "Client not in your roster" });
+      const type = assessmentTypeSchema.parse(req.params.type);
+      const updated = await storage.acknowledgeAssessmentDisqualifier(req.params.clientId, type);
+      if (!updated) return res.status(404).json({ message: "Assessment not found" });
+      res.json(updated);
+    } catch (e: any) {
+      if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid assessment type" });
+      res.status(500).json({ message: e.message });
+    }
   });
 
   // ─── Supplements CRUD ───

@@ -1064,6 +1064,7 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
         <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-3" data-testid="text-training-tools-label">Training Tools</h3>
         <div className="space-y-2">
           {[
+            { href: "/assessments", icon: ClipboardList, label: "Assessments", desc: "PAR-Q+, FMS, NASM OPT & more", color: "text-purple-500", bg: "bg-purple-500/10" },
             { href: "/program-builder", icon: Dumbbell, label: "Program Builder", desc: "Build custom training programs", color: "text-orange-500", bg: "bg-orange-500/10" },
             { href: "/recovery", icon: Heart, label: "Recovery Guidance", desc: "Rest & muscle recovery tips", color: "text-pink-500", bg: "bg-pink-500/10" },
             { href: "/recovery-score", icon: Activity, label: "Readiness Score", desc: "Daily training readiness", color: "text-sky-500", bg: "bg-sky-500/10" },

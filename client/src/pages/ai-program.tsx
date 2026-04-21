@@ -597,13 +597,33 @@ export default function AIProgramBuilder() {
         delete payload.cardioDaysPerWeek;
         delete payload.currentVo2max;
       }
-      const res = await apiRequest("POST", "/api/ai-program/generate", payload);
-      return res.json();
+      const res = await fetch("/api/ai-program/generate", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const err: any = new Error(data?.message || "Failed to generate");
+        err.code = data?.code;
+        err.detail = data?.detail;
+        throw err;
+      }
+      return data;
     },
     onSuccess: (data: { program: GeneratedProgram }) => {
       setGeneratedProgram(data.program);
     },
-    onError: () => {
+    onError: (e: any) => {
+      if (e?.code === "PARQ_GATE") {
+        toast({
+          title: "Medical clearance required",
+          description: e.detail || "Your PAR-Q+ flagged a contraindication. A coach must acknowledge clearance before generating a plan.",
+          variant: "destructive",
+        });
+        return;
+      }
       toast({ title: "Generation failed", description: "Could not generate program. Try again.", variant: "destructive" });
     },
   });

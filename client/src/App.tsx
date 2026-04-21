@@ -58,6 +58,7 @@ import CoachLanding from "@/pages/coach-landing";
 import MessagesPage from "@/pages/messages";
 import JoinInvite from "@/pages/join-invite";
 import LoginChoice from "@/pages/login-choice";
+import AssessmentsPage from "@/pages/assessments";
 import { BrandingProvider, useBranding } from "@/lib/branding";
 import { useEffect, ElementType, useState } from "react";
 
@@ -97,6 +98,7 @@ function Router() {
       <Route path="/ai-spotter" component={AISpotter} />
       <Route path="/customize-plan" component={CustomizePlan} />
       <Route path="/profile" component={ProfilePage} />
+      <Route path="/assessments" component={AssessmentsPage} />
       <Route path="/messages" component={MessagesPage} />
       <Route path="/messages/broadcast/:broadcastId" component={MessagesPage} />
       <Route path="/messages/:threadId" component={MessagesPage} />

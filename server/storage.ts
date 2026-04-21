@@ -46,6 +46,8 @@ import {
   type MicroSession, type InsertMicroSession,
   type UserSupplement, type InsertUserSupplement,
   type SupplementLog, type InsertSupplementLog,
+  clinicalAssessments,
+  type ClinicalAssessment, type InsertClinicalAssessment,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -225,6 +227,12 @@ export interface IStorage {
   logSupplementTaken(data: InsertSupplementLog): Promise<SupplementLog | undefined>;
   getSupplementLogs(userSupplementId: number, sinceDate?: string): Promise<SupplementLog[]>;
   getRecentSupplementLogs(userId: string, sinceDate: string): Promise<SupplementLog[]>;
+
+  getClinicalAssessments(userId: string): Promise<ClinicalAssessment[]>;
+  getClinicalAssessment(userId: string, assessmentType: string): Promise<ClinicalAssessment | undefined>;
+  upsertClinicalAssessment(data: InsertClinicalAssessment): Promise<ClinicalAssessment>;
+  setAssessmentStatus(userId: string, assessmentType: string, status: string): Promise<ClinicalAssessment | undefined>;
+  acknowledgeAssessmentDisqualifier(userId: string, assessmentType: string): Promise<ClinicalAssessment | undefined>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -1187,6 +1195,61 @@ export class DatabaseStorage implements IStorage {
     const conds = [eq(supplementLogs.userSupplementId, userSupplementId)];
     if (sinceDate) conds.push(sql`${supplementLogs.logDate} >= ${sinceDate}`);
     return db.select().from(supplementLogs).where(and(...conds)).orderBy(desc(supplementLogs.logDate));
+  }
+
+  async getClinicalAssessments(userId: string): Promise<ClinicalAssessment[]> {
+    return db.select().from(clinicalAssessments)
+      .where(eq(clinicalAssessments.userId, userId))
+      .orderBy(desc(clinicalAssessments.completedAt));
+  }
+
+  async getClinicalAssessment(userId: string, assessmentType: string): Promise<ClinicalAssessment | undefined> {
+    const [row] = await db.select().from(clinicalAssessments)
+      .where(and(eq(clinicalAssessments.userId, userId), eq(clinicalAssessments.assessmentType, assessmentType)));
+    return row;
+  }
+
+  async upsertClinicalAssessment(data: InsertClinicalAssessment): Promise<ClinicalAssessment> {
+    const existing = await this.getClinicalAssessment(data.userId, data.assessmentType);
+    if (existing) {
+      const [updated] = await db.update(clinicalAssessments)
+        .set({
+          resultJson: data.resultJson,
+          contraindications: data.contraindications ?? [],
+          hasDisqualifier: data.hasDisqualifier ?? false,
+          acknowledgedByCoach: false,
+          status: data.status ?? "complete",
+          completedAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(and(
+          eq(clinicalAssessments.userId, data.userId),
+          eq(clinicalAssessments.assessmentType, data.assessmentType),
+        ))
+        .returning();
+      return updated;
+    }
+    const [created] = await db.insert(clinicalAssessments).values({
+      ...data,
+      contraindications: data.contraindications ?? [],
+    }).returning();
+    return created;
+  }
+
+  async setAssessmentStatus(userId: string, assessmentType: string, status: string): Promise<ClinicalAssessment | undefined> {
+    const [updated] = await db.update(clinicalAssessments)
+      .set({ status, updatedAt: new Date() })
+      .where(and(eq(clinicalAssessments.userId, userId), eq(clinicalAssessments.assessmentType, assessmentType)))
+      .returning();
+    return updated;
+  }
+
+  async acknowledgeAssessmentDisqualifier(userId: string, assessmentType: string): Promise<ClinicalAssessment | undefined> {
+    const [updated] = await db.update(clinicalAssessments)
+      .set({ acknowledgedByCoach: true, updatedAt: new Date() })
+      .where(and(eq(clinicalAssessments.userId, userId), eq(clinicalAssessments.assessmentType, assessmentType)))
+      .returning();
+    return updated;
   }
 
   async getRecentSupplementLogs(userId: string, sinceDate: string): Promise<SupplementLog[]> {
