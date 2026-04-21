@@ -20,6 +20,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useAuth } from "@/hooks/use-auth";
 import { C, Ic, Label, Num, Delta, ThinBar, Arc, Rule, Dots, tint } from "@/lib/volt";
 import type { ReactNode } from "react";
+import type { User } from "@shared/models/auth";
 
 // ─── Types from API responses (loose, only the fields we read). ─────
 type DashboardResp = {
@@ -99,7 +100,7 @@ type AggregatedData = {
 };
 
 function aggregate(args: {
-  user: { firstName?: string | null } | null | undefined;
+  user: User | null | undefined;
   profile: ProfileResp | undefined;
   dashboard: DashboardResp | undefined;
   adherence: AdherenceResp | undefined;
@@ -853,8 +854,8 @@ function saveOrder(userId: string | undefined, order: WidgetId[]) {
 
 // ─── Main page ──────────────────────────────────────────────────────
 export default function Dashboard() {
-  const { user } = useAuth();
-  const userId = (user as any)?.id as string | undefined;
+  const { user } = useAuth() as { user: User | null | undefined };
+  const userId = user?.id;
 
   const { data: dashboard } = useQuery<DashboardResp>({ queryKey: ["/api/dashboard"] });
   const { data: adherence } = useQuery<AdherenceResp>({ queryKey: ["/api/adherence"] });
@@ -999,26 +1000,30 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* NEXT SESSION */}
+      {/* UP NEXT — snapshot-spec card with START button. */}
       <div style={{ padding: "12px 20px 0", animation: "fadeUp 0.44s ease" }}>
-        <Link href={D.hasProgram ? "/workout" : "/programs"}>
-          <div data-testid="card-next-session" style={{
-            background: C.ink2, borderRadius: 10, border: `1px solid ${C.seam}`,
-            padding: "12px 14px", display: "flex", alignItems: "center", gap: 12,
-            cursor: "pointer",
-          }}>
-            <div style={{ width: 32, height: 32, borderRadius: 8, background: tint(C.volt, 8), border: `1px solid ${tint(C.volt, 16)}`, display: "flex", alignItems: "center", justifyContent: "center" }}>
-              <Ic n="bolt" sz={14} col={C.volt} />
-            </div>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <Label>Next Session</Label>
-              <div style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 18, fontWeight: 700, letterSpacing: 0.3, marginTop: 4, lineHeight: 1 }}>
-                {D.nextSession}
-              </div>
-            </div>
-            <Ic n="chevR" sz={14} col={C.t4} />
+        <div data-testid="card-up-next" style={{
+          background: C.ink2, borderRadius: 12, border: `1px solid ${C.seam}`,
+          padding: "14px 16px", display: "flex", alignItems: "center", gap: 14,
+        }}>
+          <div style={{ width: 36, height: 36, borderRadius: 8, background: tint(C.volt, 8), border: `1px solid ${tint(C.volt, 16)}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+            <Ic n="bolt" sz={16} col={C.volt} />
           </div>
-        </Link>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <Label color={C.t4}>Up Next</Label>
+            <div data-testid="text-up-next" style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 20, fontWeight: 700, letterSpacing: 0.3, marginTop: 4, lineHeight: 1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+              {D.nextSession}
+            </div>
+          </div>
+          <Link href={D.hasProgram ? "/workout" : "/programs"}>
+            <button data-testid="button-start-session" style={{
+              background: C.volt, border: "none", borderRadius: 8,
+              padding: "10px 18px", cursor: "pointer", color: "#000",
+              fontFamily: "'DM Sans',sans-serif", fontSize: 12, fontWeight: 800,
+              letterSpacing: 1.5, textTransform: "uppercase", flexShrink: 0,
+            }}>START</button>
+          </Link>
+        </div>
       </div>
 
       {/* WIDGET STACK */}

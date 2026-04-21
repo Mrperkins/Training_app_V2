@@ -266,32 +266,32 @@
   --orchid: #AA66FF;
   --orchid-dim: rgba(170,102,255,0.08);
 
-  /* VOLT spacing scale (px). Use as `padding: var(--s-12) var(--s-16);` */
-  --s-2: 2px;
-  --s-4: 4px;
-  --s-6: 6px;
-  --s-8: 8px;
-  --s-10: 10px;
-  --s-12: 12px;
-  --s-14: 14px;
-  --s-16: 16px;
-  --s-20: 20px;
-  --s-24: 24px;
-  --s-28: 28px;
-  --s-32: 32px;
-  --s-40: 40px;
-  --s-48: 48px;
+  /* VOLT spacing scale (px). Use as `padding: var(--s12) var(--s16);` */
+  --s2: 2px;
+  --s4: 4px;
+  --s6: 6px;
+  --s8: 8px;
+  --s10: 10px;
+  --s12: 12px;
+  --s14: 14px;
+  --s16: 16px;
+  --s20: 20px;
+  --s24: 24px;
+  --s28: 28px;
+  --s32: 32px;
+  --s40: 40px;
+  --s48: 48px;
 
   /* VOLT radius scale */
-  --r-2: 2px;
-  --r-4: 4px;
-  --r-6: 6px;
-  --r-8: 8px;
-  --r-10: 10px;
-  --r-12: 12px;
-  --r-16: 16px;
-  --r-20: 20px;
-  --r-full: 9999px;
+  --r2: 2px;
+  --r4: 4px;
+  --r6: 6px;
+  --r8: 8px;
+  --r10: 10px;
+  --r12: 12px;
+  --r16: 16px;
+  --r20: 20px;
+  --full: 9999px;
   --radius: .5rem;
   --shadow-2xs: 0px 1px 2px 0px hsl(220 14% 10% / 0.04);
   --shadow-xs: 0px 1px 3px 0px hsl(220 14% 10% / 0.06);
@@ -516,11 +516,10 @@
 @keyframes volt-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 @keyframes volt-glow { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
 
-/* Hide scrollbars inside the VOLT shell only. Limited to the home root so we
-   don't break shadcn dialogs/scroll areas elsewhere. */
-.volt-root ::-webkit-scrollbar,
-.volt-root::-webkit-scrollbar { display: none; }
-.volt-root { scrollbar-width: none; }
+/* VOLT spec mandates a globally hidden scrollbar (snapshot uses
+   inline lists/drawers and never relies on a visible track). */
+::-webkit-scrollbar { display: none; }
+* { scrollbar-width: none; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

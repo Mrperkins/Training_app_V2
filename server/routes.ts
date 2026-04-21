@@ -1586,7 +1586,7 @@ export async function registerRoutes(
       const e1rm = w * (36 / Math.max(1, 37 - r));
       const cur = bestByExercise.get(s.exerciseId);
       if (!cur || e1rm > cur.e1rm) {
-        bestByExercise.set(s.exerciseId, { weight: w, reps: r, e1rm, date: s.completedAt as any });
+        bestByExercise.set(s.exerciseId, { weight: w, reps: r, e1rm, date: s.completedAt ?? null });
       }
     }
     const personalRecords = Array.from(bestByExercise.entries())
