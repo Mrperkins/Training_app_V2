@@ -10,6 +10,7 @@ import { authStorage } from "./replit_integrations/auth/storage";
 import { z } from "zod";
 import { listModalities, listTests, runTest, buildZones, generateVo2Program } from "./cardio-engine";
 import { simulateCreatineSaturation, buildDailyDosesFromLogs, makeLoadingPlan, getCreatineStatus } from "./creatine-engine";
+import { computeAdaptation, type PathwayKey, PATHWAY_KEYS } from "@shared/pathways";
 
 const updateUserProgramSchema = z.object({
   currentWeek: z.number().int().min(1).optional(),
@@ -404,6 +405,61 @@ export async function registerRoutes(
     res.json({ success: true });
   });
 
+  // Today's morning check-in (used to gate the dashboard MorningCheckInCard)
+  app.get("/api/check-in/today", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const latest = await storage.getLatestCheckIn(userId);
+    if (!latest || !latest.recordedAt) return res.json(null);
+    const recorded = new Date(latest.recordedAt);
+    const now = new Date();
+    const isToday =
+      recorded.getFullYear() === now.getFullYear() &&
+      recorded.getMonth() === now.getMonth() &&
+      recorded.getDate() === now.getDate();
+    return res.json(isToday ? latest : null);
+  });
+
+  // VOLT Life-Happens adaptive engine: takes pathway-aware morning inputs,
+  // returns the recommended session adaptation, and persists the check-in row.
+  app.post("/api/check-in/adapt", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const schema = z.object({
+      sleepHours: z.number().nullable().optional(),
+      energy: z.number().int().min(1).max(5).nullable().optional(),
+      sorenessLevel: z.number().int().min(1).max(5).nullable().optional(),
+      stressLevel: z.number().int().min(1).max(5).nullable().optional(),
+      mood: z.number().int().min(1).max(5).nullable().optional(),
+      painLocation: z.string().max(120).nullable().optional(),
+      notes: z.string().max(500).nullable().optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+
+    const profile = await storage.getUserProfile(userId);
+    const pathway = (profile?.pathway as PathwayKey | null | undefined) ?? null;
+    const adaptation = computeAdaptation({
+      pathway,
+      sleepHours: parsed.data.sleepHours ?? null,
+      energy: parsed.data.energy ?? null,
+      sorenessLevel: parsed.data.sorenessLevel ?? null,
+      painLocation: parsed.data.painLocation ?? null,
+    });
+
+    const created = await storage.createDailyCheckIn({
+      userId,
+      sleepHours: parsed.data.sleepHours ?? null,
+      energy: parsed.data.energy ?? null,
+      sorenessLevel: parsed.data.sorenessLevel ?? null,
+      stressLevel: parsed.data.stressLevel ?? null,
+      mood: parsed.data.mood ?? null,
+      painLocation: parsed.data.painLocation?.trim() || null,
+      notes: parsed.data.notes ?? null,
+      adaptedSessionType: adaptation.adaptedSessionType,
+      adaptationReason: adaptation.adaptationReason,
+    });
+    res.json({ checkIn: created, adaptation, pathway });
+  });
+
   app.get("/api/recovery-status", isAuthenticated, async (req, res) => {
     const userId = getUserId(req);
     const latest = await storage.getLatestCheckIn(userId);
@@ -745,9 +801,16 @@ export async function registerRoutes(
     const exerciseCompletionRate = totalSetsCount > 0 ? Math.round((completedSetsCount / totalSetsCount) * 100) : 0;
     const effortScore = recentRpeCount > 0 ? Math.round((recentRpeSum / recentRpeCount) * 10) : 0;
 
+    // Streak preservation: weeks with an adapted morning check-in count as
+    // an "active" week even if no workout was logged (Life-Happens engine).
+    const checkInsForStreak = await storage.getDailyCheckIns(userId);
+    const adaptedCheckInDates = checkInsForStreak
+      .filter(c => c.recordedAt && c.adaptedSessionType)
+      .map(c => new Date(c.recordedAt!).getTime());
     const workoutDates = logs
       .filter(l => l.completedAt)
       .map(l => new Date(l.completedAt!).getTime())
+      .concat(adaptedCheckInDates)
       .sort((a, b) => b - a);
 
     let currentStreak = 0;
@@ -2214,11 +2277,12 @@ Return ONLY valid JSON, no markdown.`;
       if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
       const clients = await storage.getCoachClients(userId);
       const enriched = await Promise.all(clients.map(async (c) => {
-        const [workoutLogs, activeProgram, clientUser, clientProfile] = await Promise.all([
+        const [workoutLogs, activeProgram, clientUser, clientProfile, latestCheckIn] = await Promise.all([
           storage.getAllWorkoutLogs(c.clientUserId),
           storage.getActiveUserProgram(c.clientUserId),
           authStorage.getUser(c.clientUserId),
           storage.getUserProfile(c.clientUserId),
+          storage.getLatestCheckIn(c.clientUserId),
         ]);
         let programName: string | null = null;
         if (activeProgram) {
@@ -2229,7 +2293,16 @@ Return ONLY valid JSON, no markdown.`;
           (clientUser?.firstName ? `${clientUser.firstName} ${clientUser.lastName || ""}`.trim() : null);
         const avatarUrl = clientUser?.profileImageUrl || null;
         const lastWorkout = workoutLogs[0]?.completedAt || null;
-        return { ...c, lastWorkout, programName, totalWorkouts: workoutLogs.length, displayName, avatarUrl };
+        const pathway = (clientProfile?.pathway as PathwayKey | null | undefined) ?? null;
+        let latestAdaptation: { type: string; reason: string; recordedAt: string | null } | null = null;
+        if (latestCheckIn?.adaptedSessionType && latestCheckIn.adaptedSessionType !== "proceed") {
+          latestAdaptation = {
+            type: latestCheckIn.adaptedSessionType,
+            reason: latestCheckIn.adaptationReason || "",
+            recordedAt: latestCheckIn.recordedAt ? new Date(latestCheckIn.recordedAt).toISOString() : null,
+          };
+        }
+        return { ...c, lastWorkout, programName, totalWorkouts: workoutLogs.length, displayName, avatarUrl, pathway, latestAdaptation };
       }));
       res.json(enriched);
     } catch (e: any) {
@@ -2272,11 +2345,22 @@ Return ONLY valid JSON, no markdown.`;
       const displayName = profile?.name ||
         (clientUser?.firstName ? `${clientUser.firstName} ${clientUser.lastName || ""}`.trim() : null);
       const avatarUrl = clientUser?.profileImageUrl || null;
+      const pathway = (profile?.pathway as PathwayKey | null | undefined) ?? null;
+      const latestCheckInForAdapt = recentCheckIns[0];
+      const latestAdaptation = latestCheckInForAdapt?.adaptedSessionType && latestCheckInForAdapt.adaptedSessionType !== "proceed"
+        ? {
+            type: latestCheckInForAdapt.adaptedSessionType,
+            reason: latestCheckInForAdapt.adaptationReason || "",
+            recordedAt: latestCheckInForAdapt.recordedAt ? new Date(latestCheckInForAdapt.recordedAt).toISOString() : null,
+          }
+        : null;
       res.json({
         rel,
         profile,
         displayName,
         avatarUrl,
+        pathway,
+        latestAdaptation,
         recentWorkouts,
         recentSetLogs,
         recentCheckIns,

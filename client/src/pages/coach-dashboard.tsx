@@ -11,6 +11,7 @@ import {
   Clock, Briefcase, Activity, CheckCircle2, Link2, Palette
 } from "lucide-react";
 import { useState } from "react";
+import { PATHWAYS, type PathwayKey, ADAPTED_SESSION_LABELS, type AdaptedSessionType } from "@shared/pathways";
 
 interface EnrichedClient {
   id: number;
@@ -23,6 +24,8 @@ interface EnrichedClient {
   totalWorkouts: number;
   displayName: string | null;
   avatarUrl: string | null;
+  pathway: PathwayKey | null;
+  latestAdaptation: { type: string; reason: string; recordedAt: string | null } | null;
 }
 
 interface CoachProfile {
@@ -195,9 +198,31 @@ export default function CoachDashboard() {
                         {client.displayName || `Client #${client.clientUserId.slice(0, 8)}`}
                       </p>
                       <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                        {client.pathway && PATHWAYS[client.pathway] && (
+                          <Badge
+                            variant="outline"
+                            className="text-[9px] h-4 px-1.5 font-bold uppercase tracking-wider border-0"
+                            style={{
+                              backgroundColor: `${PATHWAYS[client.pathway].color}1F`,
+                              color: PATHWAYS[client.pathway].color,
+                            }}
+                            data-testid={`badge-client-pathway-${client.id}`}
+                          >
+                            {PATHWAYS[client.pathway].label}
+                          </Badge>
+                        )}
                         {client.programName && (
                           <Badge variant="secondary" className="text-[9px] h-4 px-1.5">
                             <Dumbbell className="h-2.5 w-2.5 mr-1" />{client.programName}
+                          </Badge>
+                        )}
+                        {client.latestAdaptation && (
+                          <Badge
+                            variant="outline"
+                            className="text-[9px] h-4 px-1.5 border-amber-500/40 text-amber-500 bg-amber-500/10"
+                            data-testid={`badge-client-adaptation-${client.id}`}
+                          >
+                            {ADAPTED_SESSION_LABELS[client.latestAdaptation.type as AdaptedSessionType] || "Adapted"}
                           </Badge>
                         )}
                         <span className="text-[10px] text-muted-foreground flex items-center gap-1">

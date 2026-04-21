@@ -112,6 +112,9 @@ export const dailyCheckIns = pgTable("daily_check_ins", {
   mood: integer("mood"),
   energy: integer("energy"),
   notes: text("notes"),
+  painLocation: text("pain_location"),
+  adaptedSessionType: text("adapted_session_type"),
+  adaptationReason: text("adaptation_reason"),
 });
 
 export const cardioProfiles = pgTable("cardio_profiles", {
@@ -190,6 +193,7 @@ export const userProfiles = pgTable("user_profiles", {
   bodyFatPercent: real("body_fat_percent"),
   activityLevel: text("activity_level"),
   goalType: text("goal_type"),
+  pathway: text("pathway"),
   targetWeightLb: real("target_weight_lb"),
   targetTimelineWeeks: integer("target_timeline_weeks"),
   recommendedCalories: integer("recommended_calories"),

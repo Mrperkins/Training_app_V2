@@ -18,6 +18,7 @@ import {
   ChevronDown, ChevronUp, type LucideIcon
 } from "lucide-react";
 import type { Program } from "@shared/schema";
+import { PATHWAYS, type PathwayKey, ADAPTED_SESSION_LABELS, type AdaptedSessionType } from "@shared/pathways";
 
 interface AiReportJson {
   progressSummary: string;
@@ -82,6 +83,8 @@ interface ClientDetail {
   } | null;
   displayName: string | null;
   avatarUrl: string | null;
+  pathway: PathwayKey | null;
+  latestAdaptation: { type: string; reason: string; recordedAt: string | null } | null;
   recentWorkouts: Array<{ id: number; completedAt: string | null; duration: number | null; notes: string | null }>;
   recentSetLogs: WorkoutSetGroup[];
   recentCheckIns: Array<{ id: number; recordedAt: string | null; sleepHours: number | null; mood: number | null; stressLevel: number | null; sorenessLevel: number | null; energy: number | null }>;
@@ -470,7 +473,7 @@ export default function CoachClientDetail() {
     );
   }
 
-  const { profile, displayName, avatarUrl, recentWorkouts, recentSetLogs, recentCheckIns, recentBodyComp, recentNutrition, activeProgram, stats } = data;
+  const { profile, displayName, avatarUrl, pathway, latestAdaptation, recentWorkouts, recentSetLogs, recentCheckIns, recentBodyComp, recentNutrition, activeProgram, stats } = data;
 
   const totalCaloriesToday = recentNutrition
     .filter(n => n.logDate === new Date().toISOString().split("T")[0])
@@ -501,13 +504,46 @@ export default function CoachClientDetail() {
             {profile?.goalType?.replace("_", " ")}
           </p>
         </div>
-        {activeProgram?.programName && (
-          <Badge variant="secondary" className="text-[10px]">
-            <Dumbbell className="h-3 w-3 mr-1" />
-            {activeProgram.programName}
-          </Badge>
-        )}
+        <div className="flex flex-col items-end gap-1">
+          {pathway && PATHWAYS[pathway] && (
+            <Badge
+              variant="outline"
+              className="text-[10px] font-bold uppercase tracking-wider border-0"
+              style={{
+                backgroundColor: `${PATHWAYS[pathway].color}1F`,
+                color: PATHWAYS[pathway].color,
+              }}
+              data-testid="badge-client-pathway"
+            >
+              {PATHWAYS[pathway].label}
+            </Badge>
+          )}
+          {activeProgram?.programName && (
+            <Badge variant="secondary" className="text-[10px]">
+              <Dumbbell className="h-3 w-3 mr-1" />
+              {activeProgram.programName}
+            </Badge>
+          )}
+        </div>
       </div>
+
+      {latestAdaptation && (
+        <Card className="border-amber-500/40 bg-amber-500/[0.05]" data-testid="card-client-latest-adaptation">
+          <CardContent className="p-3.5 flex items-start gap-3">
+            <div className="w-9 h-9 rounded-xl bg-amber-500/15 flex items-center justify-center shrink-0">
+              <Sparkles className="h-4 w-4 text-amber-500" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-xs font-bold uppercase tracking-widest text-amber-500" data-testid="text-client-adaptation-label">
+                Today: {ADAPTED_SESSION_LABELS[latestAdaptation.type as AdaptedSessionType] || "Adapted"}
+              </p>
+              <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug" data-testid="text-client-adaptation-reason">
+                {latestAdaptation.reason}
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       <div className="grid grid-cols-4 gap-2" data-testid="grid-client-stats">
         <StatBox label="Sessions" value={stats.totalWorkouts} icon={Dumbbell} color="text-primary" />

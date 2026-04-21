@@ -10,6 +10,7 @@ import {
   Video, Bot, ClipboardList, CheckCircle2
 } from "lucide-react";
 import { WeeklyCheckinCard } from "@/components/weekly-checkin-card";
+import { MorningCheckInCard } from "@/components/morning-checkin-card";
 import { useState, useMemo } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { Exercise } from "@shared/schema";
@@ -336,6 +337,8 @@ export default function Dashboard() {
   return (
     <div className="pb-24 max-w-lg mx-auto">
       <WeekCalendar />
+
+      <MorningCheckInCard />
 
       <div className="animate-fade-in-up">
         <WeeklyCheckinCard />

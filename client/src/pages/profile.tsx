@@ -13,8 +13,10 @@ import { useLocation } from "wouter";
 import {
   User, ArrowLeft, ArrowRight, Check, Target, Flame,
   Scale, Ruler, Activity, Dumbbell, ChevronRight, Beaker, Brain, Crown, Zap,
-  Heart, Bike, Droplets, Music, Users, Briefcase, ClipboardList
+  Heart, Bike, Droplets, Music, Users, Briefcase, ClipboardList,
+  RefreshCw, Shield, Sun, Sparkles
 } from "lucide-react";
+import { PATHWAYS, PATHWAY_KEYS, type PathwayKey } from "@shared/pathways";
 import { useSubscription, getTierLabel, getTierColor } from "@/hooks/use-subscription";
 
 interface UserProfile {
@@ -27,6 +29,7 @@ interface UserProfile {
   bodyFatPercent: number | null;
   activityLevel: string | null;
   goalType: string | null;
+  pathway: PathwayKey | null;
   targetWeightLb: number | null;
   targetTimelineWeeks: number | null;
   recommendedCalories: number | null;
@@ -123,6 +126,7 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
   const [weight, setWeight] = useState(existingProfile?.currentWeightLb?.toString() || "");
   const [bodyFat, setBodyFat] = useState(existingProfile?.bodyFatPercent?.toString() || "");
   const [activityLevel, setActivityLevel] = useState(existingProfile?.activityLevel || "");
+  const [pathway, setPathway] = useState<PathwayKey | "">(existingProfile?.pathway || "");
   const [goalType, setGoalType] = useState(existingProfile?.goalType || "");
   const [targetWeight, setTargetWeight] = useState(existingProfile?.targetWeightLb?.toString() || "");
   const [macroResult, setMacroResult] = useState<MacroResult | null>(null);
@@ -134,7 +138,7 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
     },
     onSuccess: (data: MacroResult) => {
       setMacroResult(data);
-      setStep(4);
+      setStep(5);
     },
     onError: (err: Error) => {
       toast({ title: "Error", description: err.message, variant: "destructive" });
@@ -155,21 +159,38 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
     },
   });
 
-  const totalSteps = 5;
+  const totalSteps = 6;
   const heightInches = (parseInt(heightFt) || 0) * 12 + (parseInt(heightIn) || 0);
+
+  // Pathway implies a default goal type so legacy macro/program logic still works.
+  const PATHWAY_TO_GOAL: Record<PathwayKey, string> = {
+    fatLoss: "lose_fat",
+    hypertrophy: "gain_muscle",
+    recomp: "recomp",
+    rehab: "maintain",
+    wedding: "lose_fat",
+    postpartum: "recomp",
+  };
 
   const canAdvanceStep = (s: number) => {
     switch (s) {
       case 0: return name.trim().length > 0 && age && sex;
       case 1: return heightFt && weight;
       case 2: return activityLevel;
-      case 3: return goalType;
+      case 3: return pathway;
+      case 4: return goalType;
       default: return true;
     }
   };
 
+  // When pathway changes, pre-fill goalType (user can still override on step 4).
+  const selectPathway = (p: PathwayKey) => {
+    setPathway(p);
+    if (!goalType) setGoalType(PATHWAY_TO_GOAL[p]);
+  };
+
   const handleNext = () => {
-    if (step === 3) {
+    if (step === 4) {
       calcMutation.mutate({
         sex,
         age: parseInt(age),
@@ -195,6 +216,7 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
       currentWeightLb: parseFloat(weight),
       bodyFatPercent: bodyFat ? parseFloat(bodyFat) : undefined,
       activityLevel,
+      pathway: pathway || null,
       goalType,
       targetWeightLb: targetWeight ? parseFloat(targetWeight) : undefined,
       recommendedCalories: macroResult.calories,
@@ -324,6 +346,56 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
       )}
 
       {step === 3 && (
+        <div className="space-y-4">
+          <div className="text-center mb-4">
+            <div className="mx-auto w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-3">
+              <Sparkles className="h-8 w-8 text-primary" />
+            </div>
+            <h2 className="text-lg font-bold">Choose Your Pathway</h2>
+            <p className="text-sm text-muted-foreground">Pick the program family that fits your situation. You can change this later.</p>
+          </div>
+          <div className="grid grid-cols-1 gap-2.5">
+            {PATHWAY_KEYS.map((key) => {
+              const def = PATHWAYS[key];
+              const isActive = pathway === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => selectPathway(key)}
+                  className={`text-left rounded-xl border p-3.5 transition-all ${isActive ? "border-2" : "border-border/60 hover:border-border"}`}
+                  style={isActive ? { borderColor: def.color, backgroundColor: `${def.color}10` } : undefined}
+                  data-testid={`button-pathway-${key}`}
+                >
+                  <div className="flex items-center justify-between mb-1">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="inline-block w-2.5 h-2.5 rounded-full"
+                        style={{ backgroundColor: def.color }}
+                      />
+                      <span className="text-sm font-bold uppercase tracking-wide">{def.label}</span>
+                    </div>
+                    {def.badge && (
+                      <Badge variant="outline" className="text-[9px] uppercase font-bold tracking-wider border-current" style={{ color: def.color }}>
+                        {def.badge}
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="text-xs text-muted-foreground mb-1">{def.tagline}</p>
+                  <p className="text-[10px] text-muted-foreground/80">{def.idealFor}</p>
+                  {isActive && def.contraindications.length > 0 && (
+                    <p className="text-[10px] mt-1.5 text-amber-500">
+                      Avoids: {def.contraindications.join(", ")}.
+                    </p>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {step === 4 && (
         <div className="space-y-5">
           <div className="text-center mb-6">
             <div className="mx-auto w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-3">
@@ -361,7 +433,7 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
         </div>
       )}
 
-      {step === 4 && macroResult && (
+      {step === 5 && macroResult && (
         <div className="space-y-5">
           <div className="text-center mb-4">
             <div className="mx-auto w-16 h-16 rounded-full bg-green-500/10 flex items-center justify-center mb-3">
@@ -437,7 +509,7 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
         </div>
       )}
 
-      {step < 4 && (
+      {step < 5 && (
         <div className="flex gap-3 mt-8">
           {step > 0 && (
             <Button variant="outline" onClick={() => setStep(s => s - 1)} data-testid="button-prev-step">
@@ -450,8 +522,8 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
             disabled={!canAdvanceStep(step) || calcMutation.isPending}
             data-testid="button-next-step"
           >
-            {step === 3 ? (calcMutation.isPending ? "Calculating..." : "Calculate My Plan") : "Next"}
-            {step < 3 && <ArrowRight className="ml-1 h-4 w-4" />}
+            {step === 4 ? (calcMutation.isPending ? "Calculating..." : "Calculate My Plan") : "Next"}
+            {step < 4 && <ArrowRight className="ml-1 h-4 w-4" />}
           </Button>
         </div>
       )}
@@ -807,9 +879,24 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
           <CardContent className="p-4">
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-sm font-bold uppercase tracking-wider">Goal</h3>
-              <Badge variant="secondary" data-testid="badge-goal-type">
-                {GOAL_LABELS[profile.goalType] || profile.goalType}
-              </Badge>
+              <div className="flex items-center gap-2">
+                {profile.pathway && PATHWAYS[profile.pathway] && (
+                  <Badge
+                    variant="outline"
+                    className="text-[10px] font-bold uppercase tracking-wider border-0"
+                    style={{
+                      backgroundColor: `${PATHWAYS[profile.pathway].color}1F`,
+                      color: PATHWAYS[profile.pathway].color,
+                    }}
+                    data-testid="badge-pathway"
+                  >
+                    {PATHWAYS[profile.pathway].label}
+                  </Badge>
+                )}
+                <Badge variant="secondary" data-testid="badge-goal-type">
+                  {GOAL_LABELS[profile.goalType] || profile.goalType}
+                </Badge>
+              </div>
             </div>
             {profile.targetWeightLb && (
               <div className="space-y-2">
