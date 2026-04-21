@@ -1,20 +1,21 @@
 import { storage } from "./storage";
 import { log } from "./index";
 import { TRAINER_TIERS, type TrainerTierId } from "@shared/schema";
+import type Stripe from "stripe";
 
-let stripeSingleton: any = null;
+let stripeSingleton: Stripe | null = null;
 let stripeInitTried = false;
 
-async function getStripe(): Promise<any> {
+async function getStripe(): Promise<Stripe | null> {
   if (stripeSingleton) return stripeSingleton;
   if (stripeInitTried) return null;
   stripeInitTried = true;
   if (!process.env.STRIPE_SECRET_KEY) return null;
   try {
-    const Stripe = (await import("stripe")).default;
+    const StripeCtor = (await import("stripe")).default;
     // Omit apiVersion so the SDK pins to its own default for the installed
     // version — avoids drift if the spec string ever changes.
-    stripeSingleton = new Stripe(process.env.STRIPE_SECRET_KEY);
+    stripeSingleton = new StripeCtor(process.env.STRIPE_SECRET_KEY);
     return stripeSingleton;
   } catch (e) {
     log(`stripe: package not installed (${(e as Error).message})`, "stripe");
@@ -151,7 +152,7 @@ const PROCESSED_EVENT_LIMIT = 1000;
  * Handles: customer.subscription.created/updated/deleted, invoice.payment_failed, invoice.payment_succeeded.
  * Idempotent against retries by event.id.
  */
-export async function applyStripeEvent(event: any): Promise<void> {
+export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
   if (event?.id) {
     if (PROCESSED_EVENT_IDS.has(event.id)) return;
     PROCESSED_EVENT_IDS.add(event.id);
@@ -203,9 +204,13 @@ export async function applyStripeEvent(event: any): Promise<void> {
       await storage.updateCoachBilling(coachUserId, { billingStatus: "past_due" });
       // D0 dunning record + immediate Command Center alert so the coach sees
       // the failure the moment Stripe reports it (not just at the next sweep).
+      // Anchor the dunning cycle on the subscription id so the periodic
+      // sweep's D3/D7 lookups (also keyed by subscription id) align with the
+      // D0 record we write here. Using inv.id here would silently desync.
+      const dunningKey = typeof sub === "string" ? sub : (sub?.id || `unknown-${coachUserId}`);
       const written = await storage.recordDunningEvent({
         coachUserId,
-        stripeInvoiceId: inv.id,
+        stripeInvoiceId: dunningKey,
         dayOffset: 0,
       });
       if (written) {
@@ -308,10 +313,13 @@ async function getCoachContact(coachUserId: string): Promise<{ email: string | n
     const { eq } = await import("drizzle-orm");
     const [u] = await db.select().from(users).where(eq(users.id, coachUserId)).limit(1);
     if (!u) return { email: null, phone: null, name: null };
+    // Phone isn't tracked on the canonical users table; coaches enter it via
+    // their profile if/when SMS dunning becomes a paid feature. Email is
+    // sufficient for the D0/D3/D7 dispatch contract.
     return {
-      email: (u as any).email ?? null,
-      phone: (u as any).phone ?? null,
-      name: (u as any).firstName ?? (u as any).email ?? null,
+      email: u.email ?? null,
+      phone: null,
+      name: u.firstName ?? u.email ?? null,
     };
   } catch {
     return { email: null, phone: null, name: null };

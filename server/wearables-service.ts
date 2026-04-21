@@ -197,7 +197,7 @@ async function fetchWhoopLatest(token: string): Promise<Partial<InsertBiometric>
     hrvMs: r.score?.hrv_rmssd_milli ?? null,
     restingHrBpm: r.score?.resting_heart_rate ?? null,
     recoveryScore: r.score?.recovery_score ?? null,
-    raw: r as any,
+    raw: r as Record<string, unknown>,
   };
 }
 
@@ -221,7 +221,7 @@ async function fetchGarminLatest(token: string): Promise<Partial<InsertBiometric
     hrvMs: r.averageHrvInMilliseconds ?? null,
     restingHrBpm: r.restingHeartRateInBeatsPerMinute ?? null,
     sleepHours: r.sleepingTimeInSeconds ? r.sleepingTimeInSeconds / 3600 : null,
-    raw: r as any,
+    raw: r as Record<string, unknown>,
   };
 }
 

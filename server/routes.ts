@@ -5454,7 +5454,9 @@ async function registerWearableAndBillingRoutes(
   } = await import("@shared/schema");
   const wearables = await import("./wearables-service");
   const stripeSvc = await import("./stripe-service");
-  const { log } = await import("./vite");
+  // Lightweight log helper — avoids importing the express logger from
+  // server/index.ts to sidestep a circular import with this module.
+  const log = (msg: string, source = "wearables-billing") => console.log(`[${source}] ${msg}`);
 
   const isProvider = (p: string): p is "garmin" | "whoop" | "healthkit" | "manual" =>
     (WEARABLE_PROVIDERS as readonly string[]).includes(p);
