@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Link, useParams } from "wouter";
 import {
-  ArrowLeft, Sparkles, Play, Clock, CheckCircle2, MessageSquare,
+  ArrowLeft, Sparkles, Play, CheckCircle2, MessageSquare,
 } from "lucide-react";
 import type { VideoAudit } from "@shared/schema";
 
@@ -34,7 +34,6 @@ function FeedbackList() {
     queryKey: ["/api/form-audits/mine"],
   });
   const sent = (audits ?? []).filter(a => a.status === "sent");
-  const pending = (audits ?? []).filter(a => a.status !== "sent");
 
   return (
     <div className="p-4 pb-24 max-w-lg mx-auto animate-fade-in-up">
@@ -78,28 +77,6 @@ function FeedbackList() {
             </Link>
           </CardContent>
         </Card>
-      )}
-
-      {pending.length > 0 && (
-        <div className="mb-5">
-          <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-2">In Review</h3>
-          <div className="space-y-2">
-            {pending.map(a => (
-              <Card key={a.id} className="border-amber-400/30">
-                <CardContent className="p-3 flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-lg bg-amber-400/10 border border-amber-400/30 flex items-center justify-center shrink-0">
-                    <Clock className="h-4 w-4 text-amber-400" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold truncate">{a.exerciseName}</p>
-                    <p className="text-[10px] text-muted-foreground">Coach is reviewing…</p>
-                  </div>
-                  <Badge variant="outline" className="text-[9px] text-amber-400 border-amber-400/40">{a.status.toUpperCase()}</Badge>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        </div>
       )}
 
       {sent.length > 0 && (
