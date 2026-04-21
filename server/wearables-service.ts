@@ -143,10 +143,11 @@ export async function syncConnectionData(userId: string, provider: WearableProvi
   const conn = await storage.getWearableConnection(userId, provider);
   if (!conn || conn.status !== "connected") return 0;
 
-  // Real provider APIs would be wired here. We always emit a single
-  // demo sample so connected users see *something* until creds land.
   if (provider === "garmin" || provider === "whoop") {
     const cfg = WEARABLE_PROVIDER_CONFIGS[provider];
+    // Demo mode only when truly unconfigured (no provider keys *or* no token
+    // captured at OAuth time). Connected users still see a sample so the UI
+    // can be exercised without live data.
     if (!cfg.configured || !conn.accessToken) {
       await storage.upsertWearableConnection({
         ...conn,
@@ -156,12 +157,72 @@ export async function syncConnectionData(userId: string, provider: WearableProvi
       await writeDemoBiometric(userId, provider);
       return 1;
     }
-    // TODO: real provider fetch with conn.accessToken
-    await storage.upsertWearableConnection({ ...conn, lastSyncAt: new Date(), lastError: null });
-    await writeDemoBiometric(userId, provider);
-    return 1;
+    try {
+      const sample = provider === "whoop"
+        ? await fetchWhoopLatest(conn.accessToken)
+        : await fetchGarminLatest(conn.accessToken);
+      if (sample) {
+        await storage.upsertBiometric({ ...sample, userId, source: provider });
+        await storage.upsertWearableConnection({ ...conn, lastSyncAt: new Date(), lastError: null });
+        return 1;
+      }
+      // No data returned (e.g. user hasn't worn device today) — record sync
+      // success without writing a biometric.
+      await storage.upsertWearableConnection({ ...conn, lastSyncAt: new Date(), lastError: null });
+      return 0;
+    } catch (e) {
+      const err = (e as Error).message;
+      log(`wearables: live fetch failed (${provider}): ${err}`, "wearables");
+      await storage.upsertWearableConnection({ ...conn, lastSyncAt: new Date(), lastError: err });
+      return 0;
+    }
   }
   return 0;
+}
+
+/**
+ * WHOOP v1 cycles endpoint returns the most recent recovery + sleep cycle.
+ * We pluck HRV, resting HR, sleep hours, and a recovery score (0-100).
+ */
+async function fetchWhoopLatest(token: string): Promise<Partial<InsertBiometric> | null> {
+  const resp = await fetch("https://api.prod.whoop.com/developer/v1/recovery?limit=1", {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!resp.ok) throw new Error(`whoop ${resp.status}`);
+  const json = await resp.json() as { records?: Array<{ score?: { hrv_rmssd_milli?: number; resting_heart_rate?: number; recovery_score?: number }; created_at?: string }> };
+  const r = json.records?.[0];
+  if (!r) return null;
+  return {
+    recordedDate: (r.created_at || new Date().toISOString()).slice(0, 10),
+    hrvMs: r.score?.hrv_rmssd_milli ?? null,
+    restingHrBpm: r.score?.resting_heart_rate ?? null,
+    recoveryScore: r.score?.recovery_score ?? null,
+    raw: r as any,
+  };
+}
+
+/**
+ * Garmin Health API daily wellness summary. Endpoint shape varies by partner
+ * agreement; we read HRV + sleep + RHR from the standard wellness payload.
+ */
+async function fetchGarminLatest(token: string): Promise<Partial<InsertBiometric> | null> {
+  const today = new Date();
+  const start = Math.floor(today.setHours(0, 0, 0, 0) / 1000);
+  const end = Math.floor(Date.now() / 1000);
+  const resp = await fetch(`https://apis.garmin.com/wellness-api/rest/dailies?uploadStartTimeInSeconds=${start}&uploadEndTimeInSeconds=${end}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!resp.ok) throw new Error(`garmin ${resp.status}`);
+  const records = await resp.json() as Array<{ calendarDate?: string; restingHeartRateInBeatsPerMinute?: number; sleepingTimeInSeconds?: number; averageHrvInMilliseconds?: number; steps?: number }>;
+  const r = records?.[0];
+  if (!r) return null;
+  return {
+    recordedDate: r.calendarDate || new Date().toISOString().slice(0, 10),
+    hrvMs: r.averageHrvInMilliseconds ?? null,
+    restingHrBpm: r.restingHeartRateInBeatsPerMinute ?? null,
+    sleepHours: r.sleepingTimeInSeconds ? r.sleepingTimeInSeconds / 3600 : null,
+    raw: r as any,
+  };
 }
 
 async function writeDemoBiometric(userId: string, source: WearableProvider): Promise<void> {

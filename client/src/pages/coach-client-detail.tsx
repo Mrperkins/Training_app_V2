@@ -1421,6 +1421,21 @@ function ClientBiometricsCard({ clientId }: { clientId: string }) {
     </div>
   );
 
+  // Per-provider sync status: latest sample timestamp per source so the coach
+  // can spot a Garmin device that hasn't reported in days.
+  const providers = ["garmin", "whoop", "healthkit", "manual"] as const;
+  const lastBySource = new Map<string, BiometricRow>();
+  for (const r of rows) {
+    if (!lastBySource.has(r.source)) lastBySource.set(r.source, r);
+  }
+
+  // 7-day HRV trend: oldest → newest, normalized to a sparkline.
+  const trendDays = withHrv.slice(0, 7).reverse();
+  const trendVals = trendDays.map(r => r.hrvMs as number);
+  const trendMin = trendVals.length ? Math.min(...trendVals) : 0;
+  const trendMax = trendVals.length ? Math.max(...trendVals) : 1;
+  const trendRange = Math.max(1, trendMax - trendMin);
+
   return (
     <Card data-testid="card-biometrics">
       <CardContent className="p-4">
@@ -1433,12 +1448,57 @@ function ClientBiometricsCard({ clientId }: { clientId: string }) {
             {latest.source} · {latest.recordedDate}
           </span>
         </div>
+
+        {/* Provider sync-state cards */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 mb-3" data-testid="grid-provider-status">
+          {providers.map(p => {
+            const last = lastBySource.get(p);
+            const ageDays = last ? Math.floor((Date.now() - new Date(last.recordedDate).getTime()) / (24 * 60 * 60 * 1000)) : null;
+            const stale = ageDays != null && ageDays > 2;
+            const tone = !last ? "text-muted-foreground border-border/40" : stale ? "text-amber-400 border-amber-500/40" : "text-green-400 border-green-500/40";
+            return (
+              <div key={p} className={`rounded-md border p-1.5 ${tone}`} data-testid={`provider-status-${p}`}>
+                <div className="text-[9px] font-bold uppercase tracking-wider opacity-80">{p}</div>
+                <div className="text-[10px] font-medium" data-testid={`provider-age-${p}`}>
+                  {!last ? "no data" : ageDays === 0 ? "today" : `${ageDays}d ago`}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
         <div className="grid grid-cols-2 gap-2">
           <Stat label="HRV" value={latest.hrvMs} suffix="ms" testId="stat-hrv" />
           <Stat label="Resting HR" value={latest.restingHrBpm} suffix="bpm" testId="stat-rhr" />
           <Stat label="Sleep" value={latest.sleepHours} suffix="h" testId="stat-sleep" />
           <Stat label="Recovery" value={latest.recoveryScore} suffix="%" testId="stat-recovery" />
         </div>
+
+        {/* 7-day HRV sparkline trend */}
+        {trendVals.length >= 2 && (
+          <div className="mt-3" data-testid="chart-hrv-trend">
+            <div className="flex items-center justify-between mb-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">HRV · last 7 days</span>
+              <span className="text-[10px] tabular-nums text-muted-foreground" data-testid="text-hrv-range">
+                {Math.round(trendMin)}–{Math.round(trendMax)} ms
+              </span>
+            </div>
+            <svg viewBox="0 0 100 24" preserveAspectRatio="none" className="w-full h-6">
+              <polyline
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                className="text-pink-400"
+                points={trendVals.map((v, i) => {
+                  const x = trendVals.length === 1 ? 50 : (i / (trendVals.length - 1)) * 100;
+                  const y = 22 - ((v - trendMin) / trendRange) * 20;
+                  return `${x.toFixed(1)},${y.toFixed(1)}`;
+                }).join(" ")}
+              />
+            </svg>
+          </div>
+        )}
+
         {hrvDeltaPct != null && (
           <div className={`mt-3 text-[11px] font-medium ${hrvDeltaPct <= -0.2 ? "text-amber-400" : "text-muted-foreground"}`} data-testid="text-hrv-trend">
             HRV trend: {hrvDeltaPct >= 0 ? "+" : ""}{(hrvDeltaPct * 100).toFixed(0)}% vs 7–14d baseline

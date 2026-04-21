@@ -49,8 +49,35 @@ export async function createCheckoutSession(
   const tier = tierById(tierId);
   if (!tier) return { configured: false, message: "Unknown tier" };
 
-  // Free tier - downgrade locally; no Stripe needed
+  // Downgrade to starter: must cancel any active Stripe subscription so we
+  // stop charging the customer. We schedule cancel-at-period-end so they keep
+  // access until the paid period expires; the webhook
+  // (`customer.subscription.deleted`) is the source of truth that flips local
+  // state to starter once Stripe confirms cancellation.
   if (tierId === "starter") {
+    const profile = await storage.getCoachProfile(coachUserId);
+    const subId = profile?.stripeSubscriptionId;
+    if (subId) {
+      const stripe = await getStripe();
+      if (!stripe) {
+        return {
+          configured: false,
+          message: "Cannot downgrade — Stripe is not configured but you have an active subscription. Add STRIPE_SECRET_KEY to cancel it.",
+        };
+      }
+      try {
+        await stripe.subscriptions.update(subId, { cancel_at_period_end: true });
+        // Reflect the pending cancellation locally so the UI shows the change
+        // immediately. Tier/slots stay on the paid plan until period end —
+        // the webhook will downgrade them to starter when Stripe finalizes.
+        await storage.updateCoachBilling(coachUserId, { billingStatus: "canceled" });
+        return { configured: true, url: `${origin}/coach/billing?downgrade_pending=1` };
+      } catch (e: any) {
+        log(`stripe: downgrade cancel error: ${e.message}`, "stripe");
+        return { configured: false, message: e.message };
+      }
+    }
+    // No active Stripe subscription — safe to update locally.
     await storage.updateCoachBilling(coachUserId, {
       billingTier: "starter",
       billingStatus: "active",
