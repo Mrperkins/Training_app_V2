@@ -1,0 +1,671 @@
+VOLT AI — GLOBAL DESIGN SYSTEM PROMPT
+Apply this design language to every screen, component, and interaction in the app.
+This is the single source of truth. Do not deviate.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PHILOSOPHY
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+This is a $100/month elite fitness platform. Every pixel must justify its existence.
+The reference aesthetic is WHOOP crossed with a Bloomberg terminal crossed with
+Porsche Design. Think: aerospace HUD, not fitness app. Authority, not excitement.
+Precision, not decoration. The app should feel like it was made by people who
+train seriously, for people who train seriously.
+
+Three words that must describe every screen: SURGICAL. AUTHORITATIVE. ALIVE.
+
+If something looks generic, it is wrong. If it looks like any other fitness app,
+it is wrong. If it looks like it was assembled from a UI kit, it is wrong.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+FONTS — INSTALL VIA GOOGLE FONTS
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+@import url(‘https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=DM+Sans:wght@300;400;500;600;700&display=swap’);
+
+RAJDHANI — all numerical data, display headings, metric values, timers, scores
+Weight 700 always. Letter-spacing: -0.5px. This is the HUD font.
+Use for: weights, reps, streak counts, PRs, percentages, times, scores.
+Never use for body copy or labels.
+
+DM SANS — all body text, labels, descriptions, UI copy
+Weights 300 (fine print) / 400 (body) / 600 (emphasis) / 700 (strong).
+Letter-spacing: 0 for body, 2.5px for all-caps micro labels.
+Never use for numbers that are primary data.
+
+NEVER USE: Inter, Roboto, SF Pro, Arial, any system font, any other Google font.
+These two fonts. That is the entire palette. No exceptions.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+COLOR SYSTEM — EXACT HEX VALUES, NON-NEGOTIABLE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Define these as CSS custom properties at the :root level.
+
+/* BACKGROUNDS — five deliberate depth layers, not arbitrary grays */
+–void:      #000000;   /* absolute black — used behind everything */
+–ink:       #080808;   /* page background */
+–ink-2:     #0D0D0D;   /* primary surface — cards, panels */
+–ink-3:     #111111;   /* secondary surface — nested elements */
+–ink-4:     #161616;   /* tertiary surface — input fields, tags */
+–ink-5:     #1C1C1C;   /* elevated surface — tooltips, popovers */
+
+/* BORDERS — invisible architecture */
+–seam:      #232323;   /* primary divider — between sections */
+–seam-b:    #2A2A2A;   /* secondary divider — within sections */
+
+/* BRAND — the one color that screams VOLT */
+–volt:      #CCFF00;   /* primary accent — CTAs, active states, AI elements */
+–volt-mid:  #A8D400;   /* volt at medium intensity */
+–volt-deep: #5C7500;   /* volt subdued — for text on dark backgrounds */
+–volt-fog:  rgba(204,255,0,0.055); /* ambient glow — use sparingly */
+
+/* TEXT HIERARCHY — six deliberate steps */
+–t1: #FFFFFF;   /* primary — headings, critical data */
+–t2: #E0E0E0;   /* secondary — body copy, descriptions */
+–t3: #A0A0A0;   /* tertiary — supporting text */
+–t4: #5C5C5C;   /* quaternary — labels, metadata */
+–t5: #333333;   /* quinary — disabled, dividers, whispers */
+
+/* STATUS COLORS — muted authority, not garish alerts */
+–emerald:      #00E87A;              /* positive / on-track / green zone */
+–emerald-dim:  rgba(0,232,122,0.08);
+–amber:        #E8A000;              /* warning / moderate / attention */
+–amber-dim:    rgba(232,160,0,0.08);
+–crimson:      #E83333;              /* critical / at-risk / red zone */
+–crimson-dim:  rgba(232,51,51,0.08);
+–sapphire:     #3388FF;              /* informational / biometric / blue data */
+–sapphire-dim: rgba(51,136,255,0.08);
+–orchid:       #AA66FF;              /* premium / coach / AI secondary */
+–orchid-dim:   rgba(170,102,255,0.08);
+
+STATUS COLOR ASSIGNMENT RULES — always consistent across the entire app:
+Streak / consistency data       → var(–amber)
+Volume / strength / PRs         → var(–volt)
+Biometric positives (HRV, sleep)→ var(–crimson) for the icon, var(–emerald) for status
+Body composition metrics        → var(–sapphire)
+Readiness / recovery score      → var(–emerald) when good, var(–amber) when moderate
+Nutrition / macros              → var(–volt) protein, var(–sapphire) carbs, var(–amber) fat
+Trainer / coach features        → var(–orchid)
+AI features                     → var(–volt)
+Clinical / postpartum pathway   → var(–amber)
+At-risk clients / alerts        → var(–crimson)
+
+NEVER:
+
+- Use raw CSS colors anywhere in the app. Always use custom properties.
+- Use color for decoration. Every color must carry meaning.
+- Use opacity to create colors. Use the defined palette.
+- Mix status colors (e.g. amber for both streak AND warnings).
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SPACING SYSTEM — 4px base grid, no exceptions
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Every margin, padding, and gap must be a multiple of 4px.
+
+–s2:  2px;   /* micro — internal pip spacing */
+–s4:  4px;   /* tiny — icon padding */
+–s6:  6px;   /* small — tight gaps */
+–s8:  8px;   /* base — default gaps between related elements */
+–s10: 10px;
+–s12: 12px;  /* medium — card internal padding */
+–s14: 14px;
+–s16: 16px;  /* standard — most component padding */
+–s20: 20px;  /* comfortable — page horizontal padding */
+–s24: 24px;  /* section gap */
+–s28: 28px;
+–s32: 32px;  /* large section spacing */
+–s40: 40px;  /* page top padding */
+–s48: 48px;
+
+Page horizontal padding: always 20px left and right. No more, no less.
+Section vertical spacing: 20–24px between major sections.
+Card internal padding: 14–16px all sides.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+BORDER RADIUS SYSTEM
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+–r2:   2px;   /* data bars, pips */
+–r4:   4px;   /* badges, tags, small elements */
+–r6:   6px;   /* buttons (small), chips */
+–r8:   8px;   /* buttons (standard), icon containers */
+–r10:  10px;  /* input fields */
+–r12:  12px;  /* cards (standard) */
+–r16:  16px;  /* cards (featured) */
+–r20:  20px;  /* bottom sheets, modals */
+–full: 9999px; /* pills, circular elements */
+
+Rule: Radius increases with the visual importance of the element.
+Primary CTA buttons: 8px. Modal sheet: 20px. Avatar: full. Progress bars: 2px.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+COMPONENT SPECIFICATIONS
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+── TOPBAR ──────────────────────────────────────────────────────────────────────
+Position: sticky, top 0, z-index 200
+Background: rgba(8,8,8,0.92) with backdrop-filter: blur(24px) saturate(180%)
+Border-bottom: 1px solid var(–seam)
+Height: 54px
+Padding: 0 20px
+Content: VOLT logo (30x30 volt-green rounded square with bolt icon, “VOLT” in
+Rajdhani 700 weight, letter-spacing 3.5px) on left; utility icons on right.
+Utility icons: 30x30 circles, border 1px var(–seam), background none.
+NEVER show a shadow. Border only.
+
+── BOTTOM NAVIGATION ───────────────────────────────────────────────────────────
+Position: fixed, bottom 0
+Background: rgba(8,8,8,0.94) with backdrop-filter: blur(20px)
+Border-top: 1px solid var(–seam)
+Height: 56px + safe area inset bottom
+5 items: Workout, Exercises, Library, Progress, Profile
+Active item: icon and label in var(–volt). Inactive: var(–t5).
+Icon size: 20px SVG (Feather-style, 1.6px stroke weight)
+Label: DM Sans 9px, weight 600, letter-spacing 0.5px, uppercase
+NO background pill, NO indicator dot, NO badge decoration on inactive.
+Active indicator ONLY: color change. Nothing else.
+
+── CARDS / SURFACES ─────────────────────────────────────────────────────────────
+Standard card:
+background: var(–ink-2)
+border: 1px solid var(–seam)
+border-radius: 12px
+padding: 14px 16px
+
+Featured card (AI, next session, pathway hero):
+background: var(–ink-2)
+border: 1px solid [accent-color]30  (e.g. volt: rgba(204,255,0,0.19))
+border-radius: 16px
+padding: 16px 18px
+Has a 1.5px gradient accent line at the very top edge:
+background: linear-gradient(90deg, transparent, [accent-color], transparent)
+height: 1.5px
+
+Stacked card group (widget list pattern):
+Cards stacked with 2px gap between them.
+Top card: border-radius 12px 12px 4px 4px
+Middle cards: border-radius 4px
+Bottom card: border-radius 4px 4px 12px 12px
+This creates a unified panel look. Do not use this for independent cards.
+
+NEVER use box-shadow as a design element. Borders only.
+The one exception: when a widget/card is expanded/active, add:
+box-shadow: 0 0 0 1px [accent-color]18, 0 4px 24px rgba(0,0,0,0.4)
+
+── MICRO LABELS ─────────────────────────────────────────────────────────────────
+Used above all metric values and section headers.
+Font: DM Sans, 9px, weight 600, letter-spacing 2.5px, UPPERCASE
+Color: var(–t4) — always. No exceptions.
+Never bold beyond weight 600. Never larger than 10px. Never colored (use t4 only).
+Pattern: sits 6px above its associated value. Always uppercase. Always t4.
+
+Examples: “CURRENT STREAK” / “WEEKLY VOLUME” / “UP NEXT” / “VOLT INTELLIGENCE”
+
+── METRIC NUMBERS ────────────────────────────────────────────────────────────────
+Primary metric (the number that matters most on a card):
+Font: Rajdhani, 700 weight
+Size: 38–56px depending on card size
+Color: the assigned accent color for that metric type
+Letter-spacing: -0.5px
+
+Secondary metric (supporting numbers):
+Font: Rajdhani, 700 weight
+Size: 18–28px
+Color: var(–t2) or accent color at reduced prominence
+
+Unit labels (lbs, ms, %, bpm):
+Font: DM Sans, 400 weight
+Size: 45% of the number it follows
+Color: var(–t4)
+Positioning: aligned to baseline of the number
+
+── PROGRESS BARS ────────────────────────────────────────────────────────────────
+Height: 2px always. Not 4px. Not 8px. 2px.
+Border-radius: 1px
+Track color: var(–seam)
+Fill: the assigned accent color with a subtle glow:
+box-shadow: 0 0 8px [color]60
+Transition: width 1.2s cubic-bezier(0.4, 0, 0.2, 1)
+
+The 2px bar is a deliberate statement. It says precision, not effort.
+Fat progress bars are for budget apps. This is not a budget app.
+
+── COLOR PIPS ────────────────────────────────────────────────────────────────────
+3px wide × 18px tall rectangles used as left-side indicators on collapsed rows.
+Border-radius: 2px
+Color: the accent color when active, var(–t5) when inactive
+Transition: background-color 0.2s ease
+
+── DELTA INDICATORS (up/down changes) ───────────────────────────────────────────
+A 12×12px square with 2px border-radius.
+Background: [color]22 (very faint)
+Contains a 7×7 filled triangle (up or down).
+Followed by the change value in DM Sans 11px, weight 700.
+Positive and good → var(–emerald)
+Positive but bad (weight gain when cutting) → var(–crimson)
+Negative and good (weight loss when cutting) → var(–emerald)
+Negative and bad → var(–crimson)
+No change → var(–t4)
+The “invert” logic must be applied per metric type. Know your context.
+
+── RADIAL ARC (readiness, completion rings) ──────────────────────────────────────
+Pure SVG circles. No CSS border-radius tricks.
+Track: circle with stroke var(–ink-4), no fill
+Progress arc: circle with stroke [color], strokeLinecap=“round”
+Rotated -90deg so it starts from the top (12 o’clock)
+Glow when active (readiness widget): filter: drop-shadow(0 0 6px [color])
+Inside: Rajdhani number (the score) + DM Sans micro label below it
+Transition: stroke-dashoffset 1s cubic-bezier(0.4, 0, 0.2, 1)
+
+── BUTTONS ────────────────────────────────────────────────────────────────────────
+Primary CTA (Start, Save, Approve, Generate):
+background: var(–volt)
+color: #000000
+border-radius: 8px
+padding: 11px 20px
+font: Rajdhani 700, 15px, letter-spacing 1.5px, UPPERCASE
+border: none
+NO shadow, NO gradient, NO rounded-full shape
+
+Ghost / secondary (Edit, Skip, Modify):
+background: [accent]14
+border: 1px solid [accent]28
+color: [accent]
+Same dimensions as primary
+
+Outline / tertiary (Cancel, Back, View):
+background: none
+border: 1px solid var(–seam)
+color: var(–t3)
+Same dimensions
+
+Destructive (Remove, Delete):
+Same as ghost but with var(–crimson) as accent
+
+Icon-only utility buttons (topbar, row actions):
+30×30px circle
+border: 1px solid var(–seam)
+background: none
+Contains 13-14px SVG icon in var(–t4)
+
+── ICONS ──────────────────────────────────────────────────────────────────────────
+Style: Feather icon aesthetic — clean lines, no fills, rounded caps and joins
+Stroke width: 1.6px on 24×24 viewbox. Consistent everywhere.
+Color: inherits from context. Never hardcoded.
+Size: 13px (topbar/tight), 15px (card icons), 20px (nav), 24px (featured)
+ZERO emojis anywhere in the app. Not one. SVG icons only.
+NO icon fonts. SVG only.
+
+── ICON CONTAINERS ────────────────────────────────────────────────────────────────
+When an icon needs a background container:
+Size: 28×28 (compact) or 36×36 (standard) or 42×42 (featured)
+Border-radius: 6px (compact), 8px (standard), 10px (featured)
+Background: [accent-color]14 to [accent-color]20
+Border: 1px solid [accent-color]22 to [accent-color]35
+Icon inside is the same accent color
+
+── BADGES / PILLS ──────────────────────────────────────────────────────────────────
+Font: DM Sans 9px, weight 700, letter-spacing 1.3px, UPPERCASE
+Padding: 2px 7px
+Border-radius: 4px (squared pill, not round)
+Background: [color]18
+Border: 1px solid [color]35
+Text: [color]
+
+Special case — “NEW” PR badge:
+Background: var(–volt)
+Color: #000
+No border
+Font: DM Sans 8px, weight 800
+
+── DIVIDERS / RULES ────────────────────────────────────────────────────────────────
+Standard divider: 1px height, background var(–seam), full width
+Used between sections within a card, between list items.
+NEVER use for decoration. Only to separate functionally distinct content.
+Margin: 0 (the surrounding padding provides the breathing room).
+
+── GRADIENT ACCENT LINE ─────────────────────────────────────────────────────────
+Used at the very top edge of featured cards only.
+height: 1.5px
+background: linear-gradient(90deg, transparent, [color], transparent)
+This is the only decorative gradient in the system. One use case only.
+
+── INPUT FIELDS ────────────────────────────────────────────────────────────────────
+background: var(–ink-4)
+border: 1px solid var(–seam)
+border-radius: 10px
+padding: 11px 14px
+font: DM Sans 14px, color var(–t1)
+placeholder color: var(–t5)
+outline: none
+On focus: border-color changes to var(–volt) at 40% opacity
+No box-shadow on focus. Border color change only.
+
+── RANGE SLIDERS ────────────────────────────────────────────────────────────────────
+-webkit-appearance: none; appearance: none;
+height: 2px (track height, consistent with progress bars)
+background: var(–seam)
+border-radius: 1px
+Thumb: 20×20px circle, background: var(–volt), border: 2px solid var(–ink)
+Accent-color: the relevant status color (green when good, amber when moderate)
+
+── BOTTOM SHEET / DRAWER ────────────────────────────────────────────────────────────
+Background: rgba(0,0,0,0.85) backdrop with backdrop-filter: blur(12px)
+Sheet background: var(–ink-2)
+Border-radius: 20px 20px 0 0
+Border: 1px solid var(–seam), border-bottom: none
+Handle: 32×3px pill, background var(–seam-b), centered at top
+Animation: translateY(100%) → translateY(0), 280ms cubic-bezier(0.4,0,0.2,1)
+Max-height: 82vh
+Dismiss: tap backdrop
+
+── WEEK HEATMAP (attendance grid) ──────────────────────────────────────────────────
+7 cells, one per day M–S
+Cell size: 30×30px, border-radius: 6px
+Active day: background [accent]22, border 1px solid [accent]55, contains checkmark icon
+Inactive day: background var(–ink-4), border 1px solid var(–seam), contains 4×4px dot in var(–t5)
+Day label below: 9px, var(–t5), DM Sans
+
+── SPARKLINE / MINI BAR CHART ──────────────────────────────────────────────────────
+Bars: 12px wide, border-radius 2px
+Active bar (current period): full accent color with glow: box-shadow 0 0 8px [color]50
+Past bars: accent color at 35% opacity
+Future/empty bars: var(–ink-4)
+No axes. No labels on individual bars unless critical.
+Height: 44px maximum. Let proportions speak.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ANIMATIONS — EVERY TRANSITION IS INTENTIONAL
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Page load — staggered fade-up:
+Each major section animates: opacity 0→1, translateY 10px→0
+Duration: 280ms per element
+Easing: cubic-bezier(0.4, 0, 0.2, 1)
+Stagger: add 50ms delay per element (0ms, 50ms, 100ms, 150ms…)
+Implementation: animation: fadeUp 0.28s ease; animation-delay: Xms;
+
+fadeUp keyframes:
+from { opacity: 0; transform: translateY(10px); }
+to   { opacity: 1; transform: translateY(0); }
+
+Expand/collapse (widget open):
+Duration: 180ms
+Easing: cubic-bezier(0.4, 0, 0.2, 1)
+The content fades up into place (same fadeUp, shorter)
+Chevron rotates 180deg: transition: transform 0.25s ease
+
+Data values (numbers, progress bars):
+All transition over 1–1.2s with cubic-bezier(0.4, 0, 0.2, 1)
+This makes the numbers feel like they are “settling” into the right value
+Never instant. The settling animation is part of the premium feel.
+
+Bottom sheet slide-in:
+transform: translateY(100%) → translateY(0)
+Duration: 280ms cubic-bezier(0.4, 0, 0.2, 1)
+
+Backdrop blur reveal:
+opacity: 0 → 1
+Duration: 200ms linear
+
+AI loading dots:
+Three dots, 5×5px circles
+animation: each dot scales 0.7→1 and opacity 0.2→1
+Stagger: 0ms / 180ms / 360ms
+Duration per dot: 1200ms, infinite
+
+Spinning refresh icon (while AI loads):
+animation: spin 1s linear infinite
+@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+Volt glow pulse (AI card pulse dot):
+opacity alternates 0.5 → 1
+Duration: 2s ease infinite
+
+Button press: opacity drops to 0.65 on :active, 120ms transition
+DO NOT USE: bounce, spring physics, elastic easing, scale-up-on-hover effects.
+This is not a consumer toy app. Animations should feel like a precision instrument
+responding to input — not like a game rewarding you for clicking.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+COPY / LANGUAGE RULES — VOICE AND TONE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+The app speaks like a world-class coach who has studied your data and respects
+your intelligence. Not a cheerleader. Not a corporate wellness bot. A coach.
+
+UI COPY RULES:
+
+- Section labels: ALL CAPS, 9px, max 3 words. “UP NEXT” not “Your Next Scheduled Session”
+- Button labels: ALL CAPS, action-first. “START” not “Begin Workout”
+- Error states: direct and non-punitive. “No data yet” not “Oops! Nothing here!”
+- Empty states: factual invitation. “No program assigned. Browse programs →”
+- Tooltips/sub-labels: sentence case, under 8 words, no punctuation
+- Badge text: ALL CAPS, under 6 characters. “NEW” / “ELITE” / “LIVE” / “DONE”
+- Loading state copy: what the system is actually doing. “Analyzing your data…”
+  not “Please wait…” or “Loading…”
+
+NUMBERS:
+
+- Weights: always show unit. “210 lbs” not “210”
+- Percentages: no space before %. “84%” not “84 %”
+- Large volumes: abbreviate with one decimal. “28.4K lbs” not “28,400 lbs”
+- Times: M:SS format for short, HH:MM:SS for long. No “minutes” spelled out in data.
+- Deltas: always show sign. “+18%” or “-2.4 lbs” — not “2.4 lbs lower”
+
+AI COPY (Claude-generated text) RULES — pass these as system prompt instructions:
+
+- 2 sentences maximum for any contextual insight or coaching message
+- Must reference at least one specific data point (a number, not a category)
+- Never start with “Great job”, “Keep it up”, “Awesome”, or any generic praise
+- Never use emojis
+- Never use passive voice (“has been improved”) — use active (“improved”)
+- Never be vague (“Your training looks good”) — be specific (“Your bench is up 18%”)
+- Tone: a coach who knows the data cold and doesn’t waste your time
+- End with an actionable observation or a clear directive, never a question
+
+ADHERENCE-NEUTRAL RULE (critical):
+When a user misses a session, skips a macro target, or underperforms:
+
+- NEVER show red error states
+- NEVER show “you missed X” framing
+- Use neutral colors (var(–t4), var(–t5)) for under-target values
+- The app silently recalibrates and shows what comes next
+- The AI acknowledges the reality without judgment and focuses forward
+  This is the single most important retention design decision in the app.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ICONOGRAPHY — NON-NEGOTIABLE RULES
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Zero emojis. Not one. Anywhere. Not in loading states, not in empty states,
+not in achievement celebrations. SVG icons only.
+
+All icons are inline SVG drawn on a 24×24 viewbox.
+Stroke only (fill: none), strokeWidth: 1.6, strokeLinecap: round, strokeLinejoin: round.
+Icon size scales: 13px / 15px / 20px / 24px depending on context.
+
+Feather icon aesthetic is the reference. If you need an icon that doesn’t exist
+in Feather, draw it in the same style: clean, single-weight strokes, no fills.
+
+Icon color always inherits from context or is explicitly set as a prop.
+Never hardcode icon colors inside the SVG. Pass them as the stroke prop.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SCREEN-BY-SCREEN APPLICATION
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Apply the above system to every existing screen as follows:
+
+WORKOUT HOME:
+Calendar strip: day labels in var(–t5) / active day circle filled var(–volt),
+number in #000. No border on inactive days, just the number.
+Adapted session card: featured card treatment with amber accent.
+Micro-workout card: standard card, amber icon container.
+AI coaching grid: 2×2 grid of standard cards with color-coded icon containers.
+
+EXERCISE LIBRARY:
+Page title: Rajdhani 38px 700. Subtitle: DM Sans 12px var(–t4).
+Search input: standard input spec above.
+Filter chips: border-radius full. Active: volt background, #000 text.
+Inactive: ink-4 background, seam border, t4 text.
+Exercise list items: standard card with 52×52px image thumbnail (border-radius 8px,
+object-fit cover, opacity 0.85 on the image). Name in t1 14px 700, muscle in t4 12px.
+REMOVE the duplicate colored-dot filter system entirely.
+
+EXERCISE DETAIL:
+Hero area: full-width image, 180px height, opacity 0.5, gradient overlay
+linear-gradient(to bottom, transparent 30%, var(–ink) 100%)
+Exercise name: split across two lines in Rajdhani 700 28px. Second word in volt.
+Equipment tag and target tag: badge spec above.
+Form cues: numbered with 22×22px volt-accent circles (background volt14, border volt28)
+containing Rajdhani 11px number. Cue text in DM Sans 13px var(–t2), lineHeight 1.55.
+Coaching cue chips: ink-4 background, seam border, t1 text, 8px radius.
+Alternatives: arrowR icon in volt, exercise name in t2.
+
+PROFILE:
+Page header: “Settings” label in t4 micro, “Personal info & goals” in Rajdhani 24px.
+User card: standard card. Avatar: 52px circle, volt accent colors.
+Subscription card: featured card with volt accent line. Include amber ambient glow.
+Creatine status: tappable standard card showing inline muscle/brain percentages.
+Section groups: labeled with SectionHead component (t5 micro), each group is a
+standard card with internal dividers between rows (seam color, 1px).
+Row items: 42×42px icon container (icon-specific color), label 14px t1 600,
+sublabel 12px t4, chevron 16px t5 on right.
+Activate Coach Mode card: amber featured card treatment.
+
+PROGRESS SNAPSHOT (login screen):
+Implement the exact volt-snapshot-v2.jsx as the reference.
+AI Daily Read card: featured card with volt gradient accent line.
+Pulsing volt dot (4px circle, 2s glow animation) below the CPU icon.
+Next session bar: standard card, Rajdhani for session name.
+Widget rows: stacked card group pattern with 2px gaps.
+Collapsed: 3px color pip on left, micro label, peek value in Rajdhani, chevron.
+Expanded: content fades in with fadeUp 180ms animation.
+Customize drawer: bottom sheet spec.
+
+WORKOUT SCREEN:
+Sticky topbar: elapsed timer in Rajdhani 700, set counter in t2.
+Progress bar: 2px volt-green, spans full width above topbar border.
+Exercise navigation strip: scrollable pills, active in volt, inactive in seam.
+Exercise card: featured card, name in Rajdhani 28px, muscle in t4 micro.
+Set logging table: ink-2 background. Columns: set number (Rajdhani), weight input
+(ink-4 field), reps input, RPE micro-selector (4 colored dots), complete button.
+Smart rest timer: appears inline below the exercise card, NOT as a modal overlay.
+Volt border, Rajdhani countdown, reason text in t3.
+AI chat bar: persistent bottom element. Collapsed: 54px height.
+Expanded: 380px, messages use volt for AI bubble outline, volt background for user messages.
+Complete set button: volt primary button, full width within the card.
+
+POST-WORKOUT RATING:
+Full-screen dark overlay. Not a modal — occupies the entire viewport.
+Trophy icon (36px) in volt, centered.
+“SESSION COMPLETE” in Rajdhani 40px t1.
+Rating cards: left accent border only (3px, the rating color).
+Icon container 40×40px, rating color accent. Selected: background [color]12.
+No selection checkmark — border and background change communicate state.
+Detail tags: ink-4 background, seam border when unselected.
+Selected: [rating-color]18 background, [rating-color]35 border.
+AI insights: featured card with volt accent treatment.
+PR milestone: emerald featured card with star icon.
+
+TRAINER COMMAND CENTER:
+Business metrics: three stat tiles in a row. Each is standard card.
+AI briefing: featured card with volt. Gradient accent line at top.
+Alert queue: stacked list. Each alert has a left accent border in the alert’s color.
+(crimson for missed, amber for recovery, sapphire for nutrition)
+Pending approvals: standard cards. Approve button uses the alert’s accent color.
+Tool grid: 2×2 grid of standard cards with color-coded icon containers.
+
+CLIENT ROSTER:
+Each client card: left accent border 3px in the client’s accent color.
+Status badge: the three states are Active/Elite/At-Risk with volt/amber/crimson respectively.
+Adherence bar: 2px progress bar. Color changes with value:
+≥85% → emerald / 70–84% → amber / <70% → crimson (no text label — bar color speaks)
+Alert inline: crimson or amber tinted banner inside the card, NOT a modal.
+
+BROADCAST SCREEN:
+Audience segment buttons: three equal-width options. Rajdhani number (large),
+DM Sans label (small). Selected: orchid accent. Unselected: standard.
+Message textarea: standard input spec, taller (5 rows).
+AI draft button: orchid ghost button with CPU icon.
+History cards: standard cards. Delivery/opens/replies shown as icon + number row
+in t4, separated by seam dividers.
+
+FORM AUDIT:
+Video placeholder: ink-3 background, 16:9 aspect ratio, play icon 40px centered in sapphire.
+AI analyzing overlay: sapphire border badge in top-right of video.
+AI pre-report: sapphire featured card. Text in DM Sans 13px lineHeight 1.75.
+
+PLAN MANAGER:
+Tabs: pill buttons in a scrollable horizontal row.
+Active: volt background, #000 text. Inactive: none background, seam border, t4 text.
+Progression cards: standard card. Current → proposed shown with arrow icon in volt.
+Confidence score: Rajdhani, emerald color, right-aligned.
+Push toggles: 40×22px track. Active: volt track with black thumb. Inactive: ink-5 track.
+Success state: full-screen centered, emerald circle icon, Rajdhani headline.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+THINGS THAT ARE EXPLICITLY BANNED FROM THIS APP
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+These items must be removed if they exist and must never be added:
+
+- Emojis of any kind, anywhere
+- Drop shadows (box-shadow as decoration)
+- Gradients used as backgrounds (gradient accent LINE is allowed, gradient fills are not)
+- Glassmorphism / frosted glass cards (only the topbar and bottom nav blur)
+- Rounded-full / pill-shaped primary buttons
+- Icon emoji substitutes (fire emoji for streak, trophy emoji for PRs, etc.)
+- Inter, Roboto, system-ui, or any font other than Rajdhani and DM Sans
+- “Soft” error states using red backgrounds with white text
+- Purple-dominant color schemes
+- Card hover states that scale, lift, or glow in response to pointer hover
+- Loading spinners (use the three-dot animation instead)
+- Stars/hearts/likes as gamification elements
+- Confetti animations
+- Any animation with bounce, spring, or elastic easing
+- Any element with border-radius > 20px (except full circles)
+- Scrollbars (set ::-webkit-scrollbar { display: none })
+- Any hardcoded color value in a component — always use CSS custom properties
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+REFERENCE FILE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+The file volt-snapshot-v2.jsx is the gold standard implementation of this design
+system. Before touching any screen, open that file and study:
+
+- How the C (color) object is structured
+- How the Ic (Icon) component renders SVG paths
+- How the Label, Num, Delta, Arc, and ThinBar primitives work
+- How cards use border rather than shadow
+- How the stacked widget group creates a unified panel
+- How the bottom drawer animates and dims the backdrop
+- How AI loading state is handled (three dots, not a spinner)
+- How numbers use Rajdhani and everything else uses DM Sans
+- How the 2px progress bar is used throughout
+
+Every new screen or component you build should feel like it came from the same
+designer who built that file. The consistency is the product.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+FINAL INSTRUCTION TO REPLIT AGENT
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+When you touch any file in this project, apply this system completely.
+Partial application is worse than no application — it creates inconsistency,
+which destroys the premium feel we are building.
+
+Do not interpret. Do not improvise. Do not add your own aesthetic choices.
+This document is the decision. Execute it.
+
+If a screen is not covered above, derive the correct treatment from the
+component specifications and the volt-snapshot-v2.jsx reference.
+The answer is always in this document.
+
+Version: 1.0
+Product: VOLT AI
+Tier: Elite ($100/month)
