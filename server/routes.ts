@@ -4564,5 +4564,474 @@ Return ONLY valid JSON with this exact structure:
     }
   });
 
+  // ============================================================================
+  // Bulk Client Import Wizard (Task #16)
+  // ============================================================================
+  await registerImportRoutes(app);
+
   return httpServer;
+}
+
+// ----------------------------------------------------------------------------
+// Bulk import wizard routes (extracted for clarity)
+// ----------------------------------------------------------------------------
+async function registerImportRoutes(app: Express): Promise<void> {
+  const multerMod = await import("multer");
+  const multer = (multerMod as unknown as { default: typeof import("multer") }).default;
+  const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 5 * 1024 * 1024 },
+  });
+  const {
+    parseCsv, parseXlsx, fetchGoogleSheet, aiMapColumns,
+    issueMagicLink, verifyMagicLink, sendSms, renderSmsTemplate,
+    DEFAULT_SMS_TEMPLATE, normalizePhone, translateHistoricalProgram,
+  } = await import("./import-service");
+  const {
+    CLIENT_IMPORT_FIELDS, CLIENT_IMPORT_GROUPS,
+  } = await import("@shared/schema");
+
+  function getUid(req: any): string { return req.user?.claims?.sub ?? DEV_USER_ID; }
+
+  async function ensureCoach(userId: string): Promise<boolean> {
+    const p = await storage.getUserProfile(userId);
+    return p?.role === "coach";
+  }
+
+  async function getImportOrFail(id: number, coachUserId: string, res: any) {
+    const imp = await storage.getClientImport(id, coachUserId);
+    if (!imp) { res.status(404).json({ message: "Import not found" }); return null; }
+    return imp;
+  }
+
+  // Create draft import
+  app.post("/api/coach/imports", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUid(req);
+      if (!await ensureCoach(userId)) return res.status(403).json({ message: "Not a coach" });
+      const profile = await storage.getCoachProfile(userId);
+      const imp = await storage.createClientImport({
+        coachUserId: userId,
+        status: "draft",
+        smsTemplate: DEFAULT_SMS_TEMPLATE,
+        brandName: profile?.businessName ?? "your coach",
+      });
+      res.json(imp);
+    } catch (e) {
+      res.status(500).json({ message: e instanceof Error ? e.message : "Failed" });
+    }
+  });
+
+  // List
+  app.get("/api/coach/imports", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUid(req);
+      if (!await ensureCoach(userId)) return res.status(403).json({ message: "Not a coach" });
+      res.json(await storage.listClientImports(userId));
+    } catch (e) {
+      res.status(500).json({ message: e instanceof Error ? e.message : "Failed" });
+    }
+  });
+
+  // Get import + rows + status counts
+  app.get("/api/coach/imports/:id", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUid(req);
+      const id = parseInt(req.params.id, 10);
+      const imp = await getImportOrFail(id, userId, res);
+      if (!imp) return;
+      const rows = await storage.getImportRows(id);
+      const counts: Record<string, number> = { pending: 0, scheduled: 0, sent: 0, opened: 0, activated: 0, failed: 0, skipped: 0 };
+      for (const r of rows) counts[r.status] = (counts[r.status] ?? 0) + 1;
+      res.json({ import: imp, rows, counts });
+    } catch (e) {
+      res.status(500).json({ message: e instanceof Error ? e.message : "Failed" });
+    }
+  });
+
+  // Delete
+  app.delete("/api/coach/imports/:id", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUid(req);
+      const id = parseInt(req.params.id, 10);
+      const ok = await storage.deleteClientImport(id, userId);
+      if (!ok) return res.status(404).json({ message: "Import not found" });
+      res.json({ ok: true });
+    } catch (e) {
+      res.status(500).json({ message: e instanceof Error ? e.message : "Failed" });
+    }
+  });
+
+  // Upload CSV / XLSX
+  app.post("/api/coach/imports/:id/upload", isAuthenticated, upload.single("file"), async (req, res) => {
+    try {
+      const userId = getUid(req);
+      const id = parseInt(req.params.id, 10);
+      const imp = await getImportOrFail(id, userId, res);
+      if (!imp) return;
+      const file = (req as unknown as { file?: { originalname: string; buffer: Buffer; mimetype: string } }).file;
+      if (!file) return res.status(400).json({ message: "No file uploaded" });
+      const ext = file.originalname.split(".").pop()?.toLowerCase() ?? "";
+      let parsed;
+      let source: "csv" | "xlsx";
+      if (ext === "csv" || file.mimetype.includes("csv")) {
+        parsed = parseCsv(file.buffer);
+        source = "csv";
+      } else if (ext === "xlsx" || ext === "xls" || file.mimetype.includes("sheet")) {
+        parsed = parseXlsx(file.buffer);
+        source = "xlsx";
+      } else {
+        return res.status(400).json({ message: "Only CSV or XLSX files are supported" });
+      }
+      if (parsed.rows.length === 0) return res.status(400).json({ message: "No data rows found in file" });
+      await storage.deleteImportRows(id);
+      const updated = await storage.updateClientImport(id, userId, {
+        source,
+        fileName: file.originalname,
+        rawHeaders: parsed.headers,
+        rawSampleRows: parsed.rows.slice(0, 5),
+        totalRows: parsed.rows.length,
+        mapping: null,
+        status: "uploaded",
+      });
+      await storage.bulkInsertImportRows(parsed.rows.map((r, idx) => ({
+        importId: id, rowIndex: idx, raw: r, status: "pending" as const,
+      })));
+      res.json({ import: updated, totalRows: parsed.rows.length });
+    } catch (e) {
+      res.status(500).json({ message: e instanceof Error ? e.message : "Upload failed" });
+    }
+  });
+
+  // Ingest from Google Sheet URL
+  app.post("/api/coach/imports/:id/google-sheet", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUid(req);
+      const id = parseInt(req.params.id, 10);
+      const imp = await getImportOrFail(id, userId, res);
+      if (!imp) return;
+      const url = z.string().url().parse(req.body?.url);
+      const parsed = await fetchGoogleSheet(url);
+      if (parsed.rows.length === 0) return res.status(400).json({ message: "Sheet has no data rows" });
+      await storage.deleteImportRows(id);
+      const updated = await storage.updateClientImport(id, userId, {
+        status: "uploaded",
+        source: "google_sheet",
+        sourceUrl: url,
+        fileName: "Google Sheet",
+        rawHeaders: parsed.headers,
+        rawSampleRows: parsed.rows.slice(0, 5),
+        totalRows: parsed.rows.length,
+        mapping: null,
+      });
+      await storage.bulkInsertImportRows(parsed.rows.map((r, idx) => ({
+        importId: id, rowIndex: idx, raw: r, status: "pending" as const,
+      })));
+      res.json({ import: updated, totalRows: parsed.rows.length });
+    } catch (e) {
+      if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid URL" });
+      res.status(500).json({ message: e instanceof Error ? e.message : "Failed" });
+    }
+  });
+
+  // AI auto-map columns
+  app.post("/api/coach/imports/:id/auto-map", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUid(req);
+      const id = parseInt(req.params.id, 10);
+      const imp = await getImportOrFail(id, userId, res);
+      if (!imp) return;
+      const headers = imp.rawHeaders ?? [];
+      const samples = (imp.rawSampleRows as Record<string, string>[] | null) ?? [];
+      const mapping = await aiMapColumns(headers, samples);
+      const updated = await storage.updateClientImport(id, userId, { mapping, status: "mapped" });
+      // Apply mapping to all rows
+      await applyMappingToRows(id, mapping);
+      res.json({ import: updated, mapping });
+    } catch (e) {
+      res.status(500).json({ message: e instanceof Error ? e.message : "Mapping failed" });
+    }
+  });
+
+  // Manual mapping override
+  const mappingPatchSchema = z.object({
+    mapping: z.record(z.string(), z.object({
+      sourceColumn: z.string().nullable(),
+      confidence: z.number().min(0).max(1),
+    })),
+  });
+  app.patch("/api/coach/imports/:id/mapping", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUid(req);
+      const id = parseInt(req.params.id, 10);
+      const imp = await getImportOrFail(id, userId, res);
+      if (!imp) return;
+      const { mapping: m } = mappingPatchSchema.parse(req.body);
+      // filter to known canonical fields
+      const clean: Record<string, { sourceColumn: string | null; confidence: number }> = {};
+      for (const k of Object.keys(m)) {
+        if ((CLIENT_IMPORT_FIELDS as readonly string[]).includes(k)) clean[k] = m[k];
+      }
+      const updated = await storage.updateClientImport(id, userId, { mapping: clean, status: "mapped" });
+      await applyMappingToRows(id, clean as Record<string, { sourceColumn: string | null; confidence: number }>);
+      res.json(updated);
+    } catch (e) {
+      if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid mapping" });
+      res.status(500).json({ message: e instanceof Error ? e.message : "Failed" });
+    }
+  });
+
+  // Translate one row's historical program text via Claude
+  app.post("/api/coach/imports/:id/rows/:rowId/translate", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUid(req);
+      const id = parseInt(req.params.id, 10);
+      const rowId = parseInt(req.params.rowId, 10);
+      const imp = await getImportOrFail(id, userId, res);
+      if (!imp) return;
+      const row = await storage.getImportRow(rowId);
+      if (!row || row.importId !== id) return res.status(404).json({ message: "Row not found" });
+      if (!row.historicalProgram) return res.status(400).json({ message: "No historical program text on row" });
+      const translated = await translateHistoricalProgram(row.historicalProgram);
+      const updated = await storage.updateImportRow(rowId, { translatedProgramJson: translated });
+      res.json({ row: updated, translated });
+    } catch (e) {
+      res.status(500).json({ message: e instanceof Error ? e.message : "Translation failed" });
+    }
+  });
+
+  // Schedule send: assign groups + dates
+  const scheduleSchema = z.object({
+    template: z.string().max(320).optional(),
+    groups: z.object({
+      A: z.object({ scheduledAt: z.string().datetime() }),
+      B: z.object({ scheduledAt: z.string().datetime() }),
+      C: z.object({ scheduledAt: z.string().datetime() }),
+    }),
+    // Per-row overrides: { rowId: "A" | "B" | "C" | "skip" }
+    overrides: z.record(z.string(), z.enum(["A", "B", "C", "skip"])).optional(),
+  });
+  app.post("/api/coach/imports/:id/schedule", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUid(req);
+      const id = parseInt(req.params.id, 10);
+      const imp = await getImportOrFail(id, userId, res);
+      if (!imp) return;
+      const data = scheduleSchema.parse(req.body);
+      const rows = await storage.getImportRows(id);
+      const overrides = data.overrides ?? {};
+      // Assign groups: explicit overrides win, otherwise round-robin A/B/C among rows that have a phone
+      let cursor = 0;
+      const groups = CLIENT_IMPORT_GROUPS as readonly ("A" | "B" | "C")[];
+      let queued = 0;
+      for (const row of rows) {
+        const override = overrides[String(row.id)];
+        if (override === "skip") {
+          await storage.updateImportRow(row.id, { status: "skipped", group: null });
+          continue;
+        }
+        if (!row.phone) {
+          await storage.updateImportRow(row.id, { status: "skipped", smsError: "missing phone" });
+          continue;
+        }
+        const grp: "A" | "B" | "C" = override ?? groups[cursor % groups.length];
+        cursor++;
+        const scheduledAt = new Date(data.groups[grp].scheduledAt);
+        await storage.updateImportRow(row.id, {
+          group: grp,
+          status: "scheduled",
+          scheduledAt,
+          smsError: null,
+        });
+        queued++;
+      }
+      const updated = await storage.updateClientImport(id, userId, {
+        scheduleConfig: data.groups as unknown as Record<string, unknown>,
+        smsTemplate: data.template ?? imp.smsTemplate ?? DEFAULT_SMS_TEMPLATE,
+        status: "scheduled",
+      });
+      res.json({ import: updated, queued });
+    } catch (e) {
+      if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid schedule", errors: e.errors });
+      res.status(500).json({ message: e instanceof Error ? e.message : "Scheduling failed" });
+    }
+  });
+
+  // Manual flush: send all due rows now
+  app.post("/api/coach/imports/:id/flush", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUid(req);
+      const id = parseInt(req.params.id, 10);
+      const imp = await getImportOrFail(id, userId, res);
+      if (!imp) return;
+      const baseUrl = `${req.protocol}://${req.get("host")}`;
+      const sent = await flushDueRowsForImport(id, baseUrl);
+      res.json({ sent });
+    } catch (e) {
+      res.status(500).json({ message: e instanceof Error ? e.message : "Failed" });
+    }
+  });
+
+  // ---- Magic link public endpoints ----
+
+  // Inspect token (also marks "opened" if not yet)
+  app.get("/api/migrate/:token", async (req, res) => {
+    try {
+      const payload = verifyMagicLink(req.params.token);
+      if (!payload) return res.status(410).json({ message: "Link invalid or expired" });
+      const dbToken = await storage.getMagicLinkToken(payload.jti);
+      if (!dbToken) return res.status(410).json({ message: "Link not recognized" });
+      if (dbToken.usedAt) return res.status(410).json({ message: "Link already used" });
+      if (new Date() > new Date(dbToken.expiresAt)) return res.status(410).json({ message: "Link expired" });
+      const row = await storage.getImportRow(dbToken.importRowId);
+      if (!row) return res.status(404).json({ message: "Import row not found" });
+      if (!row.openedAt) await storage.updateImportRow(row.id, { openedAt: new Date(), status: row.status === "sent" ? "opened" : row.status });
+      const coachProfile = await storage.getCoachProfile(payload.coachUserId);
+      res.json({
+        ok: true,
+        firstName: row.firstName,
+        lastName: row.lastName,
+        email: row.email,
+        phone: row.phone,
+        goal: row.goal,
+        coach: { businessName: coachProfile?.businessName ?? null, logoUrl: coachProfile?.logoUrl ?? null },
+        expiresAt: dbToken.expiresAt,
+      });
+    } catch (e) {
+      res.status(500).json({ message: e instanceof Error ? e.message : "Failed" });
+    }
+  });
+
+  // Activate: requires user to be authenticated; binds row to user, joins roster
+  app.post("/api/migrate/:token/activate", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUid(req);
+      const payload = verifyMagicLink(req.params.token);
+      if (!payload) return res.status(410).json({ message: "Link invalid or expired" });
+      const dbToken = await storage.getMagicLinkToken(payload.jti);
+      if (!dbToken) return res.status(410).json({ message: "Link not recognized" });
+      if (dbToken.usedAt) return res.status(410).json({ message: "Link already used" });
+      if (new Date() > new Date(dbToken.expiresAt)) return res.status(410).json({ message: "Link expired" });
+      const consumed = await storage.consumeMagicLinkToken(payload.jti, userId);
+      if (!consumed) return res.status(409).json({ message: "Link already used" });
+      const row = await storage.getImportRow(dbToken.importRowId);
+      if (!row) return res.status(404).json({ message: "Import row not found" });
+      // Ensure roster link
+      const existing = await storage.getCoachClient(payload.coachUserId, userId);
+      if (!existing) {
+        await storage.addCoachClient({ coachUserId: payload.coachUserId, clientUserId: userId });
+      }
+      await storage.updateImportRow(row.id, {
+        status: "activated",
+        activatedAt: new Date(),
+        activatedUserId: userId,
+      });
+      res.json({ ok: true, coachUserId: payload.coachUserId });
+    } catch (e) {
+      res.status(500).json({ message: e instanceof Error ? e.message : "Activation failed" });
+    }
+  });
+
+  // Internal helpers
+
+  async function applyMappingToRows(importId: number, mapping: Record<string, { sourceColumn: string | null; confidence: number }>): Promise<void> {
+    const rows = await storage.getImportRows(importId);
+    for (const row of rows) {
+      const raw = row.raw as Record<string, string>;
+      const get = (field: string): string | null => {
+        const m = mapping[field];
+        if (!m || !m.sourceColumn) return null;
+        const v = raw?.[m.sourceColumn];
+        return v ? String(v).trim() : null;
+      };
+      let firstName = get("firstName");
+      let lastName = get("lastName");
+      const fullName = get("fullName");
+      if (!firstName && fullName) {
+        const parts = fullName.split(/\s+/);
+        firstName = parts[0] ?? null;
+        lastName = parts.slice(1).join(" ") || null;
+      }
+      const phoneRaw = get("phone");
+      const phone = phoneRaw ? normalizePhone(phoneRaw) : null;
+      await storage.updateImportRow(row.id, {
+        firstName,
+        lastName,
+        email: get("email"),
+        phone,
+        goal: get("goal"),
+        notes: get("notes"),
+        historicalProgram: get("historicalProgram"),
+      });
+    }
+  }
+
+  async function flushDueRowsForImport(importId: number, baseUrl: string): Promise<number> {
+    const all = await storage.getImportRows(importId);
+    const now = new Date();
+    let sent = 0;
+    for (const row of all) {
+      if (row.status !== "scheduled") continue;
+      if (!row.scheduledAt || new Date(row.scheduledAt) > now) continue;
+      sent += await sendRow(row.id, baseUrl) ? 1 : 0;
+    }
+    return sent;
+  }
+
+  async function sendRow(rowId: number, baseUrl: string): Promise<boolean> {
+    const row = await storage.getImportRow(rowId);
+    if (!row) return false;
+    if (!row.phone) {
+      await storage.updateImportRow(rowId, { status: "failed", smsError: "missing phone" });
+      return false;
+    }
+    const fullImp = await storage.getClientImportById(row.importId);
+    if (!fullImp) {
+      await storage.updateImportRow(rowId, { status: "failed", smsError: "import missing" });
+      return false;
+    }
+    await storage.updateImportRow(rowId, { status: "sending" });
+    const link = issueMagicLink(rowId, fullImp.coachUserId, baseUrl);
+    await storage.createMagicLinkToken({
+      jti: link.jti,
+      importRowId: rowId,
+      coachUserId: fullImp.coachUserId,
+      expiresAt: link.expiresAt,
+    });
+    const body = renderSmsTemplate(fullImp.smsTemplate ?? DEFAULT_SMS_TEMPLATE, {
+      firstName: row.firstName ?? "there",
+      brandName: fullImp.brandName ?? "your coach",
+      url: link.url,
+    });
+    const result = await sendSms(row.phone, body);
+    if (result.ok) {
+      await storage.updateImportRow(rowId, {
+        status: "sent",
+        sentAt: new Date(),
+        magicLinkJti: link.jti,
+        magicLinkExpiresAt: link.expiresAt,
+        smsError: null,
+      });
+      return true;
+    }
+    await storage.updateImportRow(rowId, { status: "failed", smsError: result.error ?? "send failed" });
+    return false;
+  }
+
+  // Background scheduler — runs every 60s, processes any scheduled rows whose time is due
+  const SCHEDULER_INTERVAL_MS = 60 * 1000;
+  setInterval(async () => {
+    try {
+      // Atomic claim flips status scheduled→sending in one statement; concurrent
+      // ticks will not pick up the same row twice.
+      const claimed = await storage.claimDueImportRows(new Date(), 25);
+      if (claimed.length === 0) return;
+      const baseUrl = process.env.APP_URL ?? `http://localhost:${process.env.PORT ?? 5000}`;
+      for (const r of claimed) await sendRow(r.id, baseUrl);
+      console.log(`[import:scheduler] processed ${claimed.length} due row(s)`);
+    } catch (e) {
+      console.error("[import:scheduler] error", e);
+    }
+  }, SCHEDULER_INTERVAL_MS);
+  console.log(`[import:scheduler] started (every ${SCHEDULER_INTERVAL_MS / 1000}s)`);
 }

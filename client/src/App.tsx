@@ -59,6 +59,8 @@ import MessagesPage from "@/pages/messages";
 import JoinInvite from "@/pages/join-invite";
 import LoginChoice from "@/pages/login-choice";
 import AssessmentsPage from "@/pages/assessments";
+import CoachMigration from "@/pages/coach-migration";
+import MigrateLanding from "@/pages/migrate-landing";
 import { BrandingProvider, useBranding } from "@/lib/branding";
 import { useEffect, ElementType, useState } from "react";
 
@@ -111,6 +113,8 @@ function Router() {
       <Route path="/coach/settings" component={CoachSettings} />
       <Route path="/coach/client/:clientId" component={CoachClientDetail} />
       <Route path="/coach/report/:reportId" component={CoachAiReport} />
+      <Route path="/coach/migration" component={CoachMigration} />
+      <Route path="/m/:token" component={MigrateLanding} />
       <Route path="/join/:token" component={JoinInvite} />
       <Route path="/c/:slug" component={CoachLanding} />
       <Route component={NotFound} />

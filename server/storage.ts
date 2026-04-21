@@ -6,6 +6,10 @@ import {
   cardioProfiles, vo2TestResults, cardioPlans, creatineLogs, userProfiles,
   progressPhotos, recompSnapshots, nutritionLogs, exerciseSwaps,
   coachProfiles, coachClients, clientInvites, coachAssignments, coachAiReports, coachPayments, coachAlerts, coachBriefings,
+  clientImports, clientImportRows, magicLinkTokens,
+  type ClientImport, type InsertClientImport,
+  type ClientImportRow, type InsertClientImportRow,
+  type MagicLinkToken, type InsertMagicLinkToken,
   progressionSuggestions, clientProgramTargets, clientNotifications,
   messageThreads, clientMessages, broadcasts, broadcastDeliveries,
   nonScaleVictories, microSessions, userSupplements, supplementLogs,
@@ -233,6 +237,25 @@ export interface IStorage {
   upsertClinicalAssessment(data: InsertClinicalAssessment): Promise<ClinicalAssessment>;
   setAssessmentStatus(userId: string, assessmentType: string, status: string): Promise<ClinicalAssessment | undefined>;
   acknowledgeAssessmentDisqualifier(userId: string, assessmentType: string): Promise<ClinicalAssessment | undefined>;
+
+  // Bulk import wizard
+  createClientImport(data: InsertClientImport): Promise<ClientImport>;
+  getClientImport(id: number, coachUserId: string): Promise<ClientImport | undefined>;
+  listClientImports(coachUserId: string): Promise<ClientImport[]>;
+  updateClientImport(id: number, coachUserId: string, patch: Partial<InsertClientImport>): Promise<ClientImport | undefined>;
+  deleteClientImport(id: number, coachUserId: string): Promise<boolean>;
+  bulkInsertImportRows(rows: InsertClientImportRow[]): Promise<ClientImportRow[]>;
+  deleteImportRows(importId: number): Promise<void>;
+  getClientImportById(id: number): Promise<ClientImport | undefined>;
+  getImportRows(importId: number): Promise<ClientImportRow[]>;
+  getImportRow(id: number): Promise<ClientImportRow | undefined>;
+  updateImportRow(id: number, patch: Partial<InsertClientImportRow>): Promise<ClientImportRow | undefined>;
+  getDueImportRows(now: Date, limit?: number): Promise<ClientImportRow[]>;
+  claimDueImportRows(now: Date, limit?: number): Promise<ClientImportRow[]>;
+  // Magic link
+  createMagicLinkToken(data: InsertMagicLinkToken): Promise<MagicLinkToken>;
+  getMagicLinkToken(jti: string): Promise<MagicLinkToken | undefined>;
+  consumeMagicLinkToken(jti: string, userId: string): Promise<MagicLinkToken | undefined>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -1256,6 +1279,102 @@ export class DatabaseStorage implements IStorage {
     return db.select().from(supplementLogs)
       .where(and(eq(supplementLogs.userId, userId), sql`${supplementLogs.logDate} >= ${sinceDate}`))
       .orderBy(desc(supplementLogs.logDate));
+  }
+
+  // ---- Bulk client import wizard ----
+  async createClientImport(data: InsertClientImport): Promise<ClientImport> {
+    const [created] = await db.insert(clientImports).values(data).returning();
+    return created;
+  }
+  async getClientImport(id: number, coachUserId: string): Promise<ClientImport | undefined> {
+    const [row] = await db.select().from(clientImports)
+      .where(and(eq(clientImports.id, id), eq(clientImports.coachUserId, coachUserId)))
+      .limit(1);
+    return row;
+  }
+  async listClientImports(coachUserId: string): Promise<ClientImport[]> {
+    return db.select().from(clientImports)
+      .where(eq(clientImports.coachUserId, coachUserId))
+      .orderBy(desc(clientImports.createdAt));
+  }
+  async updateClientImport(id: number, coachUserId: string, patch: Partial<InsertClientImport>): Promise<ClientImport | undefined> {
+    const [updated] = await db.update(clientImports)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(and(eq(clientImports.id, id), eq(clientImports.coachUserId, coachUserId)))
+      .returning();
+    return updated;
+  }
+  async deleteClientImport(id: number, coachUserId: string): Promise<boolean> {
+    const existing = await this.getClientImport(id, coachUserId);
+    if (!existing) return false;
+    await db.delete(clientImportRows).where(eq(clientImportRows.importId, id));
+    await db.delete(clientImports).where(eq(clientImports.id, id));
+    return true;
+  }
+  async bulkInsertImportRows(rows: InsertClientImportRow[]): Promise<ClientImportRow[]> {
+    if (rows.length === 0) return [];
+    return db.insert(clientImportRows).values(rows).returning();
+  }
+  async deleteImportRows(importId: number): Promise<void> {
+    await db.delete(clientImportRows).where(eq(clientImportRows.importId, importId));
+  }
+  async getClientImportById(id: number): Promise<ClientImport | undefined> {
+    const [row] = await db.select().from(clientImports).where(eq(clientImports.id, id)).limit(1);
+    return row;
+  }
+  async getImportRows(importId: number): Promise<ClientImportRow[]> {
+    return db.select().from(clientImportRows)
+      .where(eq(clientImportRows.importId, importId))
+      .orderBy(clientImportRows.rowIndex);
+  }
+  async getImportRow(id: number): Promise<ClientImportRow | undefined> {
+    const [row] = await db.select().from(clientImportRows).where(eq(clientImportRows.id, id)).limit(1);
+    return row;
+  }
+  async updateImportRow(id: number, patch: Partial<InsertClientImportRow>): Promise<ClientImportRow | undefined> {
+    const [updated] = await db.update(clientImportRows).set(patch).where(eq(clientImportRows.id, id)).returning();
+    return updated;
+  }
+  async getDueImportRows(now: Date, limit = 25): Promise<ClientImportRow[]> {
+    return db.select().from(clientImportRows)
+      .where(and(
+        eq(clientImportRows.status, "scheduled"),
+        sql`${clientImportRows.scheduledAt} <= ${now}`,
+      ))
+      .limit(limit);
+  }
+  async claimDueImportRows(now: Date, limit = 25): Promise<ClientImportRow[]> {
+    // Atomic claim: flip scheduled→sending in one statement so concurrent
+    // ticks cannot pick up the same row twice.
+    return db.execute(sql`
+      UPDATE ${clientImportRows} SET status = 'sending'
+      WHERE id IN (
+        SELECT id FROM ${clientImportRows}
+        WHERE status = 'scheduled' AND scheduled_at <= ${now}
+        ORDER BY scheduled_at ASC
+        LIMIT ${limit}
+        FOR UPDATE SKIP LOCKED
+      )
+      RETURNING *
+    `).then((r: unknown) => {
+      const rows = (r as { rows?: unknown[] }).rows ?? (r as unknown[]);
+      return rows as ClientImportRow[];
+    });
+  }
+  async createMagicLinkToken(data: InsertMagicLinkToken): Promise<MagicLinkToken> {
+    const [row] = await db.insert(magicLinkTokens).values(data).returning();
+    return row;
+  }
+  async getMagicLinkToken(jti: string): Promise<MagicLinkToken | undefined> {
+    const [row] = await db.select().from(magicLinkTokens).where(eq(magicLinkTokens.jti, jti)).limit(1);
+    return row;
+  }
+  async consumeMagicLinkToken(jti: string, userId: string): Promise<MagicLinkToken | undefined> {
+    const [updated] = await db.update(magicLinkTokens)
+      .set({ usedAt: new Date(), usedByUserId: userId })
+      .where(and(eq(magicLinkTokens.jti, jti), sql`${magicLinkTokens.usedAt} IS NULL`))
+      .returning();
+    return updated;
   }
 }
 

@@ -8,7 +8,7 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import {
   Users, UserPlus, Copy, ChevronRight, Dumbbell,
-  Clock, Briefcase, Activity, CheckCircle2, Link2, Palette
+  Clock, Briefcase, Activity, CheckCircle2, Link2, Palette, Upload
 } from "lucide-react";
 import { useState } from "react";
 import { PATHWAYS, type PathwayKey, ADAPTED_SESSION_LABELS, type AdaptedSessionType } from "@shared/pathways";
@@ -105,16 +105,28 @@ export default function CoachDashboard() {
               {coachProfile?.businessName || "Coach Dashboard"}
             </h1>
           </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="text-muted-foreground"
-            onClick={() => setLocation("/coach/settings")}
-            data-testid="button-coach-settings"
-          >
-            <Palette className="h-4 w-4 mr-1.5" />
-            Brand
-          </Button>
+          <div className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-muted-foreground"
+              onClick={() => setLocation("/coach/migration")}
+              data-testid="button-coach-migration"
+            >
+              <Upload className="h-4 w-4 mr-1.5" />
+              Import
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-muted-foreground"
+              onClick={() => setLocation("/coach/settings")}
+              data-testid="button-coach-settings"
+            >
+              <Palette className="h-4 w-4 mr-1.5" />
+              Brand
+            </Button>
+          </div>
         </div>
         <p className="text-sm text-muted-foreground">
           {clients?.length ?? 0} client{(clients?.length ?? 0) !== 1 ? "s" : ""} on your roster

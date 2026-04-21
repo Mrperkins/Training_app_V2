@@ -662,6 +662,130 @@ export const insertClinicalAssessmentSchema = createInsertSchema(clinicalAssessm
 export type ClinicalAssessment = typeof clinicalAssessments.$inferSelect;
 export type InsertClinicalAssessment = z.infer<typeof insertClinicalAssessmentSchema>;
 
+// ============================================================================
+// Bulk Client Import Wizard (Task #16)
+// ============================================================================
+
+export const CLIENT_IMPORT_STATUS = [
+  "draft",         // wizard started, no file yet
+  "uploaded",      // file parsed
+  "mapped",        // columns mapped (auto or manual)
+  "scheduled",     // groups assigned + sends queued
+  "sending",       // scheduler is processing
+  "completed",     // all rows processed
+] as const;
+export type ClientImportStatus = typeof CLIENT_IMPORT_STATUS[number];
+
+export const CLIENT_IMPORT_SOURCE = ["csv", "xlsx", "google_sheet"] as const;
+export type ClientImportSource = typeof CLIENT_IMPORT_SOURCE[number];
+
+export const CLIENT_IMPORT_GROUPS = ["A", "B", "C"] as const;
+export type ClientImportGroup = typeof CLIENT_IMPORT_GROUPS[number];
+
+export const CLIENT_IMPORT_ROW_STATUS = [
+  "pending",       // not yet sent
+  "scheduled",     // queued for staggered send
+  "sending",
+  "sent",          // SMS dispatched (or preview-logged)
+  "opened",        // magic link tapped
+  "activated",     // user signed up + joined roster
+  "failed",
+  "skipped",
+] as const;
+export type ClientImportRowStatus = typeof CLIENT_IMPORT_ROW_STATUS[number];
+
+// Canonical fields the wizard maps to. AI returns confidence per field.
+export const CLIENT_IMPORT_FIELDS = [
+  "firstName",
+  "lastName",
+  "fullName",
+  "email",
+  "phone",
+  "goal",
+  "notes",
+  "historicalProgram",
+] as const;
+export type ClientImportField = typeof CLIENT_IMPORT_FIELDS[number];
+
+export const clientImports = pgTable("client_imports", {
+  id: serial("id").primaryKey(),
+  coachUserId: text("coach_user_id").notNull(),
+  status: text("status").notNull().default("draft"),
+  source: text("source"),
+  fileName: text("file_name"),
+  sourceUrl: text("source_url"),
+  // First row = header, subsequent rows = data. Stored as raw 2D array of strings.
+  rawHeaders: text("raw_headers").array(),
+  rawSampleRows: jsonb("raw_sample_rows"),  // first 5 rows for AI preview
+  totalRows: integer("total_rows").notNull().default(0),
+  // mapping: { firstName: { sourceColumn: "First", confidence: 0.95 }, ... }
+  mapping: jsonb("mapping"),
+  // Group send schedule: { A: { scheduledAt: ISO, sentCount }, B:..., C:... }
+  scheduleConfig: jsonb("schedule_config"),
+  smsTemplate: text("sms_template"),
+  brandName: text("brand_name"),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const clientImportRows = pgTable("client_import_rows", {
+  id: serial("id").primaryKey(),
+  importId: integer("import_id").notNull(),
+  rowIndex: integer("row_index").notNull(),
+  raw: jsonb("raw").notNull(),                 // {colName: value, ...}
+  // Mapped to canonical fields
+  firstName: text("first_name"),
+  lastName: text("last_name"),
+  email: text("email"),
+  phone: text("phone"),
+  goal: text("goal"),
+  notes: text("notes"),
+  historicalProgram: text("historical_program"),
+  // AI-translated workout JSON (optional)
+  translatedProgramJson: jsonb("translated_program_json"),
+  group: text("group"),                         // A | B | C | null
+  status: text("status").notNull().default("pending"),
+  scheduledAt: timestamp("scheduled_at"),
+  magicLinkJti: text("magic_link_jti"),         // JWT id, single-use
+  magicLinkExpiresAt: timestamp("magic_link_expires_at"),
+  sentAt: timestamp("sent_at"),
+  openedAt: timestamp("opened_at"),
+  activatedAt: timestamp("activated_at"),
+  activatedUserId: text("activated_user_id"),
+  smsError: text("sms_error"),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (t) => [
+  unique("client_import_row_unique").on(t.importId, t.rowIndex),
+]);
+
+// Magic-link revocation/usage tracking. JWT carries jti + importRowId.
+export const magicLinkTokens = pgTable("magic_link_tokens", {
+  id: serial("id").primaryKey(),
+  jti: text("jti").notNull().unique(),
+  importRowId: integer("import_row_id").notNull(),
+  coachUserId: text("coach_user_id").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  usedAt: timestamp("used_at"),
+  usedByUserId: text("used_by_user_id"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertClientImportSchema = createInsertSchema(clientImports).omit({
+  id: true, createdAt: true, updatedAt: true,
+});
+export const insertClientImportRowSchema = createInsertSchema(clientImportRows).omit({
+  id: true, createdAt: true,
+});
+export const insertMagicLinkTokenSchema = createInsertSchema(magicLinkTokens).omit({
+  id: true, createdAt: true,
+});
+export type ClientImport = typeof clientImports.$inferSelect;
+export type InsertClientImport = z.infer<typeof insertClientImportSchema>;
+export type ClientImportRow = typeof clientImportRows.$inferSelect;
+export type InsertClientImportRow = z.infer<typeof insertClientImportRowSchema>;
+export type MagicLinkToken = typeof magicLinkTokens.$inferSelect;
+export type InsertMagicLinkToken = z.infer<typeof insertMagicLinkTokenSchema>;
+
 export const ASSESSMENT_TYPES = [
   "nasm_opt",
   "fms",
