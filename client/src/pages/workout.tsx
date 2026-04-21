@@ -938,6 +938,129 @@ export default function Workout() {
     );
   }
 
+  const focusActiveSetIndex = currentSets.findIndex(s => !s.completed);
+  const focusActiveSet = focusActiveSetIndex >= 0 ? currentSets[focusActiveSetIndex] : null;
+
+  if (focusMode && currentPE && currentExercise) {
+    return (
+      <div className="fixed inset-0 z-[100] bg-background flex flex-col" data-testid="overlay-focus-mode">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-border/30">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setFocusMode(false)}
+            data-testid="button-exit-focus"
+            className="text-xs font-bold"
+          >
+            <Minimize2 className="h-4 w-4 mr-1.5" /> Exit Focus
+          </Button>
+          <span className="text-[10px] font-bold tracking-widest uppercase text-amber-400" data-testid="text-focus-counter">
+            Set {Math.min(completedSetsCount + 1, currentSets.length)}/{currentSets.length}
+          </span>
+        </div>
+
+        <div className="flex-1 overflow-y-auto flex flex-col items-center justify-center px-6 py-6 gap-6">
+          <div className="text-center">
+            <p className="text-[10px] font-bold tracking-widest uppercase text-muted-foreground mb-2">
+              {currentExerciseIndex + 1}/{sorted.length}
+            </p>
+            <h1 className="text-3xl font-black tracking-tight" data-testid="text-focus-exercise">
+              {currentExercise.name}
+            </h1>
+            <p className="text-sm text-muted-foreground mt-1">
+              Target: {currentPE.reps} reps{currentPE.rpe ? ` @ RPE ${currentPE.rpe}` : ""}
+            </p>
+          </div>
+
+          {showRestTimer ? (
+            <div className="w-full max-w-xs">
+              <RestTimer
+                duration={restDuration}
+                onComplete={() => {
+                  setShowRestTimer(false);
+                  if (voiceCoachRef.current) speak("Rest complete");
+                }}
+                onSkip={() => setShowRestTimer(false)}
+              />
+            </div>
+          ) : focusActiveSet && focusActiveSetIndex >= 0 ? (
+            <div className="w-full max-w-xs space-y-4" data-testid="focus-active-set">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1.5 text-center">Weight</p>
+                  <Input
+                    type="number"
+                    inputMode="decimal"
+                    placeholder="lb"
+                    value={focusActiveSet.weight}
+                    onChange={e => handleSetUpdate(currentPE.id, focusActiveSetIndex, "weight", e.target.value)}
+                    className="text-center text-2xl font-black h-14"
+                    data-testid={`input-focus-weight-${currentPE.id}`}
+                  />
+                </div>
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1.5 text-center">Reps</p>
+                  <Input
+                    type="number"
+                    inputMode="numeric"
+                    placeholder={String(currentPE.reps)}
+                    value={focusActiveSet.reps}
+                    onChange={e => handleSetUpdate(currentPE.id, focusActiveSetIndex, "reps", e.target.value)}
+                    className="text-center text-2xl font-black h-14"
+                    data-testid={`input-focus-reps-${currentPE.id}`}
+                  />
+                </div>
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1.5 text-center">RPE</p>
+                <Input
+                  type="number"
+                  inputMode="decimal"
+                  placeholder={currentPE.rpe ? `${currentPE.rpe}` : "RPE"}
+                  value={focusActiveSet.rpe}
+                  onChange={e => handleSetUpdate(currentPE.id, focusActiveSetIndex, "rpe", e.target.value)}
+                  className="text-center text-lg font-bold h-12"
+                  data-testid={`input-focus-rpe-${currentPE.id}`}
+                />
+              </div>
+              <Button
+                className="w-full h-14 text-base font-black uppercase tracking-wider"
+                onClick={() => handleCompleteSet(currentPE, focusActiveSetIndex)}
+                disabled={saveSetMutation.isPending}
+                data-testid={`button-focus-complete-set-${currentPE.id}`}
+              >
+                <Check className="mr-2 h-5 w-5" />
+                Log Set {focusActiveSetIndex + 1}
+              </Button>
+            </div>
+          ) : (
+            <div className="text-center space-y-3" data-testid="focus-exercise-done">
+              <Check className="h-12 w-12 mx-auto text-primary" />
+              <p className="text-base font-bold">All sets complete</p>
+              {currentExerciseIndex < sorted.length - 1 ? (
+                <Button
+                  size="lg"
+                  onClick={() => setCurrentExerciseIndex(i => i + 1)}
+                  data-testid="button-focus-next-exercise"
+                >
+                  Next Exercise →
+                </Button>
+              ) : (
+                <Button
+                  size="lg"
+                  onClick={() => setFocusMode(false)}
+                  data-testid="button-focus-finish"
+                >
+                  Finish Workout
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-lg mx-auto min-h-screen flex flex-col bg-background">
       {showConfetti && <ConfettiEffect />}

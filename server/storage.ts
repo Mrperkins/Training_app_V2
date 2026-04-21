@@ -1,5 +1,5 @@
 import { db } from "./db";
-import { eq, and, desc, inArray, sql } from "drizzle-orm";
+import { eq, and, desc, inArray, sql, or } from "drizzle-orm";
 import {
   exercises, programs, programWorkouts, programExercises,
   userPrograms, workoutLogs, setLogs, bodyComposition, dailyCheckIns,
@@ -312,8 +312,9 @@ export class DatabaseStorage implements IStorage {
   async getAllWorkoutLogs(userId: string): Promise<WorkoutLog[]> {
     const userProgramsList = await db.select().from(userPrograms).where(eq(userPrograms.userId, userId));
     const userProgramIds = userProgramsList.map(up => up.id);
-    if (userProgramIds.length === 0) return [];
-    return db.select().from(workoutLogs).where(inArray(workoutLogs.userProgramId, userProgramIds)).orderBy(desc(workoutLogs.completedAt));
+    const conditions = [eq(workoutLogs.userId, userId)];
+    if (userProgramIds.length > 0) conditions.push(inArray(workoutLogs.userProgramId, userProgramIds));
+    return db.select().from(workoutLogs).where(or(...conditions)).orderBy(desc(workoutLogs.completedAt));
   }
 
   async getWorkoutLog(id: number): Promise<WorkoutLog | undefined> {

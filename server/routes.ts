@@ -3894,8 +3894,8 @@ Return ONLY valid JSON with this exact structure:
 
   // ── Task #13: Micro-workout generator (Claude) ───────────────────────────
   const microGenSchema = z.object({
-    durationMinutes: z.number().int().min(5).max(45),
-    focus: z.enum(["full_body", "upper", "lower", "push", "pull", "core"]),
+    durationMinutes: z.union([z.literal(10), z.literal(15), z.literal(20)]),
+    intent: z.enum(["mobility", "strength", "cardio"]),
     equipment: z.array(z.enum(["bodyweight", "dumbbells", "bands", "kettlebell", "bench"])).min(1),
   });
 
@@ -3916,8 +3916,22 @@ Return ONLY valid JSON with this exact structure:
       const userId = getUserId(req);
       const input = microGenSchema.parse(req.body);
 
-      const sys = `You are VOLT AI building a focused micro-workout. Output STRICT JSON only matching this shape:\n{ "name": string, "summary": string, "exercises": [{ "name": string, "sets": int, "reps": string, "restSeconds": int, "notes": string }] }\nNo prose, no markdown, no code fences. 2-6 exercises that fit the time budget (each set ~45s + rest). Use only the provided equipment. Reps may be a range like "8-12" or duration like "30s".`;
-      const usr = `Build a ${input.durationMinutes}-minute ${input.focus.replace("_", " ")} micro-session. Equipment available: ${input.equipment.join(", ")}.`;
+      // Pull user pathway + recent fatigue (sleep/mood from latest 3 check-ins)
+      const profile = await storage.getUserProfile(userId);
+      const pathway = profile?.pathway ?? "general";
+      const recentCheckIns = (await storage.getDailyCheckIns(userId)).slice(0, 3);
+      const sleepAvg = recentCheckIns.length
+        ? recentCheckIns.reduce((s, c) => s + (c.sleepHours ?? 0), 0) / recentCheckIns.length
+        : null;
+      const moodAvg = recentCheckIns.length
+        ? recentCheckIns.reduce((s, c) => s + (c.mood ?? 0), 0) / recentCheckIns.length
+        : null;
+      const fatigueLine = sleepAvg !== null
+        ? `Recent fatigue: avg sleep ${sleepAvg.toFixed(1)}h, avg mood ${moodAvg?.toFixed(1) ?? "?"}/5.${(sleepAvg < 6 || (moodAvg ?? 5) < 3) ? " User is run down — favor lighter loads, more mobility, shorter intervals." : ""}`
+        : "Recent fatigue: unknown — assume average readiness.";
+
+      const sys = `You are VOLT AI building a focused micro-workout. Output STRICT JSON only matching this shape:\n{ "name": string, "summary": string, "exercises": [{ "name": string, "sets": int, "reps": string, "restSeconds": int, "notes": string }] }\nNo prose, no markdown, no code fences. 2-6 exercises that fit the time budget (each set ~45s + rest). Use only the provided equipment. Reps may be a range like "8-12" or duration like "30s". Match the requested intent: mobility = flow/stretch/control, strength = compound resistance, cardio = HR-elevating intervals.`;
+      const usr = `Build a ${input.durationMinutes}-minute ${input.intent} micro-session.\nEquipment available: ${input.equipment.join(", ")}.\nUser pathway: ${pathway}.\n${fatigueLine}`;
 
       let parsedPlan: z.infer<typeof microPlanSchema>;
       try {
@@ -3934,21 +3948,43 @@ Return ONLY valid JSON with this exact structure:
         parsedPlan = microPlanSchema.parse(JSON.parse(json));
       } catch (err) {
         console.error("micro generation failed, using fallback:", err);
-        parsedPlan = {
-          name: `${input.durationMinutes}-min ${input.focus.replace("_", " ")} burst`,
-          summary: "Quick conditioning circuit. Move with intent — quality over quantity.",
-          exercises: [
-            { name: "Bodyweight squats", sets: 3, reps: "12-15", restSeconds: 30, notes: "Drive through heels" },
-            { name: "Push-ups", sets: 3, reps: "8-12", restSeconds: 30, notes: "Full range" },
-            { name: "Plank", sets: 3, reps: "30s", restSeconds: 30, notes: "Brace hard" },
-          ],
+        const fallbacks: Record<string, z.infer<typeof microPlanSchema>> = {
+          mobility: {
+            name: `${input.durationMinutes}-min mobility flow`,
+            summary: "Open up hips, t-spine, and shoulders. Slow, controlled, deep breaths.",
+            exercises: [
+              { name: "World's greatest stretch", sets: 2, reps: "5/side", restSeconds: 15, notes: "Pause at end range" },
+              { name: "Cat-cow", sets: 2, reps: "10", restSeconds: 15, notes: "Sync breath" },
+              { name: "90/90 hip switches", sets: 2, reps: "8/side", restSeconds: 20, notes: "Stay tall" },
+            ],
+          },
+          strength: {
+            name: `${input.durationMinutes}-min strength burst`,
+            summary: "Hard sets. Quality over quantity. Brace, breathe, repeat.",
+            exercises: [
+              { name: "Goblet squat", sets: 3, reps: "8-10", restSeconds: 45, notes: "Drive through heels" },
+              { name: "Push-up", sets: 3, reps: "AMRAP-2", restSeconds: 45, notes: "Tight body" },
+              { name: "Romanian deadlift", sets: 3, reps: "8-10", restSeconds: 45, notes: "Hinge, not squat" },
+            ],
+          },
+          cardio: {
+            name: `${input.durationMinutes}-min cardio circuit`,
+            summary: "HR up, no breaks. Move efficiently, control breathing.",
+            exercises: [
+              { name: "Jumping jacks", sets: 4, reps: "40s", restSeconds: 20, notes: "Light feet" },
+              { name: "Mountain climbers", sets: 4, reps: "30s", restSeconds: 20, notes: "Plank tight" },
+              { name: "Burpees", sets: 4, reps: "8-10", restSeconds: 30, notes: "Full extension" },
+            ],
+          },
         };
+        parsedPlan = fallbacks[input.intent];
       }
 
       const created = await storage.createMicroSession({
         userId,
         durationMinutes: input.durationMinutes,
-        focus: input.focus,
+        intent: input.intent,
+        focus: null,
         equipment: input.equipment,
         plan: parsedPlan,
       });
@@ -3997,10 +4033,11 @@ Return ONLY valid JSON with this exact structure:
       const planMeta = (session.plan ?? {}) as { name?: unknown };
       const planName = typeof planMeta.name === "string" ? planMeta.name : null;
       const log = await storage.createWorkoutLog({
+        userId,
         userProgramId,
         programWorkoutId,
         duration: Math.round(input.durationSeconds / 60),
-        notes: input.notes ?? `Micro: ${planName ?? session.focus}`,
+        notes: input.notes ?? `Micro: ${planName ?? session.intent}`,
         sessionType: "micro",
       });
       const workoutLogId = log.id;

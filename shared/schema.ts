@@ -59,6 +59,7 @@ export const userPrograms = pgTable("user_programs", {
 
 export const workoutLogs = pgTable("workout_logs", {
   id: serial("id").primaryKey(),
+  userId: text("user_id"),
   userProgramId: integer("user_program_id").references(() => userPrograms.id),
   programWorkoutId: integer("program_workout_id").references(() => programWorkouts.id),
   completedAt: timestamp("completed_at").defaultNow(),
@@ -528,7 +529,8 @@ export const microSessions = pgTable("micro_sessions", {
   id: serial("id").primaryKey(),
   userId: text("user_id").notNull(),
   durationMinutes: integer("duration_minutes").notNull(),
-  focus: text("focus").notNull(),
+  intent: text("intent").notNull().default("strength"),
+  focus: text("focus"),
   equipment: text("equipment").array().notNull(),
   plan: jsonb("plan").notNull(),
   workoutLogId: integer("workout_log_id"),

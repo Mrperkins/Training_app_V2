@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useLocation } from "wouter";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -8,10 +8,10 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Zap, ArrowLeft, Sparkles, Timer, CheckCircle2, Loader2 } from "lucide-react";
+import { Zap, ArrowLeft, Sparkles, Timer, CheckCircle2, Loader2, Activity, Heart, Flame } from "lucide-react";
 import type { MicroSession } from "@shared/schema";
 
-type Focus = "full_body" | "upper" | "lower" | "push" | "pull" | "core";
+type Intent = "mobility" | "strength" | "cardio";
 type Equip = "bodyweight" | "dumbbells" | "bands" | "kettlebell" | "bench";
 
 interface MicroPlan {
@@ -26,15 +26,12 @@ interface MicroPlan {
   }>;
 }
 
-const DURATIONS = [10, 15, 20, 30];
-const FOCUS_LABELS: Record<Focus, string> = {
-  full_body: "Full body",
-  upper: "Upper",
-  lower: "Lower",
-  push: "Push",
-  pull: "Pull",
-  core: "Core",
-};
+const DURATIONS = [10, 15, 20] as const;
+const INTENTS: { value: Intent; label: string; icon: typeof Activity }[] = [
+  { value: "mobility", label: "Mobility", icon: Activity },
+  { value: "strength", label: "Strength", icon: Flame },
+  { value: "cardio", label: "Cardio", icon: Heart },
+];
 const EQUIP_LABELS: Record<Equip, string> = {
   bodyweight: "Bodyweight",
   dumbbells: "Dumbbells",
@@ -46,8 +43,8 @@ const EQUIP_LABELS: Record<Equip, string> = {
 export default function MicroSessionPage() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
-  const [duration, setDuration] = useState(15);
-  const [focus, setFocus] = useState<Focus>("full_body");
+  const [duration, setDuration] = useState<10 | 15 | 20>(15);
+  const [intent, setIntent] = useState<Intent>("strength");
   const [equipment, setEquipment] = useState<Equip[]>(["bodyweight"]);
   const [session, setSession] = useState<MicroSession | null>(null);
   const [plan, setPlan] = useState<MicroPlan | null>(null);
@@ -58,7 +55,7 @@ export default function MicroSessionPage() {
     mutationFn: async () => {
       const res = await apiRequest("POST", "/api/workouts/micro-session", {
         durationMinutes: duration,
-        focus,
+        intent,
         equipment,
       });
       return res.json() as Promise<{ session: MicroSession; plan: MicroPlan }>;
@@ -85,7 +82,8 @@ export default function MicroSessionPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/me/nsvs"] });
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
       queryClient.invalidateQueries({ queryKey: ["/api/adherence"] });
-      toast({ title: "Session logged", description: "Nice work — that counts." });
+      queryClient.invalidateQueries({ queryKey: ["/api/workout-history"] });
+      toast({ title: "Session logged", description: "Nice work — that counts toward your streak." });
       setLocation("/");
     },
     onError: () => toast({ title: "Save failed", variant: "destructive" }),
@@ -114,17 +112,17 @@ export default function MicroSessionPage() {
                 <ToggleGroup
                   type="single"
                   value={String(duration)}
-                  onValueChange={(v) => v && setDuration(parseInt(v, 10))}
-                  className="grid grid-cols-4 gap-2"
+                  onValueChange={(v) => v && setDuration(parseInt(v, 10) as 10 | 15 | 20)}
+                  className="grid grid-cols-3 gap-2"
                 >
                   {DURATIONS.map(d => (
                     <ToggleGroupItem
                       key={d}
                       value={String(d)}
-                      className="flex-col h-auto py-2 data-[state=on]:bg-primary data-[state=on]:text-primary-foreground"
+                      className="flex-col h-auto py-3 data-[state=on]:bg-primary data-[state=on]:text-primary-foreground"
                       data-testid={`button-duration-${d}`}
                     >
-                      <span className="text-base font-black">{d}</span>
+                      <span className="text-lg font-black">{d}</span>
                       <span className="text-[9px] uppercase tracking-wider">min</span>
                     </ToggleGroupItem>
                   ))}
@@ -132,21 +130,22 @@ export default function MicroSessionPage() {
               </div>
 
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-2">Focus</p>
+                <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-2">Intent</p>
                 <ToggleGroup
                   type="single"
-                  value={focus}
-                  onValueChange={(v) => v && setFocus(v as Focus)}
+                  value={intent}
+                  onValueChange={(v) => v && setIntent(v as Intent)}
                   className="grid grid-cols-3 gap-2"
                 >
-                  {(Object.keys(FOCUS_LABELS) as Focus[]).map(f => (
+                  {INTENTS.map(({ value, label, icon: Icon }) => (
                     <ToggleGroupItem
-                      key={f}
-                      value={f}
-                      className="text-xs data-[state=on]:bg-primary data-[state=on]:text-primary-foreground"
-                      data-testid={`button-focus-${f}`}
+                      key={value}
+                      value={value}
+                      className="flex-col h-auto py-3 gap-1 data-[state=on]:bg-primary data-[state=on]:text-primary-foreground"
+                      data-testid={`button-intent-${value}`}
                     >
-                      {FOCUS_LABELS[f]}
+                      <Icon className="h-4 w-4" />
+                      <span className="text-xs font-semibold">{label}</span>
                     </ToggleGroupItem>
                   ))}
                 </ToggleGroup>
