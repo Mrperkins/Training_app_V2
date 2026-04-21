@@ -39,6 +39,11 @@
   100% { transform: translateY(0); }
 }
 
+@keyframes volt-pulse {
+  0%, 100% { opacity: 0.25; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.4); }
+}
+
 @keyframes pulse-glow {
   0%, 100% { box-shadow: none; }
   50% { box-shadow: none; }

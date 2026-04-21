@@ -94,8 +94,8 @@ function StepIndicator({ currentStep, totalSteps }: { currentStep: number; total
       {Array.from({ length: totalSteps }).map((_, i) => (
         <div
           key={i}
-          className={`h-1 flex-1 rounded-full transition-all duration-300 ${
-            i <= currentStep ? "bg-[var(--ink-2)]" : "bg-[var(--ink-2)]"
+          className={`h-[2px] flex-1 transition-all duration-300 ${
+            i <= currentStep ? "bg-[var(--volt)]" : "bg-[var(--ink-5)]"
           }`}
         />
       ))}
@@ -670,17 +670,17 @@ export default function AIProgramBuilder() {
     return (
       <div className="max-w-lg mx-auto p-4">
         <div className="flex flex-col items-center justify-center min-h-[60vh] gap-4">
-          <div className="relative">
-            <div className="h-20 w-20 rounded-full border-2 border-[var(--ink-5)] border-t-[var(--volt)] animate-spin" />
-            <Brain className="h-8 w-8 text-[var(--volt)] absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2" />
+          <div className="flex items-center gap-3">
+            <Brain className="h-8 w-8 text-[var(--volt)]" />
+            <span className="text-xs uppercase tracking-[0.18em] text-[var(--t3)]">AI Working</span>
           </div>
           <h3 className="text-lg font-bold text-white">Building Your Program</h3>
           <p className="text-sm text-[var(--t3)] text-center max-w-xs">
             AI is designing a custom {quiz.daysPerWeek}-day {GOAL_INFO[quiz.primaryGoal]?.label.toLowerCase()} program tailored to your profile...
           </p>
-          <div className="flex gap-1 mt-2">
+          <div className="flex gap-1.5 mt-2">
             {[0, 1, 2].map(i => (
-              <div key={i} className="w-2 h-2 rounded-full bg-[var(--volt)] animate-bounce" style={{ animationDelay: `${i * 0.2}s` }} />
+              <div key={i} className="w-1.5 h-1.5 bg-[var(--volt)]" style={{ animation: `volt-pulse 1.2s ${i * 0.15}s infinite ease-in-out` }} />
             ))}
           </div>
         </div>

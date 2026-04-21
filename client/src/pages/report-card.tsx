@@ -47,7 +47,7 @@ function gradeColorClass(grade: string): string {
 function gradeBgClass(grade: string): string {
   const map: Record<string, string> = {
     A: "bg-green-500/15",
-    B: "bg-[var(--volt)] text-black/15",
+    B: "bg-[var(--ink-2)] border border-[var(--volt)]",
     C: "bg-yellow-500/15",
     D: "bg-orange-500/15",
     F: "bg-red-500/15",

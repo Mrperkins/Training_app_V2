@@ -1090,7 +1090,7 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
         <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-3" data-testid="text-wellness-tools-label">Wellness</h3>
         <div className="space-y-2">
           {[
-            { href: "/creatine", icon: Droplets, label: "Creatine Tracker", desc: "Track saturation levels", color: "text-blue-500", bg: "bg-[var(--volt)] text-black/10" },
+            { href: "/creatine", icon: Droplets, label: "Creatine Tracker", desc: "Track saturation levels", color: "text-[var(--volt)]", bg: "bg-[var(--ink-2)]" },
             { href: "/workout-music", icon: Music, label: "Workout Music", desc: "Playlists for training", color: "text-fuchsia-500", bg: "bg-fuchsia-500/10" },
             { href: "/connections", icon: Heart, label: "Wearable Connections", desc: "Sync Garmin, WHOOP, HealthKit", color: "text-pink-500", bg: "bg-pink-500/10" },
           ].map((item) => (

@@ -141,7 +141,7 @@ function HeroCard({ profile }: { profile: CardioProfile | null }) {
   return (
     <div className="relative overflow-hidden rounded-2xl bg-[var(--ink-2)] p-6" data-testid="card-cardio-hero">
       <div className="absolute inset-0 bg-[var(--ink-2)] opacity-30" />
-      <div className="absolute top-0 right-0 w-48 h-48 bg-[var(--volt)] text-black/5 rounded-full -translate-y-12 translate-x-12" />
+      <div className="absolute top-0 right-0 w-48 h-48 bg-[var(--volt)]/5 rounded-full -translate-y-12 translate-x-12" />
 
       <div className="relative flex items-center gap-6">
         <div className="relative shrink-0">
