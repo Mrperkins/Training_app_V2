@@ -734,13 +734,19 @@ const NAV_GROUPS: { title: string; items: { label: string; href: string; icon: s
 ];
 
 function SlideMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const [, setLocation] = useLocation();
+  const [location, setLocation] = useLocation();
   useEffect(() => {
     if (!open) return;
     const handler = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
   }, [open, onClose]);
+  // Auto-close if the location changes externally (e.g., browser back/forward).
+  const initialLocation = useRef(location);
+  useEffect(() => {
+    if (open && location !== initialLocation.current) onClose();
+    initialLocation.current = location;
+  }, [location, open, onClose]);
 
   if (!open) return null;
   return (
