@@ -50,7 +50,9 @@ export async function registerRoutes(
   registerAuthRoutes(app);
   await seedDatabase(storage);
 
-  if (process.env.NODE_ENV === "development") {
+  // TEMP: auth disabled — seed the bypass user in all environments so the app can be entered freely.
+  // Original guard: if (process.env.NODE_ENV === "development") { ... }
+  if (true) {
     await authStorage.upsertUser({ id: DEV_USER_ID, email: DEV_USER.email, firstName: DEV_USER.firstName, lastName: DEV_USER.lastName, profileImageUrl: null });
     const existingProfile = await storage.getUserProfile(DEV_USER_ID);
     if (!existingProfile) {

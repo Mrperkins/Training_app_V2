@@ -6,9 +6,10 @@ import { isAuthenticated, DEV_USER } from "./replitAuth";
 export function registerAuthRoutes(app: Express): void {
   app.get("/api/auth/user", isAuthenticated, async (req: any, res) => {
     try {
-      if (process.env.NODE_ENV === "development") {
-        return res.json(DEV_USER);
-      }
+      // TEMP: auth disabled — always return the dev/bypass user.
+      // Original guard: if (process.env.NODE_ENV === "development") { ... }
+      return res.json(DEV_USER);
+      // eslint-disable-next-line no-unreachable
       const userId = req.user.claims.sub;
       const user = await authStorage.getUser(userId);
       res.json(user);
