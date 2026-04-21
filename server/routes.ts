@@ -2500,14 +2500,15 @@ Use evidence-based exercise selection. Include compound movements first, then is
     total: z.number().int().min(0).max(21).optional(),
   }).passthrough();
 
-  const ybCm = z.number().min(0).max(200);
+  // Y-Balance numerics arrive as strings from numeric inputs (incl. ""). Coerce.
+  const ybField = z.union([z.literal(""), z.coerce.number().min(0).max(200)]);
   const ybSideSchema = z.object({
-    anterior: z.union([ybCm, z.string()]).optional(),
-    posteromedial: z.union([ybCm, z.string()]).optional(),
-    posterolateral: z.union([ybCm, z.string()]).optional(),
+    anterior: ybField.optional(),
+    posteromedial: ybField.optional(),
+    posterolateral: ybField.optional(),
   });
   const yBalanceResultSchema = z.object({
-    limbLengthCm: z.union([ybCm, z.string()]).optional(),
+    limbLengthCm: ybField.optional(),
     left: ybSideSchema,
     right: ybSideSchema,
   }).passthrough();
@@ -2518,13 +2519,21 @@ Use evidence-based exercise selection. Include compound movements first, then is
     "ankleDorsiL", "ankleDorsiR",
     "thoracicRotL", "thoracicRotR",
   ] as const;
-  const romDegree = z.union([z.number().min(0).max(360), z.literal("")]);
+  // ROM values come from numeric <input> fields as strings (incl. empty for
+  // "not measured"). Coerce numerics, allow "" through unchanged.
+  const romDegree = z.union([
+    z.literal(""),
+    z.coerce.number().min(0).max(360),
+  ]);
   const romResultSchema = z.object({
     values: z.record(romDegree).refine(
       (v) => ROM_JOINT_IDS.every((j) => j in v),
       "All ROM joints must be present",
     ),
   }).passthrough();
+
+  // Y-Balance numeric fields are also strings in the form; coerce or allow "".
+  const ybNumeric = z.union([z.literal(""), z.coerce.number().min(0).max(200)]);
 
   const adaptiveResultSchema = z.object({
     classification: z.enum([
