@@ -6,7 +6,7 @@ import {
   cardioProfiles, vo2TestResults, cardioPlans, creatineLogs, userProfiles,
   progressPhotos, recompSnapshots, nutritionLogs, exerciseSwaps,
   coachProfiles, coachClients, clientInvites, coachAssignments, coachAiReports, coachPayments, coachAlerts, coachBriefings,
-  progressionSuggestions, clientNotifications,
+  progressionSuggestions, clientProgramTargets, clientNotifications,
   type Exercise, type InsertExercise,
   type Program, type InsertProgram,
   type ProgramWorkout, type InsertProgramWorkout,
@@ -34,6 +34,7 @@ import {
   type CoachAlert, type InsertCoachAlert,
   type CoachBriefing, type InsertCoachBriefing,
   type ProgressionSuggestion, type InsertProgressionSuggestion,
+  type ClientProgramTarget, type InsertClientProgramTarget,
   type ClientNotification, type InsertClientNotification,
 } from "@shared/schema";
 
@@ -169,6 +170,9 @@ export interface IStorage {
   findOpenSuggestion(coachUserId: string, clientUserId: string, programExerciseId: number | null, exerciseId: number): Promise<ProgressionSuggestion | undefined>;
   getActiveOverridesForUser(userId: string): Promise<ProgressionSuggestion[]>;
   markSuggestionApplied(id: number): Promise<void>;
+
+  upsertClientProgramTarget(data: InsertClientProgramTarget): Promise<ClientProgramTarget>;
+  getClientProgramTargets(clientUserId: string): Promise<ClientProgramTarget[]>;
 
   createClientNotification(data: InsertClientNotification): Promise<ClientNotification>;
   getClientNotifications(userId: string, opts?: { unreadOnly?: boolean; limit?: number }): Promise<ClientNotification[]>;
@@ -891,6 +895,29 @@ export class DatabaseStorage implements IStorage {
     await db.update(progressionSuggestions)
       .set({ status: "applied", appliedAt: new Date() })
       .where(eq(progressionSuggestions.id, id));
+  }
+
+  async upsertClientProgramTarget(data: InsertClientProgramTarget): Promise<ClientProgramTarget> {
+    const [row] = await db
+      .insert(clientProgramTargets)
+      .values(data)
+      .onConflictDoUpdate({
+        target: [clientProgramTargets.clientUserId, clientProgramTargets.programExerciseId],
+        set: {
+          weight: data.weight,
+          reps: data.reps,
+          sets: data.sets,
+          lastSuggestionId: data.lastSuggestionId,
+          source: data.source ?? "auto",
+          updatedAt: new Date(),
+        },
+      })
+      .returning();
+    return row;
+  }
+
+  async getClientProgramTargets(clientUserId: string): Promise<ClientProgramTarget[]> {
+    return db.select().from(clientProgramTargets).where(eq(clientProgramTargets.clientUserId, clientUserId));
   }
 
   async createClientNotification(data: InsertClientNotification): Promise<ClientNotification> {

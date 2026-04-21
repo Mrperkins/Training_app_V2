@@ -600,12 +600,15 @@ export default function Workout() {
     return sortedRaw;
   }, [sortedRaw, adaptation]);
 
-  const { data: activeOverrides } = useQuery<Record<string, { suggestionId: number; weight: number | null; reps: number | null; sets: number | null }>>({
+  const { data: activeOverrides, isFetched: overridesFetched } = useQuery<Record<string, { suggestionId: number | null; weight: number | null; reps: number | null; sets: number | null }>>({
     queryKey: ["/api/active-overrides"],
   });
 
   useEffect(() => {
-    if (sorted.length > 0 && Object.keys(sets).length === 0) {
+    // Wait for the override query to resolve before initializing — otherwise
+    // sets get pre-filled from the program template and the override is
+    // missed for this session.
+    if (sorted.length > 0 && Object.keys(sets).length === 0 && overridesFetched) {
       const initial: Record<number, SetEntry[]> = {};
       sorted.forEach(pe => {
         const ov = activeOverrides?.[String(pe.id)];

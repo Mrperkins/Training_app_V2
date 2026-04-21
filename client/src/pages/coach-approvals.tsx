@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { Card, CardContent } from "@/components/ui/card";
@@ -52,6 +52,16 @@ export default function CoachApprovals() {
       return res.json();
     },
   });
+
+  // When deep-linked from Command Center via ?edit=<id>, hydrate the inline
+  // editor with the suggestion's proposed values once data has arrived.
+  useEffect(() => {
+    if (initialEditId == null || !suggestionsQuery.data) return;
+    const target = suggestionsQuery.data.find(s => s.id === initialEditId);
+    if (!target) return;
+    setEditWeight(target.proposedWeight != null ? String(target.proposedWeight) : "");
+    setEditReps(target.proposedReps != null ? String(target.proposedReps) : "");
+  }, [initialEditId, suggestionsQuery.data]);
 
   const scanProgression = useMutation({
     mutationFn: () => apiRequest("POST", "/api/coach/progression/scan"),

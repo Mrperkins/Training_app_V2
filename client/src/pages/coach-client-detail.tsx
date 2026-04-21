@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { useLocation, useParams } from "wouter";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -552,8 +553,17 @@ export default function CoachClientDetail() {
         <StatBox label="Calories" value={totalCaloriesToday || null} unit="cal" icon={Flame} color="text-orange-400" />
       </div>
 
-      <ClientAutoProgression clientUserId={clientId} />
+      <Tabs defaultValue="plan" className="w-full" data-testid="tabs-client-detail">
+      <TabsList className="grid grid-cols-2 w-full mb-3">
+        <TabsTrigger value="plan" data-testid="tab-plan">Plan</TabsTrigger>
+        <TabsTrigger value="auto-progression" data-testid="tab-auto-progression">Auto-Progression</TabsTrigger>
+      </TabsList>
 
+      <TabsContent value="auto-progression" className="space-y-4 mt-0">
+        <ClientAutoProgression clientUserId={clientId} />
+      </TabsContent>
+
+      <TabsContent value="plan" className="space-y-4 mt-0">
       <div>
         <div className="flex items-center justify-between mb-3">
           <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Assignments</h3>
@@ -1048,6 +1058,8 @@ export default function CoachClientDetail() {
           </div>
         </DialogContent>
       </Dialog>
+      </TabsContent>
+      </Tabs>
     </div>
   );
 }

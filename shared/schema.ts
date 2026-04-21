@@ -467,6 +467,26 @@ export const insertProgressionSuggestionSchema = createInsertSchema(progressionS
 export type ProgressionSuggestion = typeof progressionSuggestions.$inferSelect;
 export type InsertProgressionSuggestion = z.infer<typeof insertProgressionSuggestionSchema>;
 
+export const clientProgramTargets = pgTable("client_program_targets", {
+  id: serial("id").primaryKey(),
+  clientUserId: text("client_user_id").notNull(),
+  programExerciseId: integer("program_exercise_id").notNull(),
+  weight: real("weight"),
+  reps: integer("reps"),
+  sets: integer("sets"),
+  lastSuggestionId: integer("last_suggestion_id"),
+  source: text("source").notNull().default("auto"),
+  updatedAt: timestamp("updated_at").defaultNow(),
+}, (t) => [
+  unique("client_program_target_unique").on(t.clientUserId, t.programExerciseId),
+]);
+
+export const insertClientProgramTargetSchema = createInsertSchema(clientProgramTargets).omit({
+  id: true, updatedAt: true,
+});
+export type ClientProgramTarget = typeof clientProgramTargets.$inferSelect;
+export type InsertClientProgramTarget = z.infer<typeof insertClientProgramTargetSchema>;
+
 export const clientNotifications = pgTable("client_notifications", {
   id: serial("id").primaryKey(),
   userId: text("user_id").notNull(),

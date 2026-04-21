@@ -3,7 +3,7 @@ import { type Server } from "http";
 import { storage } from "./storage";
 import { seedDatabase } from "./seed";
 import { seedDummyClients, seedDevPayments } from "./seed-dev-clients";
-import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema } from "@shared/schema";
+import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, type ProgressionSuggestion } from "@shared/schema";
 import { openai } from "./replit_integrations/image/client";
 import { setupAuth, registerAuthRoutes, isAuthenticated, DEV_USER_ID, DEV_USER } from "./replit_integrations/auth";
 import { authStorage } from "./replit_integrations/auth/storage";
@@ -607,6 +607,33 @@ export async function registerRoutes(
     }
   });
 
+  async function applyApprovedSuggestion(coachId: string, sug: ProgressionSuggestion) {
+    const updated = await storage.updateProgressionSuggestion(sug.id, coachId, {
+      status: "approved",
+      approvedAt: new Date(),
+    });
+    // Persist the new target into the canonical per-client program record
+    if (sug.programExerciseId != null) {
+      await storage.upsertClientProgramTarget({
+        clientUserId: sug.clientUserId,
+        programExerciseId: sug.programExerciseId,
+        weight: sug.proposedWeight,
+        reps: sug.proposedReps,
+        sets: sug.proposedSets,
+        lastSuggestionId: sug.id,
+        source: "auto",
+      });
+    }
+    await storage.createClientNotification({
+      userId: sug.clientUserId,
+      type: "program_update",
+      message: `Your coach updated ${sug.liftLabel}: ${sug.currentWeight ?? ""}lb → ${sug.proposedWeight ?? ""}lb`,
+      link: "/workout",
+      payload: { suggestionId: sug.id, lift: sug.liftLabel },
+    });
+    return updated;
+  }
+
   app.post("/api/coach/progression/suggestions/:id/approve", isAuthenticated, async (req, res) => {
     try {
       const coachId = getUserId(req);
@@ -615,18 +642,7 @@ export async function registerRoutes(
       const id = parseInt(req.params.id, 10);
       const sug = await storage.getProgressionSuggestion(id);
       if (!sug || sug.coachUserId !== coachId) return res.status(404).json({ message: "Not found" });
-      const updated = await storage.updateProgressionSuggestion(id, coachId, {
-        status: "approved",
-        approvedAt: new Date(),
-      });
-      // Notify the client
-      await storage.createClientNotification({
-        userId: sug.clientUserId,
-        type: "program_update",
-        message: `Your coach updated ${sug.liftLabel}: ${sug.currentWeight ?? ""}lb → ${sug.proposedWeight ?? ""}lb`,
-        link: "/workout",
-        payload: { suggestionId: sug.id, lift: sug.liftLabel },
-      });
+      const updated = await applyApprovedSuggestion(coachId, sug);
       res.json(updated);
     } catch (e: any) {
       res.status(500).json({ message: e.message });
@@ -648,14 +664,7 @@ export async function registerRoutes(
       for (const id of targetIds) {
         const sug = await storage.getProgressionSuggestion(id);
         if (!sug || sug.coachUserId !== coachId || sug.status !== "pending") continue;
-        await storage.updateProgressionSuggestion(id, coachId, { status: "approved", approvedAt: new Date() });
-        await storage.createClientNotification({
-          userId: sug.clientUserId,
-          type: "program_update",
-          message: `Your coach updated ${sug.liftLabel}: ${sug.currentWeight ?? ""}lb → ${sug.proposedWeight ?? ""}lb`,
-          link: "/workout",
-          payload: { suggestionId: sug.id, lift: sug.liftLabel },
-        });
+        await applyApprovedSuggestion(coachId, sug);
         approved += 1;
       }
       res.json({ approved });
@@ -683,19 +692,18 @@ export async function registerRoutes(
     }
   });
 
-  // Client-side: active overrides (approved suggestions not yet applied)
+  // Client-side: active per-exercise targets pushed by coach (auto-progression)
   app.get("/api/active-overrides", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const overrides = await storage.getActiveOverridesForUser(userId);
-      const map: Record<string, { suggestionId: number; weight: number | null; reps: number | null; sets: number | null }> = {};
-      for (const o of overrides) {
-        if (o.programExerciseId == null) continue;
-        map[String(o.programExerciseId)] = {
-          suggestionId: o.id,
-          weight: o.proposedWeight,
-          reps: o.proposedReps,
-          sets: o.proposedSets,
+      const targets = await storage.getClientProgramTargets(userId);
+      const map: Record<string, { suggestionId: number | null; weight: number | null; reps: number | null; sets: number | null }> = {};
+      for (const t of targets) {
+        map[String(t.programExerciseId)] = {
+          suggestionId: t.lastSuggestionId,
+          weight: t.weight,
+          reps: t.reps,
+          sets: t.sets,
         };
       }
       res.json(map);

@@ -186,11 +186,6 @@ export async function evaluateClient(coachUserId: string, clientUserId: string):
     // Idempotency: skip if open suggestion already exists for this client+exercise
     const existing = await storage.findOpenSuggestion(coachUserId, clientUserId, programExerciseId, exerciseId);
     if (existing) continue;
-    // Skip if a coach-approved override is already active (waiting for the
-    // client to execute it). Avoids re-suggesting a change on top of one
-    // that hasn't been performed yet.
-    const activeOverride = await storage.findActiveOverrideForExercise(clientUserId, programExerciseId, exerciseId);
-    if (activeOverride) continue;
     // Honor the 7-day cooldown after a coach dismissal.
     const recentDismiss = await storage.findRecentDismissed(coachUserId, clientUserId, programExerciseId, exerciseId, new Date());
     if (recentDismiss) continue;
