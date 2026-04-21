@@ -11,39 +11,58 @@
  */
 import { type CSSProperties, type ReactNode } from "react";
 
-// ── Color tokens (mirror :root --* in index.css) ──────────────────────
+// ── Color tokens. These resolve to the CSS custom properties defined in
+//    `client/src/index.css`. Using `var(--*)` here keeps a single source of
+//    truth — themers can rebrand by editing one file. The hex literals at
+//    the bottom of this module document the canonical palette for tooling
+//    (Storybook, Figma sync, etc.) but are not consumed at runtime.
+//
+//    Special case: a handful of computed styles below need numeric channels
+//    (e.g. for `${color}22` opacity tints). Those resolve via `RAW`.
 export const C = {
-  void: "#000000",
-  ink: "#080808",
-  ink2: "#0D0D0D",
-  ink3: "#111111",
-  ink4: "#161616",
-  ink5: "#1C1C1C",
-  seam: "#232323",
-  seamB: "#2A2A2A",
+  void: "var(--void)",
+  ink: "var(--ink)",
+  ink2: "var(--ink-2)",
+  ink3: "var(--ink-3)",
+  ink4: "var(--ink-4)",
+  ink5: "var(--ink-5)",
+  seam: "var(--seam)",
+  seamB: "var(--seam-b)",
 
-  volt: "#CCFF00",
-  voltMid: "#A8D400",
-  voltDeep: "#5C7500",
-  voltFog: "rgba(204,255,0,0.055)",
+  volt: "var(--volt)",
+  voltMid: "var(--volt-mid)",
+  voltDeep: "var(--volt-deep)",
+  voltFog: "var(--volt-fog)",
 
-  t1: "#FFFFFF",
-  t2: "#E0E0E0",
-  t3: "#A0A0A0",
-  t4: "#5C5C5C",
-  t5: "#333333",
+  t1: "var(--t1)",
+  t2: "var(--t2)",
+  t3: "var(--t3)",
+  t4: "var(--t4)",
+  t5: "var(--t5)",
 
-  emerald: "#00E87A",
-  emeraldD: "rgba(0,232,122,0.08)",
-  amber: "#E8A000",
-  amberD: "rgba(232,160,0,0.08)",
-  crimson: "#E83333",
-  crimsonD: "rgba(232,51,51,0.08)",
-  sapphire: "#3388FF",
-  sapphireD: "rgba(51,136,255,0.08)",
-  orchid: "#AA66FF",
-  orchidD: "rgba(170,102,255,0.08)",
+  emerald: "var(--emerald)",
+  emeraldD: "var(--emerald-dim)",
+  amber: "var(--amber)",
+  amberD: "var(--amber-dim)",
+  crimson: "var(--crimson)",
+  crimsonD: "var(--crimson-dim)",
+  sapphire: "var(--sapphire)",
+  sapphireD: "var(--sapphire-dim)",
+  orchid: "var(--orchid)",
+  orchidD: "var(--orchid-dim)",
 } as const;
+
+/**
+ * Build a translucent tint of a CSS-var color. Works because `color-mix` is
+ * well-supported (Safari 16.4+, Chrome 111+, Firefox 113+) — every browser
+ * the rest of the app already targets. This replaces the old
+ * `${hex}22`-style opacity-suffix trick which only works on raw hex strings.
+ *
+ * @param color  any CSS color reference (typically `C.volt`, `var(--…)`, etc.)
+ * @param pct    alpha percentage (0-100)
+ */
+export const tint = (color: string, pct: number) =>
+  `color-mix(in srgb, ${color} ${pct}%, transparent)`;
 
 // ── SVG icon paths (24×24 viewbox, stroke-only) ───────────────────────
 export const PATHS: Record<string, string> = {
@@ -117,7 +136,7 @@ export const Delta = ({
     <div style={{ display: "flex", alignItems: "center", gap: 3 }}>
       <div style={{
         width: 12, height: 12, borderRadius: 2,
-        background: `${col}22`,
+        background: tint(col, 13),
         display: "flex", alignItems: "center", justifyContent: "center",
       }}>
         <svg width={7} height={7} viewBox="0 0 7 7" fill={col}>
@@ -169,7 +188,7 @@ export const ThinBar = ({
       width: `${Math.min(100, Math.max(0, pct * 100))}%`,
       background: color, borderRadius: radius,
       transition: "width 1.2s cubic-bezier(.4,0,.2,1)",
-      boxShadow: `0 0 8px ${color}60`,
+      boxShadow: `0 0 8px ${tint(color, 38)}`,
     }} />
   </div>
 );

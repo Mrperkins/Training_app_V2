@@ -1573,6 +1573,34 @@ export async function registerRoutes(
         }
       }
     }
+    // ── Personal records: top 3 e1RM PRs across all completed sets. We
+    //    compute Brzycki e1RM client-friendly server-side so the home
+    //    widget can render lift / weight / reps without extra fetches.
+    const allSets = await storage.getAllSetLogs(userId);
+    const allExercises = await storage.getExercises();
+    const exMap = new Map(allExercises.map(e => [e.id, e]));
+    const bestByExercise = new Map<number, { weight: number; reps: number; e1rm: number; date: Date | null }>();
+    for (const s of allSets) {
+      const w = s.weight ?? 0, r = s.reps ?? 0;
+      if (w <= 0 || r <= 0 || r > 30) continue;
+      const e1rm = w * (36 / Math.max(1, 37 - r));
+      const cur = bestByExercise.get(s.exerciseId);
+      if (!cur || e1rm > cur.e1rm) {
+        bestByExercise.set(s.exerciseId, { weight: w, reps: r, e1rm, date: s.completedAt as any });
+      }
+    }
+    const personalRecords = Array.from(bestByExercise.entries())
+      .map(([exerciseId, v]) => ({
+        exerciseId,
+        name: exMap.get(exerciseId)?.name || "Exercise",
+        weight: Math.round(v.weight),
+        reps: v.reps,
+        e1rm: Math.round(v.e1rm),
+        date: v.date,
+      }))
+      .sort((a, b) => b.e1rm - a.e1rm)
+      .slice(0, 3);
+
     res.json({
       activeProgram,
       program,
@@ -1581,6 +1609,7 @@ export async function registerRoutes(
       todayExercises,
       latestBody: bodyEntries[0] || null,
       bodyEntries: bodyEntries.slice(0, 10),
+      personalRecords,
     });
   });
 

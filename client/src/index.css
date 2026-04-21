@@ -265,6 +265,33 @@
   --sapphire-dim: rgba(51,136,255,0.08);
   --orchid: #AA66FF;
   --orchid-dim: rgba(170,102,255,0.08);
+
+  /* VOLT spacing scale (px). Use as `padding: var(--s-12) var(--s-16);` */
+  --s-2: 2px;
+  --s-4: 4px;
+  --s-6: 6px;
+  --s-8: 8px;
+  --s-10: 10px;
+  --s-12: 12px;
+  --s-14: 14px;
+  --s-16: 16px;
+  --s-20: 20px;
+  --s-24: 24px;
+  --s-28: 28px;
+  --s-32: 32px;
+  --s-40: 40px;
+  --s-48: 48px;
+
+  /* VOLT radius scale */
+  --r-2: 2px;
+  --r-4: 4px;
+  --r-6: 6px;
+  --r-8: 8px;
+  --r-10: 10px;
+  --r-12: 12px;
+  --r-16: 16px;
+  --r-20: 20px;
+  --r-full: 9999px;
   --radius: .5rem;
   --shadow-2xs: 0px 1px 2px 0px hsl(220 14% 10% / 0.04);
   --shadow-xs: 0px 1px 3px 0px hsl(220 14% 10% / 0.06);
@@ -448,35 +475,46 @@
   }
 }
 
-/* ── VOLT global animations (used across snapshot home + drawers). */
-@keyframes volt-fadeUp {
+/* ── VOLT global animations. The spec names (fadeUp/fadeIn/slideIn/dot/
+   spin/glow) plus volt-* aliases are both defined so existing volt-*
+   call-sites keep working while screens authored against the snapshot
+   can use the bare names. */
+@keyframes fadeUp {
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
 }
-@keyframes volt-fadeIn {
+@keyframes fadeIn {
   from { opacity: 0; }
   to { opacity: 1; }
 }
-@keyframes volt-slideIn {
+@keyframes slideIn {
   from { transform: translateY(100%); }
   to { transform: translateY(0); }
 }
-@keyframes volt-slideInLeft {
+@keyframes slideInLeft {
   from { transform: translateX(-100%); }
   to { transform: translateX(0); }
 }
-@keyframes volt-dot {
+@keyframes dot {
   0%, 80%, 100% { opacity: 0.2; transform: scale(0.7); }
   40% { opacity: 1; transform: scale(1); }
 }
-@keyframes volt-spin {
+@keyframes spin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
 }
-@keyframes volt-glow {
+@keyframes glow {
   0%, 100% { opacity: 0.5; }
   50% { opacity: 1; }
 }
+/* Aliases for legacy volt-* names. */
+@keyframes volt-fadeUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes volt-fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes volt-slideIn { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@keyframes volt-slideInLeft { from { transform: translateX(-100%); } to { transform: translateX(0); } }
+@keyframes volt-dot { 0%, 80%, 100% { opacity: 0.2; transform: scale(0.7); } 40% { opacity: 1; transform: scale(1); } }
+@keyframes volt-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@keyframes volt-glow { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
 
 /* Hide scrollbars inside the VOLT shell only. Limited to the home root so we
    don't break shadcn dialogs/scroll areas elsewhere. */

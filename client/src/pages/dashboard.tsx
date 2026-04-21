@@ -7,13 +7,18 @@
  * pattern is preserved deliberately so the layout matches the mockup
  * 1:1 — Tailwind classes are only used for tap-target sizing on a few
  * structural wrappers.
+ *
+ * All color literals come from `C` (CSS custom properties from
+ * `client/src/index.css`); translucent tints are built via `tint()`
+ * which uses `color-mix` so the hex-suffix trick (`#CCFF0022`) is no
+ * longer required and theming via :root tokens "just works".
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useAuth } from "@/hooks/use-auth";
-import { C, Ic, Label, Num, Delta, ThinBar, Arc, Rule, Dots } from "@/lib/volt";
+import { C, Ic, Label, Num, Delta, ThinBar, Arc, Rule, Dots, tint } from "@/lib/volt";
 import type { ReactNode } from "react";
 
 // ─── Types from API responses (loose, only the fields we read). ─────
@@ -25,7 +30,9 @@ type DashboardResp = {
   todayExercises: { id: number; name: string; muscleGroup: string; sets: number; reps: string }[];
   latestBody: { weight: number | null; bodyFatPercent: number | null; recordedAt: string | null } | null;
   bodyEntries: { weight: number | null; bodyFatPercent: number | null; recordedAt: string | null }[];
+  personalRecords: { exerciseId: number; name: string; weight: number; reps: number; e1rm: number; date: string | null }[];
 };
+type Biometric = { recordedDate: string; hrvMs: number | null; restingHrBpm: number | null; sleepHours: number | null; recoveryScore: number | null; source: string };
 type AdherenceResp = { currentStreak: number; longestStreak: number; totalWorkouts: number; completionRate: number };
 type RecoveryResp = {
   readinessScore: number | null;
@@ -50,7 +57,7 @@ const DEFAULT_ORDER: WidgetId[] = ["streak", "volume", "bio", "body", "nutrition
 
 const WIDGET_META: Record<WidgetId, { label: string; icon: string; color: string }> = {
   streak: { label: "Streak", icon: "fire", color: C.amber },
-  volume: { label: "Volume & Sessions", icon: "trophy", color: C.volt },
+  volume: { label: "Volume & PRs", icon: "trophy", color: C.volt },
   bio: { label: "Biometrics", icon: "heart", color: C.crimson },
   body: { label: "Body", icon: "ruler", color: C.sapphire },
   nutrition: { label: "Nutrition", icon: "drop", color: C.sapphire },
@@ -71,13 +78,21 @@ type AggregatedData = {
   volThisWk: number;
   volLastWk: number;
   recentSessions: { name: string; volume: number; isLatest: boolean }[];
+  prs: { name: string; weight: number; reps: number; e1rm: number }[];
   body: {
     wt: number | null; wtDelta: number | null;
     bf: number | null; bfDelta: number | null;
     lbm: number | null;
   };
   bodyTrend: number[];
-  bio: { readiness: number | null; sleep: number | null; sleepTarget: number };
+  bio: {
+    readiness: number | null;
+    sleep: number | null;
+    sleepTarget: number;
+    hrv: number | null;
+    rhr: number | null;
+    wearableConnected: boolean;
+  };
   nut: { pro: number; proT: number; carb: number; carbT: number; fat: number; fatT: number; cal: number; calT: number };
   nextSession: string;
   hasProgram: boolean;
@@ -90,8 +105,9 @@ function aggregate(args: {
   adherence: AdherenceResp | undefined;
   recovery: RecoveryResp | undefined;
   nutritionLogs: NutritionLog[] | undefined;
+  biometrics: Biometric[] | undefined;
 }): AggregatedData {
-  const { user, profile, dashboard, adherence, recovery, nutritionLogs } = args;
+  const { user, profile, dashboard, adherence, recovery, nutritionLogs, biometrics } = args;
 
   const firstName = profile?.name?.split(" ")[0] || user?.firstName || "Athlete";
   const pathway = profile?.pathway || "general";
@@ -99,7 +115,7 @@ function aggregate(args: {
   // Weekly sessions Mon–Sun → 1=session done that day
   const now = new Date();
   const monday = new Date(now);
-  const dayOfWeek = (now.getDay() + 6) % 7; // Mon=0
+  const dayOfWeek = (now.getDay() + 6) % 7;
   monday.setHours(0, 0, 0, 0);
   monday.setDate(now.getDate() - dayOfWeek);
   const weekDays = [0, 0, 0, 0, 0, 0, 0];
@@ -111,7 +127,6 @@ function aggregate(args: {
     if (idx >= 0 && idx < 7) weekDays[idx] = 1;
   }
 
-  // Volume this week vs last
   const ms = 24 * 3600 * 1000;
   const t = now.getTime();
   let volThisWk = 0, volLastWk = 0;
@@ -125,14 +140,16 @@ function aggregate(args: {
   const sessionsWk = weekDays.reduce((a, b) => a + b, 0);
   const sessionsGoal = dashboard?.program?.daysPerWeek || 5;
 
-  // Recent sessions (top 3)
   const recentSessions = recent.slice(0, 3).map((w, i) => ({
     name: w.dayLabel,
     volume: w.volume,
     isLatest: i === 0,
   }));
 
-  // Body
+  const prs = (dashboard?.personalRecords || []).slice(0, 3).map(p => ({
+    name: p.name, weight: p.weight, reps: p.reps, e1rm: p.e1rm,
+  }));
+
   const lb = dashboard?.latestBody;
   const trendEntries = (dashboard?.bodyEntries || []).slice(0, 4).reverse();
   const fourWeeksAgo = trendEntries[0];
@@ -143,11 +160,17 @@ function aggregate(args: {
   const lbm = (wt != null && bf != null) ? +(wt * (1 - bf / 100)).toFixed(1) : null;
   const bodyTrend = trendEntries.map(e => e.weight ?? 0).filter(v => v > 0);
 
-  // Bio / Readiness
-  const readiness = recovery?.readinessScore ?? null;
-  const sleep = recovery?.factors?.sleep?.value ?? null;
+  // Pull HRV / RHR from the most recent biometric reading that has the
+  // metric. Different sources (Garmin, WHOOP, HealthKit) record on
+  // different days, so we don't require a single row to have both.
+  const sortedBio = [...(biometrics || [])].sort((a, b) => (a.recordedDate < b.recordedDate ? 1 : -1));
+  const hrv = sortedBio.find(b => b.hrvMs != null)?.hrvMs ?? null;
+  const rhr = sortedBio.find(b => b.restingHrBpm != null)?.restingHrBpm ?? null;
+  const wearableConnected = sortedBio.some(b => b.source !== "manual");
 
-  // Nutrition (sum today's logs)
+  const readiness = recovery?.readinessScore ?? null;
+  const sleep = recovery?.factors?.sleep?.value ?? sortedBio.find(b => b.sleepHours != null)?.sleepHours ?? null;
+
   const logs = nutritionLogs || [];
   const sum = logs.reduce(
     (acc, l) => ({
@@ -159,7 +182,6 @@ function aggregate(args: {
     { cal: 0, pro: 0, carb: 0, fat: 0 }
   );
 
-  // Next session label
   let nextSession = "Open a program";
   const todayEx = dashboard?.todayExercises || [];
   if (todayEx.length > 0 && dashboard?.program) {
@@ -177,13 +199,10 @@ function aggregate(args: {
     volThisWk,
     volLastWk,
     recentSessions,
-    body: {
-      wt, wtDelta,
-      bf, bfDelta,
-      lbm,
-    },
+    prs,
+    body: { wt, wtDelta, bf, bfDelta, lbm },
     bodyTrend,
-    bio: { readiness, sleep, sleepTarget: 7 },
+    bio: { readiness, sleep, sleepTarget: 7, hrv, rhr, wearableConnected },
     nut: {
       pro: Math.round(sum.pro), proT: profile?.recommendedProteinG ?? 165,
       carb: Math.round(sum.carb), carbT: profile?.recommendedCarbsG ?? 250,
@@ -195,7 +214,7 @@ function aggregate(args: {
   };
 }
 
-// ─── Widget renderers (closures over D). Mirror snapshot 1:1. ───────
+// ─── Widget renderers ───────────────────────────────────────────────
 function W_Streak({ D }: { D: AggregatedData }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
@@ -227,8 +246,8 @@ function W_Streak({ D }: { D: AggregatedData }) {
               <div key={i} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 5 }}>
                 <div style={{
                   width: 30, height: 30, borderRadius: 6,
-                  background: D.weekDays[i] ? `${C.amber}22` : C.ink4,
-                  border: `1px solid ${D.weekDays[i] ? C.amber + "55" : C.seam}`,
+                  background: D.weekDays[i] ? tint(C.amber, 13) : C.ink4,
+                  border: `1px solid ${D.weekDays[i] ? tint(C.amber, 33) : C.seam}`,
                   display: "flex", alignItems: "center", justifyContent: "center",
                   transition: "all 0.3s",
                 }}>
@@ -275,7 +294,7 @@ function W_Volume({ D }: { D: AggregatedData }) {
         {D.recentSessions.length === 0 ? (
           <div style={{ color: C.t4, fontSize: 12, marginTop: 12 }}>No completed sessions yet.</div>
         ) : (
-          <div style={{ display: "flex", flexDirection: "column", marginTop: 10, gap: 0 }}>
+          <div style={{ display: "flex", flexDirection: "column", marginTop: 10 }}>
             {D.recentSessions.map((s, i) => (
               <div key={i} style={{
                 display: "flex", justifyContent: "space-between", alignItems: "center",
@@ -295,6 +314,37 @@ function W_Volume({ D }: { D: AggregatedData }) {
                     {s.volume >= 1000 ? (s.volume / 1000).toFixed(1) + "K" : Math.round(s.volume)}
                   </span>
                   <span style={{ color: C.t4, fontSize: 10, marginLeft: 3 }}>lbs</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      <Rule />
+      <div>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+          <Label color={C.t4}>Personal Records</Label>
+          <Link href="/records">
+            <span style={{ color: C.volt, fontSize: 10, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif", cursor: "pointer" }}>All →</span>
+          </Link>
+        </div>
+        {D.prs.length === 0 ? (
+          <div style={{ color: C.t4, fontSize: 12 }}>Log a working set to see your PRs.</div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column" }}>
+            {D.prs.map((p, i) => (
+              <div key={i} data-testid={`row-pr-${i}`} style={{
+                display: "flex", justifyContent: "space-between", alignItems: "center",
+                padding: "10px 0",
+                borderBottom: i < D.prs.length - 1 ? `1px solid ${C.seam}` : "none",
+              }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <Ic n="trophy" sz={13} col={C.volt} />
+                  <span style={{ color: C.t2, fontSize: 13, fontWeight: 500 }}>{p.name}</span>
+                </div>
+                <div style={{ textAlign: "right" }}>
+                  <span style={{ color: C.volt, fontFamily: "'Rajdhani',sans-serif", fontSize: 17, fontWeight: 700 }}>{p.weight}</span>
+                  <span style={{ color: C.t4, fontSize: 10, marginLeft: 3 }}>lbs × {p.reps}</span>
                 </div>
               </div>
             ))}
@@ -357,8 +407,8 @@ function W_Body({ D }: { D: AggregatedData }) {
                   <div key={i} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
                     <div style={{
                       width: "100%", height: h, borderRadius: 3,
-                      background: isLatest ? C.sapphire : `${C.sapphire}35`,
-                      boxShadow: isLatest ? `0 0 10px ${C.sapphire}50` : "none",
+                      background: isLatest ? C.sapphire : tint(C.sapphire, 21),
+                      boxShadow: isLatest ? `0 0 10px ${tint(C.sapphire, 31)}` : "none",
                     }} />
                     <div style={{ color: C.t5, fontSize: 9, fontFamily: "'DM Sans',sans-serif" }}>W{i + 1}</div>
                   </div>
@@ -373,31 +423,32 @@ function W_Body({ D }: { D: AggregatedData }) {
 }
 
 function W_Bio({ D }: { D: AggregatedData }) {
-  const { readiness, sleep } = D.bio;
-  if (readiness == null) {
-    return <EmptyMetric label="No recovery check-in today" cta="Log a check-in" href="/recovery" />;
+  const { readiness, sleep, hrv, rhr, wearableConnected } = D.bio;
+  if (readiness == null && hrv == null && rhr == null) {
+    return <EmptyMetric label="No recovery check-in or wearable data" cta="Log a check-in" href="/recovery" />;
   }
-  const readinessColor = readiness >= 80 ? C.emerald : readiness >= 60 ? C.amber : C.t4;
+  const readinessColor = readiness == null ? C.t4 : readiness >= 80 ? C.emerald : readiness >= 60 ? C.amber : C.t4;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
       <div style={{ display: "flex", gap: 20, alignItems: "center" }}>
-        <Arc pct={readiness / 100} size={100} stroke={6} color={readinessColor} trackColor={C.ink4} glow>
+        <Arc pct={(readiness ?? 0) / 100} size={100} stroke={6} color={readinessColor} trackColor={C.ink4} glow>
           <div style={{ textAlign: "center" }}>
-            <div style={{ color: readinessColor, fontFamily: "'Rajdhani',sans-serif", fontSize: 28, fontWeight: 700, lineHeight: 1 }}>{readiness}</div>
+            <div style={{ color: readinessColor, fontFamily: "'Rajdhani',sans-serif", fontSize: 28, fontWeight: 700, lineHeight: 1 }}>{readiness ?? "—"}</div>
             <div style={{ color: C.t4, fontSize: 9, letterSpacing: 1.5, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif", marginTop: 2 }}>Ready</div>
           </div>
         </Arc>
-        <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 12 }}>
+        <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 10 }}>
           {[
-            { label: "Sleep", val: sleep != null ? `${sleep}h` : "—", sub: sleep != null && sleep >= 7 ? "Above 7h target" : "Below 7h target", color: C.orchid },
-            { label: "Recovery", val: `${readiness}/100`, sub: readiness >= 80 ? "Optimal zone" : readiness >= 60 ? "Moderate" : "Low — go light", color: readinessColor },
+            { label: "HRV", val: hrv != null ? `${Math.round(hrv)}` : "—", sub: hrv != null ? "ms" : "Connect wearable", color: C.sapphire },
+            { label: "Resting HR", val: rhr != null ? `${rhr}` : "—", sub: rhr != null ? "bpm" : "Connect wearable", color: C.crimson },
+            { label: "Sleep", val: sleep != null ? `${sleep}h` : "—", sub: sleep != null ? (sleep >= 7 ? "Above 7h" : "Below 7h") : "No data", color: C.orchid },
           ].map(m => (
             <div key={m.label} style={{ display: "flex", gap: 10, alignItems: "center" }}>
-              <div style={{ width: 6, height: 24, borderRadius: 3, background: m.color, flexShrink: 0 }} />
+              <div style={{ width: 6, height: 22, borderRadius: 3, background: m.color, flexShrink: 0 }} />
               <div style={{ flex: 1 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
                   <Label>{m.label}</Label>
-                  <span style={{ color: m.color, fontFamily: "'Rajdhani',sans-serif", fontSize: 16, fontWeight: 700 }}>{m.val}</span>
+                  <span style={{ color: m.val === "—" ? C.t4 : m.color, fontFamily: "'Rajdhani',sans-serif", fontSize: 16, fontWeight: 700 }}>{m.val}</span>
                 </div>
                 <div style={{ color: C.t5, fontSize: 10, marginTop: 2 }}>{m.sub}</div>
               </div>
@@ -405,19 +456,33 @@ function W_Bio({ D }: { D: AggregatedData }) {
           ))}
         </div>
       </div>
-      <div style={{
-        background: readiness >= 80 ? `${C.emerald}08` : `${C.amber}08`,
-        border: `1px solid ${readiness >= 80 ? C.emerald : C.amber}22`,
-        borderRadius: 8, padding: "9px 12px",
-      }}>
-        <span style={{ color: readiness >= 80 ? C.emerald : C.amber, fontSize: 12, fontWeight: 500, lineHeight: 1.4 }}>
-          {readiness >= 80
-            ? "All systems green. High-intensity training is optimal today."
-            : readiness >= 60
-              ? "Recovery slightly below baseline. Consider moderate intensity."
-              : "Recovery is low. Light session recommended."}
-        </span>
-      </div>
+      {!wearableConnected && (hrv == null || rhr == null) && (
+        <Link href="/connections">
+          <div data-testid="link-connect-wearable" style={{
+            background: tint(C.sapphire, 5), border: `1px solid ${tint(C.sapphire, 16)}`,
+            borderRadius: 8, padding: "9px 12px", display: "flex", alignItems: "center", justifyContent: "space-between",
+            cursor: "pointer",
+          }}>
+            <span style={{ color: C.sapphire, fontSize: 12, fontWeight: 600 }}>Connect a wearable for HRV & resting HR</span>
+            <Ic n="chevR" sz={12} col={C.sapphire} />
+          </div>
+        </Link>
+      )}
+      {readiness != null && (
+        <div style={{
+          background: readiness >= 80 ? tint(C.emerald, 3) : tint(C.amber, 3),
+          border: `1px solid ${tint(readiness >= 80 ? C.emerald : C.amber, 13)}`,
+          borderRadius: 8, padding: "9px 12px",
+        }}>
+          <span style={{ color: readiness >= 80 ? C.emerald : C.amber, fontSize: 12, fontWeight: 500, lineHeight: 1.4 }}>
+            {readiness >= 80
+              ? "All systems green. High-intensity training is optimal today."
+              : readiness >= 60
+                ? "Recovery slightly below baseline. Consider moderate intensity."
+                : "Recovery is low. Light session recommended."}
+          </span>
+        </div>
+      )}
     </div>
   );
 }
@@ -518,7 +583,7 @@ function peek(id: WidgetId, D: AggregatedData): { val: string; unit: string; col
   switch (id) {
     case "streak": return { val: String(D.streak), unit: "d", color: C.amber };
     case "volume": return { val: D.volThisWk >= 1000 ? (D.volThisWk / 1000).toFixed(1) + "K" : String(Math.round(D.volThisWk)), unit: "lbs", color: C.volt };
-    case "bio": return { val: D.bio.readiness != null ? String(D.bio.readiness) : "—", unit: "/100", color: C.emerald };
+    case "bio": return { val: D.bio.readiness != null ? String(D.bio.readiness) : (D.bio.hrv != null ? String(Math.round(D.bio.hrv)) : "—"), unit: D.bio.readiness != null ? "/100" : "ms", color: C.emerald };
     case "body": return { val: D.body.wt != null ? D.body.wt.toFixed(1) : "—", unit: "lbs", color: C.sapphire };
     case "nutrition": return { val: String(D.nut.pro), unit: "g", color: C.sapphire };
     case "readiness": return { val: D.bio.readiness != null ? String(D.bio.readiness) : "—", unit: "/100", color: C.emerald };
@@ -565,7 +630,7 @@ function CustomizeDrawer({ order, onSave, onClose }: {
         borderBottom: "none",
         maxHeight: "82vh",
         display: "flex", flexDirection: "column",
-        animation: "volt-slideIn 0.28s cubic-bezier(.4,0,.2,1)",
+        animation: "slideIn 0.28s cubic-bezier(.4,0,.2,1)",
       }}>
         <div style={{ display: "flex", justifyContent: "center", padding: "14px 0 6px" }}>
           <div style={{ width: 32, height: 3, borderRadius: 2, background: C.seamB }} />
@@ -587,9 +652,8 @@ function CustomizeDrawer({ order, onSave, onClose }: {
           >Save</button>
         </div>
         <div style={{ height: 1, background: C.seam }} />
-        <div style={{ overflowY: "auto", padding: "16px 20px 40px", display: "flex", flexDirection: "column", gap: 0 }}>
+        <div style={{ overflowY: "auto", padding: "16px 20px 40px", display: "flex", flexDirection: "column" }}>
           {local.length > 0 && <Label color={C.t5} style={{ marginBottom: 10 }}>Visible</Label>}
-          <div style={{ marginBottom: 4 }} />
           {local.map((id, i) => {
             const w = WIDGET_META[id];
             return (
@@ -604,7 +668,7 @@ function CustomizeDrawer({ order, onSave, onClose }: {
                   <button data-testid={`button-widget-down-${id}`} onClick={() => move(id, 1)} disabled={i === local.length - 1} style={{ background: "none", border: `1px solid ${C.seam}`, borderRadius: 5, width: 26, height: 26, display: "flex", alignItems: "center", justifyContent: "center", cursor: i === local.length - 1 ? "not-allowed" : "pointer", opacity: i === local.length - 1 ? 0.25 : 1 }}>
                     <Ic n="chevD" sz={11} col={C.t3} />
                   </button>
-                  <button data-testid={`button-widget-hide-${id}`} onClick={() => toggle(id)} style={{ background: `${C.crimson}12`, border: `1px solid ${C.crimson}25`, borderRadius: 5, width: 26, height: 26, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
+                  <button data-testid={`button-widget-hide-${id}`} onClick={() => toggle(id)} style={{ background: tint(C.crimson, 7), border: `1px solid ${tint(C.crimson, 14)}`, borderRadius: 5, width: 26, height: 26, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
                     <Ic n="close" sz={10} col={C.crimson} />
                   </button>
                 </div>
@@ -621,7 +685,7 @@ function CustomizeDrawer({ order, onSave, onClose }: {
                     <Ic n="grip" sz={14} col={C.t5} />
                     <div style={{ width: 8, height: 8, borderRadius: 2, background: C.t5, flexShrink: 0 }} />
                     <span style={{ flex: 1, color: C.t3, fontSize: 14, fontFamily: "'DM Sans',sans-serif" }}>{w.label}</span>
-                    <button data-testid={`button-widget-show-${id}`} onClick={() => toggle(id)} style={{ background: `${C.emerald}12`, border: `1px solid ${C.emerald}25`, borderRadius: 5, width: 26, height: 26, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
+                    <button data-testid={`button-widget-show-${id}`} onClick={() => toggle(id)} style={{ background: tint(C.emerald, 7), border: `1px solid ${tint(C.emerald, 14)}`, borderRadius: 5, width: 26, height: 26, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
                       <Ic n="plus" sz={11} col={C.emerald} />
                     </button>
                   </div>
@@ -636,28 +700,39 @@ function CustomizeDrawer({ order, onSave, onClose }: {
 }
 
 // ─── Slide-out left navigation menu ─────────────────────────────────
+// Mirrors every athlete-side route registered in `client/src/App.tsx`.
+// Keep this in sync when adding/removing pages — coach-only routes are
+// excluded since the home screen is athlete-only.
 const NAV_GROUPS: { title: string; items: { label: string; href: string; icon: string; color?: string }[] }[] = [
   {
     title: "Train",
     items: [
       { label: "Today's Workout", href: "/workout", icon: "bolt", color: C.volt },
       { label: "Programs", href: "/programs", icon: "trophy" },
-      { label: "Exercises", href: "/exercises", icon: "person" },
+      { label: "AI Program Builder", href: "/ai-program", icon: "cpu" },
+      { label: "Customize Plan", href: "/customize-plan", icon: "pencil" },
+      { label: "Import Program", href: "/import-program", icon: "plus" },
+      { label: "Exercise Library", href: "/exercises", icon: "person" },
       { label: "Micro Session", href: "/micro", icon: "activity" },
       { label: "AI Spotter", href: "/ai-spotter", icon: "cpu" },
       { label: "Form Audit", href: "/form-audit", icon: "check" },
+      { label: "Video Coach", href: "/video-coach", icon: "person" },
+      { label: "Workout Music", href: "/workout-music", icon: "activity" },
     ],
   },
   {
     title: "Progress",
     items: [
+      { label: "Activity Feed", href: "/activity", icon: "activity" },
       { label: "Analytics", href: "/analytics", icon: "trend" },
       { label: "Body Comp", href: "/body", icon: "ruler" },
       { label: "Volume", href: "/volume", icon: "bar" },
-      { label: "Records", href: "/records", icon: "trophy" },
+      { label: "Personal Records", href: "/records", icon: "trophy" },
       { label: "Nutrition", href: "/nutrition", icon: "drop" },
       { label: "Recomp Quest", href: "/recomp", icon: "trend" },
       { label: "Challenges", href: "/challenges", icon: "trophy" },
+      { label: "Report Card", href: "/report-card", icon: "check" },
+      { label: "Assessments", href: "/assessments", icon: "check" },
     ],
   },
   {
@@ -674,6 +749,7 @@ const NAV_GROUPS: { title: string; items: { label: string; href: string; icon: s
     items: [
       { label: "Profile", href: "/profile", icon: "person" },
       { label: "Connections", href: "/connections", icon: "refresh" },
+      { label: "Coach Feedback", href: "/coach-feedback", icon: "pencil" },
       { label: "Messages", href: "/messages", icon: "pencil" },
       { label: "Pricing", href: "/pricing", icon: "bolt" },
     ],
@@ -682,7 +758,6 @@ const NAV_GROUPS: { title: string; items: { label: string; href: string; icon: s
 
 function SlideMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [, setLocation] = useLocation();
-  // Close on Esc
   useEffect(() => {
     if (!open) return;
     const handler = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -693,7 +768,7 @@ function SlideMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
   if (!open) return null;
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 700, display: "flex" }}>
-      <div onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.85)", backdropFilter: "blur(12px)", animation: "volt-fadeIn 0.2s ease" }} />
+      <div onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.85)", backdropFilter: "blur(12px)", animation: "fadeIn 0.2s ease" }} />
       <div style={{
         position: "relative",
         width: "min(280px, 80vw)",
@@ -701,7 +776,7 @@ function SlideMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
         borderRight: `1px solid ${C.seam}`,
         height: "100%",
         display: "flex", flexDirection: "column",
-        animation: "volt-slideInLeft 0.28s cubic-bezier(.4,0,.2,1)",
+        animation: "slideInLeft 0.28s cubic-bezier(.4,0,.2,1)",
       }}>
         <div style={{ padding: "16px 20px", display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: `1px solid ${C.seam}` }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -733,8 +808,8 @@ function SlideMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
                   >
                     <div style={{
                       width: 26, height: 26, borderRadius: 6,
-                      background: `${item.color || C.t4}14`,
-                      border: `1px solid ${item.color || C.seam}28`,
+                      background: tint(item.color || C.t4, 8),
+                      border: `1px solid ${tint(item.color || C.seam, 16)}`,
                       display: "flex", alignItems: "center", justifyContent: "center",
                     }}>
                       <Ic n={item.icon} sz={12} col={item.color || C.t3} />
@@ -785,6 +860,7 @@ export default function Dashboard() {
   const { data: adherence } = useQuery<AdherenceResp>({ queryKey: ["/api/adherence"] });
   const { data: recovery } = useQuery<RecoveryResp>({ queryKey: ["/api/recovery-status"] });
   const { data: profile } = useQuery<ProfileResp>({ queryKey: ["/api/profile"] });
+  const { data: biometrics } = useQuery<Biometric[]>({ queryKey: ["/api/biometrics/me"] });
   const { data: nutritionLogs } = useQuery<NutritionLog[]>({
     queryKey: ["/api/nutrition-logs", { date: todayISO() }],
     queryFn: async () => {
@@ -795,8 +871,8 @@ export default function Dashboard() {
   });
 
   const D = useMemo(
-    () => aggregate({ user, profile, dashboard, adherence, recovery, nutritionLogs }),
-    [user, profile, dashboard, adherence, recovery, nutritionLogs]
+    () => aggregate({ user, profile, dashboard, adherence, recovery, nutritionLogs, biometrics }),
+    [user, profile, dashboard, adherence, recovery, nutritionLogs, biometrics]
   );
 
   const [order, setOrder] = useState<WidgetId[]>(DEFAULT_ORDER);
@@ -810,7 +886,6 @@ export default function Dashboard() {
     orderHydratedFor.current = userId;
   }, [userId]);
 
-  // ── AI daily read (server-generated) ─────────────────────────────
   const dailyRead = useMutation({
     mutationFn: async () => {
       const r = await apiRequest("POST", "/api/me/daily-read", {});
@@ -820,9 +895,9 @@ export default function Dashboard() {
   const aiText = dailyRead.data?.text || "";
   const aiLoading = dailyRead.isPending || (!dailyRead.data && !dailyRead.isError);
 
-  // Auto-fire the AI daily-read once per mount per user. `user` reference can
-  // change across renders even when the same user is signed in, so we gate on
-  // userId via a ref to avoid spamming the Anthropic call.
+  // Auto-fire the AI daily-read once per mount per user. `user` reference
+  // can change across renders even when the same user is signed in, so we
+  // gate on userId via a ref to avoid duplicate Anthropic calls.
   const aiFiredFor = useRef<string | null>(null);
   useEffect(() => {
     if (!userId || aiFiredFor.current === userId) return;
@@ -842,7 +917,7 @@ export default function Dashboard() {
       {/* TOP BAR */}
       <div style={{
         position: "sticky", top: 0, zIndex: 200,
-        background: `${C.ink}F0`, backdropFilter: "blur(24px) saturate(180%)",
+        background: tint(C.ink, 94), backdropFilter: "blur(24px) saturate(180%)",
         borderBottom: `1px solid ${C.seam}`,
         padding: "13px 20px",
         display: "flex", alignItems: "center", justifyContent: "space-between",
@@ -863,7 +938,7 @@ export default function Dashboard() {
             onClick={() => dailyRead.mutate()}
             style={{ background: "none", border: `1px solid ${C.seam}`, borderRadius: "50%", width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center" }}
           >
-            <Ic n="refresh" sz={13} col={C.t4} sx={{ animation: aiLoading ? "volt-spin 1s linear infinite" : "none" }} />
+            <Ic n="refresh" sz={13} col={C.t4} sx={{ animation: aiLoading ? "spin 1s linear infinite" : "none" }} />
           </button>
           <button
             data-testid="button-customize-open"
@@ -873,7 +948,7 @@ export default function Dashboard() {
             <Ic n="pencil" sz={13} col={C.t4} />
           </button>
           <Link href="/profile">
-            <div data-testid="link-profile-avatar" style={{ width: 30, height: 30, borderRadius: "50%", background: C.ink4, border: `1.5px solid ${C.volt}40`, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
+            <div data-testid="link-profile-avatar" style={{ width: 30, height: 30, borderRadius: "50%", background: C.ink4, border: `1.5px solid ${tint(C.volt, 25)}`, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
               <Ic n="person" sz={14} col={C.volt} />
             </div>
           </Link>
@@ -881,7 +956,7 @@ export default function Dashboard() {
       </div>
 
       {/* HEADER */}
-      <div style={{ padding: "28px 20px 0", animation: "volt-fadeUp 0.3s ease" }}>
+      <div style={{ padding: "28px 20px 0", animation: "fadeUp 0.3s ease" }}>
         <div data-testid="text-greeting" style={{ color: C.t4, fontSize: 11, letterSpacing: 2, textTransform: "uppercase", fontWeight: 500, marginBottom: 6 }}>
           {greeting} · {new Date().toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}
         </div>
@@ -891,7 +966,7 @@ export default function Dashboard() {
       </div>
 
       {/* AI DAILY READ */}
-      <div style={{ padding: "16px 20px 0", animation: "volt-fadeUp 0.38s ease" }}>
+      <div style={{ padding: "16px 20px 0", animation: "fadeUp 0.38s ease" }}>
         <div style={{
           position: "relative",
           background: C.ink2,
@@ -899,13 +974,13 @@ export default function Dashboard() {
           border: `1px solid ${C.seam}`,
           overflow: "hidden",
         }}>
-          <div style={{ height: 1.5, background: `linear-gradient(90deg, ${C.volt}00, ${C.volt}, ${C.volt}00)` }} />
+          <div style={{ height: 1.5, background: `linear-gradient(90deg, transparent, ${C.volt}, transparent)` }} />
           <div style={{ padding: "14px 16px 16px", display: "flex", gap: 12 }}>
             <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 5, paddingTop: 2 }}>
-              <div style={{ width: 26, height: 26, borderRadius: 6, background: `${C.volt}14`, border: `1px solid ${C.volt}28`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+              <div style={{ width: 26, height: 26, borderRadius: 6, background: tint(C.volt, 8), border: `1px solid ${tint(C.volt, 16)}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                 <Ic n="cpu" sz={13} col={C.volt} />
               </div>
-              <div style={{ width: 4, height: 4, borderRadius: "50%", background: C.volt, animation: "volt-glow 2s ease-in-out infinite" }} />
+              <div style={{ width: 4, height: 4, borderRadius: "50%", background: C.volt, animation: "glow 2s ease-in-out infinite" }} />
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
               <Label color={C.volt} style={{ marginBottom: 8 }}>VOLT AI · Daily Read</Label>
@@ -924,15 +999,15 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* NEXT SESSION BAR */}
-      <div style={{ padding: "12px 20px 0", animation: "volt-fadeUp 0.44s ease" }}>
+      {/* NEXT SESSION */}
+      <div style={{ padding: "12px 20px 0", animation: "fadeUp 0.44s ease" }}>
         <Link href={D.hasProgram ? "/workout" : "/programs"}>
           <div data-testid="card-next-session" style={{
             background: C.ink2, borderRadius: 10, border: `1px solid ${C.seam}`,
             padding: "12px 14px", display: "flex", alignItems: "center", gap: 12,
             cursor: "pointer",
           }}>
-            <div style={{ width: 32, height: 32, borderRadius: 8, background: `${C.volt}14`, border: `1px solid ${C.volt}28`, display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <div style={{ width: 32, height: 32, borderRadius: 8, background: tint(C.volt, 8), border: `1px solid ${tint(C.volt, 16)}`, display: "flex", alignItems: "center", justifyContent: "center" }}>
               <Ic n="bolt" sz={14} col={C.volt} />
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
@@ -947,7 +1022,7 @@ export default function Dashboard() {
       </div>
 
       {/* WIDGET STACK */}
-      <div style={{ padding: "20px 20px 100px", display: "flex", flexDirection: "column", gap: 2 }}>
+      <div style={{ padding: "20px 20px 100px", display: "flex", flexDirection: "column" }}>
         {order.map((id, idx) => {
           const w = WIDGET_META[id];
           const isOpen = open === id;
@@ -963,7 +1038,7 @@ export default function Dashboard() {
               borderBottomRightRadius: idx === order.length - 1 ? 12 : 0,
               borderBottom: idx === order.length - 1 ? `1px solid ${C.seam}` : "none",
               overflow: "hidden",
-              animation: `volt-fadeUp 0.${5 + idx}s ease`,
+              animation: `fadeUp 0.${5 + idx}s ease`,
             }}>
               <button
                 data-testid={`button-toggle-${id}`}
@@ -975,7 +1050,7 @@ export default function Dashboard() {
                 }}
               >
                 <div style={{ width: 3, height: 24, borderRadius: 2, background: w.color, flexShrink: 0 }} />
-                <div style={{ width: 26, height: 26, borderRadius: 6, background: `${w.color}14`, border: `1px solid ${w.color}28`, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <div style={{ width: 26, height: 26, borderRadius: 6, background: tint(w.color, 8), border: `1px solid ${tint(w.color, 16)}`, display: "flex", alignItems: "center", justifyContent: "center" }}>
                   <Ic n={w.icon} sz={13} col={w.color} />
                 </div>
                 <Label>{w.label}</Label>
@@ -989,7 +1064,7 @@ export default function Dashboard() {
                 <Ic n="chevD" sz={12} col={C.t4} sx={{ transform: isOpen ? "rotate(180deg)" : "none", transition: "transform 0.2s" }} />
               </button>
               {isOpen && (
-                <div style={{ padding: "0 16px 18px", animation: "volt-fadeUp 0.18s ease" }}>
+                <div style={{ padding: "0 16px 18px", animation: "fadeUp 0.18s ease" }}>
                   <div style={{ height: 1, background: C.seam, marginBottom: 16 }} />
                   <Render D={D} />
                 </div>
