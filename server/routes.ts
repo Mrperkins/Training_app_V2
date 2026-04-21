@@ -4976,22 +4976,12 @@ async function registerImportRoutes(app: Express): Promise<void> {
         profileImageUrl: null,
       });
 
-      const consumed = await storage.consumeMagicLinkToken(payload.jti, userId);
-      if (!consumed) return res.status(409).json({ message: "Link already used" });
-
-      // Ensure roster link
-      const existing = await storage.getCoachClient(payload.coachUserId, userId);
-      if (!existing) {
-        await storage.addCoachClient({ coachUserId: payload.coachUserId, clientUserId: userId });
-      }
-      await storage.updateImportRow(row.id, {
-        status: "activated",
-        activatedAt: new Date(),
-        activatedUserId: userId,
-      });
-
-      // Establish a real passport session so the user is logged in immediately
-      // (skipped in dev — auth is bypassed there).
+      // Order matters: establish the session FIRST so a transient req.login
+      // failure (lost session store, cookie write failure, etc.) does not burn
+      // the single-use token. We only mark the token consumed once we know the
+      // client actually has a logged-in cookie. If the atomic consume then
+      // races against another in-flight click, we destroy the session we just
+      // created so the user is left clean instead of half-authed.
       if (!isDev) {
         await new Promise<void>((resolve, reject) => {
           const sessionUser = {
@@ -5008,6 +4998,31 @@ async function registerImportRoutes(app: Express): Promise<void> {
             .login(sessionUser, (err) => err ? reject(err) : resolve());
         });
       }
+
+      const consumed = await storage.consumeMagicLinkToken(payload.jti, userId);
+      if (!consumed) {
+        // Lost the race — another concurrent click consumed it. Roll back the
+        // session we just created so the user isn't left logged in via a
+        // half-completed activation.
+        if (!isDev) {
+          await new Promise<void>((resolve) => {
+            (req as unknown as { logout: (cb: (err?: Error | null) => void) => void })
+              .logout(() => resolve());
+          });
+        }
+        return res.status(409).json({ message: "Link already used" });
+      }
+
+      // Token now belongs to this session — finish provisioning.
+      const existing = await storage.getCoachClient(payload.coachUserId, userId);
+      if (!existing) {
+        await storage.addCoachClient({ coachUserId: payload.coachUserId, clientUserId: userId });
+      }
+      await storage.updateImportRow(row.id, {
+        status: "activated",
+        activatedAt: new Date(),
+        activatedUserId: userId,
+      });
 
       res.json({ ok: true, coachUserId: payload.coachUserId, redirectTo: "/" });
     } catch (e) {

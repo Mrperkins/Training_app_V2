@@ -408,7 +408,7 @@ function MappingStep({ detail, onBack, onNext }: { detail: ImportDetail; onBack:
           <Button variant="outline" onClick={onBack} data-testid="button-step2-back"><ArrowLeft className="h-4 w-4 mr-2" /> Back</Button>
           <Button onClick={() => save.mutate()} disabled={!requiredOk || save.isPending} data-testid="button-step2-next">
             {save.isPending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
-            Next: Schedule <ArrowRight className="h-4 w-4 ml-2" />
+            Next: Translate <ArrowRight className="h-4 w-4 ml-2" />
           </Button>
         </div>
       </CardContent>
@@ -466,7 +466,7 @@ function TranslateStep({ detail, onBack, onNext }: { detail: ImportDetail; onBac
     <Card data-testid="card-translate">
       <CardHeader className="pb-3">
         <CardTitle className="text-sm font-bold flex items-center gap-2">
-          <Sparkles className="h-4 w-4 text-primary" /> Step 3 — Translate historical programs (optional)
+          <Sparkles className="h-4 w-4 text-primary" /> Step 3 of 5 — Translate historical programs (optional)
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -623,7 +623,7 @@ function ScheduleStep({ detail, onBack, onNext }: { detail: ImportDetail; onBack
     <Card data-testid="card-schedule">
       <CardHeader className="pb-3">
         <CardTitle className="text-sm font-bold flex items-center gap-2">
-          <Clock className="h-4 w-4 text-primary" /> Step 3 — Stagger your sends
+          <Clock className="h-4 w-4 text-primary" /> Step 4 of 5 — Stagger your sends
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
