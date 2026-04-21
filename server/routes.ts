@@ -3787,58 +3787,60 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
     }
   });
 
-  // ── VOLT AI Daily Read ─────────────────────────────────────────────
-  // Generates the 2-sentence opening line shown on the home screen.
-  // Pulls the same metrics the home widgets render so the AI can reference
-  // exact numbers (rule: must cite at least one specific data point).
   app.post("/api/me/daily-read", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const [profile, latestCheckIn, allCheckIns, bodyEntries, activeProgram, allLogs] = await Promise.all([
+      const body = (req.body ?? {}) as {
+        firstName?: string; pathway?: string;
+        streak?: number; volWk?: number; volPrev?: number;
+        hrv?: number | null; readiness?: number | null;
+        sleep?: number | null; nextSession?: string;
+      };
+      const [profile, latestCheckIn, bodyEntries, activeProgram, allLogs] = await Promise.all([
         storage.getUserProfile(userId),
         storage.getLatestCheckIn(userId),
-        storage.getDailyCheckIns(userId),
         storage.getBodyCompositionEntries(userId),
         storage.getActiveUserProgram(userId),
         storage.getAllWorkoutLogs(userId),
       ]);
 
-      const firstName = profile?.name?.split(" ")[0] || "Athlete";
-      const pathway = profile?.pathway || "general";
+      const firstName = body.firstName || profile?.name?.split(" ")[0] || "Athlete";
+      const pathway = body.pathway || profile?.pathway || "general";
 
-      // 7-day weekly volume vs prior 7 days. Only inspect logs from the last
-      // 14 days, and fetch their sets in parallel to avoid an N+1 stall.
       const now = Date.now();
       const day = 24 * 60 * 60 * 1000;
-      const recentLogs = allLogs.filter(l => {
-        if (!l.completedAt) return false;
-        return now - new Date(l.completedAt).getTime() < 14 * day;
-      });
-      const setBundles = await Promise.all(recentLogs.map(l => storage.getSetLogs(l.id)));
-      let volWk = 0, volPrev = 0;
-      recentLogs.forEach((log, i) => {
-        const t = new Date(log.completedAt!).getTime();
-        const v = setBundles[i].reduce((s, x) => s + ((x.weight || 0) * (x.reps || 0)), 0);
-        if (t >= now - 7 * day) volWk += v;
-        else volPrev += v;
-      });
+
+      let volWk = body.volWk ?? null;
+      let volPrev = body.volPrev ?? null;
+      if (volWk == null || volPrev == null) {
+        const recentLogs = allLogs.filter(l => l.completedAt && now - new Date(l.completedAt).getTime() < 14 * day);
+        const setBundles = await Promise.all(recentLogs.map(l => storage.getSetLogs(l.id)));
+        let w = 0, p = 0;
+        recentLogs.forEach((log, i) => {
+          const t = new Date(log.completedAt!).getTime();
+          const v = setBundles[i].reduce((s, x) => s + ((x.weight || 0) * (x.reps || 0)), 0);
+          if (t >= now - 7 * day) w += v; else p += v;
+        });
+        volWk = w; volPrev = p;
+      }
       const volDelta = volPrev > 0 ? Math.round(((volWk - volPrev) / volPrev) * 100) : null;
 
-      // Streak (rolling consecutive days with a workout)
-      const dates = new Set(
-        allLogs
-          .filter(l => l.completedAt)
-          .map(l => new Date(l.completedAt!).toISOString().slice(0, 10))
-      );
-      let streak = 0;
-      for (let i = 0; i < 365; i++) {
-        const d = new Date(now - i * day).toISOString().slice(0, 10);
-        if (dates.has(d)) streak++;
-        else if (i > 0) break;
+      let streak = body.streak;
+      if (streak == null) {
+        const dates = new Set(
+          allLogs.filter(l => l.completedAt).map(l => new Date(l.completedAt!).toISOString().slice(0, 10))
+        );
+        streak = 0;
+        for (let i = 0; i < 365; i++) {
+          const d = new Date(now - i * day).toISOString().slice(0, 10);
+          if (dates.has(d)) streak++;
+          else if (i > 0) break;
+        }
       }
 
-      const sleep = latestCheckIn?.sleepHours ?? null;
-      const recoveryScore = (() => {
+      const sleep = body.sleep ?? latestCheckIn?.sleepHours ?? null;
+      const hrv = body.hrv ?? null;
+      const recoveryScore = body.readiness ?? (() => {
         if (!latestCheckIn) return null;
         const sleepScore = sleep == null ? 50 : sleep >= 7 && sleep <= 9 ? 100 : sleep >= 6 ? 60 : 20;
         const inv = (v: number | null) => v == null ? 50 : Math.round(((5 - v) / 4) * 100);
@@ -3853,11 +3855,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       })();
 
       const latestBody = bodyEntries[0];
-      const fourWeeksAgoBody = bodyEntries.find(b => {
-        if (!b.recordedAt) return false;
-        const age = now - new Date(b.recordedAt).getTime();
-        return age >= 21 * day;
-      });
+      const fourWeeksAgoBody = bodyEntries.find(b => b.recordedAt && now - new Date(b.recordedAt).getTime() >= 21 * day);
       const weightDelta = (latestBody?.weight && fourWeeksAgoBody?.weight)
         ? +(latestBody.weight - fourWeeksAgoBody.weight).toFixed(1)
         : null;

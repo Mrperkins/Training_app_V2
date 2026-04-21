@@ -1,18 +1,4 @@
-/**
- * VOLT athlete home — pixel-faithful port of `volt-snapshot-v2.jsx`.
- *
- * Renders the snapshot's structure (topbar, AI daily-read, stacked
- * widget rows with collapse/expand, customize drawer) and wires every
- * value to real backend endpoints via TanStack Query. The inline-style
- * pattern is preserved deliberately so the layout matches the mockup
- * 1:1 — Tailwind classes are only used for tap-target sizing on a few
- * structural wrappers.
- *
- * All color literals come from `C` (CSS custom properties from
- * `client/src/index.css`); translucent tints are built via `tint()`
- * which uses `color-mix` so the hex-suffix trick (`#CCFF0022`) is no
- * longer required and theming via :root tokens "just works".
- */
+// VOLT athlete home — port of volt-snapshot-v2.jsx wired to backend APIs.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
@@ -22,7 +8,6 @@ import { C, Ic, Label, Num, Delta, ThinBar, Arc, Rule, Dots, tint } from "@/lib/
 import type { ReactNode } from "react";
 import type { User } from "@shared/models/auth";
 
-// ─── Types from API responses (loose, only the fields we read). ─────
 type DashboardResp = {
   activeProgram: { id: number; currentWeek: number; currentDay: number; programId: number } | null;
   program: { name: string; daysPerWeek: number } | null;
@@ -52,7 +37,6 @@ type ProfileResp = {
 type NutritionLog = { calories: number; proteinG: number | null; carbsG: number | null; fatG: number | null };
 type DailyReadResp = { text: string; source: string };
 
-// ─── Widget id type. Persisted to localStorage. ─────────────────────
 type WidgetId = "streak" | "volume" | "bio" | "body" | "nutrition" | "readiness";
 const DEFAULT_ORDER: WidgetId[] = ["streak", "volume", "bio", "body", "nutrition", "readiness"];
 
@@ -67,7 +51,6 @@ const WIDGET_META: Record<WidgetId, { label: string; icon: string; color: string
 
 const todayISO = () => new Date().toISOString().slice(0, 10);
 
-// ─── Aggregated, real-data shape consumed by each widget. ───────────
 type AggregatedData = {
   firstName: string;
   pathway: string;
@@ -161,9 +144,6 @@ function aggregate(args: {
   const lbm = (wt != null && bf != null) ? +(wt * (1 - bf / 100)).toFixed(1) : null;
   const bodyTrend = trendEntries.map(e => e.weight ?? 0).filter(v => v > 0);
 
-  // Pull HRV / RHR from the most recent biometric reading that has the
-  // metric. Different sources (Garmin, WHOOP, HealthKit) record on
-  // different days, so we don't require a single row to have both.
   const sortedBio = [...(biometrics || [])].sort((a, b) => (a.recordedDate < b.recordedDate ? 1 : -1));
   const hrv = sortedBio.find(b => b.hrvMs != null)?.hrvMs ?? null;
   const rhr = sortedBio.find(b => b.restingHrBpm != null)?.restingHrBpm ?? null;
@@ -215,7 +195,6 @@ function aggregate(args: {
   };
 }
 
-// ─── Widget renderers ───────────────────────────────────────────────
 function W_Streak({ D }: { D: AggregatedData }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
@@ -591,7 +570,6 @@ function peek(id: WidgetId, D: AggregatedData): { val: string; unit: string; col
   }
 }
 
-// ─── Customize bottom drawer ────────────────────────────────────────
 function CustomizeDrawer({ order, onSave, onClose }: {
   order: WidgetId[];
   onSave: (next: WidgetId[]) => void;
@@ -700,10 +678,7 @@ function CustomizeDrawer({ order, onSave, onClose }: {
   );
 }
 
-// ─── Slide-out left navigation menu ─────────────────────────────────
-// Mirrors every athlete-side route registered in `client/src/App.tsx`.
-// Keep this in sync when adding/removing pages — coach-only routes are
-// excluded since the home screen is athlete-only.
+// Slide-out menu mirrors every athlete-side route in client/src/App.tsx.
 const NAV_GROUPS: { title: string; items: { label: string; href: string; icon: string; color?: string }[] }[] = [
   {
     title: "Train",
@@ -711,6 +686,7 @@ const NAV_GROUPS: { title: string; items: { label: string; href: string; icon: s
       { label: "Today's Workout", href: "/workout", icon: "bolt", color: C.volt },
       { label: "Programs", href: "/programs", icon: "trophy" },
       { label: "AI Program Builder", href: "/ai-program", icon: "cpu" },
+      { label: "Program Builder", href: "/program-builder", icon: "pencil" },
       { label: "Customize Plan", href: "/customize-plan", icon: "pencil" },
       { label: "Import Program", href: "/import-program", icon: "plus" },
       { label: "Exercise Library", href: "/exercises", icon: "person" },
@@ -836,7 +812,6 @@ function SlideMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
   );
 }
 
-// ─── Storage helpers for widget order ───────────────────────────────
 function loadOrder(userId: string | undefined): WidgetId[] {
   if (typeof window === "undefined" || !userId) return DEFAULT_ORDER;
   try {
@@ -852,7 +827,6 @@ function saveOrder(userId: string | undefined, order: WidgetId[]) {
   try { localStorage.setItem(`volt:home-order:${userId}`, JSON.stringify(order)); } catch { /* ignore */ }
 }
 
-// ─── Main page ──────────────────────────────────────────────────────
 export default function Dashboard() {
   const { user } = useAuth() as { user: User | null | undefined };
   const userId = user?.id;
@@ -889,23 +863,31 @@ export default function Dashboard() {
 
   const dailyRead = useMutation({
     mutationFn: async () => {
-      const r = await apiRequest("POST", "/api/me/daily-read", {});
+      const payload = {
+        firstName: D.firstName,
+        pathway: D.pathway,
+        streak: D.streak,
+        volWk: D.volThisWk,
+        volPrev: D.volLastWk,
+        hrv: D.bio.hrv,
+        readiness: D.bio.readiness,
+        sleep: D.bio.sleep,
+        nextSession: D.nextSession,
+      };
+      const r = await apiRequest("POST", "/api/me/daily-read", payload);
       return (await r.json()) as DailyReadResp;
     },
   });
   const aiText = dailyRead.data?.text || "";
   const aiLoading = dailyRead.isPending || (!dailyRead.data && !dailyRead.isError);
 
-  // Auto-fire the AI daily-read once per mount per user. `user` reference
-  // can change across renders even when the same user is signed in, so we
-  // gate on userId via a ref to avoid duplicate Anthropic calls.
   const aiFiredFor = useRef<string | null>(null);
   useEffect(() => {
     if (!userId || aiFiredFor.current === userId) return;
     aiFiredFor.current = userId;
     dailyRead.mutate();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId]);
+  }, [userId, D.streak, D.volThisWk, D.bio.readiness, D.bio.hrv]);
 
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Morning" : hour < 17 ? "Afternoon" : "Evening";
@@ -915,7 +897,6 @@ export default function Dashboard() {
       background: C.ink, minHeight: "100vh", maxWidth: 430, margin: "0 auto",
       fontFamily: "'DM Sans',sans-serif", color: C.t1, overflowX: "hidden",
     }}>
-      {/* TOP BAR */}
       <div style={{
         position: "sticky", top: 0, zIndex: 200,
         background: tint(C.ink, 94), backdropFilter: "blur(24px) saturate(180%)",
@@ -956,7 +937,6 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* HEADER */}
       <div style={{ padding: "28px 20px 0", animation: "fadeUp 0.3s ease" }}>
         <div data-testid="text-greeting" style={{ color: C.t4, fontSize: 11, letterSpacing: 2, textTransform: "uppercase", fontWeight: 500, marginBottom: 6 }}>
           {greeting} · {new Date().toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}
@@ -966,7 +946,6 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* AI DAILY READ */}
       <div style={{ padding: "16px 20px 0", animation: "fadeUp 0.38s ease" }}>
         <div style={{
           position: "relative",
@@ -1000,7 +979,6 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* UP NEXT — snapshot-spec card with START button. */}
       <div style={{ padding: "12px 20px 0", animation: "fadeUp 0.44s ease" }}>
         <div data-testid="card-up-next" style={{
           background: C.ink2, borderRadius: 12, border: `1px solid ${C.seam}`,
@@ -1026,7 +1004,6 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* WIDGET STACK */}
       <div style={{ padding: "20px 20px 100px", display: "flex", flexDirection: "column" }}>
         {order.map((id, idx) => {
           const w = WIDGET_META[id];

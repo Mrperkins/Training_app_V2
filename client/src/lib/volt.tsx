@@ -1,24 +1,6 @@
-/**
- * VOLT design system primitives — shared across athlete & coach screens.
- *
- * Source of truth for colors, icon paths, and the small primitive
- * components from `volt-snapshot-v2.jsx`. Other screens import from here
- * to keep the look identical without duplicating SVG/path data.
- *
- * NOTE: Inline-style pattern is preserved deliberately (`style={{ ... }}`
- * with `C.*` tokens). This makes the snapshot logic 1:1 with the Claude
- * mockup and avoids Tailwind class drift.
- */
+// VOLT design system primitives shared across athlete & coach screens.
 import { type CSSProperties, type ReactNode } from "react";
 
-// ── Color tokens. These resolve to the CSS custom properties defined in
-//    `client/src/index.css`. Using `var(--*)` here keeps a single source of
-//    truth — themers can rebrand by editing one file. The hex literals at
-//    the bottom of this module document the canonical palette for tooling
-//    (Storybook, Figma sync, etc.) but are not consumed at runtime.
-//
-//    Special case: a handful of computed styles below need numeric channels
-//    (e.g. for `${color}22` opacity tints). Those resolve via `RAW`.
 export const C = {
   void: "var(--void)",
   ink: "var(--ink)",
@@ -52,19 +34,9 @@ export const C = {
   orchidD: "var(--orchid-dim)",
 } as const;
 
-/**
- * Build a translucent tint of a CSS-var color. Works because `color-mix` is
- * well-supported (Safari 16.4+, Chrome 111+, Firefox 113+) — every browser
- * the rest of the app already targets. This replaces the old
- * `${hex}22`-style opacity-suffix trick which only works on raw hex strings.
- *
- * @param color  any CSS color reference (typically `C.volt`, `var(--…)`, etc.)
- * @param pct    alpha percentage (0-100)
- */
 export const tint = (color: string, pct: number) =>
   `color-mix(in srgb, ${color} ${pct}%, transparent)`;
 
-// ── SVG icon paths (24×24 viewbox, stroke-only) ───────────────────────
 export const PATHS: Record<string, string> = {
   bolt: "M13 2L4.5 13H11L9 22L19.5 9H13Z",
   fire: "M12 2C12 2 7 7.5 7 12a5 5 0 0010 0C17 7.5 12 2 12 2zM9.5 15.5c-.3-1.5.5-3 1.5-4 .7 1.2 1.4 2.5 1 4a2 2 0 01-2.5 0z",

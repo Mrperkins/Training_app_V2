@@ -266,7 +266,6 @@
   --orchid: #AA66FF;
   --orchid-dim: rgba(170,102,255,0.08);
 
-  /* VOLT spacing scale (px). Use as `padding: var(--s12) var(--s16);` */
   --s2: 2px;
   --s4: 4px;
   --s6: 6px;
@@ -282,7 +281,6 @@
   --s40: 40px;
   --s48: 48px;
 
-  /* VOLT radius scale */
   --r2: 2px;
   --r4: 4px;
   --r6: 6px;
@@ -291,7 +289,7 @@
   --r12: 12px;
   --r16: 16px;
   --r20: 20px;
-  --full: 9999px;
+  --r-full: 9999px;
   --radius: .5rem;
   --shadow-2xs: 0px 1px 2px 0px hsl(220 14% 10% / 0.04);
   --shadow-xs: 0px 1px 3px 0px hsl(220 14% 10% / 0.06);
@@ -475,10 +473,7 @@
   }
 }
 
-/* ── VOLT global animations. The spec names (fadeUp/fadeIn/slideIn/dot/
-   spin/glow) plus volt-* aliases are both defined so existing volt-*
-   call-sites keep working while screens authored against the snapshot
-   can use the bare names. */
+/* VOLT keyframes (spec names + volt-* aliases). */
 @keyframes fadeUp {
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
@@ -507,7 +502,6 @@
   0%, 100% { opacity: 0.5; }
   50% { opacity: 1; }
 }
-/* Aliases for legacy volt-* names. */
 @keyframes volt-fadeUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes volt-fadeIn { from { opacity: 0; } to { opacity: 1; } }
 @keyframes volt-slideIn { from { transform: translateY(100%); } to { transform: translateY(0); } }
@@ -516,8 +510,6 @@
 @keyframes volt-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 @keyframes volt-glow { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
 
-/* VOLT spec mandates a globally hidden scrollbar (snapshot uses
-   inline lists/drawers and never relies on a visible track). */
 ::-webkit-scrollbar { display: none; }
 * { scrollbar-width: none; }
 
