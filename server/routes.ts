@@ -5,6 +5,17 @@ import { seedDatabase } from "./seed";
 import { seedDummyClients, seedDevPayments } from "./seed-dev-clients";
 import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, type ProgressionSuggestion } from "@shared/schema";
 import { openai } from "./replit_integrations/image/client";
+import Anthropic from "@anthropic-ai/sdk";
+
+const anthropic = new Anthropic({
+  apiKey: process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY,
+  baseURL: process.env.AI_INTEGRATIONS_ANTHROPIC_BASE_URL,
+});
+
+function extractAnthropicText(message: { content: Array<{ type: string; text?: string }> }): string {
+  const block = message.content.find(b => b.type === "text");
+  return block?.text ?? "";
+}
 import { setupAuth, registerAuthRoutes, isAuthenticated, DEV_USER_ID, DEV_USER } from "./replit_integrations/auth";
 import { authStorage } from "./replit_integrations/auth/storage";
 import { z } from "zod";
@@ -3442,17 +3453,18 @@ Return ONLY valid JSON with this exact structure:
       autoReply: null,
     };
     try {
-      const sys = `You are a fitness coaching triage assistant. Classify a client message as either AUTO_HANDLED (simple/logistical/motivational — you can answer directly using the coach's philosophy) or ESCALATED (injury concern, program change, payment, emotional distress, anything ambiguous — coach must respond). Coach philosophy: ${philosophy || "Be direct, supportive, evidence-based."} Respond in strict JSON: {"classification":"auto_handled"|"escalated","reasoning":"<one short sentence>","autoReply":"<2-3 sentence reply in coach's voice if auto_handled, else null>"}`;
-      const completion = await openai.chat.completions.create({
-        model: "gpt-5.1",
-        messages: [
-          { role: "system", content: sys },
-          { role: "user", content: body },
-        ],
-        response_format: { type: "json_object" },
+      const sys = `You are a fitness coaching triage assistant. Classify a client message as either AUTO_HANDLED (simple/logistical/motivational — you can answer directly using the coach's philosophy) or ESCALATED (injury concern, program change, payment, emotional distress, anything ambiguous — coach must respond). Coach philosophy: ${philosophy || "Be direct, supportive, evidence-based."} Respond in strict JSON only, no prose, no code fence: {"classification":"auto_handled"|"escalated","reasoning":"<one short sentence>","autoReply":"<2-3 sentence reply in coach's voice if auto_handled, else null>"}`;
+      const completion = await anthropic.messages.create({
+        model: "claude-sonnet-4-6",
+        max_tokens: 600,
+        system: sys,
+        messages: [{ role: "user", content: body }],
       });
-      const raw = completion.choices[0]?.message?.content || "";
-      const parsed = JSON.parse(raw) as { classification?: string; reasoning?: string; autoReply?: string | null };
+      const raw = extractAnthropicText(completion).trim();
+      const jsonStart = raw.indexOf("{");
+      const jsonEnd = raw.lastIndexOf("}");
+      const jsonSlice = jsonStart >= 0 && jsonEnd > jsonStart ? raw.slice(jsonStart, jsonEnd + 1) : raw;
+      const parsed = JSON.parse(jsonSlice) as { classification?: string; reasoning?: string; autoReply?: string | null };
       const cls = parsed.classification === "auto_handled" ? "auto_handled" : "escalated";
       return {
         classification: cls,
@@ -3547,13 +3559,43 @@ Return ONLY valid JSON with this exact structure:
       const { body } = sendMessageSchema.parse(req.body);
       const thread = await storage.getMessageThread(threadId);
       if (!thread || thread.clientUserId !== userId) return res.status(404).json({ message: "Not found" });
+
       const message = await storage.appendMessage({
         threadId, senderRole: "client", body, isAiDraft: false,
       });
-      // A new client reply re-escalates an auto-handled thread.
-      if (thread.status === "auto_handled" || thread.status === "resolved") {
-        await storage.updateMessageThread(threadId, { status: "escalated" });
+
+      // Re-classify each follow-up client message so simple follow-ups can still
+      // be auto-handled and risky ones get re-escalated.
+      const coachProfile = await storage.getCoachProfile(thread.coachUserId);
+      const triage = await classifyClientMessage(body, coachProfile?.philosophy ?? null);
+
+      let nextStatus: "auto_handled" | "escalated" = triage.classification;
+      // A previously-escalated thread that the coach hasn't replied to yet must
+      // stay in the coach's lane regardless of triage.
+      if (thread.status === "escalated") nextStatus = "escalated";
+
+      await storage.updateMessageThread(threadId, {
+        status: nextStatus,
+        classification: triage.classification,
+        classificationReason: triage.reasoning,
+      });
+
+      if (nextStatus === "auto_handled" && triage.autoReply) {
+        await storage.appendMessage({
+          threadId,
+          senderRole: "ai",
+          body: triage.autoReply,
+          isAiDraft: false,
+        });
+        await storage.createClientNotification({
+          userId,
+          type: "message",
+          message: "VOLT (on behalf of your coach) replied to your message.",
+          link: `/messages/${threadId}`,
+          payload: { threadId },
+        });
       }
+
       res.json(message);
     } catch (e: unknown) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid body", errors: e.errors });
@@ -3651,14 +3693,13 @@ Return ONLY valid JSON with this exact structure:
       const profile = await storage.getCoachProfile(coachId);
       const sys = `You are a strength coach writing a daily broadcast tip to all clients. Voice/philosophy: ${profile?.philosophy || "Direct, motivating, evidence-based."}. Be punchy, motivating, evidence-based, 2-3 sentences max. No emojis unless essential.`;
       const userPrompt = prompt?.trim() || "Write a Monday morning broadcast tip about consistency and showing up, even on low-energy days.";
-      const completion = await openai.chat.completions.create({
-        model: "gpt-5.1",
-        messages: [
-          { role: "system", content: sys },
-          { role: "user", content: userPrompt },
-        ],
+      const completion = await anthropic.messages.create({
+        model: "claude-sonnet-4-6",
+        max_tokens: 400,
+        system: sys,
+        messages: [{ role: "user", content: userPrompt }],
       });
-      const draft = completion.choices[0]?.message?.content?.trim() || "";
+      const draft = extractAnthropicText(completion).trim();
       res.json({ draft });
     } catch (e: unknown) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid body", errors: e.errors });
