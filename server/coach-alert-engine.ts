@@ -49,6 +49,46 @@ async function rulePoorRecovery(clientUserId: string): Promise<RuleResult | null
   return null;
 }
 
+// HRV-drop rule (Task #18): if recent 3-day HRV avg is ≥20% below the
+// baseline (days 7-14), emit a high-severity recovery alert.
+async function ruleHrvDrop(clientUserId: string): Promise<RuleResult | null> {
+  const since = new Date(Date.now() - 14 * DAY_MS).toISOString().slice(0, 10);
+  const rows = await storage.getBiometricsForUser(clientUserId, since);
+  const withHrv = rows.filter(r => typeof r.hrvMs === "number" && r.hrvMs! > 0);
+  if (withHrv.length === 0) return null;
+
+  // Day-normalize: average all sources per calendar day so multi-source athletes
+  // (e.g. WHOOP + Garmin) don't double-count or skew the recent/baseline window.
+  const byDay = new Map<string, { sum: number; n: number }>();
+  for (const r of withHrv) {
+    const d = byDay.get(r.recordedDate) || { sum: 0, n: 0 };
+    d.sum += r.hrvMs!; d.n += 1;
+    byDay.set(r.recordedDate, d);
+  }
+  const dailyHrv = Array.from(byDay.entries())
+    .map(([date, v]) => ({ date, hrv: v.sum / v.n }))
+    .sort((a, b) => (a.date < b.date ? 1 : -1)); // newest first
+  if (dailyHrv.length < 7) return null;
+
+  const recent = dailyHrv.slice(0, 3);
+  const baseline = dailyHrv.slice(6, 14);
+  if (recent.length < 3 || baseline.length < 4) return null;
+  const avg = (xs: typeof dailyHrv) => xs.reduce((s, r) => s + r.hrv, 0) / xs.length;
+  const recentAvg = avg(recent);
+  const baselineAvg = avg(baseline);
+  if (baselineAvg <= 0) return null;
+  const dropPct = (baselineAvg - recentAvg) / baselineAvg;
+  if (dropPct < 0.2) return null;
+  return {
+    type: "hrv",
+    severity: dropPct >= 0.3 ? "high" : "medium",
+    message: `HRV down ${Math.round(dropPct * 100)}% (${recentAvg.toFixed(0)}ms vs ${baselineAvg.toFixed(0)}ms baseline)`,
+    suggestedAction: "Add a recovery day or reduce intensity 20–30% this week",
+    payload: { recentAvg, baselineAvg, dropPct, sampleCount: withHrv.length },
+    resolved: false,
+  };
+}
+
 async function rulePainReported(clientUserId: string): Promise<RuleResult | null> {
   const checks = await storage.getDailyCheckIns(clientUserId);
   const latest = checks[0];
@@ -161,6 +201,7 @@ export async function scanCoachRoster(coachUserId: string): Promise<{ scanned: n
     const rules: Array<Promise<RuleResult | null>> = [
       ruleMissedSessions(cid),
       rulePoorRecovery(cid),
+      ruleHrvDrop(cid),
       rulePainReported(cid),
       ruleNutritionGap(cid),
       ruleBilling(coachUserId, cid),

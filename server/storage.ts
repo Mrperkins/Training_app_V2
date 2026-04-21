@@ -54,6 +54,10 @@ import {
   type ClinicalAssessment, type InsertClinicalAssessment,
   videoAudits,
   type VideoAudit, type InsertVideoAudit,
+  wearableConnections, biometrics, billingDunningEvents,
+  type WearableConnection, type InsertWearableConnection,
+  type Biometric, type InsertBiometric,
+  type BillingDunningEvent, type InsertBillingDunningEvent,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -266,6 +270,28 @@ export interface IStorage {
   createMagicLinkToken(data: InsertMagicLinkToken): Promise<MagicLinkToken>;
   getMagicLinkToken(jti: string): Promise<MagicLinkToken | undefined>;
   consumeMagicLinkToken(jti: string, userId: string): Promise<MagicLinkToken | undefined>;
+
+  // Wearables & biometrics
+  listWearableConnections(userId: string): Promise<WearableConnection[]>;
+  getWearableConnection(userId: string, provider: string): Promise<WearableConnection | undefined>;
+  upsertWearableConnection(data: InsertWearableConnection): Promise<WearableConnection>;
+  deleteWearableConnection(userId: string, provider: string): Promise<void>;
+
+  upsertBiometric(data: InsertBiometric): Promise<Biometric>;
+  getBiometricsForUser(userId: string, sinceDate?: string): Promise<Biometric[]>;
+  getLatestBiometric(userId: string): Promise<Biometric | undefined>;
+
+  // Trainer billing
+  updateCoachBilling(coachUserId: string, data: Partial<{
+    billingTier: string;
+    billingStatus: string;
+    stripeCustomerId: string | null;
+    stripeSubscriptionId: string | null;
+    currentPeriodEnd: Date | null;
+    clientSlotLimit: number;
+  }>): Promise<CoachProfile>;
+  getCoachClientCount(coachUserId: string): Promise<number>;
+  recordDunningEvent(data: InsertBillingDunningEvent): Promise<BillingDunningEvent | null>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -1432,6 +1458,104 @@ export class DatabaseStorage implements IStorage {
       .where(and(eq(magicLinkTokens.jti, jti), sql`${magicLinkTokens.usedAt} IS NULL`))
       .returning();
     return updated;
+  }
+
+  // ── Wearables ───────────────────────────────────────────────────────────────
+  async listWearableConnections(userId: string): Promise<WearableConnection[]> {
+    return db.select().from(wearableConnections).where(eq(wearableConnections.userId, userId));
+  }
+
+  async getWearableConnection(userId: string, provider: string): Promise<WearableConnection | undefined> {
+    const [row] = await db.select().from(wearableConnections)
+      .where(and(eq(wearableConnections.userId, userId), eq(wearableConnections.provider, provider)))
+      .limit(1);
+    return row;
+  }
+
+  async upsertWearableConnection(data: InsertWearableConnection): Promise<WearableConnection> {
+    const existing = await this.getWearableConnection(data.userId, data.provider);
+    if (existing) {
+      const [updated] = await db.update(wearableConnections)
+        .set({ ...data })
+        .where(eq(wearableConnections.id, existing.id))
+        .returning();
+      return updated;
+    }
+    const [created] = await db.insert(wearableConnections).values(data).returning();
+    return created;
+  }
+
+  async deleteWearableConnection(userId: string, provider: string): Promise<void> {
+    await db.delete(wearableConnections)
+      .where(and(eq(wearableConnections.userId, userId), eq(wearableConnections.provider, provider)));
+  }
+
+  // ── Biometrics ──────────────────────────────────────────────────────────────
+  async upsertBiometric(data: InsertBiometric): Promise<Biometric> {
+    const [existing] = await db.select().from(biometrics).where(and(
+      eq(biometrics.userId, data.userId),
+      eq(biometrics.recordedDate, data.recordedDate),
+      eq(biometrics.source, data.source),
+    )).limit(1);
+    if (existing) {
+      const [updated] = await db.update(biometrics)
+        .set({ ...data, syncedAt: new Date() })
+        .where(eq(biometrics.id, existing.id))
+        .returning();
+      return updated;
+    }
+    const [created] = await db.insert(biometrics).values(data).returning();
+    return created;
+  }
+
+  async getBiometricsForUser(userId: string, sinceDate?: string): Promise<Biometric[]> {
+    const conds = [eq(biometrics.userId, userId)];
+    if (sinceDate) conds.push(sql`${biometrics.recordedDate} >= ${sinceDate}`);
+    return db.select().from(biometrics).where(and(...conds))
+      .orderBy(desc(biometrics.recordedDate));
+  }
+
+  async getLatestBiometric(userId: string): Promise<Biometric | undefined> {
+    const [row] = await db.select().from(biometrics)
+      .where(eq(biometrics.userId, userId))
+      .orderBy(desc(biometrics.recordedDate)).limit(1);
+    return row;
+  }
+
+  // ── Trainer billing ─────────────────────────────────────────────────────────
+  async updateCoachBilling(coachUserId: string, data: Partial<{
+    billingTier: string;
+    billingStatus: string;
+    stripeCustomerId: string | null;
+    stripeSubscriptionId: string | null;
+    currentPeriodEnd: Date | null;
+    clientSlotLimit: number;
+  }>): Promise<CoachProfile> {
+    const existing = await this.getCoachProfile(coachUserId);
+    if (existing) {
+      const [updated] = await db.update(coachProfiles)
+        .set({ ...data, updatedAt: new Date() })
+        .where(eq(coachProfiles.id, existing.id))
+        .returning();
+      return updated;
+    }
+    const [created] = await db.insert(coachProfiles).values({ coachUserId, ...data }).returning();
+    return created;
+  }
+
+  async getCoachClientCount(coachUserId: string): Promise<number> {
+    const rows = await db.select().from(coachClients).where(eq(coachClients.coachUserId, coachUserId));
+    return rows.length;
+  }
+
+  async recordDunningEvent(data: InsertBillingDunningEvent): Promise<BillingDunningEvent | null> {
+    try {
+      const [created] = await db.insert(billingDunningEvents).values(data).returning();
+      return created;
+    } catch {
+      // unique constraint — already notified
+      return null;
+    }
   }
 }
 

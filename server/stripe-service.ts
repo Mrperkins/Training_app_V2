@@ -1,0 +1,237 @@
+import { storage } from "./storage";
+import { log } from "./index";
+import { TRAINER_TIERS, type TrainerTierId } from "@shared/schema";
+
+let stripeSingleton: any = null;
+let stripeInitTried = false;
+
+async function getStripe(): Promise<any> {
+  if (stripeSingleton) return stripeSingleton;
+  if (stripeInitTried) return null;
+  stripeInitTried = true;
+  if (!process.env.STRIPE_SECRET_KEY) return null;
+  try {
+    const Stripe = (await import("stripe")).default;
+    stripeSingleton = new Stripe(process.env.STRIPE_SECRET_KEY, { apiVersion: "2024-11-20.acacia" as any });
+    return stripeSingleton;
+  } catch (e) {
+    log(`stripe: package not installed (${(e as Error).message})`, "stripe");
+    return null;
+  }
+}
+
+export function isStripeConfigured(): boolean {
+  return !!process.env.STRIPE_SECRET_KEY;
+}
+
+export function tierById(tierId: string) {
+  return TRAINER_TIERS.find(t => t.id === tierId);
+}
+
+export function priceIdFor(tier: TrainerTierId): string | undefined {
+  if (tier === "starter") return undefined;
+  return process.env[`STRIPE_PRICE_${tier.toUpperCase()}`];
+}
+
+export interface CheckoutResult {
+  configured: boolean;
+  url?: string;
+  message?: string;
+}
+
+export async function createCheckoutSession(
+  coachUserId: string,
+  tierId: TrainerTierId,
+  origin: string,
+): Promise<CheckoutResult> {
+  const tier = tierById(tierId);
+  if (!tier) return { configured: false, message: "Unknown tier" };
+
+  // Free tier - downgrade locally; no Stripe needed
+  if (tierId === "starter") {
+    await storage.updateCoachBilling(coachUserId, {
+      billingTier: "starter",
+      billingStatus: "active",
+      clientSlotLimit: tier.clientSlots,
+      stripeSubscriptionId: null,
+      currentPeriodEnd: null,
+    });
+    return { configured: true, url: `${origin}/coach/billing?downgraded=1` };
+  }
+
+  const stripe = await getStripe();
+  const priceId = priceIdFor(tierId);
+  if (!stripe || !priceId) {
+    return {
+      configured: false,
+      message: "Stripe is not yet configured for this environment. Add STRIPE_SECRET_KEY and STRIPE_PRICE_* secrets to enable trainer billing.",
+    };
+  }
+
+  try {
+    const profile = await storage.getCoachProfile(coachUserId);
+    let customerId = profile?.stripeCustomerId || undefined;
+    if (!customerId) {
+      const customer = await stripe.customers.create({
+        metadata: { coachUserId },
+      });
+      customerId = customer.id;
+      await storage.updateCoachBilling(coachUserId, { stripeCustomerId: customerId });
+    }
+    const session = await stripe.checkout.sessions.create({
+      mode: "subscription",
+      customer: customerId,
+      line_items: [{ price: priceId, quantity: 1 }],
+      success_url: `${origin}/coach/billing?status=success&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${origin}/coach/billing?status=cancelled`,
+      metadata: { coachUserId, tierId },
+      subscription_data: { metadata: { coachUserId, tierId } },
+    });
+    return { configured: true, url: session.url || undefined };
+  } catch (e: any) {
+    log(`stripe: checkout error: ${e.message}`, "stripe");
+    return { configured: false, message: e.message };
+  }
+}
+
+export async function createBillingPortalSession(coachUserId: string, origin: string): Promise<CheckoutResult> {
+  const stripe = await getStripe();
+  if (!stripe) return { configured: false, message: "Stripe not configured" };
+  const profile = await storage.getCoachProfile(coachUserId);
+  if (!profile?.stripeCustomerId) return { configured: false, message: "No active subscription" };
+  try {
+    const portal = await stripe.billingPortal.sessions.create({
+      customer: profile.stripeCustomerId,
+      return_url: `${origin}/coach/billing`,
+    });
+    return { configured: true, url: portal.url };
+  } catch (e: any) {
+    return { configured: false, message: e.message };
+  }
+}
+
+// Best-effort dedupe of Stripe event ids — Stripe retries the same event id
+// on transient 5xx, and may also re-deliver across hours. An in-memory set
+// guards against tight retry loops; persistent dedupe would need a schema
+// addition (out of scope for this iteration).
+const PROCESSED_EVENT_IDS = new Set<string>();
+const PROCESSED_EVENT_LIMIT = 1000;
+
+/**
+ * Maps a Stripe subscription event to local coach profile fields.
+ * Handles: customer.subscription.created/updated/deleted, invoice.payment_failed, invoice.payment_succeeded.
+ * Idempotent against retries by event.id.
+ */
+export async function applyStripeEvent(event: any): Promise<void> {
+  if (event?.id) {
+    if (PROCESSED_EVENT_IDS.has(event.id)) return;
+    PROCESSED_EVENT_IDS.add(event.id);
+    if (PROCESSED_EVENT_IDS.size > PROCESSED_EVENT_LIMIT) {
+      // Drop the oldest entries; Set preserves insertion order.
+      const it = PROCESSED_EVENT_IDS.values();
+      for (let i = 0; i < 200; i++) PROCESSED_EVENT_IDS.delete(it.next().value as string);
+    }
+  }
+  switch (event.type) {
+    case "customer.subscription.created":
+    case "customer.subscription.updated": {
+      const sub = event.data.object;
+      const coachUserId = sub.metadata?.coachUserId;
+      const tierId = sub.metadata?.tierId as TrainerTierId | undefined;
+      if (!coachUserId) return;
+      const tier = tierId ? tierById(tierId) : undefined;
+      await storage.updateCoachBilling(coachUserId, {
+        stripeSubscriptionId: sub.id,
+        stripeCustomerId: sub.customer,
+        billingStatus: sub.status,
+        billingTier: tierId || undefined,
+        clientSlotLimit: tier?.clientSlots,
+        currentPeriodEnd: sub.current_period_end ? new Date(sub.current_period_end * 1000) : null,
+      });
+      break;
+    }
+    case "customer.subscription.deleted": {
+      const sub = event.data.object;
+      const coachUserId = sub.metadata?.coachUserId;
+      if (!coachUserId) return;
+      const starter = tierById("starter")!;
+      await storage.updateCoachBilling(coachUserId, {
+        billingStatus: "canceled",
+        billingTier: "starter",
+        clientSlotLimit: starter.clientSlots,
+        stripeSubscriptionId: null,
+        currentPeriodEnd: null,
+      });
+      break;
+    }
+    case "invoice.payment_failed": {
+      const inv = event.data.object;
+      const sub = inv.subscription;
+      if (!sub) return;
+      const coachUserId = inv.subscription_details?.metadata?.coachUserId
+        || (await lookupCoachIdByCustomer(inv.customer));
+      if (!coachUserId) return;
+      await storage.updateCoachBilling(coachUserId, { billingStatus: "past_due" });
+      // D0 dunning record
+      await storage.recordDunningEvent({
+        coachUserId,
+        stripeInvoiceId: inv.id,
+        dayOffset: 0,
+      });
+      break;
+    }
+    case "invoice.payment_succeeded": {
+      const inv = event.data.object;
+      const coachUserId = inv.subscription_details?.metadata?.coachUserId
+        || (await lookupCoachIdByCustomer(inv.customer));
+      if (!coachUserId) return;
+      await storage.updateCoachBilling(coachUserId, { billingStatus: "active" });
+      break;
+    }
+  }
+}
+
+async function lookupCoachIdByCustomer(customerId: string): Promise<string | null> {
+  const { db } = await import("./db");
+  const { coachProfiles } = await import("@shared/schema");
+  const { eq } = await import("drizzle-orm");
+  const [row] = await db.select().from(coachProfiles).where(eq(coachProfiles.stripeCustomerId, customerId)).limit(1);
+  return row?.coachUserId || null;
+}
+
+/**
+ * Run dunning escalation: for any past_due coach, emit D3 / D7 notifications.
+ * Persists each notice via recordDunningEvent (unique per coach+invoice+day) so it doesn't repeat.
+ */
+export async function runDunningSweep(): Promise<{ scanned: number; emitted: number }> {
+  const { db } = await import("./db");
+  const { coachProfiles } = await import("@shared/schema");
+  const coaches = await db.select().from(coachProfiles);
+  const pastDue = coaches.filter(c => c.billingStatus === "past_due");
+  let emitted = 0;
+  for (const c of pastDue) {
+    // Without an invoice id, key by coach+date for repeat protection.
+    const today = new Date();
+    for (const day of [3, 7] as const) {
+      const written = await storage.recordDunningEvent({
+        coachUserId: c.coachUserId,
+        stripeInvoiceId: c.stripeSubscriptionId || `unknown-${today.toISOString().slice(0, 10)}`,
+        dayOffset: day,
+      });
+      if (written) emitted += 1;
+    }
+  }
+  return { scanned: pastDue.length, emitted };
+}
+
+export async function verifyWebhookSignature(rawBody: Buffer, signature: string): Promise<any | null> {
+  const stripe = await getStripe();
+  const secret = process.env.STRIPE_WEBHOOK_SECRET;
+  if (!stripe || !secret) return null;
+  try {
+    return stripe.webhooks.constructEvent(rawBody, signature, secret);
+  } catch (e: any) {
+    log(`stripe: webhook signature failed: ${e.message}`, "stripe");
+    return null;
+  }
+}

@@ -598,6 +598,7 @@ export default function CoachClientDetail() {
       </TabsContent>
 
       <TabsContent value="biometrics" className="space-y-4 mt-0">
+        <ClientBiometricsCard clientId={clientId} />
         <ClientAssessmentsSection clientId={clientId} />
       </TabsContent>
 
@@ -1354,6 +1355,100 @@ const ASSESSMENT_LABELS: Record<string, string> = {
   rom: "ROM",
   adaptive: "Adaptive",
 };
+
+interface BiometricRow {
+  id: number;
+  recordedDate: string;
+  source: string;
+  hrvMs: number | null;
+  restingHrBpm: number | null;
+  sleepHours: number | null;
+  recoveryScore: number | null;
+}
+
+function ClientBiometricsCard({ clientId }: { clientId: string }) {
+  const { data, isLoading } = useQuery<BiometricRow[]>({
+    queryKey: ["/api/coach/clients", clientId, "biometrics"],
+  });
+
+  if (isLoading) {
+    return (
+      <Card data-testid="card-biometrics-loading">
+        <CardContent className="p-4 text-xs text-muted-foreground">Loading biometrics…</CardContent>
+      </Card>
+    );
+  }
+
+  const rows = (data || []).slice().sort((a, b) => (a.recordedDate < b.recordedDate ? 1 : -1));
+  const latest = rows[0];
+
+  if (!latest) {
+    return (
+      <Card data-testid="card-biometrics-empty">
+        <CardContent className="p-4">
+          <div className="flex items-center gap-1.5 mb-2">
+            <Heart className="h-3.5 w-3.5 text-pink-400" />
+            <h4 className="text-xs font-bold uppercase tracking-wider">Biometrics</h4>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            No wearable data yet. Ask this athlete to connect Garmin, WHOOP, or Apple Health on their Connections page.
+          </p>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  // Compute HRV trend vs baseline (days 7-14) for the alert preview.
+  const withHrv = rows.filter(r => typeof r.hrvMs === "number" && (r.hrvMs ?? 0) > 0);
+  let hrvDeltaPct: number | null = null;
+  if (withHrv.length >= 7) {
+    const recent = withHrv.slice(0, 3);
+    const baseline = withHrv.slice(6, 14);
+    if (recent.length === 3 && baseline.length >= 4) {
+      const avg = (xs: BiometricRow[]) => xs.reduce((s, r) => s + (r.hrvMs || 0), 0) / xs.length;
+      const ra = avg(recent); const ba = avg(baseline);
+      if (ba > 0) hrvDeltaPct = (ra - ba) / ba;
+    }
+  }
+
+  const Stat = ({ label, value, suffix, testId }: { label: string; value: number | null; suffix: string; testId: string }) => (
+    <div className="rounded-md border border-border/50 p-2.5">
+      <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{label}</div>
+      <div className="text-lg font-black tabular-nums" data-testid={testId}>
+        {value != null ? value.toFixed(suffix === "ms" || suffix === "%" || suffix === "bpm" ? 0 : 1) : "—"}
+        {value != null && <span className="text-xs font-medium text-muted-foreground ml-1">{suffix}</span>}
+      </div>
+    </div>
+  );
+
+  return (
+    <Card data-testid="card-biometrics">
+      <CardContent className="p-4">
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-1.5">
+            <Heart className="h-3.5 w-3.5 text-pink-400" />
+            <h4 className="text-xs font-bold uppercase tracking-wider">Wearable Biometrics</h4>
+          </div>
+          <span className="text-[10px] text-muted-foreground" data-testid="text-biometrics-source">
+            {latest.source} · {latest.recordedDate}
+          </span>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <Stat label="HRV" value={latest.hrvMs} suffix="ms" testId="stat-hrv" />
+          <Stat label="Resting HR" value={latest.restingHrBpm} suffix="bpm" testId="stat-rhr" />
+          <Stat label="Sleep" value={latest.sleepHours} suffix="h" testId="stat-sleep" />
+          <Stat label="Recovery" value={latest.recoveryScore} suffix="%" testId="stat-recovery" />
+        </div>
+        {hrvDeltaPct != null && (
+          <div className={`mt-3 text-[11px] font-medium ${hrvDeltaPct <= -0.2 ? "text-amber-400" : "text-muted-foreground"}`} data-testid="text-hrv-trend">
+            HRV trend: {hrvDeltaPct >= 0 ? "+" : ""}{(hrvDeltaPct * 100).toFixed(0)}% vs 7–14d baseline
+            {hrvDeltaPct <= -0.2 && " — recovery alert active"}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
 
 function ClientAssessmentsSection({ clientId }: { clientId: string }) {
   const { toast } = useToast();

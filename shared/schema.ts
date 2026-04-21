@@ -322,6 +322,13 @@ export const coachProfiles = pgTable("coach_profiles", {
   accentColorHex: text("accent_color_hex"),
   heroImageUrl: text("hero_image_url"),
   philosophy: text("philosophy"),
+  // Stripe trainer billing
+  billingTier: text("billing_tier").notNull().default("starter"), // starter | pro | business | scale
+  billingStatus: text("billing_status").notNull().default("inactive"), // inactive | trialing | active | past_due | canceled
+  stripeCustomerId: text("stripe_customer_id"),
+  stripeSubscriptionId: text("stripe_subscription_id"),
+  currentPeriodEnd: timestamp("current_period_end"),
+  clientSlotLimit: integer("client_slot_limit").notNull().default(5),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
@@ -828,4 +835,72 @@ export const ASSESSMENT_TYPES = [
 ] as const;
 export type AssessmentType = typeof ASSESSMENT_TYPES[number];
 export type BroadcastDelivery = typeof broadcastDeliveries.$inferSelect;
+
+// ── Wearables & biometrics ────────────────────────────────────────────────────
+export const WEARABLE_PROVIDERS = ["garmin", "whoop", "healthkit", "manual"] as const;
+export type WearableProvider = typeof WEARABLE_PROVIDERS[number];
+
+export const wearableConnections = pgTable("wearable_connections", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  provider: text("provider").notNull(),
+  status: text("status").notNull().default("connected"), // connected | disconnected | error
+  accessToken: text("access_token"),
+  refreshToken: text("refresh_token"),
+  expiresAt: timestamp("expires_at"),
+  externalUserId: text("external_user_id"),
+  lastSyncAt: timestamp("last_sync_at"),
+  lastError: text("last_error"),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (t) => [
+  unique("wearable_user_provider").on(t.userId, t.provider),
+]);
+
+export const insertWearableConnectionSchema = createInsertSchema(wearableConnections).omit({ id: true, createdAt: true });
+export type WearableConnection = typeof wearableConnections.$inferSelect;
+export type InsertWearableConnection = z.infer<typeof insertWearableConnectionSchema>;
+
+export const biometrics = pgTable("biometrics", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  source: text("source").notNull(), // garmin | whoop | healthkit | manual
+  recordedDate: text("recorded_date").notNull(), // YYYY-MM-DD
+  hrvMs: real("hrv_ms"),
+  restingHrBpm: integer("resting_hr_bpm"),
+  sleepHours: real("sleep_hours"),
+  recoveryScore: integer("recovery_score"), // 0-100
+  raw: jsonb("raw"),
+  syncedAt: timestamp("synced_at").defaultNow(),
+}, (t) => [
+  unique("biometrics_user_date_source").on(t.userId, t.recordedDate, t.source),
+]);
+
+export const insertBiometricSchema = createInsertSchema(biometrics).omit({ id: true, syncedAt: true });
+export type Biometric = typeof biometrics.$inferSelect;
+export type InsertBiometric = z.infer<typeof insertBiometricSchema>;
+
+// ── Trainer billing dunning history (D0/D3/D7 reminders) ──────────────────────
+export const billingDunningEvents = pgTable("billing_dunning_events", {
+  id: serial("id").primaryKey(),
+  coachUserId: text("coach_user_id").notNull(),
+  stripeInvoiceId: text("stripe_invoice_id"),
+  dayOffset: integer("day_offset").notNull(), // 0, 3, 7
+  notifiedAt: timestamp("notified_at").defaultNow(),
+}, (t) => [
+  unique("dunning_coach_invoice_day").on(t.coachUserId, t.stripeInvoiceId, t.dayOffset),
+]);
+
+export const insertBillingDunningEventSchema = createInsertSchema(billingDunningEvents).omit({ id: true, notifiedAt: true });
+export type BillingDunningEvent = typeof billingDunningEvents.$inferSelect;
+export type InsertBillingDunningEvent = z.infer<typeof insertBillingDunningEventSchema>;
+
+// Trainer billing tier catalogue (single source of truth used by client + server)
+export const TRAINER_TIERS = [
+  { id: "starter", name: "Starter", priceCents: 0, clientSlots: 5, blurb: "Try the platform with up to 5 athletes." },
+  { id: "pro", name: "Pro", priceCents: 4900, clientSlots: 25, blurb: "For growing coaches with active rosters." },
+  { id: "business", name: "Business", priceCents: 14900, clientSlots: 100, blurb: "Full feature set + bulk roster tools." },
+  { id: "scale", name: "Scale", priceCents: 39900, clientSlots: 9999, blurb: "White-glove tier — unlimited athletes." },
+] as const;
+export type TrainerTierId = typeof TRAINER_TIERS[number]["id"];
+
 

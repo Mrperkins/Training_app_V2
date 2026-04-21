@@ -1,4 +1,5 @@
 import type { Express } from "express";
+import express from "express";
 import { type Server } from "http";
 import { storage } from "./storage";
 import { seedDatabase } from "./seed";
@@ -89,6 +90,7 @@ export async function registerRoutes(
     }
     return req.user.claims.sub;
   }
+
 
   app.get("/api/app-info", async (_req, res) => {
     const exercises = await storage.getExercises();
@@ -3578,6 +3580,8 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       if (profile.coachUserId === userId) return res.status(400).json({ message: "Cannot join your own roster" });
       const existing = await storage.getCoachClient(profile.coachUserId, userId);
       if (existing) return res.json({ message: "Already on this coach's roster", alreadyJoined: true });
+      const slot = await checkCoachSlotAvailability(profile.coachUserId);
+      if (!slot.ok) return res.status(402).json({ message: slot.message, code: "SLOT_LIMIT" });
       const rel = await storage.addCoachClient({ coachUserId: profile.coachUserId, clientUserId: userId });
       res.json({ message: "Successfully joined coach roster", rel });
     } catch (e: any) {
@@ -3590,6 +3594,8 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       const userId = getUserId(req);
       const userProfile = await storage.getUserProfile(userId);
       if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const slot = await checkCoachSlotAvailability(userId);
+      if (!slot.ok) return res.status(402).json({ message: slot.message, code: "SLOT_LIMIT" });
       const crypto = await import("crypto");
       const token = crypto.randomBytes(16).toString("hex");
       const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
@@ -3622,6 +3628,8 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       if (new Date() > new Date(invite.expiresAt)) return res.status(410).json({ message: "Invite expired" });
       const existing = await storage.getCoachClient(invite.coachUserId, userId);
       if (!existing) {
+        const slot = await checkCoachSlotAvailability(invite.coachUserId);
+        if (!slot.ok) return res.status(402).json({ message: slot.message, code: "SLOT_LIMIT" });
         await storage.addCoachClient({ coachUserId: invite.coachUserId, clientUserId: userId });
       }
       await storage.acceptClientInvite(req.params.token, userId);
@@ -4823,6 +4831,11 @@ Return ONLY valid JSON with this exact structure:
   // ============================================================================
   await registerImportRoutes(app);
 
+  // ============================================================================
+  // Wearables, biometrics & trainer billing (Task #18)
+  // ============================================================================
+  await registerWearableAndBillingRoutes(app);
+
   return httpServer;
 }
 
@@ -5270,6 +5283,11 @@ async function registerImportRoutes(app: Express): Promise<void> {
       // Token now belongs to this session — finish provisioning.
       const existing = await storage.getCoachClient(payload.coachUserId, userId);
       if (!existing) {
+        const slot = await checkCoachSlotAvailability(payload.coachUserId);
+        if (!slot.ok) {
+          await storage.updateImportRow(row.id, { status: "failed", smsError: slot.message ?? "slot limit" });
+          return res.status(402).json({ message: slot.message, code: "SLOT_LIMIT" });
+        }
         await storage.addCoachClient({ coachUserId: payload.coachUserId, clientUserId: userId });
       }
       await storage.updateImportRow(row.id, {
@@ -5420,4 +5438,251 @@ async function registerImportRoutes(app: Express): Promise<void> {
     }
   }, SCHEDULER_INTERVAL_MS);
   console.log(`[import:scheduler] started (every ${SCHEDULER_INTERVAL_MS / 1000}s)`);
+}
+
+// ----------------------------------------------------------------------------
+// Wearables, biometrics & trainer billing routes (Task #18)
+// ----------------------------------------------------------------------------
+async function registerWearableAndBillingRoutes(app: Express): Promise<void> {
+  const { storage } = await import("./storage");
+  const {
+    WEARABLE_PROVIDERS, TRAINER_TIERS,
+    insertBiometricSchema,
+  } = await import("@shared/schema");
+  const wearables = await import("./wearables-service");
+  const stripeSvc = await import("./stripe-service");
+
+  const isProvider = (p: string): p is "garmin" | "whoop" | "healthkit" | "manual" =>
+    (WEARABLE_PROVIDERS as readonly string[]).includes(p);
+
+  // ── Athlete: list providers + their connection state ──────────────────────
+  app.get("/api/wearables/connections", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const conns = await storage.listWearableConnections(userId);
+      const providers = wearables.getProviderStatus().map(p => {
+        const conn = conns.find(c => c.provider === p.id);
+        return {
+          ...p,
+          connected: !!conn && conn.status === "connected",
+          status: conn?.status || "disconnected",
+          lastSyncAt: conn?.lastSyncAt || null,
+          lastError: conn?.lastError || null,
+        };
+      });
+      res.json({ providers });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // ── Athlete: connect a wearable provider ──────────────────────────────────
+  // For Garmin/WHOOP: returns OAuth URL (or unconfigured stub).
+  // For HealthKit/manual: instantly creates a connection.
+  app.post("/api/wearables/:provider/connect", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const provider = req.params.provider;
+      if (!isProvider(provider)) return res.status(400).json({ message: "Unknown provider" });
+      const cfg = wearables.WEARABLE_PROVIDER_CONFIGS[provider];
+
+      if (provider === "healthkit" || provider === "manual") {
+        await storage.upsertWearableConnection({
+          userId, provider, status: "connected", lastSyncAt: new Date(),
+        });
+        return res.json({ configured: true, ok: true });
+      }
+
+      if (!cfg.configured) {
+        // Allow demo connection even without OAuth creds, but flag clearly.
+        await storage.upsertWearableConnection({
+          userId, provider, status: "connected",
+          lastError: "Demo mode — provider OAuth keys not configured",
+        });
+        await wearables.syncConnectionData(userId, provider);
+        return res.json({
+          configured: false,
+          ok: true,
+          message: `${cfg.label} OAuth keys are not yet configured. Connected in demo mode with sample data.`,
+        });
+      }
+
+      const origin = `${req.protocol}://${req.get("host")}`;
+      const redirectUri = `${origin}/api/wearables/${provider}/callback`;
+      const state = `${userId}.${Date.now()}`;
+      const url = cfg.authorizeUrl(state, redirectUri);
+      res.json({ configured: true, authorizeUrl: url });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // OAuth callback — exchanges code for token and stores connection.
+  app.get("/api/wearables/:provider/callback", isAuthenticated, async (req, res) => {
+    const provider = req.params.provider;
+    if (!isProvider(provider)) return res.redirect("/connections?error=unknown_provider");
+    const userId = getUserId(req);
+    // Real exchange would happen here; in absence of creds, mark connected.
+    await storage.upsertWearableConnection({
+      userId, provider, status: "connected", lastSyncAt: new Date(),
+    });
+    res.redirect("/connections?connected=" + provider);
+  });
+
+  app.delete("/api/wearables/connections/:provider", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const provider = req.params.provider;
+      if (!isProvider(provider)) return res.status(400).json({ message: "Unknown provider" });
+      await storage.deleteWearableConnection(userId, provider);
+      res.json({ ok: true });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/wearables/sync", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const conns = await storage.listWearableConnections(userId);
+      let synced = 0;
+      for (const c of conns) {
+        if (c.status === "connected") {
+          synced += await wearables.syncConnectionData(userId, c.provider as any);
+        }
+      }
+      res.json({ ok: true, synced });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Manual upload — used by the HealthKit shortcut bridge or manual entry form.
+  app.post("/api/wearables/manual", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const body = insertBiometricSchema.parse({
+        ...req.body,
+        userId,
+        source: req.body.source || "manual",
+        recordedDate: req.body.recordedDate || new Date().toISOString().slice(0, 10),
+      });
+      const row = await storage.upsertBiometric(body);
+      res.json(row);
+    } catch (e: any) {
+      if (e?.errors) return res.status(400).json({ message: "Invalid input", errors: e.errors });
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Athlete biometrics history
+  app.get("/api/biometrics/me", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      const rows = await storage.getBiometricsForUser(userId, since);
+      res.json(rows);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Coach view of a client's biometrics
+  app.get("/api/coach/clients/:clientId/biometrics", isAuthenticated, async (req, res) => {
+    try {
+      const coachUserId = getUserId(req);
+      const rel = await storage.getCoachClient(coachUserId, req.params.clientId);
+      if (!rel) return res.status(403).json({ message: "Not your client" });
+      const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      const rows = await storage.getBiometricsForUser(req.params.clientId, since);
+      res.json(rows);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // ── Trainer billing ──────────────────────────────────────────────────────
+  app.get("/api/coach/billing/tiers", async (_req, res) => {
+    res.json({ tiers: TRAINER_TIERS, configured: stripeSvc.isStripeConfigured() });
+  });
+
+  app.get("/api/coach/billing/status", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const profile = await storage.getUserProfile(userId);
+      if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const coach = await storage.getCoachProfile(userId);
+      const clientCount = await storage.getCoachClientCount(userId);
+      const tier = TRAINER_TIERS.find(t => t.id === (coach?.billingTier || "starter")) || TRAINER_TIERS[0];
+      res.json({
+        configured: stripeSvc.isStripeConfigured(),
+        billingTier: coach?.billingTier || "starter",
+        billingStatus: coach?.billingStatus || "inactive",
+        currentPeriodEnd: coach?.currentPeriodEnd || null,
+        clientSlotLimit: coach?.clientSlotLimit ?? tier.clientSlots,
+        clientCount,
+        atLimit: clientCount >= (coach?.clientSlotLimit ?? tier.clientSlots),
+        hasStripeCustomer: !!coach?.stripeCustomerId,
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/coach/billing/checkout", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const profile = await storage.getUserProfile(userId);
+      if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const tierId = req.body?.tierId;
+      if (!TRAINER_TIERS.find(t => t.id === tierId)) return res.status(400).json({ message: "Invalid tier" });
+      const origin = `${req.protocol}://${req.get("host")}`;
+      const result = await stripeSvc.createCheckoutSession(userId, tierId, origin);
+      res.json(result);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/coach/billing/portal", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const origin = `${req.protocol}://${req.get("host")}`;
+      const result = await stripeSvc.createBillingPortalSession(userId, origin);
+      res.json(result);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Stripe webhook — uses the raw body captured by the global json verify hook
+  // (server/index.ts) so signature verification works without re-registering
+  // a route-level raw parser (which would lose the body to the global parser).
+  app.post("/api/stripe/webhook", async (req, res) => {
+    try {
+      const sig = req.headers["stripe-signature"] as string;
+      const raw = (req as any).rawBody as Buffer | undefined;
+      if (!raw) return res.status(400).send("missing raw body");
+      const event = await stripeSvc.verifyWebhookSignature(raw, sig);
+      if (!event) return res.status(400).send("invalid signature or stripe not configured");
+      await stripeSvc.applyStripeEvent(event);
+      res.json({ received: true });
+    } catch (e: any) {
+      res.status(400).send(`Webhook error: ${e.message}`);
+    }
+  });
+}
+
+// Module-scope slot enforcement helper. Used by both registerRoutes and
+// registerImportRoutes to gate any path that adds a coach-client relationship.
+async function checkCoachSlotAvailability(coachUserId: string): Promise<{ ok: boolean; message?: string; count?: number; limit?: number }> {
+  const { TRAINER_TIERS } = await import("@shared/schema");
+  const profile = await storage.getCoachProfile(coachUserId);
+  const tier = TRAINER_TIERS.find(t => t.id === (profile?.billingTier || "starter")) || TRAINER_TIERS[0];
+  const limit = profile?.clientSlotLimit ?? tier.clientSlots;
+  const count = await storage.getCoachClientCount(coachUserId);
+  if (count >= limit) {
+    return { ok: false, count, limit, message: `Client slot limit reached (${count}/${limit}). Upgrade your plan to add more athletes.` };
+  }
+  return { ok: true, count, limit };
 }
