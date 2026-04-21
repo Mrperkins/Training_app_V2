@@ -4834,7 +4834,7 @@ Return ONLY valid JSON with this exact structure:
   // ============================================================================
   // Wearables, biometrics & trainer billing (Task #18)
   // ============================================================================
-  await registerWearableAndBillingRoutes(app);
+  await registerWearableAndBillingRoutes(app, getUserId);
 
   return httpServer;
 }
@@ -5443,7 +5443,10 @@ async function registerImportRoutes(app: Express): Promise<void> {
 // ----------------------------------------------------------------------------
 // Wearables, biometrics & trainer billing routes (Task #18)
 // ----------------------------------------------------------------------------
-async function registerWearableAndBillingRoutes(app: Express): Promise<void> {
+async function registerWearableAndBillingRoutes(
+  app: Express,
+  getUserId: (req: any) => string,
+): Promise<void> {
   const { storage } = await import("./storage");
   const {
     WEARABLE_PROVIDERS, TRAINER_TIERS,
@@ -5451,6 +5454,7 @@ async function registerWearableAndBillingRoutes(app: Express): Promise<void> {
   } = await import("@shared/schema");
   const wearables = await import("./wearables-service");
   const stripeSvc = await import("./stripe-service");
+  const { log } = await import("./vite");
 
   const isProvider = (p: string): p is "garmin" | "whoop" | "healthkit" | "manual" =>
     (WEARABLE_PROVIDERS as readonly string[]).includes(p);

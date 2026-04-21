@@ -207,11 +207,14 @@ export default function CoachCommandCenter() {
         ) : (
           openAlerts.map(a => {
             const tone = toneFor(a.type);
-            const isBilling = a.type === "billing";
-            const clientName = isBilling
+            // Trainer-billing alerts (from Stripe dunning) carry payload.target === "trainer"
+            // and are coach-scoped (clientUserId === coachUserId); route them to /coach/billing.
+            // Client-billing alerts (from ruleBilling) keep the existing per-client routing.
+            const isTrainerBilling = a.type === "billing" && (a.payload as any)?.target === "trainer";
+            const clientName = isTrainerBilling
               ? "Trainer Billing"
               : (clientsQuery.data?.find(c => c.clientUserId === a.clientUserId)?.displayName || "Client");
-            const targetHref = isBilling ? "/coach/billing" : `/coach/client/${a.clientUserId}`;
+            const targetHref = isTrainerBilling ? "/coach/billing" : `/coach/client/${a.clientUserId}`;
             return (
               <Card
                 key={a.id}

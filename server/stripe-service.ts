@@ -378,7 +378,10 @@ async function emitBillingAlert(coachUserId: string, dayOffset: number, msg: str
       severity: dayOffset >= 7 ? "high" : "medium",
       message: `Trainer billing past due (D${dayOffset}): ${msg}`,
       suggestedAction: "Update payment method in /coach/billing",
-      payload: { dayOffset },
+      // target: "trainer" disambiguates from per-client billing alerts emitted
+      // by ruleBilling, so the Command Center can route trainer-billing
+      // separately to /coach/billing.
+      payload: { dayOffset, target: "trainer" as const },
       resolved: false,
     });
   } catch (e) {
