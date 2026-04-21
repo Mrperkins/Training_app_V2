@@ -55,7 +55,7 @@ function applyBrandColor(hex: string | null) {
   }
 }
 
-export const PENDING_COACH_SLUG_KEY = "liftiq_pending_coach_slug";
+export const PENDING_COACH_SLUG_KEY = "volt_pending_coach_slug";
 
 export const BRANDING_QUERY_KEY = ["/api/coach/branding"] as const;
 

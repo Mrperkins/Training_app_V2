@@ -29,8 +29,8 @@ export function useSubscription() {
 export function getTierLabel(tier: string): string {
   switch (tier) {
     case "free": return "Basic (Free)";
-    case "pro": return "LiftIQ Pro";
-    case "elite": return "LiftIQ Elite";
+    case "pro": return "VOLT Pro";
+    case "elite": return "VOLT Elite";
     case "lifetime": return "Lifetime Pass";
     default: return "Free";
   }

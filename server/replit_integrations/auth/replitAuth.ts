@@ -13,7 +13,7 @@ export const DEV_USER_ID = "dev-test-user";
 
 export const DEV_USER = {
   id: DEV_USER_ID,
-  email: "coach@liftiq.test",
+  email: "coach@volt.test",
   firstName: "Alex",
   lastName: "Coach",
   profileImageUrl: null,

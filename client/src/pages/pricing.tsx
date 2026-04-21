@@ -29,7 +29,7 @@ const tiers = [
   },
   {
     id: "pro",
-    name: "LiftIQ Pro",
+    name: "VOLT Pro",
     price: "$12.99",
     yearlyPrice: "$79.99/yr",
     period: "/month",
@@ -53,7 +53,7 @@ const tiers = [
   },
   {
     id: "elite",
-    name: "LiftIQ Elite",
+    name: "VOLT Elite",
     price: "$24.99",
     yearlyPrice: "$149.99/yr",
     period: "/month",
@@ -79,7 +79,7 @@ const lifetimeOption = {
   id: "lifetime",
   name: "Lifetime Pass",
   price: "$149.99",
-  description: "One-time payment for LiftIQ Pro features. Perfect for users who hate subscriptions.",
+  description: "One-time payment for VOLT Pro features. Perfect for users who hate subscriptions.",
   note: "Includes all Pro features. AI Video Coach (Elite) requires a monthly subscription to cover ongoing API costs.",
   icon: Crown,
   iconColor: "text-amber-500",
@@ -97,9 +97,9 @@ export default function Pricing() {
           <div className="max-w-6xl mx-auto flex items-center justify-between px-4 py-3">
             <div className="flex items-center gap-2.5 cursor-pointer" onClick={() => navigate("/")} data-testid="link-home-pricing">
               <div className="w-8 h-8 rounded-lg gradient-primary flex items-center justify-center shadow-sm">
-                <Dumbbell className="h-4 w-4 text-primary-foreground" />
+                <Zap className="h-4 w-4 text-primary-foreground" fill="currentColor" />
               </div>
-              <span className="font-extrabold text-lg tracking-tight">LiftIQ</span>
+              <span className="font-display text-xl tracking-wider">VOLT</span>
             </div>
             <div className="flex items-center gap-3">
               <a href="/login-choice" data-testid="button-login-pricing">
@@ -275,16 +275,16 @@ export default function Pricing() {
           <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
             <div className="flex items-center gap-2">
               <div className="w-6 h-6 rounded-md gradient-primary flex items-center justify-center">
-                <Dumbbell className="h-3 w-3 text-primary-foreground" />
+                <Zap className="h-3 w-3 text-primary-foreground" fill="currentColor" />
               </div>
-              <span className="font-bold text-sm">LiftIQ</span>
+              <span className="font-display text-base tracking-wider">VOLT</span>
             </div>
             <div className="flex items-center gap-6 text-xs text-muted-foreground">
               <a href="/privacy" className="hover:text-foreground transition-colors">Privacy Policy</a>
               <a href="/terms" className="hover:text-foreground transition-colors">Terms of Service</a>
             </div>
             <p className="text-xs text-muted-foreground">
-              &copy; {new Date().getFullYear()} LiftIQ. All rights reserved.
+              &copy; {new Date().getFullYear()} VOLT. All rights reserved.
             </p>
           </div>
         </footer>

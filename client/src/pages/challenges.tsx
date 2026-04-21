@@ -33,7 +33,7 @@ interface AdherenceData {
   badges: { id: string; name: string; description: string; unlocked: boolean; icon: string }[];
 }
 
-const STORAGE_KEY = "liftiq_challenges";
+const STORAGE_KEY = "volt_challenges";
 
 const iconMap: Record<string, typeof Trophy> = {
   Trophy,

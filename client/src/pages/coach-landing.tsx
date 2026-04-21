@@ -2,7 +2,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { useParams, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Dumbbell, ArrowRight, Star, CheckCircle2, Loader2 } from "lucide-react";
+import { Dumbbell, ArrowRight, Star, CheckCircle2, Loader2, Zap } from "lucide-react";
 import { useEffect, useState } from "react";
 import { applyBrandColor, PENDING_COACH_SLUG_KEY, BRANDING_QUERY_KEY, useBranding } from "@/lib/branding";
 import { useAuth } from "@/hooks/use-auth";
@@ -95,7 +95,7 @@ export default function CoachLanding() {
         <Dumbbell className="h-12 w-12 text-muted-foreground mb-4" />
         <h1 className="text-xl font-bold mb-2">Coach not found</h1>
         <p className="text-sm text-muted-foreground mb-6">This coaching page doesn't exist or has been removed.</p>
-        <Button variant="outline" onClick={() => setLocation("/")}>Go to LiftIQ</Button>
+        <Button variant="outline" onClick={() => setLocation("/")}>Go to VOLT</Button>
       </div>
     );
   }
@@ -130,7 +130,7 @@ export default function CoachLanding() {
               style={{ backgroundColor: primaryColor }}
               data-testid="div-coach-logo-placeholder"
             >
-              <Dumbbell className="h-10 w-10 text-white" />
+              <Zap className="h-10 w-10 text-white" fill="currentColor" />
             </div>
           )}
 
@@ -229,7 +229,7 @@ export default function CoachLanding() {
         <div className="text-center">
           <p className="text-[10px] text-muted-foreground">
             Powered by{" "}
-            <span className="font-semibold text-primary">LiftIQ</span>
+            <span className="font-semibold text-primary">VOLT</span>
           </p>
         </div>
       </div>

@@ -134,7 +134,7 @@ function EqualizerBars({ isPlaying }: { isPlaying: boolean }) {
 export default function WorkoutMusic() {
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string>(() => {
     try {
-      const saved = localStorage.getItem("liftiq_music_pref");
+      const saved = localStorage.getItem("volt_music_pref");
       if (saved) {
         const parsed = JSON.parse(saved);
         if (parsed?.playlistId) return parsed.playlistId;
@@ -151,7 +151,7 @@ export default function WorkoutMusic() {
   useEffect(() => {
     try {
       localStorage.setItem(
-        "liftiq_music_pref",
+        "volt_music_pref",
         JSON.stringify({
           playlistId: selectedPlaylistId,
           playlistName: selectedPlaylist.name,

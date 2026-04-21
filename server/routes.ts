@@ -47,7 +47,7 @@ export async function registerRoutes(
     }
     const existingCoach = await storage.getCoachProfile(DEV_USER_ID);
     if (!existingCoach) {
-      await storage.upsertCoachProfile({ coachUserId: DEV_USER_ID, businessName: "LiftIQ Demo Coaching", bio: "Dev test coach account" });
+      await storage.upsertCoachProfile({ coachUserId: DEV_USER_ID, businessName: "VOLT Demo Coaching", bio: "Dev test coach account" });
     }
     console.log("[dev] Dev user seeded:", DEV_USER_ID);
 
@@ -82,7 +82,7 @@ export async function registerRoutes(
     const exercises = await storage.getExercises();
     const programs = await storage.getPrograms();
     res.json({
-      name: "LiftIQ",
+      name: "VOLT",
       tagline: "Smart Fitness Tracking & AI Coaching",
       description: "A comprehensive fitness tracking app with evidence-based Powerbuilding and Fundamentals programs. Features AI-powered video coaching with real-time form analysis, smart progressive overload, recovery guidance, volume tracking, body composition analysis, nutrition logging, and gamified challenges.",
       version: "1.0.0",

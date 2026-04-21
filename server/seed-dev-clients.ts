@@ -78,7 +78,7 @@ export async function seedDummyClients(
     const firstName = FIRST_NAMES[i % FIRST_NAMES.length];
     const lastName = LAST_NAMES[i % LAST_NAMES.length];
     const userId = `dev-dummy-client-${String(i + 1).padStart(3, "0")}`;
-    const email = `${firstName.toLowerCase()}.${lastName.toLowerCase()}${i + 1}@demo.liftiq.app`;
+    const email = `${firstName.toLowerCase()}.${lastName.toLowerCase()}${i + 1}@demo.volt.app`;
 
     // 1. Auth user
     await authStorage.upsertUser({

@@ -9,9 +9,9 @@ export default function Landing() {
         <div className="max-w-6xl mx-auto flex items-center justify-between px-4 py-3">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg gradient-primary flex items-center justify-center shadow-sm">
-              <Dumbbell className="h-4 w-4 text-primary-foreground" />
+              <Zap className="h-4 w-4 text-primary-foreground" fill="currentColor" />
             </div>
-            <span className="font-extrabold text-lg tracking-tight">LiftIQ</span>
+            <span className="font-display text-xl tracking-wider">VOLT</span>
           </div>
           <div className="flex items-center gap-3">
             <a href="/pricing" data-testid="link-pricing-nav">
@@ -157,7 +157,7 @@ export default function Landing() {
             Ready to Transform Your Training?
           </h2>
           <p className="text-muted-foreground mb-8 max-w-md mx-auto">
-            Join LiftIQ — whether you're here to train or to coach.
+            Join VOLT — whether you're here to train or to coach.
           </p>
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
             <a href="/api/login?intent=athlete" data-testid="button-cta-athlete">
@@ -182,9 +182,9 @@ export default function Landing() {
         <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-2">
             <div className="w-6 h-6 rounded-md gradient-primary flex items-center justify-center">
-              <Dumbbell className="h-3 w-3 text-primary-foreground" />
+              <Zap className="h-3 w-3 text-primary-foreground" fill="currentColor" />
             </div>
-            <span className="font-bold text-sm">LiftIQ</span>
+            <span className="font-display text-base tracking-wider">VOLT</span>
           </div>
           <div className="flex items-center gap-6 text-xs text-muted-foreground">
             <a href="/pricing" className="hover:text-foreground transition-colors">Pricing</a>
@@ -192,7 +192,7 @@ export default function Landing() {
             <a href="/terms" className="hover:text-foreground transition-colors">Terms of Service</a>
           </div>
           <p className="text-xs text-muted-foreground">
-            &copy; {new Date().getFullYear()} LiftIQ. All rights reserved.
+            &copy; {new Date().getFullYear()} VOLT. All rights reserved.
           </p>
         </div>
       </footer>

@@ -245,7 +245,7 @@ function getCurrentMonthKey(): string {
 function StreakFreezeCard() {
   const { toast } = useToast();
   const monthKey = getCurrentMonthKey();
-  const storageKey = `liftiq_freezes_${monthKey}`;
+  const storageKey = `volt_freezes_${monthKey}`;
   const [freezesUsed, setFreezesUsed] = useState<number>(() => {
     const stored = localStorage.getItem(storageKey);
     return stored ? parseInt(stored, 10) : 0;

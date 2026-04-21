@@ -773,7 +773,7 @@ export default function Workout() {
 
   if (showShareCard && finishWorkoutMutation.isSuccess) {
     const handleShareSummary = async () => {
-      const text = `Just crushed my workout! ${durationMin} min | ${totalVolume.toLocaleString()} lbs | ${totalReps} reps #LiftIQ`;
+      const text = `Just crushed my workout! ${durationMin} min | ${totalVolume.toLocaleString()} lbs | ${totalReps} reps #VOLT`;
       try {
         await navigator.clipboard.writeText(text);
         toast({ title: "Workout summary copied to clipboard!" });

@@ -3,7 +3,7 @@ import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { ThemeProvider, useTheme } from "@/lib/theme";
+import { ThemeProvider } from "@/lib/theme";
 import { useAuth } from "@/hooks/use-auth";
 import { ErrorBoundary } from "@/components/error-boundary";
 import NotFound from "@/pages/not-found";
@@ -28,7 +28,7 @@ import RecordsPage from "@/pages/records";
 import NutritionPage from "@/pages/nutrition";
 import ReportCardPage from "@/pages/report-card";
 import {
-  Dumbbell, BarChart3, Sun, Moon, User, Loader2,
+  Dumbbell, BarChart3, Zap, User, Loader2,
   Settings, BookOpen, Users, Briefcase,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -100,27 +100,12 @@ function Router() {
   );
 }
 
-function ThemeToggle() {
-  const { theme, toggleTheme } = useTheme();
-  return (
-    <Button
-      variant="ghost"
-      size="icon"
-      onClick={toggleTheme}
-      className="rounded-full h-9 w-9 transition-all duration-200"
-      data-testid="button-theme-toggle"
-    >
-      {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-    </Button>
-  );
-}
-
 function LoadingScreen() {
   return (
     <div className="min-h-screen bg-background flex items-center justify-center">
       <div className="flex flex-col items-center gap-3">
         <div className="w-12 h-12 rounded-xl gradient-primary flex items-center justify-center shadow-lg">
-          <Dumbbell className="h-6 w-6 text-primary-foreground" />
+          <Zap className="h-6 w-6 text-primary-foreground" fill="currentColor" />
         </div>
         <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
       </div>
@@ -241,7 +226,7 @@ function BrandedHeader({
   user: { firstName?: string | null; profileImageUrl?: string | null };
 }) {
   const { branding } = useBranding();
-  const appName = branding?.businessName || "LiftIQ";
+  const appName = branding?.businessName || "VOLT";
   return (
     <div className="max-w-lg mx-auto flex items-center justify-between gap-2 px-4 py-2.5">
       <Link href="/">
@@ -250,10 +235,10 @@ function BrandedHeader({
             <img src={branding.logoUrl} alt={appName} className="w-8 h-8 rounded-lg object-cover" />
           ) : (
             <div className="w-8 h-8 rounded-lg gradient-primary flex items-center justify-center shadow-sm">
-              <Dumbbell className="h-4 w-4 text-primary-foreground" />
+              <Zap className="h-4 w-4 text-primary-foreground" fill="currentColor" />
             </div>
           )}
-          <span className="font-extrabold text-base tracking-tight" data-testid="text-app-name">
+          <span className="font-display text-xl tracking-wider" data-testid="text-app-name">
             {appName}
           </span>
         </div>
@@ -275,7 +260,6 @@ function BrandedHeader({
             </Button>
           </Link>
         )}
-        <ThemeToggle />
       </div>
     </div>
   );
@@ -294,7 +278,7 @@ function CoachHeader({
     staleTime: 5 * 60 * 1000,
   });
 
-  const appName = coachProfile?.businessName || "LiftIQ Coach";
+  const appName = coachProfile?.businessName || "VOLT TRAINER";
 
   return (
     <div className="max-w-lg mx-auto flex items-center justify-between gap-2 px-4 py-2.5">
@@ -313,7 +297,7 @@ function CoachHeader({
           )}
           <div className="flex flex-col">
             <span
-              className="font-extrabold text-base tracking-tight leading-none"
+              className="font-display text-xl tracking-wider leading-none"
               data-testid="text-coach-app-name"
             >
               {appName}
@@ -341,7 +325,6 @@ function CoachHeader({
             </Button>
           </Link>
         )}
-        <ThemeToggle />
       </div>
     </div>
   );

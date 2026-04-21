@@ -7,9 +7,9 @@ export default function LoginChoice() {
       <nav className="flex items-center justify-between px-5 py-4 border-b border-border/30">
         <a href="/" className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-lg gradient-primary flex items-center justify-center shadow-sm">
-            <Dumbbell className="h-4 w-4 text-primary-foreground" />
+            <Zap className="h-4 w-4 text-primary-foreground" fill="currentColor" />
           </div>
-          <span className="font-extrabold text-lg tracking-tight">LiftIQ</span>
+          <span className="font-display text-xl tracking-wider">VOLT</span>
         </a>
         <a href="/" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
           Back
@@ -20,7 +20,7 @@ export default function LoginChoice() {
         <div className="w-full max-w-lg">
           <div className="text-center mb-10">
             <h1 className="text-3xl font-extrabold tracking-tight mb-2">
-              How are you using LiftIQ?
+              How are you using VOLT?
             </h1>
             <p className="text-muted-foreground">
               Choose your experience to get started.
@@ -113,7 +113,7 @@ export default function LoginChoice() {
 
       <footer className="border-t border-border/30 py-5 px-4 text-center">
         <p className="text-xs text-muted-foreground">
-          &copy; {new Date().getFullYear()} LiftIQ. All rights reserved.{" "}
+          &copy; {new Date().getFullYear()} VOLT. All rights reserved.{" "}
           <a href="/privacy" className="hover:text-foreground transition-colors">Privacy</a>
           {" · "}
           <a href="/terms" className="hover:text-foreground transition-colors">Terms</a>

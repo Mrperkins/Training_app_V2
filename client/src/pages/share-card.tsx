@@ -76,7 +76,7 @@ function drawCardToCanvas(
   ctx.fillStyle = "#ffffff";
   ctx.font = "bold 28px system-ui, -apple-system, sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText("LiftIQ", w / 2, 60);
+  ctx.fillText("VOLT", w / 2, 60);
 
   ctx.strokeStyle = "rgba(255,255,255,0.15)";
   ctx.lineWidth = 1;
@@ -189,7 +189,7 @@ function drawCardToCanvas(
   ctx.fillStyle = "rgba(255,255,255,0.25)";
   ctx.font = "400 12px system-ui, -apple-system, sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText("Powered by LiftIQ", w / 2, h - 30);
+  ctx.fillText("Powered by VOLT", w / 2, h - 30);
 
   return canvas;
 }
@@ -224,7 +224,7 @@ export default function ShareCard() {
     if (!stats) return;
     const canvas = drawCardToCanvas(stats, dateStr);
     const link = document.createElement("a");
-    link.download = "liftiq-workout.png";
+    link.download = "volt-workout.png";
     link.href = canvas.toDataURL("image/png");
     link.click();
   };
@@ -235,8 +235,8 @@ export default function ShareCard() {
     try {
       const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/png"));
       if (blob && navigator.share) {
-        const file = new File([blob], "liftiq-workout.png", { type: "image/png" });
-        await navigator.share({ files: [file], title: "LiftIQ Workout" });
+        const file = new File([blob], "volt-workout.png", { type: "image/png" });
+        await navigator.share({ files: [file], title: "VOLT Workout" });
       } else {
         handleDownload();
       }
@@ -281,8 +281,8 @@ export default function ShareCard() {
           >
             <div className="text-center space-y-1 mb-6">
               <div className="flex items-center justify-center gap-2 mb-2">
-                <Dumbbell className="h-5 w-5" />
-                <span className="font-bold text-lg">LiftIQ</span>
+                <Zap className="h-5 w-5" fill="currentColor" />
+                <span className="font-display text-xl tracking-wider">VOLT</span>
               </div>
               <div className="h-px bg-white/15 mx-4" />
               <div className="pt-3">
@@ -338,7 +338,7 @@ export default function ShareCard() {
               </div>
             </div>
 
-            <p className="text-center text-xs text-white/25 mt-6">Powered by LiftIQ</p>
+            <p className="text-center text-xs text-white/25 mt-6">Powered by VOLT</p>
           </div>
         </CardContent>
       </Card>

@@ -1,11 +1,11 @@
 {
-  "name": "LiftIQ - Smart Fitness Tracking",
-  "short_name": "LiftIQ",
-  "description": "AI-powered fitness tracking with video coaching, smart progression, and recovery guidance",
+  "name": "VOLT — Train Smarter. Coach Sharper.",
+  "short_name": "VOLT",
+  "description": "AI-powered training for athletes and trainers. Adaptive workouts, form analysis, progressive overload, and a Coach Command Center.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0a0c10",
-  "theme_color": "#0a0c10",
+  "background_color": "#06060A",
+  "theme_color": "#06060A",
   "orientation": "portrait",
   "categories": ["fitness", "health", "sports"],
   "icons": [

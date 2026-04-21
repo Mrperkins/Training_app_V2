@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -120,15 +120,28 @@
 }
 
 .gradient-primary {
-  background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--primary) / 0.8));
+  background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--primary) / 0.75));
 }
 
 .gradient-hero {
-  background: linear-gradient(135deg, hsl(220 20% 6%), hsl(220 20% 14%));
+  background: radial-gradient(circle at top, hsl(73 100% 50% / 0.06), transparent 60%), hsl(240 25% 3%);
 }
 
 .dark .gradient-hero {
-  background: linear-gradient(135deg, hsl(220 20% 3%), hsl(220 20% 8%));
+  background: radial-gradient(circle at top, hsl(73 100% 50% / 0.08), transparent 60%), hsl(240 25% 3%);
+}
+
+/* VOLT typography helpers — Bebas Neue display + DM Sans body. */
+.font-display {
+  font-family: var(--font-display);
+  letter-spacing: 0.04em;
+}
+
+.stat-number {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  font-weight: 400;
 }
 
 .premium-card {
@@ -147,69 +160,77 @@
   transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.stat-number {
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
-  font-weight: 700;
-}
-
-/* LIGHT MODE */
+/* VOLT THEME — dark-only.
+   Token map (mockups → CSS):
+     bg       #06060A  → 240 25% 3%
+     surface  #0C0C12  → 240 16% 6%
+     surfaceB #111118  → 240 13% 8%
+     surfaceC #16161E  → 240 13% 11%
+     border   #1C1C26  → 240 14% 13%
+     borderB  #252530  → 240 12% 17%
+     volt     #C8FF00  → 73 100% 50%
+     voltDim  #5C7500  → 74 100% 23%
+     white    #EEEEF3  → 240 17% 94%
+     offwhite #B8B8C4  → 240 8% 75%
+     gray     #68687A  → 240 8% 44%
+*/
 :root {
-  --button-outline: rgba(0,0,0, .10);
-  --badge-outline: rgba(0,0,0, .05);
+  --button-outline: rgba(255,255,255, .10);
+  --badge-outline: rgba(255,255,255, .05);
 
-  --opaque-button-border-intensity: -8;
+  --opaque-button-border-intensity: 9;
 
-  --elevate-1: rgba(0,0,0, .03);
-  --elevate-2: rgba(0,0,0, .08);
+  --elevate-1: rgba(255,255,255, .04);
+  --elevate-2: rgba(255,255,255, .09);
 
-  --background: 222 25% 94%;
-  --foreground: 222 30% 10%;
-  --border: 222 18% 86%;
+  --background: 240 25% 3%;
+  --foreground: 240 17% 94%;
+  --border: 240 14% 13%;
 
-  --card: 0 0% 100%;
-  --card-foreground: 222 30% 10%;
-  --card-border: 222 18% 88%;
+  --card: 240 16% 6%;
+  --card-foreground: 240 17% 94%;
+  --card-border: 240 14% 13%;
 
-  --sidebar: 222 30% 12%;
-  --sidebar-foreground: 220 14% 90%;
-  --sidebar-border: 222 25% 18%;
-  --sidebar-primary: 48 96% 50%;
-  --sidebar-primary-foreground: 222 30% 8%;
-  --sidebar-accent: 222 25% 18%;
-  --sidebar-accent-foreground: 220 14% 90%;
-  --sidebar-ring: 48 96% 50%;
+  --sidebar: 240 25% 3%;
+  --sidebar-foreground: 240 8% 75%;
+  --sidebar-border: 240 14% 13%;
+  --sidebar-primary: 73 100% 50%;
+  --sidebar-primary-foreground: 240 25% 3%;
+  --sidebar-accent: 240 13% 11%;
+  --sidebar-accent-foreground: 240 17% 94%;
+  --sidebar-ring: 73 100% 50%;
 
-  --popover: 0 0% 100%;
-  --popover-foreground: 222 30% 10%;
-  --popover-border: 222 18% 86%;
+  --popover: 240 13% 8%;
+  --popover-foreground: 240 17% 94%;
+  --popover-border: 240 14% 13%;
 
-  --primary: 48 96% 50%;
-  --primary-foreground: 222 30% 8%;
+  --primary: 73 100% 50%;
+  --primary-foreground: 240 25% 3%;
 
-  --secondary: 222 15% 88%;
-  --secondary-foreground: 222 25% 16%;
+  --secondary: 240 13% 11%;
+  --secondary-foreground: 240 8% 75%;
 
-  --muted: 222 15% 90%;
-  --muted-foreground: 222 10% 46%;
+  --muted: 240 13% 8%;
+  --muted-foreground: 240 8% 44%;
 
-  --accent: 222 15% 90%;
-  --accent-foreground: 222 25% 16%;
+  --accent: 240 12% 17%;
+  --accent-foreground: 240 17% 94%;
 
-  --destructive: 0 72% 51%;
+  --destructive: 0 100% 62%;
   --destructive-foreground: 0 0% 100%;
 
-  --input: 222 15% 82%;
-  --ring: 48 96% 50%;
-  --chart-1: 48 96% 50%;
-  --chart-2: 173 58% 39%;
-  --chart-3: 220 70% 50%;
-  --chart-4: 280 65% 60%;
-  --chart-5: 340 75% 55%;
+  --input: 240 14% 13%;
+  --ring: 73 100% 50%;
+  --chart-1: 73 100% 50%;
+  --chart-2: 156 100% 40%;
+  --chart-3: 215 100% 62%;
+  --chart-4: 260 100% 70%;
+  --chart-5: 36 91% 56%;
 
-  --font-sans: 'Inter', sans-serif;
-  --font-serif: Georgia, serif;
-  --font-mono: Menlo, monospace;
+  --font-display: 'Bebas Neue', 'DM Sans', sans-serif;
+  --font-sans: 'DM Sans', system-ui, sans-serif;
+  --font-serif: 'DM Sans', serif;
+  --font-mono: 'DM Sans', monospace;
   --radius: .5rem;
   --shadow-2xs: 0px 1px 2px 0px hsl(220 14% 10% / 0.04);
   --shadow-xs: 0px 1px 3px 0px hsl(220 14% 10% / 0.06);
@@ -238,6 +259,7 @@
   --destructive-border: hsl(from hsl(var(--destructive)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
 }
 
+/* .dark mirrors :root — VOLT is dark-only. Class kept for shadcn compatibility. */
 .dark {
   --button-outline: rgba(255,255,255, .10);
   --badge-outline: rgba(255,255,255, .05);
@@ -247,49 +269,49 @@
   --elevate-1: rgba(255,255,255, .04);
   --elevate-2: rgba(255,255,255, .09);
 
-  --background: 220 20% 5%;
-  --foreground: 220 14% 92%;
-  --border: 220 15% 12%;
+  --background: 240 25% 3%;
+  --foreground: 240 17% 94%;
+  --border: 240 14% 13%;
 
-  --card: 220 18% 8%;
-  --card-foreground: 220 14% 92%;
-  --card-border: 220 15% 12%;
+  --card: 240 16% 6%;
+  --card-foreground: 240 17% 94%;
+  --card-border: 240 14% 13%;
 
-  --sidebar: 220 20% 4%;
-  --sidebar-foreground: 220 14% 85%;
-  --sidebar-border: 220 15% 10%;
-  --sidebar-primary: 48 96% 50%;
-  --sidebar-primary-foreground: 220 20% 5%;
-  --sidebar-accent: 220 15% 10%;
-  --sidebar-accent-foreground: 220 14% 90%;
-  --sidebar-ring: 48 96% 50%;
+  --sidebar: 240 25% 3%;
+  --sidebar-foreground: 240 8% 75%;
+  --sidebar-border: 240 14% 13%;
+  --sidebar-primary: 73 100% 50%;
+  --sidebar-primary-foreground: 240 25% 3%;
+  --sidebar-accent: 240 13% 11%;
+  --sidebar-accent-foreground: 240 17% 94%;
+  --sidebar-ring: 73 100% 50%;
 
-  --popover: 220 18% 8%;
-  --popover-foreground: 220 14% 92%;
-  --popover-border: 220 15% 12%;
+  --popover: 240 13% 8%;
+  --popover-foreground: 240 17% 94%;
+  --popover-border: 240 14% 13%;
 
-  --primary: 48 96% 50%;
-  --primary-foreground: 220 20% 5%;
+  --primary: 73 100% 50%;
+  --primary-foreground: 240 25% 3%;
 
-  --secondary: 220 15% 12%;
-  --secondary-foreground: 220 14% 85%;
+  --secondary: 240 13% 11%;
+  --secondary-foreground: 240 8% 75%;
 
-  --muted: 220 15% 10%;
-  --muted-foreground: 220 10% 50%;
+  --muted: 240 13% 8%;
+  --muted-foreground: 240 8% 44%;
 
-  --accent: 220 15% 12%;
-  --accent-foreground: 220 14% 90%;
+  --accent: 240 12% 17%;
+  --accent-foreground: 240 17% 94%;
 
-  --destructive: 0 72% 51%;
+  --destructive: 0 100% 62%;
   --destructive-foreground: 0 0% 100%;
 
-  --input: 220 15% 15%;
-  --ring: 48 96% 50%;
-  --chart-1: 48 96% 50%;
-  --chart-2: 173 58% 39%;
-  --chart-3: 220 70% 55%;
-  --chart-4: 280 65% 60%;
-  --chart-5: 340 75% 55%;
+  --input: 240 14% 13%;
+  --ring: 73 100% 50%;
+  --chart-1: 73 100% 50%;
+  --chart-2: 156 100% 40%;
+  --chart-3: 215 100% 62%;
+  --chart-4: 260 100% 70%;
+  --chart-5: 36 91% 56%;
 
   --shadow-2xs: 0px 1px 2px 0px hsl(0 0% 0% / 0.20);
   --shadow-xs: 0px 1px 3px 0px hsl(0 0% 0% / 0.30);

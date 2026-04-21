@@ -1,9 +1,17 @@
-# LiftIQ - Fitness Tracking App
+# VOLT - Fitness Tracking App
 
 ## Overview
 A comprehensive fitness tracking app with evidence-based Powerbuilding and Fundamentals programs. Features AI-powered video coaching with real-time form analysis, smart progressive overload, recovery guidance, volume tracking, body composition analysis, nutrition logging, and gamified challenges.
 
 ## Recent Changes
+- **Apr 21 2026 (Task #7 — VOLT Visual Rebrand)**: Full rebrand from LiftIQ to VOLT.
+  - Theme tokens repainted to VOLT palette in `client/src/index.css`: bg `#06060A`, surface `#0C0C12`, surfaceB `#111118`, surfaceC `#16161E`, border `#1C1C26`, primary/volt `#C8FF00`, foreground `#EEEEF3`, muted-foreground `#68687A`. Both `:root` and `.dark` mirror the same VOLT dark values; the experience is dark-only (theme toggle removed from headers, `ThemeProvider` reduced to a no-op for backward compatibility).
+  - Typography: Bebas Neue (display/wordmark/stat numbers) + DM Sans (body) loaded in `client/index.html` and `client/src/index.css`. New `--font-display` token and `font-display` Tailwind family + `.font-display` / updated `.stat-number` utility classes.
+  - Wordmark: Dumbbell icon swapped to filled `Zap` (bolt) lucide icon for the brand mark; "LiftIQ" → "VOLT" / "VOLT TRAINER" set with `font-display text-xl tracking-wider` in both athlete and coach app shells (`client/src/App.tsx`).
+  - All "LiftIQ"/"liftiq" references swept across source via `sed`: pricing tiers, landing/login-choice/coach-landing footers, terms/privacy copy, share-card canvas + hashtag, server seed/auth/routes, manifest.json, sw.js cache name, html title/og/twitter meta, theme-color `#06060A`, plus localStorage keys (`volt_music_pref`, `volt_challenges`, `volt_freezes_*`, `volt_pending_coach_slug`).
+  - DB rebrand: existing seeded `coach_profiles.business_name` rows updated from "LiftIQ Demo Coaching" → "VOLT Demo Coaching" via SQL.
+  - White-label override path preserved: `branding.tsx` still substitutes the coach's `businessName` / `logoUrl` over the VOLT default in `BrandedHeader`.
+  - **Out of scope (left for downstream tasks):** the canonical mockup-pixel-faithful screen rebuilds (athlete v5, trainer v3, workout/post-rating) ship in Tasks #8–#13. Hard-coded amber/yellow accents on individual cards (e.g. coach-dashboard "Add a Client") are intentionally left for those rebuilds.
 - **Feb 22 2026 (Session 13 - Exercise Customization)**: Workout plan customization with evidence-based exercise substitutions:
   - Schema: Added exerciseSwaps table (userId, userProgramId, programExerciseId, originalExerciseId, replacementExerciseId, reason)
   - Backend: GET/POST/DELETE /api/user-programs/:id/swaps endpoints for persistent swap management
@@ -34,7 +42,7 @@ A comprehensive fitness tracking app with evidence-based Powerbuilding and Funda
 - **Feb 22 2026 (Session 10)**: Added 6 new features - Custom Program Builder, Recovery & Wellness Score, Gamified Challenges, Dynamic Workout Music, AI Spotter Mode, Progress Comparison
 - **Feb 22 2026 (Session 9)**: Added 10 features - Calendar View, Exercise Swap, Workout Notes, Confetti, Streak Freeze, Warm-up/Cool-down, Voice Coach, Form Cues, Workout Share
 - **Feb 22 2026 (Session 8)**: Added 8 new features - Rest Timer Enhancement, Personal Records Board, Report Cards, Exercise Library Enhancement, Social Sharing, Superset Support, Nutrition Logging
-- **Feb 22 2026 (Session 7)**: Renamed app to LiftIQ, added AI Program Builder and Analytics page
+- **Feb 22 2026 (Session 7)**: Renamed app to VOLT, added AI Program Builder and Analytics page
 - **Feb 21 2026 (Session 6)**: Added Body Recomp Quest with gamification and AI photo analysis
 - **Feb 21 2026 (Session 5)**: Added Profile page with guided questionnaire and macro calculator
 - **Feb 15 2026 (Session 4)**: Added Creatine Saturation Tracker

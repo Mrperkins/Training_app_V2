@@ -1,4 +1,4 @@
-const CACHE_NAME = 'liftiq-v1';
+const CACHE_NAME = 'volt-v1';
 const STATIC_ASSETS = [
   '/',
   '/manifest.json',
