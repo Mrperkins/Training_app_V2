@@ -2471,6 +2471,71 @@ Use evidence-based exercise selection. Include compound movements first, then is
     notes: z.string().max(2000).optional().default(""),
   }).passthrough();
 
+  const NASM_CHECK_IDS = [
+    "feetTurnOut", "kneesMoveInward", "lowBackArches",
+    "armsFallForward", "shouldersElevate", "headForward",
+  ] as const;
+  const nasmResultSchema = z.object({
+    feetTurnOut: z.boolean(),
+    kneesMoveInward: z.boolean(),
+    lowBackArches: z.boolean(),
+    armsFallForward: z.boolean(),
+    shouldersElevate: z.boolean(),
+    headForward: z.boolean(),
+    notes: z.string().max(2000).optional().default(""),
+  }).passthrough();
+
+  const FMS_PATTERNS = [
+    "Deep Squat", "Hurdle Step", "Inline Lunge",
+    "Shoulder Mobility", "Active Straight-Leg Raise",
+    "Trunk Stability Push-up", "Rotary Stability",
+  ] as const;
+  const fmsScoreSchema = z.number().int().min(0).max(3);
+  const fmsResultSchema = z.object({
+    scores: z.record(fmsScoreSchema).refine(
+      (v) => FMS_PATTERNS.every((p) => typeof v[p] === "number"),
+      "All 7 FMS patterns must be scored",
+    ),
+    pain: z.record(z.boolean()),
+    total: z.number().int().min(0).max(21).optional(),
+  }).passthrough();
+
+  const ybCm = z.number().min(0).max(200);
+  const ybSideSchema = z.object({
+    anterior: z.union([ybCm, z.string()]).optional(),
+    posteromedial: z.union([ybCm, z.string()]).optional(),
+    posterolateral: z.union([ybCm, z.string()]).optional(),
+  });
+  const yBalanceResultSchema = z.object({
+    limbLengthCm: z.union([ybCm, z.string()]).optional(),
+    left: ybSideSchema,
+    right: ybSideSchema,
+  }).passthrough();
+
+  const ROM_JOINT_IDS = [
+    "shoulderFlexL", "shoulderFlexR",
+    "hipFlexL", "hipFlexR",
+    "ankleDorsiL", "ankleDorsiR",
+    "thoracicRotL", "thoracicRotR",
+  ] as const;
+  const romDegree = z.union([z.number().min(0).max(360), z.literal("")]);
+  const romResultSchema = z.object({
+    values: z.record(romDegree).refine(
+      (v) => ROM_JOINT_IDS.every((j) => j in v),
+      "All ROM joints must be present",
+    ),
+  }).passthrough();
+
+  const adaptiveResultSchema = z.object({
+    classification: z.enum([
+      "none", "mobility_lower", "mobility_upper", "wheelchair",
+      "amputee", "vision", "hearing", "neurological", "other",
+    ]),
+    accommodations: z.string().max(2000).optional().default(""),
+    equipment: z.string().max(2000).optional().default(""),
+    contraindications: z.string().max(2000).optional().default(""),
+  }).passthrough();
+
   app.get("/api/assessments", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
@@ -2499,9 +2564,30 @@ Use evidence-based exercise selection. Include compound movements first, then is
       const type = assessmentTypeSchema.parse(req.params.type);
       const body = upsertAssessmentSchema.parse(req.body);
 
-      let resultJson = body.resultJson;
+      let resultJson: Record<string, unknown> = body.resultJson;
       let contraindications = body.contraindications;
       let hasDisqualifier = body.hasDisqualifier;
+
+      // Per-assessment server-side validation: each type has a strict schema for
+      // required fields/ranges so the client can't persist arbitrary payloads.
+      switch (type) {
+        case "nasm_opt":
+          resultJson = nasmResultSchema.parse(body.resultJson);
+          break;
+        case "fms":
+          resultJson = fmsResultSchema.parse(body.resultJson);
+          break;
+        case "y_balance":
+          resultJson = yBalanceResultSchema.parse(body.resultJson);
+          break;
+        case "rom":
+          resultJson = romResultSchema.parse(body.resultJson);
+          break;
+        case "adaptive":
+          resultJson = adaptiveResultSchema.parse(body.resultJson);
+          break;
+        // parq_plus handled below with its own re-derivation logic.
+      }
 
       // Server-side derivation for medically gated assessments. Never trust the
       // client to set hasDisqualifier on PAR-Q+ — recompute from validated answers.

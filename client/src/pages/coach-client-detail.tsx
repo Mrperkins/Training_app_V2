@@ -586,16 +586,19 @@ export default function CoachClientDetail() {
 
       <ClientNsvStrip clientId={clientId} />
 
-      <ClientAssessmentsSection clientId={clientId} />
-
       <Tabs defaultValue="plan" className="w-full" data-testid="tabs-client-detail">
-      <TabsList className="grid grid-cols-2 w-full mb-3">
+      <TabsList className="grid grid-cols-3 w-full mb-3">
         <TabsTrigger value="plan" data-testid="tab-plan">Plan</TabsTrigger>
-        <TabsTrigger value="auto-progression" data-testid="tab-auto-progression">Auto-Progression</TabsTrigger>
+        <TabsTrigger value="biometrics" data-testid="tab-biometrics">Biometrics</TabsTrigger>
+        <TabsTrigger value="auto-progression" data-testid="tab-auto-progression">Progression</TabsTrigger>
       </TabsList>
 
       <TabsContent value="auto-progression" className="space-y-4 mt-0">
         <ClientAutoProgression clientUserId={clientId} />
+      </TabsContent>
+
+      <TabsContent value="biometrics" className="space-y-4 mt-0">
+        <ClientAssessmentsSection clientId={clientId} />
       </TabsContent>
 
       <TabsContent value="plan" className="space-y-4 mt-0">

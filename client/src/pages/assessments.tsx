@@ -18,11 +18,16 @@ import {
 
 type AssessmentType = "nasm_opt" | "fms" | "parq_plus" | "y_balance" | "rom" | "adaptive";
 
+type AssessmentResultJson = Record<string, unknown> & {
+  summary?: string;
+  notes?: string;
+};
+
 interface ClinicalAssessment {
   id: number;
   userId: string;
   assessmentType: AssessmentType;
-  resultJson: any;
+  resultJson: AssessmentResultJson;
   contraindications: string[];
   hasDisqualifier: boolean;
   acknowledgedByCoach: boolean;
@@ -165,7 +170,7 @@ function AssessmentForm({ type, existing, onClose }: {
   const { toast } = useToast();
 
   const saveMutation = useMutation({
-    mutationFn: async (payload: { resultJson: any; contraindications: string[]; hasDisqualifier: boolean }) => {
+    mutationFn: async (payload: SubmitPayload) => {
       const res = await apiRequest("PUT", `/api/assessments/${type}`, payload);
       return res.json();
     },
@@ -224,9 +229,18 @@ const PARQ_QUESTIONS = [
 
 function ParQPlusForm({ existing, onSubmit, saving }: FormProps) {
   const [answers, setAnswers] = useState<Record<string, "yes" | "no" | "">>(
-    () => Object.fromEntries(PARQ_QUESTIONS.map(q => [q.id, existing?.resultJson?.[q.id] ?? ""])) as any
+    () => {
+      const seed: Record<string, "yes" | "no" | ""> = {};
+      for (const q of PARQ_QUESTIONS) {
+        const prior = existing?.resultJson?.[q.id];
+        seed[q.id] = prior === "yes" || prior === "no" ? prior : "";
+      }
+      return seed;
+    }
   );
-  const [notes, setNotes] = useState<string>(existing?.resultJson?.notes ?? "");
+  const [notes, setNotes] = useState<string>(
+    typeof existing?.resultJson?.notes === "string" ? existing.resultJson.notes : ""
+  );
 
   const yesCount = Object.values(answers).filter(v => v === "yes").length;
   const allAnswered = Object.values(answers).every(v => v !== "");
@@ -366,11 +380,14 @@ const FMS_PATTERNS = [
 ];
 
 function FmsForm({ existing, onSubmit, saving }: FormProps) {
+  const prior = existing?.resultJson as
+    | { scores?: Record<string, number>; pain?: Record<string, boolean> }
+    | undefined;
   const [scores, setScores] = useState<Record<string, number>>(
-    () => Object.fromEntries(FMS_PATTERNS.map(p => [p, existing?.resultJson?.scores?.[p] ?? 2]))
+    () => Object.fromEntries(FMS_PATTERNS.map(p => [p, prior?.scores?.[p] ?? 2]))
   );
   const [pain, setPain] = useState<Record<string, boolean>>(
-    () => Object.fromEntries(FMS_PATTERNS.map(p => [p, !!existing?.resultJson?.pain?.[p]]))
+    () => Object.fromEntries(FMS_PATTERNS.map(p => [p, !!prior?.pain?.[p]]))
   );
 
   const total = Object.values(scores).reduce((s, v) => s + v, 0);
@@ -450,9 +467,15 @@ const YB_DIRECTIONS: Array<["anterior" | "posteromedial" | "posterolateral", str
 ];
 
 function YBalanceForm({ existing, onSubmit, saving }: FormProps) {
-  const init = (side: "left" | "right", dir: string) =>
-    existing?.resultJson?.[side]?.[dir] ?? "";
-  const [limbLength, setLimbLength] = useState<string>(existing?.resultJson?.limbLengthCm ?? "");
+  const prior = existing?.resultJson as
+    | {
+        left?: Record<string, string>;
+        right?: Record<string, string>;
+        limbLengthCm?: string;
+      }
+    | undefined;
+  const init = (side: "left" | "right", dir: string) => prior?.[side]?.[dir] ?? "";
+  const [limbLength, setLimbLength] = useState<string>(prior?.limbLengthCm ?? "");
   const [left, setLeft] = useState<Record<string, string>>(
     () => Object.fromEntries(YB_DIRECTIONS.map(([k]) => [k, init("left", k)]))
   );
@@ -536,8 +559,9 @@ const ROM_JOINTS = [
 ];
 
 function RomForm({ existing, onSubmit, saving }: FormProps) {
+  const prior = existing?.resultJson as { values?: Record<string, string> } | undefined;
   const [values, setValues] = useState<Record<string, string>>(
-    () => Object.fromEntries(ROM_JOINTS.map(j => [j.id, existing?.resultJson?.values?.[j.id] ?? ""]))
+    () => Object.fromEntries(ROM_JOINTS.map(j => [j.id, prior?.values?.[j.id] ?? ""]))
   );
 
   const handleSubmit = () => {
@@ -597,10 +621,13 @@ const ADAPTIVE_CLASSES = [
 ];
 
 function AdaptiveForm({ existing, onSubmit, saving }: FormProps) {
-  const [classification, setClassification] = useState<string>(existing?.resultJson?.classification ?? "none");
-  const [accommodations, setAccommodations] = useState<string>(existing?.resultJson?.accommodations ?? "");
-  const [equipment, setEquipment] = useState<string>(existing?.resultJson?.equipment ?? "");
-  const [contraText, setContraText] = useState<string>(existing?.resultJson?.contraindications ?? "");
+  const prior = existing?.resultJson as
+    | { classification?: string; accommodations?: string; equipment?: string; contraindications?: string }
+    | undefined;
+  const [classification, setClassification] = useState<string>(prior?.classification ?? "none");
+  const [accommodations, setAccommodations] = useState<string>(prior?.accommodations ?? "");
+  const [equipment, setEquipment] = useState<string>(prior?.equipment ?? "");
+  const [contraText, setContraText] = useState<string>(prior?.contraindications ?? "");
 
   const handleSubmit = () => {
     const contras = contraText
