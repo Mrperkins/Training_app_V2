@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import type { SetLog, ProgressionSuggestion, InsertProgressionSuggestion } from "@shared/schema";
 
 const UPPER_BODY_GROUPS = new Set(["chest", "back", "shoulders", "arms", "biceps", "triceps"]);
-const MIN_SESSIONS_REQUIRED = 2;
+const MIN_SESSIONS_REQUIRED = 3;
 
 type SessionAggregate = {
   workoutLogId: number;
@@ -59,7 +59,7 @@ function parseTargetReps(repsField: string | null | undefined): number {
 }
 
 type Decision = {
-  type: "load_increase" | "rep_pr" | "maintain" | "deload";
+  type: "load_increase" | "rep_pr" | "maintain";
   proposedWeight: number | null;
   proposedReps: number | null;
   proposedSets: number | null;
@@ -102,14 +102,16 @@ function decide(aggs: SessionAggregate[], targetReps: number, targetSets: number
     };
   }
 
-  // RULE 3: Deload — last session was very hard AND missed reps
+  // RULE 3: Maintain (recovery flag) — last session was very hard AND
+  // missed reps. We surface this as a "no change" suggestion so the coach
+  // sees the warning, but do not auto-deload.
   if (last.avgRpe !== null && last.avgRpe >= 9.5 && !last.hitAllReps) {
     return {
-      type: "deload",
-      proposedWeight: Math.round(last.topWeight * 0.9 / 5) * 5,
+      type: "maintain",
+      proposedWeight: last.topWeight,
       proposedReps: targetReps,
-      proposedSets: Math.max(2, targetSets - 1),
-      reasoning: `Last session RPE ${last.avgRpe.toFixed(1)} with missed reps — deload 10% to recover`,
+      proposedSets: targetSets,
+      reasoning: `Last session RPE ${last.avgRpe.toFixed(1)} with missed reps — hold the load and recover before progressing`,
       confidence: 82,
     };
   }
