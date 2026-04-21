@@ -2430,7 +2430,17 @@ Use evidence-based exercise selection. Include compound movements first, then is
     const id = Number(req.params.id);
     const existing = await storage.getUserSupplement(id);
     if (!existing || existing.userId !== userId) return res.status(404).json({ message: "Not found" });
-    const updated = await storage.updateUserSupplement(id, userId, req.body);
+    const updateSchema = z.object({
+      name: z.string().min(1).max(120).optional(),
+      dose: z.string().max(60).nullish(),
+      schedule: z.string().max(60).nullish(),
+      timing: z.string().max(120).nullish(),
+      notes: z.string().max(500).nullish(),
+      isActive: z.boolean().optional(),
+    }).strict();
+    const parsed = updateSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: "Invalid update", errors: parsed.error.flatten() });
+    const updated = await storage.updateUserSupplement(id, userId, parsed.data);
     res.json(updated);
   });
 

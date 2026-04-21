@@ -395,7 +395,7 @@ export default function NutritionPage() {
             <Button variant="ghost" size="icon" onClick={() => setSuppExpanded(!suppExpanded)} data-testid="button-toggle-stack">
               {suppExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
             </Button>
-            <Button variant="outline" size="sm" onClick={() => setSuppOpen(true)} data-testid="button-add-supplement">
+            <Button variant="outline" size="sm" onClick={openAddSupplement} data-testid="button-add-supplement">
               <Plus className="h-3 w-3" /> Add
             </Button>
           </div>
