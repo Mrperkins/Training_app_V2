@@ -30,7 +30,7 @@ import NutritionPage from "@/pages/nutrition";
 import ReportCardPage from "@/pages/report-card";
 import {
   Dumbbell, BarChart3, Zap, User, Loader2,
-  Settings, BookOpen, Users, Briefcase, Inbox, Megaphone,
+  Settings, BookOpen, Users, Briefcase, Inbox, Megaphone, Home,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import VideoCoach from "@/pages/video-coach";
@@ -169,13 +169,21 @@ function NavItem({
   return (
     <Link href={href} className="flex-1">
       <div
-        className={`flex flex-col items-center py-2 gap-0.5 cursor-pointer transition-all duration-200 ${
-          isActive ? "text-primary" : "text-muted-foreground"
+        className={`relative flex flex-col items-center pt-2.5 pb-2 gap-1 cursor-pointer transition-all duration-200 ${
+          isActive ? "text-[var(--volt)]" : "text-[var(--t3)]"
         }`}
         data-testid={testId}
       >
-        <Icon className={`h-5 w-5 ${isActive ? "stroke-[2.5px]" : ""}`} />
-        <span className={`text-[10px] ${isActive ? "font-bold" : "font-medium"}`}>{label}</span>
+        {isActive && (
+          <span className="absolute top-0 left-1/2 -translate-x-1/2 h-[2px] w-8 bg-[var(--volt)]" />
+        )}
+        <Icon className={`h-5 w-5 ${isActive ? "stroke-[2.25px]" : "stroke-[1.75px]"}`} />
+        <span
+          className="text-[9px] font-bold uppercase tracking-[0.18em]"
+          style={{ fontFamily: "var(--font-display)" }}
+        >
+          {label}
+        </span>
       </div>
     </Link>
   );
@@ -184,15 +192,15 @@ function NavItem({
 function ClientBottomNav() {
   return (
     <nav
-      className="fixed bottom-0 left-0 right-0 bg-card/95 backdrop-blur-xl border-t border-border/30 z-50 safe-area-bottom"
+      className="fixed bottom-0 left-0 right-0 bg-[var(--ink)] border-t border-[var(--ink-5)] z-50 safe-area-bottom"
       data-testid="nav-bottom"
     >
       <div className="max-w-lg mx-auto flex">
-        <NavItem href="/" icon={Dumbbell} label="Workout" match={["/", "/workout", "/customize-plan", "/video-coach", "/ai-spotter"]} testId="nav-workout" />
-        <NavItem href="/exercises" icon={User} label="Exercises" match={["/exercises"]} testId="nav-exercises" />
+        <NavItem href="/" icon={Home} label="Home" match={["/", "/workout", "/customize-plan", "/video-coach", "/ai-spotter"]} testId="nav-home" />
+        <NavItem href="/exercises" icon={Dumbbell} label="Exercises" match={["/exercises"]} testId="nav-exercises" />
         <NavItem href="/programs" icon={BookOpen} label="Library" match={["/programs", "/program-builder", "/ai-program", "/import-program"]} testId="nav-library" />
         <NavItem href="/analytics" icon={BarChart3} label="Progress" match={["/analytics", "/body", "/activity", "/volume", "/records", "/report-card", "/nutrition", "/challenges", "/recomp"]} testId="nav-progress" />
-        <NavItem href="/profile" icon={Settings} label="Profile" match={["/profile", "/pricing", "/recovery", "/recovery-score", "/cardio", "/creatine", "/workout-music"]} testId="nav-profile" />
+        <NavItem href="/profile" icon={User} label="Profile" match={["/profile", "/pricing", "/recovery", "/recovery-score", "/cardio", "/creatine", "/workout-music"]} testId="nav-profile" />
       </div>
     </nav>
   );

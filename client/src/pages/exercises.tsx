@@ -229,7 +229,9 @@ export default function ExercisesPage() {
 
   const muscleGroups = useMemo(() => {
     if (!exercises) return [];
-    const groups = Array.from(new Set(exercises.map(e => e.muscleGroup))).sort();
+    const groups = Array.from(
+      new Set(exercises.map(e => e.muscleGroup.toLowerCase().replace(/\s+/g, "_")))
+    ).sort();
     return groups;
   }, [exercises]);
 
@@ -237,7 +239,7 @@ export default function ExercisesPage() {
     if (!exercises) return [];
     let result = exercises;
     if (selectedMuscle) {
-      result = result.filter(e => e.muscleGroup === selectedMuscle);
+      result = result.filter(e => e.muscleGroup.toLowerCase().replace(/\s+/g, "_") === selectedMuscle);
     }
     if (search.trim()) {
       const q = search.toLowerCase();
