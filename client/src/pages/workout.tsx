@@ -604,20 +604,17 @@ export default function Workout() {
     queryKey: ["/api/active-overrides"],
   });
 
-  const markOverrideApplied = useMutation({
-    mutationFn: (suggestionId: number) => apiRequest("POST", `/api/active-overrides/${suggestionId}/applied`),
-  });
-
   useEffect(() => {
     if (sorted.length > 0 && Object.keys(sets).length === 0) {
       const initial: Record<number, SetEntry[]> = {};
-      const appliedIds: number[] = [];
       sorted.forEach(pe => {
         const ov = activeOverrides?.[String(pe.id)];
+        // Coach-approved progression overrides the program template until
+        // the client actually completes a set at the new target — see
+        // server hook on POST /api/set-logs that flips status to "applied".
         const targetSets = ov?.sets ?? pe.sets;
         const targetReps = ov?.reps != null ? String(ov.reps) : pe.reps;
         const prefilledWeight = ov?.weight != null ? String(ov.weight) : "";
-        if (ov) appliedIds.push(ov.suggestionId);
         initial[pe.id] = Array.from({ length: targetSets }, (_, i) => ({
           setNumber: i + 1,
           weight: prefilledWeight,
@@ -627,8 +624,6 @@ export default function Workout() {
         }));
       });
       setSets(initial);
-      // Mark each override as applied so the suggestion moves out of "approved"
-      appliedIds.forEach(id => markOverrideApplied.mutate(id));
     }
   }, [sorted, activeOverrides]);
 

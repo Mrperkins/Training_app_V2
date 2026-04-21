@@ -817,9 +817,42 @@ export class DatabaseStorage implements IStorage {
     const conds = [eq(progressionSuggestions.coachUserId, coachUserId)];
     if (opts.status) conds.push(eq(progressionSuggestions.status, opts.status));
     if (opts.clientUserId) conds.push(eq(progressionSuggestions.clientUserId, opts.clientUserId));
-    let q = db.select().from(progressionSuggestions).where(and(...conds)).orderBy(desc(progressionSuggestions.confidence), desc(progressionSuggestions.createdAt)) as any;
-    if (opts.limit) q = q.limit(opts.limit);
-    return q;
+    const baseQ = db.select().from(progressionSuggestions).where(and(...conds)).orderBy(desc(progressionSuggestions.confidence), desc(progressionSuggestions.createdAt));
+    return opts.limit ? baseQ.limit(opts.limit) : baseQ;
+  }
+
+  async findRecentDismissed(coachUserId: string, clientUserId: string, programExerciseId: number | null, exerciseId: number, now: Date): Promise<ProgressionSuggestion | undefined> {
+    const conds = [
+      eq(progressionSuggestions.coachUserId, coachUserId),
+      eq(progressionSuggestions.clientUserId, clientUserId),
+      eq(progressionSuggestions.exerciseId, exerciseId),
+      eq(progressionSuggestions.status, "dismissed"),
+      sql`${progressionSuggestions.reEvaluateAfter} IS NOT NULL`,
+      sql`${progressionSuggestions.reEvaluateAfter} > ${now}`,
+    ];
+    if (programExerciseId !== null) conds.push(eq(progressionSuggestions.programExerciseId, programExerciseId));
+    const [row] = await db.select().from(progressionSuggestions).where(and(...conds)).orderBy(desc(progressionSuggestions.dismissedAt)).limit(1);
+    return row;
+  }
+
+  async findActiveOverrideForExercise(clientUserId: string, programExerciseId: number | null, exerciseId: number): Promise<ProgressionSuggestion | undefined> {
+    const conds = [
+      eq(progressionSuggestions.clientUserId, clientUserId),
+      eq(progressionSuggestions.exerciseId, exerciseId),
+      eq(progressionSuggestions.status, "approved"),
+    ];
+    if (programExerciseId !== null) conds.push(eq(progressionSuggestions.programExerciseId, programExerciseId));
+    const [row] = await db.select().from(progressionSuggestions).where(and(...conds)).limit(1);
+    return row;
+  }
+
+  async findApprovedOverrideForSetLog(clientUserId: string, programExerciseId: number): Promise<ProgressionSuggestion | undefined> {
+    const [row] = await db.select().from(progressionSuggestions).where(and(
+      eq(progressionSuggestions.clientUserId, clientUserId),
+      eq(progressionSuggestions.programExerciseId, programExerciseId),
+      eq(progressionSuggestions.status, "approved"),
+    )).limit(1);
+    return row;
   }
 
   async getProgressionSuggestion(id: number): Promise<ProgressionSuggestion | undefined> {
@@ -868,9 +901,8 @@ export class DatabaseStorage implements IStorage {
   async getClientNotifications(userId: string, opts: { unreadOnly?: boolean; limit?: number } = {}): Promise<ClientNotification[]> {
     const conds = [eq(clientNotifications.userId, userId)];
     if (opts.unreadOnly) conds.push(sql`${clientNotifications.readAt} IS NULL`);
-    let q = db.select().from(clientNotifications).where(and(...conds)).orderBy(desc(clientNotifications.createdAt)) as any;
-    if (opts.limit) q = q.limit(opts.limit);
-    return q;
+    const baseQ = db.select().from(clientNotifications).where(and(...conds)).orderBy(desc(clientNotifications.createdAt));
+    return opts.limit ? baseQ.limit(opts.limit) : baseQ;
   }
 
   async markClientNotificationRead(id: number, userId: string): Promise<ClientNotification> {

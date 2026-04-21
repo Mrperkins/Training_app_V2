@@ -750,6 +750,14 @@ export async function registerRoutes(
     const parsed = insertSetLogSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
     const created = await storage.createSetLog(parsed.data);
+    // If this set was logged against a programExercise that has an active
+    // approved progression override, mark the override applied — this is the
+    // moment the new target actually takes effect in the client's program.
+    if (parsed.data.completed && parsed.data.programExerciseId) {
+      const userId = getUserId(req);
+      const ov = await storage.findApprovedOverrideForSetLog(userId, parsed.data.programExerciseId);
+      if (ov) await storage.markSuggestionApplied(ov.id);
+    }
     res.json(created);
   });
 
