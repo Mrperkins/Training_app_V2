@@ -410,7 +410,9 @@ function ClientAppShell({
   user: { firstName?: string | null; profileImageUrl?: string | null };
 }) {
   const [location] = useLocation();
-  const hideHeader = location === "/workout";
+  // VOLT home (/) and the workout screen own their own topbars. Skip the
+  // default branded header on those routes so we don't double-stack.
+  const hideHeader = location === "/" || location === "/workout";
 
   return (
     <BrandingProvider>

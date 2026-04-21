@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -227,10 +227,44 @@
   --chart-4: 260 100% 70%;
   --chart-5: 36 91% 56%;
 
-  --font-display: 'Bebas Neue', 'DM Sans', sans-serif;
-  --font-sans: 'DM Sans', system-ui, sans-serif;
+  --font-display: 'Rajdhani', 'DM Sans', sans-serif;
+  --font-sans: 'DM Sans', sans-serif;
   --font-serif: 'DM Sans', serif;
   --font-mono: 'DM Sans', monospace;
+
+  /* ── VOLT global design tokens (snapshot v2). Pure raw values — use as
+     `var(--volt)` etc. in inline styles or via the C object exported from
+     `@/lib/volt`. */
+  --void: #000000;
+  --ink: #080808;
+  --ink-2: #0D0D0D;
+  --ink-3: #111111;
+  --ink-4: #161616;
+  --ink-5: #1C1C1C;
+  --seam: #232323;
+  --seam-b: #2A2A2A;
+
+  --volt: #CCFF00;
+  --volt-mid: #A8D400;
+  --volt-deep: #5C7500;
+  --volt-fog: rgba(204,255,0,0.055);
+
+  --t1: #FFFFFF;
+  --t2: #E0E0E0;
+  --t3: #A0A0A0;
+  --t4: #5C5C5C;
+  --t5: #333333;
+
+  --emerald: #00E87A;
+  --emerald-dim: rgba(0,232,122,0.08);
+  --amber: #E8A000;
+  --amber-dim: rgba(232,160,0,0.08);
+  --crimson: #E83333;
+  --crimson-dim: rgba(232,51,51,0.08);
+  --sapphire: #3388FF;
+  --sapphire-dim: rgba(51,136,255,0.08);
+  --orchid: #AA66FF;
+  --orchid-dim: rgba(170,102,255,0.08);
   --radius: .5rem;
   --shadow-2xs: 0px 1px 2px 0px hsl(220 14% 10% / 0.04);
   --shadow-xs: 0px 1px 3px 0px hsl(220 14% 10% / 0.06);
@@ -413,6 +447,42 @@
     -webkit-backdrop-filter: blur(8px) !important;
   }
 }
+
+/* ── VOLT global animations (used across snapshot home + drawers). */
+@keyframes volt-fadeUp {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes volt-fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes volt-slideIn {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+@keyframes volt-slideInLeft {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(0); }
+}
+@keyframes volt-dot {
+  0%, 80%, 100% { opacity: 0.2; transform: scale(0.7); }
+  40% { opacity: 1; transform: scale(1); }
+}
+@keyframes volt-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes volt-glow {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 1; }
+}
+
+/* Hide scrollbars inside the VOLT shell only. Limited to the home root so we
+   don't break shadcn dialogs/scroll areas elsewhere. */
+.volt-root ::-webkit-scrollbar,
+.volt-root::-webkit-scrollbar { display: none; }
+.volt-root { scrollbar-width: none; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

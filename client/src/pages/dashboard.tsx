@@ -1,582 +1,1016 @@
+/**
+ * VOLT athlete home — pixel-faithful port of `volt-snapshot-v2.jsx`.
+ *
+ * Renders the snapshot's structure (topbar, AI daily-read, stacked
+ * widget rows with collapse/expand, customize drawer) and wires every
+ * value to real backend endpoints via TanStack Query. The inline-style
+ * pattern is preserved deliberately so the layout matches the mockup
+ * 1:1 — Tailwind classes are only used for tap-target sizing on a few
+ * structural wrappers.
+ */
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
-import { useLocation } from "wouter";
+import { Link, useLocation } from "wouter";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import {
-  Dumbbell, ChevronRight, Zap, Clock, Flame, Pencil, Info,
-  Video, Bot, ClipboardList, CheckCircle2, Timer, Sparkles, Pill
-} from "lucide-react";
-import { WeeklyCheckinCard } from "@/components/weekly-checkin-card";
-import { MorningCheckInCard } from "@/components/morning-checkin-card";
-import { NsvCelebrationCard } from "@/components/nsv-celebration-card";
-import { useState, useMemo } from "react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import type { Exercise } from "@shared/schema";
+import { useAuth } from "@/hooks/use-auth";
+import { C, Ic, Label, Num, Delta, ThinBar, Arc, Rule, Dots } from "@/lib/volt";
+import type { ReactNode } from "react";
 
-import imgChest from "@/assets/images/exercise-chest.webp";
-import imgBack from "@/assets/images/exercise-back.webp";
-import imgShoulders from "@/assets/images/exercise-shoulders.webp";
-import imgQuads from "@/assets/images/exercise-quads.webp";
-import imgHamstrings from "@/assets/images/exercise-hamstrings.webp";
-import imgGlutes from "@/assets/images/exercise-glutes.webp";
-import imgBiceps from "@/assets/images/exercise-biceps.webp";
-import imgTriceps from "@/assets/images/exercise-triceps.webp";
-import imgCore from "@/assets/images/exercise-core.webp";
-import imgCalves from "@/assets/images/exercise-calves.webp";
-import imgTraps from "@/assets/images/exercise-traps.webp";
-import imgDefault from "@/assets/images/exercise-default.webp";
+// ─── Types from API responses (loose, only the fields we read). ─────
+type DashboardResp = {
+  activeProgram: { id: number; currentWeek: number; currentDay: number; programId: number } | null;
+  program: { name: string; daysPerWeek: number } | null;
+  totalWorkouts: number;
+  recentWorkouts: { id: number; completedAt: string | null; duration: number | null; dayLabel: string; volume: number; totalReps: number; totalSets: number }[];
+  todayExercises: { id: number; name: string; muscleGroup: string; sets: number; reps: string }[];
+  latestBody: { weight: number | null; bodyFatPercent: number | null; recordedAt: string | null } | null;
+  bodyEntries: { weight: number | null; bodyFatPercent: number | null; recordedAt: string | null }[];
+};
+type AdherenceResp = { currentStreak: number; longestStreak: number; totalWorkouts: number; completionRate: number };
+type RecoveryResp = {
+  readinessScore: number | null;
+  recommendation: string | null;
+  factors: { sleep: { value: number | null; score: number }; stress: { value: number | null; score: number } } | null;
+  trend: { recordedAt?: string | null; readinessScore: number }[];
+};
+type ProfileResp = {
+  name: string | null;
+  pathway: string | null;
+  recommendedCalories: number | null;
+  recommendedProteinG: number | null;
+  recommendedCarbsG: number | null;
+  recommendedFatG: number | null;
+} | null;
+type NutritionLog = { calories: number; proteinG: number | null; carbsG: number | null; fatG: number | null };
+type DailyReadResp = { text: string; source: string };
 
-const MUSCLE_IMAGES: Record<string, string> = {
-  chest: imgChest,
-  back: imgBack,
-  shoulders: imgShoulders,
-  quads: imgQuads,
-  hamstrings: imgHamstrings,
-  glutes: imgGlutes,
-  biceps: imgBiceps,
-  triceps: imgTriceps,
-  core: imgCore,
-  calves: imgCalves,
-  traps: imgTraps,
-  full_body: imgDefault,
+// ─── Widget id type. Persisted to localStorage. ─────────────────────
+type WidgetId = "streak" | "volume" | "bio" | "body" | "nutrition" | "readiness";
+const DEFAULT_ORDER: WidgetId[] = ["streak", "volume", "bio", "body", "nutrition", "readiness"];
+
+const WIDGET_META: Record<WidgetId, { label: string; icon: string; color: string }> = {
+  streak: { label: "Streak", icon: "fire", color: C.amber },
+  volume: { label: "Volume & Sessions", icon: "trophy", color: C.volt },
+  bio: { label: "Biometrics", icon: "heart", color: C.crimson },
+  body: { label: "Body", icon: "ruler", color: C.sapphire },
+  nutrition: { label: "Nutrition", icon: "drop", color: C.sapphire },
+  readiness: { label: "Readiness", icon: "activity", color: C.emerald },
 };
 
-interface DashboardData {
-  activeProgram: any;
-  program: any;
-  totalWorkouts: number;
-  recentWorkouts: {
-    id: number;
-    completedAt: string;
-    duration: number | null;
-    dayLabel: string;
-    volume: number;
-    totalReps: number;
-    totalSets: number;
-  }[];
-  todayExercises: {
-    id: number;
-    name: string;
-    muscleGroup: string;
-    sets: number;
-    reps: string;
-  }[];
-  latestBody: any;
-  bodyEntries: any[];
+const todayISO = () => new Date().toISOString().slice(0, 10);
+
+// ─── Aggregated, real-data shape consumed by each widget. ───────────
+type AggregatedData = {
+  firstName: string;
+  pathway: string;
+  weekDays: number[];
+  streak: number;
+  bestStreak: number;
+  sessionsWk: number;
+  sessionsGoal: number;
+  volThisWk: number;
+  volLastWk: number;
+  recentSessions: { name: string; volume: number; isLatest: boolean }[];
+  body: {
+    wt: number | null; wtDelta: number | null;
+    bf: number | null; bfDelta: number | null;
+    lbm: number | null;
+  };
+  bodyTrend: number[];
+  bio: { readiness: number | null; sleep: number | null; sleepTarget: number };
+  nut: { pro: number; proT: number; carb: number; carbT: number; fat: number; fatT: number; cal: number; calT: number };
+  nextSession: string;
+  hasProgram: boolean;
+};
+
+function aggregate(args: {
+  user: { firstName?: string | null } | null | undefined;
+  profile: ProfileResp | undefined;
+  dashboard: DashboardResp | undefined;
+  adherence: AdherenceResp | undefined;
+  recovery: RecoveryResp | undefined;
+  nutritionLogs: NutritionLog[] | undefined;
+}): AggregatedData {
+  const { user, profile, dashboard, adherence, recovery, nutritionLogs } = args;
+
+  const firstName = profile?.name?.split(" ")[0] || user?.firstName || "Athlete";
+  const pathway = profile?.pathway || "general";
+
+  // Weekly sessions Mon–Sun → 1=session done that day
+  const now = new Date();
+  const monday = new Date(now);
+  const dayOfWeek = (now.getDay() + 6) % 7; // Mon=0
+  monday.setHours(0, 0, 0, 0);
+  monday.setDate(now.getDate() - dayOfWeek);
+  const weekDays = [0, 0, 0, 0, 0, 0, 0];
+  const recent = dashboard?.recentWorkouts || [];
+  for (const w of recent) {
+    if (!w.completedAt) continue;
+    const d = new Date(w.completedAt);
+    const idx = Math.floor((d.getTime() - monday.getTime()) / (24 * 3600 * 1000));
+    if (idx >= 0 && idx < 7) weekDays[idx] = 1;
+  }
+
+  // Volume this week vs last
+  const ms = 24 * 3600 * 1000;
+  const t = now.getTime();
+  let volThisWk = 0, volLastWk = 0;
+  for (const w of recent) {
+    if (!w.completedAt) continue;
+    const age = t - new Date(w.completedAt).getTime();
+    if (age < 7 * ms) volThisWk += w.volume;
+    else if (age < 14 * ms) volLastWk += w.volume;
+  }
+
+  const sessionsWk = weekDays.reduce((a, b) => a + b, 0);
+  const sessionsGoal = dashboard?.program?.daysPerWeek || 5;
+
+  // Recent sessions (top 3)
+  const recentSessions = recent.slice(0, 3).map((w, i) => ({
+    name: w.dayLabel,
+    volume: w.volume,
+    isLatest: i === 0,
+  }));
+
+  // Body
+  const lb = dashboard?.latestBody;
+  const trendEntries = (dashboard?.bodyEntries || []).slice(0, 4).reverse();
+  const fourWeeksAgo = trendEntries[0];
+  const wt = lb?.weight ?? null;
+  const bf = lb?.bodyFatPercent ?? null;
+  const wtDelta = (wt != null && fourWeeksAgo?.weight != null) ? +(wt - fourWeeksAgo.weight).toFixed(1) : null;
+  const bfDelta = (bf != null && fourWeeksAgo?.bodyFatPercent != null) ? +(bf - fourWeeksAgo.bodyFatPercent).toFixed(1) : null;
+  const lbm = (wt != null && bf != null) ? +(wt * (1 - bf / 100)).toFixed(1) : null;
+  const bodyTrend = trendEntries.map(e => e.weight ?? 0).filter(v => v > 0);
+
+  // Bio / Readiness
+  const readiness = recovery?.readinessScore ?? null;
+  const sleep = recovery?.factors?.sleep?.value ?? null;
+
+  // Nutrition (sum today's logs)
+  const logs = nutritionLogs || [];
+  const sum = logs.reduce(
+    (acc, l) => ({
+      cal: acc.cal + (l.calories || 0),
+      pro: acc.pro + (l.proteinG || 0),
+      carb: acc.carb + (l.carbsG || 0),
+      fat: acc.fat + (l.fatG || 0),
+    }),
+    { cal: 0, pro: 0, carb: 0, fat: 0 }
+  );
+
+  // Next session label
+  let nextSession = "Open a program";
+  const todayEx = dashboard?.todayExercises || [];
+  if (todayEx.length > 0 && dashboard?.program) {
+    nextSession = `${dashboard.program.name} · Day ${dashboard.activeProgram?.currentDay}`;
+  }
+
+  return {
+    firstName,
+    pathway,
+    weekDays,
+    streak: adherence?.currentStreak ?? 0,
+    bestStreak: Math.max(adherence?.longestStreak ?? 0, adherence?.currentStreak ?? 0, 1),
+    sessionsWk,
+    sessionsGoal,
+    volThisWk,
+    volLastWk,
+    recentSessions,
+    body: {
+      wt, wtDelta,
+      bf, bfDelta,
+      lbm,
+    },
+    bodyTrend,
+    bio: { readiness, sleep, sleepTarget: 7 },
+    nut: {
+      pro: Math.round(sum.pro), proT: profile?.recommendedProteinG ?? 165,
+      carb: Math.round(sum.carb), carbT: profile?.recommendedCarbsG ?? 250,
+      fat: Math.round(sum.fat), fatT: profile?.recommendedFatG ?? 80,
+      cal: Math.round(sum.cal), calT: profile?.recommendedCalories ?? 2400,
+    },
+    nextSession,
+    hasProgram: !!dashboard?.activeProgram,
+  };
 }
 
-interface AdherenceData {
-  completionRate: number;
-  exerciseCompletionRate: number;
-  currentStreak: number;
-  longestStreak: number;
-  effortScore: number;
-  totalWorkouts: number;
-  totalSets: number;
-  totalVolume: number;
-  badges: any[];
-}
-
-const AI_TOOLS = [
-  { href: "/video-coach", icon: Video, label: "Video Coach", color: "text-red-500", bg: "bg-red-500/10" },
-  { href: "/ai-spotter", icon: Bot, label: "AI Spotter", color: "text-blue-500", bg: "bg-blue-500/10" },
-  { href: "/ai-program", icon: Zap, label: "AI Program", color: "text-amber-500", bg: "bg-amber-500/10" },
-  { href: "/customize-plan", icon: Pencil, label: "Customize", color: "text-purple-500", bg: "bg-purple-500/10" },
-];
-
-function AIToolsSection() {
-  const [, setLocation] = useLocation();
+// ─── Widget renderers (closures over D). Mirror snapshot 1:1. ───────
+function W_Streak({ D }: { D: AggregatedData }) {
   return (
-    <div className="px-4 pt-6 animate-fade-in-up">
-      <h2 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-2.5" data-testid="text-section-ai-coaching">AI Coaching</h2>
-      <div className="grid grid-cols-4 gap-2">
-        {AI_TOOLS.map((tool) => (
-          <button
-            key={tool.href}
-            onClick={() => setLocation(tool.href)}
-            className="flex flex-col items-center gap-1.5 p-3 rounded-xl bg-card border border-border/30 transition-colors"
-            data-testid={`tool-${tool.label.toLowerCase().replace(/\s+/g, "-")}`}
-          >
-            <div className={`w-10 h-10 rounded-xl ${tool.bg} flex items-center justify-center`}>
-              <tool.icon className={`h-5 w-5 ${tool.color}`} />
+    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+      <div style={{ display: "flex", gap: 20, alignItems: "flex-start" }}>
+        <div style={{ flex: 1 }}>
+          <Label>Current Streak</Label>
+          <div style={{ marginTop: 8 }}>
+            <Num size={56} color={C.amber}>{D.streak}</Num>
+            <span style={{ color: C.amber, fontFamily: "'DM Sans',sans-serif", fontSize: 13, fontWeight: 600, marginTop: 2, display: "block" }}>
+              {D.streak === 1 ? "consecutive day" : "consecutive days"}
+            </span>
+          </div>
+          <div style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 8 }}>
+            <div style={{ color: C.t4, fontSize: 11 }}>Personal best</div>
+            <div style={{ color: C.t2, fontFamily: "'Rajdhani',sans-serif", fontSize: 14, fontWeight: 700 }}>{D.bestStreak} days</div>
+          </div>
+          <div style={{ marginTop: 10 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
+              <Label>Progress to best</Label>
+              <span style={{ color: C.t3, fontSize: 10, fontWeight: 600 }}>{D.streak}/{D.bestStreak}</span>
             </div>
-            <span className="text-[10px] font-semibold text-muted-foreground leading-tight text-center">{tool.label}</span>
-          </button>
+            <ThinBar pct={D.streak / Math.max(1, D.bestStreak)} color={C.amber} h={2} />
+          </div>
+        </div>
+        <div>
+          <Label>This Week</Label>
+          <div style={{ display: "flex", gap: 5, marginTop: 8 }}>
+            {["M", "T", "W", "T", "F", "S", "S"].map((d, i) => (
+              <div key={i} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 5 }}>
+                <div style={{
+                  width: 30, height: 30, borderRadius: 6,
+                  background: D.weekDays[i] ? `${C.amber}22` : C.ink4,
+                  border: `1px solid ${D.weekDays[i] ? C.amber + "55" : C.seam}`,
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  transition: "all 0.3s",
+                }}>
+                  {D.weekDays[i] ? <Ic n="check" sz={12} col={C.amber} /> : <div style={{ width: 4, height: 4, borderRadius: 2, background: C.t5 }} />}
+                </div>
+                <span style={{ color: C.t5, fontSize: 9, fontWeight: 600, fontFamily: "'DM Sans',sans-serif" }}>{d}</span>
+              </div>
+            ))}
+          </div>
+          <div style={{ marginTop: 14 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
+              <Label>Sessions</Label>
+              <span style={{ color: C.amber, fontFamily: "'Rajdhani',sans-serif", fontSize: 13, fontWeight: 700 }}>{D.sessionsWk} / {D.sessionsGoal}</span>
+            </div>
+            <ThinBar pct={D.sessionsWk / Math.max(1, D.sessionsGoal)} color={C.amber} h={2} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function W_Volume({ D }: { D: AggregatedData }) {
+  const volPctChange = D.volLastWk > 0 ? Math.round(((D.volThisWk - D.volLastWk) / D.volLastWk) * 100) : 0;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+      <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between" }}>
+        <div>
+          <Label>Weekly Volume</Label>
+          <div style={{ marginTop: 8 }}>
+            <Num size={52} color={C.volt} unit="lbs" unitSize={16}>
+              {D.volThisWk >= 1000 ? (D.volThisWk / 1000).toFixed(1) + "K" : Math.round(D.volThisWk).toString()}
+            </Num>
+          </div>
+          <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 6 }}>
+            {D.volLastWk > 0 ? <Delta val={volPctChange} /> : <span style={{ color: C.t4, fontSize: 10 }}>No prior week</span>}
+            <span style={{ color: C.t4, fontSize: 10 }}>vs last week</span>
+          </div>
+        </div>
+      </div>
+      <Rule />
+      <div>
+        <Label color={C.t4}>Recent Sessions</Label>
+        {D.recentSessions.length === 0 ? (
+          <div style={{ color: C.t4, fontSize: 12, marginTop: 12 }}>No completed sessions yet.</div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", marginTop: 10, gap: 0 }}>
+            {D.recentSessions.map((s, i) => (
+              <div key={i} style={{
+                display: "flex", justifyContent: "space-between", alignItems: "center",
+                padding: "10px 0",
+                borderBottom: i < D.recentSessions.length - 1 ? `1px solid ${C.seam}` : "none",
+              }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  {s.isLatest && (
+                    <div style={{ background: C.volt, borderRadius: 3, padding: "1px 5px" }}>
+                      <span style={{ color: "#000", fontSize: 8, fontWeight: 800, letterSpacing: 1.5, fontFamily: "'DM Sans',sans-serif", textTransform: "uppercase" }}>Last</span>
+                    </div>
+                  )}
+                  <span style={{ color: s.isLatest ? C.t1 : C.t3, fontSize: 13, fontWeight: s.isLatest ? 600 : 400 }}>{s.name}</span>
+                </div>
+                <div style={{ textAlign: "right" }}>
+                  <span style={{ color: s.isLatest ? C.volt : C.t2, fontFamily: "'Rajdhani',sans-serif", fontSize: 18, fontWeight: 700 }}>
+                    {s.volume >= 1000 ? (s.volume / 1000).toFixed(1) + "K" : Math.round(s.volume)}
+                  </span>
+                  <span style={{ color: C.t4, fontSize: 10, marginLeft: 3 }}>lbs</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function W_Body({ D }: { D: AggregatedData }) {
+  if (D.body.wt == null) {
+    return <EmptyMetric label="No body composition logged" cta="Log a measurement" href="/body" />;
+  }
+  const metrics = [
+    { label: "Body Weight", val: D.body.wt.toFixed(1), unit: "lbs", delta: D.body.wtDelta ?? 0, invert: true, color: C.sapphire },
+    { label: "Body Fat", val: D.body.bf != null ? D.body.bf.toFixed(1) : "—", unit: "%", delta: D.body.bfDelta ?? 0, invert: true, color: C.orchid },
+    { label: "Lean Mass", val: D.body.lbm != null ? D.body.lbm.toFixed(1) : "—", unit: "lbs", delta: 0, invert: false, color: C.emerald },
+  ];
+  const trendData = D.bodyTrend.length >= 2 ? D.bodyTrend : null;
+  const tMin = trendData ? Math.min(...trendData) : 0;
+  const tMax = trendData ? Math.max(...trendData) : 1;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+      <div style={{ display: "flex", gap: 0 }}>
+        {metrics.map((m, i) => (
+          <div key={m.label} style={{
+            flex: 1,
+            padding: "0 16px 0 0",
+            borderRight: i < metrics.length - 1 ? `1px solid ${C.seam}` : "none",
+            marginRight: i < metrics.length - 1 ? 16 : 0,
+          }}>
+            <Label>{m.label}</Label>
+            <div style={{ marginTop: 8 }}>
+              <Num size={26} color={m.color}>{m.val}</Num>
+              <span style={{ color: C.t4, fontSize: 10, fontFamily: "'DM Sans',sans-serif" }}>{m.unit}</span>
+            </div>
+            <div style={{ marginTop: 6 }}>
+              <Delta val={m.delta} invert={m.invert} size={10} />
+            </div>
+          </div>
+        ))}
+      </div>
+      {trendData && (
+        <>
+          <Rule />
+          <div>
+            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 10 }}>
+              <Label>Recent Weight Trend</Label>
+              <span style={{ color: C.emerald, fontSize: 10, fontWeight: 700, fontFamily: "'DM Sans',sans-serif" }}>
+                Δ {(trendData[trendData.length - 1] - trendData[0]).toFixed(1)} lbs
+              </span>
+            </div>
+            <div style={{ display: "flex", alignItems: "flex-end", gap: 6, height: 48 }}>
+              {trendData.map((v, i) => {
+                const pct = tMax > tMin ? (v - tMin) / (tMax - tMin) : 0.5;
+                const h = 12 + pct * 36;
+                const isLatest = i === trendData.length - 1;
+                return (
+                  <div key={i} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
+                    <div style={{
+                      width: "100%", height: h, borderRadius: 3,
+                      background: isLatest ? C.sapphire : `${C.sapphire}35`,
+                      boxShadow: isLatest ? `0 0 10px ${C.sapphire}50` : "none",
+                    }} />
+                    <div style={{ color: C.t5, fontSize: 9, fontFamily: "'DM Sans',sans-serif" }}>W{i + 1}</div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function W_Bio({ D }: { D: AggregatedData }) {
+  const { readiness, sleep } = D.bio;
+  if (readiness == null) {
+    return <EmptyMetric label="No recovery check-in today" cta="Log a check-in" href="/recovery" />;
+  }
+  const readinessColor = readiness >= 80 ? C.emerald : readiness >= 60 ? C.amber : C.t4;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+      <div style={{ display: "flex", gap: 20, alignItems: "center" }}>
+        <Arc pct={readiness / 100} size={100} stroke={6} color={readinessColor} trackColor={C.ink4} glow>
+          <div style={{ textAlign: "center" }}>
+            <div style={{ color: readinessColor, fontFamily: "'Rajdhani',sans-serif", fontSize: 28, fontWeight: 700, lineHeight: 1 }}>{readiness}</div>
+            <div style={{ color: C.t4, fontSize: 9, letterSpacing: 1.5, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif", marginTop: 2 }}>Ready</div>
+          </div>
+        </Arc>
+        <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 12 }}>
+          {[
+            { label: "Sleep", val: sleep != null ? `${sleep}h` : "—", sub: sleep != null && sleep >= 7 ? "Above 7h target" : "Below 7h target", color: C.orchid },
+            { label: "Recovery", val: `${readiness}/100`, sub: readiness >= 80 ? "Optimal zone" : readiness >= 60 ? "Moderate" : "Low — go light", color: readinessColor },
+          ].map(m => (
+            <div key={m.label} style={{ display: "flex", gap: 10, alignItems: "center" }}>
+              <div style={{ width: 6, height: 24, borderRadius: 3, background: m.color, flexShrink: 0 }} />
+              <div style={{ flex: 1 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+                  <Label>{m.label}</Label>
+                  <span style={{ color: m.color, fontFamily: "'Rajdhani',sans-serif", fontSize: 16, fontWeight: 700 }}>{m.val}</span>
+                </div>
+                <div style={{ color: C.t5, fontSize: 10, marginTop: 2 }}>{m.sub}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div style={{
+        background: readiness >= 80 ? `${C.emerald}08` : `${C.amber}08`,
+        border: `1px solid ${readiness >= 80 ? C.emerald : C.amber}22`,
+        borderRadius: 8, padding: "9px 12px",
+      }}>
+        <span style={{ color: readiness >= 80 ? C.emerald : C.amber, fontSize: 12, fontWeight: 500, lineHeight: 1.4 }}>
+          {readiness >= 80
+            ? "All systems green. High-intensity training is optimal today."
+            : readiness >= 60
+              ? "Recovery slightly below baseline. Consider moderate intensity."
+              : "Recovery is low. Light session recommended."}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function W_Nutrition({ D }: { D: AggregatedData }) {
+  const { pro, proT, carb, carbT, fat, fatT, cal, calT } = D.nut;
+  const macros = [
+    { label: "Protein", cur: pro, target: proT, color: C.volt, unit: "g" },
+    { label: "Carbs", cur: carb, target: carbT, color: C.sapphire, unit: "g" },
+    { label: "Fat", cur: fat, target: fatT, color: C.amber, unit: "g" },
+  ];
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        {macros.map(m => (
+          <div key={m.label}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 7 }}>
+              <Label>{m.label}</Label>
+              <div style={{ display: "flex", alignItems: "baseline", gap: 4 }}>
+                <span style={{ color: m.cur >= m.target * 0.9 ? m.color : C.t4, fontFamily: "'Rajdhani',sans-serif", fontSize: 20, fontWeight: 700 }}>{m.cur}</span>
+                <span style={{ color: C.t5, fontSize: 11, fontFamily: "'DM Sans',sans-serif" }}>/ {m.target}{m.unit}</span>
+              </div>
+            </div>
+            <ThinBar pct={m.cur / Math.max(1, m.target)} color={m.color} h={2} />
+          </div>
+        ))}
+      </div>
+      <Rule />
+      <div>
+        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
+          <Label>Daily Calories</Label>
+          <span style={{ color: C.t3, fontSize: 10, fontWeight: 600, fontFamily: "'DM Sans',sans-serif" }}>{Math.max(0, calT - cal)} remaining</span>
+        </div>
+        <div style={{ display: "flex", alignItems: "baseline", gap: 4, marginBottom: 8 }}>
+          <Num size={32} color={C.t1}>{cal}</Num>
+          <span style={{ color: C.t4, fontSize: 12, fontFamily: "'DM Sans',sans-serif" }}>/ {calT} kcal</span>
+        </div>
+        <ThinBar pct={cal / Math.max(1, calT)} color={C.emerald} h={2} />
+      </div>
+    </div>
+  );
+}
+
+function W_Readiness({ D }: { D: AggregatedData }) {
+  const { readiness, sleep } = D.bio;
+  if (readiness == null) {
+    return <EmptyMetric label="No recovery check-in today" cta="Log a check-in" href="/recovery" />;
+  }
+  const col = readiness >= 80 ? C.emerald : readiness >= 60 ? C.amber : C.t4;
+  const label = readiness >= 80 ? "Optimal" : readiness >= 60 ? "Moderate" : "Recovery";
+  return (
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 20 }}>
+      <Arc pct={readiness / 100} size={140} stroke={7} color={col} trackColor={C.ink4} glow>
+        <div style={{ textAlign: "center" }}>
+          <div style={{ color: col, fontFamily: "'Rajdhani',sans-serif", fontSize: 44, fontWeight: 700, lineHeight: 1 }}>{readiness}</div>
+          <div style={{ color: C.t4, fontSize: 10, letterSpacing: 2, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif", marginTop: 3 }}>{label}</div>
+        </div>
+      </Arc>
+      <div style={{ width: "100%", display: "flex", gap: 8 }}>
+        {[
+          { k: "Sleep", v: sleep != null ? `${sleep}h` : "—", ok: (sleep ?? 0) >= 7 },
+          { k: "Score", v: `${readiness}`, ok: readiness >= 70 },
+          { k: "Sessions", v: `${D.sessionsWk}/${D.sessionsGoal}`, ok: D.sessionsWk >= D.sessionsGoal },
+        ].map(m => (
+          <div key={m.k} style={{ flex: 1, background: C.ink4, borderRadius: 8, padding: "10px 8px", textAlign: "center", border: `1px solid ${C.seam}` }}>
+            <div style={{ color: m.ok ? C.emerald : C.amber, fontFamily: "'Rajdhani',sans-serif", fontSize: 15, fontWeight: 700 }}>{m.v}</div>
+            <Label>{m.k}</Label>
+          </div>
         ))}
       </div>
     </div>
   );
 }
 
-const PHASE_LABELS: Record<string, string> = {
-  powerbuilding: "Powerbuilding",
-  fundamentals_fullbody: "Full Body",
-  fundamentals_upper_lower: "Upper/Lower",
-  fundamentals_bodypart: "Body Part Split",
-  recomp: "Recomp",
-};
-
-function getPhaseLabel(week: number, totalWeeks: number): string {
-  const pct = week / totalWeeks;
-  if (pct <= 0.25) return "Base";
-  if (pct <= 0.5) return "Load";
-  if (pct <= 0.75) return "Load+";
-  if (pct <= 0.9) return "Pre-Peak";
-  return "Peak";
-}
-
-function getDayLabel(): string {
-  const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-  return days[new Date().getDay()];
-}
-
-function WeekCalendar() {
-  const today = new Date();
-  const dayOfWeek = today.getDay();
-  const days = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
-
-  const weekDates = useMemo(() => {
-    const startOfWeek = new Date(today);
-    startOfWeek.setDate(today.getDate() - dayOfWeek);
-    return Array.from({ length: 7 }, (_, i) => {
-      const d = new Date(startOfWeek);
-      d.setDate(startOfWeek.getDate() + i);
-      return { day: days[i], date: d.getDate(), isToday: i === dayOfWeek };
-    });
-  }, []);
-
+function EmptyMetric({ label, cta, href }: { label: string; cta: string; href: string }) {
   return (
-    <div className="flex items-center justify-between px-2 py-3" data-testid="calendar-week-strip">
-      {weekDates.map((d, i) => (
-        <div key={i} className="flex flex-col items-center gap-1 flex-1">
-          <span className="text-[11px] text-muted-foreground font-medium">{d.day}</span>
-          <div className={`w-9 h-9 rounded-full flex items-center justify-center text-sm font-bold transition-all ${
-            d.isToday
-              ? "bg-foreground text-background"
-              : "text-muted-foreground"
-          }`}>
-            {d.date}
-          </div>
-          {d.isToday && <div className="w-1.5 h-1.5 rounded-full bg-destructive" />}
-        </div>
-      ))}
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10, padding: "8px 0" }}>
+      <div style={{ color: C.t4, fontSize: 13 }}>{label}</div>
+      <Link href={href}>
+        <span style={{ color: C.volt, fontSize: 12, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif", cursor: "pointer" }}>
+          {cta} →
+        </span>
+      </Link>
     </div>
   );
 }
 
-function PlanOverviewModal({ open, onClose, program, activeProgram, totalWorkouts }: {
-  open: boolean;
+const RENDERERS: Record<WidgetId, (p: { D: AggregatedData }) => ReactNode> = {
+  streak: W_Streak,
+  volume: W_Volume,
+  bio: W_Bio,
+  body: W_Body,
+  nutrition: W_Nutrition,
+  readiness: W_Readiness,
+};
+
+function peek(id: WidgetId, D: AggregatedData): { val: string; unit: string; color: string } {
+  switch (id) {
+    case "streak": return { val: String(D.streak), unit: "d", color: C.amber };
+    case "volume": return { val: D.volThisWk >= 1000 ? (D.volThisWk / 1000).toFixed(1) + "K" : String(Math.round(D.volThisWk)), unit: "lbs", color: C.volt };
+    case "bio": return { val: D.bio.readiness != null ? String(D.bio.readiness) : "—", unit: "/100", color: C.emerald };
+    case "body": return { val: D.body.wt != null ? D.body.wt.toFixed(1) : "—", unit: "lbs", color: C.sapphire };
+    case "nutrition": return { val: String(D.nut.pro), unit: "g", color: C.sapphire };
+    case "readiness": return { val: D.bio.readiness != null ? String(D.bio.readiness) : "—", unit: "/100", color: C.emerald };
+  }
+}
+
+// ─── Customize bottom drawer ────────────────────────────────────────
+function CustomizeDrawer({ order, onSave, onClose }: {
+  order: WidgetId[];
+  onSave: (next: WidgetId[]) => void;
   onClose: () => void;
-  program: any;
-  activeProgram: any;
-  totalWorkouts: number;
 }) {
-  if (!program || !activeProgram) return null;
-  const currentWeek = activeProgram.currentWeek;
+  const [local, setLocal] = useState<WidgetId[]>([...order]);
+  const [hidden, setHidden] = useState<WidgetId[]>(
+    DEFAULT_ORDER.filter(w => !order.includes(w))
+  );
+
+  const move = (id: WidgetId, dir: number) => {
+    const i = local.indexOf(id);
+    const next = [...local];
+    const t = i + dir;
+    if (t < 0 || t >= next.length) return;
+    [next[i], next[t]] = [next[t], next[i]];
+    setLocal(next);
+  };
+  const toggle = (id: WidgetId) => {
+    if (local.includes(id)) {
+      setLocal(p => p.filter(x => x !== id));
+      setHidden(p => [...p, id]);
+    } else {
+      setLocal(p => [...p, id]);
+      setHidden(p => p.filter(x => x !== id));
+    }
+  };
 
   return (
-    <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent className="max-w-md max-h-[80vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            PLAN OVERVIEW
-            <Info className="h-4 w-4 text-muted-foreground" />
-          </DialogTitle>
-        </DialogHeader>
-        <div className="relative space-y-3 pl-6">
-          <div className="absolute left-2.5 top-0 bottom-0 w-0.5 bg-border" />
-          {Array.from({ length: program.totalWeeks }, (_, i) => {
-            const weekNum = i + 1;
-            const isCurrentWeek = weekNum === currentWeek;
-            const isPast = weekNum < currentWeek;
-            const phase = getPhaseLabel(weekNum, program.totalWeeks);
-
+    <div style={{ position: "fixed", inset: 0, zIndex: 600, display: "flex", flexDirection: "column", justifyContent: "flex-end" }}>
+      <div onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.85)", backdropFilter: "blur(12px)" }} />
+      <div style={{
+        position: "relative",
+        background: C.ink2,
+        borderRadius: "20px 20px 0 0",
+        border: `1px solid ${C.seam}`,
+        borderBottom: "none",
+        maxHeight: "82vh",
+        display: "flex", flexDirection: "column",
+        animation: "volt-slideIn 0.28s cubic-bezier(.4,0,.2,1)",
+      }}>
+        <div style={{ display: "flex", justifyContent: "center", padding: "14px 0 6px" }}>
+          <div style={{ width: 32, height: 3, borderRadius: 2, background: C.seamB }} />
+        </div>
+        <div style={{ padding: "8px 20px 16px", display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+          <div>
+            <div style={{ color: C.t1, fontSize: 18, fontWeight: 700, fontFamily: "'DM Sans',sans-serif", lineHeight: 1 }}>Customize</div>
+            <div style={{ color: C.t4, fontSize: 12, marginTop: 4 }}>Reorder and toggle widgets</div>
+          </div>
+          <button
+            data-testid="button-customize-save"
+            onClick={() => { onSave(local); onClose(); }}
+            style={{
+              background: C.volt, border: "none", borderRadius: 8,
+              padding: "9px 18px", cursor: "pointer",
+              color: "#000", fontSize: 12, fontWeight: 800,
+              fontFamily: "'DM Sans',sans-serif", letterSpacing: 0.5,
+            }}
+          >Save</button>
+        </div>
+        <div style={{ height: 1, background: C.seam }} />
+        <div style={{ overflowY: "auto", padding: "16px 20px 40px", display: "flex", flexDirection: "column", gap: 0 }}>
+          {local.length > 0 && <Label color={C.t5} style={{ marginBottom: 10 }}>Visible</Label>}
+          <div style={{ marginBottom: 4 }} />
+          {local.map((id, i) => {
+            const w = WIDGET_META[id];
             return (
-              <div key={weekNum} className={`relative rounded-md p-3 ${isCurrentWeek ? "ring-2 ring-destructive bg-card" : "bg-card/50"}`}>
-                <div className={`absolute -left-[14px] top-4 w-3 h-3 rounded-full border-2 ${
-                  isPast ? "bg-destructive border-destructive" : isCurrentWeek ? "bg-destructive border-destructive" : "bg-muted border-border"
-                }`} />
-                <p className="text-sm font-bold">
-                  <span className="text-destructive">|</span> Week {weekNum} - {phase}
-                </p>
-                <div className="flex gap-2 mt-2">
-                  {Array.from({ length: program.daysPerWeek }, (_, d) => {
-                    const dayNum = d + 1;
-                    const isCompleted = isPast || (isCurrentWeek && dayNum < activeProgram.currentDay);
-                    const isCurrent = isCurrentWeek && dayNum === activeProgram.currentDay;
-                    return (
-                      <div key={d} className={`px-3 py-1 rounded-md text-xs font-semibold ${
-                        isCompleted ? "bg-muted text-primary" : isCurrent ? "bg-primary/20 text-primary" : "bg-muted text-muted-foreground"
-                      }`}>
-                        {isCompleted ? "✓" : `Day ${dayNum}`}
-                      </div>
-                    );
-                  })}
+              <div key={id} style={{ display: "flex", gap: 12, alignItems: "center", padding: "11px 0", borderBottom: `1px solid ${C.seam}` }}>
+                <Ic n="grip" sz={14} col={C.t5} />
+                <div style={{ width: 8, height: 8, borderRadius: 2, background: w.color, flexShrink: 0 }} />
+                <span style={{ flex: 1, color: C.t2, fontSize: 14, fontWeight: 500, fontFamily: "'DM Sans',sans-serif" }}>{w.label}</span>
+                <div style={{ display: "flex", gap: 4 }}>
+                  <button data-testid={`button-widget-up-${id}`} onClick={() => move(id, -1)} disabled={i === 0} style={{ background: "none", border: `1px solid ${C.seam}`, borderRadius: 5, width: 26, height: 26, display: "flex", alignItems: "center", justifyContent: "center", cursor: i === 0 ? "not-allowed" : "pointer", opacity: i === 0 ? 0.25 : 1 }}>
+                    <Ic n="chevD" sz={11} col={C.t3} sx={{ transform: "rotate(180deg)" }} />
+                  </button>
+                  <button data-testid={`button-widget-down-${id}`} onClick={() => move(id, 1)} disabled={i === local.length - 1} style={{ background: "none", border: `1px solid ${C.seam}`, borderRadius: 5, width: 26, height: 26, display: "flex", alignItems: "center", justifyContent: "center", cursor: i === local.length - 1 ? "not-allowed" : "pointer", opacity: i === local.length - 1 ? 0.25 : 1 }}>
+                    <Ic n="chevD" sz={11} col={C.t3} />
+                  </button>
+                  <button data-testid={`button-widget-hide-${id}`} onClick={() => toggle(id)} style={{ background: `${C.crimson}12`, border: `1px solid ${C.crimson}25`, borderRadius: 5, width: 26, height: 26, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
+                    <Ic n="close" sz={10} col={C.crimson} />
+                  </button>
                 </div>
               </div>
             );
           })}
+          {hidden.length > 0 && (
+            <>
+              <div style={{ marginTop: 20, marginBottom: 10 }}><Label color={C.t5}>Hidden</Label></div>
+              {hidden.map(id => {
+                const w = WIDGET_META[id];
+                return (
+                  <div key={id} style={{ display: "flex", gap: 12, alignItems: "center", padding: "11px 0", borderBottom: `1px solid ${C.seam}`, opacity: 0.4 }}>
+                    <Ic n="grip" sz={14} col={C.t5} />
+                    <div style={{ width: 8, height: 8, borderRadius: 2, background: C.t5, flexShrink: 0 }} />
+                    <span style={{ flex: 1, color: C.t3, fontSize: 14, fontFamily: "'DM Sans',sans-serif" }}>{w.label}</span>
+                    <button data-testid={`button-widget-show-${id}`} onClick={() => toggle(id)} style={{ background: `${C.emerald}12`, border: `1px solid ${C.emerald}25`, borderRadius: 5, width: 26, height: 26, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
+                      <Ic n="plus" sz={11} col={C.emerald} />
+                    </button>
+                  </div>
+                );
+              })}
+            </>
+          )}
         </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-interface EnrichedAssignment {
-  id: number;
-  programId: number | null;
-  programName: string | null;
-  customWorkoutJson: { exercises: Array<{ name: string; sets: number; reps: string; rpe: number }> } | null;
-  note: string | null;
-  isActive: boolean;
-  seenByClient: boolean;
-  coachName: string;
-  assignedAt: string | null;
-}
-
-function CoachAssignmentBanner() {
-  const { data: assignments } = useQuery<EnrichedAssignment[]>({
-    queryKey: ["/api/me/assignments"],
-  });
-
-  const seenMutation = useMutation({
-    mutationFn: async (id: number) => {
-      const res = await apiRequest("PATCH", `/api/me/assignments/${id}/seen`);
-      return res.json();
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/me/assignments"] }),
-  });
-
-  const active = assignments?.filter(a => a.isActive) ?? [];
-  if (!active.length) return null;
-  const unseenCount = active.filter(a => !a.seenByClient).length;
-
-  return (
-    <div className="px-4 pt-3" data-testid="section-dashboard-coach-assignments">
-      <div className="flex items-center gap-2 mb-2">
-        <ClipboardList className="h-3.5 w-3.5 text-amber-400" />
-        <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">From Your Coach</span>
-        {unseenCount > 0 && (
-          <Badge className="text-[9px] bg-amber-500 text-black border-0 font-bold ml-auto">{unseenCount} New</Badge>
-        )}
-      </div>
-      <div className="space-y-2">
-        {active.map(a => (
-          <Card key={a.id} className="border-amber-600/30 bg-gradient-to-r from-amber-950/40 to-transparent" data-testid={`card-dashboard-assignment-${a.id}`}>
-            <CardContent className="p-3 flex items-center gap-2">
-              {a.programId ? (
-                <Dumbbell className="h-4 w-4 text-amber-400 shrink-0" />
-              ) : (
-                <ClipboardList className="h-4 w-4 text-amber-400 shrink-0" />
-              )}
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-semibold truncate" data-testid={`text-dashboard-assignment-name-${a.id}`}>
-                  {a.programName || "Custom Workout"}
-                </p>
-                {a.note && <p className="text-[10px] text-muted-foreground italic truncate">"{a.note}"</p>}
-              </div>
-              {!a.seenByClient && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7 text-muted-foreground hover:text-amber-400 shrink-0"
-                  onClick={() => seenMutation.mutate(a.id)}
-                  data-testid={`button-dashboard-seen-${a.id}`}
-                >
-                  <CheckCircle2 className="h-4 w-4" />
-                </Button>
-              )}
-            </CardContent>
-          </Card>
-        ))}
       </div>
     </div>
   );
 }
 
-export default function Dashboard() {
+// ─── Slide-out left navigation menu ─────────────────────────────────
+const NAV_GROUPS: { title: string; items: { label: string; href: string; icon: string; color?: string }[] }[] = [
+  {
+    title: "Train",
+    items: [
+      { label: "Today's Workout", href: "/workout", icon: "bolt", color: C.volt },
+      { label: "Programs", href: "/programs", icon: "trophy" },
+      { label: "Exercises", href: "/exercises", icon: "person" },
+      { label: "Micro Session", href: "/micro", icon: "activity" },
+      { label: "AI Spotter", href: "/ai-spotter", icon: "cpu" },
+      { label: "Form Audit", href: "/form-audit", icon: "check" },
+    ],
+  },
+  {
+    title: "Progress",
+    items: [
+      { label: "Analytics", href: "/analytics", icon: "trend" },
+      { label: "Body Comp", href: "/body", icon: "ruler" },
+      { label: "Volume", href: "/volume", icon: "bar" },
+      { label: "Records", href: "/records", icon: "trophy" },
+      { label: "Nutrition", href: "/nutrition", icon: "drop" },
+      { label: "Recomp Quest", href: "/recomp", icon: "trend" },
+      { label: "Challenges", href: "/challenges", icon: "trophy" },
+    ],
+  },
+  {
+    title: "Recovery",
+    items: [
+      { label: "Daily Check-in", href: "/recovery", icon: "heart" },
+      { label: "Recovery Score", href: "/recovery-score", icon: "activity" },
+      { label: "Cardio", href: "/cardio", icon: "activity" },
+      { label: "Creatine", href: "/creatine", icon: "drop" },
+    ],
+  },
+  {
+    title: "Account",
+    items: [
+      { label: "Profile", href: "/profile", icon: "person" },
+      { label: "Connections", href: "/connections", icon: "refresh" },
+      { label: "Messages", href: "/messages", icon: "pencil" },
+      { label: "Pricing", href: "/pricing", icon: "bolt" },
+    ],
+  },
+];
+
+function SlideMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [, setLocation] = useLocation();
-  const [showPlanOverview, setShowPlanOverview] = useState(false);
-  const { data, isLoading } = useQuery<DashboardData>({
-    queryKey: ["/api/dashboard"],
-  });
-  const { data: adherenceData } = useQuery<AdherenceData>({
-    queryKey: ["/api/adherence"],
-  });
-  const { data: exercises } = useQuery<Exercise[]>({
-    queryKey: ["/api/exercises"],
-  });
-  const { data: topInsight } = useQuery<{ insight: { supplementId: number; supplementName: string; text: string } | null }>({
-    queryKey: ["/api/supplements/top-insight"],
-  });
+  // Close on Esc
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [open, onClose]);
 
-  const exerciseMap = useMemo(() => {
-    const map = new Map<string, Exercise>();
-    exercises?.forEach(e => map.set(e.name, e));
-    return map;
-  }, [exercises]);
-
-  if (isLoading) {
-    return (
-      <div className="p-4 space-y-4 max-w-lg mx-auto">
-        <div className="shimmer-loading h-10 w-48 rounded-lg" />
-        <div className="shimmer-loading h-16 w-full rounded-xl" />
-        <div className="shimmer-loading h-44 w-full rounded-xl" />
-        <div className="shimmer-loading h-48 w-full rounded-xl" />
-      </div>
-    );
-  }
-
-  const hasProgram = data?.activeProgram && data?.program;
-  const currentWeek = hasProgram ? data.activeProgram.currentWeek : 1;
-  const totalWeeks = hasProgram ? data.program.totalWeeks : 1;
-  const phaseLabel = getPhaseLabel(currentWeek, totalWeeks);
-  const dayName = getDayLabel();
-  const workoutType = hasProgram ? (PHASE_LABELS[data.program.type] || data.program.name) : "Training";
-  const exerciseCount = data?.todayExercises?.length || 0;
-
+  if (!open) return null;
   return (
-    <div className="pb-24 max-w-lg mx-auto">
-      <WeekCalendar />
-
-      <MorningCheckInCard />
-
-      {topInsight?.insight && (
-        <div className="px-4 pt-3" data-testid="section-supplement-insight">
-          <Card
-            className="border-[hsl(280,90%,70%)]/30 bg-gradient-to-r from-[hsl(280,90%,70%)]/10 to-transparent cursor-pointer hover-elevate"
-            onClick={() => setLocation("/nutrition")}
-            data-testid="card-supplement-insight"
-          >
-            <CardContent className="p-3 flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-[hsl(280,90%,70%)]/15 flex items-center justify-center shrink-0">
-                <Pill className="h-4 w-4 text-[hsl(280,90%,70%)]" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="text-sm font-semibold truncate" data-testid="text-insight-supplement">{topInsight.insight.supplementName}</div>
-                <div className="flex items-center gap-1 text-[11px] text-[hsl(280,90%,70%)]" data-testid="text-insight-text">
-                  <Sparkles className="h-3 w-3" />{topInsight.insight.text}
-                </div>
-              </div>
-              <ChevronRight className="h-4 w-4 text-muted-foreground" />
-            </CardContent>
-          </Card>
+    <div style={{ position: "fixed", inset: 0, zIndex: 700, display: "flex" }}>
+      <div onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.85)", backdropFilter: "blur(12px)", animation: "volt-fadeIn 0.2s ease" }} />
+      <div style={{
+        position: "relative",
+        width: "min(280px, 80vw)",
+        background: C.ink2,
+        borderRight: `1px solid ${C.seam}`,
+        height: "100%",
+        display: "flex", flexDirection: "column",
+        animation: "volt-slideInLeft 0.28s cubic-bezier(.4,0,.2,1)",
+      }}>
+        <div style={{ padding: "16px 20px", display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: `1px solid ${C.seam}` }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <div style={{ width: 28, height: 28, borderRadius: 7, background: C.volt, display: "flex", alignItems: "center", justifyContent: "center" }}>
+              <Ic n="bolt" sz={14} col="#000" />
+            </div>
+            <span style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 16, fontWeight: 700, letterSpacing: 3, color: C.t1 }}>VOLT</span>
+          </div>
+          <button data-testid="button-menu-close" onClick={onClose} style={{ background: "none", border: `1px solid ${C.seam}`, borderRadius: "50%", width: 28, height: 28, display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <Ic n="close" sz={11} col={C.t3} />
+          </button>
         </div>
-      )}
-
-      <div className="animate-fade-in-up">
-        <WeeklyCheckinCard />
-      </div>
-
-      <CoachAssignmentBanner />
-
-      <NsvCelebrationCard />
-
-      <div className="px-4 pt-3" data-testid="section-quick-session">
-        <Card
-          className="border-amber-500/30 bg-gradient-to-r from-amber-950/40 to-transparent cursor-pointer hover-elevate"
-          onClick={() => setLocation("/micro")}
-          data-testid="card-quick-session"
-        >
-          <CardContent className="p-3 flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-amber-500/15 flex items-center justify-center shrink-0">
-              <Timer className="h-4 w-4 text-amber-400" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-bold">Got 10 minutes?</p>
-              <p className="text-[11px] text-muted-foreground">AI-built micro session — bodyweight or whatever you have.</p>
-            </div>
-            <ChevronRight className="h-4 w-4 text-muted-foreground" />
-          </CardContent>
-        </Card>
-      </div>
-
-      {hasProgram ? (
-        <>
-          <div className="text-center py-4 space-y-1 animate-fade-in-up" data-testid="section-workout-header">
-            <p className="text-xs font-bold text-destructive uppercase tracking-widest">
-              Week {currentWeek}/{totalWeeks} - {phaseLabel}
-            </p>
-            <div className="flex items-center justify-center gap-2">
-              <h1 className="text-xl font-black uppercase tracking-tight" data-testid="text-dashboard-title">
-                {dayName.toUpperCase()}'S WORKOUT
-              </h1>
-              <button
-                onClick={() => setShowPlanOverview(true)}
-                className="p-1.5 rounded-full hover:bg-muted/50 transition-colors"
-                data-testid="button-edit-plan"
-              >
-                <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
-              </button>
-            </div>
-            <p className="text-sm text-muted-foreground font-medium">{workoutType}</p>
-          </div>
-
-          <div className="flex items-center justify-center gap-6 py-2 text-sm animate-fade-in-up stagger-1" data-testid="section-workout-stats">
-            <div className="flex items-center gap-1.5">
-              <Zap className="h-3.5 w-3.5 text-primary" />
-              <span className="font-semibold">{exerciseCount} Exercises</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <Clock className="h-3.5 w-3.5 text-muted-foreground" />
-              <span className="font-semibold text-muted-foreground">{Math.max(exerciseCount * 8, 30)} Min</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <Flame className="h-3.5 w-3.5 text-orange-500" />
-              <span className="font-semibold text-muted-foreground">{Math.max(exerciseCount * 50, 200)} Cal</span>
-            </div>
-          </div>
-
-          {data.todayExercises.length > 0 && (
-            <div className="px-4 space-y-3 animate-fade-in-up stagger-2">
-              {data.todayExercises.map((ex, i) => {
-                const muscleImg = MUSCLE_IMAGES[ex.muscleGroup] || imgDefault;
-                return (
-                  <Card
-                    key={ex.id}
-                    className="overflow-hidden premium-card"
-                    data-testid={`card-exercise-preview-${i}`}
+        <div style={{ flex: 1, overflowY: "auto", padding: "16px 0" }}>
+          {NAV_GROUPS.map(group => (
+            <div key={group.title} style={{ padding: "10px 20px 14px" }}>
+              <Label color={C.t5} style={{ marginBottom: 10 }}>{group.title}</Label>
+              <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                {group.items.map(item => (
+                  <button
+                    key={item.href}
+                    data-testid={`menu-link-${item.href.replace(/\//g, "-")}`}
+                    onClick={() => { setLocation(item.href); onClose(); }}
+                    style={{
+                      display: "flex", alignItems: "center", gap: 12,
+                      padding: "10px 8px", borderRadius: 6,
+                      background: "none", border: "none", textAlign: "left",
+                      cursor: "pointer",
+                    }}
                   >
-                    <div className="relative">
-                      <div className="aspect-[16/9] relative overflow-hidden">
-                        <img
-                          src={muscleImg}
-                          alt={ex.muscleGroup}
-                          className="absolute inset-0 w-full h-full object-cover"
-                          loading="lazy"
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-black/10" />
-                        <div className="absolute top-3 left-3 flex items-center gap-2">
-                          <Badge className="bg-white/15 text-white border-0 text-[9px] font-bold uppercase tracking-wider backdrop-blur-sm">
-                            {ex.muscleGroup.replace(/_/g, " ")}
-                          </Badge>
-                        </div>
-                        <div className="absolute bottom-0 left-0 right-0 p-3">
-                          <p className="text-base font-black text-white drop-shadow-lg">{ex.name}</p>
-                          <p className="text-xs font-medium text-white/70 mt-0.5">
-                            {ex.sets} sets x {ex.reps} reps
-                          </p>
-                        </div>
-                      </div>
+                    <div style={{
+                      width: 26, height: 26, borderRadius: 6,
+                      background: `${item.color || C.t4}14`,
+                      border: `1px solid ${item.color || C.seam}28`,
+                      display: "flex", alignItems: "center", justifyContent: "center",
+                    }}>
+                      <Ic n={item.icon} sz={12} col={item.color || C.t3} />
                     </div>
-                  </Card>
-                );
-              })}
-            </div>
-          )}
-
-          <div className="px-4 pt-6 pb-2 animate-fade-in-up stagger-3">
-            <Button
-              className="w-full h-14 text-base font-black uppercase tracking-wider rounded-2xl shadow-lg"
-              size="lg"
-              onClick={() => setLocation("/workout")}
-              data-testid="button-start-workout"
-            >
-              START WORKOUT
-            </Button>
-          </div>
-
-          {adherenceData && adherenceData.totalWorkouts > 0 && (
-            <div className="px-4 pt-4 animate-fade-in-up stagger-4">
-              <Card data-testid="card-adherence-summary">
-                <CardContent className="p-4 flex items-center justify-between gap-4 flex-wrap">
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-orange-500/10 flex items-center justify-center">
-                      <Flame className="h-4.5 w-4.5 text-orange-500" />
-                    </div>
-                    <div>
-                      <span className="text-lg font-extrabold stat-number" data-testid="text-dashboard-streak">{adherenceData.currentStreak}</span>
-                      <p className="text-[10px] text-muted-foreground font-medium -mt-0.5">Week Streak</p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <div>
-                      <span className="text-lg font-extrabold stat-number" data-testid="text-dashboard-completion">{adherenceData.completionRate}%</span>
-                      <p className="text-[10px] text-muted-foreground font-medium -mt-0.5">Completion</p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <div>
-                      <span className="text-lg font-extrabold stat-number">{data.totalWorkouts}</span>
-                      <p className="text-[10px] text-muted-foreground font-medium -mt-0.5">Workouts</p>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
-          )}
-
-          {data.recentWorkouts.length > 0 && (
-            <div className="px-4 pt-4 animate-fade-in-up stagger-5">
-              <h2 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-3" data-testid="text-recent-label">Recent Sessions</h2>
-              <div className="space-y-2">
-                {data.recentWorkouts.slice(0, 3).map((w) => (
-                  <Card key={w.id} className="premium-card" data-testid={`card-recent-workout-${w.id}`}>
-                    <CardContent className="p-3.5">
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold truncate">{w.dayLabel}</p>
-                          <p className="text-[10px] text-muted-foreground font-medium">
-                            {new Date(w.completedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-5 flex-wrap">
-                          {w.duration && (
-                            <div className="text-right">
-                              <p className="text-xs font-bold stat-number">{w.duration}m</p>
-                              <p className="text-[9px] text-muted-foreground font-medium">Duration</p>
-                            </div>
-                          )}
-                          <div className="text-right">
-                            <p className="text-xs font-bold stat-number">{w.volume.toLocaleString()}</p>
-                            <p className="text-[9px] text-muted-foreground font-medium">Volume</p>
-                          </div>
-                        </div>
-                      </div>
-                    </CardContent>
-                  </Card>
+                    <span style={{ color: C.t2, fontSize: 13, fontWeight: 500, fontFamily: "'DM Sans',sans-serif" }}>{item.label}</span>
+                  </button>
                 ))}
               </div>
             </div>
-          )}
-
-          <AIToolsSection />
-
-          <PlanOverviewModal
-            open={showPlanOverview}
-            onClose={() => setShowPlanOverview(false)}
-            program={data.program}
-            activeProgram={data.activeProgram}
-            totalWorkouts={data.totalWorkouts}
-          />
-        </>
-      ) : (
-        <div className="px-4 pt-8">
-          <Card className="overflow-hidden animate-fade-in-up" data-testid="card-no-program">
-            <CardContent className="py-14 text-center space-y-5">
-              <div className="mx-auto w-20 h-20 rounded-2xl gradient-primary flex items-center justify-center shadow-lg">
-                <Dumbbell className="h-10 w-10 text-primary-foreground" />
-              </div>
-              <div>
-                <p className="font-extrabold text-xl tracking-tight">No Active Program</p>
-                <p className="text-sm text-muted-foreground mt-1.5">Choose a program to get started</p>
-              </div>
-              <Button
-                size="lg"
-                className="h-14 px-8 rounded-2xl font-black uppercase tracking-wider"
-                onClick={() => setLocation("/programs")}
-                data-testid="button-choose-program"
-              >
-                Browse Programs
-              </Button>
-            </CardContent>
-          </Card>
-          <AIToolsSection />
+          ))}
         </div>
+        <div style={{ padding: "12px 20px", borderTop: `1px solid ${C.seam}` }}>
+          <a href="/api/logout" data-testid="menu-link-logout" style={{
+            display: "flex", alignItems: "center", gap: 10,
+            padding: "10px 8px", borderRadius: 6, textDecoration: "none",
+          }}>
+            <Ic n="logout" sz={13} col={C.t4} />
+            <span style={{ color: C.t3, fontSize: 13, fontWeight: 500, fontFamily: "'DM Sans',sans-serif" }}>Sign out</span>
+          </a>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Storage helpers for widget order ───────────────────────────────
+function loadOrder(userId: string | undefined): WidgetId[] {
+  if (typeof window === "undefined" || !userId) return DEFAULT_ORDER;
+  try {
+    const raw = localStorage.getItem(`volt:home-order:${userId}`);
+    if (!raw) return DEFAULT_ORDER;
+    const parsed = JSON.parse(raw) as string[];
+    const valid = parsed.filter((x): x is WidgetId => x in WIDGET_META);
+    return valid.length ? valid : DEFAULT_ORDER;
+  } catch { return DEFAULT_ORDER; }
+}
+function saveOrder(userId: string | undefined, order: WidgetId[]) {
+  if (typeof window === "undefined" || !userId) return;
+  try { localStorage.setItem(`volt:home-order:${userId}`, JSON.stringify(order)); } catch { /* ignore */ }
+}
+
+// ─── Main page ──────────────────────────────────────────────────────
+export default function Dashboard() {
+  const { user } = useAuth();
+  const userId = (user as any)?.id as string | undefined;
+
+  const { data: dashboard } = useQuery<DashboardResp>({ queryKey: ["/api/dashboard"] });
+  const { data: adherence } = useQuery<AdherenceResp>({ queryKey: ["/api/adherence"] });
+  const { data: recovery } = useQuery<RecoveryResp>({ queryKey: ["/api/recovery-status"] });
+  const { data: profile } = useQuery<ProfileResp>({ queryKey: ["/api/profile"] });
+  const { data: nutritionLogs } = useQuery<NutritionLog[]>({
+    queryKey: ["/api/nutrition-logs", { date: todayISO() }],
+    queryFn: async () => {
+      const r = await fetch(`/api/nutrition-logs?date=${todayISO()}`, { credentials: "include" });
+      if (!r.ok) throw new Error("Failed nutrition fetch");
+      return r.json();
+    },
+  });
+
+  const D = useMemo(
+    () => aggregate({ user, profile, dashboard, adherence, recovery, nutritionLogs }),
+    [user, profile, dashboard, adherence, recovery, nutritionLogs]
+  );
+
+  const [order, setOrder] = useState<WidgetId[]>(DEFAULT_ORDER);
+  const [open, setOpen] = useState<WidgetId | null>(null);
+  const [customize, setCustomize] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const orderHydratedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!userId || orderHydratedFor.current === userId) return;
+    setOrder(loadOrder(userId));
+    orderHydratedFor.current = userId;
+  }, [userId]);
+
+  // ── AI daily read (server-generated) ─────────────────────────────
+  const dailyRead = useMutation({
+    mutationFn: async () => {
+      const r = await apiRequest("POST", "/api/me/daily-read", {});
+      return (await r.json()) as DailyReadResp;
+    },
+  });
+  const aiText = dailyRead.data?.text || "";
+  const aiLoading = dailyRead.isPending || (!dailyRead.data && !dailyRead.isError);
+
+  // Auto-fire the AI daily-read once per mount per user. `user` reference can
+  // change across renders even when the same user is signed in, so we gate on
+  // userId via a ref to avoid spamming the Anthropic call.
+  const aiFiredFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!userId || aiFiredFor.current === userId) return;
+    aiFiredFor.current = userId;
+    dailyRead.mutate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
+
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? "Morning" : hour < 17 ? "Afternoon" : "Evening";
+
+  return (
+    <div className="volt-root" style={{
+      background: C.ink, minHeight: "100vh", maxWidth: 430, margin: "0 auto",
+      fontFamily: "'DM Sans',sans-serif", color: C.t1, overflowX: "hidden",
+    }}>
+      {/* TOP BAR */}
+      <div style={{
+        position: "sticky", top: 0, zIndex: 200,
+        background: `${C.ink}F0`, backdropFilter: "blur(24px) saturate(180%)",
+        borderBottom: `1px solid ${C.seam}`,
+        padding: "13px 20px",
+        display: "flex", alignItems: "center", justifyContent: "space-between",
+      }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <button
+            data-testid="button-open-menu"
+            onClick={() => setMenu(true)}
+            style={{ background: "none", border: `1px solid ${C.seam}`, borderRadius: "50%", width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center" }}
+          >
+            <Ic n="menu" sz={13} col={C.t3} />
+          </button>
+          <span style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 18, fontWeight: 700, letterSpacing: 3.5, color: C.t1 }}>VOLT</span>
+        </div>
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <button
+            data-testid="button-refresh-ai"
+            onClick={() => dailyRead.mutate()}
+            style={{ background: "none", border: `1px solid ${C.seam}`, borderRadius: "50%", width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center" }}
+          >
+            <Ic n="refresh" sz={13} col={C.t4} sx={{ animation: aiLoading ? "volt-spin 1s linear infinite" : "none" }} />
+          </button>
+          <button
+            data-testid="button-customize-open"
+            onClick={() => setCustomize(true)}
+            style={{ background: "none", border: `1px solid ${C.seam}`, borderRadius: "50%", width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center" }}
+          >
+            <Ic n="pencil" sz={13} col={C.t4} />
+          </button>
+          <Link href="/profile">
+            <div data-testid="link-profile-avatar" style={{ width: 30, height: 30, borderRadius: "50%", background: C.ink4, border: `1.5px solid ${C.volt}40`, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
+              <Ic n="person" sz={14} col={C.volt} />
+            </div>
+          </Link>
+        </div>
+      </div>
+
+      {/* HEADER */}
+      <div style={{ padding: "28px 20px 0", animation: "volt-fadeUp 0.3s ease" }}>
+        <div data-testid="text-greeting" style={{ color: C.t4, fontSize: 11, letterSpacing: 2, textTransform: "uppercase", fontWeight: 500, marginBottom: 6 }}>
+          {greeting} · {new Date().toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}
+        </div>
+        <div data-testid="text-firstname" style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 38, fontWeight: 700, letterSpacing: -0.5, lineHeight: 1, color: C.t1 }}>
+          {D.firstName}<span style={{ color: C.t5 }}>.</span>
+        </div>
+      </div>
+
+      {/* AI DAILY READ */}
+      <div style={{ padding: "16px 20px 0", animation: "volt-fadeUp 0.38s ease" }}>
+        <div style={{
+          position: "relative",
+          background: C.ink2,
+          borderRadius: 12,
+          border: `1px solid ${C.seam}`,
+          overflow: "hidden",
+        }}>
+          <div style={{ height: 1.5, background: `linear-gradient(90deg, ${C.volt}00, ${C.volt}, ${C.volt}00)` }} />
+          <div style={{ padding: "14px 16px 16px", display: "flex", gap: 12 }}>
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 5, paddingTop: 2 }}>
+              <div style={{ width: 26, height: 26, borderRadius: 6, background: `${C.volt}14`, border: `1px solid ${C.volt}28`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                <Ic n="cpu" sz={13} col={C.volt} />
+              </div>
+              <div style={{ width: 4, height: 4, borderRadius: "50%", background: C.volt, animation: "volt-glow 2s ease-in-out infinite" }} />
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <Label color={C.volt} style={{ marginBottom: 8 }}>VOLT AI · Daily Read</Label>
+              {aiLoading ? (
+                <div style={{ display: "flex", alignItems: "center", gap: 10, paddingTop: 4 }}>
+                  <Dots color={C.volt} />
+                  <span style={{ color: C.t4, fontSize: 12 }}>Analyzing your data</span>
+                </div>
+              ) : (
+                <div data-testid="text-ai-daily-read" style={{ color: C.t2, fontSize: 13.5, lineHeight: 1.55, fontFamily: "'DM Sans',sans-serif" }}>
+                  {aiText}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* NEXT SESSION BAR */}
+      <div style={{ padding: "12px 20px 0", animation: "volt-fadeUp 0.44s ease" }}>
+        <Link href={D.hasProgram ? "/workout" : "/programs"}>
+          <div data-testid="card-next-session" style={{
+            background: C.ink2, borderRadius: 10, border: `1px solid ${C.seam}`,
+            padding: "12px 14px", display: "flex", alignItems: "center", gap: 12,
+            cursor: "pointer",
+          }}>
+            <div style={{ width: 32, height: 32, borderRadius: 8, background: `${C.volt}14`, border: `1px solid ${C.volt}28`, display: "flex", alignItems: "center", justifyContent: "center" }}>
+              <Ic n="bolt" sz={14} col={C.volt} />
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <Label>Next Session</Label>
+              <div style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 18, fontWeight: 700, letterSpacing: 0.3, marginTop: 4, lineHeight: 1 }}>
+                {D.nextSession}
+              </div>
+            </div>
+            <Ic n="chevR" sz={14} col={C.t4} />
+          </div>
+        </Link>
+      </div>
+
+      {/* WIDGET STACK */}
+      <div style={{ padding: "20px 20px 100px", display: "flex", flexDirection: "column", gap: 2 }}>
+        {order.map((id, idx) => {
+          const w = WIDGET_META[id];
+          const isOpen = open === id;
+          const Render = RENDERERS[id];
+          const peekData = peek(id, D);
+          return (
+            <div key={id} style={{
+              background: C.ink2,
+              border: `1px solid ${C.seam}`,
+              borderTopLeftRadius: idx === 0 ? 12 : 0,
+              borderTopRightRadius: idx === 0 ? 12 : 0,
+              borderBottomLeftRadius: idx === order.length - 1 ? 12 : 0,
+              borderBottomRightRadius: idx === order.length - 1 ? 12 : 0,
+              borderBottom: idx === order.length - 1 ? `1px solid ${C.seam}` : "none",
+              overflow: "hidden",
+              animation: `volt-fadeUp 0.${5 + idx}s ease`,
+            }}>
+              <button
+                data-testid={`button-toggle-${id}`}
+                onClick={() => setOpen(isOpen ? null : id)}
+                style={{
+                  width: "100%", display: "flex", alignItems: "center", gap: 12,
+                  padding: "14px 16px", background: "none", border: "none",
+                  cursor: "pointer", textAlign: "left",
+                }}
+              >
+                <div style={{ width: 3, height: 24, borderRadius: 2, background: w.color, flexShrink: 0 }} />
+                <div style={{ width: 26, height: 26, borderRadius: 6, background: `${w.color}14`, border: `1px solid ${w.color}28`, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  <Ic n={w.icon} sz={13} col={w.color} />
+                </div>
+                <Label>{w.label}</Label>
+                <div style={{ flex: 1 }} />
+                {!isOpen && (
+                  <div style={{ display: "flex", alignItems: "baseline", gap: 3 }}>
+                    <span style={{ color: peekData.color, fontFamily: "'Rajdhani',sans-serif", fontSize: 18, fontWeight: 700 }}>{peekData.val}</span>
+                    <span style={{ color: C.t4, fontSize: 10, fontFamily: "'DM Sans',sans-serif" }}>{peekData.unit}</span>
+                  </div>
+                )}
+                <Ic n="chevD" sz={12} col={C.t4} sx={{ transform: isOpen ? "rotate(180deg)" : "none", transition: "transform 0.2s" }} />
+              </button>
+              {isOpen && (
+                <div style={{ padding: "0 16px 18px", animation: "volt-fadeUp 0.18s ease" }}>
+                  <div style={{ height: 1, background: C.seam, marginBottom: 16 }} />
+                  <Render D={D} />
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {customize && (
+        <CustomizeDrawer
+          order={order}
+          onClose={() => setCustomize(false)}
+          onSave={(next) => {
+            setOrder(next);
+            saveOrder(userId, next);
+            queryClient.invalidateQueries({ queryKey: ["/api/auth/user"] });
+          }}
+        />
       )}
+      <SlideMenu open={menu} onClose={() => setMenu(false)} />
     </div>
   );
 }

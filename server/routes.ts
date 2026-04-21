@@ -3758,6 +3758,128 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
     }
   });
 
+  // ── VOLT AI Daily Read ─────────────────────────────────────────────
+  // Generates the 2-sentence opening line shown on the home screen.
+  // Pulls the same metrics the home widgets render so the AI can reference
+  // exact numbers (rule: must cite at least one specific data point).
+  app.post("/api/me/daily-read", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const [profile, latestCheckIn, allCheckIns, bodyEntries, activeProgram, allLogs] = await Promise.all([
+        storage.getUserProfile(userId),
+        storage.getLatestCheckIn(userId),
+        storage.getDailyCheckIns(userId),
+        storage.getBodyCompositionEntries(userId),
+        storage.getActiveUserProgram(userId),
+        storage.getAllWorkoutLogs(userId),
+      ]);
+
+      const firstName = profile?.name?.split(" ")[0] || "Athlete";
+      const pathway = profile?.pathway || "general";
+
+      // 7-day weekly volume vs prior 7 days. Only inspect logs from the last
+      // 14 days, and fetch their sets in parallel to avoid an N+1 stall.
+      const now = Date.now();
+      const day = 24 * 60 * 60 * 1000;
+      const recentLogs = allLogs.filter(l => {
+        if (!l.completedAt) return false;
+        return now - new Date(l.completedAt).getTime() < 14 * day;
+      });
+      const setBundles = await Promise.all(recentLogs.map(l => storage.getSetLogs(l.id)));
+      let volWk = 0, volPrev = 0;
+      recentLogs.forEach((log, i) => {
+        const t = new Date(log.completedAt!).getTime();
+        const v = setBundles[i].reduce((s, x) => s + ((x.weight || 0) * (x.reps || 0)), 0);
+        if (t >= now - 7 * day) volWk += v;
+        else volPrev += v;
+      });
+      const volDelta = volPrev > 0 ? Math.round(((volWk - volPrev) / volPrev) * 100) : null;
+
+      // Streak (rolling consecutive days with a workout)
+      const dates = new Set(
+        allLogs
+          .filter(l => l.completedAt)
+          .map(l => new Date(l.completedAt!).toISOString().slice(0, 10))
+      );
+      let streak = 0;
+      for (let i = 0; i < 365; i++) {
+        const d = new Date(now - i * day).toISOString().slice(0, 10);
+        if (dates.has(d)) streak++;
+        else if (i > 0) break;
+      }
+
+      const sleep = latestCheckIn?.sleepHours ?? null;
+      const recoveryScore = (() => {
+        if (!latestCheckIn) return null;
+        const sleepScore = sleep == null ? 50 : sleep >= 7 && sleep <= 9 ? 100 : sleep >= 6 ? 60 : 20;
+        const inv = (v: number | null) => v == null ? 50 : Math.round(((5 - v) / 4) * 100);
+        const dir = (v: number | null) => v == null ? 50 : Math.round(((v - 1) / 4) * 100);
+        return Math.round(
+          sleepScore * 0.3 +
+          inv(latestCheckIn.stressLevel) * 0.2 +
+          inv(latestCheckIn.sorenessLevel) * 0.2 +
+          dir(latestCheckIn.mood) * 0.15 +
+          dir(latestCheckIn.energy) * 0.15
+        );
+      })();
+
+      const latestBody = bodyEntries[0];
+      const fourWeeksAgoBody = bodyEntries.find(b => {
+        if (!b.recordedAt) return false;
+        const age = now - new Date(b.recordedAt).getTime();
+        return age >= 21 * day;
+      });
+      const weightDelta = (latestBody?.weight && fourWeeksAgoBody?.weight)
+        ? +(latestBody.weight - fourWeeksAgoBody.weight).toFixed(1)
+        : null;
+
+      const fallback = `${firstName}, ${
+        recoveryScore != null
+          ? `recovery is at ${recoveryScore}/100 today.`
+          : streak > 0
+            ? `you're ${streak} days into your streak.`
+            : `let's get a session in today.`
+      } ${
+        volDelta != null
+          ? `Weekly volume ${volDelta >= 0 ? "+" : ""}${volDelta}% vs last week — keep the trajectory.`
+          : `Open a workout when you're ready.`
+      }`;
+
+      // No Anthropic key configured → return rule-based line so the UI never breaks.
+      if (!process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY) {
+        return res.json({ text: fallback, source: "fallback" });
+      }
+
+      const sys = `You are VOLT AI — the intelligence layer of a $100/month elite fitness platform. You write the first thing a serious athlete reads when they open the app. Rules: 2 sentences only. Reference exactly one specific data point. No greetings. No emojis. No filler phrases ("Great job", "Keep it up"). Write like a world-class coach who has studied their data and is giving a direct, insightful observation. Start with the user's first name.`;
+      const userMsg = [
+        `Athlete: ${firstName}. Pathway: ${pathway}.`,
+        `Streak: ${streak} days.`,
+        volWk > 0 ? `Weekly volume: ${Math.round(volWk)} lbs${volDelta != null ? `, ${volDelta >= 0 ? "+" : ""}${volDelta}% vs prior week` : ""}.` : `No completed sessions in last 7 days.`,
+        recoveryScore != null ? `Recovery: ${recoveryScore}/100.` : `No recovery check-in logged.`,
+        sleep != null ? `Sleep last night: ${sleep}h.` : "",
+        weightDelta != null ? `Body weight 4-week delta: ${weightDelta >= 0 ? "+" : ""}${weightDelta} lbs.` : "",
+        activeProgram ? `Active program: week ${activeProgram.currentWeek}, day ${activeProgram.currentDay}.` : `No active program.`,
+      ].filter(Boolean).join(" ");
+
+      try {
+        const r = await anthropic.messages.create({
+          model: "claude-sonnet-4-20250514",
+          max_tokens: 240,
+          system: sys,
+          messages: [{ role: "user", content: userMsg }],
+        });
+        const block = r.content[0];
+        const text = (block && block.type === "text") ? block.text.trim() : fallback;
+        res.json({ text: text || fallback, source: "anthropic" });
+      } catch (err: any) {
+        console.warn(`daily-read: anthropic call failed: ${err.message}`);
+        res.json({ text: fallback, source: "fallback" });
+      }
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
   app.get("/api/me/role", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
