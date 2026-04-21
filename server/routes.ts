@@ -3542,6 +3542,7 @@ Return ONLY valid JSON with this exact structure:
     try {
       const userId = getUserId(req);
       const threadId = parseInt(req.params.threadId, 10);
+      if (Number.isNaN(threadId)) return res.status(400).json({ message: "Invalid thread id" });
       const thread = await storage.getMessageThread(threadId);
       if (!thread || thread.clientUserId !== userId) return res.status(404).json({ message: "Not found" });
       const messages = await storage.getMessagesForThread(threadId);
@@ -3556,6 +3557,7 @@ Return ONLY valid JSON with this exact structure:
     try {
       const userId = getUserId(req);
       const threadId = parseInt(req.params.threadId, 10);
+      if (Number.isNaN(threadId)) return res.status(400).json({ message: "Invalid thread id" });
       const { body } = sendMessageSchema.parse(req.body);
       const thread = await storage.getMessageThread(threadId);
       if (!thread || thread.clientUserId !== userId) return res.status(404).json({ message: "Not found" });
@@ -3631,6 +3633,7 @@ Return ONLY valid JSON with this exact structure:
     try {
       const coachId = getUserId(req);
       const threadId = parseInt(req.params.threadId, 10);
+      if (Number.isNaN(threadId)) return res.status(400).json({ message: "Invalid thread id" });
       const thread = await storage.getMessageThread(threadId);
       if (!thread || thread.coachUserId !== coachId) return res.status(404).json({ message: "Not found" });
       const messages = await storage.getMessagesForThread(threadId);
@@ -3649,6 +3652,7 @@ Return ONLY valid JSON with this exact structure:
     try {
       const coachId = getUserId(req);
       const threadId = parseInt(req.params.threadId, 10);
+      if (Number.isNaN(threadId)) return res.status(400).json({ message: "Invalid thread id" });
       const { body } = coachReplySchema.parse(req.body);
       const thread = await storage.getMessageThread(threadId);
       if (!thread || thread.coachUserId !== coachId) return res.status(404).json({ message: "Not found" });
@@ -3675,6 +3679,7 @@ Return ONLY valid JSON with this exact structure:
     try {
       const coachId = getUserId(req);
       const threadId = parseInt(req.params.threadId, 10);
+      if (Number.isNaN(threadId)) return res.status(400).json({ message: "Invalid thread id" });
       const thread = await storage.getMessageThread(threadId);
       if (!thread || thread.coachUserId !== coachId) return res.status(404).json({ message: "Not found" });
       const updated = await storage.updateMessageThread(threadId, { status: "resolved" });
@@ -3780,6 +3785,7 @@ Return ONLY valid JSON with this exact structure:
     try {
       const userId = getUserId(req);
       const broadcastId = parseInt(req.params.id, 10);
+      if (Number.isNaN(broadcastId)) return res.status(400).json({ message: "Invalid broadcast id" });
       const delivery = await storage.getBroadcastDelivery(broadcastId, userId);
       if (!delivery) return res.status(404).json({ message: "Not delivered" });
       await storage.markBroadcastOpened(broadcastId, userId);
@@ -3795,6 +3801,7 @@ Return ONLY valid JSON with this exact structure:
     try {
       const userId = getUserId(req);
       const broadcastId = parseInt(req.params.id, 10);
+      if (Number.isNaN(broadcastId)) return res.status(400).json({ message: "Invalid broadcast id" });
       const { body } = sendMessageSchema.parse(req.body);
       const broadcast = await storage.getBroadcast(broadcastId);
       const delivery = await storage.getBroadcastDelivery(broadcastId, userId);

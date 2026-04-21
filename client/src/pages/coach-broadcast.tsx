@@ -43,6 +43,7 @@ export default function CoachBroadcast() {
   const [pathway, setPathway] = useState<PathwayKey>(PATHWAY_KEYS[0]);
   const [manualIds, setManualIds] = useState<string[]>([]);
   const [message, setMessage] = useState("");
+  const [topic, setTopic] = useState("");
   const [sent, setSent] = useState(false);
 
   const clientsQ = useQuery<ClientRow[]>({ queryKey: ["/api/coach/clients"] });
@@ -68,9 +69,15 @@ export default function CoachBroadcast() {
     return payload;
   };
 
+  const buildDraftPayload = () => {
+    const payload = buildPayload();
+    if (topic.trim()) payload.prompt = topic.trim();
+    return payload;
+  };
+
   const draftMutation = useMutation<{ draft: string }, Error>({
     mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/coach/broadcasts/draft", buildPayload());
+      const res = await apiRequest("POST", "/api/coach/broadcasts/draft", buildDraftPayload());
       return res.json();
     },
     onSuccess: (data) => setMessage(data.draft),
@@ -205,6 +212,17 @@ export default function CoachBroadcast() {
             </section>
 
             <section>
+              <div className="flex items-center justify-between mb-2">
+                <p className="text-[11px] uppercase tracking-widest text-muted-foreground">Topic (optional, guides AI Draft)</p>
+              </div>
+              <input
+                type="text"
+                value={topic}
+                onChange={(e) => setTopic(e.target.value)}
+                placeholder="e.g. Hydration before tomorrow's leg day"
+                className="w-full bg-card border border-border rounded-lg px-3 py-2 text-xs placeholder:text-muted-foreground focus:outline-none focus:border-primary/50 mb-3"
+                data-testid="input-broadcast-topic"
+              />
               <div className="flex items-center justify-between mb-2">
                 <p className="text-[11px] uppercase tracking-widest text-muted-foreground">Message</p>
                 <button

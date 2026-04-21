@@ -158,7 +158,7 @@ export default function CoachTriage() {
                   }`}>
                     {isAi && (
                       <div className="flex items-center gap-1 text-[9px] font-bold text-purple-300 mb-1 uppercase tracking-wider">
-                        <Sparkles className="h-2.5 w-2.5" /> AI auto-reply
+                        <Sparkles className="h-2.5 w-2.5" /> VOLT (on behalf of Coach)
                       </div>
                     )}
                     <p>{m.body}</p>

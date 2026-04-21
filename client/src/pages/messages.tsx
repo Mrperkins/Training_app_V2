@@ -98,7 +98,7 @@ function ThreadView({ threadId, onBack }: { threadId: number; onBack: () => void
                 }`}>
                   {ai && (
                     <div className="flex items-center gap-1 text-[9px] font-bold text-purple-300 mb-1 uppercase tracking-wider">
-                      <Sparkles className="h-2.5 w-2.5" /> Coach AI
+                      <Sparkles className="h-2.5 w-2.5" /> VOLT (on behalf of Coach)
                     </div>
                   )}
                   <p>{m.body}</p>
@@ -249,7 +249,7 @@ function Inbox({
       setComposer("");
       queryClient.invalidateQueries({ queryKey: ["/api/client/messages"] });
       toast({
-        title: data.autoReplied ? "Coach AI responded instantly" : "Sent to coach",
+        title: data.autoReplied ? "VOLT (on behalf of Coach) replied" : "Sent to coach",
         description: data.autoReplied ? "Tap the thread to read." : "Your coach will get back to you.",
       });
       setLocation(`/messages/${data.thread.id}`);
