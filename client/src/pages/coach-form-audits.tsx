@@ -10,7 +10,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import {
   ArrowLeft, Sparkles, Send, Loader2, Play, Clock,
-  Edit3, CheckCircle2, AlertCircle, Activity,
+  Edit3, CheckCircle2, AlertCircle, Activity, Video,
 } from "lucide-react";
 import type { VideoAudit } from "@shared/schema";
 
@@ -78,10 +78,10 @@ function FormAuditList() {
         </h1>
       </div>
 
-      <Card className="overflow-hidden mb-5 border-blue-500/30" style={{ boxShadow: "0 0 30px rgba(59, 130, 246, 0.1)" }}>
+      <Card className="overflow-hidden mb-5 border-blue-500/30">
         <CardContent className="p-4">
           <div className="flex items-center gap-2 mb-2">
-            <span className="text-base">🎥</span>
+            <Video className="h-4 w-4 text-blue-400" />
             <p className="text-xs font-bold text-blue-400">How Form Audit Works</p>
           </div>
           <p className="text-xs text-muted-foreground leading-relaxed">

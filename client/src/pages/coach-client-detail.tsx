@@ -1219,7 +1219,7 @@ function ClientAutoProgression({ clientUserId }: { clientUserId: string }) {
       </div>
       <Card className="border-primary/20 bg-primary/[0.04] mb-3">
         <CardContent className="p-3 text-[12px] text-muted-foreground leading-relaxed">
-          ⚡ Based on the latest RPE data, VOLT AI proposes the following progressions. Approve to push to this client's next session.
+          Based on the latest RPE data, VOLT AI proposes the following progressions. Approve to push to this client's next session.
         </CardContent>
       </Card>
       {suggestionsQuery.isLoading ? (

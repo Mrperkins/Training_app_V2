@@ -256,10 +256,10 @@ export default function FormAuditUpload() {
         </h1>
       </div>
 
-      <Card className="overflow-hidden mb-5 border-blue-500/30" style={{ boxShadow: "0 0 30px rgba(59, 130, 246, 0.1)" }}>
+      <Card className="overflow-hidden mb-5 border-blue-500/30">
         <CardContent className="p-4">
           <div className="flex items-center gap-2 mb-2">
-            <span className="text-base">🎥</span>
+            <VideoIcon className="h-4 w-4 text-blue-400" />
             <p className="text-xs font-bold text-blue-400">How It Works</p>
           </div>
           <p className="text-xs text-muted-foreground leading-relaxed">

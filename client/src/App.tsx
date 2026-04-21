@@ -275,13 +275,16 @@ function BrandedHeader({
       <Link href="/">
         <div className="flex items-center gap-2.5 cursor-pointer">
           {branding?.logoUrl ? (
-            <img src={branding.logoUrl} alt={appName} className="w-8 h-8 rounded-lg object-cover" />
+            <img src={branding.logoUrl} alt={appName} className="w-8 h-8 object-cover" style={{ borderRadius: 2 }} />
           ) : (
-            <div className="w-8 h-8 rounded-lg gradient-primary flex items-center justify-center shadow-sm">
-              <Zap className="h-4 w-4 text-primary-foreground" fill="currentColor" />
+            <div
+              className="w-8 h-8 flex items-center justify-center"
+              style={{ background: "var(--volt)", borderRadius: 2 }}
+            >
+              <Zap className="h-4 w-4" style={{ color: "var(--ink)" }} fill="currentColor" />
             </div>
           )}
-          <span className="font-display text-xl tracking-wider" data-testid="text-app-name">
+          <span className="font-display text-xl" data-testid="text-app-name">
             {appName}
           </span>
         </div>
@@ -331,11 +334,15 @@ function CoachHeader({
             <img
               src={coachProfile.logoUrl}
               alt={appName}
-              className="w-8 h-8 rounded-lg object-cover"
+              className="w-8 h-8 object-cover"
+              style={{ borderRadius: 2 }}
             />
           ) : (
-            <div className="w-8 h-8 rounded-lg gradient-primary flex items-center justify-center shadow-sm">
-              <Briefcase className="h-4 w-4 text-primary-foreground" />
+            <div
+              className="w-8 h-8 flex items-center justify-center"
+              style={{ background: "var(--volt)", borderRadius: 2 }}
+            >
+              <Briefcase className="h-4 w-4" style={{ color: "var(--ink)" }} />
             </div>
           )}
           <div className="flex flex-col">
