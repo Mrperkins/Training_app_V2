@@ -317,6 +317,7 @@ export const coachProfiles = pgTable("coach_profiles", {
   brandColorHex: text("brand_color_hex"),
   accentColorHex: text("accent_color_hex"),
   heroImageUrl: text("hero_image_url"),
+  philosophy: text("philosophy"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
@@ -503,3 +504,65 @@ export const insertClientNotificationSchema = createInsertSchema(clientNotificat
 });
 export type ClientNotification = typeof clientNotifications.$inferSelect;
 export type InsertClientNotification = z.infer<typeof insertClientNotificationSchema>;
+
+export const messageThreads = pgTable("message_threads", {
+  id: serial("id").primaryKey(),
+  coachUserId: text("coach_user_id").notNull(),
+  clientUserId: text("client_user_id").notNull(),
+  subject: text("subject"),
+  status: text("status").notNull().default("escalated"),
+  origin: text("origin").notNull().default("client"),
+  broadcastId: integer("broadcast_id"),
+  classification: text("classification"),
+  classificationReason: text("classification_reason"),
+  lastMessageAt: timestamp("last_message_at").defaultNow(),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const clientMessages = pgTable("client_messages", {
+  id: serial("id").primaryKey(),
+  threadId: integer("thread_id").notNull().references(() => messageThreads.id, { onDelete: "cascade" }),
+  senderRole: text("sender_role").notNull(),
+  body: text("body").notNull(),
+  isAiDraft: boolean("is_ai_draft").notNull().default(false),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertMessageThreadSchema = createInsertSchema(messageThreads).omit({
+  id: true, createdAt: true, lastMessageAt: true,
+});
+export const insertClientMessageSchema = createInsertSchema(clientMessages).omit({
+  id: true, createdAt: true,
+});
+export type MessageThread = typeof messageThreads.$inferSelect;
+export type InsertMessageThread = z.infer<typeof insertMessageThreadSchema>;
+export type ClientMessage = typeof clientMessages.$inferSelect;
+export type InsertClientMessage = z.infer<typeof insertClientMessageSchema>;
+
+export const broadcasts = pgTable("broadcasts", {
+  id: serial("id").primaryKey(),
+  coachUserId: text("coach_user_id").notNull(),
+  audience: text("audience").notNull(),
+  audienceClientIds: text("audience_client_ids").array().notNull(),
+  body: text("body").notNull(),
+  recipientCount: integer("recipient_count").notNull(),
+  sentAt: timestamp("sent_at").defaultNow(),
+});
+
+export const broadcastDeliveries = pgTable("broadcast_deliveries", {
+  id: serial("id").primaryKey(),
+  broadcastId: integer("broadcast_id").notNull().references(() => broadcasts.id, { onDelete: "cascade" }),
+  clientUserId: text("client_user_id").notNull(),
+  openedAt: timestamp("opened_at"),
+  repliedAt: timestamp("replied_at"),
+  replyThreadId: integer("reply_thread_id"),
+}, (t) => [
+  unique("broadcast_delivery_unique").on(t.broadcastId, t.clientUserId),
+]);
+
+export const insertBroadcastSchema = createInsertSchema(broadcasts).omit({
+  id: true, sentAt: true,
+});
+export type Broadcast = typeof broadcasts.$inferSelect;
+export type InsertBroadcast = z.infer<typeof insertBroadcastSchema>;
+export type BroadcastDelivery = typeof broadcastDeliveries.$inferSelect;

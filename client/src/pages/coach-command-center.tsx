@@ -8,7 +8,7 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import {
   Zap, RefreshCw, AlertTriangle, Users, Megaphone, Video, UserPlus,
-  Clock, CheckCircle2, ChevronRight, Sparkles,
+  Clock, CheckCircle2, ChevronRight, Sparkles, Inbox,
 } from "lucide-react";
 
 interface CoachAlert {
@@ -128,10 +128,10 @@ export default function CoachCommandCenter() {
   const eliteCount = (clientsQuery.data || []).filter(c => c.totalWorkouts >= 12).length;
 
   const QUICK_ACTIONS = [
-    { label: "Broadcast", icon: Megaphone, color: "text-purple-400", border: "border-purple-500/30", testId: "action-broadcast", onClick: () => toast({ title: "Broadcast Channel", description: "Coming with the Broadcast feature drop." }) },
+    { label: "Triage", icon: Inbox, color: "text-amber-400", border: "border-amber-500/30", testId: "action-triage", onClick: () => setLocation("/coach/triage") },
+    { label: "Broadcast", icon: Megaphone, color: "text-purple-400", border: "border-purple-500/30", testId: "action-broadcast", onClick: () => setLocation("/coach/broadcast") },
     { label: "Form Audit", icon: Video, color: "text-blue-400", border: "border-blue-500/30", testId: "action-formaudit", onClick: () => setLocation("/video-coach") },
     { label: "Roster", icon: Users, color: "text-primary", border: "border-primary/30", testId: "action-roster", onClick: () => setLocation("/coach/roster") },
-    { label: "Add Client", icon: UserPlus, color: "text-green-400", border: "border-green-500/30", testId: "action-add-client", onClick: () => setLocation("/coach/roster") },
   ];
 
   return (

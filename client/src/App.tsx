@@ -54,6 +54,7 @@ import CoachAiReport from "@/pages/coach-ai-report";
 import CoachSettings from "@/pages/coach-settings";
 import RevenuePage from "@/pages/revenue";
 import CoachLanding from "@/pages/coach-landing";
+import MessagesPage from "@/pages/messages";
 import JoinInvite from "@/pages/join-invite";
 import LoginChoice from "@/pages/login-choice";
 import { BrandingProvider, useBranding } from "@/lib/branding";
@@ -92,6 +93,9 @@ function Router() {
       <Route path="/ai-spotter" component={AISpotter} />
       <Route path="/customize-plan" component={CustomizePlan} />
       <Route path="/profile" component={ProfilePage} />
+      <Route path="/messages" component={MessagesPage} />
+      <Route path="/messages/broadcast/:broadcastId" component={MessagesPage} />
+      <Route path="/messages/:threadId" component={MessagesPage} />
       <Route path="/coach" component={CoachCommandCenter} />
       <Route path="/coach/triage" component={CoachTriage} />
       <Route path="/coach/approvals" component={CoachApprovals} />

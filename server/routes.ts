@@ -3357,5 +3357,398 @@ Return ONLY valid JSON with this exact structure:
     }
   });
 
+  // ─── Triage Inbox & Broadcast Channel (Task #12) ───────────────────────────
+
+  const sendMessageSchema = z.object({
+    body: z.string().trim().min(1).max(2000),
+  });
+
+  const coachReplySchema = z.object({
+    body: z.string().trim().min(1).max(2000),
+  });
+
+  const broadcastDraftSchema = z.object({
+    audience: z.enum(["all", "active", "atrisk"]).optional(),
+    prompt: z.string().trim().max(500).optional(),
+  });
+
+  const broadcastSendSchema = z.object({
+    audience: z.enum(["all", "active", "atrisk"]),
+    body: z.string().trim().min(1).max(2000),
+  });
+
+  async function pickAudienceClientIds(coachUserId: string, audience: "all" | "active" | "atrisk"): Promise<string[]> {
+    const rels = await storage.getCoachClients(coachUserId);
+    const ids = rels.map(r => r.clientUserId);
+    if (audience === "all") return ids;
+    if (ids.length === 0) return [];
+    const since = new Date(Date.now() - 14 * 86400000);
+    const filtered: string[] = [];
+    for (const id of ids) {
+      const logs = await storage.getAllWorkoutLogs(id);
+      const lastWorkout = logs[0]?.completedAt ? new Date(logs[0].completedAt) : null;
+      if (audience === "active" && lastWorkout && lastWorkout >= since) filtered.push(id);
+      if (audience === "atrisk" && (!lastWorkout || lastWorkout < since)) filtered.push(id);
+    }
+    return filtered;
+  }
+
+  async function classifyClientMessage(body: string, philosophy: string | null): Promise<{
+    classification: "auto_handled" | "escalated";
+    reasoning: string;
+    autoReply: string | null;
+  }> {
+    const fallback = {
+      classification: "escalated" as const,
+      reasoning: "Unable to classify automatically; routed to coach.",
+      autoReply: null,
+    };
+    try {
+      const sys = `You are a fitness coaching triage assistant. Classify a client message as either AUTO_HANDLED (simple/logistical/motivational — you can answer directly using the coach's philosophy) or ESCALATED (injury concern, program change, payment, emotional distress, anything ambiguous — coach must respond). Coach philosophy: ${philosophy || "Be direct, supportive, evidence-based."} Respond in strict JSON: {"classification":"auto_handled"|"escalated","reasoning":"<one short sentence>","autoReply":"<2-3 sentence reply in coach's voice if auto_handled, else null>"}`;
+      const completion = await openai.chat.completions.create({
+        model: "gpt-5.1",
+        messages: [
+          { role: "system", content: sys },
+          { role: "user", content: body },
+        ],
+        response_format: { type: "json_object" },
+      });
+      const raw = completion.choices[0]?.message?.content || "";
+      const parsed = JSON.parse(raw) as { classification?: string; reasoning?: string; autoReply?: string | null };
+      const cls = parsed.classification === "auto_handled" ? "auto_handled" : "escalated";
+      return {
+        classification: cls,
+        reasoning: parsed.reasoning?.slice(0, 240) || "Classified by VOLT AI.",
+        autoReply: cls === "auto_handled" ? (parsed.autoReply?.slice(0, 800) || null) : null,
+      };
+    } catch {
+      return fallback;
+    }
+  }
+
+  // Client posts a message to their coach
+  app.post("/api/client/messages", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const { body } = sendMessageSchema.parse(req.body);
+      const rel = await storage.getClientCoach(userId);
+      if (!rel) return res.status(400).json({ message: "No coach assigned." });
+      const coachProfile = await storage.getCoachProfile(rel.coachUserId);
+
+      const triage = await classifyClientMessage(body, coachProfile?.philosophy ?? null);
+
+      const thread = await storage.createMessageThread({
+        coachUserId: rel.coachUserId,
+        clientUserId: userId,
+        subject: body.slice(0, 80),
+        status: triage.classification,
+        origin: "client",
+        broadcastId: null,
+        classification: triage.classification,
+        classificationReason: triage.reasoning,
+      });
+      await storage.appendMessage({
+        threadId: thread.id,
+        senderRole: "client",
+        body,
+        isAiDraft: false,
+      });
+      if (triage.autoReply) {
+        await storage.appendMessage({
+          threadId: thread.id,
+          senderRole: "ai",
+          body: triage.autoReply,
+          isAiDraft: false,
+        });
+        await storage.createClientNotification({
+          userId,
+          type: "coach_reply",
+          message: `Reply from your coach: "${triage.autoReply.slice(0, 80)}"`,
+          link: `/messages/${thread.id}`,
+          payload: { threadId: thread.id, sender: "ai" },
+        });
+      }
+      res.json({ thread, autoReplied: !!triage.autoReply });
+    } catch (e: unknown) {
+      if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid body", errors: e.errors });
+      const msg = e instanceof Error ? e.message : "Send failed";
+      res.status(500).json({ message: msg });
+    }
+  });
+
+  // Client list of own threads
+  app.get("/api/client/messages", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const threads = await storage.getMessageThreadsForClient(userId);
+      res.json(threads);
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "Failed";
+      res.status(500).json({ message: msg });
+    }
+  });
+
+  app.get("/api/client/messages/:threadId", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const threadId = parseInt(req.params.threadId, 10);
+      const thread = await storage.getMessageThread(threadId);
+      if (!thread || thread.clientUserId !== userId) return res.status(404).json({ message: "Not found" });
+      const messages = await storage.getMessagesForThread(threadId);
+      res.json({ thread, messages });
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "Failed";
+      res.status(500).json({ message: msg });
+    }
+  });
+
+  app.post("/api/client/messages/:threadId/reply", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const threadId = parseInt(req.params.threadId, 10);
+      const { body } = sendMessageSchema.parse(req.body);
+      const thread = await storage.getMessageThread(threadId);
+      if (!thread || thread.clientUserId !== userId) return res.status(404).json({ message: "Not found" });
+      const message = await storage.appendMessage({
+        threadId, senderRole: "client", body, isAiDraft: false,
+      });
+      // A new client reply re-escalates an auto-handled thread.
+      if (thread.status === "auto_handled" || thread.status === "resolved") {
+        await storage.updateMessageThread(threadId, { status: "escalated" });
+      }
+      res.json(message);
+    } catch (e: unknown) {
+      if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid body", errors: e.errors });
+      const msg = e instanceof Error ? e.message : "Failed";
+      res.status(500).json({ message: msg });
+    }
+  });
+
+  // Coach Triage Inbox
+  app.get("/api/coach/inbox", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const status = typeof req.query.status === "string" ? req.query.status : undefined;
+      const threads = await storage.getMessageThreadsForCoach(coachId, status ? { status } : undefined);
+      const enriched = await Promise.all(threads.map(async (t) => {
+        const messages = await storage.getMessagesForThread(t.id);
+        const profile = await storage.getUserProfile(t.clientUserId);
+        return {
+          ...t,
+          clientName: profile?.name || `Client ${t.clientUserId.slice(0, 6)}`,
+          messageCount: messages.length,
+          lastMessage: messages[messages.length - 1] ?? null,
+        };
+      }));
+      res.json(enriched);
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "Failed";
+      res.status(500).json({ message: msg });
+    }
+  });
+
+  app.get("/api/coach/inbox/:threadId", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const threadId = parseInt(req.params.threadId, 10);
+      const thread = await storage.getMessageThread(threadId);
+      if (!thread || thread.coachUserId !== coachId) return res.status(404).json({ message: "Not found" });
+      const messages = await storage.getMessagesForThread(threadId);
+      const profile = await storage.getUserProfile(thread.clientUserId);
+      res.json({
+        thread, messages,
+        clientName: profile?.name || `Client ${thread.clientUserId.slice(0, 6)}`,
+      });
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "Failed";
+      res.status(500).json({ message: msg });
+    }
+  });
+
+  app.post("/api/coach/inbox/:threadId/reply", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const threadId = parseInt(req.params.threadId, 10);
+      const { body } = coachReplySchema.parse(req.body);
+      const thread = await storage.getMessageThread(threadId);
+      if (!thread || thread.coachUserId !== coachId) return res.status(404).json({ message: "Not found" });
+      const message = await storage.appendMessage({
+        threadId, senderRole: "coach", body, isAiDraft: false,
+      });
+      await storage.updateMessageThread(threadId, { status: "resolved" });
+      await storage.createClientNotification({
+        userId: thread.clientUserId,
+        type: "coach_reply",
+        message: `Reply from your coach: "${body.slice(0, 80)}"`,
+        link: `/messages/${threadId}`,
+        payload: { threadId, sender: "coach" },
+      });
+      res.json(message);
+    } catch (e: unknown) {
+      if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid body", errors: e.errors });
+      const msg = e instanceof Error ? e.message : "Failed";
+      res.status(500).json({ message: msg });
+    }
+  });
+
+  app.post("/api/coach/inbox/:threadId/resolve", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const threadId = parseInt(req.params.threadId, 10);
+      const thread = await storage.getMessageThread(threadId);
+      if (!thread || thread.coachUserId !== coachId) return res.status(404).json({ message: "Not found" });
+      const updated = await storage.updateMessageThread(threadId, { status: "resolved" });
+      res.json(updated);
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "Failed";
+      res.status(500).json({ message: msg });
+    }
+  });
+
+  // Broadcast: AI draft
+  app.post("/api/coach/broadcasts/draft", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const { prompt } = broadcastDraftSchema.parse(req.body ?? {});
+      const profile = await storage.getCoachProfile(coachId);
+      const sys = `You are a strength coach writing a daily broadcast tip to all clients. Voice/philosophy: ${profile?.philosophy || "Direct, motivating, evidence-based."}. Be punchy, motivating, evidence-based, 2-3 sentences max. No emojis unless essential.`;
+      const userPrompt = prompt?.trim() || "Write a Monday morning broadcast tip about consistency and showing up, even on low-energy days.";
+      const completion = await openai.chat.completions.create({
+        model: "gpt-5.1",
+        messages: [
+          { role: "system", content: sys },
+          { role: "user", content: userPrompt },
+        ],
+      });
+      const draft = completion.choices[0]?.message?.content?.trim() || "";
+      res.json({ draft });
+    } catch (e: unknown) {
+      if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid body", errors: e.errors });
+      const msg = e instanceof Error ? e.message : "Draft failed";
+      res.status(500).json({ message: msg });
+    }
+  });
+
+  // Broadcast: send
+  app.post("/api/coach/broadcasts", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const { audience, body } = broadcastSendSchema.parse(req.body);
+      const clientIds = await pickAudienceClientIds(coachId, audience);
+      if (clientIds.length === 0) return res.status(400).json({ message: "No clients in selected audience." });
+      const broadcast = await storage.createBroadcast({
+        coachUserId: coachId,
+        audience,
+        audienceClientIds: clientIds,
+        body,
+        recipientCount: clientIds.length,
+      });
+      await storage.createBroadcastDeliveries(broadcast.id, clientIds);
+      await Promise.all(clientIds.map(cid => storage.createClientNotification({
+        userId: cid,
+        type: "broadcast",
+        message: body.length > 100 ? `${body.slice(0, 100)}…` : body,
+        link: `/messages/broadcast/${broadcast.id}`,
+        payload: { broadcastId: broadcast.id },
+      })));
+      res.json(broadcast);
+    } catch (e: unknown) {
+      if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid body", errors: e.errors });
+      const msg = e instanceof Error ? e.message : "Broadcast failed";
+      res.status(500).json({ message: msg });
+    }
+  });
+
+  app.get("/api/coach/broadcasts", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const list = await storage.getBroadcasts(coachId);
+      const enriched = await Promise.all(list.map(async (b) => {
+        const deliveries = await storage.getBroadcastDeliveries(b.id);
+        return {
+          ...b,
+          opens: deliveries.filter(d => d.openedAt).length,
+          replies: deliveries.filter(d => d.repliedAt).length,
+        };
+      }));
+      res.json(enriched);
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "Failed";
+      res.status(500).json({ message: msg });
+    }
+  });
+
+  // Client: list broadcasts received
+  app.get("/api/client/broadcasts", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const list = await storage.getBroadcastsForClient(userId);
+      res.json(list);
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "Failed";
+      res.status(500).json({ message: msg });
+    }
+  });
+
+  // Client: mark broadcast opened
+  app.post("/api/client/broadcasts/:id/open", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const broadcastId = parseInt(req.params.id, 10);
+      const delivery = await storage.getBroadcastDelivery(broadcastId, userId);
+      if (!delivery) return res.status(404).json({ message: "Not delivered" });
+      await storage.markBroadcastOpened(broadcastId, userId);
+      res.json({ ok: true });
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "Failed";
+      res.status(500).json({ message: msg });
+    }
+  });
+
+  // Client: reply to a broadcast → routed into Triage Inbox as a new thread
+  app.post("/api/client/broadcasts/:id/reply", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const broadcastId = parseInt(req.params.id, 10);
+      const { body } = sendMessageSchema.parse(req.body);
+      const broadcast = await storage.getBroadcast(broadcastId);
+      const delivery = await storage.getBroadcastDelivery(broadcastId, userId);
+      if (!broadcast || !delivery) return res.status(404).json({ message: "Not delivered" });
+
+      const coachProfile = await storage.getCoachProfile(broadcast.coachUserId);
+      const triage = await classifyClientMessage(body, coachProfile?.philosophy ?? null);
+      const thread = await storage.createMessageThread({
+        coachUserId: broadcast.coachUserId,
+        clientUserId: userId,
+        subject: `Re: ${broadcast.body.slice(0, 60)}`,
+        status: triage.classification,
+        origin: "broadcast",
+        broadcastId,
+        classification: triage.classification,
+        classificationReason: triage.reasoning,
+      });
+      await storage.appendMessage({
+        threadId: thread.id, senderRole: "client", body, isAiDraft: false,
+      });
+      if (triage.autoReply) {
+        await storage.appendMessage({
+          threadId: thread.id, senderRole: "ai", body: triage.autoReply, isAiDraft: false,
+        });
+        await storage.createClientNotification({
+          userId, type: "coach_reply",
+          message: `Reply from your coach: "${triage.autoReply.slice(0, 80)}"`,
+          link: `/messages/${thread.id}`,
+          payload: { threadId: thread.id, sender: "ai" },
+        });
+      }
+      await storage.markBroadcastReplied(broadcastId, userId, thread.id);
+      res.json({ thread, autoReplied: !!triage.autoReply });
+    } catch (e: unknown) {
+      if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid body", errors: e.errors });
+      const msg = e instanceof Error ? e.message : "Reply failed";
+      res.status(500).json({ message: msg });
+    }
+  });
+
   return httpServer;
 }

@@ -23,6 +23,7 @@ interface CoachProfile {
   brandColorHex: string | null;
   accentColorHex: string | null;
   heroImageUrl: string | null;
+  philosophy: string | null;
 }
 
 const settingsSchema = z.object({
@@ -34,6 +35,7 @@ const settingsSchema = z.object({
   heroImageUrl: z.string().url("Must be a valid URL").optional().or(z.literal("")),
   brandColorHex: z.string().regex(/^#[0-9a-fA-F]{6}$/, "Must be a valid hex color like #ff6b00").optional().or(z.literal("")),
   accentColorHex: z.string().regex(/^#[0-9a-fA-F]{6}$/, "Must be a valid hex color like #ff6b00").optional().or(z.literal("")),
+  philosophy: z.string().max(800).optional(),
 });
 
 type SettingsValues = z.infer<typeof settingsSchema>;
@@ -67,6 +69,7 @@ export default function CoachSettings() {
       heroImageUrl: "",
       brandColorHex: "",
       accentColorHex: "",
+      philosophy: "",
     },
   });
 
@@ -81,6 +84,7 @@ export default function CoachSettings() {
         heroImageUrl: profile.heroImageUrl || "",
         brandColorHex: profile.brandColorHex || "",
         accentColorHex: profile.accentColorHex || "",
+        philosophy: profile.philosophy || "",
       });
       if (profile.brandColorHex) setPreviewColor(profile.brandColorHex);
       if (profile.logoUrl) setLogoPreview(profile.logoUrl);
@@ -210,6 +214,15 @@ export default function CoachSettings() {
                   <FormLabel className="text-xs">Bio</FormLabel>
                   <FormControl>
                     <Textarea {...field} rows={3} placeholder="Tell prospective clients about your coaching philosophy..." data-testid="input-bio" />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )} />
+              <FormField control={form.control} name="philosophy" render={({ field }) => (
+                <FormItem>
+                  <FormLabel className="text-xs">Coaching Philosophy (used by AI auto-replies)</FormLabel>
+                  <FormControl>
+                    <Textarea {...field} rows={5} placeholder="Describe how you'd answer common client questions about training, recovery, nutrition, and motivation. The AI uses this to draft replies in your voice." data-testid="input-philosophy" />
                   </FormControl>
                   <FormMessage />
                 </FormItem>

@@ -7,6 +7,7 @@ import {
   progressPhotos, recompSnapshots, nutritionLogs, exerciseSwaps,
   coachProfiles, coachClients, clientInvites, coachAssignments, coachAiReports, coachPayments, coachAlerts, coachBriefings,
   progressionSuggestions, clientProgramTargets, clientNotifications,
+  messageThreads, clientMessages, broadcasts, broadcastDeliveries,
   type Exercise, type InsertExercise,
   type Program, type InsertProgram,
   type ProgramWorkout, type InsertProgramWorkout,
@@ -36,6 +37,10 @@ import {
   type ProgressionSuggestion, type InsertProgressionSuggestion,
   type ClientProgramTarget, type InsertClientProgramTarget,
   type ClientNotification, type InsertClientNotification,
+  type MessageThread, type InsertMessageThread,
+  type ClientMessage, type InsertClientMessage,
+  type Broadcast, type InsertBroadcast,
+  type BroadcastDelivery,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -177,6 +182,24 @@ export interface IStorage {
   createClientNotification(data: InsertClientNotification): Promise<ClientNotification>;
   getClientNotifications(userId: string, opts?: { unreadOnly?: boolean; limit?: number }): Promise<ClientNotification[]>;
   markClientNotificationRead(id: number, userId: string): Promise<ClientNotification>;
+
+  createMessageThread(data: InsertMessageThread): Promise<MessageThread>;
+  getMessageThread(id: number): Promise<MessageThread | undefined>;
+  getMessageThreadsForCoach(coachUserId: string, opts?: { status?: string }): Promise<MessageThread[]>;
+  getMessageThreadsForClient(clientUserId: string): Promise<MessageThread[]>;
+  updateMessageThread(id: number, data: Partial<MessageThread>): Promise<MessageThread>;
+  appendMessage(data: InsertClientMessage): Promise<ClientMessage>;
+  getMessagesForThread(threadId: number): Promise<ClientMessage[]>;
+
+  createBroadcast(data: InsertBroadcast): Promise<Broadcast>;
+  getBroadcasts(coachUserId: string): Promise<Broadcast[]>;
+  getBroadcast(id: number): Promise<Broadcast | undefined>;
+  createBroadcastDeliveries(broadcastId: number, clientIds: string[]): Promise<void>;
+  getBroadcastDeliveries(broadcastId: number): Promise<BroadcastDelivery[]>;
+  getBroadcastDelivery(broadcastId: number, clientUserId: string): Promise<BroadcastDelivery | undefined>;
+  markBroadcastOpened(broadcastId: number, clientUserId: string): Promise<void>;
+  markBroadcastReplied(broadcastId: number, clientUserId: string, threadId: number): Promise<void>;
+  getBroadcastsForClient(clientUserId: string): Promise<Array<Broadcast & { delivery: BroadcastDelivery }>>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -938,6 +961,105 @@ export class DatabaseStorage implements IStorage {
       .where(and(eq(clientNotifications.id, id), eq(clientNotifications.userId, userId)))
       .returning();
     return updated;
+  }
+
+  async createMessageThread(data: InsertMessageThread): Promise<MessageThread> {
+    const [created] = await db.insert(messageThreads).values(data).returning();
+    return created;
+  }
+
+  async getMessageThread(id: number): Promise<MessageThread | undefined> {
+    const [t] = await db.select().from(messageThreads).where(eq(messageThreads.id, id));
+    return t;
+  }
+
+  async getMessageThreadsForCoach(coachUserId: string, opts: { status?: string } = {}): Promise<MessageThread[]> {
+    const conds = [eq(messageThreads.coachUserId, coachUserId)];
+    if (opts.status) conds.push(eq(messageThreads.status, opts.status));
+    return db.select().from(messageThreads).where(and(...conds)).orderBy(desc(messageThreads.lastMessageAt));
+  }
+
+  async getMessageThreadsForClient(clientUserId: string): Promise<MessageThread[]> {
+    return db.select().from(messageThreads)
+      .where(eq(messageThreads.clientUserId, clientUserId))
+      .orderBy(desc(messageThreads.lastMessageAt));
+  }
+
+  async updateMessageThread(id: number, data: Partial<MessageThread>): Promise<MessageThread> {
+    const [updated] = await db.update(messageThreads).set(data).where(eq(messageThreads.id, id)).returning();
+    return updated;
+  }
+
+  async appendMessage(data: InsertClientMessage): Promise<ClientMessage> {
+    const [created] = await db.insert(clientMessages).values(data).returning();
+    await db.update(messageThreads).set({ lastMessageAt: new Date() }).where(eq(messageThreads.id, data.threadId));
+    return created;
+  }
+
+  async getMessagesForThread(threadId: number): Promise<ClientMessage[]> {
+    return db.select().from(clientMessages).where(eq(clientMessages.threadId, threadId)).orderBy(clientMessages.createdAt);
+  }
+
+  async createBroadcast(data: InsertBroadcast): Promise<Broadcast> {
+    const [created] = await db.insert(broadcasts).values(data).returning();
+    return created;
+  }
+
+  async getBroadcasts(coachUserId: string): Promise<Broadcast[]> {
+    return db.select().from(broadcasts).where(eq(broadcasts.coachUserId, coachUserId)).orderBy(desc(broadcasts.sentAt));
+  }
+
+  async getBroadcast(id: number): Promise<Broadcast | undefined> {
+    const [b] = await db.select().from(broadcasts).where(eq(broadcasts.id, id));
+    return b;
+  }
+
+  async createBroadcastDeliveries(broadcastId: number, clientIds: string[]): Promise<void> {
+    if (clientIds.length === 0) return;
+    await db.insert(broadcastDeliveries).values(
+      clientIds.map(cid => ({ broadcastId, clientUserId: cid }))
+    );
+  }
+
+  async getBroadcastDeliveries(broadcastId: number): Promise<BroadcastDelivery[]> {
+    return db.select().from(broadcastDeliveries).where(eq(broadcastDeliveries.broadcastId, broadcastId));
+  }
+
+  async getBroadcastDelivery(broadcastId: number, clientUserId: string): Promise<BroadcastDelivery | undefined> {
+    const [d] = await db.select().from(broadcastDeliveries)
+      .where(and(eq(broadcastDeliveries.broadcastId, broadcastId), eq(broadcastDeliveries.clientUserId, clientUserId)));
+    return d;
+  }
+
+  async markBroadcastOpened(broadcastId: number, clientUserId: string): Promise<void> {
+    await db.update(broadcastDeliveries)
+      .set({ openedAt: new Date() })
+      .where(and(
+        eq(broadcastDeliveries.broadcastId, broadcastId),
+        eq(broadcastDeliveries.clientUserId, clientUserId),
+        sql`${broadcastDeliveries.openedAt} IS NULL`,
+      ));
+  }
+
+  async markBroadcastReplied(broadcastId: number, clientUserId: string, threadId: number): Promise<void> {
+    await db.update(broadcastDeliveries)
+      .set({ repliedAt: new Date(), replyThreadId: threadId })
+      .where(and(
+        eq(broadcastDeliveries.broadcastId, broadcastId),
+        eq(broadcastDeliveries.clientUserId, clientUserId),
+      ));
+  }
+
+  async getBroadcastsForClient(clientUserId: string): Promise<Array<Broadcast & { delivery: BroadcastDelivery }>> {
+    const rows = await db.select({
+      b: broadcasts,
+      d: broadcastDeliveries,
+    })
+      .from(broadcastDeliveries)
+      .innerJoin(broadcasts, eq(broadcasts.id, broadcastDeliveries.broadcastId))
+      .where(eq(broadcastDeliveries.clientUserId, clientUserId))
+      .orderBy(desc(broadcasts.sentAt));
+    return rows.map(r => ({ ...r.b, delivery: r.d }));
   }
 }
 
