@@ -57,7 +57,15 @@ export default function CoachTriage() {
   const [openThread, setOpenThread] = useState<number | null>(null);
   const [reply, setReply] = useState("");
 
-  const threadsQ = useQuery<ThreadRow[]>({ queryKey: ["/api/coach/inbox", tab] });
+  const [search, setSearch] = useState("");
+  const threadsQ = useQuery<ThreadRow[]>({
+    queryKey: ["/api/coach/inbox", tab],
+    queryFn: async () => {
+      const res = await fetch(`/api/coach/inbox?status=${tab}`, { credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+  });
   const detailQ = useQuery<ThreadDetail>({
     queryKey: ["/api/coach/inbox-detail", openThread],
     queryFn: async () => {
@@ -236,18 +244,36 @@ export default function CoachTriage() {
         ))}
       </div>
 
-      <div className="px-5 pt-2 space-y-2">
-        {threadsQ.isLoading ? (
-          [1, 2, 3].map(i => <Skeleton key={i} className="h-20 w-full rounded-lg" />)
-        ) : (threadsQ.data?.length ?? 0) === 0 ? (
-          <Card data-testid="card-triage-empty">
-            <CardContent className="p-8 text-center">
-              <Inbox className="h-10 w-10 text-muted-foreground/40 mx-auto mb-2" />
-              <p className="text-sm text-muted-foreground">Inbox zero. Nothing in this lane.</p>
-            </CardContent>
-          </Card>
-        ) : (
-          threadsQ.data!.map(t => (
+      <div className="px-5 pt-3 pb-2">
+        <input
+          type="text"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search by client or message…"
+          className="w-full bg-card border border-border rounded-lg px-3 py-2 text-xs placeholder:text-muted-foreground focus:outline-none focus:border-primary/50"
+          data-testid="input-triage-search"
+        />
+      </div>
+
+      <div className="px-5 pt-1 space-y-2">
+        {(() => {
+          const filtered = (threadsQ.data ?? []).filter(t => {
+            if (!search.trim()) return true;
+            const q = search.trim().toLowerCase();
+            return t.clientName.toLowerCase().includes(q) ||
+              (t.subject?.toLowerCase().includes(q) ?? false) ||
+              (t.lastMessage?.body?.toLowerCase().includes(q) ?? false);
+          });
+          if (threadsQ.isLoading) return [1, 2, 3].map(i => <Skeleton key={i} className="h-20 w-full rounded-lg" />);
+          if (filtered.length === 0) return (
+            <Card data-testid="card-triage-empty">
+              <CardContent className="p-8 text-center">
+                <Inbox className="h-10 w-10 text-muted-foreground/40 mx-auto mb-2" />
+                <p className="text-sm text-muted-foreground">{search.trim() ? "No matches." : "Inbox zero. Nothing in this lane."}</p>
+              </CardContent>
+            </Card>
+          );
+          return filtered.map(t => (
             <Card
               key={t.id}
               className="cursor-pointer hover-elevate"
@@ -276,8 +302,8 @@ export default function CoachTriage() {
                 )}
               </CardContent>
             </Card>
-          ))
-        )}
+          ));
+        })()}
       </div>
     </div>
   );

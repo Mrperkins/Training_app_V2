@@ -3367,21 +3367,44 @@ Return ONLY valid JSON with this exact structure:
     body: z.string().trim().min(1).max(2000),
   });
 
+  const broadcastAudienceSchema = z.enum(["all", "active", "atrisk", "pathway", "manual"]);
+
   const broadcastDraftSchema = z.object({
-    audience: z.enum(["all", "active", "atrisk"]).optional(),
+    audience: broadcastAudienceSchema.optional(),
+    pathway: z.enum(PATHWAY_KEYS as [PathwayKey, ...PathwayKey[]]).optional(),
+    clientIds: z.array(z.string()).optional(),
     prompt: z.string().trim().max(500).optional(),
   });
 
   const broadcastSendSchema = z.object({
-    audience: z.enum(["all", "active", "atrisk"]),
+    audience: broadcastAudienceSchema,
+    pathway: z.enum(PATHWAY_KEYS as [PathwayKey, ...PathwayKey[]]).optional(),
+    clientIds: z.array(z.string()).optional(),
     body: z.string().trim().min(1).max(2000),
   });
 
-  async function pickAudienceClientIds(coachUserId: string, audience: "all" | "active" | "atrisk"): Promise<string[]> {
+  async function pickAudienceClientIds(
+    coachUserId: string,
+    audience: z.infer<typeof broadcastAudienceSchema>,
+    opts: { pathway?: PathwayKey; clientIds?: string[] } = {},
+  ): Promise<string[]> {
     const rels = await storage.getCoachClients(coachUserId);
     const ids = rels.map(r => r.clientUserId);
     if (audience === "all") return ids;
     if (ids.length === 0) return [];
+    if (audience === "manual") {
+      const allowed = new Set(ids);
+      return (opts.clientIds ?? []).filter(id => allowed.has(id));
+    }
+    if (audience === "pathway") {
+      if (!opts.pathway) return [];
+      const filtered: string[] = [];
+      for (const id of ids) {
+        const profile = await storage.getUserProfile(id);
+        if (profile?.pathway === opts.pathway) filtered.push(id);
+      }
+      return filtered;
+    }
     const since = new Date(Date.now() - 14 * 86400000);
     const filtered: string[] = [];
     for (const id of ids) {
@@ -3392,6 +3415,21 @@ Return ONLY valid JSON with this exact structure:
     }
     return filtered;
   }
+
+  app.get("/api/coach/broadcasts/audience-preview", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const audience = broadcastAudienceSchema.parse(req.query.audience);
+      const pathway = req.query.pathway ? (req.query.pathway as PathwayKey) : undefined;
+      const clientIdsRaw = typeof req.query.clientIds === "string" ? req.query.clientIds : "";
+      const clientIds = clientIdsRaw ? clientIdsRaw.split(",").filter(Boolean) : undefined;
+      const ids = await pickAudienceClientIds(coachId, audience, { pathway, clientIds });
+      res.json({ count: ids.length, clientIds: ids });
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "Preview failed";
+      res.status(400).json({ message: msg });
+    }
+  });
 
   async function classifyClientMessage(body: string, philosophy: string | null): Promise<{
     classification: "auto_handled" | "escalated";
@@ -3633,8 +3671,8 @@ Return ONLY valid JSON with this exact structure:
   app.post("/api/coach/broadcasts", isAuthenticated, async (req, res) => {
     try {
       const coachId = getUserId(req);
-      const { audience, body } = broadcastSendSchema.parse(req.body);
-      const clientIds = await pickAudienceClientIds(coachId, audience);
+      const { audience, body, pathway, clientIds: manualIds } = broadcastSendSchema.parse(req.body);
+      const clientIds = await pickAudienceClientIds(coachId, audience, { pathway, clientIds: manualIds });
       if (clientIds.length === 0) return res.status(400).json({ message: "No clients in selected audience." });
       const broadcast = await storage.createBroadcast({
         coachUserId: coachId,
@@ -3665,9 +3703,15 @@ Return ONLY valid JSON with this exact structure:
       const list = await storage.getBroadcasts(coachId);
       const enriched = await Promise.all(list.map(async (b) => {
         const deliveries = await storage.getBroadcastDeliveries(b.id);
+        const sentAt = b.sentAt ? new Date(b.sentAt).getTime() : null;
+        const window24h = sentAt ? sentAt + 24 * 60 * 60 * 1000 : null;
+        const opens24h = sentAt && window24h
+          ? deliveries.filter(d => d.openedAt && new Date(d.openedAt).getTime() <= window24h).length
+          : 0;
         return {
           ...b,
           opens: deliveries.filter(d => d.openedAt).length,
+          opens24h,
           replies: deliveries.filter(d => d.repliedAt).length,
         };
       }));

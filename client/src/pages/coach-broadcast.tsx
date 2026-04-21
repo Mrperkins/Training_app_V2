@@ -8,8 +8,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { ArrowLeft, Sparkles, Megaphone, Users, Eye, MessageCircle, CheckCircle2 } from "lucide-react";
+import { PATHWAYS, PATHWAY_KEYS, type PathwayKey } from "@shared/pathways";
 
-type Audience = "all" | "active" | "atrisk";
+type Audience = "all" | "active" | "atrisk" | "pathway" | "manual";
 
 interface BroadcastRow {
   id: number;
@@ -18,10 +19,15 @@ interface BroadcastRow {
   recipientCount: number;
   sentAt: string | null;
   opens: number;
+  opens24h: number;
   replies: number;
 }
 
-interface ClientRow { clientUserId: string; }
+interface ClientRow {
+  clientUserId: string;
+  displayName?: string | null;
+  pathway?: PathwayKey | null;
+}
 
 function timeAgo(date: string | null): string {
   if (!date) return "—";
@@ -34,22 +40,37 @@ export default function CoachBroadcast() {
   const { toast } = useToast();
   const [tab, setTab] = useState<"compose" | "history">("compose");
   const [audience, setAudience] = useState<Audience>("all");
+  const [pathway, setPathway] = useState<PathwayKey>(PATHWAY_KEYS[0]);
+  const [manualIds, setManualIds] = useState<string[]>([]);
   const [message, setMessage] = useState("");
   const [sent, setSent] = useState(false);
 
   const clientsQ = useQuery<ClientRow[]>({ queryKey: ["/api/coach/clients"] });
   const historyQ = useQuery<BroadcastRow[]>({ queryKey: ["/api/coach/broadcasts"] });
 
-  const totalClients = clientsQ.data?.length ?? 0;
-  const audienceCount = (a: Audience): number => {
-    if (a === "all") return totalClients;
-    if (a === "active") return Math.max(0, totalClients - 1);
-    return Math.min(1, totalClients);
+  const previewQ = useQuery<{ count: number; clientIds: string[] }>({
+    queryKey: ["/api/coach/broadcasts/audience-preview", audience, pathway, manualIds.join(",")],
+    queryFn: async () => {
+      const params = new URLSearchParams({ audience });
+      if (audience === "pathway") params.set("pathway", pathway);
+      if (audience === "manual") params.set("clientIds", manualIds.join(","));
+      const res = await fetch(`/api/coach/broadcasts/audience-preview?${params.toString()}`, { credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+  });
+  const audienceCount = previewQ.data?.count ?? 0;
+
+  const buildPayload = () => {
+    const payload: Record<string, unknown> = { audience };
+    if (audience === "pathway") payload.pathway = pathway;
+    if (audience === "manual") payload.clientIds = manualIds;
+    return payload;
   };
 
   const draftMutation = useMutation<{ draft: string }, Error>({
     mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/coach/broadcasts/draft", { audience });
+      const res = await apiRequest("POST", "/api/coach/broadcasts/draft", buildPayload());
       return res.json();
     },
     onSuccess: (data) => setMessage(data.draft),
@@ -58,7 +79,7 @@ export default function CoachBroadcast() {
 
   const sendMutation = useMutation<BroadcastRow, Error>({
     mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/coach/broadcasts", { audience, body: message });
+      const res = await apiRequest("POST", "/api/coach/broadcasts", { ...buildPayload(), body: message });
       return res.json();
     },
     onSuccess: () => {
@@ -69,10 +90,16 @@ export default function CoachBroadcast() {
   });
 
   const audienceTiles: Array<{ id: Audience; label: string }> = [
-    { id: "all", label: "All Clients" },
+    { id: "all", label: "All" },
     { id: "active", label: "Active" },
     { id: "atrisk", label: "At Risk" },
+    { id: "pathway", label: "Pathway" },
+    { id: "manual", label: "Manual" },
   ];
+
+  const toggleManual = (id: string) => {
+    setManualIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
+  };
 
   return (
     <div className="max-w-lg mx-auto pb-24" data-testid="page-coach-broadcast">
@@ -111,12 +138,12 @@ export default function CoachBroadcast() {
           <div className="space-y-4">
             <section>
               <p className="text-[11px] uppercase tracking-widest text-muted-foreground mb-2">Audience</p>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-5 gap-1.5">
                 {audienceTiles.map(a => (
                   <button
                     key={a.id}
                     onClick={() => setAudience(a.id)}
-                    className={`rounded-xl py-2.5 px-1 border text-[11px] font-bold transition-all ${
+                    className={`rounded-xl py-2.5 px-1 border text-[10px] font-bold transition-all ${
                       audience === a.id
                         ? "bg-purple-500/15 border-purple-500 text-purple-300"
                         : "bg-card border-border text-muted-foreground"
@@ -124,10 +151,57 @@ export default function CoachBroadcast() {
                     data-testid={`audience-${a.id}`}
                   >
                     {a.label}
-                    <div className="font-display text-lg tracking-wider mt-0.5">{audienceCount(a.id)}</div>
                   </button>
                 ))}
               </div>
+              <p className="text-[10px] text-muted-foreground mt-2" data-testid="text-audience-count">
+                {previewQ.isLoading ? "Calculating recipients…" : `${audienceCount} recipient${audienceCount === 1 ? "" : "s"}`}
+              </p>
+
+              {audience === "pathway" && (
+                <div className="mt-3 grid grid-cols-2 gap-1.5" data-testid="picker-pathway">
+                  {PATHWAY_KEYS.map(k => (
+                    <button
+                      key={k}
+                      onClick={() => setPathway(k)}
+                      className={`rounded-lg py-2 px-2 border text-[11px] font-semibold text-left transition-all ${
+                        pathway === k
+                          ? "bg-purple-500/15 border-purple-500 text-purple-200"
+                          : "bg-card border-border text-muted-foreground"
+                      }`}
+                      data-testid={`pathway-${k}`}
+                    >
+                      {PATHWAYS[k].label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {audience === "manual" && (
+                <div className="mt-3 max-h-48 overflow-y-auto border border-border rounded-lg divide-y divide-border" data-testid="picker-manual">
+                  {(clientsQ.data ?? []).length === 0 && (
+                    <p className="p-3 text-[11px] text-muted-foreground">No clients to pick.</p>
+                  )}
+                  {(clientsQ.data ?? []).map(c => {
+                    const checked = manualIds.includes(c.clientUserId);
+                    return (
+                      <label
+                        key={c.clientUserId}
+                        className="flex items-center gap-2 px-3 py-2 cursor-pointer hover:bg-card/60"
+                        data-testid={`manual-client-${c.clientUserId}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleManual(c.clientUserId)}
+                          className="accent-purple-500"
+                        />
+                        <span className="text-xs">{c.displayName || c.clientUserId.slice(0, 8)}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
             </section>
 
             <section>
@@ -161,7 +235,7 @@ export default function CoachBroadcast() {
               data-testid="button-send-broadcast"
             >
               <Megaphone className="h-4 w-4 mr-2" />
-              {sendMutation.isPending ? "SENDING…" : `BROADCAST TO ${audienceCount(audience)} CLIENT${audienceCount(audience) === 1 ? "" : "S"}`}
+              {sendMutation.isPending ? "SENDING…" : `BROADCAST TO ${audienceCount} CLIENT${audienceCount === 1 ? "" : "S"}`}
             </Button>
           </div>
         )}
@@ -170,7 +244,7 @@ export default function CoachBroadcast() {
           <div className="text-center py-10" data-testid="state-broadcast-sent">
             <CheckCircle2 className="h-14 w-14 text-green-400 mx-auto mb-3" />
             <div className="font-display text-2xl tracking-widest text-purple-400">BROADCAST SENT!</div>
-            <p className="text-sm text-muted-foreground mt-2">Delivered to {audienceCount(audience)} clients</p>
+            <p className="text-sm text-muted-foreground mt-2">Delivered to {audienceCount} clients</p>
             <Button
               variant="outline"
               className="mt-5"
@@ -198,6 +272,9 @@ export default function CoachBroadcast() {
                       </span>
                       <span className="flex items-center gap-1 text-green-400" data-testid={`broadcast-opens-${b.id}`}>
                         <Eye className="h-3 w-3" /> {b.opens} opens
+                      </span>
+                      <span className="flex items-center gap-1 text-green-300/80" data-testid={`broadcast-opens24h-${b.id}`}>
+                        <Eye className="h-3 w-3" /> {b.opens24h} in 24h
                       </span>
                       <span className="flex items-center gap-1 text-purple-400" data-testid={`broadcast-replies-${b.id}`}>
                         <MessageCircle className="h-3 w-3" /> {b.replies} replies
