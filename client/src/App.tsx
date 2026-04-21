@@ -47,6 +47,7 @@ import { PWAInstallPrompt } from "@/components/pwa-install-prompt";
 import CoachDashboard from "@/pages/coach-dashboard";
 import CoachCommandCenter from "@/pages/coach-command-center";
 import CoachTriage from "@/pages/coach-triage";
+import CoachApprovals from "@/pages/coach-approvals";
 import CoachBroadcast from "@/pages/coach-broadcast";
 import CoachClientDetail from "@/pages/coach-client-detail";
 import CoachAiReport from "@/pages/coach-ai-report";
@@ -93,6 +94,7 @@ function Router() {
       <Route path="/profile" component={ProfilePage} />
       <Route path="/coach" component={CoachCommandCenter} />
       <Route path="/coach/triage" component={CoachTriage} />
+      <Route path="/coach/approvals" component={CoachApprovals} />
       <Route path="/coach/broadcast" component={CoachBroadcast} />
       <Route path="/coach/roster" component={CoachDashboard} />
       <Route path="/coach/revenue" component={RevenuePage} />

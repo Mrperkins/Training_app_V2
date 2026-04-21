@@ -553,6 +553,194 @@ export async function registerRoutes(
     }
   });
 
+  // ── Auto-Progressive Overload (Task #11) ─────────────────────────────────
+  app.post("/api/coach/progression/scan", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const profile = await storage.getUserProfile(coachId);
+      if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const { scanRoster } = await import("./progression-engine");
+      const emitted = await scanRoster(coachId);
+      res.json({ emitted });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.get("/api/coach/progression/suggestions", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const profile = await storage.getUserProfile(coachId);
+      if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const status = (req.query.status as string) || "pending";
+      const clientUserId = req.query.clientUserId as string | undefined;
+      const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : undefined;
+      const rows = await storage.getProgressionSuggestionsForCoach(coachId, { status, clientUserId, limit });
+      // Decorate with client name
+      const decorated = await Promise.all(rows.map(async (r) => {
+        const cp = await storage.getUserProfile(r.clientUserId);
+        return { ...r, clientName: cp?.name || "Client" };
+      }));
+      res.json(decorated);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.patch("/api/coach/progression/suggestions/:id", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const profile = await storage.getUserProfile(coachId);
+      if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const id = parseInt(req.params.id, 10);
+      const { proposedWeight, proposedReps, proposedSets, reasoning } = req.body || {};
+      const patch: any = { edited: true };
+      if (proposedWeight !== undefined) patch.proposedWeight = proposedWeight;
+      if (proposedReps !== undefined) patch.proposedReps = proposedReps;
+      if (proposedSets !== undefined) patch.proposedSets = proposedSets;
+      if (reasoning !== undefined) patch.reasoning = reasoning;
+      const updated = await storage.updateProgressionSuggestion(id, coachId, patch);
+      if (!updated) return res.status(404).json({ message: "Not found" });
+      res.json(updated);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/coach/progression/suggestions/:id/approve", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const profile = await storage.getUserProfile(coachId);
+      if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const id = parseInt(req.params.id, 10);
+      const sug = await storage.getProgressionSuggestion(id);
+      if (!sug || sug.coachUserId !== coachId) return res.status(404).json({ message: "Not found" });
+      const updated = await storage.updateProgressionSuggestion(id, coachId, {
+        status: "approved",
+        approvedAt: new Date(),
+      });
+      // Notify the client
+      await storage.createClientNotification({
+        userId: sug.clientUserId,
+        type: "program_update",
+        message: `Your coach updated ${sug.liftLabel}: ${sug.currentWeight ?? ""}lb → ${sug.proposedWeight ?? ""}lb`,
+        link: "/workout",
+        payload: { suggestionId: sug.id, lift: sug.liftLabel },
+      });
+      res.json(updated);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/coach/progression/suggestions/bulk-approve", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const profile = await storage.getUserProfile(coachId);
+      if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const { ids, clientUserId } = req.body || {};
+      let targetIds: number[] = Array.isArray(ids) ? ids.map((n: any) => parseInt(n, 10)) : [];
+      if (targetIds.length === 0 && clientUserId) {
+        const pending = await storage.getProgressionSuggestionsForCoach(coachId, { status: "pending", clientUserId });
+        targetIds = pending.map(p => p.id);
+      }
+      let approved = 0;
+      for (const id of targetIds) {
+        const sug = await storage.getProgressionSuggestion(id);
+        if (!sug || sug.coachUserId !== coachId || sug.status !== "pending") continue;
+        await storage.updateProgressionSuggestion(id, coachId, { status: "approved", approvedAt: new Date() });
+        await storage.createClientNotification({
+          userId: sug.clientUserId,
+          type: "program_update",
+          message: `Your coach updated ${sug.liftLabel}: ${sug.currentWeight ?? ""}lb → ${sug.proposedWeight ?? ""}lb`,
+          link: "/workout",
+          payload: { suggestionId: sug.id, lift: sug.liftLabel },
+        });
+        approved += 1;
+      }
+      res.json({ approved });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/coach/progression/suggestions/:id/dismiss", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const profile = await storage.getUserProfile(coachId);
+      if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const id = parseInt(req.params.id, 10);
+      const reEval = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+      const updated = await storage.updateProgressionSuggestion(id, coachId, {
+        status: "dismissed",
+        dismissedAt: new Date(),
+        reEvaluateAfter: reEval,
+      });
+      if (!updated) return res.status(404).json({ message: "Not found" });
+      res.json(updated);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Client-side: active overrides (approved suggestions not yet applied)
+  app.get("/api/active-overrides", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const overrides = await storage.getActiveOverridesForUser(userId);
+      const map: Record<string, { suggestionId: number; weight: number | null; reps: number | null; sets: number | null }> = {};
+      for (const o of overrides) {
+        if (o.programExerciseId == null) continue;
+        map[String(o.programExerciseId)] = {
+          suggestionId: o.id,
+          weight: o.proposedWeight,
+          reps: o.proposedReps,
+          sets: o.proposedSets,
+        };
+      }
+      res.json(map);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/active-overrides/:id/applied", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const id = parseInt(req.params.id, 10);
+      const sug = await storage.getProgressionSuggestion(id);
+      if (!sug || sug.clientUserId !== userId) return res.status(404).json({ message: "Not found" });
+      await storage.markSuggestionApplied(id);
+      res.json({ ok: true });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Client notifications
+  app.get("/api/notifications", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const unread = req.query.unread === "1" || req.query.unread === "true";
+      const list = await storage.getClientNotifications(userId, { unreadOnly: unread, limit: 50 });
+      res.json(list);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/notifications/:id/read", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const id = parseInt(req.params.id, 10);
+      const updated = await storage.markClientNotificationRead(id, userId);
+      if (!updated) return res.status(404).json({ message: "Not found" });
+      res.json(updated);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
   app.get("/api/workout-logs/:id/sets", isAuthenticated, async (req, res) => {
     const sets = await storage.getSetLogs(Number(req.params.id));
     res.json(sets);

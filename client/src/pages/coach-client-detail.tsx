@@ -13,7 +13,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import {
   ArrowLeft, Dumbbell, Moon, Flame, Heart, BarChart2, Users,
-  Plus, Trash2, ClipboardList, CheckCircle2, X, Brain, Sparkles,
+  Plus, Trash2, ClipboardList, CheckCircle2, Check, X, Brain, Sparkles,
   TrendingUp, TrendingDown, Minus, AlertTriangle, Lightbulb, Link2,
   ChevronDown, ChevronUp, type LucideIcon
 } from "lucide-react";
@@ -552,6 +552,8 @@ export default function CoachClientDetail() {
         <StatBox label="Calories" value={totalCaloriesToday || null} unit="cal" icon={Flame} color="text-orange-400" />
       </div>
 
+      <ClientAutoProgression clientUserId={clientId} />
+
       <div>
         <div className="flex items-center justify-between mb-3">
           <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Assignments</h3>
@@ -1046,6 +1048,139 @@ export default function CoachClientDetail() {
           </div>
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+interface ClientProgressionRow {
+  id: number;
+  liftLabel: string;
+  currentWeight: number | null;
+  proposedWeight: number | null;
+  proposedReps: number | null;
+  reasoning: string;
+  confidence: number;
+  status: string;
+  edited: boolean;
+}
+
+function clientConfTone(c: number) {
+  if (c >= 92) return { ring: "border-green-500/40", text: "text-green-400", btn: "bg-green-500 hover:bg-green-500/90 text-black" };
+  if (c >= 80) return { ring: "border-primary/40", text: "text-primary", btn: "bg-primary hover:bg-primary/90 text-primary-foreground" };
+  if (c >= 70) return { ring: "border-amber-500/40", text: "text-amber-400", btn: "bg-amber-500 hover:bg-amber-500/90 text-black" };
+  return { ring: "border-muted/40", text: "text-muted-foreground", btn: "bg-muted hover:bg-muted/90 text-foreground" };
+}
+
+function ClientAutoProgression({ clientUserId }: { clientUserId: string }) {
+  const { toast } = useToast();
+  const suggestionsQuery = useQuery<ClientProgressionRow[]>({
+    queryKey: ["/api/coach/progression/suggestions", { status: "pending", clientUserId }],
+    queryFn: async () => {
+      const res = await fetch(`/api/coach/progression/suggestions?status=pending&clientUserId=${encodeURIComponent(clientUserId)}`, { credentials: "include" });
+      return res.json();
+    },
+  });
+
+  const approve = useMutation({
+    mutationFn: (id: number) => apiRequest("POST", `/api/coach/progression/suggestions/${id}/approve`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/progression/suggestions"] });
+      toast({ title: "Pushed to client" });
+    },
+  });
+  const dismiss = useMutation({
+    mutationFn: (id: number) => apiRequest("POST", `/api/coach/progression/suggestions/${id}/dismiss`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/progression/suggestions"] });
+      toast({ title: "Dismissed" });
+    },
+  });
+  const bulk = useMutation({
+    mutationFn: () => apiRequest("POST", `/api/coach/progression/suggestions/bulk-approve`, { clientUserId }),
+    onSuccess: (r: any) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/progression/suggestions"] });
+      toast({ title: "Bulk approved", description: `${r?.approved ?? 0} suggestions pushed` });
+    },
+  });
+
+  const list = suggestionsQuery.data ?? [];
+
+  return (
+    <div data-testid="section-client-auto-progression">
+      <div className="flex items-center justify-between mb-3">
+        <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground inline-flex items-center gap-1.5">
+          <Sparkles className="h-3 w-3 text-primary" /> Auto-Progression
+        </h3>
+        {list.length > 1 && (
+          <Button
+            size="sm"
+            className="h-7 text-xs gap-1 bg-primary text-primary-foreground"
+            onClick={() => bulk.mutate()}
+            disabled={bulk.isPending}
+            data-testid="button-bulk-approve-client"
+          >
+            <Check className="h-3 w-3" /> Approve all
+          </Button>
+        )}
+      </div>
+      <Card className="border-primary/20 bg-primary/[0.04] mb-3">
+        <CardContent className="p-3 text-[12px] text-muted-foreground leading-relaxed">
+          ⚡ Based on the latest RPE data, VOLT AI proposes the following progressions. Approve to push to this client's next session.
+        </CardContent>
+      </Card>
+      {suggestionsQuery.isLoading ? (
+        <div className="text-xs text-muted-foreground">Loading…</div>
+      ) : list.length === 0 ? (
+        <Card className="border-dashed border-border/60 bg-card/40">
+          <CardContent className="p-4 text-center text-xs text-muted-foreground">
+            No pending progression suggestions for this client.
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="space-y-2">
+          {list.map(s => {
+            const tone = clientConfTone(s.confidence);
+            return (
+              <Card key={s.id} className={`bg-card border ${tone.ring}`} data-testid={`card-client-suggestion-${s.id}`}>
+                <CardContent className="p-3 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[13px] font-bold text-foreground">{s.liftLabel}</div>
+                      <div className={`text-[12px] ${tone.text} mt-0.5`}>
+                        {s.currentWeight ?? "—"} → {s.proposedWeight ?? "—"} lbs ({s.proposedReps} reps)
+                        {s.edited && <span className="ml-2 text-[10px] uppercase text-muted-foreground">edited</span>}
+                      </div>
+                      <div className="text-[11px] text-muted-foreground italic mt-1">{s.reasoning}</div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className={`text-[11px] font-bold ${tone.text}`}>{s.confidence}%</div>
+                      <div className="text-[9px] text-muted-foreground">confidence</div>
+                    </div>
+                  </div>
+                  <div className="flex gap-1.5">
+                    <button
+                      onClick={() => approve.mutate(s.id)}
+                      disabled={approve.isPending}
+                      data-testid={`button-client-approve-${s.id}`}
+                      className={`flex-1 ${tone.btn} rounded-md text-[11px] font-bold py-1.5 disabled:opacity-50`}
+                    >
+                      ✓ APPROVE
+                    </button>
+                    <button
+                      onClick={() => dismiss.mutate(s.id)}
+                      disabled={dismiss.isPending}
+                      data-testid={`button-client-dismiss-${s.id}`}
+                      className="border border-border rounded-md text-[11px] text-muted-foreground px-2.5 py-1.5 hover-elevate"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

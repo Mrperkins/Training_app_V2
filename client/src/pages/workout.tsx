@@ -600,21 +600,37 @@ export default function Workout() {
     return sortedRaw;
   }, [sortedRaw, adaptation]);
 
+  const { data: activeOverrides } = useQuery<Record<string, { suggestionId: number; weight: number | null; reps: number | null; sets: number | null }>>({
+    queryKey: ["/api/active-overrides"],
+  });
+
+  const markOverrideApplied = useMutation({
+    mutationFn: (suggestionId: number) => apiRequest("POST", `/api/active-overrides/${suggestionId}/applied`),
+  });
+
   useEffect(() => {
     if (sorted.length > 0 && Object.keys(sets).length === 0) {
       const initial: Record<number, SetEntry[]> = {};
+      const appliedIds: number[] = [];
       sorted.forEach(pe => {
-        initial[pe.id] = Array.from({ length: pe.sets }, (_, i) => ({
+        const ov = activeOverrides?.[String(pe.id)];
+        const targetSets = ov?.sets ?? pe.sets;
+        const targetReps = ov?.reps != null ? String(ov.reps) : pe.reps;
+        const prefilledWeight = ov?.weight != null ? String(ov.weight) : "";
+        if (ov) appliedIds.push(ov.suggestionId);
+        initial[pe.id] = Array.from({ length: targetSets }, (_, i) => ({
           setNumber: i + 1,
-          weight: "",
-          reps: pe.reps,
+          weight: prefilledWeight,
+          reps: targetReps,
           rpe: pe.rpe?.toString() || "",
           completed: false,
         }));
       });
       setSets(initial);
+      // Mark each override as applied so the suggestion moves out of "approved"
+      appliedIds.forEach(id => markOverrideApplied.mutate(id));
     }
-  }, [sorted]);
+  }, [sorted, activeOverrides]);
 
   const createWorkoutLogMutation = useMutation({
     mutationFn: async () => {

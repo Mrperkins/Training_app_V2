@@ -1,5 +1,5 @@
 import { sql, relations } from "drizzle-orm";
-import { pgTable, text, varchar, integer, real, serial, jsonb, boolean, timestamp, unique } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, integer, real, serial, jsonb, boolean, timestamp, unique, uniqueIndex } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -431,3 +431,55 @@ export const coachBriefings = pgTable("coach_briefings", {
 export const insertCoachBriefingSchema = createInsertSchema(coachBriefings).omit({ id: true, generatedAt: true });
 export type CoachBriefing = typeof coachBriefings.$inferSelect;
 export type InsertCoachBriefing = z.infer<typeof insertCoachBriefingSchema>;
+
+export const progressionSuggestions = pgTable("progression_suggestions", {
+  id: serial("id").primaryKey(),
+  coachUserId: text("coach_user_id").notNull(),
+  clientUserId: text("client_user_id").notNull(),
+  programExerciseId: integer("program_exercise_id"),
+  exerciseId: integer("exercise_id").notNull(),
+  liftLabel: text("lift_label").notNull(),
+  suggestionType: text("suggestion_type").notNull(),
+  currentWeight: real("current_weight"),
+  currentReps: integer("current_reps"),
+  currentSets: integer("current_sets"),
+  proposedWeight: real("proposed_weight"),
+  proposedReps: integer("proposed_reps"),
+  proposedSets: integer("proposed_sets"),
+  reasoning: text("reasoning").notNull(),
+  confidence: integer("confidence").notNull().default(70),
+  status: text("status").notNull().default("pending"),
+  edited: boolean("edited").notNull().default(false),
+  approvedAt: timestamp("approved_at"),
+  appliedAt: timestamp("applied_at"),
+  dismissedAt: timestamp("dismissed_at"),
+  reEvaluateAfter: timestamp("re_evaluate_after"),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (t) => [
+  uniqueIndex("progression_suggestion_open_unique")
+    .on(t.coachUserId, t.clientUserId, t.exerciseId, t.programExerciseId)
+    .where(sql`${t.status} = 'pending'`),
+]);
+
+export const insertProgressionSuggestionSchema = createInsertSchema(progressionSuggestions).omit({
+  id: true, createdAt: true, approvedAt: true, appliedAt: true, dismissedAt: true,
+});
+export type ProgressionSuggestion = typeof progressionSuggestions.$inferSelect;
+export type InsertProgressionSuggestion = z.infer<typeof insertProgressionSuggestionSchema>;
+
+export const clientNotifications = pgTable("client_notifications", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  type: text("type").notNull(),
+  message: text("message").notNull(),
+  link: text("link"),
+  payload: jsonb("payload"),
+  readAt: timestamp("read_at"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertClientNotificationSchema = createInsertSchema(clientNotifications).omit({
+  id: true, createdAt: true, readAt: true,
+});
+export type ClientNotification = typeof clientNotifications.$inferSelect;
+export type InsertClientNotification = z.infer<typeof insertClientNotificationSchema>;

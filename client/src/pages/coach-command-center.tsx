@@ -261,20 +261,8 @@ export default function CoachCommandCenter() {
         )}
       </section>
 
-      {/* Pending AI Approvals (stub for Task #11) */}
-      <section className="space-y-2">
-        <div className="text-[11px] uppercase tracking-[0.16em] text-muted-foreground flex items-center gap-1.5">
-          <Sparkles className="h-3 w-3" /> Pending AI Approvals
-        </div>
-        <Card className="border-dashed border-border/60 bg-card/40" data-testid="card-approvals-stub">
-          <CardContent className="p-4 text-sm text-muted-foreground space-y-1.5">
-            <div className="font-semibold text-foreground/80">Auto-progressive overload coming soon</div>
-            <div className="text-[12px] leading-relaxed">
-              VOLT AI will surface ready-to-approve weight progressions, deload weeks, and substitution suggestions for your clients here.
-            </div>
-          </CardContent>
-        </Card>
-      </section>
+      <PendingApprovalsSection setLocation={setLocation} />
+
 
       {/* Quick Actions */}
       <section className="space-y-2">
@@ -319,5 +307,145 @@ function StatTile({
       <div className={`font-display text-2xl leading-none ${valueColor}`}>{value}</div>
       {sub && <div className="text-[10px] text-muted-foreground mt-1">{sub}</div>}
     </div>
+  );
+}
+
+interface ProgressionSuggestion {
+  id: number;
+  clientName: string;
+  clientUserId: string;
+  liftLabel: string;
+  suggestionType: string;
+  currentWeight: number | null;
+  proposedWeight: number | null;
+  proposedReps: number | null;
+  reasoning: string;
+  confidence: number;
+  status: string;
+}
+
+function confidenceTone(c: number) {
+  if (c >= 92) return { ring: "border-green-500/40", text: "text-green-400", btn: "bg-green-500 hover:bg-green-500/90 text-black" };
+  if (c >= 80) return { ring: "border-primary/40", text: "text-primary", btn: "bg-primary hover:bg-primary/90 text-primary-foreground" };
+  if (c >= 70) return { ring: "border-amber-500/40", text: "text-amber-400", btn: "bg-amber-500 hover:bg-amber-500/90 text-black" };
+  return { ring: "border-muted/40", text: "text-muted-foreground", btn: "bg-muted hover:bg-muted/90 text-foreground" };
+}
+
+function PendingApprovalsSection({ setLocation }: { setLocation: (s: string) => void }) {
+  const { toast } = useToast();
+  const suggestionsQuery = useQuery<ProgressionSuggestion[]>({
+    queryKey: ["/api/coach/progression/suggestions", "pending", "limit", 3],
+    queryFn: async () => {
+      const res = await fetch(`/api/coach/progression/suggestions?status=pending&limit=3`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to load suggestions");
+      return res.json();
+    },
+  });
+  const scanProgression = useMutation({
+    mutationFn: () => apiRequest("POST", "/api/coach/progression/scan"),
+    onSuccess: (r: any) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/progression/suggestions"] });
+      toast({ title: "AI scan complete", description: `${r?.emitted ?? 0} new progression suggestions` });
+    },
+  });
+  const approveOne = useMutation({
+    mutationFn: (id: number) => apiRequest("POST", `/api/coach/progression/suggestions/${id}/approve`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/progression/suggestions"] });
+      toast({ title: "Pushed to client" });
+    },
+  });
+  const dismissOne = useMutation({
+    mutationFn: (id: number) => apiRequest("POST", `/api/coach/progression/suggestions/${id}/dismiss`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/progression/suggestions"] });
+      toast({ title: "Dismissed" });
+    },
+  });
+
+  const suggestions = (suggestionsQuery.data ?? []).slice(0, 3);
+
+  return (
+    <section className="space-y-2" data-testid="section-pending-approvals">
+      <div className="flex items-center justify-between">
+        <div className="text-[11px] uppercase tracking-[0.16em] text-muted-foreground flex items-center gap-1.5">
+          <Sparkles className="h-3 w-3" /> Pending AI Approvals
+        </div>
+        <button
+          onClick={() => setLocation("/coach/approvals")}
+          data-testid="button-view-all-approvals"
+          className="text-[11px] uppercase tracking-[0.14em] text-primary hover:underline"
+        >
+          View all
+        </button>
+      </div>
+      {suggestionsQuery.isLoading ? (
+        <Skeleton className="h-24 rounded-xl" />
+      ) : suggestions.length === 0 ? (
+        <Card className="border-dashed border-border/60 bg-card/40" data-testid="card-approvals-empty">
+          <CardContent className="p-4 text-sm text-muted-foreground space-y-2">
+            <div className="text-[12px] leading-relaxed">No new progression suggestions. Run a scan to evaluate the latest sessions.</div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => scanProgression.mutate()}
+              disabled={scanProgression.isPending}
+              data-testid="button-scan-progression"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${scanProgression.isPending ? "animate-spin" : ""}`} />
+              {scanProgression.isPending ? "Scanning…" : "Scan progressions"}
+            </Button>
+          </CardContent>
+        </Card>
+      ) : (
+        suggestions.map(s => {
+          const tone = confidenceTone(s.confidence);
+          return (
+            <Card key={s.id} className={`bg-card border ${tone.ring}`} data-testid={`card-approval-${s.id}`}>
+              <CardContent className="p-3 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-bold text-foreground truncate" data-testid={`text-approval-client-${s.id}`}>{s.clientName}</div>
+                    <div className={`text-[12px] ${tone.text} mt-0.5`} data-testid={`text-approval-change-${s.id}`}>
+                      {s.liftLabel}: {s.currentWeight ?? "—"} → {s.proposedWeight ?? "—"} lbs ({s.proposedReps} reps)
+                    </div>
+                    <div className="text-[11px] text-muted-foreground italic mt-1">{s.reasoning}</div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className={`text-[11px] font-bold ${tone.text}`} data-testid={`text-confidence-${s.id}`}>{s.confidence}%</div>
+                    <div className="text-[9px] text-muted-foreground">confidence</div>
+                  </div>
+                </div>
+                <div className="flex gap-1.5">
+                  <button
+                    onClick={() => approveOne.mutate(s.id)}
+                    disabled={approveOne.isPending}
+                    data-testid={`button-approve-${s.id}`}
+                    className={`flex-1 ${tone.btn} rounded-md text-[11px] font-bold py-1.5 disabled:opacity-50`}
+                  >
+                    ✓ APPROVE & PUSH
+                  </button>
+                  <button
+                    onClick={() => setLocation(`/coach/approvals?edit=${s.id}`)}
+                    data-testid={`button-edit-${s.id}`}
+                    className="border border-border rounded-md text-[11px] text-muted-foreground px-3 py-1.5 hover-elevate"
+                  >
+                    EDIT
+                  </button>
+                  <button
+                    onClick={() => dismissOne.mutate(s.id)}
+                    disabled={dismissOne.isPending}
+                    data-testid={`button-dismiss-${s.id}`}
+                    className="border border-border rounded-md text-[11px] text-muted-foreground px-2.5 py-1.5 hover-elevate"
+                  >
+                    ✕
+                  </button>
+                </div>
+              </CardContent>
+            </Card>
+          );
+        })
+      )}
+    </section>
   );
 }

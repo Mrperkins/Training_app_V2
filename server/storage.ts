@@ -6,6 +6,7 @@ import {
   cardioProfiles, vo2TestResults, cardioPlans, creatineLogs, userProfiles,
   progressPhotos, recompSnapshots, nutritionLogs, exerciseSwaps,
   coachProfiles, coachClients, clientInvites, coachAssignments, coachAiReports, coachPayments, coachAlerts, coachBriefings,
+  progressionSuggestions, clientNotifications,
   type Exercise, type InsertExercise,
   type Program, type InsertProgram,
   type ProgramWorkout, type InsertProgramWorkout,
@@ -32,6 +33,8 @@ import {
   type CoachPayment, type InsertCoachPayment,
   type CoachAlert, type InsertCoachAlert,
   type CoachBriefing, type InsertCoachBriefing,
+  type ProgressionSuggestion, type InsertProgressionSuggestion,
+  type ClientNotification, type InsertClientNotification,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -158,6 +161,18 @@ export interface IStorage {
 
   getCoachBriefingForDate(coachUserId: string, briefingDate: string): Promise<CoachBriefing | undefined>;
   upsertCoachBriefing(data: InsertCoachBriefing): Promise<CoachBriefing>;
+
+  createProgressionSuggestion(data: InsertProgressionSuggestion): Promise<ProgressionSuggestion>;
+  getProgressionSuggestionsForCoach(coachUserId: string, opts?: { status?: string; clientUserId?: string; limit?: number }): Promise<ProgressionSuggestion[]>;
+  getProgressionSuggestion(id: number): Promise<ProgressionSuggestion | undefined>;
+  updateProgressionSuggestion(id: number, coachUserId: string, data: Partial<ProgressionSuggestion>): Promise<ProgressionSuggestion>;
+  findOpenSuggestion(coachUserId: string, clientUserId: string, programExerciseId: number | null, exerciseId: number): Promise<ProgressionSuggestion | undefined>;
+  getActiveOverridesForUser(userId: string): Promise<ProgressionSuggestion[]>;
+  markSuggestionApplied(id: number): Promise<void>;
+
+  createClientNotification(data: InsertClientNotification): Promise<ClientNotification>;
+  getClientNotifications(userId: string, opts?: { unreadOnly?: boolean; limit?: number }): Promise<ClientNotification[]>;
+  markClientNotificationRead(id: number, userId: string): Promise<ClientNotification>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -791,6 +806,79 @@ export class DatabaseStorage implements IStorage {
     }
     const [created] = await db.insert(coachBriefings).values(data).returning();
     return created;
+  }
+
+  async createProgressionSuggestion(data: InsertProgressionSuggestion): Promise<ProgressionSuggestion> {
+    const [created] = await db.insert(progressionSuggestions).values(data).returning();
+    return created;
+  }
+
+  async getProgressionSuggestionsForCoach(coachUserId: string, opts: { status?: string; clientUserId?: string; limit?: number } = {}): Promise<ProgressionSuggestion[]> {
+    const conds = [eq(progressionSuggestions.coachUserId, coachUserId)];
+    if (opts.status) conds.push(eq(progressionSuggestions.status, opts.status));
+    if (opts.clientUserId) conds.push(eq(progressionSuggestions.clientUserId, opts.clientUserId));
+    let q = db.select().from(progressionSuggestions).where(and(...conds)).orderBy(desc(progressionSuggestions.confidence), desc(progressionSuggestions.createdAt)) as any;
+    if (opts.limit) q = q.limit(opts.limit);
+    return q;
+  }
+
+  async getProgressionSuggestion(id: number): Promise<ProgressionSuggestion | undefined> {
+    const [row] = await db.select().from(progressionSuggestions).where(eq(progressionSuggestions.id, id)).limit(1);
+    return row;
+  }
+
+  async updateProgressionSuggestion(id: number, coachUserId: string, data: Partial<ProgressionSuggestion>): Promise<ProgressionSuggestion> {
+    const [updated] = await db.update(progressionSuggestions)
+      .set(data)
+      .where(and(eq(progressionSuggestions.id, id), eq(progressionSuggestions.coachUserId, coachUserId)))
+      .returning();
+    return updated;
+  }
+
+  async findOpenSuggestion(coachUserId: string, clientUserId: string, programExerciseId: number | null, exerciseId: number): Promise<ProgressionSuggestion | undefined> {
+    const conds = [
+      eq(progressionSuggestions.coachUserId, coachUserId),
+      eq(progressionSuggestions.clientUserId, clientUserId),
+      eq(progressionSuggestions.exerciseId, exerciseId),
+      eq(progressionSuggestions.status, "pending"),
+    ];
+    if (programExerciseId !== null) conds.push(eq(progressionSuggestions.programExerciseId, programExerciseId));
+    const [row] = await db.select().from(progressionSuggestions).where(and(...conds)).limit(1);
+    return row;
+  }
+
+  async getActiveOverridesForUser(userId: string): Promise<ProgressionSuggestion[]> {
+    return db.select().from(progressionSuggestions).where(and(
+      eq(progressionSuggestions.clientUserId, userId),
+      eq(progressionSuggestions.status, "approved"),
+    ));
+  }
+
+  async markSuggestionApplied(id: number): Promise<void> {
+    await db.update(progressionSuggestions)
+      .set({ status: "applied", appliedAt: new Date() })
+      .where(eq(progressionSuggestions.id, id));
+  }
+
+  async createClientNotification(data: InsertClientNotification): Promise<ClientNotification> {
+    const [created] = await db.insert(clientNotifications).values(data).returning();
+    return created;
+  }
+
+  async getClientNotifications(userId: string, opts: { unreadOnly?: boolean; limit?: number } = {}): Promise<ClientNotification[]> {
+    const conds = [eq(clientNotifications.userId, userId)];
+    if (opts.unreadOnly) conds.push(sql`${clientNotifications.readAt} IS NULL`);
+    let q = db.select().from(clientNotifications).where(and(...conds)).orderBy(desc(clientNotifications.createdAt)) as any;
+    if (opts.limit) q = q.limit(opts.limit);
+    return q;
+  }
+
+  async markClientNotificationRead(id: number, userId: string): Promise<ClientNotification> {
+    const [updated] = await db.update(clientNotifications)
+      .set({ readAt: new Date() })
+      .where(and(eq(clientNotifications.id, id), eq(clientNotifications.userId, userId)))
+      .returning();
+    return updated;
   }
 }
 
