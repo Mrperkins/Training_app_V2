@@ -252,6 +252,7 @@ export interface IStorage {
   updateImportRow(id: number, patch: Partial<InsertClientImportRow>): Promise<ClientImportRow | undefined>;
   getDueImportRows(now: Date, limit?: number): Promise<ClientImportRow[]>;
   claimDueImportRows(now: Date, limit?: number): Promise<ClientImportRow[]>;
+  claimScheduledImportRow(id: number): Promise<ClientImportRow | undefined>;
   // Magic link
   createMagicLinkToken(data: InsertMagicLinkToken): Promise<MagicLinkToken>;
   getMagicLinkToken(jti: string): Promise<MagicLinkToken | undefined>;
@@ -1342,6 +1343,19 @@ export class DatabaseStorage implements IStorage {
         sql`${clientImportRows.scheduledAt} <= ${now}`,
       ))
       .limit(limit);
+  }
+  async claimScheduledImportRow(id: number): Promise<ClientImportRow | undefined> {
+    // Atomic conditional claim — flips one specific row scheduled→sending.
+    // Returns undefined if the row was already claimed (e.g. by the scheduler)
+    // or is not in `scheduled` state. Used by the manual flush path so it
+    // cannot race against the background scheduler and double-send.
+    const r = await db.execute(sql`
+      UPDATE ${clientImportRows} SET status = 'sending'
+      WHERE id = ${id} AND status = 'scheduled'
+      RETURNING *
+    `);
+    const rows = ((r as { rows?: unknown[] }).rows ?? (r as unknown[])) as ClientImportRow[];
+    return rows[0];
   }
   async claimDueImportRows(now: Date, limit = 25): Promise<ClientImportRow[]> {
     // Atomic claim: flip scheduled→sending in one statement so concurrent

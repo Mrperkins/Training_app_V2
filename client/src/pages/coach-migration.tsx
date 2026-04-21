@@ -109,7 +109,7 @@ export default function CoachMigration() {
   const detail = useQuery<ImportDetail>({
     queryKey: ["/api/coach/imports", activeId],
     enabled: activeId !== null,
-    refetchInterval: stepIdx === 3 ? 5000 : false,
+    refetchInterval: stepIdx === 4 ? 5000 : false,
   });
 
   const createImport = useMutation({
@@ -433,6 +433,26 @@ function TranslateStep({ detail, onBack, onNext }: { detail: ImportDetail; onBac
     onError: (e: Error) => toast({ title: "Translate failed", description: e.message, variant: "destructive" }),
   });
 
+  const [pasteRowId, setPasteRowId] = useState<number | "">("");
+  const [pasteText, setPasteText] = useState("");
+  const pasteHistorical = useMutation({
+    mutationFn: async () => {
+      if (!pasteRowId) throw new Error("Pick a client to attach these notes to");
+      if (!pasteText.trim()) throw new Error("Paste some historical notes first");
+      return (await apiRequest("PATCH", `/api/coach/imports/${importId}/rows/${pasteRowId}/historical`, {
+        historicalProgram: pasteText.trim(),
+        translateNow: true,
+      })).json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/imports", importId] });
+      toast({ title: "Notes attached & translated" });
+      setPasteText("");
+      setPasteRowId("");
+    },
+    onError: (e: Error) => toast({ title: "Couldn't save notes", description: e.message, variant: "destructive" }),
+  });
+
   const translateAll = useMutation({
     mutationFn: async () => (await apiRequest("POST", `/api/coach/imports/${importId}/translate-all`)).json(),
     onSuccess: (d: { translated: number; skipped: number; failed: number }) => {
@@ -454,9 +474,49 @@ function TranslateStep({ detail, onBack, onNext }: { detail: ImportDetail; onBac
           Rows with historical workout notes can be converted into structured VOLT programs and attached to each client on activation. Skip this step if your import has none.
         </p>
 
+        <Card className="border-border/30 bg-muted/20" data-testid="card-paste-historical">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-xs font-bold flex items-center gap-1.5">
+              <Sparkles className="h-3 w-3 text-primary" /> Paste notes for one client
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            <p className="text-[10px] text-muted-foreground">
+              Have program notes in a Doc, email, or training journal? Paste them here and we'll translate them into a structured VOLT program for that client.
+            </p>
+            <select
+              className="w-full text-xs bg-background border border-border/40 rounded px-2 py-1.5"
+              value={pasteRowId}
+              onChange={(e) => setPasteRowId(e.target.value ? parseInt(e.target.value, 10) : "")}
+              data-testid="select-paste-row"
+            >
+              <option value="">— Pick a client —</option>
+              {candidates.map((r) => (
+                <option key={r.id} value={r.id}>{r.firstName || "—"} {r.lastName || ""} ({r.phone || r.email || "no contact"})</option>
+              ))}
+            </select>
+            <Textarea
+              rows={4}
+              placeholder="Paste training notes, prior program, exercise history, injuries, recent PRs, etc."
+              value={pasteText}
+              onChange={(e) => setPasteText(e.target.value)}
+              data-testid="input-paste-historical"
+            />
+            <Button
+              size="sm"
+              onClick={() => pasteHistorical.mutate()}
+              disabled={pasteHistorical.isPending || !pasteRowId || !pasteText.trim()}
+              data-testid="button-attach-paste"
+            >
+              {pasteHistorical.isPending ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5 mr-1.5" />}
+              Attach & translate
+            </Button>
+          </CardContent>
+        </Card>
+
         {withProgram.length === 0 ? (
           <div className="rounded-lg border border-border/30 bg-muted/30 p-3 text-center" data-testid="text-no-historical">
-            <p className="text-xs text-muted-foreground">No rows have historical program text. You can move on.</p>
+            <p className="text-xs text-muted-foreground">No imported rows have historical program text. Use the paste box above to attach notes for individual clients, or move on.</p>
           </div>
         ) : (
           <>
@@ -523,16 +583,28 @@ function ScheduleStep({ detail, onBack, onNext }: { detail: ImportDetail; onBack
     return defaultGroupTimes();
   });
   const [template, setTemplate] = useState(detail.import.smsTemplate ?? "");
+  const [overrides, setOverrides] = useState<Record<string, "A" | "B" | "C" | "skip" | "auto">>(() => {
+    const init: Record<string, "A" | "B" | "C" | "skip" | "auto"> = {};
+    for (const r of detail.rows) init[String(r.id)] = "auto";
+    return init;
+  });
 
   const submit = useMutation({
-    mutationFn: async () => apiRequest("POST", `/api/coach/imports/${importId}/schedule`, {
-      template,
-      groups: {
-        A: { scheduledAt: new Date(groups.A).toISOString() },
-        B: { scheduledAt: new Date(groups.B).toISOString() },
-        C: { scheduledAt: new Date(groups.C).toISOString() },
-      },
-    }),
+    mutationFn: async () => {
+      const ovr: Record<string, "A" | "B" | "C" | "skip"> = {};
+      for (const [k, v] of Object.entries(overrides)) {
+        if (v !== "auto") ovr[k] = v;
+      }
+      return apiRequest("POST", `/api/coach/imports/${importId}/schedule`, {
+        template,
+        groups: {
+          A: { scheduledAt: new Date(groups.A).toISOString() },
+          B: { scheduledAt: new Date(groups.B).toISOString() },
+          C: { scheduledAt: new Date(groups.C).toISOString() },
+        },
+        overrides: ovr,
+      });
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/coach/imports", importId] });
       toast({ title: "Schedule queued", description: "Rows will send at their scheduled times." });
@@ -583,6 +655,35 @@ function ScheduleStep({ detail, onBack, onNext }: { detail: ImportDetail; onBack
             <p className="text-xs" data-testid="text-sms-preview">{previewBody}</p>
           </div>
         </div>
+
+        <Card className="border-border/30">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-xs font-bold">Per-client overrides</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-1.5 max-h-72 overflow-y-auto">
+            <p className="text-[10px] text-muted-foreground">Leave on Auto to use the round-robin assignment, or pin a specific wave / skip a client.</p>
+            {detail.rows.map((r) => (
+              <div key={r.id} className="flex items-center gap-2 py-1 border-b border-border/20 last:border-0" data-testid={`row-override-${r.id}`}>
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-medium truncate">{r.firstName || "—"} {r.lastName || ""}</p>
+                  <p className="text-[10px] text-muted-foreground truncate">{r.phone || r.email || "no contact"}</p>
+                </div>
+                <select
+                  className="text-[10px] bg-background border border-border/40 rounded px-1.5 py-1"
+                  value={overrides[String(r.id)] ?? "auto"}
+                  onChange={(e) => setOverrides((s) => ({ ...s, [String(r.id)]: e.target.value as "A" | "B" | "C" | "skip" | "auto" }))}
+                  data-testid={`select-override-${r.id}`}
+                >
+                  <option value="auto">Auto</option>
+                  <option value="A">Wave A</option>
+                  <option value="B">Wave B</option>
+                  <option value="C">Wave C</option>
+                  <option value="skip">Skip</option>
+                </select>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
 
         <div className="flex justify-between">
           <Button variant="outline" onClick={onBack} data-testid="button-step3-back"><ArrowLeft className="h-4 w-4 mr-2" /> Back</Button>

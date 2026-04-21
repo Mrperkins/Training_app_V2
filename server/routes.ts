@@ -4782,6 +4782,35 @@ async function registerImportRoutes(app: Express): Promise<void> {
   });
 
   // Translate one row's historical program text via Claude
+  // Paste-historical-notes workflow: coach pastes free-text notes, optionally
+  // requests an immediate Claude translation. Used in the Translate step when
+  // historical context didn't come through CSV/Sheet columns.
+  const pasteHistoricalSchema = z.object({
+    historicalProgram: z.string().min(1).max(20000),
+    translateNow: z.boolean().optional(),
+  });
+  app.patch("/api/coach/imports/:id/rows/:rowId/historical", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUid(req);
+      const id = parseInt(req.params.id, 10);
+      const rowId = parseInt(req.params.rowId, 10);
+      const imp = await getImportOrFail(id, userId, res);
+      if (!imp) return;
+      const row = await storage.getImportRow(rowId);
+      if (!row || row.importId !== id) return res.status(404).json({ message: "Row not found" });
+      const data = pasteHistoricalSchema.parse(req.body);
+      let updated = await storage.updateImportRow(rowId, { historicalProgram: data.historicalProgram });
+      let translated: unknown = null;
+      if (data.translateNow) {
+        translated = await translateHistoricalProgram(data.historicalProgram);
+        updated = await storage.updateImportRow(rowId, { translatedProgramJson: translated });
+      }
+      res.json({ row: updated, translated });
+    } catch (e) {
+      res.status(500).json({ message: e instanceof Error ? e.message : "Update failed" });
+    }
+  });
+
   app.post("/api/coach/imports/:id/rows/:rowId/translate", isAuthenticated, async (req, res) => {
     try {
       const userId = getUid(req);
@@ -5054,14 +5083,19 @@ async function registerImportRoutes(app: Express): Promise<void> {
     for (const row of all) {
       if (row.status !== "scheduled") continue;
       if (!row.scheduledAt || new Date(row.scheduledAt) > now) continue;
-      sent += await sendRow(row.id, baseUrl) ? 1 : 0;
+      // Atomic conditional claim — if the background scheduler already
+      // claimed this row, skip it so we never double-send.
+      const claimed = await storage.claimScheduledImportRow(row.id);
+      if (!claimed) continue;
+      sent += await sendRowAfterClaim(claimed, baseUrl) ? 1 : 0;
     }
     return sent;
   }
 
-  async function sendRow(rowId: number, baseUrl: string): Promise<boolean> {
-    const row = await storage.getImportRow(rowId);
-    if (!row) return false;
+  // Used after claimScheduledImportRow / claimDueImportRows has flipped the row
+  // to 'sending'. Caller must guarantee that only one process owns the row.
+  async function sendRowAfterClaim(row: import("@shared/schema").ClientImportRow, baseUrl: string): Promise<boolean> {
+    const rowId = row.id;
     if (!row.phone) {
       await storage.updateImportRow(rowId, { status: "failed", smsError: "missing phone" });
       return false;
@@ -5071,7 +5105,6 @@ async function registerImportRoutes(app: Express): Promise<void> {
       await storage.updateImportRow(rowId, { status: "failed", smsError: "import missing" });
       return false;
     }
-    await storage.updateImportRow(rowId, { status: "sending" });
     const link = issueMagicLink(rowId, fullImp.coachUserId, baseUrl);
     await storage.createMagicLinkToken({
       jti: link.jti,
@@ -5111,7 +5144,7 @@ async function registerImportRoutes(app: Express): Promise<void> {
       const claimed = await storage.claimDueImportRows(new Date(), 25);
       if (claimed.length === 0) return;
       const baseUrl = process.env.APP_URL ?? `http://localhost:${process.env.PORT ?? 5000}`;
-      for (const r of claimed) await sendRow(r.id, baseUrl);
+      for (const r of claimed) await sendRowAfterClaim(r, baseUrl);
       console.log(`[import:scheduler] processed ${claimed.length} due row(s)`);
     } catch (e) {
       console.error("[import:scheduler] error", e);
