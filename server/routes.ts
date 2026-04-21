@@ -234,43 +234,109 @@ export async function registerRoutes(
     res.json(updated);
   });
 
-  // ── VOLT AI: Live workout chat (OpenAI used in lieu of Anthropic per env) ─
+  // ── VOLT AI: Live workout chat — Server-Sent Events streaming with
+  // optional structured equipment-swap suggestion at end of stream.
+  // (OpenAI gpt-5.1 used in lieu of Anthropic per environment availability.)
   app.post("/api/workout/chat", isAuthenticated, async (req, res) => {
+    const schema = z.object({
+      question: z.string().min(1).max(2000),
+      exercise: z.object({
+        name: z.string(),
+        target: z.string().optional(),
+        last: z.string().optional(),
+        muscle: z.string().optional(),
+        currentProgramExerciseId: z.number().int().optional(),
+        currentExerciseId: z.number().int().optional(),
+      }),
+      sessionContext: z.object({
+        exerciseIndex: z.number().int().min(0),
+        totalExercises: z.number().int().min(1),
+        setsCompleted: z.number().int().min(0),
+        elapsed: z.string(),
+        sessionLabel: z.string().optional(),
+        pathway: z.string().optional(),
+      }),
+      availableExercises: z.array(z.object({
+        id: z.number().int(),
+        name: z.string(),
+        equipment: z.string().optional(),
+      })).max(40).optional().default([]),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    const { question, exercise, sessionContext, availableExercises } = parsed.data;
+
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.flushHeaders?.();
+
+    const sse = (event: string, data: unknown) => {
+      res.write(`event: ${event}\n`);
+      res.write(`data: ${JSON.stringify(data)}\n\n`);
+    };
+
     try {
-      const schema = z.object({
-        question: z.string().min(1).max(2000),
-        exercise: z.object({
-          name: z.string(),
-          target: z.string().optional(),
-          last: z.string().optional(),
-          muscle: z.string().optional(),
-        }),
-        sessionContext: z.object({
-          exerciseIndex: z.number().int().min(0),
-          totalExercises: z.number().int().min(1),
-          setsCompleted: z.number().int().min(0),
-          elapsed: z.string(),
-          sessionLabel: z.string().optional(),
-        }),
-      });
-      const parsed = schema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
-      const { question, exercise, sessionContext } = parsed.data;
-      const system = `You are VOLT AI, an elite personal trainer assistant embedded in a live workout session. You are direct, precise, and energizing — like a knowledgeable coach standing next to the athlete. Keep responses under 3 sentences. Use the session context provided. If the athlete asks to swap an exercise or change weight, give a concrete suggestion they can apply immediately.`;
-      const userPrompt = `Session: ${sessionContext.sessionLabel ?? "Today's workout"}, exercise ${sessionContext.exerciseIndex + 1}/${sessionContext.totalExercises}: ${exercise.name}${exercise.muscle ? ` (${exercise.muscle})` : ""}. Target: ${exercise.target ?? "n/a"}. Last session: ${exercise.last ?? "n/a"}. Sets completed: ${sessionContext.setsCompleted}. Elapsed: ${sessionContext.elapsed}.\n\nAthlete question: ${question}`;
-      const completion = await openai.chat.completions.create({
+      const altList = availableExercises.map(e => `• ${e.name}${e.equipment ? ` (${e.equipment})` : ""}`).join("\n") || "(none provided)";
+      const system = `You are VOLT AI, an elite personal trainer assistant embedded in a live workout session. You are direct, precise, and energizing — like a knowledgeable coach standing next to the athlete. Keep responses under 3 sentences.\n\nIf the athlete asks to swap, says equipment is unavailable, or you recommend a substitute, suggest ONE specific replacement from the candidate alternatives below and append exactly the marker [[SWAP:<Exact Exercise Name>]] at the very end of your reply (must match an alternative verbatim). The marker is stripped from the displayed text and surfaced as a tap-to-apply chip.\n\nCandidate alternatives (same muscle group):\n${altList}`;
+      const userPrompt = `Session: ${sessionContext.sessionLabel ?? "Today's workout"} · Pathway: ${sessionContext.pathway ?? "general"}.\nExercise ${sessionContext.exerciseIndex + 1}/${sessionContext.totalExercises}: ${exercise.name}${exercise.muscle ? ` (${exercise.muscle})` : ""}.\nTarget: ${exercise.target ?? "n/a"}. Last session performance: ${exercise.last ?? "no prior data"}.\nSets completed this session: ${sessionContext.setsCompleted}. Elapsed: ${sessionContext.elapsed}.\n\nAthlete question: ${question}`;
+
+      const stream = await openai.chat.completions.create({
         model: "gpt-5.1",
+        stream: true,
         messages: [
           { role: "system", content: system },
           { role: "user", content: userPrompt },
         ],
         max_completion_tokens: 400,
       });
-      const reply = completion.choices?.[0]?.message?.content?.trim() || "Focus on the movement — we can troubleshoot after the set.";
-      res.json({ reply });
-    } catch (e: any) {
+
+      let buffer = "";
+      let markerEmitted = false;
+      const MARKER_RE = /\[\[SWAP:([^\]]+)\]\]/i;
+
+      for await (const chunk of stream) {
+        const delta = chunk.choices?.[0]?.delta?.content ?? "";
+        if (!delta) continue;
+        buffer += delta;
+        // Emit text but withhold any in-progress marker fragment
+        const safeUpTo = buffer.length - 14; // "[[SWAP:" longest tail we may need
+        if (safeUpTo > 0) {
+          const flushable = buffer.slice(0, safeUpTo);
+          // Strip any complete marker before flushing
+          const cleaned = flushable.replace(MARKER_RE, "");
+          if (cleaned) sse("token", { text: cleaned });
+          buffer = buffer.slice(safeUpTo);
+        }
+      }
+
+      // Final flush: pull marker out of remaining buffer
+      const m = buffer.match(MARKER_RE);
+      let displayTail = buffer;
+      if (m) {
+        const targetName = m[1].trim();
+        const match = availableExercises.find(e => e.name.toLowerCase() === targetName.toLowerCase());
+        displayTail = displayTail.replace(MARKER_RE, "").trim();
+        if (match && exercise.currentProgramExerciseId && exercise.currentExerciseId) {
+          sse("swap", {
+            originalExerciseId: exercise.currentExerciseId,
+            replacementExerciseId: match.id,
+            replacementName: match.name,
+            programExerciseId: exercise.currentProgramExerciseId,
+            reason: `Suggested by VOLT AI in response to: ${question.slice(0, 80)}`,
+          });
+          markerEmitted = true;
+        }
+      }
+      if (displayTail) sse("token", { text: displayTail });
+      sse("done", { swap: markerEmitted });
+      res.end();
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Chat unavailable";
       console.error("workout chat error:", e);
-      res.status(500).json({ message: e.message || "Chat unavailable" });
+      sse("error", { message });
+      res.end();
     }
   });
 
@@ -326,12 +392,13 @@ export async function registerRoutes(
         insight = "Session logged. Rest up and come back strong.";
       }
 
+      const ratingNoteValue: string | null = ratingNote ? ratingNote : null;
       const updated = await storage.updateWorkoutLog(id, {
         rating,
         ratingTags,
-        ratingNote: ratingNote || null,
+        ratingNote: ratingNoteValue,
         aiInsight: insight,
-      } as any);
+      });
 
       // Emit coach alert for rough sessions or pain reports
       let alertEmitted = false;
@@ -342,20 +409,21 @@ export async function registerRoutes(
         if (coachRel) {
           const severity = hasPain ? "high" : (rating === "poor" ? "high" : "medium");
           const type = hasPain ? "pain_reported" : "rough_session";
+          const alertPayload: Record<string, unknown> = {
+            rating,
+            tags: ratingTags,
+            note: ratingNoteValue,
+            sessionLabel: sessionStats.sessionLabel ?? null,
+            elapsed: sessionStats.elapsed,
+            setsCompleted: sessionStats.setsCompleted,
+          };
           await storage.createCoachAlert({
             coachUserId: coachRel.coachUserId,
             clientUserId: userId,
             type,
             severity,
             workoutLogId: id,
-            payload: {
-              rating,
-              tags: ratingTags,
-              note: ratingNote || null,
-              sessionLabel: sessionStats.sessionLabel ?? null,
-              elapsed: sessionStats.elapsed,
-              setsCompleted: sessionStats.setsCompleted,
-            } as any,
+            payload: alertPayload,
           });
           alertEmitted = true;
         }

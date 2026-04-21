@@ -480,6 +480,7 @@ export default function Workout() {
   const [showShareCard, setShowShareCard] = useState(false);
   const [showRating, setShowRating] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
+  const [latestInsight, setLatestInsight] = useState<string>("");
   const voiceCoachRef = useRef(false);
 
   useEffect(() => {
@@ -753,7 +754,8 @@ export default function Workout() {
     setShowRating(true);
   };
 
-  const handleRatingComplete = () => {
+  const handleRatingComplete = (insight?: string) => {
+    if (insight) setLatestInsight(insight);
     setShowRating(false);
     finishWorkoutMutation.mutate();
   };
@@ -896,6 +898,15 @@ export default function Workout() {
                   <p className="text-xs text-muted-foreground">reps</p>
                 </div>
               </div>
+              {latestInsight && (
+                <div className="rounded-2xl border border-primary/30 bg-primary/5 p-4 space-y-2 text-left" data-testid="card-share-insight">
+                  <div className="flex items-center gap-2">
+                    <Cpu className="h-4 w-4 text-primary" />
+                    <p className="text-[11px] font-bold tracking-widest uppercase text-primary">VOLT AI Insights</p>
+                  </div>
+                  <p className="text-sm leading-relaxed whitespace-pre-line text-foreground/90" data-testid="text-share-insight">{latestInsight}</p>
+                </div>
+              )}
               <div className="flex flex-col gap-2 pt-2">
                 <Button onClick={handleShareSummary} data-testid="button-share-summary">
                   <Copy className="mr-2 h-4 w-4" />
@@ -1241,7 +1252,7 @@ export default function Workout() {
             </div>
           )}
 
-          {currentExercise && currentPE && workoutLogId && (
+          {currentExercise && currentPE && workoutLogId && exercises && (
             <WorkoutChatBar
               open={chatOpen}
               onOpenChange={setChatOpen}
@@ -1249,6 +1260,8 @@ export default function Workout() {
                 name: currentExercise.name,
                 muscle: currentExercise.muscleGroup,
                 target: `${currentPE.sets} x ${currentPE.reps}${currentPE.rpe ? ` @ RPE ${currentPE.rpe}` : ""}`,
+                currentExerciseId: currentExercise.id,
+                currentProgramExerciseId: currentPE.id,
               }}
               sessionContext={{
                 exerciseIndex: currentExerciseIndex,
@@ -1256,6 +1269,21 @@ export default function Workout() {
                 setsCompleted: Object.values(sets).flat().filter(s => s.completed).length,
                 elapsed: formatElapsed(elapsed),
                 sessionLabel: todayWorkout?.dayLabel,
+                pathway: activeProgram?.pathway || undefined,
+              }}
+              availableExercises={exercises
+                .filter(e => e.muscleGroup === currentExercise.muscleGroup && e.id !== currentExercise.id)
+                .slice(0, 25)
+                .map(e => ({ id: e.id, name: e.name, equipment: e.equipment || undefined }))}
+              onApplySwap={(swap) => {
+                swapMutation.mutate({
+                  programExerciseId: swap.programExerciseId,
+                  originalExerciseId: swap.originalExerciseId,
+                  replacementExerciseId: swap.replacementExerciseId,
+                  reason: swap.reason,
+                });
+                setChatOpen(false);
+                toast({ title: "Exercise swapped", description: `Now: ${swap.replacementName}` });
               }}
             />
           )}
@@ -1541,154 +1569,277 @@ function ExerciseListDialog({
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// VOLT AI — Live workout chat bar (fixed bottom, collapsed tab → expanded panel)
+
+// ─────────────────────────────────────────────────────────────────────────────
+// VOLT AI — Live workout chat bar (SSE streaming + inline swap chip)
+// Quick prompts and copy mirror the canonical volt-workout mockup.
 // ─────────────────────────────────────────────────────────────────────────────
 const QUICK_PROMPTS = [
-  "Should I increase weight?",
+  "Is this weight right for me?",
   "Swap this exercise",
-  "What muscles am I hitting?",
-  "How am I progressing?",
-  "Focus cue for next set?",
+  "What muscle does this work?",
+  "How's my progress on this lift?",
+  "What should I focus on next set?",
 ];
 
-interface ChatMsg { role: "user" | "assistant"; content: string; }
+interface ChatExercise {
+  name: string;
+  muscle?: string;
+  target?: string;
+  currentExerciseId: number;
+  currentProgramExerciseId: number;
+}
+interface ChatSessionContext {
+  exerciseIndex: number;
+  totalExercises: number;
+  setsCompleted: number;
+  elapsed: string;
+  sessionLabel?: string;
+  pathway?: string;
+}
+interface AvailableExercise { id: number; name: string; equipment?: string; }
+interface SwapEventPayload {
+  originalExerciseId: number;
+  replacementExerciseId: number;
+  replacementName: string;
+  programExerciseId: number;
+  reason: string;
+}
+interface ChatMsg {
+  role: "user" | "assistant";
+  text: string;
+  swap?: SwapEventPayload;
+  streaming?: boolean;
+}
 
 function WorkoutChatBar({
-  open, onOpenChange, exerciseContext, sessionContext,
+  open, onOpenChange, exerciseContext, sessionContext, availableExercises, onApplySwap,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
-  exerciseContext: { name: string; muscle?: string; target?: string };
-  sessionContext: { exerciseIndex: number; totalExercises: number; setsCompleted: number; elapsed: string; sessionLabel?: string };
+  exerciseContext: ChatExercise;
+  sessionContext: ChatSessionContext;
+  availableExercises: AvailableExercise[];
+  onApplySwap: (swap: SwapEventPayload) => void;
 }) {
-  const [messages, setMessages] = useState<ChatMsg[]>([]);
+  const [messages, setMessages] = useState<ChatMsg[]>([
+    { role: "assistant", text: `${sessionContext.sessionLabel ?? "Session"} loaded. Ask me anything mid-workout — swaps, form cues, pacing. I have your full session context.` },
+  ]);
   const [input, setInput] = useState("");
+  const [isStreaming, setIsStreaming] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
   const { toast } = useToast();
-
-  const chatMutation = useMutation({
-    mutationFn: async (question: string) => {
-      const res = await apiRequest("POST", "/api/workout/chat", {
-        question,
-        exercise: exerciseContext,
-        sessionContext,
-      });
-      return res.json() as Promise<{ reply: string }>;
-    },
-    onSuccess: (data) => {
-      setMessages(prev => [...prev, { role: "assistant", content: data.reply }]);
-    },
-    onError: (e: any) => {
-      toast({ title: "Coach offline", description: e.message || "Try again in a moment", variant: "destructive" });
-    },
-  });
 
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-  }, [messages, chatMutation.isPending]);
+  }, [messages, isStreaming]);
 
-  const send = (text: string) => {
-    const q = text.trim();
-    if (!q || chatMutation.isPending) return;
-    setMessages(prev => [...prev, { role: "user", content: q }]);
+  // Cleanup any active stream on unmount or when chat collapses
+  useEffect(() => {
+    return () => { abortRef.current?.abort(); };
+  }, []);
+
+  const send = async (textArg?: string) => {
+    const q = (textArg ?? input).trim();
+    if (!q || isStreaming) return;
     setInput("");
-    chatMutation.mutate(q);
+    setMessages(prev => [...prev, { role: "user", text: q }, { role: "assistant", text: "", streaming: true }]);
+    setIsStreaming(true);
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    try {
+      const res = await fetch("/api/workout/chat", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json", "Accept": "text/event-stream" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          question: q,
+          exercise: exerciseContext,
+          sessionContext,
+          availableExercises,
+        }),
+      });
+      if (!res.ok || !res.body) throw new Error(`Chat request failed (${res.status})`);
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let pendingSwap: SwapEventPayload | undefined;
+
+      const handleEvent = (eventName: string, dataLine: string) => {
+        try {
+          const payload = JSON.parse(dataLine);
+          if (eventName === "token" && typeof payload.text === "string") {
+            setMessages(prev => {
+              const next = [...prev];
+              const i = next.length - 1;
+              next[i] = { ...next[i], text: next[i].text + payload.text };
+              return next;
+            });
+          } else if (eventName === "swap") {
+            pendingSwap = payload as SwapEventPayload;
+          } else if (eventName === "error") {
+            throw new Error(payload.message || "Chat error");
+          }
+        } catch (err) {
+          console.error("SSE parse error:", err);
+        }
+      };
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const blocks = buffer.split("\n\n");
+        buffer = blocks.pop() ?? "";
+        for (const block of blocks) {
+          if (!block.trim()) continue;
+          let eventName = "message";
+          let dataLine = "";
+          for (const line of block.split("\n")) {
+            if (line.startsWith("event: ")) eventName = line.slice(7).trim();
+            else if (line.startsWith("data: ")) dataLine += (dataLine ? "\n" : "") + line.slice(6);
+          }
+          if (dataLine) handleEvent(eventName, dataLine);
+        }
+      }
+
+      setMessages(prev => {
+        const next = [...prev];
+        const i = next.length - 1;
+        next[i] = {
+          ...next[i],
+          streaming: false,
+          swap: pendingSwap,
+          text: next[i].text.trim() || "Done.",
+        };
+        return next;
+      });
+    } catch (e) {
+      const err = e instanceof Error ? e : new Error("Chat unavailable");
+      if (err.name === "AbortError") return;
+      setMessages(prev => {
+        const next = [...prev];
+        const i = next.length - 1;
+        next[i] = { role: "assistant", text: "Coach is offline — try again in a moment.", streaming: false };
+        return next;
+      });
+      toast({ title: "Chat error", description: err.message, variant: "destructive" });
+    } finally {
+      setIsStreaming(false);
+      abortRef.current = null;
+    }
   };
 
   if (!open) {
     return (
       <button
         onClick={() => onOpenChange(true)}
-        className="fixed bottom-4 right-4 z-50 flex items-center gap-2 rounded-full bg-primary text-primary-foreground px-4 py-3 shadow-lg shadow-primary/30 font-bold text-sm tracking-wider uppercase hover-elevate active-elevate-2"
+        className="fixed bottom-4 inset-x-0 mx-auto w-[calc(100%-2rem)] max-w-[28rem] z-50 flex items-center gap-3 rounded-2xl border border-primary/30 bg-background/95 backdrop-blur-xl px-4 py-2.5 shadow-lg shadow-primary/10 hover-elevate active-elevate-2 text-left"
         data-testid="button-open-chat"
       >
-        <Cpu className="h-4 w-4" />
-        Ask VOLT
+        <div className="h-8 w-8 rounded-full bg-primary/15 border border-primary/30 flex items-center justify-center shrink-0">
+          <Cpu className="h-4 w-4 text-primary" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="text-sm font-semibold">Ask VOLT anything</p>
+          <p className="text-[10px] text-muted-foreground">Swaps · form cues · pacing · questions</p>
+        </div>
+        <ChevronUp className="h-4 w-4 text-muted-foreground shrink-0" />
       </button>
     );
   }
 
   return (
     <div
-      className="fixed inset-x-0 bottom-0 z-50 mx-auto max-w-lg border-t border-border bg-background/95 backdrop-blur-xl shadow-2xl"
+      className="fixed inset-x-0 bottom-0 z-50 mx-auto max-w-lg border-t border-border bg-background/95 backdrop-blur-xl shadow-2xl flex flex-col"
       style={{ height: "min(380px, 65vh)" }}
       data-testid="panel-workout-chat"
     >
-      <div className="flex items-center justify-between px-4 py-2 border-b border-border/50">
-        <div className="flex items-center gap-2">
-          <div className="h-7 w-7 rounded-full bg-primary/15 flex items-center justify-center">
-            <Cpu className="h-3.5 w-3.5 text-primary" />
-          </div>
-          <div>
-            <p className="text-[11px] font-bold tracking-widest uppercase text-primary">VOLT AI</p>
-            <p className="text-[10px] text-muted-foreground">Live coaching · {exerciseContext.name}</p>
-          </div>
+      <div className="flex items-center gap-2 px-4 py-2 border-b border-border/50 shrink-0">
+        <div className="h-7 w-7 rounded-full bg-primary/15 border border-primary/30 flex items-center justify-center">
+          <Cpu className="h-3.5 w-3.5 text-primary" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="text-xs font-bold tracking-widest uppercase text-primary" data-testid="text-chat-title">VOLT AI Coach</p>
+          <p className="text-[10px] text-muted-foreground truncate">{exerciseContext.name} · Set {sessionContext.setsCompleted + 1}</p>
         </div>
         <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => onOpenChange(false)} data-testid="button-close-chat">
           <ChevronDown className="h-4 w-4" />
         </Button>
       </div>
 
-      <div ref={scrollRef} className="overflow-y-auto px-3 py-2 space-y-2" style={{ height: "calc(100% - 130px)" }}>
-        {messages.length === 0 && (
-          <div className="space-y-2">
-            <p className="text-xs text-muted-foreground px-1">Ask anything about your workout.</p>
-            <div className="flex flex-wrap gap-1.5">
-              {QUICK_PROMPTS.map((p, i) => (
-                <button
-                  key={i}
-                  onClick={() => send(p)}
-                  className="text-[11px] rounded-full border border-border px-2.5 py-1 hover-elevate active-elevate-2"
-                  data-testid={`button-quick-prompt-${i}`}
-                >
-                  {p}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
+      <div ref={scrollRef} className="flex-1 overflow-y-auto px-3 py-2 space-y-2">
         {messages.map((m, i) => (
-          <div
-            key={i}
-            className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}
-            data-testid={`msg-${m.role}-${i}`}
-          >
-            <div
-              className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm leading-snug ${
-                m.role === "user"
-                  ? "bg-primary text-primary-foreground rounded-br-sm"
-                  : "bg-muted text-foreground rounded-bl-sm"
-              }`}
-            >
-              {m.content}
+          <div key={i} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`} data-testid={`msg-${m.role}-${i}`}>
+            <div className="max-w-[85%] space-y-1.5">
+              <div
+                className={`rounded-2xl px-3 py-2 text-sm leading-snug whitespace-pre-wrap ${
+                  m.role === "user"
+                    ? "bg-primary text-primary-foreground rounded-br-sm"
+                    : "bg-muted text-foreground rounded-bl-sm border border-border/50"
+                }`}
+              >
+                {m.text}
+                {m.streaming && (
+                  <span className="inline-flex items-center ml-1 align-middle" data-testid="indicator-streaming">
+                    <Sparkles className="h-3 w-3 animate-pulse text-primary" />
+                  </span>
+                )}
+              </div>
+              {m.swap && (
+                <button
+                  onClick={() => onApplySwap(m.swap!)}
+                  className="flex items-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2 hover-elevate active-elevate-2 w-full"
+                  data-testid={`button-apply-swap-${i}`}
+                >
+                  <Repeat className="h-3.5 w-3.5 text-primary shrink-0" />
+                  <div className="flex-1 min-w-0 text-left">
+                    <p className="text-[10px] font-bold tracking-widest uppercase text-primary">Tap to apply swap</p>
+                    <p className="text-xs font-semibold truncate">{m.swap.replacementName}</p>
+                  </div>
+                  <ChevronRight className="h-3.5 w-3.5 text-primary shrink-0" />
+                </button>
+              )}
             </div>
           </div>
         ))}
-        {chatMutation.isPending && (
-          <div className="flex justify-start" data-testid="msg-loading">
-            <div className="bg-muted rounded-2xl rounded-bl-sm px-3 py-2 text-sm text-muted-foreground flex items-center gap-1.5">
-              <Sparkles className="h-3.5 w-3.5 animate-pulse text-primary" />
-              VOLT is thinking…
-            </div>
-          </div>
-        )}
+      </div>
+
+      <div className="px-3 py-1.5 border-t border-border/50 flex gap-1.5 overflow-x-auto shrink-0" data-testid="row-quick-prompts">
+        {QUICK_PROMPTS.map((p, i) => (
+          <button
+            key={i}
+            onClick={() => send(p)}
+            disabled={isStreaming}
+            className="text-[11px] rounded-full border border-border bg-card px-2.5 py-1 whitespace-nowrap shrink-0 text-muted-foreground hover-elevate active-elevate-2 disabled:opacity-50"
+            data-testid={`button-quick-prompt-${i}`}
+          >
+            {p}
+          </button>
+        ))}
       </div>
 
       <form
-        onSubmit={(e) => { e.preventDefault(); send(input); }}
-        className="absolute bottom-0 inset-x-0 border-t border-border/50 px-3 py-2 flex items-center gap-2 bg-background"
+        onSubmit={(e) => { e.preventDefault(); send(); }}
+        className="px-3 py-2 border-t border-border/50 flex items-center gap-2 shrink-0"
       >
-        <Button type="button" variant="ghost" size="icon" className="h-9 w-9" disabled data-testid="button-mic-stub">
+        <Button type="button" variant="ghost" size="icon" className="h-9 w-9" disabled data-testid="button-mic-stub" title="Voice input (coming soon)">
           <Mic className="h-4 w-4 text-muted-foreground" />
         </Button>
         <Input
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Ask VOLT…"
+          placeholder="Ask anything mid-set…"
           className="flex-1 h-9 text-sm"
           data-testid="input-chat"
+          disabled={isStreaming}
         />
-        <Button type="submit" size="icon" className="h-9 w-9" disabled={!input.trim() || chatMutation.isPending} data-testid="button-send-chat">
+        <Button type="submit" size="icon" className="h-9 w-9" disabled={!input.trim() || isStreaming} data-testid="button-send-chat">
           <Send className="h-4 w-4" />
         </Button>
       </form>
@@ -1697,44 +1848,61 @@ function WorkoutChatBar({
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// VOLT — Post-workout rating loop (3 phases: rating → details → insights)
+// VOLT — Post-workout rating loop
+// 3 phases: rate → detail (rating-specific tags + free note) → AI insight
+// Tags + labels mirror the canonical volt-workout mockup.
 // ─────────────────────────────────────────────────────────────────────────────
-const RATING_TIERS: Array<{ value: "great" | "good" | "okay" | "tough" | "poor"; label: string; emoji: string; tone: string }> = [
-  { value: "great", label: "Great",  emoji: "🔥", tone: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300" },
-  { value: "good",  label: "Good",   emoji: "💪", tone: "border-primary/40 bg-primary/10 text-primary" },
-  { value: "okay",  label: "Okay",   emoji: "👍", tone: "border-amber-500/40 bg-amber-500/10 text-amber-200" },
-  { value: "tough", label: "Tough",  emoji: "😤", tone: "border-orange-500/40 bg-orange-500/10 text-orange-200" },
-  { value: "poor",  label: "Poor",   emoji: "😣", tone: "border-rose-500/40 bg-rose-500/10 text-rose-200" },
+type RatingId = "great" | "good" | "okay" | "tough" | "poor";
+
+interface RatingTier {
+  id: RatingId;
+  label: string;
+  sub: string;
+  toneClass: string;
+  iconColor: string;
+  Icon: typeof Flame;
+}
+
+const RATING_TIERS: RatingTier[] = [
+  { id: "great", label: "Felt great",        sub: "Strong, energized, hit all targets",       toneClass: "border-emerald-500/40 bg-emerald-500/10",  iconColor: "text-emerald-400", Icon: Flame },
+  { id: "good",  label: "Solid session",     sub: "Mostly on track, minor adjustments",       toneClass: "border-primary/40 bg-primary/10",          iconColor: "text-primary",     Icon: Check },
+  { id: "okay",  label: "Got through it",    sub: "Low energy but completed the work",        toneClass: "border-amber-500/40 bg-amber-500/10",      iconColor: "text-amber-400",   Icon: Activity },
+  { id: "tough", label: "Workout was tough", sub: "Struggled — weights felt heavy",           toneClass: "border-orange-500/40 bg-orange-500/10",    iconColor: "text-orange-400",  Icon: Heart },
+  { id: "poor",  label: "Not my best",       sub: "Off day — body wasn't cooperating",        toneClass: "border-rose-500/40 bg-rose-500/10",        iconColor: "text-rose-400",    Icon: RotateCcw },
 ];
 
-const DETAIL_OPTIONS = [
-  "Felt strong",
-  "Hit a PR",
-  "Energy was high",
-  "Form felt clean",
-  "Low energy",
-  "Felt heavy",
-  "Pain or discomfort",
-  "Joints felt stiff",
-  "Short on time",
-  "Distracted",
-  "Sleep was off",
-  "Stressed",
-];
+const DETAIL_OPTIONS_BY_RATING: Record<RatingId, string[]> = {
+  great: ["Hit a PR", "Weights felt light", "Great pump", "High energy all session", "Recovery was strong"],
+  good:  ["Mostly on target", "One or two tough sets", "Form felt solid", "Slightly tired but pushed through"],
+  okay:  ["Low sleep affected me", "Was distracted", "Nutrition was off today", "Fatigue from previous session"],
+  tough: ["Weights felt heavier than normal", "Joints felt stiff", "Didn't hit all reps", "Cardiovascular was tough"],
+  poor:  ["Very low energy", "Pain or discomfort", "Skipped some sets", "Was not mentally there today"],
+};
+
+interface PostWorkoutSessionStats {
+  setsCompleted: number;
+  elapsed: string;
+  volumeTotal: number;
+  prs: number;
+  sessionLabel?: string;
+  pathway?: string;
+}
 
 function PostWorkoutRating({
   workoutLogId, sessionStats, onComplete,
 }: {
   workoutLogId: number;
-  sessionStats: { setsCompleted: number; elapsed: string; volumeTotal: number; prs: number; sessionLabel?: string; pathway?: string };
-  onComplete: () => void;
+  sessionStats: PostWorkoutSessionStats;
+  onComplete: (insight?: string) => void;
 }) {
   const [phase, setPhase] = useState<"rate" | "detail" | "insight">("rate");
-  const [rating, setRating] = useState<typeof RATING_TIERS[number]["value"] | null>(null);
+  const [rating, setRating] = useState<RatingId | null>(null);
   const [tags, setTags] = useState<string[]>([]);
   const [note, setNote] = useState("");
-  const [insight, setInsight] = useState<string>("");
+  const [insight, setInsight] = useState("");
   const { toast } = useToast();
+
+  const selectedTier = rating ? RATING_TIERS.find(t => t.id === rating) ?? null : null;
 
   const submitMutation = useMutation({
     mutationFn: async () => {
@@ -1747,126 +1915,187 @@ function PostWorkoutRating({
       return res.json() as Promise<{ workoutLog: { aiInsight?: string }; alertEmitted: boolean }>;
     },
     onSuccess: (data) => {
-      setInsight(data.workoutLog?.aiInsight || "Session logged.");
+      const text = data.workoutLog?.aiInsight || "Session logged.";
+      setInsight(text);
       setPhase("insight");
-      if (data.alertEmitted) {
-        toast({ title: "Coach notified", description: "Your trainer has been alerted." });
-      }
+      if (data.alertEmitted) toast({ title: "Coach notified", description: "Your trainer has been alerted." });
     },
-    onError: (e: any) => {
+    onError: (e: Error) => {
       toast({ title: "Save failed", description: e.message || "Try again", variant: "destructive" });
     },
   });
 
-  const toggleTag = (t: string) => {
-    setTags(prev => prev.includes(t) ? prev.filter(x => x !== t) : [...prev, t]);
-  };
+  const toggleTag = (t: string) => setTags(prev => prev.includes(t) ? prev.filter(x => x !== t) : [...prev, t]);
 
   return (
-    <div className="max-w-lg mx-auto min-h-screen flex flex-col bg-background" data-testid="screen-post-workout-rating">
-      <div className="px-5 pt-8 pb-4">
-        <div className="flex items-center gap-2 mb-1">
-          <Trophy className="h-4 w-4 text-primary" />
-          <p className="text-[11px] font-bold tracking-widest uppercase text-primary">Workout Complete</p>
-        </div>
-        <h1 className="text-2xl font-black tracking-tight">{sessionStats.sessionLabel || "Today's session"}</h1>
-        <p className="text-xs text-muted-foreground mt-1">{sessionStats.elapsed} · {sessionStats.setsCompleted} sets · {Math.round(sessionStats.volumeTotal).toLocaleString()} lb</p>
-      </div>
-
-      <div className="flex-1 px-5 pb-8 overflow-y-auto">
-        {phase === "rate" && (
-          <div className="space-y-4" data-testid="phase-rate">
-            <p className="text-base font-semibold">How did that feel?</p>
-            <div className="space-y-2">
-              {RATING_TIERS.map(t => (
-                <button
-                  key={t.value}
-                  onClick={() => { setRating(t.value); setPhase("detail"); }}
-                  className={`w-full flex items-center gap-3 rounded-2xl border-2 px-4 py-3.5 text-left hover-elevate active-elevate-2 ${t.tone}`}
-                  data-testid={`button-rating-${t.value}`}
-                >
-                  <span className="text-2xl">{t.emoji}</span>
-                  <span className="text-base font-bold">{t.label}</span>
-                </button>
-              ))}
+    <div className="max-w-lg mx-auto min-h-screen flex flex-col bg-background overflow-y-auto" data-testid="screen-post-workout-rating">
+      {phase === "rate" && (
+        <div className="flex-1 px-5 pt-8 pb-8 space-y-6" data-testid="phase-rate">
+          <div className="text-center space-y-3">
+            <div className="mx-auto h-16 w-16 rounded-full bg-primary/15 border-2 border-primary/40 flex items-center justify-center">
+              <Trophy className="h-7 w-7 text-primary" />
             </div>
-            <button
-              onClick={onComplete}
-              className="w-full text-xs text-muted-foreground py-2 hover:text-foreground"
-              data-testid="button-skip-rating"
-            >
-              Skip
-            </button>
+            <p className="font-display text-3xl tracking-widest uppercase text-primary leading-none" data-testid="text-session-complete">Session<br/>Complete</p>
+            <p className="text-xs text-muted-foreground" data-testid="text-session-meta">{sessionStats.sessionLabel || "Today's session"} · {sessionStats.elapsed}</p>
           </div>
-        )}
 
-        {phase === "detail" && rating && (
-          <div className="space-y-5" data-testid="phase-detail">
-            <div>
-              <p className="text-base font-semibold">Anything specific?</p>
-              <p className="text-xs text-muted-foreground mt-0.5">Tap all that apply.</p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {DETAIL_OPTIONS.map(opt => {
-                const active = tags.includes(opt);
-                return (
-                  <button
-                    key={opt}
-                    onClick={() => toggleTag(opt)}
-                    className={`text-xs rounded-full border px-3 py-1.5 transition-colors ${
-                      active ? "border-primary bg-primary/15 text-primary font-semibold" : "border-border text-muted-foreground hover-elevate"
-                    }`}
-                    data-testid={`button-tag-${opt.replace(/\s+/g, "-").toLowerCase()}`}
-                  >
-                    {opt}
-                  </button>
-                );
-              })}
-            </div>
-            <div>
-              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">Free notes (optional)</p>
-              <textarea
-                rows={3}
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="Anything else worth telling your coach?"
-                className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring resize-none"
-                data-testid="textarea-rating-note"
-              />
-            </div>
-            <div className="flex gap-2 pt-2">
-              <Button variant="outline" className="flex-1" onClick={() => setPhase("rate")} data-testid="button-back-rating">
-                Back
-              </Button>
-              <Button
-                className="flex-1"
-                onClick={() => submitMutation.mutate()}
-                disabled={submitMutation.isPending}
-                data-testid="button-submit-rating"
-              >
-                {submitMutation.isPending ? "Analyzing…" : "Get Insights"}
-                <Sparkles className="h-4 w-4 ml-1.5" />
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {phase === "insight" && (
-          <div className="space-y-4" data-testid="phase-insight">
-            <div className="rounded-2xl border border-primary/30 bg-primary/5 p-4 space-y-2">
-              <div className="flex items-center gap-2">
-                <Cpu className="h-4 w-4 text-primary" />
-                <p className="text-[11px] font-bold tracking-widest uppercase text-primary">VOLT AI Insights</p>
+          <div className="grid grid-cols-3 gap-2">
+            {[
+              { label: "Volume", value: Math.round(sessionStats.volumeTotal).toLocaleString(), unit: "lbs" },
+              { label: "Sets Done", value: String(sessionStats.setsCompleted), unit: "sets" },
+              { label: "PRs", value: String(sessionStats.prs), unit: "today" },
+            ].map(s => (
+              <div key={s.label} className="rounded-xl border border-border bg-card p-3 text-center">
+                <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1">{s.label}</p>
+                <p className="text-xl font-black text-primary tabular-nums leading-none" data-testid={`stat-${s.label.toLowerCase().replace(/\s+/g, "-")}`}>{s.value}</p>
+                <p className="text-[10px] text-muted-foreground mt-1">{s.unit}</p>
               </div>
-              <p className="text-sm leading-relaxed whitespace-pre-line" data-testid="text-ai-insight">{insight}</p>
-            </div>
-            <Button className="w-full" size="lg" onClick={onComplete} data-testid="button-finish-rating">
+            ))}
+          </div>
+
+          <div>
+            <p className="font-display text-xl tracking-wide uppercase">How was that session?</p>
+            <p className="text-xs text-muted-foreground mt-1">Your honest feedback trains VOLT to optimize your next workout.</p>
+          </div>
+
+          <div className="space-y-2">
+            {RATING_TIERS.map(t => {
+              const Icon = t.Icon;
+              const active = rating === t.id;
+              return (
+                <button
+                  key={t.id}
+                  onClick={() => setRating(t.id)}
+                  className={`w-full flex items-center gap-3 rounded-xl border-2 px-4 py-3 text-left hover-elevate active-elevate-2 transition-colors ${active ? t.toneClass : "border-border bg-card"}`}
+                  data-testid={`button-rating-${t.id}`}
+                >
+                  <div className={`h-10 w-10 rounded-full border flex items-center justify-center shrink-0 ${active ? t.toneClass : "border-border bg-background"}`}>
+                    <Icon className={`h-4 w-4 ${t.iconColor}`} />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className={`text-sm font-bold ${active ? t.iconColor : "text-foreground"}`}>{t.label}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">{t.sub}</p>
+                  </div>
+                  {active && <Check className={`h-5 w-5 shrink-0 ${t.iconColor}`} data-testid={`icon-rating-selected-${t.id}`} />}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex gap-2 pt-2">
+            <Button variant="outline" className="flex-1" onClick={() => onComplete()} data-testid="button-skip-rating">
+              Skip
+            </Button>
+            <Button
+              className="flex-1"
+              size="lg"
+              disabled={!rating}
+              onClick={() => setPhase("detail")}
+              data-testid="button-continue-to-detail"
+            >
               Continue
               <ChevronRight className="h-4 w-4 ml-1" />
             </Button>
           </div>
-        )}
-      </div>
+        </div>
+      )}
+
+      {phase === "detail" && rating && selectedTier && (
+        <div className="flex-1 px-5 pt-8 pb-8 space-y-5" data-testid="phase-detail">
+          <div>
+            <div className={`flex items-center gap-3 rounded-xl border ${selectedTier.toneClass} px-3 py-2 mb-4`}>
+              <div className="h-9 w-9 rounded-full border border-current/30 flex items-center justify-center">
+                <selectedTier.Icon className={`h-4 w-4 ${selectedTier.iconColor}`} />
+              </div>
+              <div className="min-w-0">
+                <p className={`text-[10px] font-bold uppercase tracking-widest ${selectedTier.iconColor}`}>You selected</p>
+                <p className="text-sm font-bold" data-testid="text-selected-rating">{selectedTier.label}</p>
+              </div>
+            </div>
+            <p className="font-display text-xl tracking-wide uppercase">Tell VOLT a bit more</p>
+            <p className="text-xs text-muted-foreground mt-1">Select anything that applies. This helps calibrate your next session.</p>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {DETAIL_OPTIONS_BY_RATING[rating].map(opt => {
+              const active = tags.includes(opt);
+              return (
+                <button
+                  key={opt}
+                  onClick={() => toggleTag(opt)}
+                  className={`text-xs rounded-full border px-3 py-1.5 transition-colors ${
+                    active
+                      ? `${selectedTier.toneClass} ${selectedTier.iconColor} font-semibold`
+                      : "border-border text-muted-foreground hover-elevate"
+                  }`}
+                  data-testid={`button-tag-${opt.replace(/\s+/g, "-").toLowerCase()}`}
+                >
+                  {opt}
+                </button>
+              );
+            })}
+          </div>
+
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-2">Anything else? (optional)</p>
+            <textarea
+              rows={3}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder='e.g. "Left shoulder felt tight on the press"'
+              className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring resize-none"
+              data-testid="textarea-rating-note"
+            />
+          </div>
+
+          <div className="flex gap-2 pt-2">
+            <Button variant="outline" className="flex-1" onClick={() => setPhase("rate")} data-testid="button-back-rating">
+              Back
+            </Button>
+            <Button
+              className="flex-1"
+              size="lg"
+              onClick={() => submitMutation.mutate()}
+              disabled={submitMutation.isPending}
+              data-testid="button-submit-rating"
+            >
+              {submitMutation.isPending ? "Analyzing…" : (<><Cpu className="h-4 w-4 mr-1.5" />Get AI Insights</>)}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {phase === "insight" && (
+        <div className="flex-1 px-5 pt-8 pb-8 space-y-5" data-testid="phase-insight">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-2">Post-Workout Analysis</p>
+            <p className="font-display text-3xl tracking-wide leading-none uppercase">VOLT<br/><span className="text-primary">Insights</span></p>
+          </div>
+
+          {selectedTier && (
+            <div className={`rounded-xl border ${selectedTier.toneClass} px-3 py-2.5 flex items-center gap-3`} data-testid="card-rating-echo">
+              <selectedTier.Icon className={`h-4 w-4 ${selectedTier.iconColor} shrink-0`} />
+              <div className="min-w-0 flex-1">
+                <p className={`text-sm font-bold ${selectedTier.iconColor}`}>{selectedTier.label}</p>
+                {tags.length > 0 && <p className="text-[11px] text-muted-foreground mt-0.5 truncate">{tags.join(" · ")}</p>}
+              </div>
+            </div>
+          )}
+
+          <div className="rounded-2xl border border-primary/30 bg-primary/5 p-4 space-y-2">
+            <div className="flex items-center gap-2">
+              <Cpu className="h-4 w-4 text-primary" />
+              <p className="text-[11px] font-bold tracking-widest uppercase text-primary">VOLT AI Coach</p>
+            </div>
+            <p className="text-sm leading-relaxed whitespace-pre-line" data-testid="text-ai-insight">{insight}</p>
+          </div>
+
+          <Button className="w-full" size="lg" onClick={() => onComplete(insight)} data-testid="button-finish-rating">
+            Continue
+            <ChevronRight className="h-4 w-4 ml-1" />
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
