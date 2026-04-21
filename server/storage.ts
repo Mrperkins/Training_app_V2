@@ -1,11 +1,11 @@
 import { db } from "./db";
-import { eq, and, desc, inArray } from "drizzle-orm";
+import { eq, and, desc, inArray, sql } from "drizzle-orm";
 import {
   exercises, programs, programWorkouts, programExercises,
   userPrograms, workoutLogs, setLogs, bodyComposition, dailyCheckIns,
   cardioProfiles, vo2TestResults, cardioPlans, creatineLogs, userProfiles,
   progressPhotos, recompSnapshots, nutritionLogs, exerciseSwaps,
-  coachProfiles, coachClients, clientInvites, coachAssignments, coachAiReports, coachPayments,
+  coachProfiles, coachClients, clientInvites, coachAssignments, coachAiReports, coachPayments, coachAlerts,
   type Exercise, type InsertExercise,
   type Program, type InsertProgram,
   type ProgramWorkout, type InsertProgramWorkout,
@@ -30,6 +30,7 @@ import {
   type CoachAssignment, type InsertCoachAssignment,
   type CoachAiReport, type InsertCoachAiReport,
   type CoachPayment, type InsertCoachPayment,
+  type CoachAlert, type InsertCoachAlert,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -146,6 +147,10 @@ export interface IStorage {
   createCoachPayment(data: InsertCoachPayment): Promise<CoachPayment>;
   getCoachPayments(coachUserId: string): Promise<CoachPayment[]>;
   getCoachPaymentsCount(coachUserId: string): Promise<number>;
+
+  createCoachAlert(data: InsertCoachAlert): Promise<CoachAlert>;
+  getCoachAlerts(coachUserId: string, opts?: { unseenOnly?: boolean; limit?: number }): Promise<CoachAlert[]>;
+  markCoachAlertSeen(id: number, coachUserId: string): Promise<CoachAlert>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -708,6 +713,27 @@ export class DatabaseStorage implements IStorage {
     const rows = await db.select().from(coachPayments)
       .where(eq(coachPayments.coachUserId, coachUserId));
     return rows.length;
+  }
+
+  async createCoachAlert(data: InsertCoachAlert): Promise<CoachAlert> {
+    const [created] = await db.insert(coachAlerts).values(data).returning();
+    return created;
+  }
+
+  async getCoachAlerts(coachUserId: string, opts: { unseenOnly?: boolean; limit?: number } = {}): Promise<CoachAlert[]> {
+    const where = opts.unseenOnly
+      ? and(eq(coachAlerts.coachUserId, coachUserId), sql`${coachAlerts.seenAt} IS NULL`)
+      : eq(coachAlerts.coachUserId, coachUserId);
+    const q = db.select().from(coachAlerts).where(where).orderBy(desc(coachAlerts.createdAt));
+    return opts.limit ? q.limit(opts.limit) : q;
+  }
+
+  async markCoachAlertSeen(id: number, coachUserId: string): Promise<CoachAlert> {
+    const [updated] = await db.update(coachAlerts)
+      .set({ seenAt: new Date() })
+      .where(and(eq(coachAlerts.id, id), eq(coachAlerts.coachUserId, coachUserId)))
+      .returning();
+    return updated;
   }
 }
 

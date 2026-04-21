@@ -9,7 +9,7 @@ import { useLocation } from "wouter";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import type { ProgramWorkout, ProgramExercise, Exercise, SetLog, ExerciseSwap } from "@shared/schema";
-import { ArrowLeft, Check, Dumbbell, Play, RotateCcw, Info, ChevronRight, Timer, X, TrendingUp, TrendingDown, Minus, AlertTriangle, Link2, Share2, Video, Repeat, MessageSquare, Volume2, Flame, Copy, Sparkles } from "lucide-react";
+import { ArrowLeft, Check, Dumbbell, Play, RotateCcw, Info, ChevronRight, ChevronUp, ChevronDown, Timer, X, TrendingUp, TrendingDown, Minus, AlertTriangle, Link2, Share2, Video, Repeat, MessageSquare, Volume2, Flame, Copy, Sparkles, Cpu, Send, Mic, Trophy, Activity, Heart, Star, Zap } from "lucide-react";
 import { ADAPTED_SESSION_LABELS, type AdaptedSessionType } from "@shared/pathways";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -478,6 +478,8 @@ export default function Workout() {
   const [showWarmup, setShowWarmup] = useState(true);
   const [showCooldown, setShowCooldown] = useState(false);
   const [showShareCard, setShowShareCard] = useState(false);
+  const [showRating, setShowRating] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   const voiceCoachRef = useRef(false);
 
   useEffect(() => {
@@ -748,6 +750,11 @@ export default function Workout() {
   };
 
   const handleFinish = () => {
+    setShowRating(true);
+  };
+
+  const handleRatingComplete = () => {
+    setShowRating(false);
     finishWorkoutMutation.mutate();
   };
 
@@ -839,6 +846,23 @@ export default function Workout() {
   const allDone = sorted.every(pe => sets[pe.id]?.every(s => s.completed));
 
   const durationMin = Math.round(elapsed / 60000);
+
+  if (showRating && workoutLogId) {
+    return (
+      <PostWorkoutRating
+        workoutLogId={workoutLogId}
+        sessionStats={{
+          setsCompleted: Object.values(sets).flat().filter(s => s.completed).length,
+          elapsed: formatElapsed(elapsed),
+          volumeTotal: totalVolume,
+          prs: 0,
+          sessionLabel: todayWorkout?.dayLabel,
+          pathway: activeProgram?.pathway || undefined,
+        }}
+        onComplete={handleRatingComplete}
+      />
+    );
+  }
 
   if (showShareCard && finishWorkoutMutation.isSuccess) {
     const handleShareSummary = async () => {
@@ -1217,6 +1241,25 @@ export default function Workout() {
             </div>
           )}
 
+          {currentExercise && currentPE && workoutLogId && (
+            <WorkoutChatBar
+              open={chatOpen}
+              onOpenChange={setChatOpen}
+              exerciseContext={{
+                name: currentExercise.name,
+                muscle: currentExercise.muscleGroup,
+                target: `${currentPE.sets} x ${currentPE.reps}${currentPE.rpe ? ` @ RPE ${currentPE.rpe}` : ""}`,
+              }}
+              sessionContext={{
+                exerciseIndex: currentExerciseIndex,
+                totalExercises: sorted.length,
+                setsCompleted: Object.values(sets).flat().filter(s => s.completed).length,
+                elapsed: formatElapsed(elapsed),
+                sessionLabel: todayWorkout?.dayLabel,
+              }}
+            />
+          )}
+
           {allDone && sorted.length > 0 && (
             <>
               {!showCooldown ? (
@@ -1494,5 +1537,336 @@ function ExerciseListDialog({
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// VOLT AI — Live workout chat bar (fixed bottom, collapsed tab → expanded panel)
+// ─────────────────────────────────────────────────────────────────────────────
+const QUICK_PROMPTS = [
+  "Should I increase weight?",
+  "Swap this exercise",
+  "What muscles am I hitting?",
+  "How am I progressing?",
+  "Focus cue for next set?",
+];
+
+interface ChatMsg { role: "user" | "assistant"; content: string; }
+
+function WorkoutChatBar({
+  open, onOpenChange, exerciseContext, sessionContext,
+}: {
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
+  exerciseContext: { name: string; muscle?: string; target?: string };
+  sessionContext: { exerciseIndex: number; totalExercises: number; setsCompleted: number; elapsed: string; sessionLabel?: string };
+}) {
+  const [messages, setMessages] = useState<ChatMsg[]>([]);
+  const [input, setInput] = useState("");
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const { toast } = useToast();
+
+  const chatMutation = useMutation({
+    mutationFn: async (question: string) => {
+      const res = await apiRequest("POST", "/api/workout/chat", {
+        question,
+        exercise: exerciseContext,
+        sessionContext,
+      });
+      return res.json() as Promise<{ reply: string }>;
+    },
+    onSuccess: (data) => {
+      setMessages(prev => [...prev, { role: "assistant", content: data.reply }]);
+    },
+    onError: (e: any) => {
+      toast({ title: "Coach offline", description: e.message || "Try again in a moment", variant: "destructive" });
+    },
+  });
+
+  useEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+  }, [messages, chatMutation.isPending]);
+
+  const send = (text: string) => {
+    const q = text.trim();
+    if (!q || chatMutation.isPending) return;
+    setMessages(prev => [...prev, { role: "user", content: q }]);
+    setInput("");
+    chatMutation.mutate(q);
+  };
+
+  if (!open) {
+    return (
+      <button
+        onClick={() => onOpenChange(true)}
+        className="fixed bottom-4 right-4 z-50 flex items-center gap-2 rounded-full bg-primary text-primary-foreground px-4 py-3 shadow-lg shadow-primary/30 font-bold text-sm tracking-wider uppercase hover-elevate active-elevate-2"
+        data-testid="button-open-chat"
+      >
+        <Cpu className="h-4 w-4" />
+        Ask VOLT
+      </button>
+    );
+  }
+
+  return (
+    <div
+      className="fixed inset-x-0 bottom-0 z-50 mx-auto max-w-lg border-t border-border bg-background/95 backdrop-blur-xl shadow-2xl"
+      style={{ height: "min(380px, 65vh)" }}
+      data-testid="panel-workout-chat"
+    >
+      <div className="flex items-center justify-between px-4 py-2 border-b border-border/50">
+        <div className="flex items-center gap-2">
+          <div className="h-7 w-7 rounded-full bg-primary/15 flex items-center justify-center">
+            <Cpu className="h-3.5 w-3.5 text-primary" />
+          </div>
+          <div>
+            <p className="text-[11px] font-bold tracking-widest uppercase text-primary">VOLT AI</p>
+            <p className="text-[10px] text-muted-foreground">Live coaching · {exerciseContext.name}</p>
+          </div>
+        </div>
+        <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => onOpenChange(false)} data-testid="button-close-chat">
+          <ChevronDown className="h-4 w-4" />
+        </Button>
+      </div>
+
+      <div ref={scrollRef} className="overflow-y-auto px-3 py-2 space-y-2" style={{ height: "calc(100% - 130px)" }}>
+        {messages.length === 0 && (
+          <div className="space-y-2">
+            <p className="text-xs text-muted-foreground px-1">Ask anything about your workout.</p>
+            <div className="flex flex-wrap gap-1.5">
+              {QUICK_PROMPTS.map((p, i) => (
+                <button
+                  key={i}
+                  onClick={() => send(p)}
+                  className="text-[11px] rounded-full border border-border px-2.5 py-1 hover-elevate active-elevate-2"
+                  data-testid={`button-quick-prompt-${i}`}
+                >
+                  {p}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {messages.map((m, i) => (
+          <div
+            key={i}
+            className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}
+            data-testid={`msg-${m.role}-${i}`}
+          >
+            <div
+              className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm leading-snug ${
+                m.role === "user"
+                  ? "bg-primary text-primary-foreground rounded-br-sm"
+                  : "bg-muted text-foreground rounded-bl-sm"
+              }`}
+            >
+              {m.content}
+            </div>
+          </div>
+        ))}
+        {chatMutation.isPending && (
+          <div className="flex justify-start" data-testid="msg-loading">
+            <div className="bg-muted rounded-2xl rounded-bl-sm px-3 py-2 text-sm text-muted-foreground flex items-center gap-1.5">
+              <Sparkles className="h-3.5 w-3.5 animate-pulse text-primary" />
+              VOLT is thinking…
+            </div>
+          </div>
+        )}
+      </div>
+
+      <form
+        onSubmit={(e) => { e.preventDefault(); send(input); }}
+        className="absolute bottom-0 inset-x-0 border-t border-border/50 px-3 py-2 flex items-center gap-2 bg-background"
+      >
+        <Button type="button" variant="ghost" size="icon" className="h-9 w-9" disabled data-testid="button-mic-stub">
+          <Mic className="h-4 w-4 text-muted-foreground" />
+        </Button>
+        <Input
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          placeholder="Ask VOLT…"
+          className="flex-1 h-9 text-sm"
+          data-testid="input-chat"
+        />
+        <Button type="submit" size="icon" className="h-9 w-9" disabled={!input.trim() || chatMutation.isPending} data-testid="button-send-chat">
+          <Send className="h-4 w-4" />
+        </Button>
+      </form>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// VOLT — Post-workout rating loop (3 phases: rating → details → insights)
+// ─────────────────────────────────────────────────────────────────────────────
+const RATING_TIERS: Array<{ value: "great" | "good" | "okay" | "tough" | "poor"; label: string; emoji: string; tone: string }> = [
+  { value: "great", label: "Great",  emoji: "🔥", tone: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300" },
+  { value: "good",  label: "Good",   emoji: "💪", tone: "border-primary/40 bg-primary/10 text-primary" },
+  { value: "okay",  label: "Okay",   emoji: "👍", tone: "border-amber-500/40 bg-amber-500/10 text-amber-200" },
+  { value: "tough", label: "Tough",  emoji: "😤", tone: "border-orange-500/40 bg-orange-500/10 text-orange-200" },
+  { value: "poor",  label: "Poor",   emoji: "😣", tone: "border-rose-500/40 bg-rose-500/10 text-rose-200" },
+];
+
+const DETAIL_OPTIONS = [
+  "Felt strong",
+  "Hit a PR",
+  "Energy was high",
+  "Form felt clean",
+  "Low energy",
+  "Felt heavy",
+  "Pain or discomfort",
+  "Joints felt stiff",
+  "Short on time",
+  "Distracted",
+  "Sleep was off",
+  "Stressed",
+];
+
+function PostWorkoutRating({
+  workoutLogId, sessionStats, onComplete,
+}: {
+  workoutLogId: number;
+  sessionStats: { setsCompleted: number; elapsed: string; volumeTotal: number; prs: number; sessionLabel?: string; pathway?: string };
+  onComplete: () => void;
+}) {
+  const [phase, setPhase] = useState<"rate" | "detail" | "insight">("rate");
+  const [rating, setRating] = useState<typeof RATING_TIERS[number]["value"] | null>(null);
+  const [tags, setTags] = useState<string[]>([]);
+  const [note, setNote] = useState("");
+  const [insight, setInsight] = useState<string>("");
+  const { toast } = useToast();
+
+  const submitMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", `/api/workout-logs/${workoutLogId}/rating`, {
+        rating,
+        ratingTags: tags,
+        ratingNote: note,
+        sessionStats,
+      });
+      return res.json() as Promise<{ workoutLog: { aiInsight?: string }; alertEmitted: boolean }>;
+    },
+    onSuccess: (data) => {
+      setInsight(data.workoutLog?.aiInsight || "Session logged.");
+      setPhase("insight");
+      if (data.alertEmitted) {
+        toast({ title: "Coach notified", description: "Your trainer has been alerted." });
+      }
+    },
+    onError: (e: any) => {
+      toast({ title: "Save failed", description: e.message || "Try again", variant: "destructive" });
+    },
+  });
+
+  const toggleTag = (t: string) => {
+    setTags(prev => prev.includes(t) ? prev.filter(x => x !== t) : [...prev, t]);
+  };
+
+  return (
+    <div className="max-w-lg mx-auto min-h-screen flex flex-col bg-background" data-testid="screen-post-workout-rating">
+      <div className="px-5 pt-8 pb-4">
+        <div className="flex items-center gap-2 mb-1">
+          <Trophy className="h-4 w-4 text-primary" />
+          <p className="text-[11px] font-bold tracking-widest uppercase text-primary">Workout Complete</p>
+        </div>
+        <h1 className="text-2xl font-black tracking-tight">{sessionStats.sessionLabel || "Today's session"}</h1>
+        <p className="text-xs text-muted-foreground mt-1">{sessionStats.elapsed} · {sessionStats.setsCompleted} sets · {Math.round(sessionStats.volumeTotal).toLocaleString()} lb</p>
+      </div>
+
+      <div className="flex-1 px-5 pb-8 overflow-y-auto">
+        {phase === "rate" && (
+          <div className="space-y-4" data-testid="phase-rate">
+            <p className="text-base font-semibold">How did that feel?</p>
+            <div className="space-y-2">
+              {RATING_TIERS.map(t => (
+                <button
+                  key={t.value}
+                  onClick={() => { setRating(t.value); setPhase("detail"); }}
+                  className={`w-full flex items-center gap-3 rounded-2xl border-2 px-4 py-3.5 text-left hover-elevate active-elevate-2 ${t.tone}`}
+                  data-testid={`button-rating-${t.value}`}
+                >
+                  <span className="text-2xl">{t.emoji}</span>
+                  <span className="text-base font-bold">{t.label}</span>
+                </button>
+              ))}
+            </div>
+            <button
+              onClick={onComplete}
+              className="w-full text-xs text-muted-foreground py-2 hover:text-foreground"
+              data-testid="button-skip-rating"
+            >
+              Skip
+            </button>
+          </div>
+        )}
+
+        {phase === "detail" && rating && (
+          <div className="space-y-5" data-testid="phase-detail">
+            <div>
+              <p className="text-base font-semibold">Anything specific?</p>
+              <p className="text-xs text-muted-foreground mt-0.5">Tap all that apply.</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {DETAIL_OPTIONS.map(opt => {
+                const active = tags.includes(opt);
+                return (
+                  <button
+                    key={opt}
+                    onClick={() => toggleTag(opt)}
+                    className={`text-xs rounded-full border px-3 py-1.5 transition-colors ${
+                      active ? "border-primary bg-primary/15 text-primary font-semibold" : "border-border text-muted-foreground hover-elevate"
+                    }`}
+                    data-testid={`button-tag-${opt.replace(/\s+/g, "-").toLowerCase()}`}
+                  >
+                    {opt}
+                  </button>
+                );
+              })}
+            </div>
+            <div>
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">Free notes (optional)</p>
+              <textarea
+                rows={3}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="Anything else worth telling your coach?"
+                className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring resize-none"
+                data-testid="textarea-rating-note"
+              />
+            </div>
+            <div className="flex gap-2 pt-2">
+              <Button variant="outline" className="flex-1" onClick={() => setPhase("rate")} data-testid="button-back-rating">
+                Back
+              </Button>
+              <Button
+                className="flex-1"
+                onClick={() => submitMutation.mutate()}
+                disabled={submitMutation.isPending}
+                data-testid="button-submit-rating"
+              >
+                {submitMutation.isPending ? "Analyzing…" : "Get Insights"}
+                <Sparkles className="h-4 w-4 ml-1.5" />
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {phase === "insight" && (
+          <div className="space-y-4" data-testid="phase-insight">
+            <div className="rounded-2xl border border-primary/30 bg-primary/5 p-4 space-y-2">
+              <div className="flex items-center gap-2">
+                <Cpu className="h-4 w-4 text-primary" />
+                <p className="text-[11px] font-bold tracking-widest uppercase text-primary">VOLT AI Insights</p>
+              </div>
+              <p className="text-sm leading-relaxed whitespace-pre-line" data-testid="text-ai-insight">{insight}</p>
+            </div>
+            <Button className="w-full" size="lg" onClick={onComplete} data-testid="button-finish-rating">
+              Continue
+              <ChevronRight className="h-4 w-4 ml-1" />
+            </Button>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }

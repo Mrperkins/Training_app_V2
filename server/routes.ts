@@ -234,6 +234,164 @@ export async function registerRoutes(
     res.json(updated);
   });
 
+  // ── VOLT AI: Live workout chat (OpenAI used in lieu of Anthropic per env) ─
+  app.post("/api/workout/chat", isAuthenticated, async (req, res) => {
+    try {
+      const schema = z.object({
+        question: z.string().min(1).max(2000),
+        exercise: z.object({
+          name: z.string(),
+          target: z.string().optional(),
+          last: z.string().optional(),
+          muscle: z.string().optional(),
+        }),
+        sessionContext: z.object({
+          exerciseIndex: z.number().int().min(0),
+          totalExercises: z.number().int().min(1),
+          setsCompleted: z.number().int().min(0),
+          elapsed: z.string(),
+          sessionLabel: z.string().optional(),
+        }),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      const { question, exercise, sessionContext } = parsed.data;
+      const system = `You are VOLT AI, an elite personal trainer assistant embedded in a live workout session. You are direct, precise, and energizing — like a knowledgeable coach standing next to the athlete. Keep responses under 3 sentences. Use the session context provided. If the athlete asks to swap an exercise or change weight, give a concrete suggestion they can apply immediately.`;
+      const userPrompt = `Session: ${sessionContext.sessionLabel ?? "Today's workout"}, exercise ${sessionContext.exerciseIndex + 1}/${sessionContext.totalExercises}: ${exercise.name}${exercise.muscle ? ` (${exercise.muscle})` : ""}. Target: ${exercise.target ?? "n/a"}. Last session: ${exercise.last ?? "n/a"}. Sets completed: ${sessionContext.setsCompleted}. Elapsed: ${sessionContext.elapsed}.\n\nAthlete question: ${question}`;
+      const completion = await openai.chat.completions.create({
+        model: "gpt-5.1",
+        messages: [
+          { role: "system", content: system },
+          { role: "user", content: userPrompt },
+        ],
+        max_completion_tokens: 400,
+      });
+      const reply = completion.choices?.[0]?.message?.content?.trim() || "Focus on the movement — we can troubleshoot after the set.";
+      res.json({ reply });
+    } catch (e: any) {
+      console.error("workout chat error:", e);
+      res.status(500).json({ message: e.message || "Chat unavailable" });
+    }
+  });
+
+  // ── VOLT AI: Post-workout rating + AI insight + coach alert emission ─────
+  app.post("/api/workout-logs/:id/rating", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const id = Number(req.params.id);
+      const RATING_VALUES = ["great", "good", "okay", "tough", "poor"] as const;
+      const PAIN_TAGS = ["Pain or discomfort", "Joints felt stiff"];
+      const schema = z.object({
+        rating: z.enum(RATING_VALUES),
+        ratingTags: z.array(z.string()).max(20).default([]),
+        ratingNote: z.string().max(2000).optional().default(""),
+        sessionStats: z.object({
+          setsCompleted: z.number().int().min(0),
+          elapsed: z.string(),
+          volumeTotal: z.number().min(0),
+          prs: z.number().int().min(0).default(0),
+          sessionLabel: z.string().optional(),
+          pathway: z.string().optional(),
+        }),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      const { rating, ratingTags, ratingNote, sessionStats } = parsed.data;
+
+      const log = await storage.getWorkoutLog(id);
+      if (!log) return res.status(404).json({ message: "Workout log not found" });
+
+      // Authorize: user must own this log via their user_program
+      const up = await storage.getUserProgram(log.userProgramId);
+      if (!up || up.userId !== userId) return res.status(403).json({ message: "Forbidden" });
+
+      // Idempotency: if this log already has a rating, return existing
+      if (log.rating) {
+        return res.json({ workoutLog: log, alertEmitted: false, idempotent: true });
+      }
+
+      // Generate AI insight
+      let insight = "";
+      try {
+        const sys = `You are VOLT AI post-workout analysis. Given a workout rating and details, generate 2–3 specific, actionable insights. Address: what this data means for next session, any recovery adjustments, and one encouraging observation. Be direct and precise — no generic motivational filler. Format as short labeled paragraphs.`;
+        const usr = `Workout: ${sessionStats.sessionLabel ?? "Session"}. Rating: "${rating}". Tags: ${ratingTags.join(", ") || "none"}. Free notes: "${ratingNote || "none"}". Stats: ${sessionStats.setsCompleted} sets completed, ${sessionStats.elapsed} elapsed, ${Math.round(sessionStats.volumeTotal)} lbs total volume, ${sessionStats.prs} PRs. Pathway: ${sessionStats.pathway ?? "general"}.`;
+        const c = await openai.chat.completions.create({
+          model: "gpt-5.1",
+          messages: [{ role: "system", content: sys }, { role: "user", content: usr }],
+          max_completion_tokens: 500,
+        });
+        insight = c.choices?.[0]?.message?.content?.trim() || "Session logged. Rest up and come back strong.";
+      } catch (err) {
+        console.error("insight generation failed:", err);
+        insight = "Session logged. Rest up and come back strong.";
+      }
+
+      const updated = await storage.updateWorkoutLog(id, {
+        rating,
+        ratingTags,
+        ratingNote: ratingNote || null,
+        aiInsight: insight,
+      } as any);
+
+      // Emit coach alert for rough sessions or pain reports
+      let alertEmitted = false;
+      const hasPain = ratingTags.some(t => PAIN_TAGS.includes(t));
+      const isRough = rating === "tough" || rating === "poor";
+      if (hasPain || isRough) {
+        const coachRel = await storage.getClientCoach(userId);
+        if (coachRel) {
+          const severity = hasPain ? "high" : (rating === "poor" ? "high" : "medium");
+          const type = hasPain ? "pain_reported" : "rough_session";
+          await storage.createCoachAlert({
+            coachUserId: coachRel.coachUserId,
+            clientUserId: userId,
+            type,
+            severity,
+            workoutLogId: id,
+            payload: {
+              rating,
+              tags: ratingTags,
+              note: ratingNote || null,
+              sessionLabel: sessionStats.sessionLabel ?? null,
+              elapsed: sessionStats.elapsed,
+              setsCompleted: sessionStats.setsCompleted,
+            } as any,
+          });
+          alertEmitted = true;
+        }
+      }
+
+      res.json({ workoutLog: updated, alertEmitted });
+    } catch (e: any) {
+      console.error("rating error:", e);
+      res.status(500).json({ message: e.message || "Failed to save rating" });
+    }
+  });
+
+  // ── Coach alerts inbox (consumed by Task #10) ────────────────────────────
+  app.get("/api/coach/alerts", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const profile = await storage.getUserProfile(coachId);
+      if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const unseenOnly = req.query.unseen === "true";
+      const alerts = await storage.getCoachAlerts(coachId, { unseenOnly, limit: 100 });
+      res.json(alerts);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/coach/alerts/:id/seen", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const updated = await storage.markCoachAlertSeen(Number(req.params.id), coachId);
+      res.json(updated);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
   app.get("/api/workout-logs/:id/sets", isAuthenticated, async (req, res) => {
     const sets = await storage.getSetLogs(Number(req.params.id));
     res.json(sets);

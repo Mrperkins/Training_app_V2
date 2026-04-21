@@ -66,6 +66,10 @@ export const workoutLogs = pgTable("workout_logs", {
   notes: text("notes"),
   adaptedSessionType: text("adapted_session_type"),
   adaptationReason: text("adaptation_reason"),
+  rating: text("rating"),
+  ratingTags: text("rating_tags").array(),
+  ratingNote: text("rating_note"),
+  aiInsight: text("ai_insight"),
 });
 
 export const setLogs = pgTable("set_logs", {
@@ -390,3 +394,19 @@ export const coachPayments = pgTable("coach_payments", {
 export const insertCoachPaymentSchema = createInsertSchema(coachPayments).omit({ id: true, paidAt: true });
 export type CoachPayment = typeof coachPayments.$inferSelect;
 export type InsertCoachPayment = z.infer<typeof insertCoachPaymentSchema>;
+
+export const coachAlerts = pgTable("coach_alerts", {
+  id: serial("id").primaryKey(),
+  coachUserId: text("coach_user_id").notNull(),
+  clientUserId: text("client_user_id").notNull(),
+  type: text("type").notNull(),
+  severity: text("severity").notNull().default("info"),
+  workoutLogId: integer("workout_log_id"),
+  payload: jsonb("payload"),
+  seenAt: timestamp("seen_at"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertCoachAlertSchema = createInsertSchema(coachAlerts).omit({ id: true, createdAt: true, seenAt: true });
+export type CoachAlert = typeof coachAlerts.$inferSelect;
+export type InsertCoachAlert = z.infer<typeof insertCoachAlertSchema>;
