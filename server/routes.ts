@@ -599,6 +599,11 @@ export async function registerRoutes(
       const profile = await storage.getUserProfile(coachId);
       if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
       const id = parseInt(req.params.id, 10);
+      const existing = await storage.getProgressionSuggestion(id);
+      if (!existing || existing.coachUserId !== coachId) return res.status(404).json({ message: "Not found" });
+      if (existing.status !== "pending") {
+        return res.status(409).json({ message: `Cannot edit suggestion in status '${existing.status}'` });
+      }
       const parsed = editSuggestionSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
       const patch: Partial<ProgressionSuggestion> = { edited: true };
@@ -634,7 +639,7 @@ export async function registerRoutes(
     await storage.createClientNotification({
       userId: sug.clientUserId,
       type: "program_update",
-      message: `Your coach updated ${sug.liftLabel}: ${sug.currentWeight ?? ""}lb → ${sug.proposedWeight ?? ""}lb`,
+      message: `Coach updated your program. Changes go live at your next session. (${sug.liftLabel}: ${sug.currentWeight ?? "—"} → ${sug.proposedWeight ?? "—"} lb)`,
       link: "/workout",
       payload: { suggestionId: sug.id, lift: sug.liftLabel },
     });
@@ -697,6 +702,11 @@ export async function registerRoutes(
       const profile = await storage.getUserProfile(coachId);
       if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
       const id = parseInt(req.params.id, 10);
+      const existing = await storage.getProgressionSuggestion(id);
+      if (!existing || existing.coachUserId !== coachId) return res.status(404).json({ message: "Not found" });
+      if (existing.status !== "pending") {
+        return res.status(409).json({ message: `Cannot dismiss suggestion in status '${existing.status}'` });
+      }
       const reEval = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
       const updated = await storage.updateProgressionSuggestion(id, coachId, {
         status: "dismissed",

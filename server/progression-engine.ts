@@ -137,8 +137,10 @@ export async function evaluateClient(coachUserId: string, clientUserId: string):
   const allLogs = await storage.getAllWorkoutLogs(clientUserId);
   if (allLogs.length < MIN_SESSIONS_REQUIRED) return 0;
 
-  // Pull last 6 logs to give us at-most-3 for any given lift
-  const recentLogs = allLogs.slice(0, 6);
+  // Pull a wide window so split programs (each lift hit ~once/week) still
+  // accumulate the last 3 sessions per lift. We then per-lift down-select
+  // to the most recent MIN_SESSIONS_REQUIRED below.
+  const recentLogs = allLogs.slice(0, 30);
   const completedAtByLog = new Map<number, Date | null>(
     recentLogs.map(l => [l.id, l.completedAt ? new Date(l.completedAt) : null])
   );
