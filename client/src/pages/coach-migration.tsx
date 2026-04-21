@@ -66,15 +66,22 @@ interface ImportDetail {
   counts: Record<string, number>;
 }
 
-const STEPS = ["Source", "Mapping", "Schedule", "Status"] as const;
+const STEPS = ["Source", "Mapping", "Translate", "Schedule", "Status"] as const;
 
 function defaultGroupTimes(): Record<"A" | "B" | "C", string> {
+  // Spec staggered defaults — Wave A is "now" (immediate canaries),
+  // Wave B is +2 days, Wave C is +4 days.
   const now = Date.now();
-  const fmt = (ms: number) => new Date(now + ms).toISOString().slice(0, 16);
+  // datetime-local input expects local-time string; correct for tz offset.
+  const fmt = (ms: number) => {
+    const d = new Date(now + ms);
+    const tz = d.getTimezoneOffset() * 60000;
+    return new Date(d.getTime() - tz).toISOString().slice(0, 16);
+  };
   return {
-    A: fmt(60 * 60 * 1000),                // +1h
-    B: fmt(24 * 60 * 60 * 1000),           // +1d
-    C: fmt(3 * 24 * 60 * 60 * 1000),       // +3d
+    A: fmt(60 * 1000),                          // ~now
+    B: fmt(2 * 24 * 60 * 60 * 1000),           // +2d
+    C: fmt(4 * 24 * 60 * 60 * 1000),           // +4d
   };
 }
 
@@ -155,8 +162,9 @@ export default function CoachMigration() {
             <div className="mt-4 space-y-4">
               {stepIdx === 0 && <SourceStep detail={detail.data} onNext={() => setStepIdx(1)} />}
               {stepIdx === 1 && <MappingStep detail={detail.data} onBack={() => setStepIdx(0)} onNext={() => setStepIdx(2)} />}
-              {stepIdx === 2 && <ScheduleStep detail={detail.data} onBack={() => setStepIdx(1)} onNext={() => setStepIdx(3)} />}
-              {stepIdx === 3 && <StatusStep detail={detail.data} onClose={() => setActiveId(null)} />}
+              {stepIdx === 2 && <TranslateStep detail={detail.data} onBack={() => setStepIdx(1)} onNext={() => setStepIdx(3)} />}
+              {stepIdx === 3 && <ScheduleStep detail={detail.data} onBack={() => setStepIdx(2)} onNext={() => setStepIdx(4)} />}
+              {stepIdx === 4 && <StatusStep detail={detail.data} onClose={() => setActiveId(null)} />}
             </div>
           )}
         </>
@@ -408,6 +416,98 @@ function MappingStep({ detail, onBack, onNext }: { detail: ImportDetail; onBack:
   );
 }
 
+function TranslateStep({ detail, onBack, onNext }: { detail: ImportDetail; onBack: () => void; onNext: () => void }) {
+  const { toast } = useToast();
+  const importId = detail.import.id;
+  const candidates = detail.rows.filter((r) => !!r.raw && r.firstName);
+  const withProgram = detail.rows.filter((r) => {
+    const hp = (r as unknown as { historicalProgram?: string | null }).historicalProgram;
+    return !!hp;
+  });
+  const translated = detail.rows.filter((r) => !!(r as unknown as { translatedProgramJson?: unknown }).translatedProgramJson);
+
+  const translateOne = useMutation({
+    mutationFn: async (rowId: number) =>
+      (await apiRequest("POST", `/api/coach/imports/${importId}/rows/${rowId}/translate`)).json(),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/coach/imports", importId] }),
+    onError: (e: Error) => toast({ title: "Translate failed", description: e.message, variant: "destructive" }),
+  });
+
+  const translateAll = useMutation({
+    mutationFn: async () => (await apiRequest("POST", `/api/coach/imports/${importId}/translate-all`)).json(),
+    onSuccess: (d: { translated: number; skipped: number; failed: number }) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/imports", importId] });
+      toast({ title: "Bulk translation complete", description: `${d.translated} translated · ${d.skipped} skipped · ${d.failed} failed` });
+    },
+    onError: (e: Error) => toast({ title: "Bulk translate failed", description: e.message, variant: "destructive" }),
+  });
+
+  return (
+    <Card data-testid="card-translate">
+      <CardHeader className="pb-3">
+        <CardTitle className="text-sm font-bold flex items-center gap-2">
+          <Sparkles className="h-4 w-4 text-primary" /> Step 3 — Translate historical programs (optional)
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <p className="text-xs text-muted-foreground">
+          Rows with historical workout notes can be converted into structured VOLT programs and attached to each client on activation. Skip this step if your import has none.
+        </p>
+
+        {withProgram.length === 0 ? (
+          <div className="rounded-lg border border-border/30 bg-muted/30 p-3 text-center" data-testid="text-no-historical">
+            <p className="text-xs text-muted-foreground">No rows have historical program text. You can move on.</p>
+          </div>
+        ) : (
+          <>
+            <div className="flex items-center justify-between rounded-lg border border-amber-500/20 bg-amber-500/5 p-3">
+              <div>
+                <p className="text-xs font-bold" data-testid="text-translate-summary">{translated.length} of {withProgram.length} translated</p>
+                <p className="text-[10px] text-muted-foreground">Across {candidates.length} mapped clients</p>
+              </div>
+              <Button size="sm" onClick={() => translateAll.mutate()} disabled={translateAll.isPending} data-testid="button-translate-all">
+                {translateAll.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : <Sparkles className="h-3.5 w-3.5 mr-1.5" />}
+                Translate all
+              </Button>
+            </div>
+            <div className="space-y-1.5 max-h-72 overflow-y-auto">
+              {withProgram.map((r) => {
+                const isTranslated = !!(r as unknown as { translatedProgramJson?: unknown }).translatedProgramJson;
+                return (
+                  <div key={r.id} className="flex items-center gap-2 py-1.5 border-b border-border/20 last:border-0" data-testid={`row-translate-${r.id}`}>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-medium truncate">{r.firstName || "—"} {r.lastName || ""}</p>
+                      <p className="text-[10px] text-muted-foreground truncate">
+                        {((r as unknown as { historicalProgram?: string | null }).historicalProgram || "").slice(0, 80)}
+                      </p>
+                    </div>
+                    {isTranslated ? (
+                      <Badge className="text-[9px] h-5 px-1.5 bg-green-500/20 text-green-400" data-testid={`badge-translated-${r.id}`}>
+                        <CheckCircle2 className="h-2.5 w-2.5 mr-0.5" /> done
+                      </Badge>
+                    ) : (
+                      <Button size="sm" variant="outline" onClick={() => translateOne.mutate(r.id)} disabled={translateOne.isPending} data-testid={`button-translate-${r.id}`}>
+                        {translateOne.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
+                      </Button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
+
+        <div className="flex justify-between">
+          <Button variant="outline" onClick={onBack} data-testid="button-step-translate-back"><ArrowLeft className="h-4 w-4 mr-2" /> Back</Button>
+          <Button onClick={onNext} data-testid="button-step-translate-next">
+            {withProgram.length === 0 ? "Skip" : "Next"}: Schedule <ArrowRight className="h-4 w-4 ml-2" />
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 function ScheduleStep({ detail, onBack, onNext }: { detail: ImportDetail; onBack: () => void; onNext: () => void }) {
   const { toast } = useToast();
   const importId = detail.import.id;
@@ -529,25 +629,49 @@ function StatusStep({ detail, onClose }: { detail: ImportDetail; onClose: () => 
         <Button variant="ghost" size="sm" onClick={onClose} data-testid="button-close-status">Done</Button>
       </div>
 
+      {detail.rows.some((r) => !!(r as unknown as { previewBody?: string | null }).previewBody) && (
+        <Card className="border-amber-500/30 bg-amber-500/5" data-testid="card-sms-preview-banner">
+          <CardContent className="p-3 flex items-start gap-2">
+            <AlertCircle className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
+            <div className="flex-1">
+              <p className="text-xs font-bold text-amber-400">SMS preview mode</p>
+              <p className="text-[10px] text-muted-foreground">Twilio is not configured. Messages below are shown for you to copy-paste manually until you connect a sender.</p>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-sm font-bold">Roster ({detail.rows.length})</CardTitle>
         </CardHeader>
         <CardContent className="space-y-1.5 max-h-96 overflow-y-auto">
-          {detail.rows.map((r) => (
-            <div key={r.id} className="flex items-center gap-2 py-1.5 border-b border-border/20 last:border-0" data-testid={`row-status-${r.id}`}>
-              <div className="flex-1 min-w-0">
-                <p className="text-xs font-medium truncate">{r.firstName || "—"} {r.lastName || ""}</p>
-                <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
-                  {r.phone && <span className="flex items-center gap-0.5"><PhoneIcon className="h-2.5 w-2.5" />{r.phone}</span>}
-                  {r.email && <span className="flex items-center gap-0.5"><Mail className="h-2.5 w-2.5" />{r.email}</span>}
+          {detail.rows.map((r) => {
+            const previewBody = (r as unknown as { previewBody?: string | null }).previewBody ?? null;
+            return (
+              <div key={r.id} className="py-1.5 border-b border-border/20 last:border-0" data-testid={`row-status-${r.id}`}>
+                <div className="flex items-center gap-2">
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-medium truncate">{r.firstName || "—"} {r.lastName || ""}</p>
+                    <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
+                      {r.phone && <span className="flex items-center gap-0.5"><PhoneIcon className="h-2.5 w-2.5" />{r.phone}</span>}
+                      {r.email && <span className="flex items-center gap-0.5"><Mail className="h-2.5 w-2.5" />{r.email}</span>}
+                    </div>
+                  </div>
+                  {r.group && <Badge variant="outline" className="text-[9px] h-4 px-1.5">{r.group}</Badge>}
+                  <Badge className={`text-[9px] h-5 px-1.5 ${STATUS_COLOR[r.status] || ""}`}>{r.status}</Badge>
+                  {r.smsError && <span title={r.smsError}><Eye className="h-3 w-3 text-red-400" /></span>}
                 </div>
+                {previewBody && (
+                  <div className="mt-1.5 ml-1 rounded-md border border-amber-500/20 bg-amber-500/5 px-2 py-1.5 flex items-start gap-2" data-testid={`text-preview-body-${r.id}`}>
+                    <Send className="h-3 w-3 text-amber-400 shrink-0 mt-0.5" />
+                    <p className="text-[10px] text-amber-200 break-words flex-1">{previewBody}</p>
+                    <Button size="sm" variant="ghost" className="h-5 px-1.5 text-[9px]" onClick={() => navigator.clipboard.writeText(previewBody)} data-testid={`button-copy-preview-${r.id}`}>copy</Button>
+                  </div>
+                )}
               </div>
-              {r.group && <Badge variant="outline" className="text-[9px] h-4 px-1.5">{r.group}</Badge>}
-              <Badge className={`text-[9px] h-5 px-1.5 ${STATUS_COLOR[r.status] || ""}`}>{r.status}</Badge>
-              {r.smsError && <Eye className="h-3 w-3 text-red-400" aria-label={r.smsError} />}
-            </div>
-          ))}
+            );
+          })}
         </CardContent>
       </Card>
     </div>

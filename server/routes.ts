@@ -4820,9 +4820,17 @@ async function registerImportRoutes(app: Express): Promise<void> {
       const data = scheduleSchema.parse(req.body);
       const rows = await storage.getImportRows(id);
       const overrides = data.overrides ?? {};
-      // Assign groups: explicit overrides win, otherwise round-robin A/B/C among rows that have a phone
-      let cursor = 0;
-      const groups = CLIENT_IMPORT_GROUPS as readonly ("A" | "B" | "C")[];
+
+      // Spec staggered-deploy strategy:
+      //   Wave A: first 4–5 sendable clients (immediate canaries)
+      //   Wave B: next ~50% of remainder (~+2 days)
+      //   Wave C: trailing remainder (~+4 days)
+      // Per-row overrides win and "skip" excludes a row entirely.
+      const sendable = rows.filter((r) => !!r.phone && overrides[String(r.id)] !== "skip");
+      const waveACap = Math.min(5, Math.max(4, Math.ceil(sendable.length * 0.1)));
+      const remainderAfterA = Math.max(0, sendable.length - waveACap);
+      const waveBCap = Math.ceil(remainderAfterA / 2);
+      let aIdx = 0, bIdx = 0;
       let queued = 0;
       for (const row of rows) {
         const override = overrides[String(row.id)];
@@ -4834,8 +4842,16 @@ async function registerImportRoutes(app: Express): Promise<void> {
           await storage.updateImportRow(row.id, { status: "skipped", smsError: "missing phone" });
           continue;
         }
-        const grp: "A" | "B" | "C" = override ?? groups[cursor % groups.length];
-        cursor++;
+        let grp: "A" | "B" | "C";
+        if (override === "A" || override === "B" || override === "C") {
+          grp = override;
+        } else if (aIdx < waveACap) {
+          grp = "A"; aIdx++;
+        } else if (bIdx < waveBCap) {
+          grp = "B"; bIdx++;
+        } else {
+          grp = "C";
+        }
         const scheduledAt = new Date(data.groups[grp].scheduledAt);
         await storage.updateImportRow(row.id, {
           group: grp,
@@ -4902,20 +4918,38 @@ async function registerImportRoutes(app: Express): Promise<void> {
     }
   });
 
-  // Activate: requires user to be authenticated; binds row to user, joins roster
-  app.post("/api/migrate/:token/activate", isAuthenticated, async (req, res) => {
+  // Activate via magic link — establishes the user session itself (passwordless).
+  // The token is the auth: verifying it grants a logged-in session, joins the
+  // coach's roster, and marks the import row activated. Subsequent requests use
+  // the standard passport session cookie set here via req.login.
+  app.post("/api/migrate/:token/activate", async (req, res) => {
     try {
-      const userId = getUid(req);
       const payload = verifyMagicLink(req.params.token);
       if (!payload) return res.status(410).json({ message: "Link invalid or expired" });
       const dbToken = await storage.getMagicLinkToken(payload.jti);
       if (!dbToken) return res.status(410).json({ message: "Link not recognized" });
       if (dbToken.usedAt) return res.status(410).json({ message: "Link already used" });
       if (new Date() > new Date(dbToken.expiresAt)) return res.status(410).json({ message: "Link expired" });
-      const consumed = await storage.consumeMagicLinkToken(payload.jti, userId);
-      if (!consumed) return res.status(409).json({ message: "Link already used" });
       const row = await storage.getImportRow(dbToken.importRowId);
       if (!row) return res.status(404).json({ message: "Import row not found" });
+
+      // Deterministic user id keyed off the import row so re-clicks land the
+      // same user. In dev the bypass middleware always returns DEV_USER_ID, so
+      // we mirror that to keep the dev experience consistent.
+      const isDev = process.env.NODE_ENV !== "production";
+      const userId = isDev ? DEV_USER_ID : `magic-row-${row.id}`;
+
+      await authStorage.upsertUser({
+        id: userId,
+        email: row.email ?? null,
+        firstName: row.firstName ?? null,
+        lastName: row.lastName ?? null,
+        profileImageUrl: null,
+      });
+
+      const consumed = await storage.consumeMagicLinkToken(payload.jti, userId);
+      if (!consumed) return res.status(409).json({ message: "Link already used" });
+
       // Ensure roster link
       const existing = await storage.getCoachClient(payload.coachUserId, userId);
       if (!existing) {
@@ -4926,9 +4960,56 @@ async function registerImportRoutes(app: Express): Promise<void> {
         activatedAt: new Date(),
         activatedUserId: userId,
       });
-      res.json({ ok: true, coachUserId: payload.coachUserId });
+
+      // Establish a real passport session so the user is logged in immediately
+      // (skipped in dev — auth is bypassed there).
+      if (!isDev) {
+        await new Promise<void>((resolve, reject) => {
+          const sessionUser = {
+            claims: {
+              sub: userId,
+              email: row.email ?? undefined,
+              first_name: row.firstName ?? undefined,
+              last_name: row.lastName ?? undefined,
+              exp: Math.floor((Date.now() + 30 * 24 * 60 * 60 * 1000) / 1000),
+            },
+            expires_at: Math.floor((Date.now() + 30 * 24 * 60 * 60 * 1000) / 1000),
+          };
+          (req as unknown as { login: (u: unknown, cb: (err?: Error | null) => void) => void })
+            .login(sessionUser, (err) => err ? reject(err) : resolve());
+        });
+      }
+
+      res.json({ ok: true, coachUserId: payload.coachUserId, redirectTo: "/" });
     } catch (e) {
       res.status(500).json({ message: e instanceof Error ? e.message : "Activation failed" });
+    }
+  });
+
+  // Bulk historical translation — runs Claude on every row that has historical
+  // program text but no translated_program_json yet. Optional wizard step.
+  app.post("/api/coach/imports/:id/translate-all", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUid(req);
+      const id = parseInt(req.params.id, 10);
+      const imp = await getImportOrFail(id, userId, res);
+      if (!imp) return;
+      const rows = await storage.getImportRows(id);
+      let translated = 0; let skipped = 0; let failed = 0;
+      for (const r of rows) {
+        if (!r.historicalProgram) { skipped++; continue; }
+        if (r.translatedProgramJson) { skipped++; continue; }
+        try {
+          const t = await translateHistoricalProgram(r.historicalProgram);
+          await storage.updateImportRow(r.id, { translatedProgramJson: t });
+          translated++;
+        } catch {
+          failed++;
+        }
+      }
+      res.json({ translated, skipped, failed });
+    } catch (e) {
+      res.status(500).json({ message: e instanceof Error ? e.message : "Bulk translate failed" });
     }
   });
 
@@ -5011,6 +5092,9 @@ async function registerImportRoutes(app: Express): Promise<void> {
         magicLinkJti: link.jti,
         magicLinkExpiresAt: link.expiresAt,
         smsError: null,
+        // Capture body for preview-mode display in the coach UI when Twilio is
+        // not configured. Coaches can copy/paste from the dashboard manually.
+        previewBody: result.preview ? body : null,
       });
       return true;
     }

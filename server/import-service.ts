@@ -7,7 +7,15 @@ import { CLIENT_IMPORT_FIELDS, type ClientImportField } from "@shared/schema";
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
-const JWT_SECRET = process.env.SESSION_SECRET || "dev-magic-secret";
+const JWT_SECRET: string = (() => {
+  const s = process.env.SESSION_SECRET ?? process.env.MAGIC_LINK_SECRET;
+  if (s && s.length >= 16) return s;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("SESSION_SECRET (>=16 chars) is required in production for magic-link signing");
+  }
+  console.warn("[import:magic-link] SESSION_SECRET missing — using ephemeral dev secret. DO NOT USE IN PRODUCTION.");
+  return crypto.randomBytes(48).toString("hex");
+})();
 const MAGIC_LINK_TTL_MS = 72 * 60 * 60 * 1000; // 72h
 
 export interface ParsedSheet {

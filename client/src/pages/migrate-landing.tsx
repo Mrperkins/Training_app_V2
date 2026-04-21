@@ -4,7 +4,6 @@ import { useLocation, useParams } from "wouter";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { Briefcase, AlertCircle, CheckCircle2, Loader2, Zap } from "lucide-react";
@@ -24,7 +23,6 @@ export default function MigrateLanding() {
   const [, setLocation] = useLocation();
   const params = useParams<{ token: string }>();
   const token = params.token;
-  const { user } = useAuth();
   const { toast } = useToast();
 
   const { data, isLoading, error } = useQuery<MigratePayload>({
@@ -38,20 +36,24 @@ export default function MigrateLanding() {
     enabled: !!token,
   });
 
+  // Magic-link activate is itself the auth: a single POST verifies the token,
+  // creates/upserts the client user, joins the coach roster, and establishes a
+  // logged-in session. Then we hard-redirect so React Query rehydrates with the
+  // freshly-authenticated user.
   const activate = useMutation({
-    mutationFn: async () => apiRequest("POST", `/api/migrate/${token}/activate`),
-    onSuccess: () => {
+    mutationFn: async () => (await apiRequest("POST", `/api/migrate/${token}/activate`)).json(),
+    onSuccess: (d: { redirectTo?: string }) => {
       toast({ title: "You're in!", description: "Welcome to VOLT." });
-      setLocation("/");
+      window.location.href = d.redirectTo || "/";
     },
     onError: (e: Error) => toast({ title: "Activation failed", description: e.message, variant: "destructive" }),
   });
 
   useEffect(() => {
-    if (user && data && !activate.isPending && !activate.isSuccess && !activate.isError) {
+    if (data && !activate.isPending && !activate.isSuccess && !activate.isError) {
       activate.mutate();
     }
-  }, [user, data]);
+  }, [data]);
 
   if (isLoading) {
     return (
@@ -109,19 +111,19 @@ export default function MigrateLanding() {
               </p>
             </div>
 
-            {!user ? (
-              <Button
-                className="w-full bg-amber-500 hover:bg-amber-400 text-black font-bold"
-                onClick={() => { window.location.href = `/api/login?returnTo=/m/${token}`; }}
-                data-testid="button-magic-login"
-              >
-                Sign in to activate
-              </Button>
-            ) : activate.isSuccess ? (
+            {activate.isSuccess ? (
               <div className="flex items-center justify-center gap-2 py-2 text-green-400" data-testid="text-magic-activated">
                 <CheckCircle2 className="h-5 w-5" />
                 <span className="font-semibold text-sm">Activated! Redirecting...</span>
               </div>
+            ) : activate.isError ? (
+              <Button
+                className="w-full bg-amber-500 hover:bg-amber-400 text-black font-bold"
+                onClick={() => activate.mutate()}
+                data-testid="button-magic-retry"
+              >
+                Try again
+              </Button>
             ) : (
               <div className="flex items-center justify-center gap-2 py-2 text-muted-foreground" data-testid="text-magic-pending">
                 <Loader2 className="h-4 w-4 animate-spin" />

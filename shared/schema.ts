@@ -753,6 +753,7 @@ export const clientImportRows = pgTable("client_import_rows", {
   activatedAt: timestamp("activated_at"),
   activatedUserId: text("activated_user_id"),
   smsError: text("sms_error"),
+  previewBody: text("preview_body"),
   createdAt: timestamp("created_at").defaultNow(),
 }, (t) => [
   unique("client_import_row_unique").on(t.importId, t.rowIndex),
