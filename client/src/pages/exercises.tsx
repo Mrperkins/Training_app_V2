@@ -56,20 +56,14 @@ const MUSCLE_GROUP_COLORS: Record<string, string> = {
   full_body: "bg-fuchsia-500",
 };
 
+// Per-muscle data-vis tints (hex values, not Tailwind utility classes) so they
+// participate in the VOLT inline-style idiom rather than the global palette.
 const MUSCLE_GROUP_TEXT_COLORS: Record<string, string> = {
-  chest: "text-red-500",
-  back: "text-blue-500",
-  shoulders: "text-orange-500",
-  quads: "text-emerald-500",
-  hamstrings: "text-teal-500",
-  glutes: "text-pink-500",
-  biceps: "text-violet-500",
-  triceps: "text-indigo-500",
-  core: "text-yellow-500",
-  calves: "text-lime-500",
-  traps: "text-cyan-500",
-  forearms: "text-amber-500",
-  full_body: "text-fuchsia-500",
+  chest: "#ef4444", back: "#3b82f6", shoulders: "#f97316",
+  quads: "#10b981", hamstrings: "#14b8a6", glutes: "#ec4899",
+  biceps: "#8b5cf6", triceps: "#6366f1", core: "#facc15",
+  calves: "#84cc16", traps: "#06b6d4", forearms: "#f59e0b",
+  full_body: "#d946ef",
 };
 
 const MUSCLE_DOT_HEX: Record<string, string> = {
@@ -90,13 +84,12 @@ function MuscleGroupDot({ muscleGroup }: { muscleGroup: string }) {
 }
 
 function MuscleGroupIndicator({ muscleGroup }: { muscleGroup: string }) {
-  const colorClass = MUSCLE_GROUP_TEXT_COLORS[muscleGroup] || "text-gray-500";
-  const bgClass = MUSCLE_GROUP_COLORS[muscleGroup] || "bg-gray-500";
+  const color = MUSCLE_GROUP_TEXT_COLORS[muscleGroup] || C.t4;
   const label = MUSCLE_GROUP_LABELS[muscleGroup] || muscleGroup;
 
   return (
     <div className="flex items-center gap-2" data-testid={`indicator-muscle-${muscleGroup}`}>
-      <svg width="32" height="32" viewBox="0 0 32 32" className={`shrink-0 ${colorClass}`}>
+      <svg width="32" height="32" viewBox="0 0 32 32" className="shrink-0" style={{ color }}>
         <circle cx="16" cy="8" r="4" fill="currentColor" opacity="0.3" />
         <rect x="12" y="12" width="8" height="10" rx="2" fill="currentColor" opacity="0.3" />
         <rect x="7" y="13" width="5" height="8" rx="2" fill="currentColor" opacity="0.3" />
@@ -123,8 +116,8 @@ function MuscleGroupIndicator({ muscleGroup }: { muscleGroup: string }) {
         </>}
       </svg>
       <div className="flex items-center gap-1.5">
-        <span className={`inline-block w-2 h-2 rounded-full ${bgClass}`} />
-        <span className="text-xs text-muted-foreground">Targets: {label}</span>
+        <span className="inline-block w-2 h-2" style={{ background: color, flexShrink: 0 }} />
+        <span className="text-xs" style={{ color: C.t4 }}>Targets: {label}</span>
       </div>
     </div>
   );

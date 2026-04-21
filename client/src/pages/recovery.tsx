@@ -1,16 +1,13 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useState } from "react";
-import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Badge } from "@/components/ui/badge";
-import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import type { DailyCheckIn } from "@shared/schema";
-import { Moon, Brain, Activity, Heart, Zap, Plus, Trash2, AlertTriangle, Shield, TrendingUp } from "lucide-react";
+import { C, Ic, Label as VLabel, Num, Dots, tint } from "@/lib/volt";
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid
 } from "recharts";
@@ -34,33 +31,60 @@ const SORENESS_LABELS = ["None", "Mild", "Moderate", "Severe", "Extreme"];
 const MOOD_LABELS = ["Terrible", "Bad", "Okay", "Good", "Great"];
 const ENERGY_LABELS = ["Drained", "Low", "Moderate", "High", "Energized"];
 
-function ScaleSelector({ value, onChange, labels, testIdPrefix }: {
+function ScaleSelector({ value, onChange, labels, testIdPrefix, accent }: {
   value: number | null;
   onChange: (v: number | null) => void;
   labels: string[];
   testIdPrefix: string;
+  accent: string;
 }) {
   return (
-    <div className="flex items-stretch gap-1 flex-wrap">
-      {[1, 2, 3, 4, 5].map((v) => (
-        <Button
-          key={v}
-          type="button"
-          variant={value === v ? "secondary" : "ghost"}
-          className="flex-1 flex flex-col items-center gap-0.5 min-w-0"
-          onClick={() => onChange(value === v ? null : v)}
-          data-testid={`${testIdPrefix}-${v}`}
-        >
-          <span className="text-sm font-bold">{v}</span>
-          <span className="text-[9px] text-muted-foreground leading-tight">{labels[v - 1]}</span>
-        </Button>
-      ))}
+    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+      {[1, 2, 3, 4, 5].map((v) => {
+        const active = value === v;
+        return (
+          <button
+            key={v}
+            type="button"
+            onClick={() => onChange(value === v ? null : v)}
+            data-testid={`${testIdPrefix}-${v}`}
+            style={{
+              flex: 1,
+              minWidth: 0,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 2,
+              padding: "8px 4px",
+              background: active ? tint(accent, 13) : C.ink2,
+              border: `1px solid ${active ? tint(accent, 38) : C.seam}`,
+              cursor: "pointer",
+            }}
+          >
+            <span style={{
+              color: active ? accent : C.t2,
+              fontFamily: "'Rajdhani',sans-serif",
+              fontSize: 16,
+              fontWeight: 700,
+              lineHeight: 1,
+            }}>{v}</span>
+            <span style={{
+              color: active ? accent : C.t4,
+              fontSize: 9,
+              fontFamily: "'DM Sans',sans-serif",
+              letterSpacing: 0.5,
+              lineHeight: 1.1,
+            }}>{labels[v - 1]}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }
 
-function ReadinessRing({ score, size = 120, strokeWidth = 8 }: {
+function ReadinessRing({ score, color, size = 120, strokeWidth = 8 }: {
   score: number;
+  color: string;
   size?: number;
   strokeWidth?: number;
 }) {
@@ -70,21 +94,12 @@ function ReadinessRing({ score, size = 120, strokeWidth = 8 }: {
   const strokeDashoffset = circumference * (1 - progress);
   const center = size / 2;
 
-  let color: string;
-  if (score >= 70) {
-    color = "hsl(var(--chart-2))";
-  } else if (score >= 40) {
-    color = "hsl(var(--chart-4))";
-  } else {
-    color = "hsl(var(--destructive))";
-  }
-
   return (
     <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} data-testid="gauge-readiness">
       <circle
         cx={center} cy={center} r={radius}
         fill="none"
-        stroke="hsl(var(--border))"
+        stroke={C.seam}
         strokeWidth={strokeWidth}
       />
       <circle
@@ -96,30 +111,33 @@ function ReadinessRing({ score, size = 120, strokeWidth = 8 }: {
         strokeDasharray={circumference}
         strokeDashoffset={strokeDashoffset}
         transform={`rotate(-90 ${center} ${center})`}
-        className="transition-all duration-700 ease-out"
+        style={{ transition: "stroke-dashoffset 1s cubic-bezier(.4,0,.2,1)" }}
       />
     </svg>
   );
 }
 
 function getScoreColor(score: number): string {
-  if (score >= 70) return "bg-chart-2";
-  if (score >= 40) return "bg-chart-4";
-  return "bg-destructive";
+  if (score >= 80) return C.emerald;
+  if (score >= 60) return C.volt;
+  if (score >= 40) return C.amber;
+  return C.crimson;
 }
 
-function getScoreTextColor(score: number): string {
-  if (score >= 70) return "text-chart-2";
-  if (score >= 40) return "text-chart-4";
-  return "text-destructive";
-}
+const FACTOR_ICONS: Record<string, string> = {
+  sleep: "moon",
+  stress: "cpu",
+  soreness: "activity",
+  mood: "heart",
+  energy: "bolt",
+};
 
-const FACTOR_ICONS: Record<string, typeof Moon> = {
-  sleep: Moon,
-  stress: Brain,
-  soreness: Activity,
-  mood: Heart,
-  energy: Zap,
+const FACTOR_ACCENTS: Record<string, string> = {
+  sleep: C.sapphire,
+  stress: C.crimson,
+  soreness: C.amber,
+  mood: C.emerald,
+  energy: C.emerald,
 };
 
 function formatShortDate(dateStr: string | Date | null): string {
@@ -133,6 +151,29 @@ function formatFullDate(dateStr: string | Date | null): string {
   const d = new Date(dateStr);
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
+
+const Panel = ({ accent, testid, children, padding = 16 }: {
+  accent: string; testid?: string; children: React.ReactNode; padding?: number;
+}) => (
+  <div
+    data-testid={testid}
+    style={{
+      background: C.ink2,
+      border: `1px solid ${C.seam}`,
+      borderLeft: `2px solid ${accent}`,
+      padding,
+    }}
+  >
+    {children}
+  </div>
+);
+
+const FieldLabel = ({ icon, color, children }: { icon: string; color: string; children: React.ReactNode }) => (
+  <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
+    <Ic n={icon} sz={12} col={color} />
+    <VLabel color={C.t3}>{children}</VLabel>
+  </div>
+);
 
 export default function Recovery() {
   const { toast } = useToast();
@@ -204,15 +245,16 @@ export default function Recovery() {
     return (
       <div className="p-4 space-y-4 max-w-lg mx-auto">
         <Skeleton className="h-8 w-48" />
-        <Skeleton className="h-40 w-full rounded-md" />
-        <Skeleton className="h-32 w-full rounded-md" />
-        <Skeleton className="h-64 w-full rounded-md" />
+        <Skeleton className="h-40 w-full" />
+        <Skeleton className="h-32 w-full" />
+        <Skeleton className="h-64 w-full" />
       </div>
     );
   }
 
   const hasData = recoveryStatus?.readinessScore != null;
   const score = recoveryStatus?.readinessScore ?? 0;
+  const scoreColor = getScoreColor(score);
   const factors = recoveryStatus?.factors;
   const trend = recoveryStatus?.trend ?? [];
 
@@ -230,64 +272,94 @@ export default function Recovery() {
     <div className="pb-24 max-w-lg mx-auto">
       <div className="p-4 flex items-center justify-between gap-2 flex-wrap">
         <div>
-          <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">Fatigue & Recovery</p>
-          <h1 className="text-2xl font-bold" data-testid="text-recovery-title">Recovery</h1>
+          <VLabel>Fatigue & Recovery</VLabel>
+          <h1
+            data-testid="text-recovery-title"
+            style={{
+              color: C.t1,
+              fontFamily: "'Rajdhani',sans-serif",
+              fontSize: 28,
+              fontWeight: 700,
+              letterSpacing: -0.5,
+              marginTop: 4,
+            }}
+          >Recovery</h1>
         </div>
         <Button onClick={() => setShowForm(!showForm)} data-testid="button-toggle-checkin">
-          <Plus className="h-4 w-4 mr-1" />
-          Log Check-In
+          <Ic n="plus" sz={14} col="#000" />
+          <span style={{ marginLeft: 6 }}>Log Check-In</span>
         </Button>
       </div>
 
       {hasData ? (
         <div className="px-4 pb-6">
-          <Card data-testid="card-readiness-hero">
-            <CardContent className="p-6 flex flex-col items-center gap-3">
-              <div className="relative">
-                <ReadinessRing score={score} />
-                <div className="absolute inset-0 flex flex-col items-center justify-center">
-                  <span className={`text-3xl font-bold leading-none ${getScoreTextColor(score)}`} data-testid="text-readiness-score">{score}</span>
-                  <span className="text-[9px] text-muted-foreground uppercase">readiness</span>
+          <Panel accent={C.sapphire} testid="card-readiness-hero" padding={24}>
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12 }}>
+              <div style={{ position: "relative" }}>
+                <ReadinessRing score={score} color={scoreColor} />
+                <div style={{
+                  position: "absolute", inset: 0,
+                  display: "flex", flexDirection: "column",
+                  alignItems: "center", justifyContent: "center",
+                }}>
+                  <div data-testid="text-readiness-score" style={{ fontVariantNumeric: "tabular-nums" }}>
+                    <Num size={48} color={scoreColor}>{score}</Num>
+                  </div>
+                  <span style={{
+                    color: C.t4, fontSize: 9, letterSpacing: 2,
+                    textTransform: "uppercase", marginTop: 4,
+                    fontFamily: "'DM Sans',sans-serif", fontWeight: 600,
+                  }}>readiness</span>
                 </div>
               </div>
-              <Badge
-                variant="secondary"
-                className="text-xs"
+              <div
                 data-testid="badge-recommendation"
+                style={{
+                  display: "inline-flex", alignItems: "center", gap: 6,
+                  background: tint(scoreColor, 10),
+                  border: `1px solid ${tint(scoreColor, 30)}`,
+                  padding: "5px 10px",
+                  color: scoreColor, fontSize: 11, fontWeight: 600,
+                  fontFamily: "'DM Sans',sans-serif",
+                }}
               >
-                {score >= 70 ? <Shield className="h-3 w-3 mr-1" /> :
-                  score >= 40 ? <TrendingUp className="h-3 w-3 mr-1" /> :
-                    <AlertTriangle className="h-3 w-3 mr-1" />}
+                <Ic
+                  n={score >= 70 ? "check" : score >= 40 ? "trend" : "bolt"}
+                  sz={12}
+                  col={scoreColor}
+                />
                 {recoveryStatus?.recommendation}
-              </Badge>
-            </CardContent>
-          </Card>
+              </div>
+            </div>
+          </Panel>
         </div>
       ) : (
         <div className="px-4 pb-6">
-          <Card data-testid="card-no-checkins">
-            <CardContent className="py-12 text-center space-y-4">
-              <div className="mx-auto w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center">
-                <Shield className="h-8 w-8 text-primary" />
+          <Panel accent={C.sapphire} testid="card-no-checkins" padding={32}>
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 14, textAlign: "center" }}>
+              <div style={{
+                width: 56, height: 56,
+                background: tint(C.sapphire, 13),
+                border: `1px solid ${tint(C.sapphire, 30)}`,
+                display: "flex", alignItems: "center", justifyContent: "center",
+              }}>
+                <Ic n="heart" sz={26} col={C.sapphire} />
               </div>
               <div>
-                <p className="font-semibold text-lg">No Check-Ins Yet</p>
-                <p className="text-sm text-muted-foreground mt-1">Log your first daily check-in to see your recovery status</p>
+                <p style={{ color: C.t1, fontSize: 16, fontWeight: 600, fontFamily: "'DM Sans',sans-serif" }}>No Check-Ins Yet</p>
+                <p style={{ color: C.t4, fontSize: 12, marginTop: 6 }}>Log your first daily check-in to see your recovery status</p>
               </div>
-            </CardContent>
-          </Card>
+            </div>
+          </Panel>
         </div>
       )}
 
       {showForm && (
         <div className="px-4 pb-4">
-          <Card data-testid="card-checkin-form">
-            <CardContent className="pt-4 space-y-4">
-              <div className="space-y-1">
-                <Label htmlFor="sleep-hours" className="flex items-center gap-2">
-                  <Moon className="h-3.5 w-3.5" />
-                  Sleep Hours
-                </Label>
+          <Panel accent={C.volt} testid="card-checkin-form">
+            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+              <div>
+                <FieldLabel icon="moon" color={C.sapphire}>Sleep Hours</FieldLabel>
                 <Input
                   id="sleep-hours"
                   type="number"
@@ -300,27 +372,18 @@ export default function Recovery() {
                 />
               </div>
 
-              <div className="space-y-2">
-                <Label className="flex items-center gap-2">
-                  <Brain className="h-3.5 w-3.5" />
-                  Stress Level
-                </Label>
-                <ScaleSelector value={stressLevel} onChange={setStressLevel} labels={STRESS_LABELS} testIdPrefix="button-stress" />
+              <div>
+                <FieldLabel icon="cpu" color={C.crimson}>Stress Level</FieldLabel>
+                <ScaleSelector value={stressLevel} onChange={setStressLevel} labels={STRESS_LABELS} testIdPrefix="button-stress" accent={C.crimson} />
               </div>
 
-              <div className="space-y-2">
-                <Label className="flex items-center gap-2">
-                  <Activity className="h-3.5 w-3.5" />
-                  Soreness Level
-                </Label>
-                <ScaleSelector value={sorenessLevel} onChange={setSorenessLevel} labels={SORENESS_LABELS} testIdPrefix="button-soreness" />
+              <div>
+                <FieldLabel icon="activity" color={C.amber}>Soreness Level</FieldLabel>
+                <ScaleSelector value={sorenessLevel} onChange={setSorenessLevel} labels={SORENESS_LABELS} testIdPrefix="button-soreness" accent={C.amber} />
               </div>
 
-              <div className="space-y-1">
-                <Label htmlFor="resting-hr" className="flex items-center gap-2">
-                  <Heart className="h-3.5 w-3.5" />
-                  Resting Heart Rate
-                </Label>
+              <div>
+                <FieldLabel icon="heart" color={C.crimson}>Resting Heart Rate</FieldLabel>
                 <Input
                   id="resting-hr"
                   type="number"
@@ -332,24 +395,20 @@ export default function Recovery() {
                 />
               </div>
 
-              <div className="space-y-2">
-                <Label className="flex items-center gap-2">
-                  <Heart className="h-3.5 w-3.5" />
-                  Mood
-                </Label>
-                <ScaleSelector value={mood} onChange={setMood} labels={MOOD_LABELS} testIdPrefix="button-mood" />
+              <div>
+                <FieldLabel icon="heart" color={C.emerald}>Mood</FieldLabel>
+                <ScaleSelector value={mood} onChange={setMood} labels={MOOD_LABELS} testIdPrefix="button-mood" accent={C.emerald} />
               </div>
 
-              <div className="space-y-2">
-                <Label className="flex items-center gap-2">
-                  <Zap className="h-3.5 w-3.5" />
-                  Energy
-                </Label>
-                <ScaleSelector value={energy} onChange={setEnergy} labels={ENERGY_LABELS} testIdPrefix="button-energy" />
+              <div>
+                <FieldLabel icon="bolt" color={C.emerald}>Energy</FieldLabel>
+                <ScaleSelector value={energy} onChange={setEnergy} labels={ENERGY_LABELS} testIdPrefix="button-energy" accent={C.emerald} />
               </div>
 
-              <div className="space-y-1">
-                <Label htmlFor="checkin-notes">Notes</Label>
+              <div>
+                <div style={{ marginBottom: 8 }}>
+                  <VLabel color={C.t3}>Notes</VLabel>
+                </div>
                 <Textarea
                   id="checkin-notes"
                   placeholder="How are you feeling today?"
@@ -365,219 +424,224 @@ export default function Recovery() {
                 disabled={addMutation.isPending}
                 data-testid="button-submit-checkin"
               >
-                {addMutation.isPending ? "Saving..." : "Save Check-In"}
+                {addMutation.isPending ? <Dots color="#000" /> : "Save Check-In"}
               </Button>
-            </CardContent>
-          </Card>
+            </div>
+          </Panel>
         </div>
       )}
 
       {factors && (
         <div className="px-4 pb-4">
-          <h2 className="text-sm font-bold uppercase tracking-wider mb-3" data-testid="text-factors-label">Factor Breakdown</h2>
-          <Card data-testid="card-factors">
-            <CardContent className="p-0">
-              {Object.entries(factors).map(([key, factor], i) => {
-                const Icon = FACTOR_ICONS[key];
-                const colorClass = getScoreColor(factor.score);
-                return (
-                  <div
-                    key={key}
-                    className={`flex items-center gap-3 px-4 py-3 flex-wrap ${
-                      i < Object.entries(factors).length - 1 ? "border-b border-border" : ""
-                    }`}
-                    data-testid={`row-factor-${key}`}
-                  >
-                    <Icon className="h-4 w-4 text-muted-foreground shrink-0" />
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <span className="text-sm font-medium">{factor.label}</span>
-                        <span className="text-xs text-muted-foreground tabular-nums" data-testid={`text-factor-value-${key}`}>
-                          {factor.value != null ? (key === "sleep" ? `${factor.value}h` : `${factor.value}/5`) : "--"}
-                        </span>
-                      </div>
-                      <div className="w-full bg-border rounded-full h-1.5 mt-1">
-                        <div
-                          className={`${colorClass} h-1.5 rounded-full transition-all duration-500`}
-                          style={{ width: `${factor.score}%` }}
-                          data-testid={`progress-factor-${key}`}
-                        />
-                      </div>
+          <div style={{ marginBottom: 12 }}>
+            <VLabel>
+              <span data-testid="text-factors-label">Factor Breakdown</span>
+            </VLabel>
+          </div>
+          <div
+            data-testid="card-factors"
+            style={{ background: C.seam, display: "flex", flexDirection: "column", gap: 1, border: `1px solid ${C.seam}` }}
+          >
+            {Object.entries(factors).map(([key, factor]) => {
+              const accent = FACTOR_ACCENTS[key];
+              const sColor = getScoreColor(factor.score);
+              return (
+                <div
+                  key={key}
+                  data-testid={`row-factor-${key}`}
+                  style={{
+                    background: C.ink2,
+                    borderLeft: `2px solid ${accent}`,
+                    padding: "12px 14px",
+                    display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap",
+                  }}
+                >
+                  <Ic n={FACTOR_ICONS[key]} sz={16} col={accent} />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                      <span style={{ color: C.t2, fontSize: 13, fontWeight: 600, fontFamily: "'DM Sans',sans-serif" }}>{factor.label}</span>
+                      <span
+                        data-testid={`text-factor-value-${key}`}
+                        style={{ color: C.t4, fontSize: 11, fontVariantNumeric: "tabular-nums", fontFamily: "'DM Sans',sans-serif" }}
+                      >
+                        {factor.value != null ? (key === "sleep" ? `${factor.value}h` : `${factor.value}/5`) : "--"}
+                      </span>
                     </div>
-                    <span className={`text-xs font-bold tabular-nums ${getScoreTextColor(factor.score)}`} data-testid={`text-factor-score-${key}`}>
-                      {factor.score}
-                    </span>
+                    <div style={{ width: "100%", background: C.seam, height: 3, marginTop: 6, overflow: "hidden" }}>
+                      <div
+                        data-testid={`progress-factor-${key}`}
+                        style={{
+                          background: sColor,
+                          height: 3,
+                          width: `${factor.score}%`,
+                          transition: "width 0.5s",
+                        }}
+                      />
+                    </div>
                   </div>
-                );
-              })}
-            </CardContent>
-          </Card>
+                  <span
+                    data-testid={`text-factor-score-${key}`}
+                    style={{
+                      color: sColor,
+                      fontFamily: "'Rajdhani',sans-serif",
+                      fontSize: 18,
+                      fontWeight: 700,
+                      fontVariantNumeric: "tabular-nums",
+                    }}
+                  >
+                    {factor.score}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 
       {trend.length >= 2 && (
         <div className="px-4 pb-4 space-y-4">
-          <h2 className="text-sm font-bold uppercase tracking-wider" data-testid="text-trends-label">7-Day Trends</h2>
+          <div>
+            <VLabel>
+              <span data-testid="text-trends-label">7-Day Trends</span>
+            </VLabel>
+          </div>
 
-          <Card data-testid="card-chart-sleep">
-            <CardContent className="p-3">
-              <p className="text-xs text-muted-foreground mb-2 flex items-center gap-1.5">
-                <Moon className="h-3 w-3" /> Sleep Hours
-              </p>
-              <ResponsiveContainer width="100%" height={120}>
-                <AreaChart data={sleepChartData} margin={{ top: 5, right: 5, bottom: 0, left: -20 }}>
-                  <defs>
-                    <linearGradient id="grad-sleep" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="hsl(var(--chart-1))" stopOpacity={0.3} />
-                      <stop offset="100%" stopColor="hsl(var(--chart-1))" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
-                  <XAxis
-                    dataKey="date"
-                    tick={{ fontSize: 9, fill: "hsl(var(--muted-foreground))" }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    tick={{ fontSize: 9, fill: "hsl(var(--muted-foreground))" }}
-                    axisLine={false}
-                    tickLine={false}
-                    domain={["auto", "auto"]}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      background: "hsl(var(--card))",
-                      border: "1px solid hsl(var(--border))",
-                      borderRadius: "6px",
-                      fontSize: "11px",
-                    }}
-                    labelStyle={{ color: "hsl(var(--muted-foreground))", fontSize: "10px" }}
-                    formatter={(value: number) => [`${value}h`, "Sleep"]}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="sleep"
-                    stroke="hsl(var(--chart-1))"
-                    strokeWidth={2}
-                    fill="url(#grad-sleep)"
-                    dot={{ r: 3, fill: "hsl(var(--chart-1))", strokeWidth: 0 }}
-                    activeDot={{ r: 5, fill: "hsl(var(--chart-1))" }}
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </CardContent>
-          </Card>
+          <Panel accent={C.sapphire} testid="card-chart-sleep" padding={12}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
+              <Ic n="moon" sz={12} col={C.sapphire} />
+              <VLabel color={C.t3}>Sleep Hours</VLabel>
+            </div>
+            <ResponsiveContainer width="100%" height={120}>
+              <AreaChart data={sleepChartData} margin={{ top: 5, right: 5, bottom: 0, left: -20 }}>
+                <defs>
+                  <linearGradient id="grad-sleep" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={C.sapphire} stopOpacity={0.3} />
+                    <stop offset="100%" stopColor={C.sapphire} stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke={C.seam} vertical={false} />
+                <XAxis dataKey="date" tick={{ fontSize: 9, fill: C.t4 }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fontSize: 9, fill: C.t4 }} axisLine={false} tickLine={false} domain={["auto", "auto"]} />
+                <Tooltip
+                  contentStyle={{ background: C.ink2, border: `1px solid ${C.seam}`, borderRadius: 0, fontSize: 11 }}
+                  labelStyle={{ color: C.t4, fontSize: 10 }}
+                  formatter={(value: number) => [`${value}h`, "Sleep"]}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="sleep"
+                  stroke={C.sapphire}
+                  strokeWidth={2}
+                  fill="url(#grad-sleep)"
+                  dot={{ r: 3, fill: C.sapphire, strokeWidth: 0 }}
+                  activeDot={{ r: 5, fill: C.sapphire }}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </Panel>
 
-          <Card data-testid="card-chart-readiness">
-            <CardContent className="p-3">
-              <p className="text-xs text-muted-foreground mb-2 flex items-center gap-1.5">
-                <Shield className="h-3 w-3" /> Readiness Score
-              </p>
-              <ResponsiveContainer width="100%" height={120}>
-                <AreaChart data={readinessChartData} margin={{ top: 5, right: 5, bottom: 0, left: -20 }}>
-                  <defs>
-                    <linearGradient id="grad-readiness" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="hsl(var(--chart-2))" stopOpacity={0.3} />
-                      <stop offset="100%" stopColor="hsl(var(--chart-2))" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
-                  <XAxis
-                    dataKey="date"
-                    tick={{ fontSize: 9, fill: "hsl(var(--muted-foreground))" }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    tick={{ fontSize: 9, fill: "hsl(var(--muted-foreground))" }}
-                    axisLine={false}
-                    tickLine={false}
-                    domain={[0, 100]}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      background: "hsl(var(--card))",
-                      border: "1px solid hsl(var(--border))",
-                      borderRadius: "6px",
-                      fontSize: "11px",
-                    }}
-                    labelStyle={{ color: "hsl(var(--muted-foreground))", fontSize: "10px" }}
-                    formatter={(value: number) => [`${value}`, "Readiness"]}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="readiness"
-                    stroke="hsl(var(--chart-2))"
-                    strokeWidth={2}
-                    fill="url(#grad-readiness)"
-                    dot={{ r: 3, fill: "hsl(var(--chart-2))", strokeWidth: 0 }}
-                    activeDot={{ r: 5, fill: "hsl(var(--chart-2))" }}
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </CardContent>
-          </Card>
+          <Panel accent={C.emerald} testid="card-chart-readiness" padding={12}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
+              <Ic n="check" sz={12} col={C.emerald} />
+              <VLabel color={C.t3}>Readiness Score</VLabel>
+            </div>
+            <ResponsiveContainer width="100%" height={120}>
+              <AreaChart data={readinessChartData} margin={{ top: 5, right: 5, bottom: 0, left: -20 }}>
+                <defs>
+                  <linearGradient id="grad-readiness" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={C.emerald} stopOpacity={0.3} />
+                    <stop offset="100%" stopColor={C.emerald} stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke={C.seam} vertical={false} />
+                <XAxis dataKey="date" tick={{ fontSize: 9, fill: C.t4 }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fontSize: 9, fill: C.t4 }} axisLine={false} tickLine={false} domain={[0, 100]} />
+                <Tooltip
+                  contentStyle={{ background: C.ink2, border: `1px solid ${C.seam}`, borderRadius: 0, fontSize: 11 }}
+                  labelStyle={{ color: C.t4, fontSize: 10 }}
+                  formatter={(value: number) => [`${value}`, "Readiness"]}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="readiness"
+                  stroke={C.emerald}
+                  strokeWidth={2}
+                  fill="url(#grad-readiness)"
+                  dot={{ r: 3, fill: C.emerald, strokeWidth: 0 }}
+                  activeDot={{ r: 5, fill: C.emerald }}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </Panel>
         </div>
       )}
 
       {checkIns && checkIns.length > 0 && (
         <div className="px-4 pb-4">
-          <h2 className="text-sm font-bold uppercase tracking-wider mb-3" data-testid="text-history-label">History</h2>
-          <div className="space-y-2">
+          <div style={{ marginBottom: 12 }}>
+            <VLabel>
+              <span data-testid="text-history-label">History</span>
+            </VLabel>
+          </div>
+          <div style={{ background: C.seam, display: "flex", flexDirection: "column", gap: 1, border: `1px solid ${C.seam}` }}>
             {checkIns.map((ci) => (
-              <Card key={ci.id} data-testid={`card-checkin-${ci.id}`}>
-                <CardContent className="p-3">
-                  <div className="flex items-start justify-between gap-2 flex-wrap">
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs text-muted-foreground" data-testid={`text-checkin-date-${ci.id}`}>
-                        {formatFullDate(ci.recordedAt)}
-                      </p>
-                      <div className="flex items-center gap-3 mt-1.5 flex-wrap">
-                        {ci.sleepHours != null && (
-                          <div className="flex items-center gap-1">
-                            <Moon className="h-3 w-3 text-muted-foreground" />
-                            <span className="text-xs tabular-nums" data-testid={`text-checkin-sleep-${ci.id}`}>{ci.sleepHours}h</span>
-                          </div>
-                        )}
-                        {ci.stressLevel != null && (
-                          <div className="flex items-center gap-1">
-                            <Brain className="h-3 w-3 text-muted-foreground" />
-                            <span className="text-xs tabular-nums" data-testid={`text-checkin-stress-${ci.id}`}>{ci.stressLevel}/5</span>
-                          </div>
-                        )}
-                        {ci.sorenessLevel != null && (
-                          <div className="flex items-center gap-1">
-                            <Activity className="h-3 w-3 text-muted-foreground" />
-                            <span className="text-xs tabular-nums" data-testid={`text-checkin-soreness-${ci.id}`}>{ci.sorenessLevel}/5</span>
-                          </div>
-                        )}
-                        {ci.mood != null && (
-                          <div className="flex items-center gap-1">
-                            <Heart className="h-3 w-3 text-muted-foreground" />
-                            <span className="text-xs tabular-nums" data-testid={`text-checkin-mood-${ci.id}`}>{ci.mood}/5</span>
-                          </div>
-                        )}
-                        {ci.energy != null && (
-                          <div className="flex items-center gap-1">
-                            <Zap className="h-3 w-3 text-muted-foreground" />
-                            <span className="text-xs tabular-nums" data-testid={`text-checkin-energy-${ci.id}`}>{ci.energy}/5</span>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => deleteMutation.mutate(ci.id)}
-                      disabled={deleteMutation.isPending}
-                      data-testid={`button-delete-checkin-${ci.id}`}
+              <div
+                key={ci.id}
+                data-testid={`card-checkin-${ci.id}`}
+                style={{ background: C.ink2, padding: 12 }}
+              >
+                <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <p
+                      data-testid={`text-checkin-date-${ci.id}`}
+                      style={{ color: C.t4, fontSize: 11, fontFamily: "'DM Sans',sans-serif" }}
                     >
-                      <Trash2 className="h-4 w-4 text-muted-foreground" />
-                    </Button>
+                      {formatFullDate(ci.recordedAt)}
+                    </p>
+                    <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 6, flexWrap: "wrap" }}>
+                      {ci.sleepHours != null && (
+                        <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                          <Ic n="moon" sz={12} col={C.sapphire} />
+                          <span style={{ color: C.t2, fontSize: 12, fontVariantNumeric: "tabular-nums" }} data-testid={`text-checkin-sleep-${ci.id}`}>{ci.sleepHours}h</span>
+                        </div>
+                      )}
+                      {ci.stressLevel != null && (
+                        <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                          <Ic n="cpu" sz={12} col={C.crimson} />
+                          <span style={{ color: C.t2, fontSize: 12, fontVariantNumeric: "tabular-nums" }} data-testid={`text-checkin-stress-${ci.id}`}>{ci.stressLevel}/5</span>
+                        </div>
+                      )}
+                      {ci.sorenessLevel != null && (
+                        <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                          <Ic n="activity" sz={12} col={C.amber} />
+                          <span style={{ color: C.t2, fontSize: 12, fontVariantNumeric: "tabular-nums" }} data-testid={`text-checkin-soreness-${ci.id}`}>{ci.sorenessLevel}/5</span>
+                        </div>
+                      )}
+                      {ci.mood != null && (
+                        <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                          <Ic n="heart" sz={12} col={C.emerald} />
+                          <span style={{ color: C.t2, fontSize: 12, fontVariantNumeric: "tabular-nums" }} data-testid={`text-checkin-mood-${ci.id}`}>{ci.mood}/5</span>
+                        </div>
+                      )}
+                      {ci.energy != null && (
+                        <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                          <Ic n="bolt" sz={12} col={C.emerald} />
+                          <span style={{ color: C.t2, fontSize: 12, fontVariantNumeric: "tabular-nums" }} data-testid={`text-checkin-energy-${ci.id}`}>{ci.energy}/5</span>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </CardContent>
-              </Card>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => deleteMutation.mutate(ci.id)}
+                    disabled={deleteMutation.isPending}
+                    data-testid={`button-delete-checkin-${ci.id}`}
+                  >
+                    <Ic n="close" sz={14} col={C.t4} />
+                  </Button>
+                </div>
+              </div>
             ))}
           </div>
         </div>
@@ -585,3 +649,4 @@ export default function Recovery() {
     </div>
   );
 }
+

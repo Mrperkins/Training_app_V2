@@ -1,8 +1,6 @@
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -10,15 +8,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useLocation } from "wouter";
-import {
-  User, ArrowLeft, ArrowRight, Check, Target, Flame,
-  Scale, Ruler, Activity, Dumbbell, ChevronRight, Beaker, Brain, Crown, Zap,
-  Heart, Bike, Droplets, Music, Users, Briefcase, ClipboardList,
-  RefreshCw, Shield, Sun, Sparkles
-} from "lucide-react";
 import { PATHWAYS, PATHWAY_KEYS, type PathwayKey } from "@shared/pathways";
 import { useSubscription, getTierLabel, getTierColor } from "@/hooks/use-subscription";
-import { C, Ic, Label as VLabel, tint } from "@/lib/volt";
+import { C, Ic, Label as VLabel, Num, ThinBar, Dots, tint } from "@/lib/volt";
 
 interface UserProfile {
   id: number;
@@ -233,7 +225,7 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
     <div className="p-4 pb-24 max-w-lg mx-auto">
       <div className="flex items-center gap-3 mb-6 pt-2">
         <Button variant="ghost" size="icon" onClick={() => setLocation("/")} data-testid="button-back-home">
-          <ArrowLeft className="h-5 w-5" />
+          <Ic n="chevR" sz={18} col={C.t1} sx={{ transform: "rotate(180deg)" }} />
         </Button>
         <div>
           <h1 className="text-xl font-bold" data-testid="text-onboarding-title">Set Up Your Profile</h1>
@@ -255,7 +247,7 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
         <div className="space-y-5">
           <div className="text-center mb-6">
             <div className="mx-auto w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-3">
-              <User className="h-8 w-8 text-primary" />
+              <Ic n="person" sz={32} col={C.volt} />
             </div>
             <h2 className="text-lg font-bold">About You</h2>
             <p className="text-sm text-muted-foreground">Let's start with the basics</p>
@@ -292,7 +284,7 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
         <div className="space-y-5">
           <div className="text-center mb-6">
             <div className="mx-auto w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-3">
-              <Ruler className="h-8 w-8 text-primary" />
+              <Ic n="ruler" sz={32} col={C.volt} />
             </div>
             <h2 className="text-lg font-bold">Your Measurements</h2>
             <p className="text-sm text-muted-foreground">Current stats help us calculate your plan</p>
@@ -325,7 +317,7 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
         <div className="space-y-5">
           <div className="text-center mb-6">
             <div className="mx-auto w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-3">
-              <Activity className="h-8 w-8 text-primary" />
+              <Ic n="activity" sz={32} col={C.volt} />
             </div>
             <h2 className="text-lg font-bold">Activity Level</h2>
             <p className="text-sm text-muted-foreground">How active are you outside of training?</p>
@@ -350,7 +342,7 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
         <div className="space-y-4">
           <div className="text-center mb-4">
             <div className="mx-auto w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-3">
-              <Sparkles className="h-8 w-8 text-primary" />
+              <Ic n="bolt" sz={32} col={C.volt} />
             </div>
             <h2 className="text-lg font-bold">Choose Your Pathway</h2>
             <p className="text-sm text-muted-foreground">Pick the program family that fits your situation. You can change this later.</p>
@@ -377,15 +369,21 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
                       <span className="text-sm font-bold uppercase tracking-wide">{def.label}</span>
                     </div>
                     {def.badge && (
-                      <Badge variant="outline" className="text-[9px] uppercase font-bold tracking-wider border-current" style={{ color: def.color }}>
+                      <span style={{
+                        fontSize: 9, fontWeight: 700, letterSpacing: 1.2,
+                        textTransform: "uppercase", padding: "2px 6px",
+                        color: def.color, border: `1px solid ${def.color}`,
+                        background: "transparent",
+                        fontFamily: "'DM Sans',sans-serif",
+                      }}>
                         {def.badge}
-                      </Badge>
+                      </span>
                     )}
                   </div>
                   <p className="text-xs text-muted-foreground mb-1">{def.tagline}</p>
                   <p className="text-[10px] text-muted-foreground/80">{def.idealFor}</p>
                   {isActive && def.contraindications.length > 0 && (
-                    <p className="text-[10px] mt-1.5 text-amber-500">
+                    <p className="text-[10px] mt-1.5" style={{ color: C.amber }}>
                       Avoids: {def.contraindications.join(", ")}.
                     </p>
                   )}
@@ -400,7 +398,7 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
         <div className="space-y-5">
           <div className="text-center mb-6">
             <div className="mx-auto w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-3">
-              <Target className="h-8 w-8 text-primary" />
+              <Ic n="trophy" sz={32} col={C.volt} />
             </div>
             <h2 className="text-lg font-bold">Your Goal</h2>
             <p className="text-sm text-muted-foreground">What do you want to achieve?</p>
@@ -437,65 +435,86 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
       {step === 5 && macroResult && (
         <div className="space-y-5">
           <div className="text-center mb-4">
-            <div className="mx-auto w-16 h-16 rounded-full bg-green-500/10 flex items-center justify-center mb-3">
-              <Check className="h-8 w-8 text-green-500" />
+            <div
+              className="mx-auto w-16 h-16 flex items-center justify-center mb-3"
+              style={{ background: tint(C.emerald, 12), border: `1px solid ${tint(C.emerald, 24)}` }}
+            >
+              <Ic n="check" sz={32} col={C.emerald} />
             </div>
             <h2 className="text-lg font-bold">Your Personalized Plan</h2>
             <p className="text-sm text-muted-foreground">Based on your goals and measurements</p>
           </div>
 
-          <Card>
-            <CardContent className="p-4 space-y-3">
-              <h3 className="text-sm font-bold uppercase tracking-wider">Daily Macros</h3>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="text-center p-3 rounded-lg bg-primary/5">
-                  <Flame className="h-4 w-4 text-primary mx-auto mb-1" />
-                  <p className="text-2xl font-bold tabular-nums" data-testid="text-rec-calories">{macroResult.calories}</p>
-                  <p className="text-[10px] text-muted-foreground">Calories</p>
+          <div style={{
+            background: C.ink2, border: `1px solid ${C.seam}`,
+            borderLeft: `2px solid ${C.volt}`, padding: 16,
+          }}>
+            <VLabel style={{ marginBottom: 12 }}>Daily Macros</VLabel>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 1, background: C.seam }}>
+              <div style={{ background: tint(C.volt, 6), padding: 12, textAlign: "center" }}>
+                <Ic n="fire" sz={14} col={C.volt} />
+                <div data-testid="text-rec-calories" style={{ marginTop: 4 }}>
+                  <Num size={22} color={C.t1}>{macroResult.calories}</Num>
                 </div>
-                <div className="text-center p-3 rounded-lg bg-primary/5">
-                  <Dumbbell className="h-4 w-4 text-primary mx-auto mb-1" />
-                  <p className="text-2xl font-bold tabular-nums" data-testid="text-rec-protein">{macroResult.proteinG}g</p>
-                  <p className="text-[10px] text-muted-foreground">Protein</p>
-                </div>
-                <div className="text-center p-3 rounded-lg bg-muted/50">
-                  <p className="text-xl font-bold tabular-nums" data-testid="text-rec-carbs">{macroResult.carbsG}g</p>
-                  <p className="text-[10px] text-muted-foreground">Carbs</p>
-                </div>
-                <div className="text-center p-3 rounded-lg bg-muted/50">
-                  <p className="text-xl font-bold tabular-nums" data-testid="text-rec-fat">{macroResult.fatG}g</p>
-                  <p className="text-[10px] text-muted-foreground">Fat</p>
-                </div>
+                <div style={{ color: C.t4, fontSize: 10, fontFamily: "'DM Sans',sans-serif" }}>Calories</div>
               </div>
-              <div className="flex justify-between text-xs text-muted-foreground pt-2 border-t border-border">
-                <span>BMR: {macroResult.bmr} cal</span>
-                <span>TDEE: {macroResult.tdee} cal</span>
-                {macroResult.leanMassLb && <span>Lean: {macroResult.leanMassLb} lb</span>}
+              <div style={{ background: tint(C.volt, 6), padding: 12, textAlign: "center" }}>
+                <Ic n="bolt" sz={14} col={C.volt} />
+                <div data-testid="text-rec-protein" style={{ marginTop: 4 }}>
+                  <Num size={22} color={C.t1}>{macroResult.proteinG}g</Num>
+                </div>
+                <div style={{ color: C.t4, fontSize: 10, fontFamily: "'DM Sans',sans-serif" }}>Protein</div>
               </div>
-            </CardContent>
-          </Card>
+              <div style={{ background: C.ink2, padding: 12, textAlign: "center" }}>
+                <div data-testid="text-rec-carbs">
+                  <Num size={20} color={C.t2}>{macroResult.carbsG}g</Num>
+                </div>
+                <div style={{ color: C.t4, fontSize: 10, fontFamily: "'DM Sans',sans-serif" }}>Carbs</div>
+              </div>
+              <div style={{ background: C.ink2, padding: 12, textAlign: "center" }}>
+                <div data-testid="text-rec-fat">
+                  <Num size={20} color={C.t2}>{macroResult.fatG}g</Num>
+                </div>
+                <div style={{ color: C.t4, fontSize: 10, fontFamily: "'DM Sans',sans-serif" }}>Fat</div>
+              </div>
+            </div>
+            <div style={{
+              display: "flex", justifyContent: "space-between",
+              fontSize: 11, color: C.t4, paddingTop: 10, marginTop: 10,
+              borderTop: `1px solid ${C.seam}`, fontFamily: "'DM Sans',sans-serif",
+            }}>
+              <span>BMR: {macroResult.bmr} cal</span>
+              <span>TDEE: {macroResult.tdee} cal</span>
+              {macroResult.leanMassLb && <span>Lean: {macroResult.leanMassLb} lb</span>}
+            </div>
+          </div>
 
           {macroResult.recommendedProgramId && programs.length > 0 && (
-            <Card>
-              <CardContent className="p-4">
-                <h3 className="text-sm font-bold uppercase tracking-wider mb-2">Recommended Program</h3>
-                {(() => {
-                  const prog = programs.find(p => p.id === macroResult.recommendedProgramId);
-                  if (!prog) return null;
-                  return (
-                    <div className="flex items-center gap-3" data-testid="card-recommended-program">
-                      <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-                        <Dumbbell className="h-5 w-5 text-primary" />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium">{prog.name}</p>
-                        <p className="text-[10px] text-muted-foreground">{prog.daysPerWeek}x/week &middot; {prog.totalWeeks} weeks</p>
-                      </div>
+            <div style={{
+              background: C.ink2, border: `1px solid ${C.seam}`,
+              borderLeft: `2px solid ${C.volt}`, padding: 16,
+            }}>
+              <VLabel style={{ marginBottom: 10 }}>Recommended Program</VLabel>
+              {(() => {
+                const prog = programs.find(p => p.id === macroResult.recommendedProgramId);
+                if (!prog) return null;
+                return (
+                  <div data-testid="card-recommended-program" style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                    <div style={{
+                      width: 40, height: 40, background: tint(C.volt, 10),
+                      border: `1px solid ${tint(C.volt, 20)}`, flexShrink: 0,
+                      display: "flex", alignItems: "center", justifyContent: "center",
+                    }}>
+                      <Ic n="bolt" sz={18} col={C.volt} />
                     </div>
-                  );
-                })()}
-              </CardContent>
-            </Card>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ color: C.t1, fontSize: 14, fontWeight: 600, fontFamily: "'DM Sans',sans-serif" }}>{prog.name}</div>
+                      <div style={{ color: C.t4, fontSize: 10, fontFamily: "'DM Sans',sans-serif" }}>{prog.daysPerWeek}x/week · {prog.totalWeeks} weeks</div>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
           )}
 
           <Button
@@ -514,7 +533,7 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
         <div className="flex gap-3 mt-8">
           {step > 0 && (
             <Button variant="outline" onClick={() => setStep(s => s - 1)} data-testid="button-prev-step">
-              <ArrowLeft className="mr-1 h-4 w-4" /> Back
+<span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><Ic n="chevR" sz={14} col="currentColor" sx={{ transform: "rotate(180deg)" }} /> Back</span>
             </Button>
           )}
           <Button
@@ -524,7 +543,7 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
             data-testid="button-next-step"
           >
             {step === 4 ? (calcMutation.isPending ? "Calculating..." : "Calculate My Plan") : "Next"}
-            {step < 4 && <ArrowRight className="ml-1 h-4 w-4" />}
+            {step < 4 && <Ic n="chevR" sz={14} col="currentColor" sx={{ marginLeft: 4 }} />}
           </Button>
         </div>
       )}
@@ -539,67 +558,71 @@ function SubscriptionCard() {
   if (isLoading || !subscription) return null;
 
   const tier = subscription.tier;
-  const tierGradients: Record<string, string> = {
-    free: "from-slate-500/10 to-slate-600/10",
-    pro: "from-blue-500/10 to-cyan-500/10",
-    elite: "from-purple-500/10 to-pink-500/10",
-    lifetime: "from-amber-500/10 to-orange-500/10",
+  const tierAccent: Record<string, string> = {
+    free: C.t4,
+    pro: C.sapphire,
+    elite: C.orchid,
+    lifetime: C.amber,
   };
-  const tierBorders: Record<string, string> = {
-    free: "border-border/50",
-    pro: "border-blue-500/20",
-    elite: "border-purple-500/20",
-    lifetime: "border-amber-500/20",
+  const tierIconName: Record<string, string> = {
+    free: "trophy",
+    pro: "bolt",
+    elite: "trophy",
+    lifetime: "trophy",
   };
-  const tierIcons: Record<string, any> = {
-    free: Dumbbell,
-    pro: Zap,
-    elite: Crown,
-    lifetime: Crown,
-  };
+  const accent = tierAccent[tier] || C.t4;
+  const iconName = tierIconName[tier] || "trophy";
 
-  const TierIcon = tierIcons[tier] || Dumbbell;
+  const tierBlurb =
+    tier === "free"
+      ? "Upgrade to unlock nutrition tracking, analytics, AI program generation, and more."
+      : tier === "pro"
+      ? "You have access to nutrition, analytics, AI programs, and body recomp. Upgrade to Elite for AI video coaching."
+      : tier === "elite"
+      ? "Full access to all features including weekly AI form check-ins."
+      : "Lifetime access to all Pro features. Thank you for your support!";
 
   return (
-    <Card className={`bg-gradient-to-br ${tierGradients[tier]} ${tierBorders[tier]}`} data-testid="card-subscription">
-      <CardContent className="p-4">
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="text-sm font-bold uppercase tracking-wider">Subscription</h3>
-          <Badge variant="secondary" className={`text-xs ${getTierColor(tier)}`} data-testid="badge-subscription-tier">
-            <TierIcon className="h-3 w-3 mr-1" />
-            {getTierLabel(tier)}
-          </Badge>
+    <div
+      data-testid="card-subscription"
+      style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${accent}`, padding: 16 }}
+    >
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+        <VLabel>Subscription</VLabel>
+        <div
+          data-testid="badge-subscription-tier"
+          style={{
+            display: "inline-flex", alignItems: "center", gap: 6,
+            background: tint(accent, 12), color: accent,
+            padding: "4px 10px", fontSize: 10, fontWeight: 700, letterSpacing: 1.5,
+            textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+          }}
+        >
+          <Ic n={iconName} sz={11} col={accent} />
+          {getTierLabel(tier)}
         </div>
-        <div className="space-y-2">
-          {tier === "free" && (
-            <p className="text-sm text-muted-foreground">
-              Upgrade to unlock nutrition tracking, analytics, AI program generation, and more.
-            </p>
-          )}
-          {tier === "pro" && (
-            <p className="text-sm text-muted-foreground">
-              You have access to nutrition, analytics, AI programs, and body recomp. Upgrade to Elite for AI video coaching.
-            </p>
-          )}
-          {tier === "elite" && (
-            <p className="text-sm text-muted-foreground">
-              Full access to all features including weekly AI form check-ins.
-            </p>
-          )}
-          {tier === "lifetime" && (
-            <p className="text-sm text-muted-foreground">
-              Lifetime access to all Pro features. Thank you for your support!
-            </p>
-          )}
-          {(tier === "free" || tier === "pro") && (
-            <Button variant="outline" size="sm" onClick={() => setLocation("/pricing")} className="w-full mt-2" data-testid="button-manage-subscription">
-              {tier === "free" ? "View Plans" : "Upgrade Plan"}
-              <ChevronRight className="h-3.5 w-3.5 ml-1" />
-            </Button>
-          )}
-        </div>
-      </CardContent>
-    </Card>
+      </div>
+      <p style={{ color: C.t3, fontSize: 13, lineHeight: 1.5, fontFamily: "'DM Sans',sans-serif", margin: 0 }}>
+        {tierBlurb}
+      </p>
+      {(tier === "free" || tier === "pro") && (
+        <button
+          onClick={() => setLocation("/pricing")}
+          data-testid="button-manage-subscription"
+          style={{
+            marginTop: 12, width: "100%",
+            display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
+            padding: "10px 12px", background: "transparent",
+            border: `1px solid ${C.seam}`, color: C.t2, cursor: "pointer",
+            fontSize: 12, fontWeight: 700, letterSpacing: 0.6,
+            textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+          }}
+        >
+          {tier === "free" ? "View Plans" : "Upgrade Plan"}
+          <Ic n="chevR" sz={12} col={C.t2} />
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -635,48 +658,66 @@ function ClientAssignmentsSection() {
 
   return (
     <div data-testid="section-my-assignments">
-      <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-3">From Your Coach</h3>
-      <div className="space-y-2">
+      <VLabel style={{ marginBottom: 10 }}>From Your Coach</VLabel>
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         {active.map(a => (
-          <Card key={a.id} className="border-amber-600/30 bg-[var(--ink-2)]" data-testid={`card-assignment-profile-${a.id}`}>
-            <CardContent className="p-3.5">
-              <div className="flex items-start gap-2">
-                {a.programId ? (
-                  <Dumbbell className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
-                ) : (
-                  <ClipboardList className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
-                )}
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <p className="text-sm font-semibold truncate">{a.programName || "Custom Workout"}</p>
-                    {!a.seenByClient && (
-                      <Badge className="text-[9px] bg-amber-500 text-black border-0 uppercase font-bold shrink-0">New</Badge>
-                    )}
-                  </div>
-                  <p className="text-[10px] text-muted-foreground">From {a.coachName} · {formatAssignDate(a.assignedAt)}</p>
-                  {a.note && <p className="text-[10px] text-amber-200/80 italic mt-0.5">"{a.note}"</p>}
-                  {a.customWorkoutJson?.exercises?.length ? (
-                    <p className="text-[10px] text-muted-foreground mt-0.5">
-                      {a.customWorkoutJson.exercises.length} exercise{a.customWorkoutJson.exercises.length !== 1 ? "s" : ""}
-                    </p>
-                  ) : null}
-                </div>
+          <div
+            key={a.id}
+            data-testid={`card-assignment-profile-${a.id}`}
+            style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.amber}`, padding: 14 }}
+          >
+            <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+              <div style={{ marginTop: 2, flexShrink: 0 }}>
+                <Ic n={a.programId ? "trophy" : "menu"} sz={14} col={C.amber} />
               </div>
-            </CardContent>
-          </Card>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <p style={{ color: C.t1, fontSize: 13, fontWeight: 600, fontFamily: "'DM Sans',sans-serif", margin: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {a.programName || "Custom Workout"}
+                  </p>
+                  {!a.seenByClient && (
+                    <span style={{
+                      background: C.amber, color: C.void,
+                      padding: "2px 6px", fontSize: 9, fontWeight: 800,
+                      letterSpacing: 1.2, textTransform: "uppercase",
+                      fontFamily: "'DM Sans',sans-serif", flexShrink: 0,
+                    }}>New</span>
+                  )}
+                </div>
+                <p style={{ color: C.t4, fontSize: 10, margin: "2px 0 0", fontFamily: "'DM Sans',sans-serif" }}>
+                  From {a.coachName} · {formatAssignDate(a.assignedAt)}
+                </p>
+                {a.note && (
+                  <p style={{ color: tint(C.amber, 80), fontSize: 10, fontStyle: "italic", margin: "2px 0 0", fontFamily: "'DM Sans',sans-serif" }}>
+                    "{a.note}"
+                  </p>
+                )}
+                {a.customWorkoutJson?.exercises?.length ? (
+                  <p style={{ color: C.t4, fontSize: 10, margin: "2px 0 0", fontFamily: "'DM Sans',sans-serif" }}>
+                    {a.customWorkoutJson.exercises.length} exercise{a.customWorkoutJson.exercises.length !== 1 ? "s" : ""}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+          </div>
         ))}
         {past.slice(0, 3).map(a => (
-          <Card key={a.id} className="opacity-60" data-testid={`card-past-assignment-profile-${a.id}`}>
-            <CardContent className="p-3 flex items-center gap-2">
-              {a.programId ? (
-                <Dumbbell className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-              ) : (
-                <ClipboardList className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-              )}
-              <p className="text-xs font-medium flex-1 truncate">{a.programName || "Custom Workout"}</p>
-              <p className="text-[10px] text-muted-foreground shrink-0">{formatAssignDate(a.assignedAt)}</p>
-            </CardContent>
-          </Card>
+          <div
+            key={a.id}
+            data-testid={`card-past-assignment-profile-${a.id}`}
+            style={{
+              background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.seam}`,
+              padding: 12, opacity: 0.6, display: "flex", alignItems: "center", gap: 8,
+            }}
+          >
+            <Ic n={a.programId ? "trophy" : "menu"} sz={13} col={C.t4} />
+            <p style={{ color: C.t2, fontSize: 12, fontWeight: 500, flex: 1, margin: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: "'DM Sans',sans-serif" }}>
+              {a.programName || "Custom Workout"}
+            </p>
+            <p style={{ color: C.t4, fontSize: 10, margin: 0, flexShrink: 0, fontFamily: "'DM Sans',sans-serif" }}>
+              {formatAssignDate(a.assignedAt)}
+            </p>
+          </div>
         ))}
       </div>
     </div>
@@ -706,61 +747,93 @@ function CoachSection() {
 
   const isCoach = role?.role === "coach";
 
+  const CoachRow = ({
+    testid, onClick, icon, title, sub, accent,
+  }: {
+    testid: string; onClick: () => void; icon: string; title: string; sub: string; accent: string;
+  }) => (
+    <button
+      onClick={onClick}
+      data-testid={testid}
+      style={{
+        width: "100%", display: "flex", alignItems: "center", gap: 12,
+        padding: 14, background: C.ink2, border: `1px solid ${C.seam}`,
+        borderLeft: `2px solid ${accent}`, cursor: "pointer", textAlign: "left",
+      }}
+    >
+      <div style={{
+        width: 40, height: 40, background: tint(accent, 12),
+        border: `1px solid ${tint(accent, 20)}`,
+        display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+      }}>
+        <Ic n={icon} sz={18} col={accent} />
+      </div>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ color: C.t1, fontSize: 13, fontWeight: 700, fontFamily: "'DM Sans',sans-serif" }}>{title}</div>
+        <div style={{ color: C.t4, fontSize: 10, marginTop: 2, fontFamily: "'DM Sans',sans-serif" }}>{sub}</div>
+      </div>
+      <Ic n="chevR" sz={14} col={C.t4} />
+    </button>
+  );
+
   return (
     <div>
-      <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-3">Coach Platform</h3>
+      <VLabel style={{ marginBottom: 10 }}>Coach Platform</VLabel>
       {isCoach ? (
-        <div className="space-y-2">
-          <Card className="cursor-pointer hover-elevate bg-[var(--ink-2)] border-amber-800/30" onClick={() => setLocation("/coach")} data-testid="card-coach-dashboard">
-            <CardContent className="p-4 flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-500/20 flex items-center justify-center shrink-0">
-                <Briefcase className="h-5 w-5 text-amber-400" />
-              </div>
-              <div className="flex-1">
-                <p className="text-sm font-bold">Coach Dashboard</p>
-                <p className="text-[10px] text-muted-foreground">Manage clients & track progress</p>
-              </div>
-              <ChevronRight className="h-4 w-4 text-muted-foreground" />
-            </CardContent>
-          </Card>
-          <Card className="cursor-pointer hover-elevate" onClick={() => setLocation("/")} data-testid="card-my-training">
-            <CardContent className="p-4 flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center shrink-0">
-                <Dumbbell className="h-5 w-5 text-primary" />
-              </div>
-              <div className="flex-1">
-                <p className="text-sm font-bold">My Training</p>
-                <p className="text-[10px] text-muted-foreground">Log your own workouts & view progress</p>
-              </div>
-              <ChevronRight className="h-4 w-4 text-muted-foreground" />
-            </CardContent>
-          </Card>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <CoachRow
+            testid="card-coach-dashboard"
+            onClick={() => setLocation("/coach")}
+            icon="person"
+            title="Coach Dashboard"
+            sub="Manage clients & track progress"
+            accent={C.amber}
+          />
+          <CoachRow
+            testid="card-my-training"
+            onClick={() => setLocation("/")}
+            icon="trophy"
+            title="My Training"
+            sub="Log your own workouts & view progress"
+            accent={C.volt}
+          />
         </div>
       ) : (
-        <Card className="bg-[var(--ink-2)] border-amber-900/30" data-testid="card-coach-upgrade">
-          <CardContent className="p-4">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-500/20 flex items-center justify-center shrink-0 mt-0.5">
-                <Users className="h-5 w-5 text-amber-400" />
-              </div>
-              <div className="flex-1">
-                <p className="text-sm font-bold mb-0.5">Become a Coach</p>
-                <p className="text-[10px] text-muted-foreground mb-3">
-                  Turn on coach mode to manage clients, assign programs, and get AI analytics for each person you train.
-                </p>
-                <Button
-                  size="sm"
-                  onClick={() => upgradeMutation.mutate()}
-                  disabled={upgradeMutation.isPending}
-                  className="w-full bg-amber-500 hover:bg-amber-400 text-black font-bold"
-                  data-testid="button-become-coach"
-                >
-                  {upgradeMutation.isPending ? "Activating..." : "Activate Coach Mode"}
-                </Button>
-              </div>
+        <div
+          data-testid="card-coach-upgrade"
+          style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.amber}`, padding: 16 }}
+        >
+          <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
+            <div style={{
+              width: 40, height: 40, background: tint(C.amber, 12),
+              border: `1px solid ${tint(C.amber, 20)}`,
+              display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, marginTop: 2,
+            }}>
+              <Ic n="person" sz={18} col={C.amber} />
             </div>
-          </CardContent>
-        </Card>
+            <div style={{ flex: 1 }}>
+              <p style={{ color: C.t1, fontSize: 13, fontWeight: 700, margin: "0 0 2px", fontFamily: "'DM Sans',sans-serif" }}>Become a Coach</p>
+              <p style={{ color: C.t4, fontSize: 10, margin: "0 0 12px", fontFamily: "'DM Sans',sans-serif", lineHeight: 1.5 }}>
+                Turn on coach mode to manage clients, assign programs, and get AI analytics for each person you train.
+              </p>
+              <button
+                onClick={() => upgradeMutation.mutate()}
+                disabled={upgradeMutation.isPending}
+                data-testid="button-become-coach"
+                style={{
+                  width: "100%", padding: "10px 12px", background: C.amber, color: C.void,
+                  border: "none", cursor: upgradeMutation.isPending ? "wait" : "pointer",
+                  fontSize: 12, fontWeight: 700, letterSpacing: 0.6,
+                  textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+                  display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6,
+                  opacity: upgradeMutation.isPending ? 0.7 : 1,
+                }}
+              >
+                {upgradeMutation.isPending ? <Dots color={C.void} /> : "Activate Coach Mode"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
@@ -908,197 +981,254 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
       <SubscriptionCard />
 
       {profile.goalType && (
-        <Card data-testid="card-goal">
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-bold uppercase tracking-wider">Goal</h3>
-              <div className="flex items-center gap-2">
-                {profile.pathway && PATHWAYS[profile.pathway] && (
-                  <Badge
-                    variant="outline"
-                    className="text-[10px] font-bold uppercase tracking-wider border-0"
-                    style={{
-                      backgroundColor: `${PATHWAYS[profile.pathway].color}1F`,
-                      color: PATHWAYS[profile.pathway].color,
-                    }}
-                    data-testid="badge-pathway"
-                  >
-                    {PATHWAYS[profile.pathway].label}
-                  </Badge>
-                )}
-                <Badge variant="secondary" data-testid="badge-goal-type">
-                  {GOAL_LABELS[profile.goalType] || profile.goalType}
-                </Badge>
-              </div>
+        <div
+          data-testid="card-goal"
+          style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.volt}`, padding: 16 }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12, flexWrap: "wrap", gap: 8 }}>
+            <VLabel>Goal</VLabel>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              {profile.pathway && PATHWAYS[profile.pathway] && (
+                <span
+                  data-testid="badge-pathway"
+                  style={{
+                    background: tint(PATHWAYS[profile.pathway].color, 12),
+                    color: PATHWAYS[profile.pathway].color,
+                    padding: "4px 10px", fontSize: 10, fontWeight: 700,
+                    letterSpacing: 1.5, textTransform: "uppercase",
+                    fontFamily: "'DM Sans',sans-serif",
+                  }}
+                >
+                  {PATHWAYS[profile.pathway].label}
+                </span>
+              )}
+              <span
+                data-testid="badge-goal-type"
+                style={{
+                  background: tint(C.volt, 12), color: C.volt,
+                  padding: "4px 10px", fontSize: 10, fontWeight: 700,
+                  letterSpacing: 1.5, textTransform: "uppercase",
+                  fontFamily: "'DM Sans',sans-serif",
+                }}
+              >
+                {GOAL_LABELS[profile.goalType] || profile.goalType}
+              </span>
             </div>
-            {profile.targetWeightLb && (
-              <div className="space-y-2">
-                <div className="flex justify-between text-xs">
-                  <span className="text-muted-foreground">Current: {latestBody?.weight || profile.currentWeightLb} lb</span>
-                  <span className="text-muted-foreground">Target: {profile.targetWeightLb} lb</span>
-                </div>
-                {goalProgress !== null && (
-                  <>
-                    <div className="w-full bg-border rounded-full h-2 relative overflow-hidden">
-                      <div
-                        className="bg-primary h-2 rounded-full transition-all duration-700 ease-out relative overflow-hidden"
-                        style={{ width: `${goalProgress}%` }}
-                        data-testid="progress-goal"
-                      >
-                        <div
-                          aria-hidden
-                          className="absolute inset-y-0 w-1/3"
-                          style={{
-                            background: "linear-gradient(90deg, transparent, rgba(255,255,255,0.45), transparent)",
-                            animation: "volt-progress-shimmer 2.2s ease-in-out infinite",
-                          }}
-                        />
-                      </div>
-                    </div>
-                    <p className="text-xs text-center text-muted-foreground" data-testid="text-goal-progress">
-                      <span key={goalProgress} className="inline-block volt-count-pop tabular-nums">{goalProgress}%</span> progress
-                    </p>
-                  </>
-                )}
+          </div>
+          {profile.targetWeightLb && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: C.t4, fontFamily: "'DM Sans',sans-serif" }}>
+                <span>Current: {latestBody?.weight || profile.currentWeightLb} lb</span>
+                <span>Target: {profile.targetWeightLb} lb</span>
               </div>
-            )}
-          </CardContent>
-        </Card>
+              {goalProgress !== null && (
+                <>
+                  <div data-testid="progress-goal">
+                    <ThinBar pct={goalProgress / 100} color={C.volt} h={4} />
+                  </div>
+                  <p
+                    data-testid="text-goal-progress"
+                    style={{ color: C.t4, fontSize: 11, textAlign: "center", margin: 0, fontFamily: "'DM Sans',sans-serif" }}
+                  >
+                    {goalProgress}% progress
+                  </p>
+                </>
+              )}
+            </div>
+          )}
+        </div>
       )}
 
       {profile.recommendedCalories && (
-        <Card data-testid="card-macros">
-          <CardContent className="p-4">
-            <h3 className="text-sm font-bold uppercase tracking-wider mb-3">Daily Macros</h3>
-            <div className="grid grid-cols-4 gap-2">
-              <div className="text-center">
-                <p className="text-lg font-bold tabular-nums text-primary" data-testid="text-daily-calories">{profile.recommendedCalories}</p>
-                <p className="text-[9px] text-muted-foreground">Calories</p>
+        <div
+          data-testid="card-macros"
+          style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.volt}`, padding: 16 }}
+        >
+          <VLabel style={{ marginBottom: 12 }}>Daily Macros</VLabel>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8 }}>
+            <div style={{ textAlign: "center" }}>
+              <div data-testid="text-daily-calories" style={{ fontVariantNumeric: "tabular-nums" }}>
+                <Num size={22} color={C.volt}>{profile.recommendedCalories}</Num>
               </div>
-              <div className="text-center">
-                <p className="text-lg font-bold tabular-nums" data-testid="text-daily-protein">{profile.recommendedProteinG}g</p>
-                <p className="text-[9px] text-muted-foreground">Protein</p>
-              </div>
-              <div className="text-center">
-                <p className="text-lg font-bold tabular-nums" data-testid="text-daily-carbs">{profile.recommendedCarbsG}g</p>
-                <p className="text-[9px] text-muted-foreground">Carbs</p>
-              </div>
-              <div className="text-center">
-                <p className="text-lg font-bold tabular-nums" data-testid="text-daily-fat">{profile.recommendedFatG}g</p>
-                <p className="text-[9px] text-muted-foreground">Fat</p>
-              </div>
+              <div style={{ color: C.t4, fontSize: 9, marginTop: 4, fontFamily: "'DM Sans',sans-serif", letterSpacing: 1, textTransform: "uppercase" }}>Calories</div>
             </div>
-
-            <div className="mt-3 pt-3 border-t border-border">
-              <div className="flex gap-1 h-3 rounded-full overflow-hidden">
-                {(() => {
-                  const total = (profile.recommendedProteinG || 0) * 4 + (profile.recommendedCarbsG || 0) * 4 + (profile.recommendedFatG || 0) * 9;
-                  const proteinPct = total > 0 ? ((profile.recommendedProteinG || 0) * 4 / total) * 100 : 33;
-                  const carbsPct = total > 0 ? ((profile.recommendedCarbsG || 0) * 4 / total) * 100 : 33;
-                  const fatPct = total > 0 ? ((profile.recommendedFatG || 0) * 9 / total) * 100 : 34;
-                  return (
-                    <>
-                      <div className="bg-[var(--volt)] text-black rounded-l-full" style={{ width: `${proteinPct}%` }} />
-                      <div className="bg-green-500" style={{ width: `${carbsPct}%` }} />
-                      <div className="bg-yellow-500 rounded-r-full" style={{ width: `${fatPct}%` }} />
-                    </>
-                  );
-                })()}
+            <div style={{ textAlign: "center" }}>
+              <div data-testid="text-daily-protein" style={{ fontVariantNumeric: "tabular-nums" }}>
+                <Num size={22} color={C.t1}>{profile.recommendedProteinG}g</Num>
               </div>
-              <div className="flex justify-between text-[9px] text-muted-foreground mt-1">
-                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[var(--volt)] text-black" /> Protein</span>
-                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-green-500" /> Carbs</span>
-                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-yellow-500" /> Fat</span>
-              </div>
+              <div style={{ color: C.t4, fontSize: 9, marginTop: 4, fontFamily: "'DM Sans',sans-serif", letterSpacing: 1, textTransform: "uppercase" }}>Protein</div>
             </div>
-          </CardContent>
-        </Card>
+            <div style={{ textAlign: "center" }}>
+              <div data-testid="text-daily-carbs" style={{ fontVariantNumeric: "tabular-nums" }}>
+                <Num size={22} color={C.t1}>{profile.recommendedCarbsG}g</Num>
+              </div>
+              <div style={{ color: C.t4, fontSize: 9, marginTop: 4, fontFamily: "'DM Sans',sans-serif", letterSpacing: 1, textTransform: "uppercase" }}>Carbs</div>
+            </div>
+            <div style={{ textAlign: "center" }}>
+              <div data-testid="text-daily-fat" style={{ fontVariantNumeric: "tabular-nums" }}>
+                <Num size={22} color={C.t1}>{profile.recommendedFatG}g</Num>
+              </div>
+              <div style={{ color: C.t4, fontSize: 9, marginTop: 4, fontFamily: "'DM Sans',sans-serif", letterSpacing: 1, textTransform: "uppercase" }}>Fat</div>
+            </div>
+          </div>
+          <div style={{ marginTop: 14, paddingTop: 12, borderTop: `1px solid ${C.seam}` }}>
+            <div style={{ display: "flex", height: 4, overflow: "hidden" }}>
+              {(() => {
+                const total = (profile.recommendedProteinG || 0) * 4 + (profile.recommendedCarbsG || 0) * 4 + (profile.recommendedFatG || 0) * 9;
+                const proteinPct = total > 0 ? ((profile.recommendedProteinG || 0) * 4 / total) * 100 : 33;
+                const carbsPct = total > 0 ? ((profile.recommendedCarbsG || 0) * 4 / total) * 100 : 33;
+                const fatPct = total > 0 ? ((profile.recommendedFatG || 0) * 9 / total) * 100 : 34;
+                return (
+                  <>
+                    <div style={{ background: C.volt, width: `${proteinPct}%` }} />
+                    <div style={{ background: C.emerald, width: `${carbsPct}%` }} />
+                    <div style={{ background: C.amber, width: `${fatPct}%` }} />
+                  </>
+                );
+              })()}
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 9, color: C.t4, marginTop: 6, fontFamily: "'DM Sans',sans-serif" }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><span style={{ width: 8, height: 8, background: C.volt, display: "inline-block" }} /> Protein</span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><span style={{ width: 8, height: 8, background: C.emerald, display: "inline-block" }} /> Carbs</span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><span style={{ width: 8, height: 8, background: C.amber, display: "inline-block" }} /> Fat</span>
+            </div>
+          </div>
+        </div>
       )}
 
       {recommendedProgram && (
-        <Card className="hover-elevate cursor-pointer" onClick={() => setLocation("/programs")} data-testid="card-rec-program">
-          <CardContent className="p-4">
-            <h3 className="text-sm font-bold uppercase tracking-wider mb-2">Recommended Program</h3>
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-                <Dumbbell className="h-5 w-5 text-primary" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium">{recommendedProgram.name}</p>
-                <p className="text-[10px] text-muted-foreground">{recommendedProgram.daysPerWeek}x/week &middot; {recommendedProgram.totalWeeks} weeks</p>
-              </div>
-              <ChevronRight className="h-4 w-4 text-muted-foreground" />
+        <button
+          onClick={() => setLocation("/programs")}
+          data-testid="card-rec-program"
+          style={{
+            display: "block", width: "100%", textAlign: "left",
+            background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.volt}`,
+            padding: 14, cursor: "pointer",
+          }}
+        >
+          <VLabel style={{ marginBottom: 10 }}>Recommended Program</VLabel>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <div style={{
+              width: 40, height: 40, background: tint(C.volt, 12),
+              border: `1px solid ${tint(C.volt, 20)}`,
+              display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+            }}>
+              <Ic n="trophy" sz={18} col={C.volt} />
             </div>
-          </CardContent>
-        </Card>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <p style={{ color: C.t1, fontSize: 13, fontWeight: 600, margin: 0, fontFamily: "'DM Sans',sans-serif" }}>{recommendedProgram.name}</p>
+              <p style={{ color: C.t4, fontSize: 10, margin: "2px 0 0", fontFamily: "'DM Sans',sans-serif" }}>{recommendedProgram.daysPerWeek}x/week &middot; {recommendedProgram.totalWeeks} weeks</p>
+            </div>
+            <Ic n="chevR" sz={14} col={C.t4} />
+          </div>
+        </button>
       )}
 
       {latestBody && (
-        <Card className="hover-elevate cursor-pointer" onClick={() => setLocation("/body")} data-testid="card-body-summary">
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="text-sm font-bold uppercase tracking-wider">Body Composition</h3>
-              <ChevronRight className="h-4 w-4 text-muted-foreground" />
-            </div>
-            <div className="grid grid-cols-3 gap-3">
-              {latestBody.weight && (
-                <div className="text-center">
-                  <p className="text-lg font-bold tabular-nums" data-testid="text-body-weight">{latestBody.weight}</p>
-                  <p className="text-[9px] text-muted-foreground">lbs</p>
+        <button
+          onClick={() => setLocation("/body")}
+          data-testid="card-body-summary"
+          style={{
+            display: "block", width: "100%", textAlign: "left",
+            background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.sapphire}`,
+            padding: 16, cursor: "pointer",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+            <VLabel>Body Composition</VLabel>
+            <Ic n="chevR" sz={14} col={C.t4} />
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
+            {latestBody.weight && (
+              <div style={{ textAlign: "center" }}>
+                <div data-testid="text-body-weight" style={{ fontVariantNumeric: "tabular-nums" }}>
+                  <Num size={22} color={C.sapphire}>{latestBody.weight}</Num>
                 </div>
-              )}
-              {latestBody.bodyFatPercent && (
-                <div className="text-center">
-                  <p className="text-lg font-bold tabular-nums" data-testid="text-body-fat">{latestBody.bodyFatPercent}%</p>
-                  <p className="text-[9px] text-muted-foreground">Body Fat</p>
+                <div style={{ color: C.t4, fontSize: 9, marginTop: 4, fontFamily: "'DM Sans',sans-serif", letterSpacing: 1, textTransform: "uppercase" }}>lbs</div>
+              </div>
+            )}
+            {latestBody.bodyFatPercent && (
+              <div style={{ textAlign: "center" }}>
+                <div data-testid="text-body-fat" style={{ fontVariantNumeric: "tabular-nums" }}>
+                  <Num size={22} color={C.sapphire}>{latestBody.bodyFatPercent}%</Num>
                 </div>
-              )}
-              {latestBody.weight && latestBody.bodyFatPercent && (
-                <div className="text-center">
-                  <p className="text-lg font-bold tabular-nums" data-testid="text-body-lean">
-                    {(latestBody.weight * (1 - latestBody.bodyFatPercent / 100)).toFixed(1)}
-                  </p>
-                  <p className="text-[9px] text-muted-foreground">Lean Mass</p>
+                <div style={{ color: C.t4, fontSize: 9, marginTop: 4, fontFamily: "'DM Sans',sans-serif", letterSpacing: 1, textTransform: "uppercase" }}>Body Fat</div>
+              </div>
+            )}
+            {latestBody.weight && latestBody.bodyFatPercent && (
+              <div style={{ textAlign: "center" }}>
+                <div data-testid="text-body-lean" style={{ fontVariantNumeric: "tabular-nums" }}>
+                  <Num size={22} color={C.sapphire}>{(latestBody.weight * (1 - latestBody.bodyFatPercent / 100)).toFixed(1)}</Num>
                 </div>
-              )}
-            </div>
-          </CardContent>
-        </Card>
+                <div style={{ color: C.t4, fontSize: 9, marginTop: 4, fontFamily: "'DM Sans',sans-serif", letterSpacing: 1, textTransform: "uppercase" }}>Lean Mass</div>
+              </div>
+            )}
+          </div>
+        </button>
       )}
 
-      {saturation && saturation.current && (
-        <Card className="hover-elevate cursor-pointer" onClick={() => setLocation("/creatine")} data-testid="card-creatine-summary">
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="text-sm font-bold uppercase tracking-wider">Creatine Status</h3>
-              <ChevronRight className="h-4 w-4 text-muted-foreground" />
+      {saturation && saturation.current && (() => {
+        const colorStr: string = saturation.status?.color || "";
+        const statusColor =
+          /green|emerald/i.test(colorStr) ? C.emerald
+          : /yellow|amber|orange/i.test(colorStr) ? C.amber
+          : /red|crimson|rose/i.test(colorStr) ? C.crimson
+          : /blue|cyan|sapphire/i.test(colorStr) ? C.sapphire
+          : /purple|violet|orchid|pink/i.test(colorStr) ? C.orchid
+          : C.volt;
+        return (
+          <button
+            onClick={() => setLocation("/creatine")}
+            data-testid="card-creatine-summary"
+            style={{
+              display: "block", width: "100%", textAlign: "left",
+              background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.volt}`,
+              padding: 16, cursor: "pointer",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+              <VLabel>Creatine Status</VLabel>
+              <Ic n="chevR" sz={14} col={C.t4} />
             </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="text-center">
-                <Dumbbell className="h-4 w-4 mx-auto mb-1 text-blue-400" />
-                <p className="text-lg font-bold tabular-nums" data-testid="text-creatine-muscle">
-                  {Math.round(saturation.current.muscle)}%
-                </p>
-                <p className="text-[9px] text-muted-foreground">Muscle</p>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 16 }}>
+              <div style={{ textAlign: "center" }}>
+                <div style={{ display: "flex", justifyContent: "center", marginBottom: 6 }}>
+                  <Ic n="trophy" sz={14} col={C.sapphire} />
+                </div>
+                <div data-testid="text-creatine-muscle" style={{ fontVariantNumeric: "tabular-nums" }}>
+                  <Num size={22} color={C.t1}>{Math.round(saturation.current.muscle)}%</Num>
+                </div>
+                <div style={{ color: C.t4, fontSize: 9, marginTop: 4, fontFamily: "'DM Sans',sans-serif", letterSpacing: 1, textTransform: "uppercase" }}>Muscle</div>
               </div>
-              <div className="text-center">
-                <Brain className="h-4 w-4 mx-auto mb-1 text-purple-400" />
-                <p className="text-lg font-bold tabular-nums" data-testid="text-creatine-brain">
-                  {Math.round(saturation.current.brain)}%
-                </p>
-                <p className="text-[9px] text-muted-foreground">Brain</p>
+              <div style={{ textAlign: "center" }}>
+                <div style={{ display: "flex", justifyContent: "center", marginBottom: 6 }}>
+                  <Ic n="cpu" sz={14} col={C.orchid} />
+                </div>
+                <div data-testid="text-creatine-brain" style={{ fontVariantNumeric: "tabular-nums" }}>
+                  <Num size={22} color={C.t1}>{Math.round(saturation.current.brain)}%</Num>
+                </div>
+                <div style={{ color: C.t4, fontSize: 9, marginTop: 4, fontFamily: "'DM Sans',sans-serif", letterSpacing: 1, textTransform: "uppercase" }}>Brain</div>
               </div>
             </div>
             {saturation.status && (
-              <div className="mt-2 text-center">
-                <Badge variant="secondary" className={`text-[10px] ${saturation.status.color}`} data-testid="badge-creatine-status">
+              <div style={{ marginTop: 12, textAlign: "center" }}>
+                <span
+                  data-testid="badge-creatine-status"
+                  style={{
+                    display: "inline-block",
+                    background: tint(statusColor, 12), color: statusColor,
+                    padding: "4px 8px", fontSize: 10, fontWeight: 700,
+                    letterSpacing: 1.5, textTransform: "uppercase",
+                    fontFamily: "'DM Sans',sans-serif",
+                  }}
+                >
                   {saturation.status.label}
-                </Badge>
+                </span>
               </div>
             )}
-          </CardContent>
-        </Card>
-      )}
+          </button>
+        );
+      })()}
 
       <CoachSection />
 

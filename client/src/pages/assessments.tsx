@@ -1,8 +1,6 @@
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -11,10 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useLocation } from "wouter";
-import {
-  ArrowLeft, ClipboardCheck, Activity, HeartPulse, Target,
-  Ruler, Accessibility, ShieldAlert, Check, AlertTriangle, RefreshCw
-} from "lucide-react";
+import { C, Ic, Label as Eyebrow, Num, Dots, tint } from "@/lib/volt";
 
 type AssessmentType = "nasm_opt" | "fms" | "parq_plus" | "y_balance" | "rom" | "adaptive";
 
@@ -36,13 +31,13 @@ interface ClinicalAssessment {
   updatedAt: string | null;
 }
 
-const ASSESSMENT_META: Record<AssessmentType, { label: string; tagline: string; icon: typeof ClipboardCheck; color: string }> = {
-  parq_plus: { label: "PAR-Q+", tagline: "Physical Activity Readiness", icon: HeartPulse, color: "text-rose-400" },
-  nasm_opt: { label: "NASM OPT Postural", tagline: "Static & dynamic posture screen", icon: ClipboardCheck, color: "text-purple-400" },
-  fms: { label: "Functional Movement Screen", tagline: "7 movement patterns, scored 0–3", icon: Activity, color: "text-cyan-400" },
-  y_balance: { label: "Y-Balance Test", tagline: "Anterior, posteromedial, posterolateral", icon: Target, color: "text-amber-400" },
-  rom: { label: "Range of Motion", tagline: "Joint-by-joint goniometry", icon: Ruler, color: "text-emerald-400" },
-  adaptive: { label: "Disability / Adaptive", tagline: "Classification & accommodations", icon: Accessibility, color: "text-indigo-400" },
+const ASSESSMENT_META: Record<AssessmentType, { label: string; tagline: string; icon: string; color: string }> = {
+  parq_plus: { label: "PAR-Q+", tagline: "Physical Activity Readiness", icon: "heart", color: C.crimson },
+  nasm_opt: { label: "NASM OPT Postural", tagline: "Static & dynamic posture screen", icon: "check", color: C.orchid },
+  fms: { label: "Functional Movement Screen", tagline: "7 movement patterns, scored 0–3", icon: "activity", color: C.sapphire },
+  y_balance: { label: "Y-Balance Test", tagline: "Anterior, posteromedial, posterolateral", icon: "trend", color: C.amber },
+  rom: { label: "Range of Motion", tagline: "Joint-by-joint goniometry", icon: "ruler", color: C.emerald },
+  adaptive: { label: "Disability / Adaptive", tagline: "Classification & accommodations", icon: "person", color: C.orchid },
 };
 
 const ORDER: AssessmentType[] = ["parq_plus", "nasm_opt", "fms", "y_balance", "rom", "adaptive"];
@@ -50,11 +45,19 @@ const ORDER: AssessmentType[] = ["parq_plus", "nasm_opt", "fms", "y_balance", "r
 function Disclaimer() {
   return (
     <div
-      className="rounded-md border border-amber-500/30 bg-amber-500/5 p-3 flex gap-2 items-start"
       data-testid="banner-disclaimer"
+      style={{
+        background: C.ink2,
+        border: `1px solid ${C.seam}`,
+        borderLeft: `2px solid ${C.amber}`,
+        padding: 12,
+        display: "flex",
+        gap: 10,
+        alignItems: "flex-start",
+      }}
     >
-      <ShieldAlert className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
-      <p className="text-[11px] text-amber-200/90 leading-relaxed">
+      <Ic n="activity" sz={14} col={C.amber} />
+      <p style={{ color: tint(C.amber, 90), fontSize: 11, lineHeight: 1.5, margin: 0 }}>
         VOLT is a coaching platform, <strong>not a medical provider</strong>. These assessments are
         screening tools — they are not a diagnosis. Consult a licensed physician or physical therapist
         before starting a new program if you have any health concerns.
@@ -96,11 +99,13 @@ export default function AssessmentsPage() {
     <div className="p-4 pb-24 max-w-lg mx-auto" data-testid="page-assessments">
       <div className="flex items-center gap-3 mb-5 pt-2">
         <Button variant="ghost" size="icon" onClick={() => setLocation("/profile")} data-testid="button-back">
-          <ArrowLeft className="h-5 w-5" />
+          <Ic n="arrow" sz={18} col={C.t2} sx={{ transform: "rotate(180deg)" }} />
         </Button>
         <div>
-          <h1 className="text-xl font-bold">Assessments</h1>
-          <p className="text-xs text-muted-foreground">Clinical screening to personalize your plan</p>
+          <h1 style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 22, fontWeight: 700, lineHeight: 1, margin: 0 }}>
+            Assessments
+          </h1>
+          <p style={{ color: C.t4, fontSize: 11, marginTop: 4 }}>Clinical screening to personalize your plan</p>
         </div>
       </div>
 
@@ -108,46 +113,71 @@ export default function AssessmentsPage() {
         <Disclaimer />
       </div>
 
-      <div className="space-y-2.5">
+      <div style={{ background: C.seam, display: "flex", flexDirection: "column", gap: 1 }}>
         {ORDER.map(type => {
           const meta = ASSESSMENT_META[type];
           const a = assessments?.find(x => x.assessmentType === type);
-          const Icon = meta.icon;
           const status =
             !a ? "Not started" :
             a.status === "needs_reassessment" ? "Needs re-assessment" :
             a.hasDisqualifier && !a.acknowledgedByCoach ? "Flagged — awaiting coach" :
             "Complete";
           const statusColor =
-            !a ? "text-muted-foreground" :
-            a.status === "needs_reassessment" ? "text-amber-400" :
-            a.hasDisqualifier && !a.acknowledgedByCoach ? "text-rose-400" :
-            "text-emerald-400";
+            !a ? C.t4 :
+            a.status === "needs_reassessment" ? C.amber :
+            a.hasDisqualifier && !a.acknowledgedByCoach ? C.crimson :
+            C.emerald;
           return (
             <button
               key={type}
               onClick={() => setActiveType(type)}
-              className="w-full text-left rounded-xl border border-border/60 bg-card p-3.5 hover-elevate transition-all"
               data-testid={`button-open-${type}`}
+              style={{
+                width: "100%",
+                textAlign: "left",
+                background: C.ink2,
+                border: "none",
+                borderLeft: `2px solid ${meta.color}`,
+                padding: 14,
+                cursor: "pointer",
+              }}
             >
-              <div className="flex items-start gap-3">
-                <div className={`w-9 h-9 rounded-lg bg-muted/40 flex items-center justify-center shrink-0 ${meta.color}`}>
-                  <Icon className="h-4.5 w-4.5" />
+              <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
+                <div style={{
+                  width: 36, height: 36,
+                  background: tint(meta.color, 13),
+                  border: `1px solid ${tint(meta.color, 26)}`,
+                  display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+                }}>
+                  <Ic n={meta.icon} sz={16} col={meta.color} />
                 </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between gap-2 mb-0.5">
-                    <span className="text-sm font-bold">{meta.label}</span>
-                    <span className={`text-[10px] font-semibold uppercase tracking-wider ${statusColor}`} data-testid={`text-status-${type}`}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 4 }}>
+                    <span style={{ color: C.t1, fontSize: 13, fontWeight: 700 }}>{meta.label}</span>
+                    <span
+                      data-testid={`text-status-${type}`}
+                      style={{ color: statusColor, fontSize: 9, fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif" }}
+                    >
                       {status}
                     </span>
                   </div>
-                  <p className="text-[11px] text-muted-foreground">{meta.tagline}</p>
+                  <p style={{ color: C.t4, fontSize: 11, margin: 0 }}>{meta.tagline}</p>
                   {a?.contraindications?.length ? (
-                    <div className="flex flex-wrap gap-1 mt-1.5">
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 8 }}>
                       {a.contraindications.slice(0, 3).map((c, i) => (
-                        <Badge key={i} variant="outline" className="text-[9px] px-1.5 py-0 border-amber-500/40 text-amber-300">
+                        <span
+                          key={i}
+                          style={{
+                            fontSize: 9,
+                            padding: "2px 6px",
+                            border: `1px solid ${tint(C.amber, 40)}`,
+                            color: tint(C.amber, 90),
+                            background: tint(C.amber, 8),
+                            letterSpacing: 0.5,
+                          }}
+                        >
                           {c}
-                        </Badge>
+                        </span>
                       ))}
                     </div>
                   ) : null}
@@ -186,11 +216,13 @@ function AssessmentForm({ type, existing, onClose }: {
     <div className="p-4 pb-24 max-w-lg mx-auto" data-testid={`form-${type}`}>
       <div className="flex items-center gap-3 mb-4 pt-2">
         <Button variant="ghost" size="icon" onClick={onClose} data-testid="button-back-hub">
-          <ArrowLeft className="h-5 w-5" />
+          <Ic n="arrow" sz={18} col={C.t2} sx={{ transform: "rotate(180deg)" }} />
         </Button>
         <div>
-          <h1 className="text-xl font-bold">{meta.label}</h1>
-          <p className="text-xs text-muted-foreground">{meta.tagline}</p>
+          <h1 style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 22, fontWeight: 700, lineHeight: 1, margin: 0 }}>
+            {meta.label}
+          </h1>
+          <p style={{ color: C.t4, fontSize: 11, marginTop: 4 }}>{meta.tagline}</p>
         </div>
       </div>
 
@@ -218,6 +250,22 @@ interface FormProps {
   existing: ClinicalAssessment | null;
   onSubmit: (p: SubmitPayload) => void;
   saving: boolean;
+}
+
+const flatPanelStyle = {
+  background: C.ink2,
+  border: `1px solid ${C.seam}`,
+  padding: 12,
+} as const;
+
+function SaveLabel({ saving, label }: { saving: boolean; label: string }) {
+  if (!saving) return <>{label}</>;
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+      <Dots color="#000" size={5} />
+      <span>Saving</span>
+    </span>
+  );
 }
 
 // ─── PAR-Q+ ─────────────────────────────────────────────────────────────────
@@ -261,10 +309,12 @@ function ParQPlusForm({ existing, onSubmit, saving }: FormProps) {
 
   return (
     <div className="space-y-3">
-      {PARQ_QUESTIONS.map((q, i) => (
-        <Card key={q.id} data-testid={`row-parq-${q.id}`}>
-          <CardContent className="p-3 space-y-2">
-            <p className="text-xs leading-relaxed"><span className="font-bold mr-1">Q{i + 1}.</span>{q.text}</p>
+      <div style={{ background: C.seam, display: "flex", flexDirection: "column", gap: 1 }}>
+        {PARQ_QUESTIONS.map((q, i) => (
+          <div key={q.id} data-testid={`row-parq-${q.id}`} style={{ background: C.ink2, padding: 12 }}>
+            <p style={{ fontSize: 12, lineHeight: 1.5, color: C.t2, margin: 0, marginBottom: 8 }}>
+              <span style={{ color: C.volt, fontWeight: 700, marginRight: 4 }}>Q{i + 1}.</span>{q.text}
+            </p>
             <div className="flex gap-2">
               <Button
                 size="sm"
@@ -281,12 +331,12 @@ function ParQPlusForm({ existing, onSubmit, saving }: FormProps) {
                 data-testid={`button-parq-${q.id}-yes`}
               >Yes</Button>
             </div>
-          </CardContent>
-        </Card>
-      ))}
+          </div>
+        ))}
+      </div>
 
       <div className="space-y-1.5">
-        <Label className="text-xs">Additional notes (optional)</Label>
+        <Eyebrow>Additional notes (optional)</Eyebrow>
         <Textarea
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
@@ -297,9 +347,20 @@ function ParQPlusForm({ existing, onSubmit, saving }: FormProps) {
       </div>
 
       {hasDisqualifier && (
-        <div className="rounded-md border border-rose-500/40 bg-rose-500/10 p-3 flex gap-2 items-start" data-testid="banner-parq-flagged">
-          <AlertTriangle className="h-4 w-4 text-rose-400 shrink-0 mt-0.5" />
-          <p className="text-[11px] text-rose-200 leading-relaxed">
+        <div
+          data-testid="banner-parq-flagged"
+          style={{
+            background: C.ink2,
+            border: `1px solid ${C.seam}`,
+            borderLeft: `2px solid ${C.crimson}`,
+            padding: 12,
+            display: "flex",
+            gap: 10,
+            alignItems: "flex-start",
+          }}
+        >
+          <Ic n="activity" sz={14} col={C.crimson} />
+          <p style={{ color: tint(C.crimson, 90), fontSize: 11, lineHeight: 1.5, margin: 0 }}>
             You answered <strong>YES</strong> to {yesCount} question(s). Program generation will be paused
             until your coach acknowledges medical clearance. Please consult your physician before starting.
           </p>
@@ -312,7 +373,7 @@ function ParQPlusForm({ existing, onSubmit, saving }: FormProps) {
         disabled={!allAnswered || saving}
         data-testid="button-submit-parq"
       >
-        {saving ? "Saving..." : "Save PAR-Q+"}
+        <SaveLabel saving={saving} label="Save PAR-Q+" />
       </Button>
     </div>
   );
@@ -332,7 +393,9 @@ function NasmOptForm({ existing, onSubmit, saving }: FormProps) {
   const [checks, setChecks] = useState<Record<string, boolean>>(
     () => Object.fromEntries(NASM_CHECKS.map(c => [c.id, !!existing?.resultJson?.[c.id]]))
   );
-  const [notes, setNotes] = useState<string>(existing?.resultJson?.notes ?? "");
+  const [notes, setNotes] = useState<string>(
+    typeof existing?.resultJson?.notes === "string" ? existing.resultJson.notes : ""
+  );
 
   const handleSubmit = () => {
     const flagged = NASM_CHECKS.filter(c => checks[c.id]);
@@ -345,32 +408,48 @@ function NasmOptForm({ existing, onSubmit, saving }: FormProps) {
 
   return (
     <div className="space-y-3">
-      <p className="text-[11px] text-muted-foreground">
+      <p style={{ fontSize: 11, color: C.t4, margin: 0 }}>
         Perform an overhead squat in front of a mirror. Tick any compensation you observe.
       </p>
-      {NASM_CHECKS.map(c => (
-        <button
-          key={c.id}
-          onClick={() => setChecks({ ...checks, [c.id]: !checks[c.id] })}
-          className={`w-full text-left rounded-lg border p-3 transition-all ${
-            checks[c.id] ? "border-amber-500/50 bg-amber-500/10" : "border-border bg-card"
-          }`}
-          data-testid={`button-nasm-${c.id}`}
-        >
-          <div className="flex items-center gap-2">
-            <div className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${checks[c.id] ? "bg-amber-400 border-amber-400" : "border-border"}`}>
-              {checks[c.id] && <Check className="h-3 w-3 text-black" />}
-            </div>
-            <span className="text-xs">{c.text}</span>
-          </div>
-        </button>
-      ))}
+      <div style={{ background: C.seam, display: "flex", flexDirection: "column", gap: 1 }}>
+        {NASM_CHECKS.map(c => {
+          const checked = !!checks[c.id];
+          return (
+            <button
+              key={c.id}
+              onClick={() => setChecks({ ...checks, [c.id]: !checked })}
+              data-testid={`button-nasm-${c.id}`}
+              style={{
+                width: "100%",
+                textAlign: "left",
+                background: checked ? tint(C.amber, 10) : C.ink2,
+                borderLeft: checked ? `2px solid ${C.amber}` : `2px solid transparent`,
+                border: "none",
+                padding: 12,
+                cursor: "pointer",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <div style={{
+                  width: 16, height: 16,
+                  background: checked ? C.amber : "transparent",
+                  border: `1px solid ${checked ? C.amber : C.seam}`,
+                  display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+                }}>
+                  {checked && <Ic n="check" sz={11} col="#000" />}
+                </div>
+                <span style={{ fontSize: 12, color: C.t2 }}>{c.text}</span>
+              </div>
+            </button>
+          );
+        })}
+      </div>
       <div className="space-y-1.5">
-        <Label className="text-xs">Notes</Label>
+        <Eyebrow>Notes</Eyebrow>
         <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} className="text-sm" data-testid="input-nasm-notes" />
       </div>
       <Button className="w-full" onClick={handleSubmit} disabled={saving} data-testid="button-submit-nasm">
-        {saving ? "Saving..." : "Save NASM OPT"}
+        <SaveLabel saving={saving} label="Save NASM OPT" />
       </Button>
     </div>
   );
@@ -415,15 +494,19 @@ function FmsForm({ existing, onSubmit, saving }: FormProps) {
 
   return (
     <div className="space-y-3">
-      <p className="text-[11px] text-muted-foreground">
+      <p style={{ fontSize: 11, color: C.t4, margin: 0 }}>
         Score each pattern 0–3 (0 = pain, 1 = unable, 2 = compensated, 3 = clean). Total /21.
       </p>
-      {FMS_PATTERNS.map(p => (
-        <Card key={p} data-testid={`row-fms-${p.replace(/\s+/g, "-").toLowerCase()}`}>
-          <CardContent className="p-3 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold">{p}</span>
-              <span className="text-[10px] text-muted-foreground">Score: {scores[p]}</span>
+      <div style={{ background: C.seam, display: "flex", flexDirection: "column", gap: 1 }}>
+        {FMS_PATTERNS.map(p => (
+          <div
+            key={p}
+            data-testid={`row-fms-${p.replace(/\s+/g, "-").toLowerCase()}`}
+            style={{ background: C.ink2, padding: 12 }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+              <span style={{ fontSize: 12, fontWeight: 600, color: C.t1 }}>{p}</span>
+              <span style={{ fontSize: 10, color: C.t4 }}>Score: {scores[p]}</span>
             </div>
             <div className="flex gap-1">
               {[0, 1, 2, 3].map(v => (
@@ -440,7 +523,7 @@ function FmsForm({ existing, onSubmit, saving }: FormProps) {
                 >{v}</Button>
               ))}
             </div>
-            <label className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+            <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 10, color: C.t4, marginTop: 8 }}>
               <input
                 type="checkbox"
                 checked={pain[p]}
@@ -449,15 +532,25 @@ function FmsForm({ existing, onSubmit, saving }: FormProps) {
               />
               Pain during this pattern
             </label>
-          </CardContent>
-        </Card>
-      ))}
-      <Card><CardContent className="p-3 flex items-center justify-between">
-        <span className="text-xs font-semibold">Total Score</span>
-        <span className="text-base font-bold tabular-nums" data-testid="text-fms-total">{total} / 21</span>
-      </CardContent></Card>
+          </div>
+        ))}
+      </div>
+      <div style={{
+        background: C.ink2,
+        border: `1px solid ${C.seam}`,
+        borderLeft: `2px solid ${C.volt}`,
+        padding: 12,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+      }}>
+        <Eyebrow>Total Score</Eyebrow>
+        <div data-testid="text-fms-total" style={{ fontVariantNumeric: "tabular-nums" }}>
+          <Num size={22} color={C.volt} unit={`/ 21`} unitSize={11}>{total}</Num>
+        </div>
+      </div>
       <Button className="w-full" onClick={handleSubmit} disabled={saving} data-testid="button-submit-fms">
-        {saving ? "Saving..." : "Save FMS"}
+        <SaveLabel saving={saving} label="Save FMS" />
       </Button>
     </div>
   );
@@ -509,7 +602,7 @@ function YBalanceForm({ existing, onSubmit, saving }: FormProps) {
 
   return (
     <div className="space-y-3">
-      <p className="text-[11px] text-muted-foreground">
+      <p style={{ fontSize: 11, color: C.t4, margin: 0 }}>
         Reach distances in cm for each direction, both legs (asymmetry ≥4 cm flags injury risk).
       </p>
       <div className="space-y-1.5">
@@ -522,29 +615,41 @@ function YBalanceForm({ existing, onSubmit, saving }: FormProps) {
           data-testid="input-yb-limb-length"
         />
       </div>
-      {YB_DIRECTIONS.map(([k, label]) => (
-        <Card key={k}><CardContent className="p-3 space-y-2" data-testid={`row-yb-${k}`}>
-          <span className="text-xs font-semibold">{label}</span>
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <Label className="text-[10px]">Left (cm)</Label>
-              <Input type="number" value={left[k]} onChange={(e) => setLeft({ ...left, [k]: e.target.value })} data-testid={`input-yb-${k}-left`} />
+      <div style={{ background: C.seam, display: "flex", flexDirection: "column", gap: 1 }}>
+        {YB_DIRECTIONS.map(([k, label]) => (
+          <div key={k} data-testid={`row-yb-${k}`} style={{ background: C.ink2, padding: 12 }}>
+            <div style={{ marginBottom: 8 }}>
+              <span style={{ fontSize: 12, fontWeight: 600, color: C.t1 }}>{label}</span>
             </div>
-            <div>
-              <Label className="text-[10px]">Right (cm)</Label>
-              <Input type="number" value={right[k]} onChange={(e) => setRight({ ...right, [k]: e.target.value })} data-testid={`input-yb-${k}-right`} />
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <Label className="text-[10px]">Left (cm)</Label>
+                <Input type="number" value={left[k]} onChange={(e) => setLeft({ ...left, [k]: e.target.value })} data-testid={`input-yb-${k}-left`} />
+              </div>
+              <div>
+                <Label className="text-[10px]">Right (cm)</Label>
+                <Input type="number" value={right[k]} onChange={(e) => setRight({ ...right, [k]: e.target.value })} data-testid={`input-yb-${k}-right`} />
+              </div>
             </div>
           </div>
-        </CardContent></Card>
-      ))}
-      <Card><CardContent className="p-3 flex items-center justify-between">
-        <span className="text-xs font-semibold">Max L/R Asymmetry</span>
-        <span className={`text-base font-bold tabular-nums ${asymmetry >= 4 ? "text-amber-400" : ""}`} data-testid="text-yb-asymmetry">
-          {asymmetry.toFixed(1)} cm
-        </span>
-      </CardContent></Card>
+        ))}
+      </div>
+      <div style={{
+        background: C.ink2,
+        border: `1px solid ${C.seam}`,
+        borderLeft: `2px solid ${asymmetry >= 4 ? C.amber : C.emerald}`,
+        padding: 12,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+      }}>
+        <Eyebrow>Max L/R Asymmetry</Eyebrow>
+        <div data-testid="text-yb-asymmetry" style={{ fontVariantNumeric: "tabular-nums" }}>
+          <Num size={22} color={asymmetry >= 4 ? C.amber : C.t1} unit="cm" unitSize={11}>{asymmetry.toFixed(1)}</Num>
+        </div>
+      </div>
       <Button className="w-full" onClick={handleSubmit} disabled={saving} data-testid="button-submit-yb">
-        {saving ? "Saving..." : "Save Y-Balance"}
+        <SaveLabel saving={saving} label="Save Y-Balance" />
       </Button>
     </div>
   );
@@ -585,27 +690,31 @@ function RomForm({ existing, onSubmit, saving }: FormProps) {
 
   return (
     <div className="space-y-3">
-      <p className="text-[11px] text-muted-foreground">
+      <p style={{ fontSize: 11, color: C.t4, margin: 0 }}>
         Enter measured angles in degrees. Values below 75% of normal will flag a contraindication.
       </p>
-      {ROM_JOINTS.map(j => (
-        <div key={j.id} className="grid grid-cols-3 gap-2 items-center">
-          <Label className="text-[11px] col-span-2">{j.label}</Label>
-          <div className="flex items-center gap-1.5">
-            <Input
-              type="number"
-              value={values[j.id]}
-              onChange={(e) => setValues({ ...values, [j.id]: e.target.value })}
-              placeholder={String(j.normal)}
-              className="h-8 text-xs"
-              data-testid={`input-rom-${j.id}`}
-            />
-            <span className="text-[10px] text-muted-foreground">/{j.normal}°</span>
-          </div>
+      <div style={flatPanelStyle}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {ROM_JOINTS.map(j => (
+            <div key={j.id} className="grid grid-cols-3 gap-2 items-center">
+              <Label className="text-[11px] col-span-2">{j.label}</Label>
+              <div className="flex items-center gap-1.5">
+                <Input
+                  type="number"
+                  value={values[j.id]}
+                  onChange={(e) => setValues({ ...values, [j.id]: e.target.value })}
+                  placeholder={String(j.normal)}
+                  className="h-8 text-xs"
+                  data-testid={`input-rom-${j.id}`}
+                />
+                <span style={{ fontSize: 10, color: C.t4 }}>/{j.normal}°</span>
+              </div>
+            </div>
+          ))}
         </div>
-      ))}
+      </div>
       <Button className="w-full" onClick={handleSubmit} disabled={saving} data-testid="button-submit-rom">
-        {saving ? "Saving..." : "Save ROM"}
+        <SaveLabel saving={saving} label="Save ROM" />
       </Button>
     </div>
   );
@@ -652,48 +761,52 @@ function AdaptiveForm({ existing, onSubmit, saving }: FormProps) {
 
   return (
     <div className="space-y-3">
-      <div className="space-y-1.5">
-        <Label className="text-xs">Classification</Label>
-        <Select value={classification} onValueChange={setClassification}>
-          <SelectTrigger data-testid="select-adaptive-classification"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            {ADAPTIVE_CLASSES.map(c => (
-              <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      <div className="space-y-1.5">
-        <Label className="text-xs">Required accommodations</Label>
-        <Textarea
-          value={accommodations}
-          onChange={(e) => setAccommodations(e.target.value)}
-          placeholder="e.g. Seated alternatives, no overhead loading…"
-          rows={2}
-          className="text-sm"
-          data-testid="input-adaptive-accommodations"
-        />
-      </div>
-      <div className="space-y-1.5">
-        <Label className="text-xs">Equipment available</Label>
-        <Input
-          value={equipment}
-          onChange={(e) => setEquipment(e.target.value)}
-          placeholder="Bands, sport wheelchair, prosthetic…"
-          data-testid="input-adaptive-equipment"
-        />
-      </div>
-      <div className="space-y-1.5">
-        <Label className="text-xs">Movement contraindications (comma-separated)</Label>
-        <Input
-          value={contraText}
-          onChange={(e) => setContraText(e.target.value)}
-          placeholder="e.g. overhead pressing, plyometrics"
-          data-testid="input-adaptive-contras"
-        />
+      <div style={flatPanelStyle}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <div className="space-y-1.5">
+            <Label className="text-xs">Classification</Label>
+            <Select value={classification} onValueChange={setClassification}>
+              <SelectTrigger data-testid="select-adaptive-classification"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {ADAPTIVE_CLASSES.map(c => (
+                  <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label className="text-xs">Required accommodations</Label>
+            <Textarea
+              value={accommodations}
+              onChange={(e) => setAccommodations(e.target.value)}
+              placeholder="e.g. Seated alternatives, no overhead loading…"
+              rows={2}
+              className="text-sm"
+              data-testid="input-adaptive-accommodations"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label className="text-xs">Equipment available</Label>
+            <Input
+              value={equipment}
+              onChange={(e) => setEquipment(e.target.value)}
+              placeholder="Bands, sport wheelchair, prosthetic…"
+              data-testid="input-adaptive-equipment"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label className="text-xs">Movement contraindications (comma-separated)</Label>
+            <Input
+              value={contraText}
+              onChange={(e) => setContraText(e.target.value)}
+              placeholder="e.g. overhead pressing, plyometrics"
+              data-testid="input-adaptive-contras"
+            />
+          </div>
+        </div>
       </div>
       <Button className="w-full" onClick={handleSubmit} disabled={saving} data-testid="button-submit-adaptive">
-        {saving ? "Saving..." : "Save Adaptive Profile"}
+        <SaveLabel saving={saving} label="Save Adaptive Profile" />
       </Button>
     </div>
   );

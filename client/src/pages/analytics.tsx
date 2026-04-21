@@ -1,16 +1,7 @@
 import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Button } from "@/components/ui/button";
-import {
-  BarChart3, TrendingUp, TrendingDown, Dumbbell, Activity,
-  ChevronDown, ChevronUp, ArrowUpRight, Weight, Layers,
-  GitCompare, ArrowLeftRight, Scale, Apple, Trophy, Medal,
-  ChevronRight,
-} from "lucide-react";
-import { C, Ic, Label as VLabel, tint } from "@/lib/volt";
+import { C, Ic, Label, Num, tint, type IconName } from "@/lib/volt";
 import { useLocation } from "wouter";
 import {
   AreaChart, Area, BarChart, Bar, LineChart, Line,
@@ -75,12 +66,13 @@ function formatDate(d: string) {
   return dt.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
-function StatCard({ label, value, sub, icon: Icon, trend }: {
+function StatCard({ label, value, sub, icon, trend }: {
   label: string; value: string | number; sub?: string;
-  icon: typeof BarChart3; trend?: number;
+  icon: IconName; trend?: number;
 }) {
   const slug = label.toLowerCase().replace(/\s/g, "-");
   const trendColor = trend !== undefined && trend > 0 ? C.emerald : C.crimson;
+  const iconName: IconName = icon;
   return (
     <div
       data-testid={`card-stat-${slug}`}
@@ -91,19 +83,15 @@ function StatCard({ label, value, sub, icon: Icon, trend }: {
       }}
     >
       <div style={{ minWidth: 0, flex: 1 }}>
-        <div style={{ color: C.t4, fontSize: 9, fontWeight: 700, letterSpacing: 1.2, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif" }}>
-          {label}
-        </div>
+        <Label>{label}</Label>
         <div
           data-testid={`text-stat-${slug}`}
-          style={{
-            color: C.t1, fontFamily: "'Rajdhani',sans-serif",
-            fontSize: 26, fontWeight: 700, lineHeight: 1.1, marginTop: 4,
-            fontVariantNumeric: "tabular-nums",
-          }}
-        >{value}</div>
+          style={{ marginTop: 6, fontVariantNumeric: "tabular-nums" }}
+        >
+          <Num size={26}>{value}</Num>
+        </div>
         {sub && (
-          <div style={{ color: C.t4, fontSize: 10, marginTop: 2, fontFamily: "'DM Sans',sans-serif" }}>{sub}</div>
+          <div style={{ color: C.t4, fontSize: 10, marginTop: 4, fontFamily: "'DM Sans',sans-serif" }}>{sub}</div>
         )}
       </div>
       <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
@@ -112,7 +100,7 @@ function StatCard({ label, value, sub, icon: Icon, trend }: {
           border: `1px solid ${tint(C.volt, 16)}`,
           display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
         }}>
-          <Icon className="h-3.5 w-3.5" style={{ color: C.volt }} />
+          <Ic n={iconName} sz={14} col={C.volt} />
         </div>
         {trend !== undefined && trend !== 0 && (
           <span style={{
@@ -126,6 +114,32 @@ function StatCard({ label, value, sub, icon: Icon, trend }: {
         )}
       </div>
     </div>
+  );
+}
+
+function SegBtn({
+  active, onClick, children, testId, flex,
+}: { active: boolean; onClick: () => void; children: React.ReactNode; testId?: string; flex?: boolean }) {
+  return (
+    <button
+      onClick={onClick}
+      data-testid={testId}
+      style={{
+        ...(flex ? { flex: 1 } : {}),
+        background: active ? tint(C.volt, 8) : C.ink2,
+        border: `1px solid ${C.seam}`,
+        borderLeft: active ? `2px solid ${C.volt}` : `1px solid ${C.seam}`,
+        color: active ? C.t1 : C.t3,
+        padding: "8px 12px",
+        fontSize: 11, fontWeight: 700, letterSpacing: 0.6,
+        textTransform: "uppercase",
+        fontFamily: "'DM Sans',sans-serif",
+        cursor: "pointer",
+        display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6,
+      }}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -242,10 +256,20 @@ function ComparisonBar({ label, currentVal, priorVal, unit }: {
       <div className="flex items-center justify-between">
         <p className="text-xs font-medium">{label}</p>
         {change !== 0 && (
-          <Badge variant="secondary" className={`text-[9px] ${change > 0 ? "text-green-500" : "text-red-500"}`}>
-            {change > 0 ? <TrendingUp className="h-2.5 w-2.5 mr-0.5" /> : <TrendingDown className="h-2.5 w-2.5 mr-0.5" />}
+          <span
+            className="text-[9px]"
+            style={{
+              display: "inline-flex", alignItems: "center", gap: 3,
+              padding: "2px 6px",
+              background: tint(change > 0 ? C.emerald : C.crimson, 12),
+              color: change > 0 ? C.emerald : C.crimson,
+              fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase",
+              fontFamily: "'DM Sans',sans-serif",
+            }}
+          >
+            <Ic n="trend" sz={9} col={change > 0 ? C.emerald : C.crimson} sx={change > 0 ? {} : { transform: "scaleY(-1)" }} />
             {change > 0 ? "+" : ""}{change}%
-          </Badge>
+          </span>
         )}
       </div>
       <div className="space-y-1.5">
@@ -290,86 +314,112 @@ function ProgressComparison({ data }: { data: AnalyticsData }) {
     "30days": "Last 30 Days vs Prior 30 Days",
   };
 
+  const periodOptions: { id: ComparisonPeriod; label: string }[] = [
+    { id: "week", label: "Week" },
+    { id: "month", label: "Month" },
+    { id: "30days", label: "30 Days" },
+  ];
+
   return (
-    <div className="space-y-4" data-testid="section-progress-comparison">
-      <div className="flex items-center gap-2">
-        <GitCompare className="h-4 w-4 text-primary" />
-        <h2 className="text-base font-bold" data-testid="text-progress-comparison-title">Progress Comparison</h2>
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }} data-testid="section-progress-comparison">
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <Ic n="trend" sz={14} col={C.volt} />
+        <h2
+          style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 18, fontWeight: 700, lineHeight: 1.1 }}
+          data-testid="text-progress-comparison-title"
+        >Progress Comparison</h2>
       </div>
 
-      <div className="flex gap-1.5 flex-wrap" data-testid="tabs-comparison-period">
-        {(["week", "month", "30days"] as ComparisonPeriod[]).map(p => (
-          <Button
-            key={p}
-            variant={period === p ? "secondary" : "ghost"}
-            size="sm"
-            className="text-[10px]"
-            onClick={() => setPeriod(p)}
-            data-testid={`button-period-${p}`}
-          >
-            {p === "week" ? "Week" : p === "month" ? "Month" : "30 Days"}
-          </Button>
-        ))}
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }} data-testid="tabs-comparison-period">
+        {periodOptions.map(p => {
+          const active = period === p.id;
+          return (
+            <button
+              key={p.id}
+              onClick={() => setPeriod(p.id)}
+              data-testid={`button-period-${p.id}`}
+              style={{
+                background: active ? tint(C.volt, 8) : C.ink2,
+                border: `1px solid ${C.seam}`,
+                borderLeft: active ? `2px solid ${C.volt}` : `1px solid ${C.seam}`,
+                color: active ? C.t1 : C.t3,
+                padding: "5px 12px", cursor: "pointer", fontSize: 10,
+                fontWeight: 700, letterSpacing: 1, textTransform: "uppercase",
+                fontFamily: "'DM Sans',sans-serif",
+              }}
+            >
+              {p.label}
+            </button>
+          );
+        })}
       </div>
 
-      <Card data-testid="card-progress-comparison">
-        <CardContent className="p-4 space-y-1">
-          <div className="flex items-center gap-1.5 mb-3">
-            <ArrowLeftRight className="h-3 w-3 text-muted-foreground" />
-            <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium" data-testid="text-comparison-period-label">
-              {periodLabels[period]}
-            </p>
-          </div>
+      <div
+        data-testid="card-progress-comparison"
+        style={{
+          background: C.ink2, border: `1px solid ${C.seam}`,
+          borderLeft: `2px solid ${C.volt}`, padding: 16,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 12 }}>
+          <Ic n="arrow" sz={11} col={C.t4} />
+          <Label data-testid="text-comparison-period-label">
+            {periodLabels[period]}
+          </Label>
+        </div>
 
-          <div className="grid grid-cols-2 gap-3 mb-4">
-            <div className="text-center p-3 rounded-lg bg-primary/5 border border-primary/10">
-              <p className="text-[10px] text-muted-foreground uppercase tracking-wider">Current Period</p>
-              <p className="text-xl font-black tabular-nums mt-1" data-testid="text-current-volume">
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 1, background: C.seam, marginBottom: 16 }}>
+          <div style={{ background: tint(C.volt, 6), padding: 12, textAlign: "center" }}>
+            <Label>Current Period</Label>
+            <div data-testid="text-current-volume" style={{ marginTop: 6, display: "flex", justifyContent: "center" }}>
+              <Num size={22} color={C.t1}>
                 {comparison.current.totalVolume >= 1000
                   ? `${Math.round(comparison.current.totalVolume / 1000)}k`
                   : comparison.current.totalVolume}
-              </p>
-              <p className="text-[10px] text-muted-foreground">lbs volume</p>
+              </Num>
             </div>
-            <div className="text-center p-3 rounded-lg bg-muted/50 border border-border">
-              <p className="text-[10px] text-muted-foreground uppercase tracking-wider">Prior Period</p>
-              <p className="text-xl font-black tabular-nums mt-1" data-testid="text-prior-volume">
+            <div style={{ color: C.t4, fontSize: 10, marginTop: 4, fontFamily: "'DM Sans',sans-serif" }}>lbs volume</div>
+          </div>
+          <div style={{ background: C.ink2, padding: 12, textAlign: "center" }}>
+            <Label>Prior Period</Label>
+            <div data-testid="text-prior-volume" style={{ marginTop: 6, display: "flex", justifyContent: "center" }}>
+              <Num size={22} color={C.t2}>
                 {comparison.prior.totalVolume >= 1000
                   ? `${Math.round(comparison.prior.totalVolume / 1000)}k`
                   : comparison.prior.totalVolume}
-              </p>
-              <p className="text-[10px] text-muted-foreground">lbs volume</p>
+              </Num>
             </div>
+            <div style={{ color: C.t4, fontSize: 10, marginTop: 4, fontFamily: "'DM Sans',sans-serif" }}>lbs volume</div>
           </div>
+        </div>
 
-          <div className="space-y-4">
-            <ComparisonBar
-              label="Total Volume"
-              currentVal={comparison.current.totalVolume}
-              priorVal={comparison.prior.totalVolume}
-              unit="lbs"
-            />
-            <ComparisonBar
-              label="Workouts"
-              currentVal={comparison.current.workouts}
-              priorVal={comparison.prior.workouts}
-              unit=""
-            />
-            <ComparisonBar
-              label="Avg Sets / Workout"
-              currentVal={comparison.current.avgSetsPerWorkout}
-              priorVal={comparison.prior.avgSetsPerWorkout}
-              unit=""
-            />
-            <ComparisonBar
-              label="Best e1RM"
-              currentVal={comparison.current.bestE1rm}
-              priorVal={comparison.prior.bestE1rm}
-              unit="lbs"
-            />
-          </div>
-        </CardContent>
-      </Card>
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <ComparisonBar
+            label="Total Volume"
+            currentVal={comparison.current.totalVolume}
+            priorVal={comparison.prior.totalVolume}
+            unit="lbs"
+          />
+          <ComparisonBar
+            label="Workouts"
+            currentVal={comparison.current.workouts}
+            priorVal={comparison.prior.workouts}
+            unit=""
+          />
+          <ComparisonBar
+            label="Avg Sets / Workout"
+            currentVal={comparison.current.avgSetsPerWorkout}
+            priorVal={comparison.prior.avgSetsPerWorkout}
+            unit=""
+          />
+          <ComparisonBar
+            label="Best e1RM"
+            currentVal={comparison.current.bestE1rm}
+            priorVal={comparison.prior.bestE1rm}
+            unit="lbs"
+          />
+        </div>
+      </div>
     </div>
   );
 }
@@ -377,14 +427,16 @@ function ProgressComparison({ data }: { data: AnalyticsData }) {
 type ViewMode = "volume" | "strength";
 type VolumeChartType = "stacked" | "total";
 
-const TRACKING_TOOLS = [
+type ToolItem = { href: string; icIc: string; label: string; color: string };
+
+const TRACKING_TOOLS: ToolItem[] = [
   { href: "/body", icIc: "scale", label: "Body Comp", color: C.emerald },
   { href: "/nutrition", icIc: "drop", label: "Nutrition", color: C.emerald },
   { href: "/volume", icIc: "bar", label: "Volume", color: C.sapphire },
   { href: "/records", icIc: "trophy", label: "Records", color: C.orchid },
 ];
 
-const PROGRESS_TOOLS = [
+const PROGRESS_TOOLS: ToolItem[] = [
   { href: "/report-card", icIc: "trophy", label: "Report Card", color: C.volt },
   { href: "/challenges", icIc: "trophy", label: "Challenges", color: C.amber },
   { href: "/recomp", icIc: "activity", label: "Recomp", color: C.emerald },
@@ -517,13 +569,13 @@ export default function Analytics() {
 
       <div data-testid="nav-progress-links" style={{ display: "flex", flexDirection: "column", gap: 18 }}>
         <div>
-          <VLabel style={{ marginBottom: 10 }} ><span data-testid="text-section-tracking">Tracking</span></VLabel>
+          <Label style={{ marginBottom: 10 }} ><span data-testid="text-section-tracking">Tracking</span></Label>
           <div style={{ display: "flex", flexDirection: "column", gap: 1, background: C.seam, border: `1px solid ${C.seam}` }}>
             {TRACKING_TOOLS.map(renderToolRow)}
           </div>
         </div>
         <div>
-          <VLabel style={{ marginBottom: 10 }}><span data-testid="text-section-progress">Progress</span></VLabel>
+          <Label style={{ marginBottom: 10 }}><span data-testid="text-section-progress">Progress</span></Label>
           <div style={{ display: "flex", flexDirection: "column", gap: 1, background: C.seam, border: `1px solid ${C.seam}` }}>
             {PROGRESS_TOOLS.map(renderToolRow)}
           </div>
@@ -563,81 +615,79 @@ export default function Analytics() {
               label="Total Workouts"
               value={data.totalWorkouts}
               sub={`Over ${summaryStats?.weeks || 0} weeks`}
-              icon={Dumbbell}
+              icon="trophy"
             />
             <StatCard
               label="Avg Volume/Week"
               value={`${Math.round((summaryStats?.avgVolumePerWeek || 0) / 1000)}k`}
               sub="lbs per week"
-              icon={Layers}
+              icon="bar"
             />
             <StatCard
               label="Total Volume"
               value={`${Math.round((summaryStats?.totalVolume || 0) / 1000)}k`}
               sub="lbs lifted all-time"
-              icon={Weight}
+              icon="scale"
             />
             <StatCard
               label="Progressing"
               value={summaryStats?.progressingExercises || 0}
               sub="exercises trending up"
-              icon={ArrowUpRight}
+              icon="trend"
             />
           </div>
 
-          <div className="flex gap-2" data-testid="tabs-analytics-mode">
-            <Button
-              variant={viewMode === "volume" ? "default" : "outline"}
-              size="sm"
+          <div style={{ display: "flex", gap: 1, background: C.seam }} data-testid="tabs-analytics-mode">
+            <SegBtn
+              active={viewMode === "volume"}
               onClick={() => setViewMode("volume")}
-              className="flex-1 text-xs"
-              data-testid="button-tab-volume"
+              testId="button-tab-volume"
+              flex
             >
-              <BarChart3 className="h-3.5 w-3.5 mr-1.5" />
+              <Ic n="bar" sz={13} col={viewMode === "volume" ? C.volt : C.t3} />
               Volume
-            </Button>
-            <Button
-              variant={viewMode === "strength" ? "default" : "outline"}
-              size="sm"
+            </SegBtn>
+            <SegBtn
+              active={viewMode === "strength"}
               onClick={() => setViewMode("strength")}
-              className="flex-1 text-xs"
-              data-testid="button-tab-strength"
+              testId="button-tab-strength"
+              flex
             >
-              <Activity className="h-3.5 w-3.5 mr-1.5" />
+              <Ic n="activity" sz={13} col={viewMode === "strength" ? C.volt : C.t3} />
               Strength
-            </Button>
+            </SegBtn>
           </div>
 
           {viewMode === "volume" && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-base font-bold" data-testid="text-volume-section-title">Volume Progression</h2>
-                <div className="flex gap-1">
-                  <Button
-                    variant={volumeChartType === "stacked" ? "secondary" : "ghost"}
-                    size="sm"
-                    className="h-7 text-[10px] px-2"
+            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                <h2
+                  data-testid="text-volume-section-title"
+                  style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 18, fontWeight: 700, lineHeight: 1.1 }}
+                >Volume Progression</h2>
+                <div style={{ display: "flex", gap: 1, background: C.seam }}>
+                  <SegBtn
+                    active={volumeChartType === "stacked"}
                     onClick={() => setVolumeChartType("stacked")}
-                    data-testid="button-chart-stacked"
-                  >
-                    By Muscle
-                  </Button>
-                  <Button
-                    variant={volumeChartType === "total" ? "secondary" : "ghost"}
-                    size="sm"
-                    className="h-7 text-[10px] px-2"
+                    testId="button-chart-stacked"
+                  >By Muscle</SegBtn>
+                  <SegBtn
+                    active={volumeChartType === "total"}
                     onClick={() => setVolumeChartType("total")}
-                    data-testid="button-chart-total"
-                  >
-                    Total
-                  </Button>
+                    testId="button-chart-total"
+                  >Total</SegBtn>
                 </div>
               </div>
 
               {volumeChartType === "stacked" ? (
-                <Card data-testid="card-volume-stacked-chart">
-                  <CardContent className="p-3 pt-4">
-                    <p className="text-[10px] text-muted-foreground mb-3 uppercase tracking-wider font-medium">Weekly Volume by Muscle Group (lbs)</p>
+                <div
+                  data-testid="card-volume-stacked-chart"
+                  style={{
+                    background: C.ink2, border: `1px solid ${C.seam}`,
+                    borderLeft: `2px solid ${C.volt}`, padding: "14px 12px 12px",
+                  }}
+                >
+                    <Label style={{ marginBottom: 12 }}>Weekly Volume by Muscle Group (lbs)</Label>
                     <div className="h-64">
                       <ResponsiveContainer width="100%" height="100%">
                         <BarChart data={volumeChartData} margin={{ top: 5, right: 5, left: -15, bottom: 5 }}>
@@ -668,27 +718,34 @@ export default function Analytics() {
                         </BarChart>
                       </ResponsiveContainer>
                     </div>
-                    <div className="flex flex-wrap gap-x-3 gap-y-1 mt-3">
+                    <div style={{ display: "flex", flexWrap: "wrap", columnGap: 12, rowGap: 4, marginTop: 12 }}>
                       {data.muscleGroups.map(mg => (
                         <button
                           key={mg}
-                          className={`flex items-center gap-1 text-[9px] transition-opacity ${
-                            selectedMuscle && selectedMuscle !== mg ? "opacity-30" : ""
-                          }`}
                           onClick={() => setSelectedMuscle(selectedMuscle === mg ? null : mg)}
                           data-testid={`button-legend-${mg}`}
+                          style={{
+                            display: "inline-flex", alignItems: "center", gap: 4,
+                            background: "transparent", border: "none", padding: 0, cursor: "pointer",
+                            opacity: selectedMuscle && selectedMuscle !== mg ? 0.3 : 1,
+                            transition: "opacity 0.2s",
+                          }}
                         >
-                          <div className="w-2 h-2 rounded-sm" style={{ backgroundColor: MUSCLE_COLORS[mg] || "#888" }} />
-                          <span className="text-muted-foreground">{MUSCLE_LABELS[mg] || mg}</span>
+                          <div style={{ width: 8, height: 8, background: MUSCLE_COLORS[mg] || "#888" }} />
+                          <span style={{ color: C.t4, fontSize: 9, fontFamily: "'DM Sans',sans-serif" }}>{MUSCLE_LABELS[mg] || mg}</span>
                         </button>
                       ))}
                     </div>
-                  </CardContent>
-                </Card>
+                </div>
               ) : (
-                <Card data-testid="card-volume-total-chart">
-                  <CardContent className="p-3 pt-4">
-                    <p className="text-[10px] text-muted-foreground mb-3 uppercase tracking-wider font-medium">Total Weekly Volume (lbs)</p>
+                <div
+                  data-testid="card-volume-total-chart"
+                  style={{
+                    background: C.ink2, border: `1px solid ${C.seam}`,
+                    borderLeft: `2px solid ${C.volt}`, padding: "14px 12px 12px",
+                  }}
+                >
+                    <Label style={{ marginBottom: 12 }}>Total Weekly Volume (lbs)</Label>
                     <div className="h-64">
                       <ResponsiveContainer width="100%" height="100%">
                         <AreaChart data={totalVolumeChartData} margin={{ top: 5, right: 5, left: -15, bottom: 5 }}>
@@ -724,18 +781,32 @@ export default function Analytics() {
                         </AreaChart>
                       </ResponsiveContainer>
                     </div>
-                  </CardContent>
-                </Card>
+                </div>
               )}
 
               {selectedMuscle && (
-                <Card data-testid={`card-muscle-detail-${selectedMuscle}`}>
-                  <CardContent className="p-3 pt-4">
-                    <div className="flex items-center justify-between mb-3">
-                      <p className="text-xs font-bold">{MUSCLE_LABELS[selectedMuscle] || selectedMuscle} - Weekly Volume</p>
-                      <Button variant="ghost" size="sm" className="h-6 text-[10px]" onClick={() => setSelectedMuscle(null)} data-testid="button-close-muscle-detail">
+                <div
+                  data-testid={`card-muscle-detail-${selectedMuscle}`}
+                  style={{
+                    background: C.ink2, border: `1px solid ${C.seam}`,
+                    borderLeft: `2px solid ${MUSCLE_COLORS[selectedMuscle] || C.volt}`, padding: "14px 12px 12px",
+                  }}
+                >
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+                      <Label color={C.t2}>{MUSCLE_LABELS[selectedMuscle] || selectedMuscle} — Weekly Volume</Label>
+                      <button
+                        onClick={() => setSelectedMuscle(null)}
+                        data-testid="button-close-muscle-detail"
+                        style={{
+                          background: "transparent", border: "none", cursor: "pointer",
+                          color: C.t3, fontSize: 10, fontWeight: 700, letterSpacing: 1,
+                          textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+                          display: "inline-flex", alignItems: "center", gap: 4, padding: 0,
+                        }}
+                      >
+                        <Ic n="close" sz={11} col={C.t3} />
                         Close
-                      </Button>
+                      </button>
                     </div>
                     <div className="h-48">
                       <ResponsiveContainer width="100%" height="100%">
@@ -758,102 +829,131 @@ export default function Analytics() {
                         </LineChart>
                       </ResponsiveContainer>
                     </div>
-                  </CardContent>
-                </Card>
+                </div>
               )}
             </div>
           )}
 
           {viewMode === "strength" && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-base font-bold" data-testid="text-strength-section-title">Strength Curves</h2>
-                <p className="text-[10px] text-muted-foreground">Estimated 1RM over time</p>
+            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                <h2
+                  data-testid="text-strength-section-title"
+                  style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 18, fontWeight: 700, lineHeight: 1.1 }}
+                >Strength Curves</h2>
+                <p style={{ color: C.t4, fontSize: 10, fontFamily: "'DM Sans',sans-serif" }}>Estimated 1RM over time</p>
               </div>
 
               {availableMusclesForStrength.length > 1 && (
-                <div className="flex gap-1.5 flex-wrap" data-testid="filter-muscle-group">
-                  <Button
-                    variant={strengthFilter === "all" ? "secondary" : "ghost"}
-                    size="sm"
-                    className="h-7 text-[10px] px-2"
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }} data-testid="filter-muscle-group">
+                  <SegBtn
+                    active={strengthFilter === "all"}
                     onClick={() => setStrengthFilter("all")}
-                    data-testid="button-filter-all"
-                  >
-                    All
-                  </Button>
+                    testId="button-filter-all"
+                  >All</SegBtn>
                   {availableMusclesForStrength.map(mg => (
-                    <Button
+                    <SegBtn
                       key={mg}
-                      variant={strengthFilter === mg ? "secondary" : "ghost"}
-                      size="sm"
-                      className="h-7 text-[10px] px-2"
+                      active={strengthFilter === mg}
                       onClick={() => setStrengthFilter(mg)}
-                      data-testid={`button-filter-${mg}`}
-                    >
-                      {MUSCLE_LABELS[mg] || mg}
-                    </Button>
+                      testId={`button-filter-${mg}`}
+                    >{MUSCLE_LABELS[mg] || mg}</SegBtn>
                   ))}
                 </div>
               )}
 
               {strengthEntries.length === 0 ? (
-                <Card data-testid="card-strength-empty">
-                  <CardContent className="py-12 text-center">
-                    <Activity className="h-8 w-8 text-muted-foreground mx-auto mb-3" />
-                    <p className="text-sm text-muted-foreground">No strength data available</p>
-                    <p className="text-[10px] text-muted-foreground mt-1">Log workouts with weight to see strength curves</p>
-                  </CardContent>
-                </Card>
+                <div
+                  data-testid="card-strength-empty"
+                  style={{
+                    background: C.ink2, border: `1px solid ${C.seam}`,
+                    borderLeft: `2px solid ${C.volt}`,
+                    padding: "48px 20px", textAlign: "center",
+                    display: "flex", flexDirection: "column", alignItems: "center", gap: 12,
+                  }}
+                >
+                  <div style={{
+                    width: 40, height: 40, background: tint(C.volt, 8),
+                    border: `1px solid ${tint(C.volt, 16)}`,
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                  }}>
+                    <Ic n="activity" sz={18} col={C.volt} />
+                  </div>
+                  <div>
+                    <div style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 16, fontWeight: 700, lineHeight: 1.1 }}>
+                      No strength data available
+                    </div>
+                    <div style={{ color: C.t4, fontSize: 11, marginTop: 4, fontFamily: "'DM Sans',sans-serif" }}>
+                      Log workouts with weight to see strength curves
+                    </div>
+                  </div>
+                </div>
               ) : (
                 <div className="space-y-3">
                   {strengthEntries.map(curve => {
                     const isExpanded = expandedExercises.has(curve.exerciseName);
                     const color = MUSCLE_COLORS[curve.muscleGroup] || "#6366f1";
 
+                    const progColor = curve.progression > 0 ? C.emerald : C.crimson;
                     return (
-                      <Card key={curve.exerciseName} data-testid={`card-strength-${curve.exerciseId}`}>
-                        <CardContent className="p-0">
+                      <div
+                        key={curve.exerciseName}
+                        data-testid={`card-strength-${curve.exerciseId}`}
+                        style={{
+                          background: C.ink2, border: `1px solid ${C.seam}`,
+                          borderLeft: `2px solid ${color}`,
+                        }}
+                      >
                           <button
-                            className="w-full text-left p-4 flex items-center justify-between"
                             onClick={() => toggleExercise(curve.exerciseName)}
                             data-testid={`button-toggle-exercise-${curve.exerciseId}`}
+                            style={{
+                              width: "100%", textAlign: "left", padding: 14,
+                              display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8,
+                              background: "transparent", border: "none", cursor: "pointer",
+                            }}
                           >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <div className="w-1.5 h-10 rounded-full" style={{ backgroundColor: color }} />
-                              <div className="min-w-0">
-                                <p className="text-sm font-semibold truncate" data-testid={`text-exercise-name-${curve.exerciseId}`}>
+                            <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0, flex: 1 }}>
+                              <div style={{ minWidth: 0 }}>
+                                <div
+                                  data-testid={`text-exercise-name-${curve.exerciseId}`}
+                                  style={{ color: C.t1, fontSize: 13, fontWeight: 600, fontFamily: "'DM Sans',sans-serif", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
+                                >
                                   {curve.exerciseName}
-                                </p>
-                                <div className="flex items-center gap-2 mt-0.5">
-                                  <span className="text-[10px] text-muted-foreground">{MUSCLE_LABELS[curve.muscleGroup] || curve.muscleGroup}</span>
-                                  <span className="text-[10px] text-muted-foreground">{curve.dataPoints.length} sessions</span>
+                                </div>
+                                <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 2 }}>
+                                  <span style={{ color: C.t4, fontSize: 10, fontFamily: "'DM Sans',sans-serif" }}>{MUSCLE_LABELS[curve.muscleGroup] || curve.muscleGroup}</span>
+                                  <span style={{ color: C.t4, fontSize: 10, fontFamily: "'DM Sans',sans-serif" }}>{curve.dataPoints.length} sessions</span>
                                 </div>
                               </div>
                             </div>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <div className="text-right">
-                                <p className="text-lg font-black tabular-nums" data-testid={`text-e1rm-${curve.exerciseId}`}>
-                                  {Math.round(curve.bestE1rm)}
-                                </p>
-                                <p className="text-[9px] text-muted-foreground">best e1RM</p>
+                            <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
+                              <div style={{ textAlign: "right" }}>
+                                <div data-testid={`text-e1rm-${curve.exerciseId}`} style={{ fontVariantNumeric: "tabular-nums" }}>
+                                  <Num size={24} color={color}>{Math.round(curve.bestE1rm)}</Num>
+                                </div>
+                                <div style={{ color: C.t4, fontSize: 9, fontFamily: "'DM Sans',sans-serif", marginTop: 1 }}>best e1RM</div>
                               </div>
                               {curve.progression !== 0 && (
-                                <Badge
-                                  variant="secondary"
-                                  className={`text-[9px] ${curve.progression > 0 ? "text-green-500" : "text-red-500"}`}
+                                <span
                                   data-testid={`badge-progression-${curve.exerciseId}`}
+                                  style={{
+                                    display: "inline-flex", alignItems: "center", gap: 2,
+                                    padding: "1px 5px", border: `1px solid ${tint(progColor, 24)}`,
+                                    color: progColor, fontSize: 9, fontWeight: 700,
+                                    fontVariantNumeric: "tabular-nums", fontFamily: "'DM Sans',sans-serif",
+                                  }}
                                 >
-                                  {curve.progression > 0 ? <TrendingUp className="h-2.5 w-2.5 mr-0.5" /> : <TrendingDown className="h-2.5 w-2.5 mr-0.5" />}
+                                  <Ic n="trend" sz={9} col={progColor} sx={curve.progression > 0 ? {} : { transform: "scaleY(-1)" }} />
                                   {curve.progression > 0 ? "+" : ""}{curve.progression}%
-                                </Badge>
+                                </span>
                               )}
-                              {isExpanded ? <ChevronUp className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
+                              <Ic n="chevD" sz={14} col={C.t4} sx={isExpanded ? { transform: "rotate(180deg)" } : {}} />
                             </div>
                           </button>
 
                           {isExpanded && (
-                            <div className="px-4 pb-4">
+                            <div style={{ padding: "0 14px 14px" }}>
                               <div className="h-48 mt-1">
                                 <ResponsiveContainer width="100%" height="100%">
                                   <LineChart data={curve.dataPoints.map(dp => ({
@@ -885,50 +985,57 @@ export default function Analytics() {
                                   </LineChart>
                                 </ResponsiveContainer>
                               </div>
-                              <div className="flex items-center justify-between mt-3 px-1">
-                                <div className="text-center">
-                                  <p className="text-xs font-bold tabular-nums">{Math.round(curve.dataPoints[0].e1rm)}</p>
-                                  <p className="text-[9px] text-muted-foreground">First e1RM</p>
+                              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 12, padding: "0 4px" }}>
+                                <div style={{ textAlign: "center" }}>
+                                  <p style={{ color: C.t2, fontSize: 12, fontWeight: 700, fontVariantNumeric: "tabular-nums", fontFamily: "'Rajdhani',sans-serif" }}>{Math.round(curve.dataPoints[0].e1rm)}</p>
+                                  <p style={{ color: C.t4, fontSize: 9, fontFamily: "'DM Sans',sans-serif" }}>First e1RM</p>
                                 </div>
-                                <div className="flex-1 mx-3 h-px bg-border relative">
-                                  <ArrowUpRight className={`h-3 w-3 absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 ${
-                                    curve.progression >= 0 ? "text-green-500" : "text-red-500"
-                                  }`} />
+                                <div style={{ flex: 1, margin: "0 12px", height: 1, background: C.seam, position: "relative" }}>
+                                  <div style={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%,-50%)" }}>
+                                    <Ic n="arrow" sz={11} col={curve.progression >= 0 ? C.emerald : C.crimson} />
+                                  </div>
                                 </div>
-                                <div className="text-center">
-                                  <p className="text-xs font-bold tabular-nums">{Math.round(curve.latestE1rm)}</p>
-                                  <p className="text-[9px] text-muted-foreground">Latest e1RM</p>
+                                <div style={{ textAlign: "center" }}>
+                                  <p style={{ color: C.t2, fontSize: 12, fontWeight: 700, fontVariantNumeric: "tabular-nums", fontFamily: "'Rajdhani',sans-serif" }}>{Math.round(curve.latestE1rm)}</p>
+                                  <p style={{ color: C.t4, fontSize: 9, fontFamily: "'DM Sans',sans-serif" }}>Latest e1RM</p>
                                 </div>
-                                <div className="flex-1 mx-3 h-px bg-border" />
-                                <div className="text-center">
-                                  <p className="text-xs font-bold tabular-nums">{Math.round(curve.bestE1rm)}</p>
-                                  <p className="text-[9px] text-muted-foreground">Best e1RM</p>
+                                <div style={{ flex: 1, margin: "0 12px", height: 1, background: C.seam }} />
+                                <div style={{ textAlign: "center" }}>
+                                  <p style={{ color: C.t2, fontSize: 12, fontWeight: 700, fontVariantNumeric: "tabular-nums", fontFamily: "'Rajdhani',sans-serif" }}>{Math.round(curve.bestE1rm)}</p>
+                                  <p style={{ color: C.t4, fontSize: 9, fontFamily: "'DM Sans',sans-serif" }}>Best e1RM</p>
                                 </div>
                               </div>
                             </div>
                           )}
-                        </CardContent>
-                      </Card>
+                      </div>
                     );
                   })}
                 </div>
               )}
 
               {summaryStats?.topExercise && summaryStats.topExercise.e1rm > 0 && (
-                <Card data-testid="card-top-lift">
-                  <CardContent className="p-4">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full bg-amber-500/10 flex items-center justify-center">
-                        <TrendingUp className="h-5 w-5 text-amber-500" />
+                <div
+                  data-testid="card-top-lift"
+                  style={{
+                    background: C.ink2, border: `1px solid ${C.seam}`,
+                    borderLeft: `2px solid ${C.amber}`, padding: 14,
+                  }}
+                >
+                    <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                      <div style={{
+                        width: 40, height: 40, background: tint(C.amber, 8),
+                        border: `1px solid ${tint(C.amber, 16)}`,
+                        display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+                      }}>
+                        <Ic n="trophy" sz={20} col={C.amber} />
                       </div>
-                      <div>
-                        <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">Strongest Lift</p>
-                        <p className="text-sm font-bold mt-0.5">{summaryStats.topExercise.name}</p>
-                        <p className="text-xs text-muted-foreground">{Math.round(summaryStats.topExercise.e1rm)} lbs estimated 1RM</p>
+                      <div style={{ minWidth: 0 }}>
+                        <Label>Strongest Lift</Label>
+                        <p style={{ color: C.t1, fontSize: 13, fontWeight: 700, marginTop: 4, fontFamily: "'DM Sans',sans-serif" }}>{summaryStats.topExercise.name}</p>
+                        <p style={{ color: C.t4, fontSize: 11, marginTop: 2, fontFamily: "'DM Sans',sans-serif" }}>{Math.round(summaryStats.topExercise.e1rm)} lbs estimated 1RM</p>
                       </div>
                     </div>
-                  </CardContent>
-                </Card>
+                </div>
               )}
             </div>
           )}
