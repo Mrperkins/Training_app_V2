@@ -805,7 +805,12 @@ export async function registerRoutes(
     // an "active" week even if no workout was logged (Life-Happens engine).
     const checkInsForStreak = await storage.getDailyCheckIns(userId);
     const adaptedCheckInDates = checkInsForStreak
-      .filter(c => c.recordedAt && c.adaptedSessionType)
+      .filter(c =>
+        c.recordedAt &&
+        c.adaptedSessionType &&
+        c.adaptedSessionType !== "proceed" &&
+        c.adaptedSessionType !== "planned"
+      )
       .map(c => new Date(c.recordedAt!).getTime());
     const workoutDates = logs
       .filter(l => l.completedAt)

@@ -9,7 +9,8 @@ import { useLocation } from "wouter";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import type { ProgramWorkout, ProgramExercise, Exercise, SetLog, ExerciseSwap } from "@shared/schema";
-import { ArrowLeft, Check, Dumbbell, Play, RotateCcw, Info, ChevronRight, Timer, X, TrendingUp, TrendingDown, Minus, AlertTriangle, Link2, Share2, Video, Repeat, MessageSquare, Volume2, Flame, Copy } from "lucide-react";
+import { ArrowLeft, Check, Dumbbell, Play, RotateCcw, Info, ChevronRight, Timer, X, TrendingUp, TrendingDown, Minus, AlertTriangle, Link2, Share2, Video, Repeat, MessageSquare, Volume2, Flame, Copy, Sparkles } from "lucide-react";
+import { ADAPTED_SESSION_LABELS } from "@shared/pathways";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 
@@ -562,7 +563,32 @@ export default function Workout() {
     enabled: !!todayWorkout?.id,
   });
 
-  const sorted = programExercises?.sort((a, b) => a.orderIndex - b.orderIndex) || [];
+  const { data: todayCheckIn, isLoading: loadingCheckIn, isFetched: checkInFetched } = useQuery<any>({
+    queryKey: ["/api/check-in/today"],
+  });
+  const adaptation = todayCheckIn?.adaptedSessionType && todayCheckIn.adaptedSessionType !== "proceed" && todayCheckIn.adaptedSessionType !== "planned"
+    ? { type: todayCheckIn.adaptedSessionType as string, reason: todayCheckIn.adaptationReason as string | null }
+    : null;
+
+  const sortedRaw = programExercises?.sort((a, b) => a.orderIndex - b.orderIndex) || [];
+  const sorted = useMemo(() => {
+    if (!adaptation) return sortedRaw;
+    if (adaptation.type === "rest" || adaptation.type === "mobility") {
+      // For rest/mobility we suppress the strength session entirely; the
+      // banner/CTA below handles routing the athlete to a recovery flow.
+      return [];
+    }
+    if (adaptation.type === "lighter") {
+      // Drop one work set per exercise (min 1) to lighten today's load.
+      return sortedRaw.map(pe => ({ ...pe, sets: Math.max(1, pe.sets - 1) }));
+    }
+    if (adaptation.type === "reduce_volume") {
+      // Halve the working sets (min 1) — used by clinical pathways when
+      // recovery markers are borderline but training is still safe.
+      return sortedRaw.map(pe => ({ ...pe, sets: Math.max(1, Math.ceil(pe.sets / 2)) }));
+    }
+    return sortedRaw;
+  }, [sortedRaw, adaptation]);
 
   useEffect(() => {
     if (sorted.length > 0 && Object.keys(sets).length === 0) {
@@ -585,6 +611,8 @@ export default function Workout() {
       const res = await apiRequest("POST", "/api/workout-logs", {
         userProgramId: activeProgram.id,
         programWorkoutId: todayWorkout!.id,
+        adaptedSessionType: adaptation?.type ?? null,
+        adaptationReason: adaptation?.reason ?? null,
       });
       return res.json();
     },
@@ -643,10 +671,14 @@ export default function Workout() {
   });
 
   useEffect(() => {
-    if (activeProgram && todayWorkout && !workoutLogId) {
+    // Wait until /api/check-in/today has resolved so the created workout
+    // log is deterministically tagged with the correct adaptation (or null).
+    if (activeProgram && todayWorkout && !workoutLogId && checkInFetched && !loadingCheckIn) {
+      // Don't create a strength-session log for rest/mobility days.
+      if (adaptation?.type === "rest" || adaptation?.type === "mobility") return;
       createWorkoutLogMutation.mutate();
     }
-  }, [activeProgram, todayWorkout]);
+  }, [activeProgram, todayWorkout, checkInFetched, loadingCheckIn, adaptation?.type]);
 
   const handleSetUpdate = (peId: number, setIndex: number, field: keyof SetEntry, value: string | boolean) => {
     setSets(prev => {
@@ -760,6 +792,36 @@ export default function Workout() {
     );
   }
 
+  if (adaptation && (adaptation.type === "rest" || adaptation.type === "mobility")) {
+    const isRest = adaptation.type === "rest";
+    return (
+      <div className="p-4 pb-24 max-w-lg mx-auto space-y-4" data-testid="screen-adaptation-rest">
+        <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-5 space-y-3">
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-5 w-5 text-amber-400" />
+            <p className="font-display text-lg tracking-wider uppercase text-amber-200" data-testid="text-adaptation-label">
+              {ADAPTED_SESSION_LABELS[adaptation.type] ?? adaptation.type}
+            </p>
+          </div>
+          {adaptation.reason && (
+            <p className="text-sm text-amber-100/90" data-testid="text-adaptation-reason">{adaptation.reason}</p>
+          )}
+          <p className="text-xs text-amber-100/70">
+            Today's strength session is {isRest ? "fully off the table" : "swapped for a recovery flow"}. Your streak is preserved.
+          </p>
+        </div>
+        <Button
+          variant="outline"
+          className="w-full"
+          onClick={() => setLocation("/")}
+          data-testid="button-back-to-dashboard"
+        >
+          Back to Dashboard
+        </Button>
+      </div>
+    );
+  }
+
   const currentPE = sorted[currentExerciseIndex];
   const currentExercise = currentPE ? exerciseMap.get(exerciseSwaps[currentPE.id] ?? currentPE.exerciseId) : undefined;
   const currentSets = currentPE ? (sets[currentPE.id] || []) : [];
@@ -822,6 +884,21 @@ export default function Workout() {
   return (
     <div className="max-w-lg mx-auto min-h-screen flex flex-col bg-background">
       {showConfetti && <ConfettiEffect />}
+      {adaptation && (adaptation.type === "lighter" || adaptation.type === "reduce_volume") && (
+        <div className="px-4 py-2 bg-amber-500/10 border-b border-amber-500/30 flex items-start gap-2" data-testid={`banner-adaptation-${adaptation.type}`}>
+          <Sparkles className="h-4 w-4 text-amber-400 mt-0.5 shrink-0" />
+          <div className="text-xs">
+            <p className="font-semibold text-amber-200" data-testid="text-adaptation-label">
+              {adaptation.type === "lighter"
+                ? "Lighter session — one set dropped per exercise."
+                : "Volume reduced — working sets cut roughly in half."}
+            </p>
+            {adaptation.reason && (
+              <p className="text-amber-100/80 mt-0.5" data-testid="text-adaptation-reason">{adaptation.reason}</p>
+            )}
+          </div>
+        </div>
+      )}
       <div className="flex items-center justify-between gap-2 flex-wrap px-4 py-2 bg-background/95 backdrop-blur-xl sticky top-0 z-40 border-b border-border/20">
         <Button variant="ghost" size="sm" className="text-xs font-semibold" onClick={() => setLocation("/")} data-testid="button-exit-workout">
           Exit

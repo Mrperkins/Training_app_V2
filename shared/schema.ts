@@ -64,6 +64,8 @@ export const workoutLogs = pgTable("workout_logs", {
   completedAt: timestamp("completed_at").defaultNow(),
   duration: integer("duration"),
   notes: text("notes"),
+  adaptedSessionType: text("adapted_session_type"),
+  adaptationReason: text("adaptation_reason"),
 });
 
 export const setLogs = pgTable("set_logs", {
