@@ -1975,21 +1975,16 @@ function PostWorkoutRating({
             })}
           </div>
 
-          <div className="flex gap-2 pt-2">
-            <Button variant="outline" className="flex-1" onClick={() => onComplete()} data-testid="button-skip-rating">
-              Skip
-            </Button>
-            <Button
-              className="flex-1"
-              size="lg"
-              disabled={!rating}
-              onClick={() => setPhase("detail")}
-              data-testid="button-continue-to-detail"
-            >
-              Continue
-              <ChevronRight className="h-4 w-4 ml-1" />
-            </Button>
-          </div>
+          <Button
+            className="w-full"
+            size="lg"
+            disabled={!rating}
+            onClick={() => setPhase("detail")}
+            data-testid="button-continue-to-detail"
+          >
+            Continue
+            <ChevronRight className="h-4 w-4 ml-1" />
+          </Button>
         </div>
       )}
 
