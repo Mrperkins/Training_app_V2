@@ -1,8 +1,11 @@
 import { storage } from "./storage";
 import { log } from "./index";
-import type { WearableProvider, InsertBiometric } from "@shared/schema";
+import type { WearableProvider, InsertBiometric, WearableConnection } from "@shared/schema";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+// Refresh tokens this many ms before they actually expire so a sync that
+// straddles the boundary doesn't hit a mid-flight 401.
+const REFRESH_LEEWAY_MS = 60 * 1000;
 
 export interface ProviderConfig {
   id: WearableProvider;
@@ -64,65 +67,114 @@ export const WEARABLE_PROVIDER_CONFIGS: Record<WearableProvider, ProviderConfig>
   },
 };
 
+const PROVIDER_TOKEN_URL: Record<"garmin" | "whoop", string> = {
+  garmin: "https://diauth.garmin.com/di-oauth2-service/oauth/token",
+  whoop: "https://api.prod.whoop.com/oauth/oauth2/token",
+};
+
+interface TokenResponse {
+  accessToken?: string;
+  refreshToken?: string;
+  expiresAt?: Date | null;
+}
+
+function providerCreds(provider: "garmin" | "whoop"): { id: string; secret: string } | null {
+  const id = process.env[provider === "garmin" ? "GARMIN_CLIENT_ID" : "WHOOP_CLIENT_ID"];
+  const secret = process.env[provider === "garmin" ? "GARMIN_CLIENT_SECRET" : "WHOOP_CLIENT_SECRET"];
+  if (!id || !secret) return null;
+  return { id, secret };
+}
+
+async function postTokenRequest(
+  provider: "garmin" | "whoop",
+  body: URLSearchParams,
+): Promise<TokenResponse> {
+  const resp = await fetch(PROVIDER_TOKEN_URL[provider], {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body,
+  });
+  if (!resp.ok) {
+    const text = await resp.text().catch(() => "");
+    throw new Error(`${provider} token endpoint ${resp.status}${text ? `: ${text.slice(0, 200)}` : ""}`);
+  }
+  const json = await resp.json() as { access_token: string; refresh_token?: string; expires_in?: number };
+  return {
+    accessToken: json.access_token,
+    refreshToken: json.refresh_token,
+    expiresAt: json.expires_in ? new Date(Date.now() + json.expires_in * 1000) : null,
+  };
+}
+
 /**
- * Exchange an OAuth authorization code for access/refresh tokens against the
- * provider's token endpoint. Returns empty object on any failure so the
- * caller can still record a connection in degraded mode.
+ * Exchange an OAuth authorization code for access/refresh tokens.
  */
 export async function exchangeOAuthCode(
   provider: WearableProvider,
   code: string,
   redirectUri: string,
-): Promise<{ accessToken?: string; refreshToken?: string; expiresAt?: Date | null }> {
-  if (provider === "garmin") {
-    const id = process.env.GARMIN_CLIENT_ID;
-    const secret = process.env.GARMIN_CLIENT_SECRET;
-    if (!id || !secret) return {};
-    const body = new URLSearchParams({
-      grant_type: "authorization_code",
-      code,
-      client_id: id,
-      client_secret: secret,
-      redirect_uri: redirectUri,
-    });
-    const resp = await fetch("https://diauth.garmin.com/di-oauth2-service/oauth/token", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body,
-    });
-    if (!resp.ok) throw new Error(`garmin token exchange ${resp.status}`);
-    const json = await resp.json() as { access_token: string; refresh_token?: string; expires_in?: number };
-    return {
-      accessToken: json.access_token,
-      refreshToken: json.refresh_token,
-      expiresAt: json.expires_in ? new Date(Date.now() + json.expires_in * 1000) : null,
-    };
-  }
-  if (provider === "whoop") {
-    const id = process.env.WHOOP_CLIENT_ID;
-    const secret = process.env.WHOOP_CLIENT_SECRET;
-    if (!id || !secret) return {};
-    const body = new URLSearchParams({
-      grant_type: "authorization_code",
-      code,
-      client_id: id,
-      client_secret: secret,
-      redirect_uri: redirectUri,
-    });
-    const resp = await fetch("https://api.prod.whoop.com/oauth/oauth2/token", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body,
-    });
-    if (!resp.ok) throw new Error(`whoop token exchange ${resp.status}`);
-    const json = await resp.json() as { access_token: string; refresh_token?: string; expires_in?: number };
-    return {
-      accessToken: json.access_token,
-      refreshToken: json.refresh_token,
-      expiresAt: json.expires_in ? new Date(Date.now() + json.expires_in * 1000) : null,
-    };
-  }
-  return {};
+): Promise<TokenResponse> {
+  if (provider !== "garmin" && provider !== "whoop") return {};
+  const creds = providerCreds(provider);
+  if (!creds) return {};
+  const body = new URLSearchParams({
+    grant_type: "authorization_code",
+    code,
+    client_id: creds.id,
+    client_secret: creds.secret,
+    redirect_uri: redirectUri,
+  });
+  return postTokenRequest(provider, body);
+}
+
+/**
+ * Use a stored refresh token to mint a fresh access token. Throws on failure.
+ */
+async function refreshAccessToken(
+  provider: "garmin" | "whoop",
+  refreshToken: string,
+): Promise<TokenResponse> {
+  const creds = providerCreds(provider);
+  if (!creds) throw new Error(`${provider} client credentials missing`);
+  const body = new URLSearchParams({
+    grant_type: "refresh_token",
+    refresh_token: refreshToken,
+    client_id: creds.id,
+    client_secret: creds.secret,
+  });
+  return postTokenRequest(provider, body);
+}
+
+/**
+ * Ensure the connection has a non-expired access token, refreshing in place
+ * (and persisting the new tokens) if it's about to expire.
+ * Returns the connection with up-to-date credentials.
+ */
+async function ensureFreshToken(conn: WearableConnection): Promise<WearableConnection> {
+  if (conn.provider !== "garmin" && conn.provider !== "whoop") return conn;
+  if (!conn.accessToken) return conn;
+  const exp = conn.expiresAt ? new Date(conn.expiresAt).getTime() : null;
+  if (exp && exp - Date.now() > REFRESH_LEEWAY_MS) return conn;
+  if (!conn.refreshToken) return conn; // can't refresh; let the call fail and surface error
+  const fresh = await refreshAccessToken(conn.provider as "garmin" | "whoop", conn.refreshToken);
+  const updated: WearableConnection = {
+    ...conn,
+    accessToken: fresh.accessToken ?? conn.accessToken,
+    refreshToken: fresh.refreshToken ?? conn.refreshToken,
+    expiresAt: fresh.expiresAt ?? conn.expiresAt,
+  };
+  await storage.upsertWearableConnection({
+    userId: updated.userId,
+    provider: updated.provider,
+    status: updated.status,
+    accessToken: updated.accessToken,
+    refreshToken: updated.refreshToken,
+    expiresAt: updated.expiresAt,
+    externalUserId: updated.externalUserId,
+    lastSyncAt: updated.lastSyncAt,
+    lastError: updated.lastError,
+  });
+  return updated;
 }
 
 export function getProviderStatus() {
@@ -135,99 +187,237 @@ export function getProviderStatus() {
 }
 
 /**
- * Polls provider APIs for fresh biometrics and writes to the `biometrics` table.
- * In dev / when creds are missing, writes lightweight synthetic samples for
- * connected providers so the alert engine and UI have something to display.
+ * Pulls the last 24h of biometrics for one connection from the live provider
+ * API. One row is written per (date, source) pair via upsert. When the
+ * provider isn't configured (no client keys, or user never finished OAuth) we
+ * fall back to a single demo sample so the UI/alert engine has data to work
+ * with in dev environments.
  */
 export async function syncConnectionData(userId: string, provider: WearableProvider): Promise<number> {
   const conn = await storage.getWearableConnection(userId, provider);
   if (!conn || conn.status !== "connected") return 0;
+  if (provider !== "garmin" && provider !== "whoop") return 0;
 
-  if (provider === "garmin" || provider === "whoop") {
-    const cfg = WEARABLE_PROVIDER_CONFIGS[provider];
-    // Demo mode only when truly unconfigured (no provider keys *or* no token
-    // captured at OAuth time). Connected users still see a sample so the UI
-    // can be exercised without live data.
-    if (!cfg.configured || !conn.accessToken) {
-      await storage.upsertWearableConnection({
-        ...conn,
-        lastSyncAt: new Date(),
-        lastError: "Provider keys not configured — using demo sample",
-      });
-      await writeDemoBiometric(userId, provider);
-      return 1;
-    }
-    try {
-      const sample = provider === "whoop"
-        ? await fetchWhoopLatest(conn.accessToken)
-        : await fetchGarminLatest(conn.accessToken);
-      if (sample) {
-        await storage.upsertBiometric({ ...sample, userId, source: provider });
-        await storage.upsertWearableConnection({ ...conn, lastSyncAt: new Date(), lastError: null });
-        return 1;
+  const cfg = WEARABLE_PROVIDER_CONFIGS[provider];
+  if (!cfg.configured) {
+    // Provider keys not configured at all — emit a demo sample so dev
+    // environments still exercise the alert engine and UI.
+    await storage.upsertWearableConnection({
+      ...conn,
+      lastSyncAt: new Date(),
+      lastError: "Provider keys not configured — using demo sample",
+    });
+    await writeDemoBiometric(userId, provider);
+    return 1;
+  }
+  if (!conn.accessToken) {
+    // Provider is configured but we never captured a token (OAuth callback
+    // failed or was abandoned). Surface this explicitly rather than
+    // masking it with synthetic data.
+    await storage.upsertWearableConnection({
+      ...conn,
+      lastSyncAt: new Date(),
+      lastError: "No access token on connection — re-authorize required",
+    });
+    return 0;
+  }
+
+  let active = conn;
+  try {
+    active = await ensureFreshToken(conn);
+  } catch (e) {
+    const err = `token refresh failed: ${(e as Error).message}`;
+    log(`wearables: ${err}`, "wearables");
+    await storage.upsertWearableConnection({ ...conn, lastSyncAt: new Date(), lastError: err });
+    return 0;
+  }
+
+  const since = new Date(Date.now() - DAY_MS);
+  const fetcher = provider === "whoop" ? fetchWhoopWindow : fetchGarminWindow;
+
+  let samples: Array<Partial<InsertBiometric>>;
+  try {
+    samples = await fetcher(active.accessToken!, since);
+  } catch (e) {
+    const status = (e as Error & { status?: number }).status;
+    if (status === 401 && active.refreshToken) {
+      // Access token rejected mid-window — try one forced refresh + retry.
+      try {
+        const refreshed = await refreshAccessToken(provider, active.refreshToken);
+        active = {
+          ...active,
+          accessToken: refreshed.accessToken ?? active.accessToken,
+          refreshToken: refreshed.refreshToken ?? active.refreshToken,
+          expiresAt: refreshed.expiresAt ?? active.expiresAt,
+        };
+        await storage.upsertWearableConnection({
+          userId: active.userId,
+          provider: active.provider,
+          status: active.status,
+          accessToken: active.accessToken,
+          refreshToken: active.refreshToken,
+          expiresAt: active.expiresAt,
+          externalUserId: active.externalUserId,
+          lastSyncAt: active.lastSyncAt,
+          lastError: active.lastError,
+        });
+        samples = await fetcher(active.accessToken!, since);
+      } catch (retryErr) {
+        const err = (retryErr as Error).message;
+        log(`wearables: live fetch retry failed (${provider}): ${err}`, "wearables");
+        await storage.upsertWearableConnection({ ...active, lastSyncAt: new Date(), lastError: err });
+        return 0;
       }
-      // No data returned (e.g. user hasn't worn device today) — record sync
-      // success without writing a biometric.
-      await storage.upsertWearableConnection({ ...conn, lastSyncAt: new Date(), lastError: null });
-      return 0;
-    } catch (e) {
+    } else {
       const err = (e as Error).message;
       log(`wearables: live fetch failed (${provider}): ${err}`, "wearables");
-      await storage.upsertWearableConnection({ ...conn, lastSyncAt: new Date(), lastError: err });
+      await storage.upsertWearableConnection({ ...active, lastSyncAt: new Date(), lastError: err });
       return 0;
     }
   }
-  return 0;
+
+  // Merge per-date samples (e.g. WHOOP returns separate recovery + sleep
+  // records) so we end up with one row per (date, source) and don't clobber
+  // fields written from a different endpoint in the same window.
+  const byDate = new Map<string, Partial<InsertBiometric>>();
+  for (const s of samples) {
+    if (!s.recordedDate) continue;
+    const prev = byDate.get(s.recordedDate) || {};
+    byDate.set(s.recordedDate, mergeSample(prev, s));
+  }
+
+  for (const [date, s] of Array.from(byDate.entries())) {
+    await storage.upsertBiometric({
+      userId,
+      source: provider,
+      recordedDate: date,
+      hrvMs: s.hrvMs ?? null,
+      restingHrBpm: s.restingHrBpm ?? null,
+      sleepHours: s.sleepHours ?? null,
+      recoveryScore: s.recoveryScore ?? null,
+      raw: (s.raw as Record<string, unknown>) ?? null,
+    });
+  }
+
+  await storage.upsertWearableConnection({
+    userId: active.userId,
+    provider: active.provider,
+    status: active.status,
+    accessToken: active.accessToken,
+    refreshToken: active.refreshToken,
+    expiresAt: active.expiresAt,
+    externalUserId: active.externalUserId,
+    lastSyncAt: new Date(),
+    lastError: null,
+  });
+  return byDate.size;
 }
 
-/**
- * WHOOP v1 cycles endpoint returns the most recent recovery + sleep cycle.
- * We pluck HRV, resting HR, sleep hours, and a recovery score (0-100).
- */
-async function fetchWhoopLatest(token: string): Promise<Partial<InsertBiometric> | null> {
-  const resp = await fetch("https://api.prod.whoop.com/developer/v1/recovery?limit=1", {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!resp.ok) throw new Error(`whoop ${resp.status}`);
-  const json = await resp.json() as { records?: Array<{ score?: { hrv_rmssd_milli?: number; resting_heart_rate?: number; recovery_score?: number }; created_at?: string }> };
-  const r = json.records?.[0];
-  if (!r) return null;
+function mergeSample(
+  a: Partial<InsertBiometric>,
+  b: Partial<InsertBiometric>,
+): Partial<InsertBiometric> {
   return {
-    recordedDate: (r.created_at || new Date().toISOString()).slice(0, 10),
-    hrvMs: r.score?.hrv_rmssd_milli ?? null,
-    restingHrBpm: r.score?.resting_heart_rate ?? null,
-    recoveryScore: r.score?.recovery_score ?? null,
-    raw: r as Record<string, unknown>,
+    recordedDate: b.recordedDate ?? a.recordedDate,
+    hrvMs: b.hrvMs ?? a.hrvMs,
+    restingHrBpm: b.restingHrBpm ?? a.restingHrBpm,
+    sleepHours: b.sleepHours ?? a.sleepHours,
+    recoveryScore: b.recoveryScore ?? a.recoveryScore,
+    raw: { ...(a.raw as object || {}), ...(b.raw as object || {}) } as Record<string, unknown>,
   };
 }
 
+async function authedJson(url: string, token: string): Promise<any> {
+  const resp = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  if (!resp.ok) {
+    const err = new Error(`${resp.status} ${resp.statusText}`) as Error & { status?: number };
+    err.status = resp.status;
+    throw err;
+  }
+  return resp.json();
+}
+
 /**
- * Garmin Health API daily wellness summary. Endpoint shape varies by partner
- * agreement; we read HRV + sleep + RHR from the standard wellness payload.
+ * WHOOP v1 — pulls recovery (HRV, RHR, recovery score) and sleep
+ * (sleep_performance, total sleep time) for the trailing 24h window.
  */
-async function fetchGarminLatest(token: string): Promise<Partial<InsertBiometric> | null> {
-  const today = new Date();
-  const start = Math.floor(today.setHours(0, 0, 0, 0) / 1000);
+async function fetchWhoopWindow(token: string, since: Date): Promise<Array<Partial<InsertBiometric>>> {
+  const startIso = encodeURIComponent(since.toISOString());
+  const out: Array<Partial<InsertBiometric>> = [];
+
+  const recovery = await authedJson(
+    `https://api.prod.whoop.com/developer/v1/recovery?start=${startIso}&limit=10`,
+    token,
+  ) as { records?: Array<{ created_at?: string; score?: { hrv_rmssd_milli?: number; resting_heart_rate?: number; recovery_score?: number } }> };
+  for (const r of recovery.records ?? []) {
+    const date = (r.created_at || new Date().toISOString()).slice(0, 10);
+    out.push({
+      recordedDate: date,
+      hrvMs: r.score?.hrv_rmssd_milli ?? null,
+      restingHrBpm: r.score?.resting_heart_rate ?? null,
+      recoveryScore: r.score?.recovery_score ?? null,
+      raw: { recovery: r } as Record<string, unknown>,
+    });
+  }
+
+  // Sleep is a separate v1 collection on WHOOP.
+  try {
+    const sleep = await authedJson(
+      `https://api.prod.whoop.com/developer/v1/activity/sleep?start=${startIso}&limit=10`,
+      token,
+    ) as { records?: Array<{ end?: string; score?: { stage_summary?: { total_in_bed_time_milli?: number; total_awake_time_milli?: number } } }> };
+    for (const s of sleep.records ?? []) {
+      const date = (s.end || new Date().toISOString()).slice(0, 10);
+      const inBed = s.score?.stage_summary?.total_in_bed_time_milli ?? 0;
+      const awake = s.score?.stage_summary?.total_awake_time_milli ?? 0;
+      const sleepMs = Math.max(0, inBed - awake);
+      out.push({
+        recordedDate: date,
+        sleepHours: sleepMs ? sleepMs / 3600000 : null,
+        raw: { sleep: s } as Record<string, unknown>,
+      });
+    }
+  } catch (e) {
+    const status = (e as Error & { status?: number }).status;
+    // 403 = the user didn't grant the read:sleep scope; that's expected on
+    // some accounts and shouldn't fail the whole sync. Anything else is a
+    // real operational failure that the caller should see.
+    if (status === 403) {
+      log(`wearables: whoop sleep scope missing — skipping sleep`, "wearables");
+    } else {
+      throw e;
+    }
+  }
+
+  return out;
+}
+
+/**
+ * Garmin Health API daily wellness summary for the trailing 24h window.
+ */
+async function fetchGarminWindow(token: string, since: Date): Promise<Array<Partial<InsertBiometric>>> {
+  const start = Math.floor(since.getTime() / 1000);
   const end = Math.floor(Date.now() / 1000);
-  const resp = await fetch(`https://apis.garmin.com/wellness-api/rest/dailies?uploadStartTimeInSeconds=${start}&uploadEndTimeInSeconds=${end}`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!resp.ok) throw new Error(`garmin ${resp.status}`);
-  const records = await resp.json() as Array<{ calendarDate?: string; restingHeartRateInBeatsPerMinute?: number; sleepingTimeInSeconds?: number; averageHrvInMilliseconds?: number; steps?: number }>;
-  const r = records?.[0];
-  if (!r) return null;
-  return {
+  const records = await authedJson(
+    `https://apis.garmin.com/wellness-api/rest/dailies?uploadStartTimeInSeconds=${start}&uploadEndTimeInSeconds=${end}`,
+    token,
+  ) as Array<{
+    calendarDate?: string;
+    restingHeartRateInBeatsPerMinute?: number;
+    sleepingTimeInSeconds?: number;
+    averageHrvInMilliseconds?: number;
+  }>;
+  return (records ?? []).map(r => ({
     recordedDate: r.calendarDate || new Date().toISOString().slice(0, 10),
     hrvMs: r.averageHrvInMilliseconds ?? null,
     restingHrBpm: r.restingHeartRateInBeatsPerMinute ?? null,
     sleepHours: r.sleepingTimeInSeconds ? r.sleepingTimeInSeconds / 3600 : null,
     raw: r as Record<string, unknown>,
-  };
+  }));
 }
 
 async function writeDemoBiometric(userId: string, source: WearableProvider): Promise<void> {
   const today = new Date().toISOString().slice(0, 10);
-  // Deterministic-ish sample so the UI feels alive without being misleading.
   const seed = (userId.charCodeAt(0) + new Date().getDate()) % 30;
   const data: InsertBiometric = {
     userId,
