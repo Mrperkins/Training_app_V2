@@ -445,6 +445,21 @@ export async function registerRoutes(
       painLocation: parsed.data.painLocation ?? null,
     });
 
+    // Idempotency: one adaptive check-in per user per local day. If today's
+    // row already exists, reject so the client must explicitly re-open the
+    // form rather than silently double-logging.
+    const latest = await storage.getLatestCheckIn(userId);
+    if (latest?.recordedAt) {
+      const startOfToday = new Date();
+      startOfToday.setHours(0, 0, 0, 0);
+      if (new Date(latest.recordedAt).getTime() >= startOfToday.getTime()) {
+        return res.status(409).json({
+          message: "You've already checked in today.",
+          checkIn: latest,
+        });
+      }
+    }
+
     const created = await storage.createDailyCheckIn({
       userId,
       sleepHours: parsed.data.sleepHours ?? null,
@@ -1161,7 +1176,12 @@ export async function registerRoutes(
   });
 
   app.post("/api/profile", isAuthenticated, async (req, res) => {
-    const parsed = insertUserProfileSchema.omit({ role: true }).safeParse(req.body);
+    // Constrain pathway at the API boundary so an arbitrary client can't
+    // persist a free-form value into the text column.
+    const parsed = insertUserProfileSchema
+      .omit({ role: true })
+      .extend({ pathway: z.enum(PATHWAY_KEYS as [PathwayKey, ...PathwayKey[]]).nullable().optional() })
+      .safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
     const userId = getUserId(req);
     const existingProfile = await storage.getUserProfile(userId);
