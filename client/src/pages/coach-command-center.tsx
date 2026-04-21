@@ -207,7 +207,11 @@ export default function CoachCommandCenter() {
         ) : (
           openAlerts.map(a => {
             const tone = toneFor(a.type);
-            const clientName = clientsQuery.data?.find(c => c.clientUserId === a.clientUserId)?.displayName || "Client";
+            const isBilling = a.type === "billing";
+            const clientName = isBilling
+              ? "Trainer Billing"
+              : (clientsQuery.data?.find(c => c.clientUserId === a.clientUserId)?.displayName || "Client");
+            const targetHref = isBilling ? "/coach/billing" : `/coach/client/${a.clientUserId}`;
             return (
               <Card
                 key={a.id}
@@ -217,7 +221,7 @@ export default function CoachCommandCenter() {
                 <CardContent className="p-3.5 space-y-2">
                   <div className="flex items-start justify-between gap-2">
                     <button
-                      onClick={() => setLocation(`/coach/client/${a.clientUserId}`)}
+                      onClick={() => setLocation(targetHref)}
                       className="text-left text-sm font-bold hover:underline"
                       data-testid={`alert-client-${a.id}`}
                     >

@@ -174,12 +174,16 @@ export async function applyStripeEvent(event: any): Promise<void> {
         || (await lookupCoachIdByCustomer(inv.customer));
       if (!coachUserId) return;
       await storage.updateCoachBilling(coachUserId, { billingStatus: "past_due" });
-      // D0 dunning record
-      await storage.recordDunningEvent({
+      // D0 dunning record + immediate Command Center alert so the coach sees
+      // the failure the moment Stripe reports it (not just at the next sweep).
+      const written = await storage.recordDunningEvent({
         coachUserId,
         stripeInvoiceId: inv.id,
         dayOffset: 0,
       });
+      if (written) {
+        await emitBillingAlert(coachUserId, 0, "We couldn't process your latest payment. Update your card to avoid service interruption.");
+      }
       break;
     }
     case "invoice.payment_succeeded": {
@@ -213,23 +217,50 @@ async function lookupCoachIdByCustomer(customerId: string): Promise<string | nul
  */
 export async function runDunningSweep(): Promise<{ scanned: number; emitted: number }> {
   const { db } = await import("./db");
-  const { coachProfiles } = await import("@shared/schema");
+  const { coachProfiles, billingDunningEvents } = await import("@shared/schema");
+  const { eq, and, asc } = await import("drizzle-orm");
   const coaches = await db.select().from(coachProfiles);
   const pastDue = coaches.filter(c => c.billingStatus === "past_due");
   let emitted = 0;
+  const now = Date.now();
   for (const c of pastDue) {
-    const today = new Date();
-    const invoiceKey = c.stripeSubscriptionId || `unknown-${today.toISOString().slice(0, 10)}`;
-    for (const day of [3, 7] as const) {
-      const written = await storage.recordDunningEvent({
-        coachUserId: c.coachUserId,
-        stripeInvoiceId: invoiceKey,
-        dayOffset: day,
-      });
-      if (written) {
-        emitted += 1;
-        await emitBillingAlert(c.coachUserId, day, "Payment still failing — update your card to keep your roster active.");
-      }
+    const invoiceKey = c.stripeSubscriptionId || `unknown-${c.coachUserId}`;
+    // Earliest D0 record acts as the failure clock for this dunning cycle.
+    // If we never recorded a D0 (e.g. webhook missed), seed it now using the
+    // current sweep time — D3/D7 will then trigger relative to that anchor.
+    const [d0] = await db.select().from(billingDunningEvents)
+      .where(and(
+        eq(billingDunningEvents.coachUserId, c.coachUserId),
+        eq(billingDunningEvents.stripeInvoiceId, invoiceKey),
+        eq(billingDunningEvents.dayOffset, 0),
+      ))
+      .orderBy(asc(billingDunningEvents.notifiedAt))
+      .limit(1);
+    let anchor: Date;
+    if (d0?.notifiedAt) {
+      anchor = new Date(d0.notifiedAt);
+    } else {
+      await storage.recordDunningEvent({ coachUserId: c.coachUserId, stripeInvoiceId: invoiceKey, dayOffset: 0 });
+      anchor = new Date(now);
+    }
+    const elapsedDays = (now - anchor.getTime()) / (24 * 60 * 60 * 1000);
+    // Only emit the highest stage that's both due and not yet recorded — never
+    // both at once. D7 supersedes D3 if both are due (e.g. after a long gap).
+    let dueStage: 3 | 7 | null = null;
+    if (elapsedDays >= 7) dueStage = 7;
+    else if (elapsedDays >= 3) dueStage = 3;
+    if (dueStage === null) continue;
+    const written = await storage.recordDunningEvent({
+      coachUserId: c.coachUserId,
+      stripeInvoiceId: invoiceKey,
+      dayOffset: dueStage,
+    });
+    if (written) {
+      emitted += 1;
+      const msg = dueStage >= 7
+        ? "Payment still failing after a week — your roster will be paused soon. Update your card now."
+        : "Payment still failing after 3 days — please update your card to avoid losing roster access.";
+      await emitBillingAlert(c.coachUserId, dueStage, msg);
     }
   }
   return { scanned: pastDue.length, emitted };
@@ -247,7 +278,7 @@ async function emitBillingAlert(coachUserId: string, dayOffset: number, msg: str
       severity: dayOffset >= 7 ? "high" : "medium",
       message: `Trainer billing past due (D${dayOffset}): ${msg}`,
       suggestedAction: "Update payment method in /coach/billing",
-      payload: { dayOffset } as any,
+      payload: { dayOffset },
       resolved: false,
     });
   } catch (e) {
