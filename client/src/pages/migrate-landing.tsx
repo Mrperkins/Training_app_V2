@@ -1,12 +1,11 @@
 import { useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation, useParams } from "wouter";
-import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
-import { Briefcase, AlertCircle, CheckCircle2, Loader2, Zap } from "lucide-react";
+import { Briefcase, AlertCircle, CheckCircle2 } from "lucide-react";
+import { C, Ic, Label, Dots, tint } from "@/lib/volt";
 
 interface MigratePayload {
   ok: boolean;
@@ -18,6 +17,21 @@ interface MigratePayload {
   coach: { businessName: string | null; logoUrl: string | null };
   expiresAt: string;
 }
+
+const voltCta: React.CSSProperties = {
+  background: C.volt,
+  color: C.ink,
+  border: "none",
+  borderRadius: 8,
+  padding: "14px 22px",
+  fontFamily: "'Rajdhani',sans-serif",
+  fontWeight: 700,
+  letterSpacing: "0.06em",
+  textTransform: "uppercase",
+  fontSize: 15,
+  width: "100%",
+  cursor: "pointer",
+};
 
 export default function MigrateLanding() {
   const [, setLocation] = useLocation();
@@ -36,10 +50,6 @@ export default function MigrateLanding() {
     enabled: !!token,
   });
 
-  // Magic-link activate is itself the auth: a single POST verifies the token,
-  // creates/upserts the client user, joins the coach roster, and establishes a
-  // logged-in session. Then we hard-redirect so React Query rehydrates with the
-  // freshly-authenticated user.
   const activate = useMutation({
     mutationFn: async () => (await apiRequest("POST", `/api/migrate/${token}/activate`)).json(),
     onSuccess: (d: { redirectTo?: string }) => {
@@ -57,9 +67,9 @@ export default function MigrateLanding() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-6">
-        <div className="w-full max-w-sm space-y-3">
-          <Skeleton className="h-32 w-full rounded-2xl" />
+      <div style={{ minHeight: "100vh", background: C.ink, display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
+        <div style={{ width: "100%", maxWidth: 360 }}>
+          <Skeleton className="h-32 w-full rounded-xl" />
         </div>
       </div>
     );
@@ -67,17 +77,15 @@ export default function MigrateLanding() {
 
   if (error || !data) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-6">
-        <Card className="w-full max-w-sm">
-          <CardContent className="p-8 text-center">
-            <AlertCircle className="h-12 w-12 text-destructive mx-auto mb-4" />
-            <h2 className="text-lg font-bold mb-2">Link not valid</h2>
-            <p className="text-sm text-muted-foreground mb-4" data-testid="text-magic-error">
-              {(error as Error)?.message || "This activation link is invalid, used, or expired."}
-            </p>
-            <Button onClick={() => setLocation("/")} data-testid="button-magic-go-home">Go to App</Button>
-          </CardContent>
-        </Card>
+      <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "'DM Sans',sans-serif", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
+        <div style={{ width: "100%", maxWidth: 360, background: C.ink2, border: `1px solid ${C.seam}`, borderRadius: 12, padding: 32, textAlign: "center" }}>
+          <AlertCircle style={{ width: 48, height: 48, color: C.crimson, margin: "0 auto 16px", strokeWidth: 1.6 }} />
+          <h2 style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 20, color: C.t1, marginBottom: 8, textTransform: "uppercase" }}>Link not valid</h2>
+          <p style={{ fontSize: 14, color: C.t3, marginBottom: 16 }} data-testid="text-magic-error">
+            {(error as Error)?.message || "This activation link is invalid, used, or expired."}
+          </p>
+          <button style={voltCta} onClick={() => setLocation("/")} data-testid="button-magic-go-home">Go to App</button>
+        </div>
       </div>
     );
   }
@@ -86,55 +94,68 @@ export default function MigrateLanding() {
   const greeting = data.firstName ? `Hi ${data.firstName}!` : "Welcome!";
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-6 bg-background">
-      <div className="w-full max-w-sm space-y-4">
-        <div className="text-center">
-          <div className="w-16 h-16 rounded-2xl bg-amber-500/20 flex items-center justify-center mx-auto mb-4">
+    <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "'DM Sans',sans-serif", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
+      <div style={{ width: "100%", maxWidth: 360, display: "flex", flexDirection: "column", gap: 16 }}>
+        <div style={{ textAlign: "center" }}>
+          <div style={{
+            width: 64, height: 64, borderRadius: 14,
+            background: tint(C.volt, 14), border: `1px solid ${tint(C.volt, 28)}`,
+            display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 16px",
+            overflow: "hidden",
+          }}>
             {data.coach.logoUrl ? (
-              <img src={data.coach.logoUrl} alt={coachName} className="w-12 h-12 rounded-lg object-cover" />
+              <img src={data.coach.logoUrl} alt={coachName} style={{ width: 48, height: 48, borderRadius: 8, objectFit: "cover" }} />
             ) : (
-              <Briefcase className="h-8 w-8 text-amber-400" />
+              <Briefcase style={{ width: 28, height: 28, color: C.volt, strokeWidth: 1.6 }} />
             )}
           </div>
-          <h1 className="text-2xl font-black tracking-tight" data-testid="text-magic-greeting">{greeting}</h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            <span className="font-bold text-foreground">{coachName}</span> moved your training to VOLT.
+          <Label color={C.volt} style={{ marginBottom: 8 }}>Activation</Label>
+          <h1 style={{
+            fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+            fontSize: 26, letterSpacing: "-0.01em", color: C.t1,
+            textTransform: "uppercase",
+          }} data-testid="text-magic-greeting">{greeting}</h1>
+          <p style={{ fontSize: 13, color: C.t3, marginTop: 6 }}>
+            <span style={{ fontWeight: 700, color: C.t1 }}>{coachName}</span> moved your training to VOLT.
           </p>
         </div>
 
-        <Card className="bg-[var(--ink-2)] border-amber-800/30">
-          <CardContent className="p-5 space-y-4">
-            <div className="flex items-start gap-3">
-              <Zap className="h-4 w-4 text-amber-400 mt-0.5 shrink-0" fill="currentColor" />
-              <p className="text-sm">
-                Activate to keep your program, recovery, and coaching context in one place. Your coach can adapt your plan automatically.
-              </p>
-            </div>
-
-            {activate.isSuccess ? (
-              <div className="flex items-center justify-center gap-2 py-2 text-green-400" data-testid="text-magic-activated">
-                <CheckCircle2 className="h-5 w-5" />
-                <span className="font-semibold text-sm">Activated! Redirecting...</span>
-              </div>
-            ) : activate.isError ? (
-              <Button
-                className="w-full bg-amber-500 hover:bg-amber-400 text-black font-bold"
-                onClick={() => activate.mutate()}
-                data-testid="button-magic-retry"
-              >
-                Try again
-              </Button>
-            ) : (
-              <div className="flex items-center justify-center gap-2 py-2 text-muted-foreground" data-testid="text-magic-pending">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                <span className="text-sm">Activating your account...</span>
-              </div>
-            )}
-            <p className="text-[10px] text-muted-foreground text-center">
-              Link expires {new Date(data.expiresAt).toLocaleString()}
+        <div style={{
+          background: C.ink2, border: `1px solid ${C.seam}`,
+          borderLeft: `3px solid ${C.volt}`,
+          borderRadius: 12, padding: 20,
+          display: "flex", flexDirection: "column", gap: 16,
+        }}>
+          <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+            <Ic n="bolt" sz={16} col={C.volt} sx={{ marginTop: 2, flexShrink: 0 }} />
+            <p style={{ fontSize: 13, color: C.t2, lineHeight: 1.55 }}>
+              Activate to keep your program, recovery, and coaching context in one place. Your coach can adapt your plan automatically.
             </p>
-          </CardContent>
-        </Card>
+          </div>
+
+          {activate.isSuccess ? (
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "8px 0", color: C.emerald }} data-testid="text-magic-activated">
+              <CheckCircle2 style={{ width: 18, height: 18, strokeWidth: 1.6 }} />
+              <span style={{ fontWeight: 600, fontSize: 13 }}>Activated! Redirecting...</span>
+            </div>
+          ) : activate.isError ? (
+            <button
+              style={voltCta}
+              onClick={() => activate.mutate()}
+              data-testid="button-magic-retry"
+            >
+              Try again
+            </button>
+          ) : (
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10, padding: "8px 0", color: C.t3 }} data-testid="text-magic-pending">
+              <Dots />
+              <span style={{ fontSize: 13 }}>Activating your account...</span>
+            </div>
+          )}
+          <p style={{ fontSize: 10, color: C.t5, textAlign: "center", letterSpacing: "0.06em", textTransform: "uppercase" }}>
+            Link expires {new Date(data.expiresAt).toLocaleString()}
+          </p>
+        </div>
       </div>
     </div>
   );

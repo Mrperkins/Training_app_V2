@@ -1,12 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useParams } from "wouter";
-import {
-  Brain, Sparkles, TrendingUp, TrendingDown, Minus,
-  AlertTriangle, Lightbulb, Heart, CheckCircle2
-} from "lucide-react";
+import { TrendingUp, TrendingDown, Minus } from "lucide-react";
+import { C, Ic, Label, Dots, tint } from "@/lib/volt";
 
 interface AiReportJson {
   progressSummary: string;
@@ -28,9 +24,25 @@ interface ReportResponse {
 }
 
 function TrendIcon({ trend }: { trend: string }) {
-  if (trend === "increasing") return <TrendingUp className="h-3.5 w-3.5 text-green-400" />;
-  if (trend === "declining") return <TrendingDown className="h-3.5 w-3.5 text-red-400" />;
-  return <Minus className="h-3.5 w-3.5 text-muted-foreground" />;
+  if (trend === "increasing") return <TrendingUp style={{ width: 14, height: 14, color: C.emerald, strokeWidth: 1.6 }} />;
+  if (trend === "declining") return <TrendingDown style={{ width: 14, height: 14, color: C.crimson, strokeWidth: 1.6 }} />;
+  return <Minus style={{ width: 14, height: 14, color: C.t4, strokeWidth: 1.6 }} />;
+}
+
+const cardSx = {
+  background: C.ink2,
+  border: `1px solid ${C.seam}`,
+  borderRadius: 12,
+  padding: 16,
+};
+
+function SectionHeader({ icon, label, color = C.t3 }: { icon: React.ReactNode; label: string; color?: string }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10 }}>
+      {icon}
+      <Label color={color}>{label}</Label>
+    </div>
+  );
 }
 
 export default function CoachAiReport() {
@@ -47,21 +59,30 @@ export default function CoachAiReport() {
 
   if (isLoading) {
     return (
-      <div className="p-4 space-y-4 max-w-lg mx-auto pt-8">
-        <Skeleton className="h-8 w-48" />
-        <Skeleton className="h-32 w-full" />
-        <Skeleton className="h-48 w-full" />
-        <Skeleton className="h-32 w-full" />
+      <div style={{ background: C.ink, minHeight: "100vh" }}>
+        <div className="p-4 space-y-4 max-w-lg mx-auto pt-8">
+          <div style={{ display: "flex", justifyContent: "center", padding: 24 }}>
+            <Dots />
+          </div>
+          <Skeleton className="h-8 w-48" />
+          <Skeleton className="h-32 w-full" />
+          <Skeleton className="h-48 w-full" />
+          <Skeleton className="h-32 w-full" />
+        </div>
       </div>
     );
   }
 
   if (error || !data) {
     return (
-      <div className="p-8 max-w-lg mx-auto text-center pt-20">
-        <Brain className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-        <p className="text-sm font-medium mb-2">Report not found</p>
-        <p className="text-xs text-muted-foreground">This report may have been removed or the link is invalid.</p>
+      <div style={{ background: C.ink, minHeight: "100vh" }}>
+        <div className="p-8 max-w-lg mx-auto text-center pt-20">
+          <div style={{ display: "flex", justifyContent: "center", marginBottom: 16 }}>
+            <Ic n="cpu" sz={36} col={C.t4} />
+          </div>
+          <p style={{ color: C.t1, fontSize: 14, fontWeight: 600, marginBottom: 6 }}>Report not found</p>
+          <p style={{ color: C.t4, fontSize: 12 }}>This report may have been removed or the link is invalid.</p>
+        </div>
       </div>
     );
   }
@@ -71,89 +92,111 @@ export default function CoachAiReport() {
     ? new Date(data.generatedAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })
     : "";
 
+  const hasFlags = (r.potentialPlateaus?.length > 0) ||
+    r.injuryRiskFlags?.some(f => f.toLowerCase() !== "none identified");
+
   return (
-    <div className="pb-16 max-w-lg mx-auto" data-testid="page-coach-ai-report">
-      <div className="px-4 pt-6 pb-4 border-b border-border/30">
-        <div className="flex items-center gap-2 mb-3">
-          <div className="w-9 h-9 rounded-xl bg-purple-500/20 flex items-center justify-center">
-            <Brain className="h-5 w-5 text-purple-400" />
+    <div style={{ background: C.ink, minHeight: "100vh" }} data-testid="page-coach-ai-report">
+      <div className="pb-16 max-w-lg mx-auto">
+        <div style={{ padding: "24px 16px 16px", borderBottom: `1px solid ${C.seam}` }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14 }}>
+            <div style={{
+              width: 36, height: 36, borderRadius: 8,
+              background: tint(C.orchid, 13),
+              border: `1px solid ${tint(C.orchid, 24)}`,
+              display: "flex", alignItems: "center", justifyContent: "center",
+            }}>
+              <Ic n="cpu" sz={18} col={C.orchid} />
+            </div>
+            <div>
+              <Label>AI Coaching Report</Label>
+              <p style={{ color: C.t4, fontSize: 11, marginTop: 4 }}>by {data.coachName}</p>
+            </div>
           </div>
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">AI Coaching Report</p>
-            <p className="text-xs text-muted-foreground">by {data.coachName}</p>
-          </div>
+          <h1
+            style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 28, letterSpacing: -0.5, lineHeight: 1.1 }}
+            data-testid="text-report-client-name"
+          >
+            {data.clientName}
+          </h1>
+          <p style={{ color: C.t4, fontSize: 11, marginTop: 6 }} data-testid="text-report-date">
+            {generatedDate}{r.dataWindow ? ` · Data: ${r.dataWindow}` : ""}
+          </p>
         </div>
-        <h1 className="text-2xl font-black tracking-tight" data-testid="text-report-client-name">{data.clientName}</h1>
-        <p className="text-xs text-muted-foreground mt-1" data-testid="text-report-date">
-          {generatedDate}{r.dataWindow ? ` · Data: ${r.dataWindow}` : ""}
-        </p>
-      </div>
 
-      <div className="px-4 pt-4 space-y-4">
-        <Card className="border-purple-700/20 bg-gradient-to-br from-purple-950/30 to-indigo-950/20" data-testid="card-report-summary">
-          <CardContent className="p-4 space-y-2">
-            <div className="flex items-center gap-1.5 mb-1">
-              <Sparkles className="h-3.5 w-3.5 text-purple-400" />
-              <h2 className="text-xs font-bold uppercase tracking-wider">Progress Summary</h2>
-            </div>
-            <p className="text-sm leading-relaxed" data-testid="text-report-summary">{r.progressSummary}</p>
-          </CardContent>
-        </Card>
+        <div style={{ padding: "16px", display: "flex", flexDirection: "column", gap: 14 }}>
+          <div
+            style={{ ...cardSx, position: "relative", overflow: "hidden" }}
+            data-testid="card-report-summary"
+          >
+            <div style={{
+              position: "absolute", top: 0, left: 0, right: 0, height: 1.5,
+              background: "var(--volt)",
+            }} />
+            <SectionHeader
+              icon={<Ic n="bolt" sz={14} col={C.volt} />}
+              label="Progress Summary"
+            />
+            <p style={{ color: C.t2, fontSize: 13, lineHeight: 1.6 }} data-testid="text-report-summary">
+              {r.progressSummary}
+            </p>
+          </div>
 
-        {r.volumeTrends?.length > 0 && (
-          <Card data-testid="card-report-volume">
-            <CardContent className="p-4">
-              <div className="flex items-center gap-1.5 mb-3">
-                <TrendingUp className="h-3.5 w-3.5 text-primary" />
-                <h2 className="text-xs font-bold uppercase tracking-wider">Volume Trends</h2>
-              </div>
-              <div className="space-y-2">
-                {r.volumeTrends.map((vt, i) => (
-                  <div key={i} className="flex items-start gap-2" data-testid={`row-report-trend-${i}`}>
-                    <TrendIcon trend={vt.trend} />
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-semibold capitalize">{vt.muscleGroup.replace(/_/g, " ")}</span>
-                        <Badge variant="secondary" className={`text-[9px] px-1.5 py-0 ${
-                          vt.trend === "increasing" ? "text-green-400 bg-green-400/10" :
-                          vt.trend === "declining" ? "text-red-400 bg-red-400/10" :
-                          "text-muted-foreground"
-                        }`}>
-                          {vt.trend}
-                        </Badge>
+          {r.volumeTrends?.length > 0 && (
+            <div style={cardSx} data-testid="card-report-volume">
+              <SectionHeader icon={<Ic n="trend" sz={14} col={C.t3} />} label="Volume Trends" />
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                {r.volumeTrends.map((vt, i) => {
+                  const trendColor = vt.trend === "increasing" ? C.emerald
+                    : vt.trend === "declining" ? C.crimson : C.t4;
+                  return (
+                    <div key={i} style={{ display: "flex", alignItems: "flex-start", gap: 8 }} data-testid={`row-report-trend-${i}`}>
+                      <div style={{ marginTop: 2 }}><TrendIcon trend={vt.trend} /></div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                          <span style={{ color: C.t1, fontSize: 12, fontWeight: 600, textTransform: "capitalize" }}>
+                            {vt.muscleGroup.replace(/_/g, " ")}
+                          </span>
+                          <span style={{
+                            fontSize: 9, fontWeight: 700, letterSpacing: 1.5,
+                            textTransform: "uppercase",
+                            padding: "2px 6px", borderRadius: 3,
+                            color: trendColor,
+                            background: tint(trendColor, 13),
+                          }}>
+                            {vt.trend}
+                          </span>
+                        </div>
+                        <p style={{ color: C.t4, fontSize: 11, marginTop: 2 }}>{vt.detail}</p>
                       </div>
-                      <p className="text-[10px] text-muted-foreground">{vt.detail}</p>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
-            </CardContent>
-          </Card>
-        )}
-
-        <Card data-testid="card-report-recovery">
-          <CardContent className="p-4">
-            <div className="flex items-center gap-1.5 mb-2">
-              <Heart className="h-3.5 w-3.5 text-pink-400" />
-              <h2 className="text-xs font-bold uppercase tracking-wider">Recovery Status</h2>
             </div>
-            <p className="text-sm leading-relaxed">{r.recoveryStatus}</p>
-          </CardContent>
-        </Card>
+          )}
 
-        {(r.potentialPlateaus?.length > 0 || r.injuryRiskFlags?.some(f => f.toLowerCase() !== "none identified")) && (
-          <Card className="border-amber-700/20 bg-amber-950/10" data-testid="card-report-flags">
-            <CardContent className="p-4 space-y-3">
+          <div style={cardSx} data-testid="card-report-recovery">
+            <SectionHeader icon={<Ic n="heart" sz={14} col={C.emerald} />} label="Recovery Status" />
+            <p style={{ color: C.t2, fontSize: 13, lineHeight: 1.6 }}>{r.recoveryStatus}</p>
+          </div>
+
+          {hasFlags && (
+            <div
+              style={{ ...cardSx, borderLeft: `3px solid ${C.amber}` }}
+              data-testid="card-report-flags"
+            >
               {r.potentialPlateaus?.length > 0 && (
-                <div>
-                  <div className="flex items-center gap-1.5 mb-2">
-                    <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />
-                    <h2 className="text-xs font-bold uppercase tracking-wider text-amber-400">Potential Plateaus</h2>
-                  </div>
-                  <ul className="space-y-1">
+                <div style={{ marginBottom: 12 }}>
+                  <SectionHeader
+                    icon={<Ic n="bar" sz={14} col={C.amber} />}
+                    label="Potential Plateaus"
+                    color={C.amber}
+                  />
+                  <ul style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                     {r.potentialPlateaus.map((p, i) => (
-                      <li key={i} className="text-xs text-muted-foreground flex items-start gap-1.5">
-                        <span className="text-amber-500 mt-0.5 shrink-0">•</span>{p}
+                      <li key={i} style={{ color: C.t3, fontSize: 12, display: "flex", alignItems: "flex-start", gap: 8 }}>
+                        <span style={{ color: C.amber, marginTop: 2, flexShrink: 0 }}>•</span>{p}
                       </li>
                     ))}
                   </ul>
@@ -161,58 +204,70 @@ export default function CoachAiReport() {
               )}
               {r.injuryRiskFlags?.filter(f => f.toLowerCase() !== "none identified").length > 0 && (
                 <div>
-                  <div className="flex items-center gap-1.5 mb-2">
-                    <AlertTriangle className="h-3.5 w-3.5 text-red-400" />
-                    <h2 className="text-xs font-bold uppercase tracking-wider text-red-400">Injury Risk Flags</h2>
-                  </div>
-                  <ul className="space-y-1">
+                  <SectionHeader
+                    icon={<Ic n="drop" sz={14} col={C.crimson} />}
+                    label="Injury Risk Flags"
+                    color={C.crimson}
+                  />
+                  <ul style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                     {r.injuryRiskFlags.filter(f => f.toLowerCase() !== "none identified").map((f, i) => (
-                      <li key={i} className="text-xs text-muted-foreground flex items-start gap-1.5">
-                        <span className="text-red-500 mt-0.5 shrink-0">•</span>{f}
+                      <li key={i} style={{ color: C.t3, fontSize: 12, display: "flex", alignItems: "flex-start", gap: 8 }}>
+                        <span style={{ color: C.crimson, marginTop: 2, flexShrink: 0 }}>•</span>{f}
                       </li>
                     ))}
                   </ul>
                 </div>
               )}
-            </CardContent>
-          </Card>
-        )}
+            </div>
+          )}
 
-        {r.recommendations?.length > 0 && (
-          <Card className="border-green-700/20 bg-green-950/10" data-testid="card-report-recommendations">
-            <CardContent className="p-4">
-              <div className="flex items-center gap-1.5 mb-3">
-                <Lightbulb className="h-3.5 w-3.5 text-green-400" />
-                <h2 className="text-xs font-bold uppercase tracking-wider text-green-400">Coaching Recommendations</h2>
-              </div>
-              <ol className="space-y-2">
+          {r.recommendations?.length > 0 && (
+            <div
+              style={{ ...cardSx, borderLeft: `3px solid ${C.volt}` }}
+              data-testid="card-report-recommendations"
+            >
+              <SectionHeader
+                icon={<Ic n="bolt" sz={14} col={C.volt} />}
+                label="Coaching Recommendations"
+                color={C.volt}
+              />
+              <ol style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 {r.recommendations.map((rec, i) => (
-                  <li key={i} className="flex items-start gap-2" data-testid={`item-report-rec-${i}`}>
-                    <span className="text-[10px] font-black text-green-400 tabular-nums mt-0.5 shrink-0">{i + 1}.</span>
-                    <p className="text-xs leading-relaxed">{rec}</p>
+                  <li key={i} style={{ display: "flex", alignItems: "flex-start", gap: 8 }} data-testid={`item-report-rec-${i}`}>
+                    <span style={{
+                      color: C.volt, fontFamily: "'Rajdhani',sans-serif",
+                      fontWeight: 700, fontSize: 13, marginTop: 1, flexShrink: 0, minWidth: 14,
+                    }}>
+                      {i + 1}.
+                    </span>
+                    <p style={{ color: C.t2, fontSize: 12, lineHeight: 1.6 }}>{rec}</p>
                   </li>
                 ))}
               </ol>
-            </CardContent>
-          </Card>
-        )}
+            </div>
+          )}
 
-        {data.coachNotes && (
-          <Card className="border-primary/20 bg-primary/5" data-testid="card-report-coach-notes">
-            <CardContent className="p-4">
-              <div className="flex items-center gap-1.5 mb-2">
-                <CheckCircle2 className="h-3.5 w-3.5 text-primary" />
-                <h2 className="text-xs font-bold uppercase tracking-wider">Coach Notes</h2>
-              </div>
-              <p className="text-sm italic text-muted-foreground leading-relaxed">"{data.coachNotes}"</p>
-            </CardContent>
-          </Card>
-        )}
+          {data.coachNotes && (
+            <div
+              style={{ ...cardSx, borderLeft: `3px solid ${C.sapphire}` }}
+              data-testid="card-report-coach-notes"
+            >
+              <SectionHeader
+                icon={<Ic n="check" sz={14} col={C.sapphire} />}
+                label="Coach Notes"
+                color={C.sapphire}
+              />
+              <p style={{ color: C.t3, fontSize: 13, fontStyle: "italic", lineHeight: 1.6 }}>
+                "{data.coachNotes}"
+              </p>
+            </div>
+          )}
 
-        <div className="text-center pt-4 pb-2">
-          <p className="text-[10px] text-muted-foreground">
-            Generated by {data.coachName} via VOLT
-          </p>
+          <div style={{ textAlign: "center", paddingTop: 12, paddingBottom: 8 }}>
+            <p style={{ color: C.t4, fontSize: 10 }}>
+              Generated by {data.coachName} via VOLT
+            </p>
+          </div>
         </div>
       </div>
     </div>

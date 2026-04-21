@@ -1,14 +1,12 @@
 import { useState, useMemo, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
-import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { ArrowLeft, RefreshCw, Sparkles, Check, X, Pencil } from "lucide-react";
+import { C, Ic, Label, Num, Dots, tint } from "@/lib/volt";
 
 interface ProgressionSuggestion {
   id: number;
@@ -26,12 +24,52 @@ interface ProgressionSuggestion {
   edited: boolean;
 }
 
-function confidenceTone(c: number) {
-  if (c >= 92) return { ring: "border-green-500/40", text: "text-green-400", btn: "bg-green-500 hover:bg-green-500/90 text-black" };
-  if (c >= 80) return { ring: "border-primary/40", text: "text-primary", btn: "bg-primary hover:bg-primary/90 text-primary-foreground" };
-  if (c >= 70) return { ring: "border-amber-500/40", text: "text-amber-400", btn: "bg-amber-500 hover:bg-amber-500/90 text-black" };
-  return { ring: "border-muted/40", text: "text-muted-foreground", btn: "bg-muted hover:bg-muted/90 text-foreground" };
+function confidenceColor(c: number): string {
+  if (c >= 92) return C.emerald;
+  if (c >= 80) return C.volt;
+  if (c >= 70) return C.amber;
+  return C.t4;
 }
+
+const ctaPrimary = {
+  background: C.volt,
+  color: C.ink,
+  border: "none",
+  borderRadius: 8,
+  padding: "12px 16px",
+  fontFamily: "'Rajdhani',sans-serif",
+  fontWeight: 700,
+  letterSpacing: "0.05em",
+  textTransform: "uppercase" as const,
+  fontSize: 13,
+  cursor: "pointer",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 6,
+};
+
+const ctaGhost = {
+  background: "transparent",
+  border: `1px solid ${C.seam}`,
+  color: C.t2,
+  borderRadius: 8,
+  padding: "10px 14px",
+  fontFamily: "'DM Sans',sans-serif",
+  fontWeight: 600,
+  fontSize: 12,
+  cursor: "pointer",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 6,
+};
+
+const cardSurface = {
+  background: C.ink2,
+  border: `1px solid ${C.seam}`,
+  borderRadius: 12,
+};
 
 export default function CoachApprovals() {
   const [, setLocation] = useLocation();
@@ -55,8 +93,6 @@ export default function CoachApprovals() {
     },
   });
 
-  // When deep-linked from Command Center via ?edit=<id>, hydrate the inline
-  // editor with the suggestion's proposed values once data has arrived.
   useEffect(() => {
     if (initialEditId == null || !suggestionsQuery.data) return;
     const target = suggestionsQuery.data.find(s => s.id === initialEditId);
@@ -66,7 +102,6 @@ export default function CoachApprovals() {
     setEditReasoning(target.reasoning ?? "");
   }, [initialEditId, suggestionsQuery.data]);
 
-  // When the user clicks Edit on a row, hydrate from that row.
   useEffect(() => {
     if (editingId == null || !suggestionsQuery.data) return;
     const target = suggestionsQuery.data.find(s => s.id === editingId);
@@ -137,164 +172,271 @@ export default function CoachApprovals() {
   }
 
   return (
-    <div className="min-h-screen bg-background pb-20">
-      <header className="sticky top-0 z-10 bg-background/95 backdrop-blur border-b border-border px-4 py-3 flex items-center gap-3">
-        <button onClick={() => setLocation("/coach")} data-testid="button-back" className="hover-elevate p-1.5 rounded-md">
-          <ArrowLeft className="h-5 w-5" />
+    <div style={{ minHeight: "100vh", background: C.ink, paddingBottom: 80, color: C.t1 }}>
+      <header
+        style={{
+          position: "sticky",
+          top: 0,
+          zIndex: 10,
+          background: C.ink,
+          borderBottom: `1px solid ${C.seam}`,
+          padding: "12px 16px",
+          display: "flex",
+          alignItems: "center",
+          gap: 12,
+        }}
+      >
+        <button
+          onClick={() => setLocation("/coach")}
+          data-testid="button-back"
+          className="hover-elevate"
+          style={{
+            background: "transparent",
+            border: "none",
+            padding: 6,
+            borderRadius: 6,
+            color: C.t2,
+            cursor: "pointer",
+            display: "inline-flex",
+          }}
+        >
+          <Ic n="arrow" sz={18} col={C.t2} sx={{ transform: "rotate(180deg)" }} />
         </button>
-        <div className="flex-1">
-          <div className="font-display text-lg leading-none">Pending Approvals</div>
-          <div className="text-[11px] text-muted-foreground mt-0.5">VOLT AI progression suggestions</div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 18, lineHeight: 1, color: C.t1, letterSpacing: "0.02em" }}>
+            PENDING APPROVALS
+          </div>
+          <Label style={{ marginTop: 4 }}>VOLT AI progression suggestions</Label>
         </div>
-        <Button
-          size="sm"
-          variant="outline"
+        <button
           onClick={() => scanProgression.mutate()}
           disabled={scanProgression.isPending}
           data-testid="button-scan"
+          style={{ ...ctaGhost, padding: "8px 12px", opacity: scanProgression.isPending ? 0.6 : 1 }}
         >
-          <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${scanProgression.isPending ? "animate-spin" : ""}`} />
-          {scanProgression.isPending ? "Scanning…" : "Scan"}
-        </Button>
+          {scanProgression.isPending ? <Dots size={4} /> : <Ic n="refresh" sz={13} col={C.t2} />}
+          <span style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", fontSize: 12 }}>
+            {scanProgression.isPending ? "Scanning" : "Scan"}
+          </span>
+        </button>
       </header>
 
-      <div className="p-4 space-y-3">
+      <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
         {suggestions.length > 0 && (
-          <Button
-            className="w-full font-display tracking-wider"
+          <button
             onClick={() => bulkApprove.mutate(suggestions.map(s => s.id))}
             disabled={bulkApprove.isPending}
             data-testid="button-bulk-approve"
+            style={{ ...ctaPrimary, width: "100%", opacity: bulkApprove.isPending ? 0.6 : 1 }}
           >
-            <Sparkles className="h-4 w-4 mr-2" />
-            APPROVE ALL & PUSH ▶
-          </Button>
+            {bulkApprove.isPending ? <Dots color={C.ink} size={5} /> : <Ic n="bolt" sz={14} col={C.ink} />}
+            APPROVE ALL & PUSH
+          </button>
         )}
 
         {suggestionsQuery.isLoading ? (
           <Skeleton className="h-32 rounded-xl" />
         ) : suggestions.length === 0 ? (
-          <Card className="border-dashed border-border/60 bg-card/40">
-            <CardContent className="p-6 text-center text-sm text-muted-foreground">
+          <div style={{ ...cardSurface, padding: 24, textAlign: "center" }}>
+            <div style={{ color: C.t3, fontSize: 13, fontFamily: "'DM Sans',sans-serif" }}>
               No pending progression suggestions. Run a scan after your clients log new sessions.
-            </CardContent>
-          </Card>
+            </div>
+          </div>
         ) : (
           suggestions.map(s => {
-            const tone = confidenceTone(s.confidence);
+            const accent = confidenceColor(s.confidence);
             const isEditing = editingId === s.id;
             return (
-              <Card key={s.id} className={`bg-card border ${tone.ring}`} data-testid={`card-suggestion-${s.id}`}>
-                <CardContent className="p-3 space-y-2">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-[13px] font-bold text-foreground" data-testid={`text-client-${s.id}`}>{s.clientName}</div>
-                      <div className={`text-[12px] ${tone.text} mt-0.5`}>
+              <div
+                key={s.id}
+                data-testid={`card-suggestion-${s.id}`}
+                style={{ ...cardSurface, padding: 14, display: "flex", flexDirection: "column", gap: 10 }}
+              >
+                <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div
+                      style={{
+                        fontSize: 13,
+                        fontWeight: 700,
+                        color: C.t1,
+                        fontFamily: "'DM Sans',sans-serif",
+                      }}
+                      data-testid={`text-client-${s.id}`}
+                    >
+                      {s.clientName}
+                    </div>
+                    <div
+                      style={{
+                        fontSize: 12,
+                        color: accent,
+                        marginTop: 3,
+                        fontFamily: "'DM Sans',sans-serif",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 6,
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <span>
                         {s.liftLabel}: {s.currentWeight ?? "—"} → {s.proposedWeight ?? "—"} lbs ({s.proposedReps} reps)
-                        {s.edited && <span className="ml-2 text-[10px] uppercase text-muted-foreground">edited</span>}
+                      </span>
+                      {s.edited && (
+                        <span
+                          style={{
+                            fontSize: 9,
+                            letterSpacing: 2,
+                            textTransform: "uppercase",
+                            color: C.t4,
+                            background: tint(C.t4, 13),
+                            padding: "2px 6px",
+                            borderRadius: 4,
+                          }}
+                        >
+                          edited
+                        </span>
+                      )}
+                      <span
+                        style={{
+                          fontSize: 9,
+                          letterSpacing: 2,
+                          textTransform: "uppercase",
+                          color: C.amber,
+                          background: tint(C.amber, 13),
+                          padding: "2px 6px",
+                          borderRadius: 4,
+                        }}
+                      >
+                        pending
+                      </span>
+                    </div>
+                    {s.reasoning && (
+                      <div style={{ fontSize: 11, color: C.t4, fontStyle: "italic", marginTop: 6, fontFamily: "'DM Sans',sans-serif" }}>
+                        {s.reasoning}
                       </div>
-                      <div className="text-[11px] text-muted-foreground italic mt-1">{s.reasoning}</div>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <div className={`text-[11px] font-bold ${tone.text}`}>{s.confidence}%</div>
-                      <div className="text-[9px] text-muted-foreground">confidence</div>
-                    </div>
+                    )}
                   </div>
+                  <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 2, flexShrink: 0 }}>
+                    <Num size={22} color={accent}>{s.confidence}</Num>
+                    <Label color={C.t4}>confidence</Label>
+                  </div>
+                </div>
 
-                  {isEditing ? (
-                    <div className="space-y-2 pt-1">
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="text-[10px] uppercase text-muted-foreground">Weight (lbs)</label>
-                          <Input
-                            value={editWeight}
-                            onChange={e => setEditWeight(e.target.value)}
-                            inputMode="decimal"
-                            data-testid={`input-edit-weight-${s.id}`}
-                            className="h-8 text-sm"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[10px] uppercase text-muted-foreground">Reps</label>
-                          <Input
-                            value={editReps}
-                            onChange={e => setEditReps(e.target.value)}
-                            inputMode="numeric"
-                            data-testid={`input-edit-reps-${s.id}`}
-                            className="h-8 text-sm"
-                          />
-                        </div>
-                      </div>
+                {isEditing ? (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 4 }}>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                       <div>
-                        <label className="text-[10px] uppercase text-muted-foreground">Reasoning</label>
-                        <Textarea
-                          value={editReasoning}
-                          onChange={e => setEditReasoning(e.target.value)}
-                          rows={2}
-                          data-testid={`input-edit-reasoning-${s.id}`}
-                          className="text-xs"
+                        <Label style={{ marginBottom: 6 }}>Weight (lbs)</Label>
+                        <Input
+                          value={editWeight}
+                          onChange={e => setEditWeight(e.target.value)}
+                          inputMode="decimal"
+                          data-testid={`input-edit-weight-${s.id}`}
+                          style={{
+                            background: C.ink3,
+                            border: `1px solid ${C.seam}`,
+                            borderRadius: 8,
+                            color: C.t1,
+                            height: 36,
+                          }}
                         />
                       </div>
-                      <div className="flex gap-1.5">
-                        <Button
-                          size="sm"
-                          className="flex-1"
-                          onClick={() => {
-                            const w = parseFloat(editWeight);
-                            const r = parseInt(editReps, 10);
-                            if (isFinite(w) && isFinite(r)) {
-                              saveEdit.mutate({
-                                id: s.id,
-                                proposedWeight: w,
-                                proposedReps: r,
-                                reasoning: editReasoning.trim() || undefined,
-                              });
-                            }
+                      <div>
+                        <Label style={{ marginBottom: 6 }}>Reps</Label>
+                        <Input
+                          value={editReps}
+                          onChange={e => setEditReps(e.target.value)}
+                          inputMode="numeric"
+                          data-testid={`input-edit-reps-${s.id}`}
+                          style={{
+                            background: C.ink3,
+                            border: `1px solid ${C.seam}`,
+                            borderRadius: 8,
+                            color: C.t1,
+                            height: 36,
                           }}
-                          disabled={saveEdit.isPending}
-                          data-testid={`button-save-edit-${s.id}`}
-                        >
-                          Save
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => setEditingId(null)}
-                          data-testid={`button-cancel-edit-${s.id}`}
-                        >
-                          Cancel
-                        </Button>
+                        />
                       </div>
                     </div>
-                  ) : (
-                    <div className="flex gap-1.5">
+                    <div>
+                      <Label style={{ marginBottom: 6 }}>Reasoning</Label>
+                      <Textarea
+                        value={editReasoning}
+                        onChange={e => setEditReasoning(e.target.value)}
+                        rows={2}
+                        data-testid={`input-edit-reasoning-${s.id}`}
+                        style={{
+                          background: C.ink3,
+                          border: `1px solid ${C.seam}`,
+                          borderRadius: 8,
+                          color: C.t1,
+                          fontSize: 12,
+                        }}
+                      />
+                    </div>
+                    <div style={{ display: "flex", gap: 8 }}>
                       <button
-                        onClick={() => approveOne.mutate(s.id)}
-                        disabled={approveOne.isPending}
-                        data-testid={`button-approve-${s.id}`}
-                        className={`flex-1 ${tone.btn} rounded-md text-[11px] font-bold py-1.5 disabled:opacity-50 inline-flex items-center justify-center gap-1`}
+                        onClick={() => {
+                          const w = parseFloat(editWeight);
+                          const r = parseInt(editReps, 10);
+                          if (isFinite(w) && isFinite(r)) {
+                            saveEdit.mutate({
+                              id: s.id,
+                              proposedWeight: w,
+                              proposedReps: r,
+                              reasoning: editReasoning.trim() || undefined,
+                            });
+                          }
+                        }}
+                        disabled={saveEdit.isPending}
+                        data-testid={`button-save-edit-${s.id}`}
+                        style={{ ...ctaPrimary, flex: 1, opacity: saveEdit.isPending ? 0.6 : 1 }}
                       >
-                        <Check className="h-3 w-3" /> APPROVE & PUSH
+                        {saveEdit.isPending ? <Dots color={C.ink} size={5} /> : "Save"}
                       </button>
                       <button
-                        onClick={() => startEdit(s)}
-                        data-testid={`button-edit-${s.id}`}
-                        className="border border-border rounded-md text-[11px] text-muted-foreground px-3 py-1.5 hover-elevate inline-flex items-center gap-1"
+                        onClick={() => setEditingId(null)}
+                        data-testid={`button-cancel-edit-${s.id}`}
+                        style={ctaGhost}
                       >
-                        <Pencil className="h-3 w-3" /> EDIT
-                      </button>
-                      <button
-                        onClick={() => dismissOne.mutate(s.id)}
-                        disabled={dismissOne.isPending}
-                        data-testid={`button-dismiss-${s.id}`}
-                        className="border border-border rounded-md text-[11px] text-muted-foreground px-2.5 py-1.5 hover-elevate inline-flex items-center"
-                      >
-                        <X className="h-3 w-3" />
+                        Cancel
                       </button>
                     </div>
-                  )}
-                </CardContent>
-              </Card>
+                  </div>
+                ) : (
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <button
+                      onClick={() => approveOne.mutate(s.id)}
+                      disabled={approveOne.isPending}
+                      data-testid={`button-approve-${s.id}`}
+                      style={{ ...ctaPrimary, flex: 1, opacity: approveOne.isPending ? 0.6 : 1 }}
+                      className="hover-elevate active-elevate-2"
+                    >
+                      <Ic n="check" sz={13} col={C.ink} />
+                      APPROVE & PUSH
+                    </button>
+                    <button
+                      onClick={() => startEdit(s)}
+                      data-testid={`button-edit-${s.id}`}
+                      style={ctaGhost}
+                      className="hover-elevate active-elevate-2"
+                    >
+                      <Ic n="pencil" sz={12} col={C.t2} />
+                      <span style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", fontSize: 12 }}>
+                        Edit
+                      </span>
+                    </button>
+                    <button
+                      onClick={() => dismissOne.mutate(s.id)}
+                      disabled={dismissOne.isPending}
+                      data-testid={`button-dismiss-${s.id}`}
+                      style={{ ...ctaGhost, padding: "10px 12px", opacity: dismissOne.isPending ? 0.6 : 1 }}
+                      className="hover-elevate active-elevate-2"
+                    >
+                      <Ic n="close" sz={13} col={C.t2} />
+                    </button>
+                  </div>
+                )}
+              </div>
             );
           })
         )}

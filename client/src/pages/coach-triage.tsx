@@ -1,14 +1,12 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
-import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { ArrowLeft, Inbox, Sparkles, AlertTriangle, CheckCircle2, MessageCircle, User } from "lucide-react";
+import { C, Ic, Label, Dots, tint } from "@/lib/volt";
 
 type ThreadStatus = "escalated" | "auto_handled" | "resolved";
 
@@ -44,11 +42,74 @@ function timeAgo(date: string | null): string {
   return `${Math.floor(h / 24)}d`;
 }
 
-function StatusBadge({ status }: { status: ThreadStatus }) {
-  if (status === "escalated") return <Badge className="bg-red-500/15 text-red-300 border-red-500/30 text-[9px] h-4 px-1.5">Needs you</Badge>;
-  if (status === "auto_handled") return <Badge className="bg-purple-500/15 text-purple-300 border-purple-500/30 text-[9px] h-4 px-1.5">AI handled</Badge>;
-  return <Badge className="bg-muted text-muted-foreground border-border text-[9px] h-4 px-1.5">Resolved</Badge>;
+function statusAccent(status: ThreadStatus, classification: string | null): string {
+  if (status === "escalated") {
+    if (classification) {
+      const c = classification.toLowerCase();
+      if (c.includes("recovery") || c.includes("sleep") || c.includes("stress")) return C.amber;
+      if (c.includes("nutrition") || c.includes("biometric") || c.includes("body")) return C.sapphire;
+    }
+    return C.crimson;
+  }
+  if (status === "auto_handled") return C.orchid;
+  return C.t5;
 }
+
+function StatusPill({ status }: { status: ThreadStatus }) {
+  const map: Record<ThreadStatus, { label: string; col: string }> = {
+    escalated: { label: "Needs you", col: C.crimson },
+    auto_handled: { label: "AI handled", col: C.orchid },
+    resolved: { label: "Resolved", col: C.t4 },
+  };
+  const { label, col } = map[status];
+  return (
+    <span style={{
+      fontSize: 9, fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase",
+      color: col, background: tint(col, 13), border: `1px solid ${tint(col, 28)}`,
+      padding: "2px 6px", borderRadius: 4, fontFamily: "'DM Sans',sans-serif",
+      whiteSpace: "nowrap",
+    }}>{label}</span>
+  );
+}
+
+const cardStyle: CSSProperties = {
+  background: C.ink2,
+  border: `1px solid ${C.seam}`,
+  borderRadius: 12,
+};
+
+const voltCta: CSSProperties = {
+  background: C.volt,
+  color: C.ink,
+  borderRadius: 8,
+  padding: "12px 16px",
+  fontFamily: "'Rajdhani',sans-serif",
+  fontWeight: 700,
+  letterSpacing: "0.05em",
+  textTransform: "uppercase",
+  border: "none",
+  cursor: "pointer",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 8,
+};
+
+const ghostBtn: CSSProperties = {
+  background: "transparent",
+  border: `1px solid ${C.seam}`,
+  color: C.t2,
+  borderRadius: 8,
+  padding: "10px 14px",
+  fontFamily: "'DM Sans',sans-serif",
+  fontWeight: 600,
+  fontSize: 12,
+  cursor: "pointer",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 6,
+};
 
 export default function CoachTriage() {
   const [, setLocation] = useLocation();
@@ -56,8 +117,8 @@ export default function CoachTriage() {
   const [tab, setTab] = useState<ThreadStatus>("escalated");
   const [openThread, setOpenThread] = useState<number | null>(null);
   const [reply, setReply] = useState("");
-
   const [search, setSearch] = useState("");
+
   const threadsQ = useQuery<ThreadRow[]>({
     queryKey: ["/api/coach/inbox", tab],
     queryFn: async () => {
@@ -105,64 +166,94 @@ export default function CoachTriage() {
   if (openThread !== null) {
     const detail = detailQ.data;
     return (
-      <div className="max-w-lg mx-auto pb-24" data-testid="page-triage-thread">
-        <div className="px-5 pt-4 pb-4 border-b border-border/40">
+      <div
+        className="max-w-lg mx-auto pb-24"
+        style={{ background: C.ink, minHeight: "100vh" }}
+        data-testid="page-triage-thread"
+      >
+        <div className="px-5 pt-4 pb-4" style={{ borderBottom: `1px solid ${C.seam}` }}>
           <button
             onClick={() => { setOpenThread(null); setReply(""); }}
-            className="flex items-center gap-1.5 text-xs font-bold text-primary mb-2.5"
+            style={{
+              display: "inline-flex", alignItems: "center", gap: 6,
+              fontSize: 11, fontWeight: 700, color: C.volt,
+              marginBottom: 10, background: "transparent", border: "none", cursor: "pointer",
+              textTransform: "uppercase", letterSpacing: 1.2,
+            }}
             data-testid="button-back-thread"
           >
-            <ArrowLeft className="h-3.5 w-3.5" /> Back to Inbox
+            <ArrowLeft style={{ width: 14, height: 14, strokeWidth: 1.6 }} /> Back to Inbox
           </button>
           {detail && (
-            <div className="flex items-center justify-between">
-              <div>
-                <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-full bg-primary/15 flex items-center justify-center">
-                    <User className="h-4 w-4 text-primary" />
-                  </div>
-                  <div>
-                    <h2 className="text-base font-bold" data-testid="text-thread-client">{detail.clientName}</h2>
-                    <p className="text-[10px] text-muted-foreground">{detail.thread.subject}</p>
-                  </div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div style={{
+                  width: 32, height: 32, borderRadius: "50%",
+                  background: tint(C.volt, 13),
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  flexShrink: 0,
+                }}>
+                  <User style={{ width: 16, height: 16, color: C.volt, strokeWidth: 1.6 }} />
+                </div>
+                <div className="min-w-0">
+                  <h2
+                    style={{ fontSize: 16, fontWeight: 700, color: C.t1, fontFamily: "'DM Sans',sans-serif" }}
+                    data-testid="text-thread-client"
+                  >{detail.clientName}</h2>
+                  <p style={{ fontSize: 10, color: C.t4, marginTop: 2 }}>{detail.thread.subject}</p>
                 </div>
               </div>
-              <StatusBadge status={detail.thread.status} />
+              <StatusPill status={detail.thread.status} />
             </div>
           )}
           {detail?.thread.classificationReason && (
-            <Card className="mt-3 border-purple-500/25 bg-purple-500/5" data-testid="card-classification">
-              <CardContent className="p-2.5 flex gap-2 items-start">
-                <Sparkles className="h-3.5 w-3.5 text-purple-400 mt-0.5" />
-                <p className="text-[11px] text-purple-200/80 leading-relaxed">
-                  <span className="font-bold text-purple-300">VOLT AI:</span> {detail.thread.classificationReason}
-                </p>
-              </CardContent>
-            </Card>
+            <div
+              style={{
+                marginTop: 12, padding: 10,
+                background: tint(C.orchid, 6),
+                border: `1px solid ${tint(C.orchid, 25)}`,
+                borderRadius: 8,
+                display: "flex", gap: 8, alignItems: "flex-start",
+              }}
+              data-testid="card-classification"
+            >
+              <Sparkles style={{ width: 14, height: 14, color: C.orchid, marginTop: 2, strokeWidth: 1.6, flexShrink: 0 }} />
+              <p style={{ fontSize: 11, color: C.t2, lineHeight: 1.5 }}>
+                <span style={{ fontWeight: 700, color: C.orchid }}>VOLT AI:</span> {detail.thread.classificationReason}
+              </p>
+            </div>
           )}
         </div>
 
         <div className="px-5 py-4 space-y-2.5">
           {detailQ.isLoading ? (
-            <Skeleton className="h-32 w-full" />
+            <div style={{ display: "flex", justifyContent: "center", padding: 24 }}><Dots /></div>
           ) : (
             detail?.messages.map(m => {
               const isClient = m.senderRole === "client";
               const isAi = m.senderRole === "ai";
+              const bg = isClient ? C.ink2 : isAi ? tint(C.orchid, 13) : tint(C.volt, 13);
+              const border = isClient ? C.seam : isAi ? tint(C.orchid, 30) : tint(C.volt, 30);
               return (
                 <div key={m.id} className={`flex ${isClient ? "justify-start" : "justify-end"}`} data-testid={`msg-${m.id}`}>
-                  <div className={`max-w-[80%] rounded-2xl px-3.5 py-2 text-sm leading-relaxed ${
-                    isClient ? "bg-card border border-border" :
-                    isAi ? "bg-purple-500/15 border border-purple-500/30" :
-                    "bg-primary/15 border border-primary/30"
-                  }`}>
+                  <div style={{
+                    maxWidth: "80%", borderRadius: 12,
+                    padding: "8px 14px",
+                    fontSize: 13, lineHeight: 1.5, color: C.t1,
+                    background: bg, border: `1px solid ${border}`,
+                    fontFamily: "'DM Sans',sans-serif",
+                  }}>
                     {isAi && (
-                      <div className="flex items-center gap-1 text-[9px] font-bold text-purple-300 mb-1 uppercase tracking-wider">
-                        <Sparkles className="h-2.5 w-2.5" /> VOLT (on behalf of Coach)
+                      <div style={{
+                        display: "flex", alignItems: "center", gap: 4,
+                        fontSize: 9, fontWeight: 700, color: C.orchid,
+                        marginBottom: 4, textTransform: "uppercase", letterSpacing: 1.5,
+                      }}>
+                        <Sparkles style={{ width: 10, height: 10, strokeWidth: 1.6 }} /> VOLT (on behalf of Coach)
                       </div>
                     )}
                     <p>{m.body}</p>
-                    <p className="text-[9px] text-muted-foreground mt-1">{timeAgo(m.createdAt)}</p>
+                    <p style={{ fontSize: 9, color: C.t4, marginTop: 4 }}>{timeAgo(m.createdAt)}</p>
                   </div>
                 </div>
               );
@@ -170,33 +261,47 @@ export default function CoachTriage() {
           )}
         </div>
 
-        <div className="px-5 pt-2 space-y-2 sticky bottom-0 bg-background pb-4 border-t border-border/40">
+        <div
+          className="px-5 pt-2 space-y-2 sticky bottom-0 pb-4"
+          style={{ background: C.ink, borderTop: `1px solid ${C.seam}` }}
+        >
           <Textarea
             value={reply}
             onChange={(e) => setReply(e.target.value)}
             placeholder="Reply to client…"
             rows={3}
             className="resize-none"
+            style={{
+              background: C.ink3,
+              border: `1px solid ${C.seam}`,
+              borderRadius: 8,
+              color: C.t1,
+            }}
             data-testid="input-coach-reply"
           />
           <div className="flex gap-2">
-            <Button
-              variant="outline"
-              size="sm"
+            <button
+              type="button"
+              style={{ ...ghostBtn, opacity: resolveMutation.isPending ? 0.5 : 1 }}
               onClick={() => openThread !== null && resolveMutation.mutate(openThread)}
               disabled={resolveMutation.isPending}
               data-testid="button-resolve-thread"
             >
-              <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" /> Resolve
-            </Button>
-            <Button
-              className="flex-1"
+              <CheckCircle2 style={{ width: 14, height: 14, strokeWidth: 1.6 }} /> Dismiss
+            </button>
+            <button
+              type="button"
+              style={{
+                ...voltCta, flex: 1,
+                opacity: !reply.trim() || replyMutation.isPending ? 0.5 : 1,
+                cursor: !reply.trim() || replyMutation.isPending ? "not-allowed" : "pointer",
+              }}
               onClick={() => reply.trim() && replyMutation.mutate()}
               disabled={!reply.trim() || replyMutation.isPending}
               data-testid="button-send-reply"
             >
-              {replyMutation.isPending ? "Sending…" : "Send Reply"}
-            </Button>
+              {replyMutation.isPending ? <Dots color={C.ink} /> : "Send Reply"}
+            </button>
           </div>
         </div>
       </div>
@@ -210,38 +315,61 @@ export default function CoachTriage() {
   ];
 
   return (
-    <div className="max-w-lg mx-auto pb-24" data-testid="page-coach-triage">
-      <div className="px-5 pt-4 pb-4 border-b border-border/40">
+    <div
+      className="max-w-lg mx-auto pb-24"
+      style={{ background: C.ink, minHeight: "100vh" }}
+      data-testid="page-coach-triage"
+    >
+      <div className="px-5 pt-4 pb-4" style={{ borderBottom: `1px solid ${C.seam}` }}>
         <button
           onClick={() => setLocation("/coach")}
-          className="flex items-center gap-1.5 text-xs font-bold text-primary mb-2.5"
+          style={{
+            display: "inline-flex", alignItems: "center", gap: 6,
+            fontSize: 11, fontWeight: 700, color: C.volt,
+            marginBottom: 10, background: "transparent", border: "none", cursor: "pointer",
+            textTransform: "uppercase", letterSpacing: 1.2,
+          }}
           data-testid="button-back-triage"
         >
-          <ArrowLeft className="h-3.5 w-3.5" /> Back
+          <ArrowLeft style={{ width: 14, height: 14, strokeWidth: 1.6 }} /> Back
         </button>
-        <div className="text-[11px] uppercase tracking-[0.15em] text-muted-foreground">Inbox</div>
-        <h1 className="font-display text-3xl tracking-wide mt-0.5">
-          <Inbox className="inline h-6 w-6 mb-1 mr-1.5 text-primary" />
-          AI <span className="text-primary">TRIAGE</span>
+        <Label>Inbox</Label>
+        <h1 style={{
+          fontFamily: "'Rajdhani',sans-serif", fontSize: 32, fontWeight: 700,
+          letterSpacing: 1, color: C.t1, marginTop: 4, lineHeight: 1.1,
+          textTransform: "uppercase",
+        }}>
+          <Ic n="cpu" sz={22} col={C.volt} sx={{ display: "inline-block", verticalAlign: "middle", marginRight: 8, marginBottom: 4 }} />
+          AI <span style={{ color: C.volt }}>TRIAGE</span>
         </h1>
-        <p className="text-[11px] text-muted-foreground mt-1">VOLT classifies every message; you only see what truly needs you.</p>
+        <p style={{ fontSize: 11, color: C.t4, marginTop: 6, lineHeight: 1.5 }}>
+          VOLT classifies every message; you only see what truly needs you.
+        </p>
       </div>
 
       <div className="px-5 pt-3 pb-2 flex gap-1.5">
-        {tabs.map(t => (
-          <button
-            key={t.id}
-            onClick={() => setTab(t.id)}
-            className={`flex-1 px-2 py-1.5 rounded-lg text-[11px] font-bold border flex items-center justify-center gap-1 transition-colors ${
-              tab === t.id
-                ? "bg-primary border-primary text-primary-foreground"
-                : "bg-card border-border text-muted-foreground"
-            }`}
-            data-testid={`tab-triage-${t.id}`}
-          >
-            <t.icon className="h-3 w-3" /> {t.label}
-          </button>
-        ))}
+        {tabs.map(t => {
+          const active = tab === t.id;
+          return (
+            <button
+              key={t.id}
+              onClick={() => setTab(t.id)}
+              style={{
+                flex: 1, padding: "8px 8px", borderRadius: 8,
+                fontSize: 11, fontWeight: 700,
+                background: active ? C.volt : C.ink2,
+                color: active ? C.ink : C.t3,
+                border: `1px solid ${active ? C.volt : C.seam}`,
+                display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 4,
+                cursor: "pointer",
+                fontFamily: "'DM Sans',sans-serif",
+              }}
+              data-testid={`tab-triage-${t.id}`}
+            >
+              <t.icon style={{ width: 12, height: 12, strokeWidth: 1.8 }} /> {t.label}
+            </button>
+          );
+        })}
       </div>
 
       <div className="px-5 pt-3 pb-2">
@@ -250,7 +378,12 @@ export default function CoachTriage() {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search by client or message…"
-          className="w-full bg-card border border-border rounded-lg px-3 py-2 text-xs placeholder:text-muted-foreground focus:outline-none focus:border-primary/50"
+          style={{
+            width: "100%", background: C.ink3,
+            border: `1px solid ${C.seam}`, borderRadius: 8,
+            padding: "8px 12px", fontSize: 12, color: C.t1,
+            outline: "none", fontFamily: "'DM Sans',sans-serif",
+          }}
           data-testid="input-triage-search"
         />
       </div>
@@ -266,43 +399,73 @@ export default function CoachTriage() {
           });
           if (threadsQ.isLoading) return [1, 2, 3].map(i => <Skeleton key={i} className="h-20 w-full rounded-lg" />);
           if (filtered.length === 0) return (
-            <Card data-testid="card-triage-empty">
-              <CardContent className="p-8 text-center">
-                <Inbox className="h-10 w-10 text-muted-foreground/40 mx-auto mb-2" />
-                <p className="text-sm text-muted-foreground">{search.trim() ? "No matches." : "Inbox zero. Nothing in this lane."}</p>
-              </CardContent>
-            </Card>
+            <div style={{ ...cardStyle, padding: 32, textAlign: "center" }} data-testid="card-triage-empty">
+              <Inbox style={{ width: 36, height: 36, color: C.t5, margin: "0 auto 8px", strokeWidth: 1.4 }} />
+              <p style={{ fontSize: 13, color: C.t4 }}>{search.trim() ? "No matches." : "Inbox zero. Nothing in this lane."}</p>
+            </div>
           );
-          return filtered.map(t => (
-            <Card
-              key={t.id}
-              className="cursor-pointer hover-elevate"
-              onClick={() => setOpenThread(t.id)}
-              data-testid={`thread-${t.id}`}
-            >
-              <CardContent className="p-3.5">
+          return filtered.map(t => {
+            const accent = statusAccent(t.status, t.classification);
+            return (
+              <div
+                key={t.id}
+                className="cursor-pointer hover-elevate"
+                onClick={() => setOpenThread(t.id)}
+                style={{
+                  ...cardStyle,
+                  padding: "12px 14px",
+                  borderLeft: `3px solid ${accent}`,
+                }}
+                data-testid={`thread-${t.id}`}
+              >
                 <div className="flex items-start justify-between gap-2 mb-1.5">
                   <div className="flex items-center gap-2 min-w-0 flex-1">
-                    <div className="w-7 h-7 rounded-full bg-primary/15 flex items-center justify-center shrink-0">
-                      <User className="h-3.5 w-3.5 text-primary" />
+                    <div style={{
+                      width: 28, height: 28, borderRadius: "50%",
+                      background: tint(C.volt, 13),
+                      display: "flex", alignItems: "center", justifyContent: "center",
+                      flexShrink: 0,
+                    }}>
+                      <User style={{ width: 14, height: 14, color: C.volt, strokeWidth: 1.6 }} />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-semibold truncate" data-testid={`thread-client-${t.id}`}>{t.clientName}</p>
-                      <p className="text-[10px] text-muted-foreground">{timeAgo(t.lastMessageAt)} · {t.messageCount} msg</p>
+                      <p
+                        style={{
+                          fontSize: 13, fontWeight: 600, color: C.t1,
+                          fontFamily: "'DM Sans',sans-serif",
+                          overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+                        }}
+                        data-testid={`thread-client-${t.id}`}
+                      >{t.clientName}</p>
+                      <p style={{ fontSize: 10, color: C.t4, marginTop: 1 }}>
+                        {timeAgo(t.lastMessageAt)} · {t.messageCount} msg
+                      </p>
                     </div>
                   </div>
-                  <StatusBadge status={t.status} />
+                  <StatusPill status={t.status} />
                 </div>
                 {t.lastMessage && (
-                  <p className="text-xs text-muted-foreground line-clamp-2 leading-relaxed pl-9" data-testid={`thread-preview-${t.id}`}>
-                    {t.lastMessage.senderRole === "ai" && <Sparkles className="inline h-3 w-3 mr-1 text-purple-400" />}
-                    {t.lastMessage.senderRole === "coach" && <MessageCircle className="inline h-3 w-3 mr-1 text-primary" />}
+                  <p
+                    style={{
+                      fontSize: 12, color: C.t3, lineHeight: 1.5,
+                      paddingLeft: 36, display: "-webkit-box",
+                      WebkitLineClamp: 2, WebkitBoxOrient: "vertical",
+                      overflow: "hidden",
+                    }}
+                    data-testid={`thread-preview-${t.id}`}
+                  >
+                    {t.lastMessage.senderRole === "ai" && (
+                      <Sparkles style={{ display: "inline", width: 12, height: 12, marginRight: 4, color: C.orchid, strokeWidth: 1.6, verticalAlign: "middle" }} />
+                    )}
+                    {t.lastMessage.senderRole === "coach" && (
+                      <MessageCircle style={{ display: "inline", width: 12, height: 12, marginRight: 4, color: C.volt, strokeWidth: 1.6, verticalAlign: "middle" }} />
+                    )}
                     {t.lastMessage.body}
                   </p>
                 )}
-              </CardContent>
-            </Card>
-          ));
+              </div>
+            );
+          });
         })()}
       </div>
     </div>

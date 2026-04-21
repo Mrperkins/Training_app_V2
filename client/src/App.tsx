@@ -69,6 +69,8 @@ import CoachMigration from "@/pages/coach-migration";
 import MigrateLanding from "@/pages/migrate-landing";
 import { BrandingProvider, useBranding } from "@/lib/branding";
 import { useEffect, ElementType, useState } from "react";
+import { CoachSlideMenu } from "@/components/coach-slide-menu";
+import { C, Ic, Dots, tint } from "@/lib/volt";
 
 function Router() {
   return (
@@ -138,12 +140,18 @@ function Router() {
 
 function LoadingScreen() {
   return (
-    <div className="min-h-screen bg-background flex items-center justify-center">
-      <div className="flex flex-col items-center gap-3">
-        <div className="w-12 h-12 rounded-xl gradient-primary flex items-center justify-center shadow-lg">
-          <Zap className="h-6 w-6 text-primary-foreground" fill="currentColor" />
+    <div
+      className="min-h-screen flex items-center justify-center"
+      style={{ background: C.ink }}
+    >
+      <div className="flex flex-col items-center gap-4">
+        <div
+          className="flex items-center justify-center"
+          style={{ width: 44, height: 44, borderRadius: 8, background: C.volt }}
+        >
+          <Ic n="bolt" sz={22} col="#000" />
         </div>
-        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+        <Dots />
       </div>
     </div>
   );
@@ -210,59 +218,47 @@ function CoachBottomNav() {
   const [location] = useLocation();
 
   const coachNavItems = [
-    {
-      href: "/coach",
-      icon: Zap,
-      label: "Center",
-      testId: "nav-coach-center",
-      isActive: location === "/coach",
-    },
-    {
-      href: "/coach/roster",
-      icon: Users,
-      label: "Roster",
-      testId: "nav-coach-roster",
-      isActive: location.startsWith("/coach/roster") || location.startsWith("/coach/client"),
-    },
-    {
-      href: "/coach/triage",
-      icon: Inbox,
-      label: "Triage",
-      testId: "nav-coach-triage",
-      isActive: location.startsWith("/coach/triage"),
-    },
-    {
-      href: "/coach/broadcast",
-      icon: Megaphone,
-      label: "Cast",
-      testId: "nav-coach-broadcast",
-      isActive: location.startsWith("/coach/broadcast"),
-    },
-    {
-      href: "/video-coach",
-      icon: BarChart3,
-      label: "Form",
-      testId: "nav-coach-form",
-      isActive: location.startsWith("/video-coach"),
-    },
+    { href: "/coach", icon: Zap, label: "Center", testId: "nav-coach-center", isActive: location === "/coach" },
+    { href: "/coach/roster", icon: Users, label: "Roster", testId: "nav-coach-roster", isActive: location.startsWith("/coach/roster") || location.startsWith("/coach/client") },
+    { href: "/coach/triage", icon: Inbox, label: "Triage", testId: "nav-coach-triage", isActive: location.startsWith("/coach/triage") },
+    { href: "/coach/broadcast", icon: Megaphone, label: "Cast", testId: "nav-coach-broadcast", isActive: location.startsWith("/coach/broadcast") },
+    { href: "/coach/form-audit", icon: BarChart3, label: "Form", testId: "nav-coach-form", isActive: location.startsWith("/coach/form-audit") || location.startsWith("/video-coach") },
   ];
 
   return (
     <nav
-      className="fixed bottom-0 left-0 right-0 bg-card/95 backdrop-blur-xl border-t border-border/30 z-50 safe-area-bottom"
+      className="fixed bottom-0 left-0 right-0 z-50 safe-area-bottom"
+      style={{
+        background: tint(C.ink, 92),
+        backdropFilter: "blur(24px) saturate(180%)",
+        borderTop: `1px solid ${C.seam}`,
+      }}
       data-testid="nav-bottom-coach"
     >
       <div className="max-w-lg mx-auto flex">
         {coachNavItems.map((item) => (
           <Link key={item.testId} href={item.href} className="flex-1">
             <div
-              className={`flex flex-col items-center py-2 gap-0.5 cursor-pointer transition-all duration-200 ${
-                item.isActive ? "text-primary" : "text-muted-foreground"
-              }`}
+              className="relative flex flex-col items-center pt-2.5 pb-2 gap-1 cursor-pointer"
+              style={{ color: item.isActive ? C.volt : C.t3 }}
               data-testid={item.testId}
             >
-              <item.icon className={`h-5 w-5 ${item.isActive ? "stroke-[2.5px]" : ""}`} />
-              <span className={`text-[10px] ${item.isActive ? "font-bold" : "font-medium"}`}>{item.label}</span>
+              {item.isActive && (
+                <span
+                  className="absolute top-0 left-1/2 -translate-x-1/2"
+                  style={{ height: 2, width: 32, background: C.volt }}
+                />
+              )}
+              <item.icon
+                className="h-5 w-5"
+                style={{ strokeWidth: item.isActive ? 2.25 : 1.75 }}
+              />
+              <span
+                className="text-[9px] font-bold uppercase"
+                style={{ fontFamily: "var(--font-display)", letterSpacing: "0.18em" }}
+              >
+                {item.label}
+              </span>
             </div>
           </Link>
         ))}
@@ -321,8 +317,10 @@ function BrandedHeader({
 
 function CoachHeader({
   user,
+  onMenu,
 }: {
   user: { firstName?: string | null; profileImageUrl?: string | null };
+  onMenu: () => void;
 }) {
   const { data: coachProfile } = useQuery<{
     businessName: string | null;
@@ -332,58 +330,90 @@ function CoachHeader({
     staleTime: 5 * 60 * 1000,
   });
 
-  const appName = coachProfile?.businessName || "VOLT TRAINER";
+  const appName = coachProfile?.businessName || "VOLT";
 
   return (
-    <div className="max-w-lg mx-auto flex items-center justify-between gap-2 px-4 py-2.5">
-      <Link href="/coach">
-        <div className="flex items-center gap-2.5 cursor-pointer">
-          {coachProfile?.logoUrl ? (
-            <img
-              src={coachProfile.logoUrl}
-              alt={appName}
-              className="w-8 h-8 object-cover"
-              style={{ borderRadius: 2 }}
-            />
-          ) : (
-            <div
-              className="w-8 h-8 flex items-center justify-center"
-              style={{ background: "var(--volt)", borderRadius: 2 }}
-            >
-              <Briefcase className="h-4 w-4" style={{ color: "var(--ink)" }} />
+    <div
+      className="max-w-lg mx-auto flex items-center justify-between gap-2"
+      style={{ padding: "13px 20px" }}
+    >
+      <div className="flex items-center" style={{ gap: 10 }}>
+        <button
+          data-testid="button-coach-open-menu"
+          onClick={onMenu}
+          style={{
+            background: "none",
+            border: `1px solid ${C.seam}`,
+            borderRadius: "50%",
+            width: 30, height: 30,
+            display: "flex", alignItems: "center", justifyContent: "center",
+            cursor: "pointer",
+          }}
+        >
+          <Ic n="menu" sz={13} col={C.t3} />
+        </button>
+        <Link href="/coach">
+          <div className="flex items-center cursor-pointer" style={{ gap: 10 }}>
+            {coachProfile?.logoUrl ? (
+              <img
+                src={coachProfile.logoUrl}
+                alt={appName}
+                style={{ width: 26, height: 26, objectFit: "cover", borderRadius: 6 }}
+              />
+            ) : null}
+            <div className="flex flex-col" style={{ lineHeight: 1 }}>
+              <span
+                style={{
+                  fontFamily: "'Rajdhani',sans-serif",
+                  fontSize: 18,
+                  fontWeight: 700,
+                  letterSpacing: 3.5,
+                  color: C.t1,
+                }}
+                data-testid="text-coach-app-name"
+              >
+                {appName}
+              </span>
+              <span
+                style={{
+                  color: C.t4,
+                  fontSize: 8,
+                  fontWeight: 600,
+                  letterSpacing: 2.2,
+                  textTransform: "uppercase",
+                  marginTop: 3,
+                }}
+              >
+                Coach
+              </span>
             </div>
-          )}
-          <div className="flex flex-col">
-            <span
-              className="font-display text-xl tracking-wider leading-none"
-              data-testid="text-coach-app-name"
-            >
-              {appName}
-            </span>
-            <span className="text-[9px] text-muted-foreground uppercase tracking-widest leading-none mt-0.5">
-              Coach Platform
-            </span>
           </div>
-        </div>
-      </Link>
-      <div className="flex items-center gap-1">
-        {user.profileImageUrl ? (
-          <Link href="/coach/profile">
+        </Link>
+      </div>
+      <Link href="/coach/profile">
+        <div
+          data-testid="link-coach-profile-avatar"
+          style={{
+            width: 30, height: 30, borderRadius: "50%",
+            background: C.ink4,
+            border: `1.5px solid ${tint(C.volt, 25)}`,
+            display: "flex", alignItems: "center", justifyContent: "center",
+            cursor: "pointer",
+            overflow: "hidden",
+          }}
+        >
+          {user.profileImageUrl ? (
             <img
               src={user.profileImageUrl}
               alt={user.firstName || "Profile"}
-              className="w-8 h-8 rounded-full object-cover border border-border/50 cursor-pointer"
+              style={{ width: "100%", height: "100%", objectFit: "cover" }}
               data-testid="img-coach-avatar"
             />
-          </Link>
-        ) : (
-          <Link href="/coach/profile">
-            <Button variant="ghost" size="icon" className="rounded-full h-9 w-9" data-testid="button-coach-profile-header">
-              <User className="h-4 w-4" />
-            </Button>
-          </Link>
-        )}
-      </div>
+          ) : (
+            <Ic n="person" sz={14} col={C.volt} />
+          )}
+        </div>
+      </Link>
     </div>
   );
 }
@@ -394,6 +424,7 @@ function CoachAppShell({
   user: { firstName?: string | null; profileImageUrl?: string | null };
 }) {
   const [location, setLocation] = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
     if (location === "/") setLocation("/coach");
@@ -402,10 +433,17 @@ function CoachAppShell({
   const hideHeader = location === "/workout";
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen" style={{ background: C.ink, color: C.t1 }}>
       {!hideHeader && (
-        <header className="sticky top-0 z-50 bg-background/90 backdrop-blur-xl border-b border-border/20">
-          <CoachHeader user={user} />
+        <header
+          className="sticky top-0 z-50"
+          style={{
+            background: tint(C.ink, 92),
+            backdropFilter: "blur(24px) saturate(180%)",
+            borderBottom: `1px solid ${C.seam}`,
+          }}
+        >
+          <CoachHeader user={user} onMenu={() => setMenuOpen(true)} />
         </header>
       )}
       <main className="pb-20">
@@ -414,6 +452,7 @@ function CoachAppShell({
         </ErrorBoundary>
       </main>
       <CoachBottomNav />
+      <CoachSlideMenu open={menuOpen} onClose={() => setMenuOpen(false)} />
       <PWAInstallPrompt />
     </div>
   );
@@ -505,7 +544,7 @@ function DevRoleSwitcher() {
       data-testid="button-dev-role-switcher"
       className="fixed bottom-24 right-3 z-[9999] flex items-center gap-1.5 rounded-full bg-black/80 border border-white/20 px-3 py-1.5 text-xs font-mono text-white/80 shadow-lg backdrop-blur hover:bg-black hover:text-white transition-colors"
     >
-      {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Settings className="h-3 w-3 opacity-60" />}
+      {busy ? <Dots size={4} color={C.t2} /> : <Settings className="h-3 w-3 opacity-60" />}
       DEV · {role}
     </button>
   );

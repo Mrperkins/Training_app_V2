@@ -1,16 +1,10 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
 import { useLocation } from "wouter";
-import { useToast } from "@/hooks/use-toast";
-import { apiRequest, queryClient } from "@/lib/queryClient";
-import {
-  Users, UserPlus, Copy, ChevronRight, Dumbbell,
-  Clock, Briefcase, Activity, CheckCircle2, Link2, User as UserIcon
-} from "lucide-react";
 import { useState } from "react";
+import { useToast } from "@/hooks/use-toast";
+import { apiRequest } from "@/lib/queryClient";
+import { C, Ic, Label, Num, ThinBar, Dots, tint } from "@/lib/volt";
+import { Briefcase, Users, UserPlus, Copy, ChevronRight, Dumbbell, Clock, Activity, CheckCircle2, Link2, User as UserIcon } from "lucide-react";
 import { PATHWAYS, type PathwayKey, ADAPTED_SESSION_LABELS, type AdaptedSessionType } from "@shared/pathways";
 
 interface EnrichedClient {
@@ -35,10 +29,16 @@ interface CoachProfile {
   bio: string | null;
 }
 
+type ClientStatus = "elite" | "active" | "at-risk";
+
+function daysSince(date: string | null): number {
+  if (!date) return Infinity;
+  return Math.floor((Date.now() - new Date(date).getTime()) / 86400000);
+}
+
 function timeAgo(date: string | null): string {
   if (!date) return "Never";
-  const diff = Date.now() - new Date(date).getTime();
-  const days = Math.floor(diff / 86400000);
+  const days = daysSince(date);
   if (days === 0) return "Today";
   if (days === 1) return "Yesterday";
   if (days < 7) return `${days}d ago`;
@@ -46,11 +46,32 @@ function timeAgo(date: string | null): string {
   return `${Math.floor(days / 30)}mo ago`;
 }
 
+function getStatus(client: EnrichedClient): ClientStatus {
+  const lastDays = daysSince(client.lastWorkout);
+  if (lastDays >= 14) return "at-risk";
+  if (client.totalWorkouts >= 30 && lastDays <= 3) return "elite";
+  return "active";
+}
+
+const STATUS_META: Record<ClientStatus, { label: string; color: string }> = {
+  elite: { label: "Elite", color: C.amber },
+  active: { label: "Active", color: C.volt },
+  "at-risk": { label: "At-Risk", color: C.crimson },
+};
+
+function adherencePct(client: EnrichedClient): number {
+  const days = daysSince(client.lastWorkout);
+  if (days === Infinity) return 0;
+  return Math.max(0, Math.min(1, (14 - days) / 14));
+}
+
 export default function CoachDashboard() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [showLinkCopied, setShowLinkCopied] = useState(false);
+  const [filter, setFilter] = useState<ClientStatus | "all">("all");
+  const [search, setSearch] = useState("");
 
   const { data: clients, isLoading: clientsLoading } = useQuery<EnrichedClient[]>({
     queryKey: ["/api/coach/clients"],
@@ -86,169 +107,320 @@ export default function CoachDashboard() {
 
   if (role?.role !== "coach") {
     return (
-      <div className="p-6 max-w-lg mx-auto text-center pt-20">
-        <Briefcase className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-        <h2 className="text-lg font-bold mb-2">Not a Coach</h2>
-        <p className="text-sm text-muted-foreground mb-4">Activate coach mode from your profile settings.</p>
-        <Button onClick={() => setLocation("/profile")} data-testid="button-go-profile">Go to Settings</Button>
+      <div style={{ background: C.ink, minHeight: "100vh" }} className="p-6 max-w-lg mx-auto text-center pt-20">
+        <div className="flex justify-center mb-4"><Briefcase className="h-12 w-12" style={{ color: C.t4, strokeWidth: 1.6 }} /></div>
+        <h2 style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, color: C.t1 }} className="text-2xl mb-2 uppercase tracking-wide">Not a Coach</h2>
+        <p style={{ color: C.t3 }} className="text-sm mb-4">Activate coach mode from your profile settings.</p>
+        <button
+          onClick={() => setLocation("/profile")}
+          data-testid="button-go-profile"
+          style={{ background: C.volt, color: C.ink, borderRadius: 8, padding: "12px 16px", fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase" }}
+        >
+          Go to Settings
+        </button>
       </div>
     );
   }
 
+  const filteredClients = (clients || []).filter((c) => {
+    if (filter !== "all" && getStatus(c) !== filter) return false;
+    if (search && !(c.displayName || "").toLowerCase().includes(search.toLowerCase())) return false;
+    return true;
+  });
+
+  const total = clients?.length ?? 0;
+
   return (
-    <div className="p-4 pb-24 space-y-5 max-w-lg mx-auto">
-      <div className="space-y-1 pt-2">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Briefcase className="h-5 w-5 text-amber-400" />
-            <h1 className="text-2xl font-black tracking-tight" data-testid="text-coach-title">
+    <div style={{ background: C.ink, minHeight: "100vh" }} className="p-4 pb-24 space-y-5 max-w-lg mx-auto">
+      <div className="space-y-2 pt-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Ic n="cpu" sz={18} col={C.volt} />
+            <h1
+              data-testid="text-coach-title"
+              className="truncate"
+              style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 24, color: C.t1, letterSpacing: "0.02em", textTransform: "uppercase" }}
+            >
               {coachProfile?.businessName || "Coach Dashboard"}
             </h1>
           </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="text-muted-foreground"
+          <button
             onClick={() => setLocation("/coach/profile")}
             data-testid="button-coach-profile"
+            style={{ background: "transparent", border: `1px solid ${C.seam}`, color: C.t2, borderRadius: 8, padding: "8px 12px" }}
+            className="flex items-center gap-1.5 text-xs"
           >
-            <UserIcon className="h-4 w-4 mr-1.5" />
+            <UserIcon className="h-3.5 w-3.5" style={{ strokeWidth: 1.6 }} />
             Profile
-          </Button>
+          </button>
         </div>
-        <p className="text-sm text-muted-foreground">
-          {clients?.length ?? 0} client{(clients?.length ?? 0) !== 1 ? "s" : ""} on your roster
-        </p>
+        <Label color={C.t4}>{total} CLIENT{total !== 1 ? "S" : ""} ON ROSTER</Label>
       </div>
 
-      <Card className="bg-gradient-to-br from-amber-950/40 to-orange-950/30 border-amber-800/30" data-testid="card-invite">
-        <CardContent className="p-4">
+      {/* Featured invite card with gradient accent */}
+      <div
+        data-testid="card-invite"
+        style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderRadius: 12, position: "relative", overflow: "hidden" }}
+      >
+        <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 1.5, background: "var(--volt)" }} />
+        <div className="p-4">
           <div className="flex items-center gap-2 mb-3">
-            <UserPlus className="h-4 w-4 text-amber-400" />
-            <h3 className="text-sm font-bold">Add a Client</h3>
+            <Ic n="plus" sz={14} col={C.volt} />
+            <Label color={C.t2}>Add a Client</Label>
           </div>
           {!inviteLink ? (
-            <Button
-              className="w-full bg-amber-500 hover:bg-amber-400 text-black font-bold"
+            <button
               onClick={() => generateInviteMutation.mutate()}
               disabled={generateInviteMutation.isPending}
               data-testid="button-generate-invite"
+              style={{ background: C.volt, color: C.ink, borderRadius: 8, padding: "12px 16px", fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", width: "100%", opacity: generateInviteMutation.isPending ? 0.6 : 1 }}
+              className="flex items-center justify-center gap-2"
             >
-              {generateInviteMutation.isPending ? "Generating..." : "Generate Invite Link"}
-            </Button>
+              {generateInviteMutation.isPending ? <Dots color={C.ink} /> : "Generate Invite Link"}
+            </button>
           ) : (
             <div className="space-y-2">
-              <div className="flex items-center gap-2 bg-background/50 rounded-lg p-2.5 border border-border/50">
-                <Link2 className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                <span className="text-[11px] text-muted-foreground flex-1 truncate" data-testid="text-invite-link">{inviteLink}</span>
+              <div
+                style={{ background: C.ink3, border: `1px solid ${C.seam}`, borderRadius: 8 }}
+                className="flex items-center gap-2 p-2.5"
+              >
+                <Link2 className="h-3.5 w-3.5 shrink-0" style={{ color: C.t4, strokeWidth: 1.6 }} />
+                <span className="text-[11px] flex-1 truncate" style={{ color: C.t3 }} data-testid="text-invite-link">{inviteLink}</span>
               </div>
               <div className="flex gap-2">
-                <Button
-                  size="sm"
-                  className="flex-1 bg-amber-500 hover:bg-amber-400 text-black font-bold"
+                <button
                   onClick={copyLink}
                   data-testid="button-copy-invite"
+                  style={{ background: C.volt, color: C.ink, borderRadius: 8, padding: "10px 14px", fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", flex: 1 }}
+                  className="flex items-center justify-center gap-1.5 text-xs"
                 >
-                  {showLinkCopied ? <><CheckCircle2 className="h-3.5 w-3.5 mr-1.5" />Copied!</> : <><Copy className="h-3.5 w-3.5 mr-1.5" />Copy Link</>}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="flex-1"
+                  {showLinkCopied ? (<><CheckCircle2 className="h-3.5 w-3.5" style={{ strokeWidth: 1.6 }} />Copied</>) : (<><Copy className="h-3.5 w-3.5" style={{ strokeWidth: 1.6 }} />Copy Link</>)}
+                </button>
+                <button
                   onClick={() => { setInviteLink(null); generateInviteMutation.mutate(); }}
                   data-testid="button-new-invite"
+                  style={{ background: "transparent", border: `1px solid ${C.seam}`, color: C.t2, borderRadius: 8, padding: "10px 14px", flex: 1 }}
+                  className="text-xs"
                 >
                   New Link
-                </Button>
+                </button>
               </div>
-              <p className="text-[10px] text-muted-foreground text-center">Link expires in 7 days · Single use</p>
+              <p className="text-[10px] text-center" style={{ color: C.t4 }}>Link expires in 7 days · Single use</p>
             </div>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </div>
 
-      <div>
-        <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-3" data-testid="text-clients-label">
-          Your Clients
-        </h3>
-        {clientsLoading ? (
-          <div className="space-y-2">
-            {[1, 2, 3].map(i => <Skeleton key={i} className="h-20 w-full rounded-xl" />)}
-          </div>
-        ) : clients && clients.length > 0 ? (
-          <div className="space-y-2">
-            {clients.map((client) => (
-              <Card
-                key={client.id}
-                className="cursor-pointer hover-elevate"
-                onClick={() => setLocation(`/coach/client/${client.clientUserId}`)}
-                data-testid={`card-client-${client.id}`}
+      {/* Search & filter */}
+      <div className="space-y-2">
+        <div
+          style={{ background: C.ink3, border: `1px solid ${C.seam}`, borderRadius: 8 }}
+          className="flex items-center gap-2 px-3 py-2"
+        >
+          <Ic n="person" sz={14} col={C.t4} />
+          <input
+            type="text"
+            placeholder="Search clients..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            data-testid="input-search-clients"
+            className="flex-1 bg-transparent text-sm outline-none"
+            style={{ color: C.t1 }}
+          />
+        </div>
+        <div className="flex gap-1.5 flex-wrap">
+          {(["all", "active", "elite", "at-risk"] as const).map((key) => {
+            const isActive = filter === key;
+            const meta = key === "all" ? null : STATUS_META[key];
+            const accent = meta?.color || C.t2;
+            return (
+              <button
+                key={key}
+                onClick={() => setFilter(key)}
+                data-testid={`button-filter-${key}`}
+                style={{
+                  background: isActive ? tint(accent, 13) : "transparent",
+                  border: `1px solid ${isActive ? accent : C.seam}`,
+                  color: isActive ? accent : C.t3,
+                  borderRadius: 8,
+                  padding: "6px 10px",
+                  fontSize: 9,
+                  fontWeight: 600,
+                  letterSpacing: 2.5,
+                  textTransform: "uppercase",
+                  fontFamily: "'DM Sans',sans-serif",
+                }}
               >
-                <CardContent className="p-4">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0 overflow-hidden">
+                {key === "all" ? "All" : meta!.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Roster */}
+      <div className="space-y-2">
+        <Label color={C.t4} style={{ marginBottom: 4 }}><span data-testid="text-clients-label">Your Clients</span></Label>
+        {clientsLoading ? (
+          <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderRadius: 12 }} className="p-6 flex items-center justify-center">
+            <Dots />
+          </div>
+        ) : filteredClients.length > 0 ? (
+          <div className="space-y-2">
+            {filteredClients.map((client) => {
+              const status = getStatus(client);
+              const meta = STATUS_META[status];
+              const pct = adherencePct(client);
+              return (
+                <div
+                  key={client.id}
+                  onClick={() => setLocation(`/coach/client/${client.clientUserId}`)}
+                  data-testid={`card-client-${client.id}`}
+                  className="cursor-pointer hover-elevate"
+                  style={{
+                    background: C.ink2,
+                    border: `1px solid ${C.seam}`,
+                    borderLeft: `3px solid ${meta.color}`,
+                    borderRadius: 12,
+                    padding: 16,
+                  }}
+                >
+                  <div className="flex items-start gap-3">
+                    <div
+                      className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 overflow-hidden"
+                      style={{ background: tint(meta.color, 13) }}
+                    >
                       {client.avatarUrl ? (
                         <img src={client.avatarUrl} alt={client.displayName || "Client"} className="w-10 h-10 object-cover" loading="lazy" />
                       ) : (
-                        <Users className="h-5 w-5 text-primary" />
+                        <Users className="h-5 w-5" style={{ color: meta.color, strokeWidth: 1.6 }} />
                       )}
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold truncate" data-testid={`text-client-name-${client.id}`}>
-                        {client.displayName || `Client #${client.clientUserId.slice(0, 8)}`}
-                      </p>
-                      <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-                        {client.pathway && PATHWAYS[client.pathway] && (
-                          <Badge
-                            variant="outline"
-                            className="text-[9px] h-4 px-1.5 font-bold uppercase tracking-wider border-0"
-                            style={{
-                              backgroundColor: `${PATHWAYS[client.pathway].color}1F`,
-                              color: PATHWAYS[client.pathway].color,
-                            }}
-                            data-testid={`badge-client-pathway-${client.id}`}
-                          >
-                            {PATHWAYS[client.pathway].label}
-                          </Badge>
-                        )}
-                        {client.programName && (
-                          <Badge variant="secondary" className="text-[9px] h-4 px-1.5">
-                            <Dumbbell className="h-2.5 w-2.5 mr-1" />{client.programName}
-                          </Badge>
-                        )}
-                        {client.latestAdaptation && (
-                          <Badge
-                            variant="outline"
-                            className="text-[9px] h-4 px-1.5 border-amber-500/40 text-amber-500 bg-amber-500/10"
-                            data-testid={`badge-client-adaptation-${client.id}`}
-                          >
-                            {ADAPTED_SESSION_LABELS[client.latestAdaptation.type as AdaptedSessionType] || "Adapted"}
-                          </Badge>
-                        )}
-                        <span className="text-[10px] text-muted-foreground flex items-center gap-1">
-                          <Clock className="h-3 w-3" />
-                          Last workout: {timeAgo(client.lastWorkout)}
+                      <div className="flex items-start justify-between gap-2">
+                        <p
+                          className="text-sm truncate"
+                          style={{ color: C.t1, fontWeight: 600 }}
+                          data-testid={`text-client-name-${client.id}`}
+                        >
+                          {client.displayName || `Client #${client.clientUserId.slice(0, 8)}`}
+                        </p>
+                        <span
+                          data-testid={`status-client-${client.id}`}
+                          style={{
+                            background: tint(meta.color, 13),
+                            color: meta.color,
+                            borderRadius: 4,
+                            padding: "3px 6px",
+                            fontSize: 9,
+                            fontWeight: 600,
+                            letterSpacing: 2,
+                            textTransform: "uppercase",
+                            fontFamily: "'DM Sans',sans-serif",
+                            flexShrink: 0,
+                            lineHeight: 1,
+                          }}
+                        >
+                          {meta.label}
                         </span>
                       </div>
+                      <div className="flex items-center gap-2 mt-1.5 flex-wrap">
+                        {client.pathway && PATHWAYS[client.pathway] && (
+                          <span
+                            data-testid={`badge-client-pathway-${client.id}`}
+                            style={{
+                              background: tint(PATHWAYS[client.pathway].color, 13),
+                              color: PATHWAYS[client.pathway].color,
+                              borderRadius: 4,
+                              padding: "2px 6px",
+                              fontSize: 9,
+                              fontWeight: 600,
+                              letterSpacing: 1.5,
+                              textTransform: "uppercase",
+                              fontFamily: "'DM Sans',sans-serif",
+                              lineHeight: 1.2,
+                            }}
+                          >
+                            {PATHWAYS[client.pathway].label}
+                          </span>
+                        )}
+                        {client.programName && (
+                          <span
+                            style={{
+                              background: C.ink3,
+                              color: C.t3,
+                              borderRadius: 4,
+                              padding: "2px 6px",
+                              fontSize: 9,
+                              fontWeight: 600,
+                              letterSpacing: 1.5,
+                              textTransform: "uppercase",
+                              fontFamily: "'DM Sans',sans-serif",
+                              lineHeight: 1.2,
+                            }}
+                            className="flex items-center gap-1"
+                          >
+                            <Dumbbell className="h-2.5 w-2.5" style={{ strokeWidth: 1.6 }} />{client.programName}
+                          </span>
+                        )}
+                        {client.latestAdaptation && (
+                          <span
+                            data-testid={`badge-client-adaptation-${client.id}`}
+                            style={{
+                              background: tint(C.amber, 13),
+                              color: C.amber,
+                              borderRadius: 4,
+                              padding: "2px 6px",
+                              fontSize: 9,
+                              fontWeight: 600,
+                              letterSpacing: 1.5,
+                              textTransform: "uppercase",
+                              fontFamily: "'DM Sans',sans-serif",
+                              lineHeight: 1.2,
+                            }}
+                          >
+                            {ADAPTED_SESSION_LABELS[client.latestAdaptation.type as AdaptedSessionType] || "Adapted"}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 mt-1.5">
+                        <Clock className="h-3 w-3" style={{ color: C.t4, strokeWidth: 1.6 }} />
+                        <span className="text-[10px]" style={{ color: C.t4 }}>
+                          Last workout · {timeAgo(client.lastWorkout)}
+                        </span>
+                      </div>
+                      <div className="mt-2">
+                        <ThinBar pct={pct} color={meta.color} h={2} />
+                      </div>
                     </div>
-                    <div className="text-right shrink-0">
-                      <p className="text-sm font-bold tabular-nums" data-testid={`text-client-workouts-${client.id}`}>{client.totalWorkouts}</p>
-                      <p className="text-[9px] text-muted-foreground">sessions</p>
+                    <div className="text-right shrink-0 flex flex-col items-end gap-1">
+                      <Num size={20} color={C.t1}>{client.totalWorkouts}</Num>
+                      <Label color={C.t4}>Sessions</Label>
                     </div>
-                    <ChevronRight className="h-4 w-4 text-muted-foreground ml-1" />
+                    <ChevronRight className="h-4 w-4 ml-1 shrink-0 self-center" style={{ color: C.t4, strokeWidth: 1.6 }} />
                   </div>
-                </CardContent>
-              </Card>
-            ))}
+                </div>
+              );
+            })}
           </div>
         ) : (
-          <Card data-testid="card-no-clients">
-            <CardContent className="p-8 text-center">
-              <Activity className="h-10 w-10 text-muted-foreground mx-auto mb-3" />
-              <p className="text-sm font-medium mb-1">No clients yet</p>
-              <p className="text-xs text-muted-foreground">Generate an invite link above and share it with your clients to get started.</p>
-            </CardContent>
-          </Card>
+          <div
+            data-testid="card-no-clients"
+            style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderRadius: 12 }}
+            className="p-8 text-center"
+          >
+            <div className="flex justify-center mb-3">
+              <Activity className="h-10 w-10" style={{ color: C.t4, strokeWidth: 1.6 }} />
+            </div>
+            <p className="text-sm mb-1" style={{ color: C.t2, fontWeight: 600 }}>
+              {clients && clients.length > 0 ? "No clients match" : "No clients yet"}
+            </p>
+            <p className="text-xs" style={{ color: C.t4 }}>
+              {clients && clients.length > 0
+                ? "Try a different filter or search term."
+                : "Generate an invite link above and share it with your clients to get started."}
+            </p>
+          </div>
         )}
       </div>
     </div>

@@ -1,15 +1,9 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
-import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import {
-  Zap, RefreshCw, AlertTriangle, Users, Megaphone, Video, UserPlus,
-  Clock, CheckCircle2, ChevronRight, Sparkles, Inbox,
-} from "lucide-react";
+import { C, Ic, Label, Num, Dots, tint } from "@/lib/volt";
+import type { CSSProperties } from "react";
 
 interface CoachAlert {
   id: number;
@@ -50,24 +44,99 @@ const ALERT_LABEL: Record<string, string> = {
   rough_session: "Rough Session",
 };
 
-const ALERT_TONE: Record<string, { bg: string; border: string; text: string; chip: string }> = {
-  pain: { bg: "bg-red-500/10", border: "border-red-500/40", text: "text-red-300", chip: "bg-red-500 text-black" },
-  pain_reported: { bg: "bg-red-500/10", border: "border-red-500/40", text: "text-red-300", chip: "bg-red-500 text-black" },
-  missed: { bg: "bg-red-500/10", border: "border-red-500/40", text: "text-red-300", chip: "bg-red-500 text-black" },
-  billing: { bg: "bg-orange-500/10", border: "border-orange-500/40", text: "text-orange-300", chip: "bg-orange-500 text-black" },
-  hrv: { bg: "bg-orange-500/10", border: "border-orange-500/40", text: "text-orange-300", chip: "bg-orange-500 text-black" },
-  rough_session: { bg: "bg-orange-500/10", border: "border-orange-500/40", text: "text-orange-300", chip: "bg-orange-500 text-black" },
-  nutrition: { bg: "bg-blue-500/10", border: "border-blue-500/40", text: "text-blue-300", chip: "bg-blue-500 text-black" },
-  pr: { bg: "bg-primary/10", border: "border-primary/40", text: "text-primary", chip: "bg-primary text-primary-foreground" },
-};
+function accentFor(type: string): string {
+  switch (type) {
+    case "missed":
+    case "pain":
+    case "pain_reported":
+      return C.crimson;
+    case "hrv":
+    case "rough_session":
+      return C.amber;
+    case "nutrition":
+      return C.sapphire;
+    case "billing":
+    case "pr":
+      return C.volt;
+    default:
+      return C.t4;
+  }
+}
 
-function toneFor(type: string) {
-  return ALERT_TONE[type] || { bg: "bg-muted/30", border: "border-border", text: "text-muted-foreground", chip: "bg-muted text-foreground" };
+function iconFor(type: string): string {
+  switch (type) {
+    case "missed":
+    case "pain":
+    case "pain_reported":
+      return "heart";
+    case "hrv":
+    case "rough_session":
+      return "moon";
+    case "nutrition":
+      return "drop";
+    case "billing":
+      return "scale";
+    case "pr":
+      return "trophy";
+    default:
+      return "activity";
+  }
 }
 
 function formatToday(): string {
   const d = new Date();
   return d.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" }).toUpperCase();
+}
+
+const cardStyle: CSSProperties = {
+  background: C.ink2,
+  border: `1px solid ${C.seam}`,
+  borderRadius: 12,
+};
+
+const ctaStyle: CSSProperties = {
+  background: C.volt,
+  color: C.ink,
+  borderRadius: 8,
+  padding: "10px 14px",
+  fontFamily: "'Rajdhani',sans-serif",
+  fontWeight: 700,
+  letterSpacing: "0.05em",
+  textTransform: "uppercase",
+  fontSize: 12,
+  border: "none",
+  cursor: "pointer",
+};
+
+const ghostStyle: CSSProperties = {
+  background: "transparent",
+  border: `1px solid ${C.seam}`,
+  color: C.t2,
+  borderRadius: 8,
+  padding: "8px 12px",
+  fontFamily: "'DM Sans',sans-serif",
+  fontWeight: 600,
+  fontSize: 11,
+  letterSpacing: "0.05em",
+  textTransform: "uppercase",
+  cursor: "pointer",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 6,
+};
+
+interface ProgressionSuggestion {
+  id: number;
+  clientName: string;
+  clientUserId: string;
+  liftLabel: string;
+  suggestionType: string;
+  currentWeight: number | null;
+  proposedWeight: number | null;
+  proposedReps: number | null;
+  reasoning: string;
+  confidence: number;
+  status: string;
 }
 
 export default function CoachCommandCenter() {
@@ -77,6 +146,14 @@ export default function CoachCommandCenter() {
   const briefingQuery = useQuery<CoachBriefing>({ queryKey: ["/api/coach/briefing"] });
   const alertsQuery = useQuery<CoachAlert[]>({ queryKey: ["/api/coach/alerts"] });
   const clientsQuery = useQuery<CoachClientRow[]>({ queryKey: ["/api/coach/clients"] });
+  const suggestionsCountQuery = useQuery<ProgressionSuggestion[]>({
+    queryKey: ["/api/coach/progression/suggestions", "pending", "limit", 3],
+    queryFn: async () => {
+      const res = await fetch(`/api/coach/progression/suggestions?status=pending&limit=3`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to load suggestions");
+      return res.json();
+    },
+  });
 
   const regenerateBriefing = useMutation({
     mutationFn: async () => {
@@ -125,218 +202,286 @@ export default function CoachCommandCenter() {
 
   const openAlerts = (alertsQuery.data || []).filter(a => !a.resolved && (!a.snoozedUntil || new Date(a.snoozedUntil) < new Date()));
   const clientCount = clientsQuery.data?.length || 0;
-  const eliteCount = (clientsQuery.data || []).filter(c => c.totalWorkouts >= 12).length;
+  const pendingApprovals = suggestionsCountQuery.data?.length || 0;
+  const atRiskCount = openAlerts.filter(a => {
+    const acc = accentFor(a.type);
+    return acc === C.crimson || acc === C.amber;
+  }).length;
 
-  const QUICK_ACTIONS = [
-    { label: "Triage", icon: Inbox, color: "text-amber-400", border: "border-amber-500/30", testId: "action-triage", onClick: () => setLocation("/coach/triage") },
-    { label: "Broadcast", icon: Megaphone, color: "text-purple-400", border: "border-purple-500/30", testId: "action-broadcast", onClick: () => setLocation("/coach/broadcast") },
-    { label: "Form Audit", icon: Video, color: "text-blue-400", border: "border-blue-500/30", testId: "action-formaudit", onClick: () => setLocation("/coach/form-audit") },
-    { label: "Roster", icon: Users, color: "text-primary", border: "border-primary/30", testId: "action-roster", onClick: () => setLocation("/coach/roster") },
+  const QUICK_ACTIONS: { label: string; icon: string; color: string; testId: string; onClick: () => void }[] = [
+    { label: "Triage", icon: "activity", color: C.amber, testId: "action-triage", onClick: () => setLocation("/coach/triage") },
+    { label: "Broadcast", icon: "menu", color: C.orchid, testId: "action-broadcast", onClick: () => setLocation("/coach/broadcast") },
+    { label: "Form Audit", icon: "cpu", color: C.sapphire, testId: "action-formaudit", onClick: () => setLocation("/coach/form-audit") },
+    { label: "Roster", icon: "person", color: C.volt, testId: "action-roster", onClick: () => setLocation("/coach/roster") },
   ];
 
   return (
-    <div className="max-w-lg mx-auto px-4 pt-6 pb-8 space-y-5">
-      {/* Header */}
-      <div data-testid="header-command-center">
-        <div className="text-xs uppercase tracking-[0.2em] text-muted-foreground">{formatToday()}</div>
-        <h1 className="font-display text-4xl leading-none mt-1">
-          COMMAND<br />
-          <span className="text-primary">CENTER</span>
-        </h1>
-      </div>
-
-      {/* AI Daily Briefing */}
-      <Card className="relative overflow-hidden border-primary/30 bg-gradient-to-br from-primary/10 via-primary/5 to-transparent" data-testid="card-briefing">
-        <CardContent className="p-4 relative">
-          <div className="flex justify-between items-center mb-3">
-            <div className="flex gap-2 items-center">
-              <Zap className="h-4 w-4 text-primary" fill="currentColor" />
-              <span className="text-xs font-bold tracking-wider text-primary">VOLT AI MORNING BRIEFING</span>
-            </div>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="h-7 px-2 text-primary hover:text-primary"
-              onClick={() => regenerateBriefing.mutate()}
-              disabled={regenerateBriefing.isPending}
-              data-testid="button-regenerate-briefing"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${regenerateBriefing.isPending ? "animate-spin" : ""}`} />
-            </Button>
-          </div>
-          <div className="text-sm whitespace-pre-wrap leading-relaxed text-foreground/85 max-h-64 overflow-y-auto" data-testid="text-briefing-body">
-            {briefingQuery.isLoading || regenerateBriefing.isPending
-              ? <Skeleton className="h-32 w-full bg-muted/40" />
-              : briefingQuery.data?.body || "Generating today's briefing…"}
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Stat tiles */}
-      <div className="grid grid-cols-3 gap-2">
-        <StatTile label="Clients" value={clientCount} sub="active" testId="stat-clients" tone="primary" />
-        <StatTile label="Alerts" value={openAlerts.length} sub="need attention" testId="stat-alerts" tone={openAlerts.length > 0 ? "danger" : "muted"} />
-        <StatTile label="Elite" value={eliteCount} sub="peak form" testId="stat-elite" tone="warning" />
-      </div>
-
-      {/* Auto-Regulation Alerts */}
-      <section className="space-y-2">
-        <div className="flex justify-between items-center">
-          <div className="text-[11px] uppercase tracking-[0.16em] text-muted-foreground flex items-center gap-1.5">
-            <AlertTriangle className="h-3 w-3" /> Auto-Regulation Alerts
-          </div>
-          <button
-            type="button"
-            className="text-[11px] font-bold text-muted-foreground hover:text-foreground"
-            onClick={() => triggerScan.mutate()}
-            disabled={triggerScan.isPending}
-            data-testid="button-rescan-alerts"
-          >
-            {triggerScan.isPending ? "Scanning…" : "Rescan now"}
-          </button>
+    <div style={{ background: C.ink, minHeight: "100%" }}>
+      <div className="max-w-lg mx-auto px-4 pt-6 pb-8" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+        {/* Header */}
+        <div data-testid="header-command-center">
+          <Label color={C.t4}>{formatToday()}</Label>
+          <h1 style={{
+            fontFamily: "'Rajdhani',sans-serif",
+            fontWeight: 700,
+            fontSize: 44,
+            lineHeight: 0.95,
+            letterSpacing: "-0.01em",
+            color: C.t1,
+            marginTop: 8,
+          }}>
+            COMMAND<br />
+            <span style={{ color: C.volt }}>CENTER</span>
+          </h1>
         </div>
-        {alertsQuery.isLoading ? (
-          <Skeleton className="h-20 w-full" />
-        ) : openAlerts.length === 0 ? (
-          <Card className="border-border/40 bg-card/50">
-            <CardContent className="p-4 flex items-center gap-3 text-sm text-muted-foreground" data-testid="empty-alerts">
-              <CheckCircle2 className="h-4 w-4 text-primary" />
-              All clear. No open alerts on your roster.
-            </CardContent>
-          </Card>
-        ) : (
-          openAlerts.map(a => {
-            const tone = toneFor(a.type);
-            // Trainer-billing alerts (from Stripe dunning) carry payload.target === "trainer"
-            // and are coach-scoped (clientUserId === coachUserId); route them to /coach/billing.
-            // Client-billing alerts (from ruleBilling) keep the existing per-client routing.
-            const payload = (a.payload ?? {}) as { target?: string };
-            const isTrainerBilling = a.type === "billing" && payload.target === "trainer";
-            const clientName = isTrainerBilling
-              ? "Trainer Billing"
-              : (clientsQuery.data?.find(c => c.clientUserId === a.clientUserId)?.displayName || "Client");
-            const targetHref = isTrainerBilling ? "/coach/billing" : `/coach/client/${a.clientUserId}`;
-            return (
-              <Card
-                key={a.id}
-                className={`${tone.bg} ${tone.border} border`}
-                data-testid={`alert-${a.id}`}
+
+        {/* Stat tiles — Active / Pending Approvals / At-Risk */}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 8 }}>
+          <StatTile label="Active" value={clientCount} color={C.t1} testId="stat-clients" />
+          <StatTile label="Pending Approvals" value={pendingApprovals} color={pendingApprovals > 0 ? C.volt : C.t1} testId="stat-pending-approvals" />
+          <StatTile label="At-Risk" value={atRiskCount} color={atRiskCount > 0 ? C.crimson : C.t1} testId="stat-at-risk" />
+        </div>
+
+        {/* AI Daily Briefing — featured card with gradient accent line */}
+        <div style={{ ...cardStyle, position: "relative", overflow: "hidden" }} data-testid="card-briefing">
+          <div style={{
+            position: "absolute", top: 0, left: 0, right: 0, height: 1.5,
+            background: C.volt,
+          }} />
+          <div style={{ padding: 18 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <Ic n="bolt" sz={14} col={C.volt} />
+                <Label color={C.volt}>VOLT AI Morning Briefing</Label>
+              </div>
+              <button
+                type="button"
+                onClick={() => regenerateBriefing.mutate()}
+                disabled={regenerateBriefing.isPending}
+                data-testid="button-regenerate-briefing"
+                style={{
+                  background: "transparent", border: "none", cursor: "pointer",
+                  padding: 4, color: C.volt, opacity: regenerateBriefing.isPending ? 0.5 : 1,
+                }}
+                aria-label="Regenerate briefing"
               >
-                <CardContent className="p-3.5 space-y-2">
-                  <div className="flex items-start justify-between gap-2">
+                {regenerateBriefing.isPending ? <Dots size={5} /> : <Ic n="refresh" sz={14} col={C.volt} />}
+              </button>
+            </div>
+            <div
+              style={{
+                fontFamily: "'DM Sans',sans-serif",
+                fontSize: 13,
+                lineHeight: 1.55,
+                color: C.t2,
+                whiteSpace: "pre-wrap",
+                maxHeight: 256,
+                overflowY: "auto",
+              }}
+              data-testid="text-briefing-body"
+            >
+              {briefingQuery.isLoading || regenerateBriefing.isPending ? (
+                <div style={{ display: "flex", justifyContent: "center", padding: 32 }}><Dots /></div>
+              ) : (
+                briefingQuery.data?.body || "Generating today's briefing…"
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Auto-Regulation Alerts */}
+        <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <Ic n="activity" sz={11} col={C.t4} />
+              <Label>Auto-Regulation Alerts</Label>
+            </div>
+            <button
+              type="button"
+              onClick={() => triggerScan.mutate()}
+              disabled={triggerScan.isPending}
+              data-testid="button-rescan-alerts"
+              style={{
+                background: "transparent", border: "none", cursor: "pointer",
+                color: C.t3, fontSize: 11, fontWeight: 600,
+                fontFamily: "'DM Sans',sans-serif", letterSpacing: "0.05em",
+                textTransform: "uppercase",
+                display: "inline-flex", alignItems: "center", gap: 6,
+              }}
+            >
+              {triggerScan.isPending ? <Dots size={5} /> : "Rescan now"}
+            </button>
+          </div>
+
+          {alertsQuery.isLoading ? (
+            <div style={{ ...cardStyle, padding: 20, display: "flex", justifyContent: "center" }}><Dots /></div>
+          ) : openAlerts.length === 0 ? (
+            <div style={{ ...cardStyle, padding: 16, display: "flex", alignItems: "center", gap: 10 }} data-testid="empty-alerts">
+              <Ic n="check" sz={14} col={C.emerald} />
+              <span style={{ color: C.t3, fontSize: 13, fontFamily: "'DM Sans',sans-serif" }}>
+                All clear. No open alerts on your roster.
+              </span>
+            </div>
+          ) : (
+            openAlerts.map(a => {
+              const accent = accentFor(a.type);
+              const payload = (a.payload ?? {}) as { target?: string };
+              const isTrainerBilling = a.type === "billing" && payload.target === "trainer";
+              const clientName = isTrainerBilling
+                ? "Trainer Billing"
+                : (clientsQuery.data?.find(c => c.clientUserId === a.clientUserId)?.displayName || "Client");
+              const targetHref = isTrainerBilling ? "/coach/billing" : `/coach/client/${a.clientUserId}`;
+
+              return (
+                <div
+                  key={a.id}
+                  data-testid={`alert-${a.id}`}
+                  style={{
+                    ...cardStyle,
+                    borderLeft: `3px solid ${accent}`,
+                    padding: 14,
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
                     <button
+                      type="button"
                       onClick={() => setLocation(targetHref)}
-                      className="text-left text-sm font-bold hover:underline"
                       data-testid={`alert-client-${a.id}`}
+                      style={{
+                        background: "transparent", border: "none", padding: 0, cursor: "pointer",
+                        textAlign: "left",
+                        color: C.t1, fontSize: 14, fontWeight: 700,
+                        fontFamily: "'DM Sans',sans-serif",
+                      }}
                     >
                       {clientName}
                     </button>
-                    <Badge variant="outline" className={`${tone.text} text-[9px] tracking-wider uppercase border-transparent`}>
+                    <div style={{
+                      background: tint(accent, 13),
+                      color: accent,
+                      padding: "2px 8px",
+                      borderRadius: 4,
+                      fontSize: 9,
+                      fontWeight: 700,
+                      letterSpacing: "0.16em",
+                      textTransform: "uppercase",
+                      fontFamily: "'DM Sans',sans-serif",
+                      flexShrink: 0,
+                    }}>
                       {ALERT_LABEL[a.type] || a.type}
-                    </Badge>
+                    </div>
                   </div>
-                  <div className={`text-[12px] leading-snug ${tone.text}`} data-testid={`alert-message-${a.id}`}>
-                    ⚠ {a.message || "Alert flagged"}
+                  <div
+                    data-testid={`alert-message-${a.id}`}
+                    style={{
+                      display: "flex", alignItems: "flex-start", gap: 6,
+                      color: C.t2, fontSize: 12, lineHeight: 1.45,
+                      fontFamily: "'DM Sans',sans-serif",
+                    }}
+                  >
+                    <Ic n={iconFor(a.type)} sz={12} col={accent} sx={{ marginTop: 2 }} />
+                    <span>{a.message || "Alert flagged"}</span>
                   </div>
                   {a.suggestedAction && (
-                    <div className="text-[11px] text-muted-foreground italic">→ {a.suggestedAction}</div>
+                    <div style={{
+                      color: C.t4, fontSize: 11, fontStyle: "italic",
+                      fontFamily: "'DM Sans',sans-serif",
+                    }}>
+                      → {a.suggestedAction}
+                    </div>
                   )}
-                  <div className="flex gap-2 pt-1">
-                    <Button
-                      size="sm"
-                      className={`h-7 px-3 text-[11px] font-bold ${tone.chip} hover:opacity-90`}
+                  <div style={{ display: "flex", gap: 8, paddingTop: 4, flexWrap: "wrap" }}>
+                    <button
+                      type="button"
                       onClick={() => resolveAlert.mutate(a.id)}
                       disabled={resolveAlert.isPending}
                       data-testid={`button-resolve-${a.id}`}
+                      style={{ ...ctaStyle, padding: "8px 14px", fontSize: 11, opacity: resolveAlert.isPending ? 0.5 : 1 }}
                     >
-                      RESOLVE
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-7 px-3 text-[11px]"
+                      Resolve
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => snoozeAlert.mutate(a.id)}
                       disabled={snoozeAlert.isPending}
                       data-testid={`button-snooze-${a.id}`}
+                      style={{ ...ghostStyle, opacity: snoozeAlert.isPending ? 0.5 : 1 }}
                     >
-                      <Clock className="h-3 w-3 mr-1" /> SNOOZE 24H
-                    </Button>
+                      <Ic n="moon" sz={11} col={C.t2} /> Snooze 24h
+                    </button>
                   </div>
-                </CardContent>
-              </Card>
-            );
-          })
-        )}
-      </section>
+                </div>
+              );
+            })
+          )}
+        </section>
 
-      <PendingApprovalsSection setLocation={setLocation} />
+        <PendingApprovalsSection setLocation={setLocation} />
 
-
-      {/* Quick Actions */}
-      <section className="space-y-2">
-        <div className="text-[11px] uppercase tracking-[0.16em] text-muted-foreground">Quick Actions</div>
-        <div className="grid grid-cols-2 gap-2">
-          {QUICK_ACTIONS.map(a => (
-            <button
-              key={a.label}
-              onClick={a.onClick}
-              data-testid={a.testId}
-              className={`flex items-center gap-3 rounded-xl bg-card border ${a.border} px-3 py-3.5 text-left hover-elevate active-elevate-2`}
-            >
-              <a.icon className={`h-5 w-5 ${a.color}`} />
-              <span className={`text-sm font-bold ${a.color}`}>{a.label}</span>
-              <ChevronRight className="h-4 w-4 ml-auto text-muted-foreground" />
-            </button>
-          ))}
-        </div>
-      </section>
+        {/* Quick Actions */}
+        <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <Label>Quick Actions</Label>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(2,1fr)", gap: 8 }}>
+            {QUICK_ACTIONS.map(a => (
+              <button
+                key={a.label}
+                onClick={a.onClick}
+                data-testid={a.testId}
+                className="hover-elevate active-elevate-2"
+                style={{
+                  ...cardStyle,
+                  padding: "14px 14px",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 12,
+                  textAlign: "left",
+                  cursor: "pointer",
+                }}
+              >
+                <Ic n={a.icon} sz={18} col={a.color} />
+                <span style={{
+                  color: a.color,
+                  fontSize: 13,
+                  fontWeight: 700,
+                  fontFamily: "'DM Sans',sans-serif",
+                  letterSpacing: "0.02em",
+                }}>{a.label}</span>
+                <Ic n="chevR" sz={14} col={C.t4} sx={{ marginLeft: "auto" }} />
+              </button>
+            ))}
+          </div>
+        </section>
+      </div>
     </div>
   );
 }
 
 function StatTile({
-  label, value, sub, testId, tone,
+  label, value, color, testId,
 }: {
   label: string;
   value: number | string;
-  sub?: string;
+  color: string;
   testId: string;
-  tone: "primary" | "danger" | "warning" | "muted";
 }) {
-  const valueColor = {
-    primary: "text-primary",
-    danger: "text-red-400",
-    warning: "text-orange-400",
-    muted: "text-muted-foreground",
-  }[tone];
   return (
-    <div className="rounded-xl border border-border/60 bg-card px-3 py-3" data-testid={testId}>
-      <div className="text-[9px] uppercase tracking-[0.18em] text-muted-foreground mb-1">{label}</div>
-      <div className={`font-display text-2xl leading-none ${valueColor}`}>{value}</div>
-      {sub && <div className="text-[10px] text-muted-foreground mt-1">{sub}</div>}
+    <div style={{ ...cardStyle, padding: "14px 12px" }} data-testid={testId}>
+      <Num size={28} color={color}>{value}</Num>
+      <div style={{ marginTop: 8 }}>
+        <Label>{label}</Label>
+      </div>
     </div>
   );
 }
 
-interface ProgressionSuggestion {
-  id: number;
-  clientName: string;
-  clientUserId: string;
-  liftLabel: string;
-  suggestionType: string;
-  currentWeight: number | null;
-  proposedWeight: number | null;
-  proposedReps: number | null;
-  reasoning: string;
-  confidence: number;
-  status: string;
-}
-
-function confidenceTone(c: number) {
-  if (c >= 92) return { ring: "border-green-500/40", text: "text-green-400", btn: "bg-green-500 hover:bg-green-500/90 text-black" };
-  if (c >= 80) return { ring: "border-primary/40", text: "text-primary", btn: "bg-primary hover:bg-primary/90 text-primary-foreground" };
-  if (c >= 70) return { ring: "border-amber-500/40", text: "text-amber-400", btn: "bg-amber-500 hover:bg-amber-500/90 text-black" };
-  return { ring: "border-muted/40", text: "text-muted-foreground", btn: "bg-muted hover:bg-muted/90 text-foreground" };
+function confidenceColor(c: number): string {
+  if (c >= 92) return C.emerald;
+  if (c >= 80) return C.volt;
+  if (c >= 70) return C.amber;
+  return C.t4;
 }
 
 function PendingApprovalsSection({ setLocation }: { setLocation: (s: string) => void }) {
@@ -377,83 +522,126 @@ function PendingApprovalsSection({ setLocation }: { setLocation: (s: string) => 
   const suggestions = (suggestionsQuery.data ?? []).slice(0, 3);
 
   return (
-    <section className="space-y-2" data-testid="section-pending-approvals">
-      <div className="flex items-center justify-between">
-        <div className="text-[11px] uppercase tracking-[0.16em] text-muted-foreground flex items-center gap-1.5">
-          <Sparkles className="h-3 w-3" /> Pending AI Approvals
+    <section style={{ display: "flex", flexDirection: "column", gap: 8 }} data-testid="section-pending-approvals">
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <Ic n="bolt" sz={11} col={C.volt} />
+          <Label>Pending AI Approvals</Label>
         </div>
         <button
+          type="button"
           onClick={() => setLocation("/coach/approvals")}
           data-testid="button-view-all-approvals"
-          className="text-[11px] uppercase tracking-[0.14em] text-primary hover:underline"
+          style={{
+            background: "transparent", border: "none", cursor: "pointer",
+            color: C.volt, fontSize: 11, fontWeight: 600,
+            letterSpacing: "0.14em", textTransform: "uppercase",
+            fontFamily: "'DM Sans',sans-serif",
+          }}
         >
           View all
         </button>
       </div>
+
       {suggestionsQuery.isLoading ? (
-        <Skeleton className="h-24 rounded-xl" />
+        <div style={{ ...cardStyle, padding: 20, display: "flex", justifyContent: "center" }}><Dots /></div>
       ) : suggestions.length === 0 ? (
-        <Card className="border-dashed border-border/60 bg-card/40" data-testid="card-approvals-empty">
-          <CardContent className="p-4 text-sm text-muted-foreground space-y-2">
-            <div className="text-[12px] leading-relaxed">No new progression suggestions. Run a scan to evaluate the latest sessions.</div>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => scanProgression.mutate()}
-              disabled={scanProgression.isPending}
-              data-testid="button-scan-progression"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${scanProgression.isPending ? "animate-spin" : ""}`} />
-              {scanProgression.isPending ? "Scanning…" : "Scan progressions"}
-            </Button>
-          </CardContent>
-        </Card>
+        <div style={{ ...cardStyle, padding: 16, display: "flex", flexDirection: "column", gap: 10 }} data-testid="card-approvals-empty">
+          <div style={{ color: C.t3, fontSize: 12, lineHeight: 1.5, fontFamily: "'DM Sans',sans-serif" }}>
+            No new progression suggestions. Run a scan to evaluate the latest sessions.
+          </div>
+          <button
+            type="button"
+            onClick={() => scanProgression.mutate()}
+            disabled={scanProgression.isPending}
+            data-testid="button-scan-progression"
+            style={{ ...ghostStyle, alignSelf: "flex-start", opacity: scanProgression.isPending ? 0.5 : 1 }}
+          >
+            {scanProgression.isPending ? <Dots size={5} /> : <Ic n="refresh" sz={11} col={C.t2} />}
+            {scanProgression.isPending ? "Scanning…" : "Scan progressions"}
+          </button>
+        </div>
       ) : (
         suggestions.map(s => {
-          const tone = confidenceTone(s.confidence);
+          const accent = confidenceColor(s.confidence);
           return (
-            <Card key={s.id} className={`bg-card border ${tone.ring}`} data-testid={`card-approval-${s.id}`}>
-              <CardContent className="p-3 space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-[13px] font-bold text-foreground truncate" data-testid={`text-approval-client-${s.id}`}>{s.clientName}</div>
-                    <div className={`text-[12px] ${tone.text} mt-0.5`} data-testid={`text-approval-change-${s.id}`}>
-                      {s.liftLabel}: {s.currentWeight ?? "—"} → {s.proposedWeight ?? "—"} lbs ({s.proposedReps} reps)
-                    </div>
-                    <div className="text-[11px] text-muted-foreground italic mt-1">{s.reasoning}</div>
+            <div
+              key={s.id}
+              data-testid={`card-approval-${s.id}`}
+              style={{
+                ...cardStyle,
+                borderLeft: `3px solid ${accent}`,
+                padding: 14,
+                display: "flex",
+                flexDirection: "column",
+                gap: 10,
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div
+                    data-testid={`text-approval-client-${s.id}`}
+                    style={{
+                      color: C.t1, fontSize: 13, fontWeight: 700,
+                      fontFamily: "'DM Sans',sans-serif",
+                      overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+                    }}
+                  >
+                    {s.clientName}
                   </div>
-                  <div className="text-right shrink-0">
-                    <div className={`text-[11px] font-bold ${tone.text}`} data-testid={`text-confidence-${s.id}`}>{s.confidence}%</div>
-                    <div className="text-[9px] text-muted-foreground">confidence</div>
+                  <div
+                    data-testid={`text-approval-change-${s.id}`}
+                    style={{
+                      color: accent, fontSize: 12, marginTop: 2,
+                      fontFamily: "'DM Sans',sans-serif",
+                    }}
+                  >
+                    {s.liftLabel}: {s.currentWeight ?? "—"} → {s.proposedWeight ?? "—"} lbs ({s.proposedReps} reps)
+                  </div>
+                  <div style={{
+                    color: C.t4, fontSize: 11, fontStyle: "italic", marginTop: 4,
+                    fontFamily: "'DM Sans',sans-serif",
+                  }}>
+                    {s.reasoning}
                   </div>
                 </div>
-                <div className="flex gap-1.5">
-                  <button
-                    onClick={() => approveOne.mutate(s.id)}
-                    disabled={approveOne.isPending}
-                    data-testid={`button-approve-${s.id}`}
-                    className={`flex-1 ${tone.btn} rounded-md text-[11px] font-bold py-1.5 disabled:opacity-50`}
-                  >
-                    ✓ APPROVE & PUSH
-                  </button>
-                  <button
-                    onClick={() => setLocation(`/coach/approvals?edit=${s.id}`)}
-                    data-testid={`button-edit-${s.id}`}
-                    className="border border-border rounded-md text-[11px] text-muted-foreground px-3 py-1.5 hover-elevate"
-                  >
-                    EDIT
-                  </button>
-                  <button
-                    onClick={() => dismissOne.mutate(s.id)}
-                    disabled={dismissOne.isPending}
-                    data-testid={`button-dismiss-${s.id}`}
-                    className="border border-border rounded-md text-[11px] text-muted-foreground px-2.5 py-1.5 hover-elevate"
-                  >
-                    ✕
-                  </button>
+                <div style={{ textAlign: "right", flexShrink: 0 }}>
+                  <Num size={18} color={accent}>{s.confidence}</Num>
+                  <div style={{ marginTop: 4 }}>
+                    <Label>Confidence</Label>
+                  </div>
                 </div>
-              </CardContent>
-            </Card>
+              </div>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  onClick={() => approveOne.mutate(s.id)}
+                  disabled={approveOne.isPending}
+                  data-testid={`button-approve-${s.id}`}
+                  style={{ ...ctaStyle, flex: 1, padding: "8px 12px", fontSize: 11, opacity: approveOne.isPending ? 0.5 : 1, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6 }}
+                >
+                  <Ic n="check" sz={12} col={C.ink} /> Approve & Push
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLocation(`/coach/approvals?edit=${s.id}`)}
+                  data-testid={`button-edit-${s.id}`}
+                  style={ghostStyle}
+                >
+                  <Ic n="pencil" sz={11} col={C.t2} /> Edit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => dismissOne.mutate(s.id)}
+                  disabled={dismissOne.isPending}
+                  data-testid={`button-dismiss-${s.id}`}
+                  style={{ ...ghostStyle, padding: "8px 10px", opacity: dismissOne.isPending ? 0.5 : 1 }}
+                  aria-label="Dismiss"
+                >
+                  <Ic n="close" sz={11} col={C.t2} />
+                </button>
+              </div>
+            </div>
           );
         })
       )}

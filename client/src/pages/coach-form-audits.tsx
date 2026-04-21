@@ -1,17 +1,13 @@
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Link, useLocation, useParams } from "wouter";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import {
-  ArrowLeft, Sparkles, Send, Loader2, Play, Clock,
-  Edit3, CheckCircle2, AlertCircle, Activity, Video,
-} from "lucide-react";
+import { ArrowLeft, Play, Clock, Edit3, Send, Video, Activity, AlertCircle } from "lucide-react";
+import { C, Ic, Label, Dots, tint } from "@/lib/volt";
 import type { VideoAudit } from "@shared/schema";
 
 interface ReportShape {
@@ -28,14 +24,38 @@ interface AuditWithAthlete extends VideoAudit {
   athleteAvatarUrl?: string | null;
 }
 
-function statusBadge(s: string) {
+function statusPill(s: string): { label: string; color: string } {
   switch (s) {
-    case "analyzing": return { label: "ANALYZING", color: "text-amber-400 border-amber-400/40 bg-amber-400/10" };
-    case "ready": return { label: "READY TO REVIEW", color: "text-blue-400 border-blue-400/40 bg-blue-400/10" };
-    case "sent": return { label: "SENT", color: "text-emerald-400 border-emerald-400/40 bg-emerald-400/10" };
-    case "failed": return { label: "FAILED", color: "text-red-400 border-red-400/40 bg-red-400/10" };
-    default: return { label: "PENDING", color: "text-muted-foreground border-border bg-muted/30" };
+    case "analyzing": return { label: "ANALYZING", color: C.amber };
+    case "ready": return { label: "READY", color: C.sapphire };
+    case "sent": return { label: "SENT", color: C.emerald };
+    case "failed": return { label: "FAILED", color: C.crimson };
+    default: return { label: "PENDING", color: C.amber };
   }
+}
+
+function StatusPill({ status, testId }: { status: string; testId?: string }) {
+  const sb = statusPill(status);
+  return (
+    <span
+      data-testid={testId}
+      style={{
+        fontSize: 9,
+        fontWeight: 700,
+        letterSpacing: 1.5,
+        textTransform: "uppercase",
+        padding: "3px 7px",
+        borderRadius: 4,
+        color: sb.color,
+        background: tint(sb.color, 13),
+        border: `1px solid ${tint(sb.color, 30)}`,
+        fontFamily: "'DM Sans',sans-serif",
+        whiteSpace: "nowrap",
+      }}
+    >
+      {sb.label}
+    </span>
+  );
 }
 
 function timeAgo(iso: string | Date | null): string {
@@ -48,6 +68,12 @@ function timeAgo(iso: string | Date | null): string {
   if (h < 24) return `${h}h ago`;
   return `${Math.floor(h / 24)}d ago`;
 }
+
+const cardSx = {
+  background: C.ink2,
+  border: `1px solid ${C.seam}`,
+  borderRadius: 12,
+};
 
 function FormAuditList() {
   const { data: audits, isLoading } = useQuery<AuditWithAthlete[]>({
@@ -62,94 +88,125 @@ function FormAuditList() {
   };
 
   return (
-    <div className="p-4 pb-24 max-w-lg mx-auto animate-fade-in-up">
+    <div className="p-4 pb-24 max-w-lg mx-auto" style={{ background: C.ink, minHeight: "100vh" }}>
       <div className="flex items-center gap-2 mb-3">
         <Link href="/coach">
-          <Button variant="ghost" size="sm" className="h-8 px-2 -ml-2" data-testid="button-back">
+          <Button variant="ghost" size="sm" className="-ml-2" data-testid="button-back">
             <ArrowLeft className="h-4 w-4 mr-1" /> Back
           </Button>
         </Link>
       </div>
 
-      <div className="space-y-1 mb-5">
-        <p className="text-xs font-medium text-muted-foreground uppercase tracking-widest">Predictive Coaching</p>
-        <h1 className="text-2xl font-extrabold tracking-tight" data-testid="text-page-title">
-          AI <span className="text-blue-400">Form Audit</span>
+      <div className="mb-5">
+        <Label color={C.t4} style={{ marginBottom: 6 }}>Predictive Coaching</Label>
+        <h1
+          data-testid="text-page-title"
+          style={{
+            fontFamily: "'Rajdhani',sans-serif",
+            fontWeight: 700,
+            fontSize: 28,
+            color: C.t1,
+            letterSpacing: -0.5,
+            lineHeight: 1.05,
+          }}
+        >
+          AI <span style={{ color: C.sapphire }}>Form Audit</span>
         </h1>
       </div>
 
-      <Card className="overflow-hidden mb-5 border-blue-500/30">
-        <CardContent className="p-4">
+      {/* Featured info card with sapphire accent */}
+      <div
+        className="mb-5 overflow-hidden"
+        style={{
+          ...cardSx,
+          borderLeft: `3px solid ${C.sapphire}`,
+          position: "relative",
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            top: 0, left: 0, right: 0, height: 1.5,
+            background: C.sapphire,
+          }}
+        />
+        <div style={{ padding: 16 }}>
           <div className="flex items-center gap-2 mb-2">
-            <Video className="h-4 w-4 text-blue-400" />
-            <p className="text-xs font-bold text-blue-400">How Form Audit Works</p>
+            <Video className="h-4 w-4" style={{ color: C.sapphire }} />
+            <Label color={C.sapphire}>How Form Audit Works</Label>
           </div>
-          <p className="text-xs text-muted-foreground leading-relaxed">
+          <p style={{ color: C.t3, fontSize: 12, lineHeight: 1.55 }}>
             Clients upload lift videos. VOLT AI analyzes bar path, tempo, depth, and joint angles, generating a
             pre-report. You add the human touch and approve corrections. Saves 5–10 minutes per review.
           </p>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
 
       {isLoading && <Skeleton className="h-32 w-full" />}
 
       {!isLoading && (audits ?? []).length === 0 && (
-        <Card className="border-dashed">
-          <CardContent className="p-8 text-center">
-            <Activity className="h-8 w-8 mx-auto mb-2 text-muted-foreground" />
-            <p className="text-sm font-semibold mb-1">No form audits yet</p>
-            <p className="text-xs text-muted-foreground">When a client uploads a lift video, it appears here.</p>
-          </CardContent>
-        </Card>
+        <div style={{ ...cardSx, borderStyle: "dashed", padding: 32, textAlign: "center" }}>
+          <Activity className="h-8 w-8 mx-auto mb-2" style={{ color: C.t4 }} />
+          <p style={{ color: C.t2, fontSize: 13, fontWeight: 600, marginBottom: 4 }}>No form audits yet</p>
+          <p style={{ color: C.t4, fontSize: 12 }}>When a client uploads a lift video, it appears here.</p>
+        </div>
       )}
 
-      <Section title={`📥 Pending Review (${grouped.ready.length})`} audits={grouped.ready} highlight />
-      <Section title={`⏳ Analyzing (${grouped.analyzing.length})`} audits={grouped.analyzing} />
-      <Section title={`✓ Sent (${grouped.sent.length})`} audits={grouped.sent} />
-      {grouped.failed.length > 0 && <Section title={`⚠ Failed (${grouped.failed.length})`} audits={grouped.failed} />}
+      <Section title={`Pending Review (${grouped.ready.length})`} audits={grouped.ready} />
+      <Section title={`Analyzing (${grouped.analyzing.length})`} audits={grouped.analyzing} />
+      <Section title={`Sent (${grouped.sent.length})`} audits={grouped.sent} />
+      {grouped.failed.length > 0 && <Section title={`Failed (${grouped.failed.length})`} audits={grouped.failed} />}
     </div>
   );
 }
 
-function Section({ title, audits, highlight = false }: { title: string; audits: AuditWithAthlete[]; highlight?: boolean }) {
+function Section({ title, audits }: { title: string; audits: AuditWithAthlete[] }) {
   if (audits.length === 0) return null;
   return (
     <div className="mb-5">
-      <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-2">{title}</h3>
+      <Label color={C.t4} style={{ marginBottom: 8 }}>{title}</Label>
       <div className="space-y-2">
-        {audits.map(a => {
-          const sb = statusBadge(a.status);
-          return (
-            <Link key={a.id} href={`/coach/form-audit/${a.id}`}>
-              <Card
-                className={`cursor-pointer hover-elevate active-elevate-2 transition-all ${highlight ? "border-blue-500/40" : ""}`}
-                data-testid={`card-audit-${a.id}`}
-              >
-                <CardContent className="p-3 flex gap-3 items-center">
-                  <div className="w-14 h-14 rounded-lg flex items-center justify-center shrink-0 overflow-hidden bg-gradient-to-br from-blue-500/30 to-blue-500/10 border border-blue-500/40">
-                    {a.thumbnailDataUrl ? (
-                      <img src={a.thumbnailDataUrl} alt="" className="w-full h-full object-cover" />
-                    ) : (
-                      <Play className="h-5 w-5 text-blue-400" />
-                    )}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-bold truncate" data-testid={`text-athlete-${a.id}`}>{a.athleteName}</p>
-                    <p className="text-xs text-muted-foreground truncate">
-                      {a.exerciseName}
-                      {a.weightLb ? ` · ${a.weightLb}×${a.reps ?? "?"}` : a.reps ? ` · ${a.reps} reps` : ""}
-                      {a.videoDurationSec ? ` · ${a.videoDurationSec.toFixed(0)}s` : ""}
-                    </p>
-                    <p className="text-[10px] text-blue-400 mt-0.5">Uploaded {timeAgo(a.createdAt)}</p>
-                  </div>
-                  <Badge variant="outline" className={`text-[9px] ${sb.color}`} data-testid={`badge-status-${a.id}`}>
-                    {sb.label}
-                  </Badge>
-                </CardContent>
-              </Card>
-            </Link>
-          );
-        })}
+        {audits.map(a => (
+          <Link key={a.id} href={`/coach/form-audit/${a.id}`}>
+            <div
+              className="cursor-pointer hover-elevate active-elevate-2"
+              style={{ ...cardSx, borderLeft: `3px solid ${C.sapphire}` }}
+              data-testid={`card-audit-${a.id}`}
+            >
+              <div style={{ padding: 12, display: "flex", gap: 12, alignItems: "center" }}>
+                <div
+                  style={{
+                    width: 56, height: 56, borderRadius: 8, overflow: "hidden", flexShrink: 0,
+                    background: tint(C.sapphire, 13),
+                    border: `1px solid ${tint(C.sapphire, 30)}`,
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                  }}
+                >
+                  {a.thumbnailDataUrl ? (
+                    <img src={a.thumbnailDataUrl} alt="" className="w-full h-full object-cover" />
+                  ) : (
+                    <Play className="h-5 w-5" style={{ color: C.sapphire }} />
+                  )}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p
+                    data-testid={`text-athlete-${a.id}`}
+                    style={{ color: C.t1, fontSize: 13, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                  >
+                    {a.athleteName}
+                  </p>
+                  <p style={{ color: C.t3, fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {a.exerciseName}
+                    {a.weightLb ? ` · ${a.weightLb}×${a.reps ?? "?"}` : a.reps ? ` · ${a.reps} reps` : ""}
+                    {a.videoDurationSec ? ` · ${a.videoDurationSec.toFixed(0)}s` : ""}
+                  </p>
+                  <p style={{ color: C.sapphire, fontSize: 10, marginTop: 2 }}>Uploaded {timeAgo(a.createdAt)}</p>
+                </div>
+                <StatusPill status={a.status} testId={`badge-status-${a.id}`} />
+              </div>
+            </div>
+          </Link>
+        ))}
       </div>
     </div>
   );
@@ -215,113 +272,162 @@ function FormAuditDetail({ id }: { id: number }) {
     setEditing(true);
   };
 
-  if (isLoading) return <div className="p-4 max-w-lg mx-auto"><Skeleton className="h-64 w-full" /></div>;
-  if (!audit) return <div className="p-4 max-w-lg mx-auto text-center text-sm text-muted-foreground">Audit not found</div>;
+  if (isLoading) {
+    return (
+      <div className="p-4 max-w-lg mx-auto" style={{ background: C.ink, minHeight: "100vh" }}>
+        <Skeleton className="h-64 w-full" />
+      </div>
+    );
+  }
+  if (!audit) {
+    return (
+      <div className="p-4 max-w-lg mx-auto text-center" style={{ background: C.ink, minHeight: "100vh", color: C.t3, fontSize: 13 }}>
+        Audit not found
+      </div>
+    );
+  }
 
   const report = (audit.coachReportJson ?? audit.reportJson ?? {}) as ReportShape;
-  const sb = statusBadge(audit.status);
 
   return (
-    <div className="p-4 pb-24 max-w-lg mx-auto animate-fade-in-up">
+    <div className="p-4 pb-24 max-w-lg mx-auto" style={{ background: C.ink, minHeight: "100vh" }}>
       <div className="flex items-center gap-2 mb-3">
         <Link href="/coach/form-audit">
-          <Button variant="ghost" size="sm" className="h-8 px-2 -ml-2" data-testid="button-back">
+          <Button variant="ghost" size="sm" className="-ml-2" data-testid="button-back">
             <ArrowLeft className="h-4 w-4 mr-1" /> Back
           </Button>
         </Link>
       </div>
 
-      <div className="space-y-1 mb-4">
-        <p className="text-xs font-medium text-muted-foreground uppercase tracking-widest">Predictive Coaching</p>
-        <h1 className="text-2xl font-extrabold tracking-tight" data-testid="text-page-title">
-          AI <span className="text-blue-400">Form Audit</span>
+      <div className="mb-4">
+        <Label color={C.t4} style={{ marginBottom: 6 }}>Predictive Coaching</Label>
+        <h1
+          data-testid="text-page-title"
+          style={{
+            fontFamily: "'Rajdhani',sans-serif",
+            fontWeight: 700,
+            fontSize: 28,
+            color: C.t1,
+            letterSpacing: -0.5,
+            lineHeight: 1.05,
+          }}
+        >
+          AI <span style={{ color: C.sapphire }}>Form Audit</span>
         </h1>
       </div>
 
-      <Card className="mb-4 overflow-hidden">
-        <CardContent className="p-3 flex gap-3 items-center">
-          <div className="w-16 h-16 rounded-lg flex items-center justify-center shrink-0 overflow-hidden bg-gradient-to-br from-blue-500/30 to-blue-500/10 border border-blue-500/40">
+      <div style={{ ...cardSx, marginBottom: 16 }}>
+        <div style={{ padding: 12, display: "flex", gap: 12, alignItems: "center" }}>
+          <div
+            style={{
+              width: 64, height: 64, borderRadius: 8, overflow: "hidden", flexShrink: 0,
+              background: tint(C.sapphire, 13),
+              border: `1px solid ${tint(C.sapphire, 30)}`,
+              display: "flex", alignItems: "center", justifyContent: "center",
+            }}
+          >
             {audit.thumbnailDataUrl ? (
               <img src={audit.thumbnailDataUrl} alt="" className="w-full h-full object-cover" />
             ) : (
-              <Play className="h-5 w-5 text-blue-400" />
+              <Play className="h-5 w-5" style={{ color: C.sapphire }} />
             )}
           </div>
           <div className="flex-1 min-w-0">
-            <p className="text-sm font-bold truncate" data-testid="text-athlete-name">{audit.athleteName}</p>
-            <p className="text-xs text-muted-foreground truncate">
+            <p
+              data-testid="text-athlete-name"
+              style={{ color: C.t1, fontSize: 13, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+            >
+              {audit.athleteName}
+            </p>
+            <p style={{ color: C.t3, fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
               {audit.exerciseName}
               {audit.weightLb ? ` · ${audit.weightLb}×${audit.reps ?? "?"}` : audit.reps ? ` · ${audit.reps} reps` : ""}
               {audit.videoDurationSec ? ` · ${audit.videoDurationSec.toFixed(0)}s` : ""}
             </p>
-            <div className="flex items-center gap-1 mt-1 text-[10px] text-muted-foreground">
+            <div style={{ display: "flex", alignItems: "center", gap: 4, marginTop: 4, color: C.t4, fontSize: 10 }}>
               <Clock className="h-3 w-3" /> {timeAgo(audit.createdAt)}
             </div>
           </div>
-          <Badge variant="outline" className={`text-[9px] ${sb.color}`}>{sb.label}</Badge>
-        </CardContent>
-      </Card>
+          <StatusPill status={audit.status} />
+        </div>
+      </div>
 
       {audit.athleteNote && (
-        <Card className="mb-4 bg-muted/30">
-          <CardContent className="p-3">
-            <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-medium mb-1">Athlete note</p>
-            <p className="text-xs italic" data-testid="text-athlete-note">"{audit.athleteNote}"</p>
-          </CardContent>
-        </Card>
+        <div style={{ ...cardSx, background: C.ink3, marginBottom: 16, padding: 12 }}>
+          <Label color={C.t4} style={{ marginBottom: 4 }}>Athlete note</Label>
+          <p data-testid="text-athlete-note" style={{ color: C.t2, fontSize: 12, fontStyle: "italic" }}>
+            "{audit.athleteNote}"
+          </p>
+        </div>
       )}
 
       {audit.status === "analyzing" && (
-        <Card className="mb-4 border-amber-400/40">
-          <CardContent className="p-4 flex items-center gap-2">
-            <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
-            <p className="text-sm font-bold">VOLT AI is analyzing this set…</p>
-          </CardContent>
-        </Card>
+        <div style={{ ...cardSx, borderColor: tint(C.amber, 40), marginBottom: 16, padding: 16, display: "flex", alignItems: "center", gap: 10 }}>
+          <Dots color={C.amber} />
+          <p style={{ color: C.t1, fontSize: 13, fontWeight: 700 }}>VOLT AI is analyzing this set…</p>
+        </div>
       )}
 
       {audit.status === "failed" && (
-        <Card className="mb-4 border-red-500/40 bg-red-500/5">
-          <CardContent className="p-4 flex items-start gap-2">
-            <AlertCircle className="h-5 w-5 text-red-500 shrink-0 mt-0.5" />
-            <div>
-              <p className="text-sm font-bold text-red-400">Analysis failed</p>
-              <p className="text-xs text-muted-foreground mt-1">{audit.failureReason || "Try asking the athlete to re-upload."}</p>
-            </div>
-          </CardContent>
-        </Card>
+        <div style={{ ...cardSx, borderColor: tint(C.crimson, 40), background: tint(C.crimson, 5), marginBottom: 16, padding: 16, display: "flex", alignItems: "flex-start", gap: 10 }}>
+          <AlertCircle className="h-5 w-5" style={{ color: C.crimson, flexShrink: 0, marginTop: 2 }} />
+          <div>
+            <p style={{ color: C.crimson, fontSize: 13, fontWeight: 700 }}>Analysis failed</p>
+            <p style={{ color: C.t3, fontSize: 12, marginTop: 4 }}>{audit.failureReason || "Try asking the athlete to re-upload."}</p>
+          </div>
+        </div>
       )}
 
       {(audit.status === "ready" || audit.status === "sent") && (
         <>
-          <Card
-            className="mb-4 overflow-hidden border-blue-500/40"
-            style={{ boxShadow: "0 0 30px rgba(59, 130, 246, 0.15)" }}
+          {/* Featured AI pre-report card with sapphire accent */}
+          <div
             data-testid="card-pre-report"
+            style={{
+              ...cardSx,
+              borderLeft: `3px solid ${C.sapphire}`,
+              marginBottom: 16,
+              position: "relative",
+              overflow: "hidden",
+            }}
           >
-            <CardContent className="p-4">
+            <div
+              style={{
+                position: "absolute",
+                top: 0, left: 0, right: 0, height: 1.5,
+                background: C.sapphire,
+              }}
+            />
+            <div style={{ padding: 16 }}>
               <div className="flex items-center gap-2 mb-3">
-                <Sparkles className="h-4 w-4 text-blue-400" />
-                <p className="text-xs font-bold text-blue-400 tracking-wider">VOLT AI FORM PRE-REPORT</p>
+                <Ic n="cpu" sz={14} col={C.sapphire} />
+                <Label color={C.sapphire}>VOLT AI Form Pre-Report</Label>
                 {typeof report.confidence === "number" && (
-                  <Badge variant="outline" className="text-[9px] ml-auto text-blue-400 border-blue-400/40">
-                    {report.confidence}% conf
-                  </Badge>
+                  <span style={{
+                    marginLeft: "auto",
+                    fontSize: 9, fontWeight: 700, letterSpacing: 1.5,
+                    color: C.sapphire,
+                    background: tint(C.sapphire, 13),
+                    border: `1px solid ${tint(C.sapphire, 30)}`,
+                    padding: "3px 7px", borderRadius: 4,
+                  }}>
+                    {report.confidence}% CONF
+                  </span>
                 )}
               </div>
 
               {!editing ? (
-                <div className="space-y-3 text-xs leading-relaxed text-blue-100/90 whitespace-pre-wrap" style={{ maxHeight: 360, overflowY: "auto" }}>
+                <div style={{ maxHeight: 360, overflowY: "auto", color: C.t2, fontSize: 12, lineHeight: 1.6 }}>
                   <ReportSection label="Tempo" body={report.tempo} />
                   <ReportSection label="Bar Path" body={report.barPath} />
                   <ReportSection label="Depth & ROM" body={report.depthRom} />
                   {report.cues && report.cues.length > 0 && (
-                    <div>
-                      <p className="text-[10px] uppercase tracking-widest text-blue-400 font-bold mb-1">Cues</p>
-                      <ol className="space-y-1">
+                    <div style={{ marginTop: 12 }}>
+                      <Label color={C.sapphire} style={{ marginBottom: 6 }}>Cues</Label>
+                      <ol style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                         {report.cues.map((c, i) => (
-                          <li key={i} className="flex gap-2" data-testid={`text-cue-${i}`}>
-                            <span className="text-blue-400 font-bold tabular-nums">{i + 1}.</span>
+                          <li key={i} data-testid={`text-cue-${i}`} style={{ display: "flex", gap: 8 }}>
+                            <span style={{ color: C.sapphire, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{i + 1}.</span>
                             <span>{c}</span>
                           </li>
                         ))}
@@ -331,16 +437,16 @@ function FormAuditDetail({ id }: { id: number }) {
                   {report.summary && <ReportSection label="Summary" body={report.summary} />}
                 </div>
               ) : (
-                <div className="space-y-3 text-xs">
+                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                   <EditField label="Tempo" value={draft.tempo ?? ""} onChange={v => setDraft(d => ({ ...d, tempo: v }))} />
                   <EditField label="Bar Path" value={draft.barPath ?? ""} onChange={v => setDraft(d => ({ ...d, barPath: v }))} />
                   <EditField label="Depth & ROM" value={draft.depthRom ?? ""} onChange={v => setDraft(d => ({ ...d, depthRom: v }))} />
                   <div>
-                    <p className="text-[10px] uppercase tracking-widest text-blue-400 font-bold mb-1">Cues</p>
-                    <div className="space-y-1.5">
+                    <Label color={C.sapphire} style={{ marginBottom: 6 }}>Cues</Label>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                       {[0, 1, 2].map(i => (
-                        <div key={i} className="flex gap-2 items-start">
-                          <span className="text-blue-400 font-bold tabular-nums pt-2">{i + 1}.</span>
+                        <div key={i} style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+                          <span style={{ color: C.sapphire, fontWeight: 700, fontVariantNumeric: "tabular-nums", paddingTop: 8 }}>{i + 1}.</span>
                           <Textarea
                             value={draft.cues?.[i] ?? ""}
                             onChange={e => {
@@ -350,6 +456,7 @@ function FormAuditDetail({ id }: { id: number }) {
                             }}
                             rows={1}
                             className="text-xs resize-none"
+                            style={{ background: C.ink3, borderColor: C.seam, borderRadius: 8 }}
                             data-testid={`input-cue-${i}`}
                           />
                         </div>
@@ -359,63 +466,137 @@ function FormAuditDetail({ id }: { id: number }) {
                   <EditField label="Summary" value={draft.summary ?? ""} onChange={v => setDraft(d => ({ ...d, summary: v }))} />
                 </div>
               )}
-            </CardContent>
-          </Card>
+            </div>
+          </div>
 
           {!editing && audit.status === "ready" && (
             <div className="flex gap-2">
-              <Button
-                variant="outline"
-                className="flex-1 h-12 rounded-xl text-sm font-medium"
+              <button
                 onClick={startEdit}
                 data-testid="button-edit-notes"
+                className="hover-elevate active-elevate-2"
+                style={{
+                  flex: 1,
+                  background: "transparent",
+                  border: `1px solid ${C.seam}`,
+                  color: C.t2,
+                  borderRadius: 8,
+                  padding: "12px 14px",
+                  fontFamily: "'Rajdhani',sans-serif",
+                  fontWeight: 700,
+                  letterSpacing: "0.05em",
+                  textTransform: "uppercase",
+                  fontSize: 13,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 8,
+                  cursor: "pointer",
+                }}
               >
-                <Edit3 className="mr-2 h-4 w-4" /> EDIT NOTES
-              </Button>
-              <Button
-                className="flex-[2] h-12 rounded-xl bg-blue-500 hover:bg-blue-400 text-black font-bold tracking-wide"
+                <Edit3 className="h-4 w-4" /> Edit Notes
+              </button>
+              <button
                 onClick={() => sendMutation.mutate()}
                 disabled={sendMutation.isPending}
                 data-testid="button-send-to-client"
+                className="hover-elevate active-elevate-2"
+                style={{
+                  flex: 2,
+                  background: C.volt,
+                  color: C.ink,
+                  border: "none",
+                  borderRadius: 8,
+                  padding: "12px 16px",
+                  fontFamily: "'Rajdhani',sans-serif",
+                  fontWeight: 700,
+                  letterSpacing: "0.05em",
+                  textTransform: "uppercase",
+                  fontSize: 13,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 8,
+                  cursor: sendMutation.isPending ? "wait" : "pointer",
+                  opacity: sendMutation.isPending ? 0.7 : 1,
+                }}
               >
                 {sendMutation.isPending ? (
-                  <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> SENDING…</>
+                  <><Dots color={C.ink} /> Sending…</>
                 ) : (
-                  <><Send className="mr-2 h-4 w-4" /> SEND TO CLIENT →</>
+                  <><Send className="h-4 w-4" /> Send to Client</>
                 )}
-              </Button>
+              </button>
             </div>
           )}
 
           {editing && (
             <div className="flex gap-2">
-              <Button
-                variant="outline"
-                className="flex-1 h-12 rounded-xl text-sm"
+              <button
                 onClick={() => setEditing(false)}
                 data-testid="button-cancel-edit"
+                className="hover-elevate active-elevate-2"
+                style={{
+                  flex: 1,
+                  background: "transparent",
+                  border: `1px solid ${C.seam}`,
+                  color: C.t2,
+                  borderRadius: 8,
+                  padding: "12px 14px",
+                  fontFamily: "'Rajdhani',sans-serif",
+                  fontWeight: 700,
+                  letterSpacing: "0.05em",
+                  textTransform: "uppercase",
+                  fontSize: 13,
+                  cursor: "pointer",
+                }}
               >
                 Cancel
-              </Button>
-              <Button
-                className="flex-[2] h-12 rounded-xl glow-primary"
+              </button>
+              <button
                 onClick={() => editMutation.mutate({ ...draft, cues: (draft.cues ?? []).filter(c => c.trim()) })}
                 disabled={editMutation.isPending}
                 data-testid="button-save-edit"
+                className="hover-elevate active-elevate-2"
+                style={{
+                  flex: 2,
+                  background: C.volt,
+                  color: C.ink,
+                  border: "none",
+                  borderRadius: 8,
+                  padding: "12px 16px",
+                  fontFamily: "'Rajdhani',sans-serif",
+                  fontWeight: 700,
+                  letterSpacing: "0.05em",
+                  textTransform: "uppercase",
+                  fontSize: 13,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 8,
+                  cursor: editMutation.isPending ? "wait" : "pointer",
+                  opacity: editMutation.isPending ? 0.7 : 1,
+                }}
               >
-                {editMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CheckCircle2 className="mr-2 h-4 w-4" />}
+                {editMutation.isPending ? <Dots color={C.ink} /> : <Ic n="check" sz={16} col={C.ink} />}
                 Save
-              </Button>
+              </button>
             </div>
           )}
 
           {audit.status === "sent" && (
-            <Card className="border-emerald-500/40 bg-emerald-500/5">
-              <CardContent className="p-3 flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                <p className="text-xs font-bold text-emerald-400">Delivered {timeAgo(audit.sentAt)}</p>
-              </CardContent>
-            </Card>
+            <div style={{
+              ...cardSx,
+              borderColor: tint(C.emerald, 40),
+              background: tint(C.emerald, 5),
+              padding: 12,
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+            }}>
+              <Ic n="check" sz={16} col={C.emerald} />
+              <p style={{ color: C.emerald, fontSize: 12, fontWeight: 700 }}>Delivered {timeAgo(audit.sentAt)}</p>
+            </div>
           )}
         </>
       )}
@@ -426,9 +607,9 @@ function FormAuditDetail({ id }: { id: number }) {
 function ReportSection({ label, body }: { label: string; body?: string }) {
   if (!body) return null;
   return (
-    <div>
-      <p className="text-[10px] uppercase tracking-widest text-blue-400 font-bold mb-1">{label}</p>
-      <p>{body}</p>
+    <div style={{ marginTop: 12 }}>
+      <Label color={C.sapphire} style={{ marginBottom: 6 }}>{label}</Label>
+      <p style={{ color: C.t2, whiteSpace: "pre-wrap" }}>{body}</p>
     </div>
   );
 }
@@ -436,8 +617,15 @@ function ReportSection({ label, body }: { label: string; body?: string }) {
 function EditField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
   return (
     <div>
-      <p className="text-[10px] uppercase tracking-widest text-blue-400 font-bold mb-1">{label}</p>
-      <Textarea value={value} onChange={e => onChange(e.target.value)} rows={2} className="text-xs resize-none" data-testid={`input-${label.toLowerCase().replace(/\s/g, "-")}`} />
+      <Label color={C.sapphire} style={{ marginBottom: 6 }}>{label}</Label>
+      <Textarea
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        rows={2}
+        className="text-xs resize-none"
+        style={{ background: C.ink3, borderColor: C.seam, borderRadius: 8 }}
+        data-testid={`input-${label.toLowerCase().replace(/\s/g, "-")}`}
+      />
     </div>
   );
 }

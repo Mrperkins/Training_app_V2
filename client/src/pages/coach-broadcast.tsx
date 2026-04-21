@@ -1,14 +1,13 @@
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
-import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { ArrowLeft, Sparkles, Megaphone, Users, Eye, MessageCircle, CheckCircle2 } from "lucide-react";
+import { ArrowLeft, Sparkles, Megaphone, Users, Eye, MessageCircle } from "lucide-react";
 import { PATHWAYS, PATHWAY_KEYS, type PathwayKey } from "@shared/pathways";
+import { C, Ic, Label, Num, Dots, tint } from "@/lib/volt";
 
 type Audience = "all" | "active" | "atrisk" | "pathway" | "manual";
 
@@ -34,6 +33,34 @@ function timeAgo(date: string | null): string {
   const d = new Date(date);
   return d.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
+
+const PRIMARY_CTA: React.CSSProperties = {
+  background: C.volt,
+  color: C.ink,
+  borderRadius: 8,
+  padding: "12px 16px",
+  fontFamily: "'Rajdhani',sans-serif",
+  fontWeight: 700,
+  letterSpacing: "0.05em",
+  textTransform: "uppercase",
+  border: "none",
+  width: "100%",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 8,
+  cursor: "pointer",
+};
+
+const GHOST_BTN: React.CSSProperties = {
+  background: "transparent",
+  border: `1px solid ${C.seam}`,
+  color: C.t2,
+  borderRadius: 8,
+  padding: "10px 14px",
+  fontFamily: "'DM Sans',sans-serif",
+  cursor: "pointer",
+};
 
 export default function CoachBroadcast() {
   const [, setLocation] = useLocation();
@@ -109,101 +136,154 @@ export default function CoachBroadcast() {
   };
 
   return (
-    <div className="max-w-lg mx-auto pb-24" data-testid="page-coach-broadcast">
-      <div className="px-5 pt-4 pb-4 border-b border-border/40">
+    <div
+      className="max-w-lg mx-auto pb-24"
+      style={{ background: C.ink, minHeight: "100vh", color: C.t1 }}
+      data-testid="page-coach-broadcast"
+    >
+      <div className="px-5 pt-4 pb-4" style={{ borderBottom: `1px solid ${C.seam}` }}>
         <button
           onClick={() => setLocation("/coach")}
-          className="flex items-center gap-1.5 text-xs font-bold text-primary mb-2.5"
+          className="flex items-center gap-1.5 mb-2.5"
+          style={{ color: C.volt, fontSize: 11, fontWeight: 700, background: "transparent", border: "none", cursor: "pointer" }}
           data-testid="button-back-broadcast"
         >
           <ArrowLeft className="h-3.5 w-3.5" /> Back
         </button>
-        <div className="text-[11px] uppercase tracking-[0.15em] text-muted-foreground">Community</div>
-        <h1 className="font-display text-3xl tracking-wide mt-0.5">
-          <Megaphone className="inline h-6 w-6 mb-1 mr-1.5 text-purple-400" />
-          <span className="text-purple-400">BROADCAST</span>
+        <Label>Community</Label>
+        <h1 style={{
+          fontFamily: "'Rajdhani',sans-serif",
+          fontWeight: 700,
+          fontSize: 30,
+          letterSpacing: "0.05em",
+          marginTop: 4,
+          color: C.orchid,
+          display: "flex",
+          alignItems: "center",
+          gap: 8,
+        }}>
+          <Megaphone className="h-6 w-6" style={{ color: C.orchid }} />
+          BROADCAST
         </h1>
       </div>
 
       <div className="px-5 pt-3 pb-2 flex gap-1.5">
-        {(["compose", "history"] as const).map(t => (
-          <button
-            key={t}
-            onClick={() => { setTab(t); if (t === "compose") setSent(false); }}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold capitalize border transition-colors ${
-              tab === t
-                ? "bg-purple-500 border-purple-500 text-white"
-                : "bg-card border-border text-muted-foreground hover:text-foreground"
-            }`}
-            data-testid={`tab-broadcast-${t}`}
-          >{t}</button>
-        ))}
+        {(["compose", "history"] as const).map(t => {
+          const active = tab === t;
+          return (
+            <button
+              key={t}
+              onClick={() => { setTab(t); if (t === "compose") setSent(false); }}
+              style={{
+                padding: "6px 14px",
+                borderRadius: 8,
+                fontSize: 11,
+                fontWeight: 700,
+                textTransform: "capitalize",
+                border: `1px solid ${active ? C.orchid : C.seam}`,
+                background: active ? tint(C.orchid, 13) : C.ink2,
+                color: active ? C.orchid : C.t3,
+                cursor: "pointer",
+                fontFamily: "'DM Sans',sans-serif",
+              }}
+              data-testid={`tab-broadcast-${t}`}
+            >{t}</button>
+          );
+        })}
       </div>
 
       <div className="px-5 pt-2">
         {tab === "compose" && !sent && (
           <div className="space-y-4">
             <section>
-              <p className="text-[11px] uppercase tracking-widest text-muted-foreground mb-2">Audience</p>
-              <div className="grid grid-cols-5 gap-1.5">
-                {audienceTiles.map(a => (
-                  <button
-                    key={a.id}
-                    onClick={() => setAudience(a.id)}
-                    className={`rounded-xl py-2.5 px-1 border text-[10px] font-bold transition-all ${
-                      audience === a.id
-                        ? "bg-purple-500/15 border-purple-500 text-purple-300"
-                        : "bg-card border-border text-muted-foreground"
-                    }`}
-                    data-testid={`audience-${a.id}`}
-                  >
-                    {a.label}
-                  </button>
-                ))}
+              <div style={{ marginBottom: 10 }}>
+                <Label>Audience</Label>
               </div>
-              <p className="text-[10px] text-muted-foreground mt-2" data-testid="text-audience-count">
-                {previewQ.isLoading ? "Calculating recipients…" : `${audienceCount} recipient${audienceCount === 1 ? "" : "s"}`}
-              </p>
+              <div className="grid grid-cols-5 gap-1.5">
+                {audienceTiles.map(a => {
+                  const active = audience === a.id;
+                  return (
+                    <button
+                      key={a.id}
+                      onClick={() => setAudience(a.id)}
+                      style={{
+                        borderRadius: 8,
+                        padding: "10px 4px",
+                        border: `1px solid ${active ? C.orchid : C.seam}`,
+                        background: active ? tint(C.orchid, 13) : C.ink2,
+                        color: active ? C.orchid : C.t3,
+                        fontSize: 10,
+                        fontWeight: 700,
+                        textTransform: "uppercase",
+                        letterSpacing: "0.08em",
+                        cursor: "pointer",
+                        fontFamily: "'DM Sans',sans-serif",
+                      }}
+                      data-testid={`audience-${a.id}`}
+                    >
+                      {a.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <div style={{ marginTop: 8, color: C.t4, fontSize: 10 }} data-testid="text-audience-count">
+                {previewQ.isLoading ? <Dots size={4} /> : `${audienceCount} recipient${audienceCount === 1 ? "" : "s"}`}
+              </div>
 
               {audience === "pathway" && (
                 <div className="mt-3 grid grid-cols-2 gap-1.5" data-testid="picker-pathway">
-                  {PATHWAY_KEYS.map(k => (
-                    <button
-                      key={k}
-                      onClick={() => setPathway(k)}
-                      className={`rounded-lg py-2 px-2 border text-[11px] font-semibold text-left transition-all ${
-                        pathway === k
-                          ? "bg-purple-500/15 border-purple-500 text-purple-200"
-                          : "bg-card border-border text-muted-foreground"
-                      }`}
-                      data-testid={`pathway-${k}`}
-                    >
-                      {PATHWAYS[k].label}
-                    </button>
-                  ))}
+                  {PATHWAY_KEYS.map(k => {
+                    const active = pathway === k;
+                    return (
+                      <button
+                        key={k}
+                        onClick={() => setPathway(k)}
+                        style={{
+                          borderRadius: 8,
+                          padding: "8px 10px",
+                          border: `1px solid ${active ? C.orchid : C.seam}`,
+                          background: active ? tint(C.orchid, 13) : C.ink2,
+                          color: active ? C.orchid : C.t3,
+                          fontSize: 11,
+                          fontWeight: 600,
+                          textAlign: "left",
+                          cursor: "pointer",
+                          fontFamily: "'DM Sans',sans-serif",
+                        }}
+                        data-testid={`pathway-${k}`}
+                      >
+                        {PATHWAYS[k].label}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
 
               {audience === "manual" && (
-                <div className="mt-3 max-h-48 overflow-y-auto border border-border rounded-lg divide-y divide-border" data-testid="picker-manual">
+                <div
+                  className="mt-3 max-h-48 overflow-y-auto"
+                  style={{ border: `1px solid ${C.seam}`, borderRadius: 8, background: C.ink2 }}
+                  data-testid="picker-manual"
+                >
                   {(clientsQ.data ?? []).length === 0 && (
-                    <p className="p-3 text-[11px] text-muted-foreground">No clients to pick.</p>
+                    <p style={{ padding: 12, fontSize: 11, color: C.t4 }}>No clients to pick.</p>
                   )}
-                  {(clientsQ.data ?? []).map(c => {
+                  {(clientsQ.data ?? []).map((c, idx) => {
                     const checked = manualIds.includes(c.clientUserId);
                     return (
                       <label
                         key={c.clientUserId}
-                        className="flex items-center gap-2 px-3 py-2 cursor-pointer hover:bg-card/60"
+                        className="flex items-center gap-2 px-3 py-2 cursor-pointer hover-elevate"
+                        style={{ borderTop: idx === 0 ? "none" : `1px solid ${C.seam}` }}
                         data-testid={`manual-client-${c.clientUserId}`}
                       >
                         <input
                           type="checkbox"
                           checked={checked}
                           onChange={() => toggleManual(c.clientUserId)}
-                          className="accent-purple-500"
+                          style={{ accentColor: C.orchid }}
                         />
-                        <span className="text-xs">{c.displayName || c.clientUserId.slice(0, 8)}</span>
+                        <span style={{ fontSize: 12, color: C.t2 }}>{c.displayName || c.clientUserId.slice(0, 8)}</span>
                       </label>
                     );
                   })}
@@ -212,28 +292,53 @@ export default function CoachBroadcast() {
             </section>
 
             <section>
-              <div className="flex items-center justify-between mb-2">
-                <p className="text-[11px] uppercase tracking-widest text-muted-foreground">Topic (optional, guides AI Draft)</p>
+              <div style={{ marginBottom: 8 }}>
+                <Label>Topic (optional, guides AI Draft)</Label>
               </div>
               <input
                 type="text"
                 value={topic}
                 onChange={(e) => setTopic(e.target.value)}
                 placeholder="e.g. Hydration before tomorrow's leg day"
-                className="w-full bg-card border border-border rounded-lg px-3 py-2 text-xs placeholder:text-muted-foreground focus:outline-none focus:border-primary/50 mb-3"
+                style={{
+                  width: "100%",
+                  background: C.ink3,
+                  border: `1px solid ${C.seam}`,
+                  borderRadius: 8,
+                  padding: "8px 12px",
+                  fontSize: 12,
+                  color: C.t1,
+                  marginBottom: 12,
+                  outline: "none",
+                  fontFamily: "'DM Sans',sans-serif",
+                }}
                 data-testid="input-broadcast-topic"
               />
-              <div className="flex items-center justify-between mb-2">
-                <p className="text-[11px] uppercase tracking-widest text-muted-foreground">Message</p>
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <Label>Message</Label>
                 <button
                   type="button"
                   onClick={() => draftMutation.mutate()}
                   disabled={draftMutation.isPending}
-                  className="text-[11px] font-bold text-purple-400 hover:text-purple-300 flex items-center gap-1 disabled:opacity-60"
+                  style={{
+                    border: `1px solid ${C.orchid}`,
+                    color: C.orchid,
+                    background: tint(C.orchid, 6),
+                    borderRadius: 8,
+                    padding: "6px 12px",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    cursor: "pointer",
+                    opacity: draftMutation.isPending ? 0.6 : 1,
+                    fontFamily: "'DM Sans',sans-serif",
+                  }}
                   data-testid="button-ai-draft"
                 >
                   <Sparkles className="h-3 w-3" />
-                  {draftMutation.isPending ? "Generating..." : "AI Draft"}
+                  {draftMutation.isPending ? <Dots size={4} color={C.orchid} /> : "AI Draft"}
                 </button>
               </div>
               <Textarea
@@ -242,65 +347,109 @@ export default function CoachBroadcast() {
                 placeholder="Write your broadcast or tap AI Draft above..."
                 rows={5}
                 className="resize-none"
+                style={{
+                  background: C.ink3,
+                  border: `1px solid ${C.seam}`,
+                  borderRadius: 8,
+                  color: C.t1,
+                }}
                 data-testid="input-broadcast-body"
               />
             </section>
 
-            <Button
+            <button
               onClick={() => message.trim() && sendMutation.mutate()}
               disabled={!message.trim() || sendMutation.isPending}
-              className="w-full font-display text-base tracking-widest bg-purple-500 hover:bg-purple-600 text-white py-6"
+              style={{ ...PRIMARY_CTA, opacity: !message.trim() || sendMutation.isPending ? 0.5 : 1 }}
               data-testid="button-send-broadcast"
             >
-              <Megaphone className="h-4 w-4 mr-2" />
-              {sendMutation.isPending ? "SENDING…" : `BROADCAST TO ${audienceCount} CLIENT${audienceCount === 1 ? "" : "S"}`}
-            </Button>
+              <Megaphone className="h-4 w-4" />
+              {sendMutation.isPending ? <Dots color={C.ink} /> : `BROADCAST TO ${audienceCount} CLIENT${audienceCount === 1 ? "" : "S"}`}
+            </button>
           </div>
         )}
 
         {tab === "compose" && sent && (
           <div className="text-center py-10" data-testid="state-broadcast-sent">
-            <CheckCircle2 className="h-14 w-14 text-green-400 mx-auto mb-3" />
-            <div className="font-display text-2xl tracking-widest text-purple-400">BROADCAST SENT!</div>
-            <p className="text-sm text-muted-foreground mt-2">Delivered to {audienceCount} clients</p>
-            <Button
-              variant="outline"
-              className="mt-5"
+            <div style={{ display: "flex", justifyContent: "center", marginBottom: 12 }}>
+              <div style={{
+                width: 56, height: 56, borderRadius: "50%",
+                background: tint(C.emerald, 13),
+                display: "flex", alignItems: "center", justifyContent: "center",
+              }}>
+                <Ic n="check" sz={28} col={C.emerald} />
+              </div>
+            </div>
+            <div style={{
+              fontFamily: "'Rajdhani',sans-serif",
+              fontSize: 24,
+              fontWeight: 700,
+              letterSpacing: "0.1em",
+              color: C.orchid,
+            }}>BROADCAST SENT</div>
+            <p style={{ color: C.t3, fontSize: 13, marginTop: 8 }}>Delivered to {audienceCount} clients</p>
+            <button
+              style={{ ...GHOST_BTN, marginTop: 20 }}
               onClick={() => { setSent(false); setMessage(""); setTab("history"); }}
               data-testid="button-view-history"
-            >View History</Button>
+            >View History</button>
           </div>
         )}
 
         {tab === "history" && (
           <div className="space-y-2">
-            <p className="text-[11px] uppercase tracking-widest text-muted-foreground mb-2">Recent Broadcasts</p>
+            <div style={{ marginBottom: 10 }}>
+              <Label>Recent Broadcasts</Label>
+            </div>
             {historyQ.isLoading ? (
               [1, 2, 3].map(i => <Skeleton key={i} className="h-24 w-full rounded-lg" />)
             ) : (historyQ.data?.length ?? 0) === 0 ? (
-              <Card><CardContent className="p-8 text-center text-sm text-muted-foreground">No broadcasts yet.</CardContent></Card>
+              <div style={{
+                background: C.ink2,
+                border: `1px solid ${C.seam}`,
+                borderRadius: 12,
+                padding: 32,
+                textAlign: "center",
+                color: C.t4,
+                fontSize: 13,
+              }}>No broadcasts yet.</div>
             ) : (
               historyQ.data!.map(b => (
-                <Card key={b.id} data-testid={`broadcast-${b.id}`}>
-                  <CardContent className="p-3.5 space-y-2">
-                    <p className="text-sm leading-relaxed" data-testid={`broadcast-body-${b.id}`}>{b.body}</p>
-                    <div className="flex items-center gap-3 text-[10px]">
-                      <span className="flex items-center gap-1 text-muted-foreground" data-testid={`broadcast-sent-${b.id}`}>
-                        <Users className="h-3 w-3" /> {b.recipientCount} sent
-                      </span>
-                      <span className="flex items-center gap-1 text-green-400" data-testid={`broadcast-opens-${b.id}`}>
-                        <Eye className="h-3 w-3" /> {b.opens} opens
-                      </span>
-                      <span className="flex items-center gap-1 text-green-300/80" data-testid={`broadcast-opens24h-${b.id}`}>
-                        <Eye className="h-3 w-3" /> {b.opens24h} in 24h
-                      </span>
-                      <span className="flex items-center gap-1 text-purple-400" data-testid={`broadcast-replies-${b.id}`}>
-                        <MessageCircle className="h-3 w-3" /> {b.replies} replies
-                      </span>
-                    </div>
-                    <div className="text-[10px] text-muted-foreground">{timeAgo(b.sentAt)}</div>
-                  </CardContent>
-                </Card>
+                <div
+                  key={b.id}
+                  style={{
+                    background: C.ink2,
+                    border: `1px solid ${C.seam}`,
+                    borderRadius: 12,
+                    padding: 14,
+                  }}
+                  data-testid={`broadcast-${b.id}`}
+                >
+                  <p style={{ fontSize: 13, lineHeight: 1.5, color: C.t1, marginBottom: 8 }} data-testid={`broadcast-body-${b.id}`}>{b.body}</p>
+                  <div className="flex items-center flex-wrap gap-3" style={{ fontSize: 10 }}>
+                    <span style={{ display: "flex", alignItems: "center", gap: 4, color: C.t4 }} data-testid={`broadcast-sent-${b.id}`}>
+                      <Users className="h-3 w-3" />
+                      <Num size={12} color={C.t2}>{b.recipientCount}</Num>
+                      <span>sent</span>
+                    </span>
+                    <span style={{ display: "flex", alignItems: "center", gap: 4, color: C.emerald }} data-testid={`broadcast-opens-${b.id}`}>
+                      <Eye className="h-3 w-3" />
+                      <Num size={12} color={C.emerald}>{b.opens}</Num>
+                      <span>opens</span>
+                    </span>
+                    <span style={{ display: "flex", alignItems: "center", gap: 4, color: C.emerald }} data-testid={`broadcast-opens24h-${b.id}`}>
+                      <Eye className="h-3 w-3" />
+                      <Num size={12} color={C.emerald}>{b.opens24h}</Num>
+                      <span>in 24h</span>
+                    </span>
+                    <span style={{ display: "flex", alignItems: "center", gap: 4, color: C.orchid }} data-testid={`broadcast-replies-${b.id}`}>
+                      <MessageCircle className="h-3 w-3" />
+                      <Num size={12} color={C.orchid}>{b.replies}</Num>
+                      <span>replies</span>
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 10, color: C.t5, marginTop: 8 }}>{timeAgo(b.sentAt)}</div>
+                </div>
               ))
             )}
           </div>

@@ -1,12 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Link, useParams } from "wouter";
-import {
-  ArrowLeft, Sparkles, Play, CheckCircle2, MessageSquare,
-} from "lucide-react";
+import { C, Ic, Label, Num, Dots, tint } from "@/lib/volt";
 import type { VideoAudit } from "@shared/schema";
 
 interface ReportShape {
@@ -29,6 +24,62 @@ function timeAgo(iso: string | Date | null): string {
   return `${Math.floor(h / 24)}d ago`;
 }
 
+const cardStyle = {
+  background: C.ink2,
+  border: `1px solid ${C.seam}`,
+  borderRadius: 12,
+};
+
+const ghostBtnStyle = {
+  background: "transparent",
+  border: `1px solid ${C.seam}`,
+  color: C.t2,
+  borderRadius: 8,
+  padding: "10px 14px",
+  fontFamily: "'DM Sans',sans-serif",
+  fontSize: 12,
+  fontWeight: 600,
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 6,
+  cursor: "pointer",
+} as const;
+
+const voltBtnStyle = {
+  background: C.volt,
+  color: C.ink,
+  border: "none",
+  borderRadius: 8,
+  padding: "12px 16px",
+  fontFamily: "'Rajdhani',sans-serif",
+  fontWeight: 700,
+  letterSpacing: "0.05em",
+  textTransform: "uppercase",
+  fontSize: 13,
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 8,
+  cursor: "pointer",
+} as const;
+
+function StatusPill({ label, color }: { label: string; color: string }) {
+  return (
+    <span style={{
+      display: "inline-flex",
+      alignItems: "center",
+      padding: "3px 8px",
+      borderRadius: 4,
+      background: tint(color, 13),
+      color,
+      fontSize: 9,
+      fontWeight: 700,
+      letterSpacing: 2,
+      textTransform: "uppercase",
+      fontFamily: "'DM Sans',sans-serif",
+    }}>{label}</span>
+  );
+}
+
 function FeedbackList() {
   const { data: audits, isLoading } = useQuery<VideoAudit[]>({
     queryKey: ["/api/form-audits/mine"],
@@ -36,79 +87,117 @@ function FeedbackList() {
   const sent = (audits ?? []).filter(a => a.status === "sent");
 
   return (
-    <div className="p-4 pb-24 max-w-lg mx-auto animate-fade-in-up">
-      <div className="flex items-center gap-2 mb-3">
-        <Link href="/video-coach">
-          <Button variant="ghost" size="sm" className="h-8 px-2 -ml-2" data-testid="button-back">
-            <ArrowLeft className="h-4 w-4 mr-1" /> Back
-          </Button>
-        </Link>
-      </div>
+    <div style={{ background: C.ink, minHeight: "100vh" }}>
+      <div className="p-4 pb-24 max-w-lg mx-auto">
+        <div className="flex items-center gap-2 mb-3">
+          <Link href="/video-coach">
+            <button style={ghostBtnStyle} data-testid="button-back">
+              <Ic n="arrow" sz={14} sx={{ transform: "rotate(180deg)" }} col={C.t2} /> Back
+            </button>
+          </Link>
+        </div>
 
-      <div className="space-y-1 mb-5">
-        <p className="text-xs font-medium text-muted-foreground uppercase tracking-widest">From Your Coach</p>
-        <h1 className="text-2xl font-extrabold tracking-tight" data-testid="text-page-title">
-          Coach <span className="text-blue-400">Feedback</span>
-        </h1>
-      </div>
+        <div className="space-y-1 mb-5">
+          <Label color={C.t4}>From Your Coach</Label>
+          <h1
+            style={{
+              fontFamily: "'Rajdhani',sans-serif",
+              fontWeight: 700,
+              fontSize: 32,
+              letterSpacing: -0.5,
+              color: C.t1,
+              lineHeight: 1.1,
+            }}
+            data-testid="text-page-title"
+          >
+            Coach <span style={{ color: C.sapphire }}>Feedback</span>
+          </h1>
+        </div>
 
-      <div className="flex justify-end mb-4">
-        <Link href="/form-audit">
-          <Button size="sm" className="h-9 rounded-xl glow-primary" data-testid="button-new-audit">
-            <Sparkles className="mr-2 h-4 w-4" /> Submit New Lift
-          </Button>
-        </Link>
-      </div>
+        <div className="flex justify-end mb-4">
+          <Link href="/form-audit">
+            <button style={voltBtnStyle} data-testid="button-new-audit">
+              <Ic n="plus" sz={14} col={C.ink} /> Submit New Lift
+            </button>
+          </Link>
+        </div>
 
-      {isLoading && <Skeleton className="h-40 w-full" />}
+        {isLoading && (
+          <div style={{ ...cardStyle, padding: 24, display: "flex", justifyContent: "center" }}>
+            <Dots />
+          </div>
+        )}
 
-      {!isLoading && (audits ?? []).length === 0 && (
-        <Card className="border-dashed">
-          <CardContent className="p-8 text-center">
-            <MessageSquare className="h-8 w-8 mx-auto mb-2 text-muted-foreground" />
-            <p className="text-sm font-semibold mb-1">No feedback yet</p>
-            <p className="text-xs text-muted-foreground mb-4">
+        {!isLoading && (audits ?? []).length === 0 && (
+          <div style={{ ...cardStyle, padding: 32, textAlign: "center" }}>
+            <div style={{ display: "flex", justifyContent: "center", marginBottom: 12 }}>
+              <Ic n="pencil" sz={28} col={C.t4} />
+            </div>
+            <p style={{ color: C.t2, fontSize: 13, fontWeight: 600, marginBottom: 6 }}>No feedback yet</p>
+            <p style={{ color: C.t4, fontSize: 12, marginBottom: 16 }}>
               Submit a lift video and your coach will review it within minutes.
             </p>
             <Link href="/form-audit">
-              <Button size="sm" className="h-9 rounded-xl">
-                <Sparkles className="mr-2 h-4 w-4" /> Submit Your First Lift
-              </Button>
+              <button style={voltBtnStyle}>
+                <Ic n="plus" sz={14} col={C.ink} /> Submit Your First Lift
+              </button>
             </Link>
-          </CardContent>
-        </Card>
-      )}
+          </div>
+        )}
 
-      {sent.length > 0 && (
-        <div>
-          <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-2">Delivered</h3>
-          <div className="space-y-2">
-            {sent.map(a => (
-              <Link key={a.id} href={`/coach-feedback/${a.id}`}>
-                <Card className="cursor-pointer hover-elevate active-elevate-2 border-blue-500/30" data-testid={`card-feedback-${a.id}`}>
-                  <CardContent className="p-3 flex items-center gap-3">
-                    <div className="w-14 h-14 rounded-lg overflow-hidden shrink-0 bg-gradient-to-br from-blue-500/30 to-blue-500/10 border border-blue-500/40 flex items-center justify-center">
+        {sent.length > 0 && (
+          <div>
+            <div style={{ marginBottom: 10 }}>
+              <Label color={C.t4}>Delivered</Label>
+            </div>
+            <div className="space-y-2">
+              {sent.map(a => (
+                <Link key={a.id} href={`/coach-feedback/${a.id}`}>
+                  <div
+                    className="hover-elevate active-elevate-2"
+                    style={{
+                      ...cardStyle,
+                      borderLeft: `3px solid ${C.sapphire}`,
+                      padding: 12,
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 12,
+                      cursor: "pointer",
+                    }}
+                    data-testid={`card-feedback-${a.id}`}
+                  >
+                    <div style={{
+                      width: 56, height: 56, borderRadius: 8,
+                      overflow: "hidden", flexShrink: 0,
+                      background: tint(C.sapphire, 13),
+                      border: `1px solid ${C.seam}`,
+                      display: "flex", alignItems: "center", justifyContent: "center",
+                    }}>
                       {a.thumbnailDataUrl ? (
-                        <img src={a.thumbnailDataUrl} alt="" className="w-full h-full object-cover" />
+                        <img src={a.thumbnailDataUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                       ) : (
-                        <Play className="h-4 w-4 text-blue-400" />
+                        <Ic n="activity" sz={16} col={C.sapphire} />
                       )}
                     </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-bold truncate">{a.exerciseName}</p>
-                      <p className="text-xs text-muted-foreground truncate">
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <p style={{ color: C.t1, fontSize: 13, fontWeight: 700, fontFamily: "'DM Sans',sans-serif", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {a.exerciseName}
+                      </p>
+                      <p style={{ color: C.t4, fontSize: 11, marginTop: 2 }}>
                         {a.weightLb ? `${a.weightLb}×${a.reps ?? "?"}` : a.reps ? `${a.reps} reps` : ""}
                       </p>
-                      <p className="text-[10px] text-blue-400 mt-0.5">Sent {timeAgo(a.sentAt)}</p>
+                      <p style={{ color: C.sapphire, fontSize: 10, marginTop: 2, fontWeight: 600 }}>
+                        Sent {timeAgo(a.sentAt)}
+                      </p>
                     </div>
-                    <Badge variant="outline" className="text-[9px] text-blue-400 border-blue-400/40">REVIEW</Badge>
-                  </CardContent>
-                </Card>
-              </Link>
-            ))}
+                    <StatusPill label="Review" color={C.sapphire} />
+                  </div>
+                </Link>
+              ))}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }
@@ -123,11 +212,21 @@ function FeedbackDetail({ id }: { id: number }) {
     },
   });
 
-  if (isLoading) return <div className="p-4 max-w-lg mx-auto"><Skeleton className="h-64 w-full" /></div>;
+  if (isLoading) {
+    return (
+      <div style={{ background: C.ink, minHeight: "100vh" }}>
+        <div className="p-4 max-w-lg mx-auto">
+          <Skeleton className="h-64 w-full" />
+        </div>
+      </div>
+    );
+  }
   if (!audit) {
     return (
-      <div className="p-6 max-w-lg mx-auto text-center text-sm text-muted-foreground">
-        Review not available yet. Try again in a minute.
+      <div style={{ background: C.ink, minHeight: "100vh" }}>
+        <div className="p-6 max-w-lg mx-auto text-center" style={{ color: C.t4, fontSize: 13 }}>
+          Review not available yet. Try again in a minute.
+        </div>
       </div>
     );
   }
@@ -135,75 +234,118 @@ function FeedbackDetail({ id }: { id: number }) {
   const report = (audit.coachReportJson ?? audit.reportJson ?? {}) as ReportShape;
 
   return (
-    <div className="p-4 pb-24 max-w-lg mx-auto animate-fade-in-up">
-      <div className="flex items-center gap-2 mb-3">
-        <Link href="/coach-feedback">
-          <Button variant="ghost" size="sm" className="h-8 px-2 -ml-2" data-testid="button-back">
-            <ArrowLeft className="h-4 w-4 mr-1" /> Back
-          </Button>
-        </Link>
-      </div>
+    <div style={{ background: C.ink, minHeight: "100vh" }}>
+      <div className="p-4 pb-24 max-w-lg mx-auto">
+        <div className="flex items-center gap-2 mb-3">
+          <Link href="/coach-feedback">
+            <button style={ghostBtnStyle} data-testid="button-back">
+              <Ic n="arrow" sz={14} sx={{ transform: "rotate(180deg)" }} col={C.t2} /> Back
+            </button>
+          </Link>
+        </div>
 
-      <div className="space-y-1 mb-4">
-        <p className="text-xs font-medium text-muted-foreground uppercase tracking-widest">From Your Coach</p>
-        <h1 className="text-2xl font-extrabold tracking-tight" data-testid="text-page-title">
-          {audit.exerciseName}
-        </h1>
-        <p className="text-xs text-muted-foreground">
-          {audit.weightLb ? `${audit.weightLb} lb · ` : ""}{audit.reps ?? "?"} reps · Reviewed {timeAgo(audit.sentAt)}
-        </p>
-      </div>
+        <div className="space-y-1 mb-4">
+          <Label color={C.t4}>From Your Coach</Label>
+          <h1
+            style={{
+              fontFamily: "'Rajdhani',sans-serif",
+              fontWeight: 700,
+              fontSize: 28,
+              letterSpacing: -0.5,
+              color: C.t1,
+              lineHeight: 1.1,
+            }}
+            data-testid="text-page-title"
+          >
+            {audit.exerciseName}
+          </h1>
+          <p style={{ color: C.t4, fontSize: 11 }}>
+            {audit.weightLb ? `${audit.weightLb} lb · ` : ""}{audit.reps ?? "?"} reps · Reviewed {timeAgo(audit.sentAt)}
+          </p>
+        </div>
 
-      {audit.thumbnailDataUrl && (
-        <Card className="mb-4 overflow-hidden">
-          <img src={audit.thumbnailDataUrl} alt="lift frame" className="w-full object-cover" />
-        </Card>
-      )}
-
-      <Card
-        className="mb-4 overflow-hidden border-blue-500/40"
-        style={{ boxShadow: "0 0 30px rgba(59, 130, 246, 0.15)" }}
-        data-testid="card-coach-feedback"
-      >
-        <CardContent className="p-4">
-          <div className="flex items-center gap-2 mb-3">
-            <Sparkles className="h-4 w-4 text-blue-400" />
-            <p className="text-xs font-bold text-blue-400 tracking-wider">FORM REVIEW</p>
-            {typeof report.confidence === "number" && (
-              <Badge variant="outline" className="text-[9px] ml-auto text-blue-400 border-blue-400/40">
-                {report.confidence}% conf
-              </Badge>
-            )}
+        {audit.thumbnailDataUrl && (
+          <div style={{ ...cardStyle, overflow: "hidden", marginBottom: 16 }}>
+            <img src={audit.thumbnailDataUrl} alt="lift frame" style={{ width: "100%", display: "block", objectFit: "cover" }} />
           </div>
+        )}
 
-          <div className="space-y-3 text-xs leading-relaxed text-blue-100/90 whitespace-pre-wrap">
-            {report.tempo && <Section label="Tempo" body={report.tempo} />}
-            {report.barPath && <Section label="Bar Path" body={report.barPath} />}
-            {report.depthRom && <Section label="Depth & ROM" body={report.depthRom} />}
-            {report.cues && report.cues.length > 0 && (
-              <div>
-                <p className="text-[10px] uppercase tracking-widest text-blue-400 font-bold mb-1">Cues to Work On</p>
-                <ol className="space-y-1.5">
-                  {report.cues.map((c, i) => (
-                    <li key={i} className="flex gap-2" data-testid={`text-cue-${i}`}>
-                      <span className="text-blue-400 font-bold tabular-nums">{i + 1}.</span>
-                      <span>{c}</span>
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            )}
-            {report.summary && <Section label="Coach Summary" body={report.summary} />}
+        <div
+          style={{
+            ...cardStyle,
+            borderLeft: `3px solid ${C.sapphire}`,
+            overflow: "hidden",
+            marginBottom: 16,
+            position: "relative",
+          }}
+          data-testid="card-coach-feedback"
+        >
+          <div style={{
+            position: "absolute", top: 0, left: 0, right: 0, height: 1.5,
+            background: C.sapphire,
+          }} />
+          <div style={{ padding: 16 }}>
+            <div className="flex items-center gap-2 mb-3">
+              <Ic n="cpu" sz={14} col={C.sapphire} />
+              <Label color={C.sapphire}>Form Review</Label>
+              {typeof report.confidence === "number" && (
+                <div style={{ marginLeft: "auto" }}>
+                  <StatusPill label={`${report.confidence}% Conf`} color={C.sapphire} />
+                </div>
+              )}
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              {report.tempo && <Section label="Tempo" body={report.tempo} />}
+              {report.barPath && <Section label="Bar Path" body={report.barPath} />}
+              {report.depthRom && <Section label="Depth & ROM" body={report.depthRom} />}
+              {report.cues && report.cues.length > 0 && (
+                <div>
+                  <div style={{ marginBottom: 6 }}>
+                    <Label color={C.sapphire}>Cues to Work On</Label>
+                  </div>
+                  <ol style={{ display: "flex", flexDirection: "column", gap: 6, margin: 0, padding: 0, listStyle: "none" }}>
+                    {report.cues.map((c, i) => (
+                      <li
+                        key={i}
+                        style={{ display: "flex", gap: 8, color: C.t2, fontSize: 12, lineHeight: 1.6 }}
+                        data-testid={`text-cue-${i}`}
+                      >
+                        <span style={{
+                          color: C.sapphire,
+                          fontFamily: "'Rajdhani',sans-serif",
+                          fontWeight: 700,
+                          fontVariantNumeric: "tabular-nums",
+                        }}>
+                          <Num size={14} color={C.sapphire}>{i + 1}</Num>
+                        </span>
+                        <span>{c}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              )}
+              {report.summary && <Section label="Coach Summary" body={report.summary} />}
+            </div>
           </div>
-        </CardContent>
-      </Card>
+        </div>
 
-      <Card className="border-emerald-500/40 bg-emerald-500/5">
-        <CardContent className="p-3 flex items-center gap-2">
-          <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-          <p className="text-xs font-bold text-emerald-400">Reviewed by your coach</p>
-        </CardContent>
-      </Card>
+        <div
+          style={{
+            ...cardStyle,
+            borderLeft: `3px solid ${C.emerald}`,
+            padding: 12,
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+          }}
+        >
+          <Ic n="check" sz={16} col={C.emerald} />
+          <p style={{ color: C.emerald, fontSize: 12, fontWeight: 700, fontFamily: "'DM Sans',sans-serif" }}>
+            Reviewed by your coach
+          </p>
+        </div>
+      </div>
     </div>
   );
 }
@@ -211,8 +353,10 @@ function FeedbackDetail({ id }: { id: number }) {
 function Section({ label, body }: { label: string; body: string }) {
   return (
     <div>
-      <p className="text-[10px] uppercase tracking-widest text-blue-400 font-bold mb-1">{label}</p>
-      <p>{body}</p>
+      <div style={{ marginBottom: 4 }}>
+        <Label color={C.sapphire}>{label}</Label>
+      </div>
+      <p style={{ color: C.t2, fontSize: 12, lineHeight: 1.6, whiteSpace: "pre-wrap" }}>{body}</p>
     </div>
   );
 }

@@ -1,13 +1,13 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useParams, useLocation } from "wouter";
-import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Dumbbell, ArrowRight, Star, CheckCircle2, Loader2, Zap } from "lucide-react";
+import { Dumbbell, ArrowRight, Star, CheckCircle2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { applyBrandColor, PENDING_COACH_SLUG_KEY, BRANDING_QUERY_KEY, useBranding } from "@/lib/branding";
 import { useAuth } from "@/hooks/use-auth";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { C, Ic, Label, Dots, tint } from "@/lib/volt";
 
 interface CoachLandingData {
   displayName: string;
@@ -75,102 +75,158 @@ export default function CoachLanding() {
     joinMutation.mutate();
   };
 
-  const primaryColor = data?.brandColorHex || "hsl(var(--primary))";
+  const accent = data?.brandColorHex || C.volt;
+
+  const ghostBtn: React.CSSProperties = {
+    background: "transparent",
+    border: `1px solid ${C.seam}`,
+    color: C.t2,
+    borderRadius: 8,
+    padding: "11px 18px",
+    fontFamily: "'Rajdhani',sans-serif",
+    fontWeight: 700,
+    letterSpacing: "0.05em",
+    textTransform: "uppercase",
+    fontSize: 14,
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    cursor: "pointer",
+  };
+
+  const accentCta: React.CSSProperties = {
+    background: accent,
+    color: C.ink,
+    border: "none",
+    borderRadius: 8,
+    padding: "14px 22px",
+    fontFamily: "'Rajdhani',sans-serif",
+    fontWeight: 700,
+    letterSpacing: "0.06em",
+    textTransform: "uppercase",
+    fontSize: 15,
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    cursor: "pointer",
+    width: "100%",
+  };
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-background flex flex-col max-w-lg mx-auto px-4 pt-12 space-y-4">
-        <Skeleton className="h-16 w-16 rounded-xl mx-auto" />
-        <Skeleton className="h-8 w-48 mx-auto" />
-        <Skeleton className="h-4 w-64 mx-auto" />
-        <Skeleton className="h-32 w-full" />
-        <Skeleton className="h-12 w-full" />
+      <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "'DM Sans',sans-serif" }}>
+        <div style={{ maxWidth: 512, margin: "0 auto", padding: "48px 16px", display: "flex", flexDirection: "column", gap: 16 }}>
+          <Skeleton className="h-16 w-16 rounded-xl mx-auto" />
+          <Skeleton className="h-8 w-48 mx-auto" />
+          <Skeleton className="h-4 w-64 mx-auto" />
+          <Skeleton className="h-32 w-full" />
+          <Skeleton className="h-12 w-full" />
+        </div>
       </div>
     );
   }
 
   if (error || !data) {
     return (
-      <div className="min-h-screen bg-background flex flex-col items-center justify-center px-4 text-center">
-        <Dumbbell className="h-12 w-12 text-muted-foreground mb-4" />
-        <h1 className="text-xl font-bold mb-2">Coach not found</h1>
-        <p className="text-sm text-muted-foreground mb-6">This coaching page doesn't exist or has been removed.</p>
-        <Button variant="outline" onClick={() => setLocation("/")}>Go to VOLT</Button>
+      <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "'DM Sans',sans-serif", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 16, textAlign: "center" }}>
+        <Dumbbell style={{ width: 48, height: 48, color: C.t4, strokeWidth: 1.6, marginBottom: 16 }} />
+        <h1 style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 24, color: C.t1, marginBottom: 8, textTransform: "uppercase" }}>Coach not found</h1>
+        <p style={{ fontSize: 14, color: C.t3, marginBottom: 24 }}>This coaching page doesn't exist or has been removed.</p>
+        <button style={ghostBtn} onClick={() => setLocation("/")}>Go to VOLT</button>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-background" data-testid="page-coach-landing">
+    <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "'DM Sans',sans-serif" }} data-testid="page-coach-landing">
       {data.heroImageUrl && (
-        <div className="relative w-full h-56 overflow-hidden">
+        <div style={{ position: "relative", width: "100%", height: 224, overflow: "hidden" }}>
           <img
             src={data.heroImageUrl}
             alt={data.displayName}
-            className="w-full h-full object-cover"
+            style={{ width: "100%", height: "100%", objectFit: "cover" }}
             loading="lazy"
           />
-          <div className="absolute inset-0 bg-gradient-to-b from-transparent to-background" />
+          <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: "45%", background: C.ink }} />
         </div>
       )}
 
-      <div className={`max-w-lg mx-auto px-4 pb-20 ${data.heroImageUrl ? "-mt-8" : "pt-16"}`}>
-        <div className="flex flex-col items-center text-center mb-8">
+      <div style={{ maxWidth: 512, margin: "0 auto", padding: data.heroImageUrl ? "0 16px 80px" : "64px 16px 80px", marginTop: data.heroImageUrl ? -32 : 0 }}>
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", marginBottom: 32 }}>
           {data.logoUrl ? (
             <img
               src={data.logoUrl}
               alt={data.displayName}
-              className="w-20 h-20 rounded-2xl object-cover shadow-lg border-2 border-border mb-4"
+              style={{ width: 80, height: 80, borderRadius: 16, objectFit: "cover", border: `2px solid ${C.seam}`, marginBottom: 16 }}
               loading="lazy"
               data-testid="img-coach-logo"
             />
           ) : (
             <div
-              className="w-20 h-20 rounded-2xl flex items-center justify-center shadow-lg mb-4"
-              style={{ backgroundColor: primaryColor }}
+              style={{ width: 80, height: 80, borderRadius: 16, display: "flex", alignItems: "center", justifyContent: "center", background: accent, marginBottom: 16 }}
               data-testid="div-coach-logo-placeholder"
             >
-              <Zap className="h-10 w-10 text-white" fill="currentColor" />
+              <Ic n="bolt" sz={40} col={C.ink} />
             </div>
           )}
 
           <h1
-            className="text-3xl font-black tracking-tight mb-1"
-            style={{ color: primaryColor }}
+            style={{
+              fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+              fontSize: 32, letterSpacing: "-0.01em", color: accent,
+              textTransform: "uppercase", marginBottom: 4,
+            }}
             data-testid="text-coach-name"
           >
             {data.displayName}
           </h1>
 
           {data.tagline && (
-            <p className="text-base text-muted-foreground italic mb-2" data-testid="text-coach-tagline">
+            <p style={{ fontSize: 15, color: C.t3, fontStyle: "italic", marginBottom: 8 }} data-testid="text-coach-tagline">
               {data.tagline}
             </p>
           )}
 
-          <div className="flex items-center gap-0.5 mb-4">
+          <div style={{ display: "flex", alignItems: "center", gap: 2, marginBottom: 16 }}>
             {[...Array(5)].map((_, i) => (
-              <Star key={i} className="h-3.5 w-3.5 fill-current" style={{ color: primaryColor }} />
+              <Star key={i} style={{ width: 14, height: 14, fill: accent, color: accent }} />
             ))}
           </div>
         </div>
 
         {data.bio && (
-          <div className="mb-8 text-center">
-            <p className="text-sm leading-relaxed text-muted-foreground" data-testid="text-coach-bio">
+          <div style={{ marginBottom: 32, textAlign: "center" }}>
+            <p style={{ fontSize: 14, lineHeight: 1.55, color: C.t3 }} data-testid="text-coach-bio">
               {data.bio}
             </p>
           </div>
         )}
 
         <div
-          className="rounded-2xl p-6 mb-6 text-center"
-          style={{ backgroundColor: `${primaryColor}15`, border: `1px solid ${primaryColor}30` }}
+          style={{
+            background: C.ink2,
+            border: `1px solid ${C.seam}`,
+            borderRadius: 12,
+            padding: 22,
+            marginBottom: 24,
+            textAlign: "center",
+            position: "relative",
+            overflow: "hidden",
+          }}
         >
-          <p className="text-base font-semibold mb-1">
+          <div style={{
+            position: "absolute", top: 0, left: 0, right: 0, height: 2,
+            background: accent,
+          }} />
+          <Label color={accent} style={{ marginBottom: 10 }}>
+            {joined ? "Connected" : "Get Started"}
+          </Label>
+          <p style={{ fontSize: 16, fontWeight: 600, color: C.t1, marginBottom: 6 }}>
             {joined ? "You're connected!" : "Ready to transform your training?"}
           </p>
-          <p className="text-xs text-muted-foreground mb-4">
+          <p style={{ fontSize: 12, color: C.t4, marginBottom: 18 }}>
             {joined
               ? `You've joined ${data.displayName}'s coaching platform.`
               : !user
@@ -179,37 +235,37 @@ export default function CoachLanding() {
             }
           </p>
           {joined ? (
-            <Button
-              className="w-full font-bold text-base py-6"
-              style={{ backgroundColor: primaryColor, borderColor: primaryColor }}
+            <button
+              style={accentCta}
               onClick={() => setLocation("/")}
               data-testid="button-go-app"
             >
-              <CheckCircle2 className="mr-2 h-5 w-5" />
+              <CheckCircle2 style={{ width: 18, height: 18, strokeWidth: 1.6 }} />
               Open App
-            </Button>
+            </button>
           ) : (
-            <Button
-              className="w-full font-bold text-base py-6"
-              style={{ backgroundColor: primaryColor, borderColor: primaryColor }}
+            <button
+              style={{ ...accentCta, opacity: joinMutation.isPending ? 0.6 : 1 }}
               onClick={handleJoinCta}
               disabled={joinMutation.isPending}
               data-testid="button-join-coach"
             >
               {joinMutation.isPending ? (
-                <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                <Dots color={C.ink} />
               ) : (
-                <ArrowRight className="mr-2 h-5 w-5" />
+                <>
+                  <ArrowRight style={{ width: 18, height: 18, strokeWidth: 1.6 }} />
+                  {user ? `Join ${data.displayName}` : "Get Started Free"}
+                </>
               )}
-              {user ? `Join ${data.displayName}` : "Get Started Free"}
-            </Button>
+            </button>
           )}
           {!user && (
-            <p className="text-[10px] text-muted-foreground mt-2">You'll be prompted to sign in first</p>
+            <p style={{ fontSize: 10, color: C.t5, marginTop: 8 }}>You'll be prompted to sign in first</p>
           )}
         </div>
 
-        <div className="grid grid-cols-3 gap-3 mb-8">
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10, marginBottom: 32 }}>
           {[
             { label: "Personalized", sub: "workout programs" },
             { label: "AI-powered", sub: "progress analytics" },
@@ -217,19 +273,24 @@ export default function CoachLanding() {
           ].map((item) => (
             <div
               key={item.label}
-              className="rounded-xl p-3 text-center"
-              style={{ backgroundColor: `${primaryColor}10` }}
+              style={{
+                background: C.ink2,
+                border: `1px solid ${C.seam}`,
+                borderRadius: 10,
+                padding: 12,
+                textAlign: "center",
+              }}
             >
-              <p className="text-xs font-bold" style={{ color: primaryColor }}>{item.label}</p>
-              <p className="text-[10px] text-muted-foreground">{item.sub}</p>
+              <p style={{ fontSize: 11, fontWeight: 700, color: accent, textTransform: "uppercase", letterSpacing: "0.04em" }}>{item.label}</p>
+              <p style={{ fontSize: 10, color: C.t4, marginTop: 2 }}>{item.sub}</p>
             </div>
           ))}
         </div>
 
-        <div className="text-center">
-          <p className="text-[10px] text-muted-foreground">
+        <div style={{ textAlign: "center" }}>
+          <p style={{ fontSize: 10, color: C.t5, letterSpacing: "0.08em", textTransform: "uppercase" }}>
             Powered by{" "}
-            <span className="font-semibold text-primary">VOLT</span>
+            <span style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, color: C.volt, letterSpacing: "0.12em" }}>VOLT</span>
           </p>
         </div>
       </div>

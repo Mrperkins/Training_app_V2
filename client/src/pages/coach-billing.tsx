@@ -1,10 +1,9 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { Check, AlertTriangle, ExternalLink, Users } from "lucide-react";
+import { ExternalLink } from "lucide-react";
+import { C, Ic, Label, Num, ThinBar, tint, Dots } from "@/lib/volt";
 
 interface Tier {
   id: "starter" | "professional" | "elite" | "enterprise";
@@ -23,6 +22,41 @@ interface BillingStatus {
   clientCount: number;
   atLimit: boolean;
   hasStripeCustomer: boolean;
+}
+
+const cardStyle = {
+  background: C.ink2,
+  border: `1px solid ${C.seam}`,
+  borderRadius: 12,
+  padding: 16,
+};
+
+const voltCta = {
+  background: C.volt,
+  color: C.ink,
+  borderRadius: 8,
+  padding: "12px 16px",
+  fontFamily: "'Rajdhani',sans-serif",
+  fontWeight: 700,
+  letterSpacing: "0.05em",
+  textTransform: "uppercase" as const,
+  border: "none",
+};
+
+const ghostBtn = {
+  background: "transparent",
+  border: `1px solid ${C.seam}`,
+  color: C.t2,
+  borderRadius: 8,
+  padding: "10px 14px",
+  fontFamily: "'DM Sans',sans-serif",
+  fontWeight: 600,
+};
+
+function statusColor(s: string) {
+  if (s === "active") return C.emerald;
+  if (s === "past_due") return C.crimson;
+  return C.t4;
 }
 
 export default function CoachBillingPage() {
@@ -67,122 +101,259 @@ export default function CoachBillingPage() {
   const tiers = tiersQuery.data?.tiers ?? [];
   const stripeConfigured = tiersQuery.data?.configured;
 
-  return (
-    <div className="max-w-5xl mx-auto p-4 space-y-6" data-testid="page-coach-billing">
-      <header className="space-y-1">
-        <h1 className="text-2xl font-black tracking-tight" data-testid="text-page-title">Trainer billing</h1>
-        <p className="text-sm text-muted-foreground">
-          Manage your VOLT plan, client capacity, and payment status.
-        </p>
-      </header>
+  const slotPct = status && status.clientSlotLimit > 0 && status.clientSlotLimit !== 9999
+    ? status.clientCount / status.clientSlotLimit
+    : 0;
 
-      {!stripeConfigured && (
-        <Card className="border-amber-500/30 bg-amber-950/10" data-testid="card-stripe-warning">
-          <CardContent className="p-4 flex gap-3 items-start">
-            <AlertTriangle className="h-4 w-4 text-amber-400 mt-0.5 shrink-0" />
-            <div className="text-xs">
-              <p className="font-bold text-amber-300 mb-1">Stripe is not configured</p>
-              <p className="text-muted-foreground">
-                Tier upgrades won't be processed until <code className="px-1 rounded bg-muted">STRIPE_SECRET_KEY</code> and the
-                price IDs <code className="px-1 rounded bg-muted">STRIPE_PRICE_PROFESSIONAL / ELITE / ENTERPRISE</code> are added to your environment secrets.
-                You can still preview tiers and downgrade to the free Starter plan.
+  return (
+    <div
+      className="min-h-screen"
+      style={{ background: C.ink, color: C.t1, fontFamily: "'DM Sans',sans-serif" }}
+      data-testid="page-coach-billing"
+    >
+      <div className="max-w-5xl mx-auto p-4 space-y-6">
+        <header className="space-y-2">
+          <h1
+            data-testid="text-page-title"
+            style={{
+              fontFamily: "'Rajdhani',sans-serif",
+              fontWeight: 700,
+              fontSize: 32,
+              letterSpacing: -0.5,
+              color: C.t1,
+              lineHeight: 1,
+            }}
+          >
+            Trainer Billing
+          </h1>
+          <p style={{ color: C.t4, fontSize: 13 }}>
+            Manage your VOLT plan, client capacity, and payment status.
+          </p>
+        </header>
+
+        {tiersQuery.isLoading && (
+          <div style={{ ...cardStyle, display: "flex", justifyContent: "center" }}>
+            <Dots />
+          </div>
+        )}
+
+        {!stripeConfigured && !tiersQuery.isLoading && (
+          <div
+            data-testid="card-stripe-warning"
+            style={{
+              ...cardStyle,
+              background: tint(C.amber, 8),
+              border: `1px solid ${tint(C.amber, 30)}`,
+              display: "flex",
+              gap: 12,
+              alignItems: "flex-start",
+            }}
+          >
+            <Ic n="bolt" col={C.amber} sz={16} sx={{ marginTop: 2 }} />
+            <div style={{ fontSize: 12 }}>
+              <div style={{ color: C.amber, fontWeight: 700, marginBottom: 4 }}>
+                Stripe is not configured
+              </div>
+              <p style={{ color: C.t4, lineHeight: 1.5 }}>
+                Tier upgrades won't be processed until{" "}
+                <code style={{ background: C.ink3, padding: "1px 5px", borderRadius: 4, color: C.t2 }}>
+                  STRIPE_SECRET_KEY
+                </code>{" "}
+                and the price IDs{" "}
+                <code style={{ background: C.ink3, padding: "1px 5px", borderRadius: 4, color: C.t2 }}>
+                  STRIPE_PRICE_PROFESSIONAL / ELITE / ENTERPRISE
+                </code>{" "}
+                are added to your environment secrets. You can still preview tiers and downgrade to the free Starter plan.
               </p>
             </div>
-          </CardContent>
-        </Card>
-      )}
+          </div>
+        )}
 
-      {status && (
-        <Card data-testid="card-billing-status">
-          <CardContent className="p-4 grid sm:grid-cols-3 gap-4">
-            <div>
-              <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Current plan</div>
-              <div className="text-xl font-black capitalize" data-testid="text-current-tier">{status.billingTier}</div>
-              <Badge variant={status.billingStatus === "active" ? "default" : status.billingStatus === "past_due" ? "destructive" : "outline"} className="mt-1 text-[10px]" data-testid="badge-billing-status">
-                {status.billingStatus}
-              </Badge>
-            </div>
-            <div>
-              <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Athletes</div>
-              <div className="text-xl font-black tabular-nums" data-testid="text-client-count">
-                {status.clientCount}<span className="text-sm font-medium text-muted-foreground">/{status.clientSlotLimit === 9999 ? "∞" : status.clientSlotLimit}</span>
-              </div>
-              {status.atLimit && (
-                <p className="text-[11px] text-amber-400 mt-1" data-testid="text-at-limit">
-                  At capacity — upgrade to invite more.
-                </p>
-              )}
-            </div>
-            <div>
-              <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Renews</div>
-              <div className="text-sm font-bold" data-testid="text-period-end">
-                {status.currentPeriodEnd ? new Date(status.currentPeriodEnd).toLocaleDateString() : "—"}
-              </div>
-              {status.hasStripeCustomer && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="mt-2 h-7 text-xs"
-                  onClick={() => portal.mutate()}
-                  disabled={portal.isPending}
-                  data-testid="button-billing-portal"
+        {status && (
+          <div data-testid="card-billing-status" style={cardStyle}>
+            <div className="grid sm:grid-cols-3 gap-6">
+              <div>
+                <Label>Current Plan</Label>
+                <div style={{ marginTop: 8 }}>
+                  <Num size={28} color={C.t1}>
+                    <span style={{ textTransform: "capitalize" }} data-testid="text-current-tier">
+                      {status.billingTier}
+                    </span>
+                  </Num>
+                </div>
+                <div
+                  data-testid="badge-billing-status"
+                  style={{
+                    display: "inline-block",
+                    marginTop: 8,
+                    padding: "3px 8px",
+                    borderRadius: 4,
+                    fontSize: 9,
+                    fontWeight: 700,
+                    letterSpacing: 2,
+                    textTransform: "uppercase",
+                    background: tint(statusColor(status.billingStatus), 13),
+                    color: statusColor(status.billingStatus),
+                  }}
                 >
-                  Manage payment <ExternalLink className="h-3 w-3 ml-1" />
-                </Button>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-      )}
+                  {status.billingStatus}
+                </div>
+              </div>
 
-      {status?.billingStatus === "past_due" && (
-        <Card className="border-red-500/40 bg-red-950/15" data-testid="card-dunning">
-          <CardContent className="p-4 flex gap-3 items-start">
-            <AlertTriangle className="h-4 w-4 text-red-400 mt-0.5 shrink-0" />
-            <div className="text-xs">
-              <p className="font-bold text-red-300 mb-1">Payment failed</p>
-              <p className="text-muted-foreground">
+              <div>
+                <Label>Athletes</Label>
+                <div style={{ marginTop: 8 }} data-testid="text-client-count">
+                  <Num
+                    size={28}
+                    color={C.t1}
+                    unit={`/ ${status.clientSlotLimit === 9999 ? "∞" : status.clientSlotLimit}`}
+                    unitSize={13}
+                  >
+                    {status.clientCount}
+                  </Num>
+                </div>
+                {status.clientSlotLimit !== 9999 && (
+                  <div style={{ marginTop: 10 }}>
+                    <ThinBar
+                      pct={slotPct}
+                      color={status.atLimit ? C.crimson : C.volt}
+                    />
+                  </div>
+                )}
+                {status.atLimit && (
+                  <p
+                    data-testid="text-at-limit"
+                    style={{ fontSize: 11, color: C.amber, marginTop: 6 }}
+                  >
+                    At capacity — upgrade to invite more.
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <Label>Renews</Label>
+                <div
+                  data-testid="text-period-end"
+                  style={{
+                    marginTop: 8,
+                    fontFamily: "'Rajdhani',sans-serif",
+                    fontWeight: 700,
+                    fontSize: 18,
+                    color: C.t2,
+                  }}
+                >
+                  {status.currentPeriodEnd ? new Date(status.currentPeriodEnd).toLocaleDateString() : "—"}
+                </div>
+                {status.hasStripeCustomer && (
+                  <button
+                    onClick={() => portal.mutate()}
+                    disabled={portal.isPending}
+                    data-testid="button-billing-portal"
+                    style={{
+                      ...ghostBtn,
+                      marginTop: 10,
+                      padding: "8px 12px",
+                      fontSize: 11,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
+                      cursor: portal.isPending ? "default" : "pointer",
+                      opacity: portal.isPending ? 0.5 : 1,
+                    }}
+                  >
+                    {portal.isPending ? <Dots size={4} /> : <>Manage payment <ExternalLink className="h-3 w-3" /></>}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {status?.billingStatus === "past_due" && (
+          <div
+            data-testid="card-dunning"
+            style={{
+              ...cardStyle,
+              background: tint(C.crimson, 10),
+              border: `1px solid ${tint(C.crimson, 35)}`,
+              display: "flex",
+              gap: 12,
+              alignItems: "flex-start",
+            }}
+          >
+            <Ic n="bolt" col={C.crimson} sz={16} sx={{ marginTop: 2 }} />
+            <div style={{ fontSize: 12 }}>
+              <div style={{ color: C.crimson, fontWeight: 700, marginBottom: 4 }}>Payment failed</div>
+              <p style={{ color: C.t4, lineHeight: 1.5 }}>
                 Your last invoice could not be charged. Update your card via the billing portal to keep your roster active.
                 Athletes remain accessible during the 7-day grace window.
               </p>
             </div>
-          </CardContent>
-        </Card>
-      )}
+          </div>
+        )}
 
-      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        {tiers.map(t => {
-          const current = status?.billingTier === t.id;
-          const priceMonthly = (t.priceCents / 100).toFixed(0);
-          return (
-            <Card key={t.id} className={current ? "border-primary" : ""} data-testid={`card-tier-${t.id}`}>
-              <CardContent className="p-4 space-y-3">
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {tiers.map(t => {
+            const current = status?.billingTier === t.id;
+            const priceMonthly = (t.priceCents / 100).toFixed(0);
+            return (
+              <div
+                key={t.id}
+                data-testid={`card-tier-${t.id}`}
+                style={{
+                  ...cardStyle,
+                  border: current ? `1px solid ${C.volt}` : `1px solid ${C.seam}`,
+                  background: current ? tint(C.volt, 5) : C.ink2,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 14,
+                }}
+              >
                 <div>
-                  <h3 className="text-sm font-black uppercase tracking-wider" data-testid={`text-tier-name-${t.id}`}>{t.name}</h3>
-                  <div className="text-2xl font-black tabular-nums mt-1" data-testid={`text-tier-price-${t.id}`}>
-                    ${priceMonthly}<span className="text-xs font-medium text-muted-foreground">/mo</span>
+                  <Label color={current ? C.volt : C.t4}>
+                    <span data-testid={`text-tier-name-${t.id}`}>{t.name}</span>
+                  </Label>
+                  <div style={{ marginTop: 8 }} data-testid={`text-tier-price-${t.id}`}>
+                    <Num size={32} color={C.t1} unit="/mo" unitSize={12}>
+                      ${priceMonthly}
+                    </Num>
                   </div>
-                  <div className="flex items-center gap-1 text-[11px] text-muted-foreground mt-0.5">
-                    <Users className="h-3 w-3" /> {t.clientSlots === 9999 ? "Unlimited" : t.clientSlots} athletes
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 6,
+                      marginTop: 6,
+                      fontSize: 11,
+                      color: C.t4,
+                    }}
+                  >
+                    <Ic n="person" col={C.t4} sz={11} />
+                    {t.clientSlots === 9999 ? "Unlimited" : t.clientSlots} athletes
                   </div>
                 </div>
-                <p className="text-[11px] text-muted-foreground" data-testid={`text-tier-blurb-${t.id}`}>
-                  <Check className="h-3 w-3 text-primary inline mr-1 -mt-0.5" />{t.blurb}
+
+                <p
+                  data-testid={`text-tier-blurb-${t.id}`}
+                  style={{ fontSize: 11, color: C.t3, lineHeight: 1.5, display: "flex", gap: 6, alignItems: "flex-start" }}
+                >
+                  <Ic n="check" col={C.volt} sz={12} sx={{ marginTop: 2 }} />
+                  <span>{t.blurb}</span>
                 </p>
+
                 <Button
-                  size="sm"
-                  variant={current ? "outline" : "default"}
-                  className="w-full h-8 text-xs"
                   disabled={current || checkout.isPending}
                   onClick={() => checkout.mutate(t.id)}
                   data-testid={`button-select-${t.id}`}
+                  style={current ? ghostBtn : voltCta}
+                  className="w-full"
                 >
-                  {current ? "Current plan" : t.id === "starter" ? "Downgrade" : "Upgrade"}
+                  {checkout.isPending ? <Dots color={C.ink} size={4} /> : current ? "Current Plan" : t.id === "starter" ? "Downgrade" : "Upgrade"}
                 </Button>
-              </CardContent>
-            </Card>
-          );
-        })}
+              </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

@@ -3,16 +3,16 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
+import { Form, FormControl, FormField, FormItem, FormMessage } from "@/components/ui/form";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Dumbbell, Palette, Globe, Eye, EyeOff, Link, Loader2, Save, Check, Briefcase, Upload } from "lucide-react";
+import { Dumbbell } from "lucide-react";
 import { useLocation } from "wouter";
 import { applyBrandColor } from "@/lib/branding";
+import { C, Ic, Label, Dots, tint } from "@/lib/volt";
 
 interface CoachProfile {
   businessName: string | null;
@@ -44,6 +44,48 @@ const PRESET_COLORS = [
   "#eab308", "#f97316", "#ef4444", "#ec4899",
   "#a855f7", "#3b82f6", "#06b6d4", "#10b981",
 ];
+
+const sectionStyle: React.CSSProperties = {
+  background: C.ink2,
+  border: `1px solid ${C.seam}`,
+  borderRadius: 12,
+  padding: 16,
+};
+
+const inputPanelStyle: React.CSSProperties = {
+  background: C.ink3,
+  border: `1px solid ${C.seam}`,
+  borderRadius: 8,
+};
+
+const ctaStyle: React.CSSProperties = {
+  background: C.volt,
+  color: C.ink,
+  borderRadius: 8,
+  padding: "12px 16px",
+  fontFamily: "'Rajdhani',sans-serif",
+  fontWeight: 700,
+  letterSpacing: "0.05em",
+  textTransform: "uppercase",
+  border: "none",
+  width: "100%",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 8,
+};
+
+const ghostStyle: React.CSSProperties = {
+  background: "transparent",
+  border: `1px solid ${C.seam}`,
+  color: C.t2,
+  borderRadius: 8,
+  padding: "10px 14px",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 8,
+};
 
 export default function CoachSettings() {
   const { toast } = useToast();
@@ -152,295 +194,297 @@ export default function CoachSettings() {
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center py-20">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      <div style={{ background: C.ink, minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: "80px 0" }}>
+        <Dots />
       </div>
     );
   }
 
+  const SectionHeader = ({ icon, title }: { icon: string; title: string }) => (
+    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
+      <Ic n={icon} sz={14} col={C.volt} />
+      <Label color={C.t3}>{title}</Label>
+    </div>
+  );
+
+  const FieldLabel = ({ children }: { children: React.ReactNode }) => (
+    <div style={{ marginBottom: 6 }}>
+      <Label color={C.t4}>{children}</Label>
+    </div>
+  );
+
   return (
-    <div className="max-w-lg mx-auto pb-24" data-testid="page-coach-settings">
-      <div className="px-4 pt-6 pb-4">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-black tracking-tight">Brand Settings</h1>
-            <p className="text-sm text-muted-foreground mt-1">Customize how your clients experience the app.</p>
+    <div style={{ background: C.ink, minHeight: "100vh" }}>
+      <div className="max-w-lg mx-auto pb-24" data-testid="page-coach-settings">
+        <div className="px-4 pt-6 pb-4">
+          <div className="flex items-start justify-between gap-3 flex-wrap">
+            <div>
+              <h1 style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 28, letterSpacing: "-0.5px", color: C.t1, textTransform: "uppercase" }}>
+                Brand Settings
+              </h1>
+              <p style={{ color: C.t4, fontSize: 13, marginTop: 4 }}>Customize how your clients experience the app.</p>
+            </div>
+            <button
+              type="button"
+              style={{ ...ghostStyle, padding: "8px 12px", fontSize: 12 }}
+              onClick={() => setLocation("/")}
+              data-testid="button-my-training-settings"
+            >
+              <Dumbbell style={{ width: 14, height: 14, strokeWidth: 1.6 }} />
+              My Training
+            </button>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="shrink-0 mt-1"
-            onClick={() => setLocation("/")}
-            data-testid="button-my-training-settings"
-          >
-            <Dumbbell className="h-3.5 w-3.5 mr-1.5" />
-            My Training
-          </Button>
         </div>
-      </div>
 
-      <Form {...form}>
-        <form onSubmit={form.handleSubmit((d) => saveMutation.mutate(d))} className="space-y-4 px-4">
+        <Form {...form}>
+          <form onSubmit={form.handleSubmit((d) => saveMutation.mutate(d))} className="space-y-4 px-4">
 
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-sm font-bold flex items-center gap-2">
-                <Briefcase className="h-4 w-4 text-primary" />
-                Business Identity
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <FormField control={form.control} name="businessName" render={({ field }) => (
-                <FormItem>
-                  <FormLabel className="text-xs">Business Name</FormLabel>
-                  <FormControl>
-                    <Input {...field} placeholder="Elite Performance Coaching" data-testid="input-business-name" />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )} />
-              <FormField control={form.control} name="tagline" render={({ field }) => (
-                <FormItem>
-                  <FormLabel className="text-xs">Tagline</FormLabel>
-                  <FormControl>
-                    <Input {...field} placeholder="Train smarter. Live stronger." data-testid="input-tagline" />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )} />
-              <FormField control={form.control} name="bio" render={({ field }) => (
-                <FormItem>
-                  <FormLabel className="text-xs">Bio</FormLabel>
-                  <FormControl>
-                    <Textarea {...field} rows={3} placeholder="Tell prospective clients about your coaching philosophy..." data-testid="input-bio" />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )} />
-              <FormField control={form.control} name="philosophy" render={({ field }) => (
-                <FormItem>
-                  <FormLabel className="text-xs">Coaching Philosophy (used by AI auto-replies)</FormLabel>
-                  <FormControl>
-                    <Textarea {...field} rows={5} placeholder="Describe how you'd answer common client questions about training, recovery, nutrition, and motivation. The AI uses this to draft replies in your voice." data-testid="input-philosophy" />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )} />
-            </CardContent>
-          </Card>
+            <div style={sectionStyle}>
+              <SectionHeader icon="person" title="Business Identity" />
+              <div className="space-y-3">
+                <FormField control={form.control} name="businessName" render={({ field }) => (
+                  <FormItem>
+                    <FieldLabel>Business Name</FieldLabel>
+                    <FormControl>
+                      <Input {...field} placeholder="Elite Performance Coaching" data-testid="input-business-name" style={inputPanelStyle} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )} />
+                <FormField control={form.control} name="tagline" render={({ field }) => (
+                  <FormItem>
+                    <FieldLabel>Tagline</FieldLabel>
+                    <FormControl>
+                      <Input {...field} placeholder="Train smarter. Live stronger." data-testid="input-tagline" style={inputPanelStyle} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )} />
+                <FormField control={form.control} name="bio" render={({ field }) => (
+                  <FormItem>
+                    <FieldLabel>Bio</FieldLabel>
+                    <FormControl>
+                      <Textarea {...field} rows={3} placeholder="Tell prospective clients about your coaching philosophy..." data-testid="input-bio" style={inputPanelStyle} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )} />
+                <FormField control={form.control} name="philosophy" render={({ field }) => (
+                  <FormItem>
+                    <FieldLabel>Coaching Philosophy (used by AI auto-replies)</FieldLabel>
+                    <FormControl>
+                      <Textarea {...field} rows={5} placeholder="Describe how you'd answer common client questions about training, recovery, nutrition, and motivation. The AI uses this to draft replies in your voice." data-testid="input-philosophy" style={inputPanelStyle} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )} />
+              </div>
+            </div>
 
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-sm font-bold flex items-center gap-2">
-                <Globe className="h-4 w-4 text-primary" />
-                Public Page
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <FormField control={form.control} name="slug" render={({ field }) => (
-                <FormItem>
-                  <FormLabel className="text-xs">URL Slug</FormLabel>
-                  <FormControl>
-                    <div className="flex items-center gap-2">
-                      <div className="flex items-center flex-1 border border-input rounded-md overflow-hidden">
-                        <span className="px-3 py-2 text-xs text-muted-foreground bg-muted border-r border-input shrink-0">/c/</span>
-                        <Input {...field} className="border-0 focus-visible:ring-0" placeholder="your-brand" data-testid="input-slug" />
+            <div style={sectionStyle}>
+              <SectionHeader icon="activity" title="Public Page" />
+              <div className="space-y-3">
+                <FormField control={form.control} name="slug" render={({ field }) => (
+                  <FormItem>
+                    <FieldLabel>URL Slug</FieldLabel>
+                    <FormControl>
+                      <div className="flex items-center gap-2">
+                        <div className="flex items-center flex-1 overflow-hidden" style={inputPanelStyle}>
+                          <span style={{ padding: "8px 12px", fontSize: 11, color: C.t4, background: C.ink4, borderRight: `1px solid ${C.seam}`, flexShrink: 0 }}>/c/</span>
+                          <Input {...field} className="border-0 focus-visible:ring-0" placeholder="your-brand" data-testid="input-slug" style={{ background: "transparent", border: "none" }} />
+                        </div>
+                        {watchedSlug && (
+                          <button type="button" style={{ ...ghostStyle, padding: 8, width: 36, height: 36 }} onClick={copySlugLink} data-testid="button-copy-slug">
+                            <Ic n={copiedSlug ? "check" : "arrow"} sz={16} col={copiedSlug ? C.emerald : C.t3} />
+                          </button>
+                        )}
                       </div>
-                      {watchedSlug && (
-                        <Button type="button" variant="outline" size="icon" className="shrink-0" onClick={copySlugLink} data-testid="button-copy-slug">
-                          {copiedSlug ? <Check className="h-4 w-4 text-green-400" /> : <Link className="h-4 w-4" />}
-                        </Button>
-                      )}
-                    </div>
-                  </FormControl>
-                  {watchedSlug && (
-                    <p className="text-[10px] text-muted-foreground">{window.location.origin}/c/{watchedSlug}</p>
-                  )}
-                  <FormMessage />
-                </FormItem>
-              )} />
-              <FormField control={form.control} name="heroImageUrl" render={({ field }) => (
-                <FormItem>
-                  <FormLabel className="text-xs">Hero Image URL</FormLabel>
-                  <FormControl>
-                    <Input {...field} placeholder="https://..." data-testid="input-hero-image" />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )} />
-            </CardContent>
-          </Card>
+                    </FormControl>
+                    {watchedSlug && (
+                      <p style={{ fontSize: 10, color: C.t5, marginTop: 4 }}>{window.location.origin}/c/{watchedSlug}</p>
+                    )}
+                    <FormMessage />
+                  </FormItem>
+                )} />
+                <FormField control={form.control} name="heroImageUrl" render={({ field }) => (
+                  <FormItem>
+                    <FieldLabel>Hero Image URL</FieldLabel>
+                    <FormControl>
+                      <Input {...field} placeholder="https://..." data-testid="input-hero-image" style={inputPanelStyle} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )} />
+              </div>
+            </div>
 
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-sm font-bold flex items-center gap-2">
-                <Palette className="h-4 w-4 text-primary" />
-                Brand Colors & Logo
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div>
-                <p className="text-xs font-medium mb-2">Logo</p>
-                <div className="flex items-center gap-3">
-                  {logoPreview && (
-                    <img src={logoPreview} alt="Logo preview" className="w-12 h-12 rounded-lg object-cover border border-border" data-testid="img-logo-preview" />
-                  )}
-                  <div className="flex-1 space-y-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="w-full"
-                      onClick={() => logoInputRef.current?.click()}
-                      data-testid="button-upload-logo"
-                    >
-                      <Upload className="h-3.5 w-3.5 mr-2" />
-                      Upload Logo
-                    </Button>
-                    <input ref={logoInputRef} type="file" accept="image/*" className="sr-only" onChange={handleLogoUpload} data-testid="input-logo-file" />
-                    <FormField control={form.control} name="logoUrl" render={({ field }) => (
-                      <FormItem>
-                        <FormControl>
-                          <Input {...field} placeholder="or paste URL..." className="text-xs" data-testid="input-logo-url" onChange={(e) => { field.onChange(e); setLogoPreview(e.target.value || null); }} />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )} />
+            <div style={sectionStyle}>
+              <SectionHeader icon="drop" title="Brand Colors & Logo" />
+              <div className="space-y-4">
+                <div>
+                  <FieldLabel>Logo</FieldLabel>
+                  <div className="flex items-center gap-3">
+                    {logoPreview && (
+                      <img src={logoPreview} alt="Logo preview" style={{ width: 48, height: 48, borderRadius: 8, objectFit: "cover", border: `1px solid ${C.seam}` }} data-testid="img-logo-preview" />
+                    )}
+                    <div className="flex-1 space-y-2">
+                      <button
+                        type="button"
+                        style={{ ...ghostStyle, width: "100%" }}
+                        onClick={() => logoInputRef.current?.click()}
+                        data-testid="button-upload-logo"
+                      >
+                        <Ic n="arrow" sz={14} col={C.t3} sx={{ transform: "rotate(-90deg)" }} />
+                        Upload Logo
+                      </button>
+                      <input ref={logoInputRef} type="file" accept="image/*" className="sr-only" onChange={handleLogoUpload} data-testid="input-logo-file" />
+                      <FormField control={form.control} name="logoUrl" render={({ field }) => (
+                        <FormItem>
+                          <FormControl>
+                            <Input {...field} placeholder="or paste URL..." style={{ ...inputPanelStyle, fontSize: 12 }} data-testid="input-logo-url" onChange={(e) => { field.onChange(e); setLogoPreview(e.target.value || null); }} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )} />
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div>
-                <p className="text-xs font-medium mb-2">Primary Brand Color</p>
-                <div className="flex flex-wrap gap-2 mb-2">
-                  {PRESET_COLORS.map((color) => (
-                    <button
-                      key={color}
-                      type="button"
-                      className={`w-8 h-8 rounded-full border-2 transition-all ${watchedColor === color ? "border-white scale-110" : "border-transparent"}`}
-                      style={{ backgroundColor: color }}
-                      onClick={() => onColorChange(color, "brandColorHex")}
-                      data-testid={`button-color-${color.replace("#", "")}`}
-                    />
-                  ))}
-                  <label className="w-8 h-8 rounded-full border-2 border-dashed border-muted-foreground flex items-center justify-center cursor-pointer">
-                    <input type="color" className="sr-only" value={watchedColor || "#eab308"} onChange={(e) => onColorChange(e.target.value, "brandColorHex")} data-testid="input-custom-color" />
-                    <span className="text-[10px] text-muted-foreground">+</span>
-                  </label>
+                <div>
+                  <FieldLabel>Primary Brand Color</FieldLabel>
+                  <div className="flex flex-wrap gap-2 mb-2">
+                    {PRESET_COLORS.map((color) => (
+                      <button
+                        key={color}
+                        type="button"
+                        style={{
+                          width: 32,
+                          height: 32,
+                          borderRadius: "50%",
+                          background: color,
+                          border: `2px solid ${watchedColor === color ? C.t1 : "transparent"}`,
+                        }}
+                        onClick={() => onColorChange(color, "brandColorHex")}
+                        data-testid={`button-color-${color.replace("#", "")}`}
+                      />
+                    ))}
+                    <label style={{ width: 32, height: 32, borderRadius: "50%", border: `2px dashed ${C.t5}`, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
+                      <input type="color" className="sr-only" value={watchedColor || "#eab308"} onChange={(e) => onColorChange(e.target.value, "brandColorHex")} data-testid="input-custom-color" />
+                      <span style={{ fontSize: 10, color: C.t4 }}>+</span>
+                    </label>
+                  </div>
+                  <FormField control={form.control} name="brandColorHex" render={({ field }) => (
+                    <FormItem>
+                      <FormControl>
+                        <Input {...field} placeholder="#eab308" data-testid="input-brand-color-hex" style={inputPanelStyle} onChange={(e) => { field.onChange(e); if (/^#[0-9a-fA-F]{6}$/.test(e.target.value)) setPreviewColor(e.target.value); }} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )} />
                 </div>
-                <FormField control={form.control} name="brandColorHex" render={({ field }) => (
-                  <FormItem>
-                    <FormControl>
-                      <Input {...field} placeholder="#eab308" data-testid="input-brand-color-hex" onChange={(e) => { field.onChange(e); if (/^#[0-9a-fA-F]{6}$/.test(e.target.value)) setPreviewColor(e.target.value); }} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )} />
-              </div>
 
-              <div>
-                <p className="text-xs font-medium mb-2">Accent Color</p>
-                <div className="flex flex-wrap gap-2 mb-2">
-                  {PRESET_COLORS.map((color) => (
-                    <button
-                      key={color}
-                      type="button"
-                      className={`w-8 h-8 rounded-full border-2 transition-all ${watchedAccent === color ? "border-white scale-110" : "border-transparent"}`}
-                      style={{ backgroundColor: color }}
-                      onClick={() => onColorChange(color, "accentColorHex")}
-                      data-testid={`button-accent-${color.replace("#", "")}`}
-                    />
-                  ))}
-                  <label className="w-8 h-8 rounded-full border-2 border-dashed border-muted-foreground flex items-center justify-center cursor-pointer">
-                    <input type="color" className="sr-only" value={watchedAccent || "#f97316"} onChange={(e) => onColorChange(e.target.value, "accentColorHex")} data-testid="input-custom-accent" />
-                    <span className="text-[10px] text-muted-foreground">+</span>
-                  </label>
+                <div>
+                  <FieldLabel>Accent Color</FieldLabel>
+                  <div className="flex flex-wrap gap-2 mb-2">
+                    {PRESET_COLORS.map((color) => (
+                      <button
+                        key={color}
+                        type="button"
+                        style={{
+                          width: 32,
+                          height: 32,
+                          borderRadius: "50%",
+                          background: color,
+                          border: `2px solid ${watchedAccent === color ? C.t1 : "transparent"}`,
+                        }}
+                        onClick={() => onColorChange(color, "accentColorHex")}
+                        data-testid={`button-accent-${color.replace("#", "")}`}
+                      />
+                    ))}
+                    <label style={{ width: 32, height: 32, borderRadius: "50%", border: `2px dashed ${C.t5}`, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
+                      <input type="color" className="sr-only" value={watchedAccent || "#f97316"} onChange={(e) => onColorChange(e.target.value, "accentColorHex")} data-testid="input-custom-accent" />
+                      <span style={{ fontSize: 10, color: C.t4 }}>+</span>
+                    </label>
+                  </div>
+                  <FormField control={form.control} name="accentColorHex" render={({ field }) => (
+                    <FormItem>
+                      <FormControl>
+                        <Input {...field} placeholder="#f97316" data-testid="input-accent-color-hex" style={inputPanelStyle} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )} />
                 </div>
-                <FormField control={form.control} name="accentColorHex" render={({ field }) => (
-                  <FormItem>
-                    <FormControl>
-                      <Input {...field} placeholder="#f97316" data-testid="input-accent-color-hex" />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )} />
               </div>
-            </CardContent>
-          </Card>
+            </div>
 
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full"
-            onClick={() => setShowPreview(!showPreview)}
-            data-testid="button-preview-brand"
-          >
-            {showPreview ? <EyeOff className="h-4 w-4 mr-2" /> : <Eye className="h-4 w-4 mr-2" />}
-            {showPreview ? "Hide Preview" : "Preview Your Branded App"}
-          </Button>
+            <button
+              type="button"
+              style={{ ...ghostStyle, width: "100%" }}
+              onClick={() => setShowPreview(!showPreview)}
+              data-testid="button-preview-brand"
+            >
+              <Ic n={showPreview ? "close" : "check"} sz={14} col={C.t3} />
+              {showPreview ? "Hide Preview" : "Preview Your Branded App"}
+            </button>
 
-          {showPreview && (
-            <Card className="border-dashed" data-testid="card-brand-preview">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-xs font-bold flex items-center gap-2">
-                  <Eye className="h-3.5 w-3.5" />
-                  Branded App Preview
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="rounded-lg overflow-hidden border border-border/30 bg-background/50">
-                  <div className="flex items-center justify-between px-4 py-3 bg-background border-b border-border/20">
-                    <div className="flex items-center gap-2.5">
+            {showPreview && (
+              <div style={{ ...sectionStyle, borderStyle: "dashed" }} data-testid="card-brand-preview">
+                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
+                  <Ic n="check" sz={12} col={C.t3} />
+                  <Label color={C.t3}>Branded App Preview</Label>
+                </div>
+                <div style={{ borderRadius: 8, overflow: "hidden", border: `1px solid ${C.seam}`, background: C.ink3 }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 16px", background: C.ink2, borderBottom: `1px solid ${C.seam}` }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                       {logoPreview ? (
-                        <img src={logoPreview} alt="Logo" className="w-8 h-8 rounded-lg object-cover" />
+                        <img src={logoPreview} alt="Logo" style={{ width: 32, height: 32, borderRadius: 8, objectFit: "cover" }} />
                       ) : (
                         <div
-                          className="w-8 h-8 rounded-lg flex items-center justify-center"
-                          style={{ background: previewColor || "hsl(var(--primary))" }}
+                          style={{ width: 32, height: 32, borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center", background: previewColor || C.volt }}
                         >
-                          <Dumbbell className="h-4 w-4 text-white" />
+                          <Dumbbell style={{ width: 16, height: 16, color: C.ink, strokeWidth: 1.6 }} />
                         </div>
                       )}
-                      <span className="font-extrabold text-base tracking-tight" style={{ color: previewColor || undefined }}>
+                      <span style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 16, letterSpacing: "-0.3px", color: previewColor || C.t1 }}>
                         {watchedBizName || "Your Brand"}
                       </span>
                     </div>
-                    <div className="w-8 h-8 rounded-full" style={{ background: previewColor ? `${previewColor}33` : "hsl(var(--muted))" }} />
+                    <div style={{ width: 32, height: 32, borderRadius: "50%", background: previewColor ? tint(previewColor, 20) : C.ink4 }} />
                   </div>
                   {watchedTagline && (
-                    <p className="text-[10px] text-center text-muted-foreground py-2 italic">{watchedTagline}</p>
+                    <p style={{ fontSize: 10, textAlign: "center", color: C.t4, padding: "8px 0", fontStyle: "italic" }}>{watchedTagline}</p>
                   )}
-                  <div className="px-4 py-3 space-y-2">
-                    <div className="h-3 rounded bg-muted/50 w-3/4" />
-                    <div className="h-8 rounded" style={{ background: previewColor ? `${previewColor}20` : "hsl(var(--muted))" }} />
-                    <div className="h-3 rounded bg-muted/30 w-1/2" />
+                  <div style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 8 }}>
+                    <div style={{ height: 12, borderRadius: 4, background: C.ink4, width: "75%" }} />
+                    <div style={{ height: 32, borderRadius: 4, background: previewColor ? tint(previewColor, 13) : C.ink4 }} />
+                    <div style={{ height: 12, borderRadius: 4, background: C.ink4, width: "50%" }} />
                   </div>
-                  <div className="px-4 pb-3 flex gap-2">
+                  <div style={{ padding: "0 16px 12px", display: "flex", gap: 8 }}>
                     {[1, 2, 3].map((i) => (
-                      <div key={i} className="flex-1 h-16 rounded-lg" style={{ background: previewColor ? `${previewColor}15` : "hsl(var(--muted))" }} />
+                      <div key={i} style={{ flex: 1, height: 64, borderRadius: 8, background: previewColor ? tint(previewColor, 10) : C.ink4 }} />
                     ))}
                   </div>
                 </div>
-              </CardContent>
-            </Card>
-          )}
-
-          <Button
-            type="submit"
-            className="w-full"
-            disabled={saveMutation.isPending}
-            data-testid="button-save-branding"
-          >
-            {saveMutation.isPending ? (
-              <Loader2 className="h-4 w-4 animate-spin mr-2" />
-            ) : (
-              <Save className="h-4 w-4 mr-2" />
+              </div>
             )}
-            Save Branding
-          </Button>
-        </form>
-      </Form>
+
+            <button
+              type="submit"
+              style={{ ...ctaStyle, opacity: saveMutation.isPending ? 0.7 : 1 }}
+              disabled={saveMutation.isPending}
+              data-testid="button-save-branding"
+            >
+              {saveMutation.isPending ? (
+                <Dots color={C.ink} />
+              ) : (
+                <Ic n="check" sz={16} col={C.ink} />
+              )}
+              Save Branding
+            </button>
+          </form>
+        </Form>
+      </div>
     </div>
   );
 }

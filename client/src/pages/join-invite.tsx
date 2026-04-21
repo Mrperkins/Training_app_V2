@@ -1,13 +1,12 @@
 import { useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLocation, useParams } from "wouter";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { useAuth } from "@/hooks/use-auth";
-import { Briefcase, Users, CheckCircle2, AlertCircle, Loader2 } from "lucide-react";
+import { Briefcase, Users, CheckCircle2, AlertCircle } from "lucide-react";
+import { C, Label, Dots, tint } from "@/lib/volt";
 
 function extractTokenFromPath(path: string): string | undefined {
   const match = path.match(/\/join\/([^/]+)/);
@@ -26,6 +25,36 @@ interface InviteData {
     bio: string | null;
   } | null;
 }
+
+const voltCta: React.CSSProperties = {
+  background: C.volt,
+  color: C.ink,
+  border: "none",
+  borderRadius: 8,
+  padding: "14px 22px",
+  fontFamily: "'Rajdhani',sans-serif",
+  fontWeight: 700,
+  letterSpacing: "0.06em",
+  textTransform: "uppercase",
+  fontSize: 15,
+  width: "100%",
+  cursor: "pointer",
+};
+
+const ghostCta: React.CSSProperties = {
+  background: "transparent",
+  color: C.t3,
+  border: `1px solid ${C.seam}`,
+  borderRadius: 8,
+  padding: "11px 18px",
+  fontFamily: "'Rajdhani',sans-serif",
+  fontWeight: 700,
+  letterSpacing: "0.06em",
+  textTransform: "uppercase",
+  fontSize: 14,
+  width: "100%",
+  cursor: "pointer",
+};
 
 export default function JoinInvite() {
   const [location, setLocation] = useLocation();
@@ -71,10 +100,10 @@ export default function JoinInvite() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-6">
-        <div className="w-full max-w-sm space-y-4">
+      <div style={{ minHeight: "100vh", background: C.ink, display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
+        <div style={{ width: "100%", maxWidth: 360, display: "flex", flexDirection: "column", gap: 16 }}>
           <Skeleton className="h-8 w-48 mx-auto" />
-          <Skeleton className="h-40 w-full rounded-2xl" />
+          <Skeleton className="h-40 w-full rounded-xl" />
         </div>
       </div>
     );
@@ -82,17 +111,15 @@ export default function JoinInvite() {
 
   if (error || !data) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-6">
-        <Card className="w-full max-w-sm">
-          <CardContent className="p-8 text-center">
-            <AlertCircle className="h-12 w-12 text-destructive mx-auto mb-4" />
-            <h2 className="text-lg font-bold mb-2">Invite Not Valid</h2>
-            <p className="text-sm text-muted-foreground mb-4">
-              {(error as Error)?.message || "This invite link is invalid, expired, or has already been used."}
-            </p>
-            <Button onClick={() => setLocation("/")} data-testid="button-go-home">Go to App</Button>
-          </CardContent>
-        </Card>
+      <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "'DM Sans',sans-serif", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
+        <div style={{ width: "100%", maxWidth: 360, background: C.ink2, border: `1px solid ${C.seam}`, borderRadius: 12, padding: 32, textAlign: "center" }}>
+          <AlertCircle style={{ width: 48, height: 48, color: C.crimson, margin: "0 auto 16px", strokeWidth: 1.6 }} />
+          <h2 style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 20, color: C.t1, marginBottom: 8, textTransform: "uppercase" }}>Invite Not Valid</h2>
+          <p style={{ fontSize: 14, color: C.t3, marginBottom: 16 }}>
+            {(error as Error)?.message || "This invite link is invalid, expired, or has already been used."}
+          </p>
+          <button style={voltCta} onClick={() => setLocation("/")} data-testid="button-go-home">Go to App</button>
+        </div>
       </div>
     );
   }
@@ -100,60 +127,72 @@ export default function JoinInvite() {
   const coachName = data.coachProfile?.businessName || "Your Coach";
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-6 bg-background">
-      <div className="w-full max-w-sm space-y-4">
-        <div className="text-center">
-          <div className="w-16 h-16 rounded-2xl bg-amber-500/20 flex items-center justify-center mx-auto mb-4">
-            <Briefcase className="h-8 w-8 text-amber-400" />
+    <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "'DM Sans',sans-serif", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
+      <div style={{ width: "100%", maxWidth: 360, display: "flex", flexDirection: "column", gap: 16 }}>
+        <div style={{ textAlign: "center" }}>
+          <div style={{
+            width: 64, height: 64, borderRadius: 14,
+            background: tint(C.orchid, 14), border: `1px solid ${tint(C.orchid, 28)}`,
+            display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 16px",
+          }}>
+            <Briefcase style={{ width: 28, height: 28, color: C.orchid, strokeWidth: 1.6 }} />
           </div>
-          <h1 className="text-2xl font-black tracking-tight" data-testid="text-invite-coach-name">
+          <Label color={C.orchid} style={{ marginBottom: 8 }}>Coach Invite</Label>
+          <h1 style={{
+            fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+            fontSize: 26, letterSpacing: "-0.01em", color: C.t1,
+            textTransform: "uppercase",
+          }} data-testid="text-invite-coach-name">
             {coachName}
           </h1>
-          <p className="text-sm text-muted-foreground mt-1">has invited you to their coaching roster</p>
+          <p style={{ fontSize: 13, color: C.t3, marginTop: 6 }}>has invited you to their coaching roster</p>
         </div>
 
-        <Card className="bg-[var(--ink-2)] border-amber-800/30">
-          <CardContent className="p-5 space-y-4">
-            {data.coachProfile?.bio && (
-              <p className="text-sm text-muted-foreground text-center italic">"{data.coachProfile.bio}"</p>
-            )}
+        <div style={{
+          background: C.ink2, border: `1px solid ${C.seam}`,
+          borderLeft: `3px solid ${C.orchid}`,
+          borderRadius: 12, padding: 20,
+          display: "flex", flexDirection: "column", gap: 16,
+        }}>
+          {data.coachProfile?.bio && (
+            <p style={{ fontSize: 13, color: C.t3, textAlign: "center", fontStyle: "italic" }}>"{data.coachProfile.bio}"</p>
+          )}
 
-            <div className="flex items-start gap-3">
-              <Users className="h-4 w-4 text-amber-400 mt-0.5 shrink-0" />
-              <p className="text-sm">
-                Joining <span className="font-semibold">{coachName}</span>'s roster lets your coach view your workout data, recovery trends, and nutrition — and assign you personalized programs.
-              </p>
-            </div>
-
-            {!user ? (
-              <Button
-                className="w-full bg-amber-500 hover:bg-amber-400 text-black font-bold"
-                onClick={() => { window.location.href = `/api/login?returnTo=/join/${token}`; }}
-                data-testid="button-login-to-accept"
-              >
-                Sign In to Accept Invite
-              </Button>
-            ) : acceptMutation.isSuccess ? (
-              <div className="flex items-center justify-center gap-2 py-2 text-green-400" data-testid="text-invite-accepted">
-                <CheckCircle2 className="h-5 w-5" />
-                <span className="font-semibold text-sm">Joined! Redirecting...</span>
-              </div>
-            ) : (
-              <div className="flex items-center justify-center gap-2 py-2 text-muted-foreground" data-testid="text-invite-processing">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                <span className="text-sm">Accepting invite...</span>
-              </div>
-            )}
-
-            <p className="text-[10px] text-muted-foreground text-center">
-              Expires {new Date(data.invite.expiresAt).toLocaleDateString()}
+          <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+            <Users style={{ width: 16, height: 16, color: C.orchid, marginTop: 2, flexShrink: 0, strokeWidth: 1.6 }} />
+            <p style={{ fontSize: 13, color: C.t2, lineHeight: 1.55 }}>
+              Joining <span style={{ fontWeight: 700, color: C.t1 }}>{coachName}</span>'s roster lets your coach view your workout data, recovery trends, and nutrition — and assign you personalized programs.
             </p>
-          </CardContent>
-        </Card>
+          </div>
 
-        <Button variant="ghost" className="w-full" onClick={() => setLocation("/")} data-testid="button-decline">
+          {!user ? (
+            <button
+              style={voltCta}
+              onClick={() => { window.location.href = `/api/login?returnTo=/join/${token}`; }}
+              data-testid="button-login-to-accept"
+            >
+              Sign In to Accept
+            </button>
+          ) : acceptMutation.isSuccess ? (
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "8px 0", color: C.emerald }} data-testid="text-invite-accepted">
+              <CheckCircle2 style={{ width: 18, height: 18, strokeWidth: 1.6 }} />
+              <span style={{ fontWeight: 600, fontSize: 13 }}>Joined! Redirecting...</span>
+            </div>
+          ) : (
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10, padding: "8px 0", color: C.t3 }} data-testid="text-invite-processing">
+              <Dots />
+              <span style={{ fontSize: 13 }}>Accepting invite...</span>
+            </div>
+          )}
+
+          <p style={{ fontSize: 10, color: C.t5, textAlign: "center", letterSpacing: "0.06em", textTransform: "uppercase" }}>
+            Expires {new Date(data.invite.expiresAt).toLocaleDateString()}
+          </p>
+        </div>
+
+        <button style={ghostCta} onClick={() => setLocation("/")} data-testid="button-decline">
           Decline
-        </Button>
+        </button>
       </div>
     </div>
   );

@@ -1,122 +1,129 @@
-import { Dumbbell, Users, ChevronRight, Zap, BarChart3, Video, Briefcase, Brain } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Dumbbell, Users, ChevronRight, BarChart3, Video, Briefcase, Brain } from "lucide-react";
+import { C, Ic, Label, tint } from "@/lib/volt";
 
 export default function LoginChoice() {
   return (
-    <div className="min-h-screen bg-background flex flex-col">
-      <nav className="flex items-center justify-between px-5 py-4 border-b border-border/30">
-        <a href="/" className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg gradient-primary flex items-center justify-center shadow-sm">
-            <Zap className="h-4 w-4 text-primary-foreground" fill="currentColor" />
+    <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "'DM Sans',sans-serif", display: "flex", flexDirection: "column" }}>
+      <nav style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 20px", borderBottom: `1px solid ${C.seam}` }}>
+        <a href="/" style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ width: 32, height: 32, borderRadius: 8, background: C.volt, display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <Ic n="bolt" sz={16} col={C.ink} />
           </div>
-          <span className="font-display text-xl tracking-wider">VOLT</span>
+          <span style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 20, letterSpacing: "0.12em", color: C.t1 }}>VOLT</span>
         </a>
-        <a href="/" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
+        <a href="/" style={{ fontSize: 12, color: C.t3, letterSpacing: "0.08em", textTransform: "uppercase", fontWeight: 600 }}>
           Back
         </a>
       </nav>
 
-      <div className="flex-1 flex flex-col items-center justify-center px-4 py-12">
-        <div className="w-full max-w-lg">
-          <div className="text-center mb-10">
-            <h1 className="text-3xl font-extrabold tracking-tight mb-2">
+      <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "48px 16px" }}>
+        <div style={{ width: "100%", maxWidth: 520 }}>
+          <div style={{ textAlign: "center", marginBottom: 40 }}>
+            <Label color={C.volt} style={{ marginBottom: 12 }}>Choose your path</Label>
+            <h1 style={{
+              fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+              fontSize: 32, letterSpacing: "-0.01em", color: C.t1, marginBottom: 8,
+              textTransform: "uppercase",
+            }}>
               How are you using VOLT?
             </h1>
-            <p className="text-muted-foreground">
+            <p style={{ color: C.t3, fontSize: 14 }}>
               Choose your experience to get started.
             </p>
           </div>
 
-          <div className="flex flex-col gap-4">
-            <a
-              href="/api/login?intent=athlete"
-              data-testid="link-login-athlete"
-              className="group block"
-            >
-              <div className="rounded-2xl border border-border/50 bg-card hover:border-primary/40 hover:bg-card/80 transition-all duration-200 p-6 cursor-pointer hover:shadow-lg hover:shadow-primary/5">
-                <div className="flex items-start gap-4">
-                  <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center shrink-0 group-hover:bg-primary/20 transition-colors">
-                    <Dumbbell className="h-6 w-6 text-primary" />
+          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            {[
+              {
+                href: "/api/login?intent=athlete",
+                testid: "link-login-athlete",
+                icon: Dumbbell,
+                title: "I'm an Athlete",
+                description: "Track your workouts, follow training programs, and get AI-powered coaching to hit your goals.",
+                accent: C.volt,
+                tags: [
+                  { icon: Video, label: "AI Form Coach" },
+                  { icon: BarChart3, label: "Progress Tracking" },
+                  { icon: Brain, label: "Smart Programs" },
+                ],
+              },
+              {
+                href: "/api/login?intent=coach",
+                testid: "link-login-coach",
+                icon: Briefcase,
+                title: "I'm a Coach / Trainer",
+                description: "Manage your clients, assign programs, and get AI-generated performance insights for everyone you train.",
+                accent: C.orchid,
+                tags: [
+                  { icon: Users, label: "Client Management" },
+                  { icon: BarChart3, label: "AI Reports" },
+                  { icon: Briefcase, label: "White-Label" },
+                ],
+              },
+            ].map((opt) => (
+              <a
+                key={opt.testid}
+                href={opt.href}
+                data-testid={opt.testid}
+                style={{
+                  display: "block",
+                  background: C.ink2,
+                  border: `1px solid ${C.seam}`,
+                  borderLeft: `3px solid ${opt.accent}`,
+                  borderRadius: 12,
+                  padding: 22,
+                }}
+                className="hover-elevate active-elevate-2"
+              >
+                <div style={{ display: "flex", alignItems: "flex-start", gap: 16 }}>
+                  <div style={{
+                    width: 48, height: 48, borderRadius: 10,
+                    background: tint(opt.accent, 12),
+                    border: `1px solid ${tint(opt.accent, 28)}`,
+                    display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+                  }}>
+                    <opt.icon style={{ width: 22, height: 22, strokeWidth: 1.6, color: opt.accent }} />
                   </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between mb-1">
-                      <h2 className="text-xl font-bold">I'm an Athlete</h2>
-                      <ChevronRight className="h-5 w-5 text-muted-foreground group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 6 }}>
+                      <h2 style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 20, color: C.t1, textTransform: "uppercase", letterSpacing: "0.01em" }}>{opt.title}</h2>
+                      <ChevronRight style={{ width: 18, height: 18, strokeWidth: 1.6, color: C.t4 }} />
                     </div>
-                    <p className="text-sm text-muted-foreground leading-relaxed mb-4">
-                      Track your workouts, follow training programs, and get AI-powered coaching to hit your goals.
+                    <p style={{ fontSize: 13, color: C.t3, lineHeight: 1.55, marginBottom: 14 }}>
+                      {opt.description}
                     </p>
-                    <div className="flex flex-wrap gap-2">
-                      {[
-                        { icon: Video, label: "AI Form Coach" },
-                        { icon: BarChart3, label: "Progress Tracking" },
-                        { icon: Brain, label: "Smart Programs" },
-                      ].map(({ icon: Icon, label }) => (
-                        <span
-                          key={label}
-                          className="inline-flex items-center gap-1.5 text-xs text-muted-foreground bg-muted/50 rounded-full px-2.5 py-1"
-                        >
-                          <Icon className="h-3 w-3" />
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                      {opt.tags.map(({ icon: Icon, label }) => (
+                        <span key={label} style={{
+                          display: "inline-flex", alignItems: "center", gap: 6,
+                          fontSize: 11, color: C.t3,
+                          background: C.ink3, border: `1px solid ${C.seam}`,
+                          borderRadius: 6, padding: "4px 10px",
+                          letterSpacing: "0.04em",
+                        }}>
+                          <Icon style={{ width: 11, height: 11, strokeWidth: 1.6 }} />
                           {label}
                         </span>
                       ))}
                     </div>
                   </div>
                 </div>
-              </div>
-            </a>
-
-            <a
-              href="/api/login?intent=coach"
-              data-testid="link-login-coach"
-              className="group block"
-            >
-              <div className="rounded-2xl border border-border/50 bg-card hover:border-blue-500/40 hover:bg-card/80 transition-all duration-200 p-6 cursor-pointer hover:shadow-lg hover:shadow-blue-500/5">
-                <div className="flex items-start gap-4">
-                  <div className="w-12 h-12 rounded-xl bg-blue-500/10 flex items-center justify-center shrink-0 group-hover:bg-blue-500/20 transition-colors">
-                    <Briefcase className="h-6 w-6 text-blue-400" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between mb-1">
-                      <h2 className="text-xl font-bold">I'm a Coach / Trainer</h2>
-                      <ChevronRight className="h-5 w-5 text-muted-foreground group-hover:text-blue-400 group-hover:translate-x-0.5 transition-all" />
-                    </div>
-                    <p className="text-sm text-muted-foreground leading-relaxed mb-4">
-                      Manage your clients, assign programs, and get AI-generated performance insights for everyone you train.
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      {[
-                        { icon: Users, label: "Client Management" },
-                        { icon: BarChart3, label: "AI Reports" },
-                        { icon: Zap, label: "White-Label Platform" },
-                      ].map(({ icon: Icon, label }) => (
-                        <span
-                          key={label}
-                          className="inline-flex items-center gap-1.5 text-xs text-muted-foreground bg-muted/50 rounded-full px-2.5 py-1"
-                        >
-                          <Icon className="h-3 w-3" />
-                          {label}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </a>
+              </a>
+            ))}
           </div>
 
-          <p className="text-center text-xs text-muted-foreground mt-8">
+          <p style={{ textAlign: "center", fontSize: 12, color: C.t4, marginTop: 32 }}>
             Already have an account? Your role is saved — just sign in and you'll land in the right place.
           </p>
         </div>
       </div>
 
-      <footer className="border-t border-border/30 py-5 px-4 text-center">
-        <p className="text-xs text-muted-foreground">
+      <footer style={{ borderTop: `1px solid ${C.seam}`, padding: "20px 16px", textAlign: "center" }}>
+        <p style={{ fontSize: 12, color: C.t5 }}>
           &copy; {new Date().getFullYear()} VOLT. All rights reserved.{" "}
-          <a href="/privacy" className="hover:text-foreground transition-colors">Privacy</a>
+          <a href="/privacy" style={{ color: C.t4 }}>Privacy</a>
           {" · "}
-          <a href="/terms" className="hover:text-foreground transition-colors">Terms</a>
+          <a href="/terms" style={{ color: C.t4 }}>Terms</a>
         </p>
       </footer>
     </div>

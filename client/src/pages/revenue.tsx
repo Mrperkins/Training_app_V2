@@ -1,12 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { DollarSign, TrendingUp, Users, ArrowUpRight, ArrowDownRight, CreditCard } from "lucide-react";
 import {
   AreaChart, Area, XAxis, YAxis, Tooltip,
   ResponsiveContainer, CartesianGrid,
 } from "recharts";
+import { C, Ic, Label, Num, Delta, tint } from "@/lib/volt";
 
 type Range = "monthly" | "quarterly" | "ytd";
 
@@ -28,22 +27,15 @@ function fmtK(cents: number): string {
   return fmt(cents);
 }
 
-// ── date helpers ──────────────────────────────────────────────────────────────
-function startOfDay(d: Date): Date {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
-}
-
 function paidPayments(payments: Payment[]) {
   return payments.filter(p => p.status === "paid" && p.paidAt);
 }
 
-// Build chart data based on the selected range
 function buildChartData(payments: Payment[], range: Range) {
   const paid = paidPayments(payments);
   const now = new Date();
 
   if (range === "monthly") {
-    // Last 6 months, grouped by month
     const months: { label: string; key: string }[] = [];
     for (let i = 5; i >= 0; i--) {
       const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
@@ -64,7 +56,6 @@ function buildChartData(payments: Payment[], range: Range) {
   }
 
   if (range === "quarterly") {
-    // Last 4 quarters (Q labels)
     const quarters: { label: string; start: Date; end: Date }[] = [];
     for (let i = 3; i >= 0; i--) {
       const qMonth = now.getMonth() - i * 3;
@@ -86,7 +77,6 @@ function buildChartData(payments: Payment[], range: Range) {
     });
   }
 
-  // YTD — current year month by month up to today
   const yearStart = new Date(now.getFullYear(), 0, 1);
   const months: { label: string; key: string }[] = [];
   for (let m = 0; m <= now.getMonth(); m++) {
@@ -111,7 +101,6 @@ function buildKpis(payments: Payment[], range: Range) {
   const paid = paidPayments(payments);
   const now = new Date();
 
-  // Range bounds
   let rangeStart: Date;
   let prevStart: Date;
   let prevEnd: Date;
@@ -139,18 +128,14 @@ function buildKpis(payments: Payment[], range: Range) {
 
   const growthPct = previous > 0 ? ((current - previous) / previous) * 100 : null;
 
-  // MRR: unique paying clients this month × their last payment amount
   const thisMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
   const mrrClients = new Set(paid.filter(p => new Date(p.paidAt!) >= thisMonthStart).map(p => p.clientUserId));
   const mrr = paid.filter(p => new Date(p.paidAt!) >= thisMonthStart)
     .reduce((s, p) => s + p.amountCents, 0);
 
-  // Active clients = unique client IDs with at least one paid payment
   const activeClients = new Set(paid.map(p => p.clientUserId)).size;
   const avgPerClient = activeClients > 0 ? Math.round(mrr / mrrClients.size) : 0;
 
-  // Net revenue after Stripe processing fees (2.9% + 30¢ per successful charge).
-  // Coaches care about take-home, not gross — see /coach/billing for plan cost.
   const STRIPE_PCT = 0.029;
   const STRIPE_FIXED_CENTS = 30;
   const paidInRange = paid.filter(p => new Date(p.paidAt!) >= rangeStart);
@@ -166,13 +151,24 @@ const RANGE_LABELS: Record<Range, string> = {
   ytd: "Year to Date",
 };
 
-// Custom tooltip
+const cardStyle = {
+  background: C.ink2,
+  border: `1px solid ${C.seam}`,
+  borderRadius: 12,
+  padding: 16,
+};
+
 function ChartTooltip({ active, payload, label }: any) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="rounded-xl border border-border/50 bg-card/95 backdrop-blur-md px-3 py-2.5 shadow-xl text-sm">
-      <p className="text-muted-foreground text-xs mb-0.5">{label}</p>
-      <p className="font-bold text-foreground">${payload[0].value.toLocaleString()}</p>
+    <div style={{
+      background: C.ink3, border: `1px solid ${C.seam}`,
+      borderRadius: 8, padding: "8px 12px",
+    }}>
+      <Label>{label}</Label>
+      <div style={{ marginTop: 4 }}>
+        <Num size={16}>{`$${payload[0].value.toLocaleString()}`}</Num>
+      </div>
     </div>
   );
 }
@@ -197,188 +193,232 @@ export default function RevenuePage() {
   const maxRev = Math.max(...chartData.map(d => d.revenue), 1);
 
   return (
-    <div className="min-h-screen bg-background">
+    <div style={{ minHeight: "100vh", background: C.ink, color: C.t1 }}>
       <div className="max-w-4xl mx-auto px-4 pt-6 pb-28">
 
         {/* Header */}
         <div className="flex items-center justify-between mb-6">
           <div>
-            <h1 className="text-2xl font-extrabold tracking-tight">Revenue</h1>
-            <p className="text-sm text-muted-foreground mt-0.5">
-              Coaching income tracker
-            </p>
+            <div style={{
+              fontFamily: "'Rajdhani',sans-serif",
+              fontWeight: 700,
+              fontSize: 28,
+              letterSpacing: -0.5,
+              color: C.t1,
+              textTransform: "uppercase",
+              lineHeight: 1,
+            }}>
+              Revenue
+            </div>
+            <div style={{ marginTop: 6 }}>
+              <Label>Coaching income tracker</Label>
+            </div>
           </div>
         </div>
 
         {/* Range Toggle */}
-        <div className="inline-flex bg-muted/40 rounded-xl p-1 mb-6" data-testid="toggle-range">
-          {(["monthly", "quarterly", "ytd"] as Range[]).map((r) => (
-            <button
-              key={r}
-              onClick={() => setRange(r)}
-              data-testid={`button-range-${r}`}
-              className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-all duration-200 ${
-                range === r
-                  ? "bg-primary text-primary-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {RANGE_LABELS[r]}
-            </button>
-          ))}
+        <div
+          data-testid="toggle-range"
+          style={{
+            display: "inline-flex", gap: 4, padding: 4,
+            background: C.ink2, border: `1px solid ${C.seam}`,
+            borderRadius: 8, marginBottom: 24,
+          }}
+        >
+          {(["monthly", "quarterly", "ytd"] as Range[]).map((r) => {
+            const active = range === r;
+            return (
+              <button
+                key={r}
+                onClick={() => setRange(r)}
+                data-testid={`button-range-${r}`}
+                style={{
+                  padding: "8px 14px",
+                  borderRadius: 6,
+                  background: active ? C.volt : "transparent",
+                  color: active ? C.ink : C.t3,
+                  fontFamily: "'Rajdhani',sans-serif",
+                  fontWeight: 700,
+                  fontSize: 12,
+                  letterSpacing: 0.05 * 16,
+                  textTransform: "uppercase",
+                  border: "none",
+                  cursor: "pointer",
+                }}
+              >
+                {RANGE_LABELS[r]}
+              </button>
+            );
+          })}
         </div>
 
         {/* KPI Cards */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
           {isLoading || !kpis ? (
             Array.from({ length: 4 }).map((_, i) => (
-              <Card key={i} className="border-border/40">
-                <CardContent className="p-4">
-                  <Skeleton className="h-4 w-20 mb-2" />
-                  <Skeleton className="h-7 w-28" />
-                </CardContent>
-              </Card>
+              <div key={i} style={cardStyle}>
+                <Skeleton className="h-3 w-20 mb-2" />
+                <Skeleton className="h-7 w-28" />
+              </div>
             ))
           ) : (
             <>
-              <Card className="border-border/40 bg-primary/5" data-testid="card-kpi-revenue">
-                <CardContent className="p-4">
-                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1.5">
-                    <DollarSign className="h-3.5 w-3.5 text-primary" />
-                    {RANGE_LABELS[range]}
+              <div style={cardStyle} data-testid="card-kpi-revenue">
+                <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10 }}>
+                  <Ic n="bolt" sz={11} col={C.volt} />
+                  <Label>{RANGE_LABELS[range]}</Label>
+                </div>
+                <Num size={26} color={C.volt}>{fmtK(kpis.current)}</Num>
+                {kpis.growthPct !== null && (
+                  <div style={{ marginTop: 8 }}>
+                    <Delta val={Number(kpis.growthPct.toFixed(1))} />
                   </div>
-                  <p className="text-2xl font-extrabold tracking-tight">{fmtK(kpis.current)}</p>
-                  {kpis.growthPct !== null && (
-                    <div className={`flex items-center gap-1 text-xs mt-1 font-medium ${kpis.growthPct >= 0 ? "text-green-500" : "text-red-500"}`}>
-                      {kpis.growthPct >= 0
-                        ? <ArrowUpRight className="h-3 w-3" />
-                        : <ArrowDownRight className="h-3 w-3" />}
-                      {Math.abs(kpis.growthPct).toFixed(1)}% vs prior
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
+                )}
+              </div>
 
-              <Card className="border-border/40" data-testid="card-kpi-net">
-                <CardContent className="p-4">
-                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1.5">
-                    <DollarSign className="h-3.5 w-3.5 text-green-400" />
-                    Net (after fees)
-                  </div>
-                  <p className="text-2xl font-extrabold tracking-tight" data-testid="text-net-revenue">{fmtK(kpis.netCurrent)}</p>
-                  <p className="text-xs text-muted-foreground mt-1" data-testid="text-fees">Stripe fees ~{fmtK(kpis.feesCents)}</p>
-                </CardContent>
-              </Card>
+              <div style={cardStyle} data-testid="card-kpi-net">
+                <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10 }}>
+                  <Ic n="check" sz={11} col={C.emerald} />
+                  <Label>Net (after fees)</Label>
+                </div>
+                <Num size={26} color={C.emerald}><span data-testid="text-net-revenue">{fmtK(kpis.netCurrent)}</span></Num>
+                <div style={{ marginTop: 8 }} data-testid="text-fees">
+                  <Label>Stripe fees ~{fmtK(kpis.feesCents)}</Label>
+                </div>
+              </div>
 
-              <Card className="border-border/40" data-testid="card-kpi-mrr">
-                <CardContent className="p-4">
-                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1.5">
-                    <TrendingUp className="h-3.5 w-3.5 text-blue-400" />
-                    MRR
-                  </div>
-                  <p className="text-2xl font-extrabold tracking-tight">{fmtK(kpis.mrr)}</p>
-                  <p className="text-xs text-muted-foreground mt-1">this month</p>
-                </CardContent>
-              </Card>
+              <div style={cardStyle} data-testid="card-kpi-mrr">
+                <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10 }}>
+                  <Ic n="trend" sz={11} col={C.sapphire} />
+                  <Label>MRR</Label>
+                </div>
+                <Num size={26} color={C.sapphire}>{fmtK(kpis.mrr)}</Num>
+                <div style={{ marginTop: 8 }}>
+                  <Label>this month</Label>
+                </div>
+              </div>
 
-              <Card className="border-border/40" data-testid="card-kpi-clients">
-                <CardContent className="p-4">
-                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1.5">
-                    <Users className="h-3.5 w-3.5 text-purple-400" />
-                    Paying Clients
-                  </div>
-                  <p className="text-2xl font-extrabold tracking-tight">{kpis.activeClients}</p>
-                  <p className="text-xs text-muted-foreground mt-1">total lifetime</p>
-                </CardContent>
-              </Card>
+              <div style={cardStyle} data-testid="card-kpi-clients">
+                <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10 }}>
+                  <Ic n="person" sz={11} col={C.orchid} />
+                  <Label>Paying Clients</Label>
+                </div>
+                <Num size={26} color={C.t1}>{kpis.activeClients}</Num>
+                <div style={{ marginTop: 8 }}>
+                  <Label>total lifetime</Label>
+                </div>
+              </div>
 
-              <Card className="border-border/40" data-testid="card-kpi-avg">
-                <CardContent className="p-4">
-                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1.5">
-                    <CreditCard className="h-3.5 w-3.5 text-amber-400" />
-                    Avg / Client
-                  </div>
-                  <p className="text-2xl font-extrabold tracking-tight">{fmt(kpis.avgPerClient)}</p>
-                  <p className="text-xs text-muted-foreground mt-1">per month</p>
-                </CardContent>
-              </Card>
+              <div style={cardStyle} data-testid="card-kpi-avg">
+                <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10 }}>
+                  <Ic n="bar" sz={11} col={C.amber} />
+                  <Label>Avg / Client</Label>
+                </div>
+                <Num size={26} color={C.t1}>{fmt(kpis.avgPerClient)}</Num>
+                <div style={{ marginTop: 8 }}>
+                  <Label>per month</Label>
+                </div>
+              </div>
             </>
           )}
         </div>
 
         {/* Chart */}
-        <Card className="border-border/40" data-testid="card-revenue-chart">
-          <CardContent className="p-5">
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h2 className="font-bold text-base">Revenue Trend</h2>
-                <p className="text-xs text-muted-foreground">{RANGE_LABELS[range]} breakdown</p>
+        <div style={{ ...cardStyle, padding: 20, position: "relative", overflow: "hidden" }} data-testid="card-revenue-chart">
+          <div style={{
+            position: "absolute", top: 0, left: 0, right: 0, height: 1.5,
+            background: C.volt,
+          }} />
+          <div className="flex items-center justify-between gap-3 mb-4">
+            <div>
+              <div style={{
+                fontFamily: "'Rajdhani',sans-serif",
+                fontWeight: 700,
+                fontSize: 16,
+                color: C.t1,
+                textTransform: "uppercase",
+                letterSpacing: 0.5,
+              }}>
+                Revenue Trend
               </div>
-              {kpis && (
-                <div className="text-right">
-                  <p className="text-lg font-extrabold text-primary">{fmtK(kpis.current)}</p>
-                  <p className="text-xs text-muted-foreground">total</p>
-                </div>
-              )}
+              <div style={{ marginTop: 6 }}>
+                <Label>{RANGE_LABELS[range]} breakdown</Label>
+              </div>
             </div>
-
-            {isLoading ? (
-              <Skeleton className="h-56 w-full rounded-xl" />
-            ) : (
-              <ResponsiveContainer width="100%" height={220}>
-                <AreaChart data={chartData} margin={{ top: 8, right: 8, left: -10, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="revenueGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="hsl(48 96% 50%)" stopOpacity={0.3} />
-                      <stop offset="95%" stopColor="hsl(48 96% 50%)" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border) / 0.3)" vertical={false} />
-                  <XAxis
-                    dataKey="label"
-                    tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
-                    axisLine={false}
-                    tickLine={false}
-                    tickFormatter={(v) => v >= 1000 ? `$${(v / 1000).toFixed(0)}k` : `$${v}`}
-                    domain={[0, Math.ceil(maxRev * 1.15)]}
-                  />
-                  <Tooltip content={<ChartTooltip />} />
-                  <Area
-                    type="monotone"
-                    dataKey="revenue"
-                    stroke="hsl(48 96% 50%)"
-                    strokeWidth={2.5}
-                    fill="url(#revenueGrad)"
-                    dot={{ r: 4, fill: "hsl(48 96% 50%)", strokeWidth: 0 }}
-                    activeDot={{ r: 6, fill: "hsl(48 96% 50%)", strokeWidth: 2, stroke: "hsl(var(--background))" }}
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
+            {kpis && (
+              <div style={{ textAlign: "right" }}>
+                <Num size={22} color={C.volt}>{fmtK(kpis.current)}</Num>
+                <div style={{ marginTop: 6 }}>
+                  <Label>total</Label>
+                </div>
+              </div>
             )}
-          </CardContent>
-        </Card>
+          </div>
+
+          {isLoading ? (
+            <Skeleton className="h-56 w-full" />
+          ) : (
+            <ResponsiveContainer width="100%" height={220}>
+              <AreaChart data={chartData} margin={{ top: 8, right: 8, left: -10, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="revenueGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor={C.volt} stopOpacity={0.3} />
+                    <stop offset="95%" stopColor={C.volt} stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke={C.seam} vertical={false} />
+                <XAxis
+                  dataKey="label"
+                  tick={{ fontSize: 11, fill: "var(--t4)" }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  tick={{ fontSize: 11, fill: "var(--t4)" }}
+                  axisLine={false}
+                  tickLine={false}
+                  tickFormatter={(v) => v >= 1000 ? `$${(v / 1000).toFixed(0)}k` : `$${v}`}
+                  domain={[0, Math.ceil(maxRev * 1.15)]}
+                />
+                <Tooltip content={<ChartTooltip />} cursor={{ stroke: C.seam }} />
+                <Area
+                  type="monotone"
+                  dataKey="revenue"
+                  stroke={C.volt}
+                  strokeWidth={2.5}
+                  fill="url(#revenueGrad)"
+                  dot={{ r: 4, fill: C.volt, strokeWidth: 0 }}
+                  activeDot={{ r: 6, fill: C.volt, strokeWidth: 2, stroke: C.ink }}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          )}
+        </div>
 
         {/* Recent Transactions */}
         <div className="mt-6">
-          <h2 className="font-bold text-base mb-3">Recent Transactions</h2>
+          <div style={{
+            fontFamily: "'Rajdhani',sans-serif",
+            fontWeight: 700,
+            fontSize: 16,
+            color: C.t1,
+            textTransform: "uppercase",
+            letterSpacing: 0.5,
+            marginBottom: 12,
+          }}>
+            Recent Transactions
+          </div>
           {isLoading ? (
             <div className="space-y-2">
               {Array.from({ length: 5 }).map((_, i) => (
-                <Card key={i} className="border-border/30">
-                  <CardContent className="p-4 flex items-center gap-3">
-                    <Skeleton className="h-9 w-9 rounded-full" />
-                    <div className="flex-1">
-                      <Skeleton className="h-4 w-32 mb-1" />
-                      <Skeleton className="h-3 w-20" />
-                    </div>
-                    <Skeleton className="h-5 w-16" />
-                  </CardContent>
-                </Card>
+                <div key={i} style={cardStyle} className="flex items-center gap-3">
+                  <Skeleton className="h-9 w-9 rounded-full" />
+                  <div className="flex-1">
+                    <Skeleton className="h-4 w-32 mb-1" />
+                    <Skeleton className="h-3 w-20" />
+                  </div>
+                  <Skeleton className="h-5 w-16" />
+                </div>
               ))}
             </div>
           ) : (
@@ -389,32 +429,50 @@ export default function RevenuePage() {
                 .map((p) => {
                   const date = new Date(p.paidAt!);
                   const isPending = p.status === "pending";
+                  const accent = isPending ? C.amber : C.emerald;
                   return (
-                    <Card key={p.id} className="border-border/30" data-testid={`row-payment-${p.id}`}>
-                      <CardContent className="p-4 flex items-center gap-3">
-                        <div className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
-                          isPending ? "bg-amber-500/10" : "bg-green-500/10"
-                        }`}>
-                          <DollarSign className={`h-4 w-4 ${isPending ? "text-amber-500" : "text-green-500"}`} />
+                    <div
+                      key={p.id}
+                      data-testid={`row-payment-${p.id}`}
+                      style={{
+                        ...cardStyle,
+                        padding: 14,
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 12,
+                      }}
+                    >
+                      <div style={{
+                        width: 36, height: 36, borderRadius: 18,
+                        background: tint(accent, 13),
+                        display: "flex", alignItems: "center", justifyContent: "center",
+                        flexShrink: 0,
+                      }}>
+                        <Ic n="bolt" sz={16} col={accent} />
+                      </div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{
+                          color: C.t1, fontSize: 13, fontWeight: 500,
+                          fontFamily: "'DM Sans',sans-serif",
+                          overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+                        }}>
+                          {p.note || "Coaching subscription"}
                         </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-medium truncate">
-                            {p.note || "Coaching subscription"}
-                          </p>
-                          <p className="text-xs text-muted-foreground">
+                        <div style={{ marginTop: 4 }}>
+                          <Label>
                             {date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
-                          </p>
+                          </Label>
                         </div>
-                        <div className="text-right shrink-0">
-                          <p className={`text-sm font-bold ${isPending ? "text-amber-500" : "text-foreground"}`}>
-                            {fmt(p.amountCents)}
-                          </p>
-                          {isPending && (
-                            <span className="text-xs text-amber-500">Pending</span>
-                          )}
-                        </div>
-                      </CardContent>
-                    </Card>
+                      </div>
+                      <div style={{ textAlign: "right", flexShrink: 0 }}>
+                        <Num size={16} color={isPending ? C.amber : C.t1}>{fmt(p.amountCents)}</Num>
+                        {isPending && (
+                          <div style={{ marginTop: 4 }}>
+                            <Label color={C.amber}>Pending</Label>
+                          </div>
+                        )}
+                      </div>
+                    </div>
                   );
                 })}
             </div>

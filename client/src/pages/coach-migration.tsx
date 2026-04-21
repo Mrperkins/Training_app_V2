@@ -5,14 +5,14 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { C, Ic, Label, Num, Dots, tint } from "@/lib/volt";
 import {
   Upload, FileSpreadsheet, FileJson, Link2, Sparkles, CheckCircle2, AlertCircle,
-  ArrowRight, ArrowLeft, Send, Loader2, Mail, Phone as PhoneIcon, Users, Trash2, Plus,
+  ArrowRight, ArrowLeft, Send, Mail, Phone as PhoneIcon, Users, Trash2, Plus,
   Clock, Eye, RotateCw,
 } from "lucide-react";
 
@@ -69,32 +69,90 @@ interface ImportDetail {
 const STEPS = ["Source", "Mapping", "Translate", "Schedule", "Status"] as const;
 
 function defaultGroupTimes(): Record<"A" | "B" | "C", string> {
-  // Spec staggered defaults — Wave A is "now" (immediate canaries),
-  // Wave B is +2 days, Wave C is +4 days.
   const now = Date.now();
-  // datetime-local input expects local-time string; correct for tz offset.
   const fmt = (ms: number) => {
     const d = new Date(now + ms);
     const tz = d.getTimezoneOffset() * 60000;
     return new Date(d.getTime() - tz).toISOString().slice(0, 16);
   };
   return {
-    A: fmt(60 * 1000),                          // ~now
-    B: fmt(2 * 24 * 60 * 60 * 1000),           // +2d
-    C: fmt(4 * 24 * 60 * 60 * 1000),           // +4d
+    A: fmt(60 * 1000),
+    B: fmt(2 * 24 * 60 * 60 * 1000),
+    C: fmt(4 * 24 * 60 * 60 * 1000),
   };
 }
 
-const STATUS_COLOR: Record<string, string> = {
-  pending: "bg-muted text-muted-foreground",
-  scheduled: "bg-amber-500/15 text-amber-400",
-  sending: "bg-blue-500/15 text-blue-400",
-  sent: "bg-blue-500/20 text-blue-300",
-  opened: "bg-purple-500/20 text-purple-300",
-  activated: "bg-green-500/20 text-green-400",
-  failed: "bg-red-500/20 text-red-400",
-  skipped: "bg-muted text-muted-foreground",
+const STATUS_COLORS: Record<string, string> = {
+  pending: C.t4,
+  scheduled: C.amber,
+  sending: C.sapphire,
+  sent: C.sapphire,
+  opened: C.orchid,
+  activated: C.emerald,
+  failed: C.crimson,
+  skipped: C.t4,
 };
+
+const cardStyle = { background: C.ink2, border: `1px solid ${C.seam}`, borderRadius: 12 };
+const panelStyle = { background: C.ink3, border: `1px solid ${C.seam}`, borderRadius: 8 };
+
+function StatusPill({ status }: { status: string }) {
+  const col = STATUS_COLORS[status] || C.t4;
+  return (
+    <span style={{
+      display: "inline-flex", alignItems: "center",
+      background: tint(col, 13), color: col,
+      fontFamily: "'DM Sans',sans-serif", fontSize: 9, fontWeight: 700,
+      letterSpacing: 1.5, textTransform: "uppercase",
+      padding: "3px 7px", borderRadius: 4,
+    }}>{status}</span>
+  );
+}
+
+function VoltCTA({ children, onClick, disabled, type, testid, style }: { children: React.ReactNode; onClick?: () => void; disabled?: boolean; type?: "button" | "submit"; testid?: string; style?: React.CSSProperties }) {
+  return (
+    <button
+      type={type || "button"}
+      onClick={onClick}
+      disabled={disabled}
+      data-testid={testid}
+      style={{
+        background: C.volt, color: C.ink, borderRadius: 8,
+        padding: "10px 16px", fontFamily: "'Rajdhani',sans-serif",
+        fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase",
+        fontSize: 13, border: "none",
+        display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8,
+        opacity: disabled ? 0.5 : 1, cursor: disabled ? "not-allowed" : "pointer",
+        ...style,
+      }}
+      className="hover-elevate active-elevate-2"
+    >
+      {children}
+    </button>
+  );
+}
+
+function GhostBtn({ children, onClick, disabled, testid, style }: { children: React.ReactNode; onClick?: () => void; disabled?: boolean; testid?: string; style?: React.CSSProperties }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      data-testid={testid}
+      style={{
+        background: "transparent", border: `1px solid ${C.seam}`,
+        color: C.t2, borderRadius: 8, padding: "9px 14px",
+        fontFamily: "'DM Sans',sans-serif", fontSize: 12, fontWeight: 600,
+        display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6,
+        opacity: disabled ? 0.5 : 1, cursor: disabled ? "not-allowed" : "pointer",
+        ...style,
+      }}
+      className="hover-elevate active-elevate-2"
+    >
+      {children}
+    </button>
+  );
+}
 
 export default function CoachMigration() {
   const { toast } = useToast();
@@ -131,44 +189,51 @@ export default function CoachMigration() {
   });
 
   return (
-    <div className="max-w-2xl mx-auto px-4 pt-4 pb-24" data-testid="page-coach-migration">
-      <div className="flex items-start justify-between mb-4">
-        <div>
-          <h1 className="text-2xl font-black tracking-tight" data-testid="text-migration-title">Bulk Migration</h1>
-          <p className="text-sm text-muted-foreground mt-1">Move your roster onto VOLT with AI-mapped imports and staggered SMS magic links.</p>
+    <div style={{ background: C.ink, minHeight: "100vh" }}>
+      <div className="max-w-2xl mx-auto px-4 pt-4 pb-24" data-testid="page-coach-migration">
+        <div className="flex items-start justify-between mb-5 gap-3">
+          <div>
+            <h1 style={{
+              fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+              fontSize: 28, letterSpacing: -0.5, color: C.t1,
+            }} data-testid="text-migration-title">BULK MIGRATION</h1>
+            <p style={{ color: C.t4, fontSize: 12, marginTop: 4 }}>
+              Move your roster onto VOLT with AI-mapped imports and staggered SMS magic links.
+            </p>
+          </div>
+          <GhostBtn onClick={() => setLocation("/coach/roster")} testid="button-back-roster">
+            <ArrowLeft className="h-3.5 w-3.5" /> Roster
+          </GhostBtn>
         </div>
-        <Button variant="outline" size="sm" onClick={() => setLocation("/coach/roster")} data-testid="button-back-roster">
-          <ArrowLeft className="h-3.5 w-3.5 mr-1" /> Roster
-        </Button>
-      </div>
 
-      {activeId === null ? (
-        <ImportListView
-          imports={importsList ?? []}
-          onOpen={(id) => { setActiveId(id); setStepIdx(0); }}
-          onCreate={() => createImport.mutate()}
-          creating={createImport.isPending}
-          onDelete={(id) => deleteImport.mutate(id)}
-        />
-      ) : (
-        <>
-          <Stepper steps={STEPS} active={stepIdx} />
-          {detail.isLoading || !detail.data ? (
-            <div className="space-y-3 mt-4">
-              <Skeleton className="h-32 w-full rounded-xl" />
-              <Skeleton className="h-32 w-full rounded-xl" />
-            </div>
-          ) : (
-            <div className="mt-4 space-y-4">
-              {stepIdx === 0 && <SourceStep detail={detail.data} onNext={() => setStepIdx(1)} />}
-              {stepIdx === 1 && <MappingStep detail={detail.data} onBack={() => setStepIdx(0)} onNext={() => setStepIdx(2)} />}
-              {stepIdx === 2 && <TranslateStep detail={detail.data} onBack={() => setStepIdx(1)} onNext={() => setStepIdx(3)} />}
-              {stepIdx === 3 && <ScheduleStep detail={detail.data} onBack={() => setStepIdx(2)} onNext={() => setStepIdx(4)} />}
-              {stepIdx === 4 && <StatusStep detail={detail.data} onClose={() => setActiveId(null)} />}
-            </div>
-          )}
-        </>
-      )}
+        {activeId === null ? (
+          <ImportListView
+            imports={importsList ?? []}
+            onOpen={(id) => { setActiveId(id); setStepIdx(0); }}
+            onCreate={() => createImport.mutate()}
+            creating={createImport.isPending}
+            onDelete={(id) => deleteImport.mutate(id)}
+          />
+        ) : (
+          <>
+            <Stepper steps={STEPS} active={stepIdx} />
+            {detail.isLoading || !detail.data ? (
+              <div className="space-y-3 mt-4">
+                <Skeleton className="h-32 w-full rounded-xl" />
+                <Skeleton className="h-32 w-full rounded-xl" />
+              </div>
+            ) : (
+              <div className="mt-4 space-y-4">
+                {stepIdx === 0 && <SourceStep detail={detail.data} onNext={() => setStepIdx(1)} />}
+                {stepIdx === 1 && <MappingStep detail={detail.data} onBack={() => setStepIdx(0)} onNext={() => setStepIdx(2)} />}
+                {stepIdx === 2 && <TranslateStep detail={detail.data} onBack={() => setStepIdx(1)} onNext={() => setStepIdx(3)} />}
+                {stepIdx === 3 && <ScheduleStep detail={detail.data} onBack={() => setStepIdx(2)} onNext={() => setStepIdx(4)} />}
+                {stepIdx === 4 && <StatusStep detail={detail.data} onClose={() => setActiveId(null)} />}
+              </div>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -176,17 +241,40 @@ export default function CoachMigration() {
 function Stepper({ steps, active }: { steps: readonly string[]; active: number }) {
   return (
     <div className="flex items-center gap-2" data-testid="stepper">
-      {steps.map((s, i) => (
-        <div key={s} className="flex items-center gap-2 flex-1">
-          <div className={`flex items-center gap-2 ${i <= active ? "text-amber-400" : "text-muted-foreground"}`}>
-            <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${i <= active ? "bg-amber-500 text-black" : "bg-muted"}`} data-testid={`step-${i}`}>
-              {i < active ? <CheckCircle2 className="h-3.5 w-3.5" /> : i + 1}
+      {steps.map((s, i) => {
+        const done = i < active;
+        const current = i <= active;
+        const accent = current ? C.volt : C.t5;
+        return (
+          <div key={s} className="flex items-center gap-2 flex-1">
+            <div className="flex items-center gap-2" style={{ color: accent }}>
+              <div
+                style={{
+                  width: 22, height: 22, borderRadius: 4,
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  background: current ? tint(C.volt, 13) : C.ink3,
+                  border: `1px solid ${current ? C.volt : C.seam}`,
+                  fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+                  color: accent, fontSize: 12,
+                }}
+                data-testid={`step-${i}`}
+              >
+                {done ? <Ic n="check" sz={12} col={C.volt} /> : i + 1}
+              </div>
+              <Label color={accent} style={{ display: "none" }}>
+                <span className="hidden sm:inline">{s}</span>
+              </Label>
+              <span className="hidden sm:inline" style={{
+                fontFamily: "'DM Sans',sans-serif", fontSize: 9, fontWeight: 700,
+                letterSpacing: 2, textTransform: "uppercase", color: accent,
+              }}>{s}</span>
             </div>
-            <span className="text-xs font-bold uppercase tracking-wider hidden sm:inline">{s}</span>
+            {i < steps.length - 1 && (
+              <div style={{ flex: 1, height: 1, background: i < active ? tint(C.volt, 38) : C.seam }} />
+            )}
           </div>
-          {i < steps.length - 1 && <div className={`flex-1 h-px ${i < active ? "bg-amber-500/40" : "bg-border/40"}`} />}
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -196,41 +284,59 @@ function ImportListView({
 }: { imports: ImportSummary[]; onOpen: (id: number) => void; onCreate: () => void; creating: boolean; onDelete: (id: number) => void }) {
   return (
     <div className="space-y-4">
-      <Button onClick={onCreate} disabled={creating} className="w-full" data-testid="button-new-import">
-        {creating ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Plus className="h-4 w-4 mr-2" />}
+      <VoltCTA onClick={onCreate} disabled={creating} testid="button-new-import" style={{ width: "100%" }}>
+        {creating ? <Dots color={C.ink} /> : <Plus className="h-4 w-4" />}
         Start a new import
-      </Button>
+      </VoltCTA>
       {imports.length === 0 ? (
-        <Card data-testid="card-no-imports">
-          <CardContent className="p-8 text-center">
-            <Users className="h-10 w-10 text-muted-foreground mx-auto mb-3" />
-            <p className="text-sm font-medium mb-1">No imports yet</p>
-            <p className="text-xs text-muted-foreground">Upload a roster to start moving clients onto VOLT.</p>
-          </CardContent>
-        </Card>
+        <div style={{ ...cardStyle, padding: 32, textAlign: "center" }} data-testid="card-no-imports">
+          <Users className="h-10 w-10 mx-auto mb-3" style={{ color: C.t5 }} strokeWidth={1.6} />
+          <p style={{ color: C.t2, fontSize: 13, fontWeight: 600 }}>No imports yet</p>
+          <p style={{ color: C.t4, fontSize: 11, marginTop: 4 }}>Upload a roster to start moving clients onto VOLT.</p>
+        </div>
       ) : (
         <div className="space-y-2">
           {imports.map((imp) => (
-            <Card key={imp.id} className="hover-elevate cursor-pointer" onClick={() => onOpen(imp.id)} data-testid={`card-import-${imp.id}`}>
-              <CardContent className="p-4 flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
-                  <FileSpreadsheet className="h-5 w-5 text-primary" />
+            <div
+              key={imp.id}
+              onClick={() => onOpen(imp.id)}
+              data-testid={`card-import-${imp.id}`}
+              style={{ ...cardStyle, padding: 14, cursor: "pointer", display: "flex", alignItems: "center", gap: 12 }}
+              className="hover-elevate"
+            >
+              <div style={{
+                width: 40, height: 40, borderRadius: 8,
+                background: tint(C.volt, 10), border: `1px solid ${tint(C.volt, 25)}`,
+                display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+              }}>
+                <FileSpreadsheet className="h-5 w-5" style={{ color: C.volt }} strokeWidth={1.6} />
+              </div>
+              <div className="flex-1 min-w-0">
+                <p style={{ color: C.t1, fontSize: 13, fontWeight: 600 }} className="truncate">{imp.fileName || "Untitled import"}</p>
+                <div className="flex items-center gap-2 mt-1">
+                  <StatusPill status={imp.status} />
+                  <span style={{ color: C.t4, fontSize: 10 }}>{imp.totalRows} rows</span>
                 </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-semibold truncate">{imp.fileName || "Untitled import"}</p>
-                  <div className="flex items-center gap-2 mt-0.5">
-                    <Badge variant="outline" className="text-[9px] h-4 px-1.5">{imp.status}</Badge>
-                    <span className="text-[10px] text-muted-foreground">{imp.totalRows} rows</span>
-                  </div>
-                </div>
-                <Button variant="ghost" size="icon" onClick={(e) => { e.stopPropagation(); onDelete(imp.id); }} data-testid={`button-delete-${imp.id}`}>
-                  <Trash2 className="h-4 w-4 text-destructive/70" />
-                </Button>
-              </CardContent>
-            </Card>
+              </div>
+              <Button variant="ghost" size="icon" onClick={(e) => { e.stopPropagation(); onDelete(imp.id); }} data-testid={`button-delete-${imp.id}`}>
+                <Trash2 className="h-4 w-4" style={{ color: C.crimson }} />
+              </Button>
+            </div>
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+function StepHeader({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14 }}>
+      {icon}
+      <div style={{
+        fontFamily: "'DM Sans',sans-serif", fontSize: 11, fontWeight: 700,
+        letterSpacing: 2, textTransform: "uppercase", color: C.t1,
+      }}>{children}</div>
     </div>
   );
 }
@@ -269,20 +375,18 @@ function SourceStep({ detail, onNext }: { detail: ImportDetail; onNext: () => vo
   const isUploaded = detail.import.totalRows > 0;
 
   return (
-    <Card data-testid="card-source">
-      <CardHeader className="pb-3">
-        <CardTitle className="text-sm font-bold flex items-center gap-2">
-          <Upload className="h-4 w-4 text-primary" /> Step 1 — Choose your source
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <div style={{ ...cardStyle, padding: 18 }} data-testid="card-source">
+      <StepHeader icon={<Upload className="h-4 w-4" style={{ color: C.volt }} strokeWidth={1.6} />}>
+        Step 1 — Choose your source
+      </StepHeader>
+      <div className="space-y-4">
         <div className="grid grid-cols-2 gap-2">
-          <Button variant="outline" onClick={() => { fileRef.current && (fileRef.current.accept = ".csv"); fileRef.current?.click(); }} data-testid="button-source-csv">
-            <FileJson className="h-4 w-4 mr-2" /> CSV
-          </Button>
-          <Button variant="outline" onClick={() => { fileRef.current && (fileRef.current.accept = ".xlsx,.xls"); fileRef.current?.click(); }} data-testid="button-source-xlsx">
-            <FileSpreadsheet className="h-4 w-4 mr-2" /> XLSX
-          </Button>
+          <GhostBtn onClick={() => { fileRef.current && (fileRef.current.accept = ".csv"); fileRef.current?.click(); }} testid="button-source-csv">
+            <FileJson className="h-4 w-4" /> CSV
+          </GhostBtn>
+          <GhostBtn onClick={() => { fileRef.current && (fileRef.current.accept = ".xlsx,.xls"); fileRef.current?.click(); }} testid="button-source-xlsx">
+            <FileSpreadsheet className="h-4 w-4" /> XLSX
+          </GhostBtn>
         </div>
         <input
           ref={fileRef}
@@ -297,34 +401,37 @@ function SourceStep({ detail, onNext }: { detail: ImportDetail; onNext: () => vo
           data-testid="input-source-file"
         />
         <div className="space-y-2">
-          <p className="text-xs font-medium text-muted-foreground">Or paste a Google Sheet share link (anyone with link can view):</p>
+          <Label>Or paste a Google Sheet share link</Label>
           <div className="flex gap-2">
             <Input
               value={sheetUrl}
               onChange={(e) => setSheetUrl(e.target.value)}
               placeholder="https://docs.google.com/spreadsheets/d/..."
+              style={panelStyle}
               data-testid="input-google-sheet"
             />
-            <Button onClick={() => sheet.mutate(sheetUrl)} disabled={!sheetUrl || sheet.isPending} data-testid="button-import-sheet">
-              {sheet.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}
-            </Button>
+            <VoltCTA onClick={() => sheet.mutate(sheetUrl)} disabled={!sheetUrl || sheet.isPending} testid="button-import-sheet" style={{ padding: "10px 12px" }}>
+              {sheet.isPending ? <Dots color={C.ink} /> : <Link2 className="h-4 w-4" />}
+            </VoltCTA>
           </div>
         </div>
 
         {isUploaded && (
-          <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
-            <p className="text-xs font-bold text-amber-400 mb-1" data-testid="text-source-loaded">{detail.import.totalRows} rows loaded from {detail.import.fileName}</p>
-            <p className="text-[10px] text-muted-foreground">Headers: {(detail.import.rawHeaders ?? []).join(", ")}</p>
+          <div style={{ ...panelStyle, borderColor: tint(C.volt, 30), background: tint(C.volt, 6), padding: 12 }}>
+            <p style={{ color: C.volt, fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase" }} data-testid="text-source-loaded">
+              {detail.import.totalRows} rows loaded from {detail.import.fileName}
+            </p>
+            <p style={{ color: C.t4, fontSize: 10, marginTop: 4 }}>Headers: {(detail.import.rawHeaders ?? []).join(", ")}</p>
           </div>
         )}
 
         <div className="flex justify-end">
-          <Button disabled={!isUploaded || upload.isPending} onClick={onNext} data-testid="button-step1-next">
-            Next: Map columns <ArrowRight className="h-4 w-4 ml-2" />
-          </Button>
+          <VoltCTA disabled={!isUploaded || upload.isPending} onClick={onNext} testid="button-step1-next">
+            Next: Map columns <ArrowRight className="h-4 w-4" />
+          </VoltCTA>
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   );
 }
 
@@ -362,30 +469,30 @@ function MappingStep({ detail, onBack, onNext }: { detail: ImportDetail; onBack:
   const requiredOk = !!mapping.firstName?.sourceColumn && !!mapping.phone?.sourceColumn;
 
   return (
-    <Card data-testid="card-mapping">
-      <CardHeader className="pb-3">
-        <CardTitle className="text-sm font-bold flex items-center gap-2">
-          <Sparkles className="h-4 w-4 text-primary" /> Step 2 — Map columns
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <Button variant="outline" className="w-full" onClick={() => autoMap.mutate()} disabled={autoMap.isPending} data-testid="button-auto-map">
-          {autoMap.isPending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Sparkles className="h-4 w-4 mr-2" />}
+    <div style={{ ...cardStyle, padding: 18 }} data-testid="card-mapping">
+      <StepHeader icon={<Sparkles className="h-4 w-4" style={{ color: C.volt }} strokeWidth={1.6} />}>
+        Step 2 — Map columns
+      </StepHeader>
+      <div className="space-y-4">
+        <GhostBtn onClick={() => autoMap.mutate()} disabled={autoMap.isPending} testid="button-auto-map" style={{ width: "100%", borderColor: tint(C.volt, 30), color: C.volt }}>
+          {autoMap.isPending ? <Dots /> : <Sparkles className="h-4 w-4" />}
           Auto-map with AI
-        </Button>
+        </GhostBtn>
         <div className="space-y-2">
           {CANONICAL_FIELDS.map((f) => {
             const cur = mapping[f.key];
             const conf = cur?.confidence ?? 0;
             const confLabel = conf >= 0.85 ? "high" : conf >= 0.5 ? "med" : conf > 0 ? "low" : "none";
-            const confColor = conf >= 0.85 ? "bg-green-500/20 text-green-400" : conf >= 0.5 ? "bg-amber-500/20 text-amber-400" : conf > 0 ? "bg-orange-500/20 text-orange-400" : "bg-muted text-muted-foreground";
+            const confColor = conf >= 0.85 ? C.emerald : conf >= 0.5 ? C.amber : conf > 0 ? C.amber : C.t5;
             return (
               <div key={f.key} className="flex items-center gap-2" data-testid={`row-mapping-${f.key}`}>
                 <div className="w-32 shrink-0">
-                  <p className="text-xs font-medium">{f.label}{f.required && <span className="text-red-400 ml-0.5">*</span>}</p>
+                  <p style={{ color: C.t2, fontSize: 12, fontWeight: 500 }}>
+                    {f.label}{f.required && <span style={{ color: C.crimson, marginLeft: 2 }}>*</span>}
+                  </p>
                 </div>
                 <Select value={cur?.sourceColumn ?? "__none__"} onValueChange={(v) => setField(f.key, v === "__none__" ? null : v)}>
-                  <SelectTrigger className="flex-1 h-9 text-xs" data-testid={`select-mapping-${f.key}`}>
+                  <SelectTrigger className="flex-1 h-9 text-xs" style={panelStyle} data-testid={`select-mapping-${f.key}`}>
                     <SelectValue placeholder="(unmapped)" />
                   </SelectTrigger>
                   <SelectContent>
@@ -393,26 +500,31 @@ function MappingStep({ detail, onBack, onNext }: { detail: ImportDetail; onBack:
                     {headers.map((h) => <SelectItem key={h} value={h}>{h}</SelectItem>)}
                   </SelectContent>
                 </Select>
-                <Badge className={`text-[9px] h-5 px-1.5 ${confColor}`} data-testid={`badge-confidence-${f.key}`}>{confLabel}</Badge>
+                <span style={{
+                  background: tint(confColor, 13), color: confColor,
+                  fontFamily: "'DM Sans',sans-serif", fontSize: 9, fontWeight: 700,
+                  letterSpacing: 1.5, textTransform: "uppercase",
+                  padding: "3px 7px", borderRadius: 4,
+                }} data-testid={`badge-confidence-${f.key}`}>{confLabel}</span>
               </div>
             );
           })}
         </div>
         {!requiredOk && (
-          <div className="rounded-lg border border-red-500/30 bg-red-500/5 p-2 flex items-start gap-2">
-            <AlertCircle className="h-4 w-4 text-red-400 shrink-0 mt-0.5" />
-            <p className="text-xs text-red-400">First Name and Phone are required to send magic-link SMS.</p>
+          <div style={{ ...panelStyle, borderColor: tint(C.crimson, 30), background: tint(C.crimson, 6), padding: 10, display: "flex", alignItems: "flex-start", gap: 8 }}>
+            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" style={{ color: C.crimson }} />
+            <p style={{ color: C.crimson, fontSize: 12 }}>First Name and Phone are required to send magic-link SMS.</p>
           </div>
         )}
         <div className="flex justify-between">
-          <Button variant="outline" onClick={onBack} data-testid="button-step2-back"><ArrowLeft className="h-4 w-4 mr-2" /> Back</Button>
-          <Button onClick={() => save.mutate()} disabled={!requiredOk || save.isPending} data-testid="button-step2-next">
-            {save.isPending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
-            Next: Translate <ArrowRight className="h-4 w-4 ml-2" />
-          </Button>
+          <GhostBtn onClick={onBack} testid="button-step2-back"><ArrowLeft className="h-4 w-4" /> Back</GhostBtn>
+          <VoltCTA onClick={() => save.mutate()} disabled={!requiredOk || save.isPending} testid="button-step2-next">
+            {save.isPending ? <Dots color={C.ink} /> : null}
+            Next: Translate <ArrowRight className="h-4 w-4" />
+          </VoltCTA>
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   );
 }
 
@@ -463,29 +575,29 @@ function TranslateStep({ detail, onBack, onNext }: { detail: ImportDetail; onBac
   });
 
   return (
-    <Card data-testid="card-translate">
-      <CardHeader className="pb-3">
-        <CardTitle className="text-sm font-bold flex items-center gap-2">
-          <Sparkles className="h-4 w-4 text-primary" /> Step 3 of 5 — Translate historical programs (optional)
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <p className="text-xs text-muted-foreground">
+    <div style={{ ...cardStyle, padding: 18 }} data-testid="card-translate">
+      <StepHeader icon={<Sparkles className="h-4 w-4" style={{ color: C.volt }} strokeWidth={1.6} />}>
+        Step 3 of 5 — Translate historical programs (optional)
+      </StepHeader>
+      <div className="space-y-3">
+        <p style={{ color: C.t4, fontSize: 12 }}>
           Rows with historical workout notes can be converted into structured VOLT programs and attached to each client on activation. Skip this step if your import has none.
         </p>
 
-        <Card className="border-border/30 bg-muted/20" data-testid="card-paste-historical">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-bold flex items-center gap-1.5">
-              <Sparkles className="h-3 w-3 text-primary" /> Paste notes for one client
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            <p className="text-[10px] text-muted-foreground">
+        <div style={{ ...panelStyle, padding: 12 }} data-testid="card-paste-historical">
+          <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
+            <Sparkles className="h-3 w-3" style={{ color: C.volt }} strokeWidth={1.6} />
+            <Label color={C.t2}>Paste notes for one client</Label>
+          </div>
+          <div className="space-y-2">
+            <p style={{ color: C.t4, fontSize: 10 }}>
               Have program notes in a Doc, email, or training journal? Paste them here and we'll translate them into a structured VOLT program for that client.
             </p>
             <select
-              className="w-full text-xs bg-background border border-border/40 rounded px-2 py-1.5"
+              style={{
+                width: "100%", background: C.ink2, border: `1px solid ${C.seam}`,
+                borderRadius: 6, padding: "6px 8px", fontSize: 12, color: C.t2,
+              }}
               value={pasteRowId}
               onChange={(e) => setPasteRowId(e.target.value ? parseInt(e.target.value, 10) : "")}
               data-testid="select-paste-row"
@@ -500,55 +612,71 @@ function TranslateStep({ detail, onBack, onNext }: { detail: ImportDetail; onBac
               placeholder="Paste training notes, prior program, exercise history, injuries, recent PRs, etc."
               value={pasteText}
               onChange={(e) => setPasteText(e.target.value)}
+              style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderRadius: 6 }}
               data-testid="input-paste-historical"
             />
-            <Button
-              size="sm"
+            <VoltCTA
               onClick={() => pasteHistorical.mutate()}
               disabled={pasteHistorical.isPending || !pasteRowId || !pasteText.trim()}
-              data-testid="button-attach-paste"
+              testid="button-attach-paste"
+              style={{ padding: "8px 14px", fontSize: 12 }}
             >
-              {pasteHistorical.isPending ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5 mr-1.5" />}
-              Attach & translate
-            </Button>
-          </CardContent>
-        </Card>
+              {pasteHistorical.isPending ? <Dots color={C.ink} /> : <Sparkles className="h-3.5 w-3.5" />}
+              Attach &amp; translate
+            </VoltCTA>
+          </div>
+        </div>
 
         {withProgram.length === 0 ? (
-          <div className="rounded-lg border border-border/30 bg-muted/30 p-3 text-center" data-testid="text-no-historical">
-            <p className="text-xs text-muted-foreground">No imported rows have historical program text. Use the paste box above to attach notes for individual clients, or move on.</p>
+          <div style={{ ...panelStyle, padding: 12, textAlign: "center" }} data-testid="text-no-historical">
+            <p style={{ color: C.t4, fontSize: 12 }}>No imported rows have historical program text. Use the paste box above to attach notes for individual clients, or move on.</p>
           </div>
         ) : (
           <>
-            <div className="flex items-center justify-between rounded-lg border border-amber-500/20 bg-amber-500/5 p-3">
+            <div style={{
+              ...panelStyle, padding: 12,
+              borderColor: tint(C.volt, 25), background: tint(C.volt, 6),
+              display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8,
+            }}>
               <div>
-                <p className="text-xs font-bold" data-testid="text-translate-summary">{translated.length} of {withProgram.length} translated</p>
-                <p className="text-[10px] text-muted-foreground">Across {candidates.length} mapped clients</p>
+                <div style={{ display: "flex", alignItems: "baseline", gap: 6 }} data-testid="text-translate-summary">
+                  <Num size={20} color={C.volt}>{translated.length}</Num>
+                  <span style={{ color: C.t3, fontSize: 12 }}>of {withProgram.length} translated</span>
+                </div>
+                <p style={{ color: C.t4, fontSize: 10, marginTop: 2 }}>Across {candidates.length} mapped clients</p>
               </div>
-              <Button size="sm" onClick={() => translateAll.mutate()} disabled={translateAll.isPending} data-testid="button-translate-all">
-                {translateAll.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : <Sparkles className="h-3.5 w-3.5 mr-1.5" />}
+              <VoltCTA onClick={() => translateAll.mutate()} disabled={translateAll.isPending} testid="button-translate-all" style={{ padding: "8px 14px", fontSize: 12 }}>
+                {translateAll.isPending ? <Dots color={C.ink} /> : <Sparkles className="h-3.5 w-3.5" />}
                 Translate all
-              </Button>
+              </VoltCTA>
             </div>
             <div className="space-y-1.5 max-h-72 overflow-y-auto">
               {withProgram.map((r) => {
                 const isTranslated = !!(r as unknown as { translatedProgramJson?: unknown }).translatedProgramJson;
                 return (
-                  <div key={r.id} className="flex items-center gap-2 py-1.5 border-b border-border/20 last:border-0" data-testid={`row-translate-${r.id}`}>
+                  <div key={r.id} style={{
+                    display: "flex", alignItems: "center", gap: 8,
+                    padding: "8px 0", borderBottom: `1px solid ${C.seam}`,
+                  }} data-testid={`row-translate-${r.id}`}>
                     <div className="flex-1 min-w-0">
-                      <p className="text-xs font-medium truncate">{r.firstName || "—"} {r.lastName || ""}</p>
-                      <p className="text-[10px] text-muted-foreground truncate">
+                      <p style={{ color: C.t2, fontSize: 12, fontWeight: 500 }} className="truncate">{r.firstName || "—"} {r.lastName || ""}</p>
+                      <p style={{ color: C.t4, fontSize: 10 }} className="truncate">
                         {((r as unknown as { historicalProgram?: string | null }).historicalProgram || "").slice(0, 80)}
                       </p>
                     </div>
                     {isTranslated ? (
-                      <Badge className="text-[9px] h-5 px-1.5 bg-green-500/20 text-green-400" data-testid={`badge-translated-${r.id}`}>
-                        <CheckCircle2 className="h-2.5 w-2.5 mr-0.5" /> done
-                      </Badge>
+                      <span style={{
+                        display: "inline-flex", alignItems: "center", gap: 3,
+                        background: tint(C.emerald, 13), color: C.emerald,
+                        fontSize: 9, fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase",
+                        padding: "3px 7px", borderRadius: 4,
+                      }} data-testid={`badge-translated-${r.id}`}>
+                        <CheckCircle2 className="h-2.5 w-2.5" /> done
+                      </span>
                     ) : (
-                      <Button size="sm" variant="outline" onClick={() => translateOne.mutate(r.id)} disabled={translateOne.isPending} data-testid={`button-translate-${r.id}`}>
-                        {translateOne.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
-                      </Button>
+                      <GhostBtn onClick={() => translateOne.mutate(r.id)} disabled={translateOne.isPending} testid={`button-translate-${r.id}`} style={{ padding: "6px 10px" }}>
+                        {translateOne.isPending ? <Dots /> : <Sparkles className="h-3 w-3" />}
+                      </GhostBtn>
                     )}
                   </div>
                 );
@@ -558,13 +686,13 @@ function TranslateStep({ detail, onBack, onNext }: { detail: ImportDetail; onBac
         )}
 
         <div className="flex justify-between">
-          <Button variant="outline" onClick={onBack} data-testid="button-step-translate-back"><ArrowLeft className="h-4 w-4 mr-2" /> Back</Button>
-          <Button onClick={onNext} data-testid="button-step-translate-next">
-            {withProgram.length === 0 ? "Skip" : "Next"}: Schedule <ArrowRight className="h-4 w-4 ml-2" />
-          </Button>
+          <GhostBtn onClick={onBack} testid="button-step-translate-back"><ArrowLeft className="h-4 w-4" /> Back</GhostBtn>
+          <VoltCTA onClick={onNext} testid="button-step-translate-next">
+            {withProgram.length === 0 ? "Skip" : "Next"}: Schedule <ArrowRight className="h-4 w-4" />
+          </VoltCTA>
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   );
 }
 
@@ -620,56 +748,64 @@ function ScheduleStep({ detail, onBack, onNext }: { detail: ImportDetail; onBack
     .replace(/\{url\}/g, "https://app.volt.fit/m/EXAMPLE"), [template, previewRow, detail.import.brandName]);
 
   return (
-    <Card data-testid="card-schedule">
-      <CardHeader className="pb-3">
-        <CardTitle className="text-sm font-bold flex items-center gap-2">
-          <Clock className="h-4 w-4 text-primary" /> Step 4 of 5 — Stagger your sends
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <p className="text-xs text-muted-foreground">Rows are split into 3 waves so you can react to early replies before everyone gets pinged.</p>
+    <div style={{ ...cardStyle, padding: 18 }} data-testid="card-schedule">
+      <StepHeader icon={<Clock className="h-4 w-4" style={{ color: C.volt }} strokeWidth={1.6} />}>
+        Step 4 of 5 — Stagger your sends
+      </StepHeader>
+      <div className="space-y-4">
+        <p style={{ color: C.t4, fontSize: 12 }}>Rows are split into 3 waves so you can react to early replies before everyone gets pinged.</p>
         {(["A", "B", "C"] as const).map((g) => (
           <div key={g} className="flex items-center gap-2">
-            <div className="w-12 shrink-0">
-              <Badge variant="outline" className="text-xs font-bold">Wave {g}</Badge>
-            </div>
+            <div style={{
+              width: 64, padding: "6px 10px", borderRadius: 6,
+              border: `1px solid ${C.seam}`, background: C.ink3,
+              fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+              fontSize: 13, letterSpacing: 1, textTransform: "uppercase",
+              color: C.t1, textAlign: "center", flexShrink: 0,
+            }}>Wave {g}</div>
             <Input
               type="datetime-local"
               value={groups[g]}
               onChange={(e) => setGroups((s) => ({ ...s, [g]: e.target.value }))}
+              style={panelStyle}
               data-testid={`input-group-${g}`}
             />
           </div>
         ))}
 
         <div className="space-y-2">
-          <p className="text-xs font-medium">SMS template (variables: {"{firstName} {brandName} {url}"})</p>
+          <Label>SMS template (variables: {"{firstName} {brandName} {url}"})</Label>
           <Textarea
             rows={3}
             value={template}
             onChange={(e) => setTemplate(e.target.value)}
+            style={{ background: C.ink3, border: `1px solid ${C.seam}`, borderRadius: 8 }}
             data-testid="input-sms-template"
           />
-          <div className="rounded-lg border border-border/30 bg-muted/30 p-3">
-            <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1">Preview</p>
-            <p className="text-xs" data-testid="text-sms-preview">{previewBody}</p>
+          <div style={{ ...panelStyle, padding: 12 }}>
+            <Label>Preview</Label>
+            <p style={{ color: C.t2, fontSize: 12, marginTop: 6 }} data-testid="text-sms-preview">{previewBody}</p>
           </div>
         </div>
 
-        <Card className="border-border/30">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-bold">Per-client overrides</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-1.5 max-h-72 overflow-y-auto">
-            <p className="text-[10px] text-muted-foreground">Leave on Auto to use the round-robin assignment, or pin a specific wave / skip a client.</p>
+        <div style={{ ...panelStyle, padding: 12 }}>
+          <Label color={C.t2} style={{ marginBottom: 8 }}>Per-client overrides</Label>
+          <div className="space-y-1.5 max-h-72 overflow-y-auto">
+            <p style={{ color: C.t4, fontSize: 10 }}>Leave on Auto to use the round-robin assignment, or pin a specific wave / skip a client.</p>
             {detail.rows.map((r) => (
-              <div key={r.id} className="flex items-center gap-2 py-1 border-b border-border/20 last:border-0" data-testid={`row-override-${r.id}`}>
+              <div key={r.id} style={{
+                display: "flex", alignItems: "center", gap: 8,
+                padding: "6px 0", borderBottom: `1px solid ${C.seam}`,
+              }} data-testid={`row-override-${r.id}`}>
                 <div className="flex-1 min-w-0">
-                  <p className="text-xs font-medium truncate">{r.firstName || "—"} {r.lastName || ""}</p>
-                  <p className="text-[10px] text-muted-foreground truncate">{r.phone || r.email || "no contact"}</p>
+                  <p style={{ color: C.t2, fontSize: 12, fontWeight: 500 }} className="truncate">{r.firstName || "—"} {r.lastName || ""}</p>
+                  <p style={{ color: C.t4, fontSize: 10 }} className="truncate">{r.phone || r.email || "no contact"}</p>
                 </div>
                 <select
-                  className="text-[10px] bg-background border border-border/40 rounded px-1.5 py-1"
+                  style={{
+                    background: C.ink2, border: `1px solid ${C.seam}`,
+                    borderRadius: 4, padding: "4px 8px", fontSize: 10, color: C.t2,
+                  }}
                   value={overrides[String(r.id)] ?? "auto"}
                   onChange={(e) => setOverrides((s) => ({ ...s, [String(r.id)]: e.target.value as "A" | "B" | "C" | "skip" | "auto" }))}
                   data-testid={`select-override-${r.id}`}
@@ -682,18 +818,18 @@ function ScheduleStep({ detail, onBack, onNext }: { detail: ImportDetail; onBack
                 </select>
               </div>
             ))}
-          </CardContent>
-        </Card>
+          </div>
+        </div>
 
         <div className="flex justify-between">
-          <Button variant="outline" onClick={onBack} data-testid="button-step3-back"><ArrowLeft className="h-4 w-4 mr-2" /> Back</Button>
-          <Button onClick={() => submit.mutate()} disabled={submit.isPending} data-testid="button-step3-next">
-            {submit.isPending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Send className="h-4 w-4 mr-2" />}
+          <GhostBtn onClick={onBack} testid="button-step3-back"><ArrowLeft className="h-4 w-4" /> Back</GhostBtn>
+          <VoltCTA onClick={() => submit.mutate()} disabled={submit.isPending} testid="button-step3-next">
+            {submit.isPending ? <Dots color={C.ink} /> : <Send className="h-4 w-4" />}
             Queue sends
-          </Button>
+          </VoltCTA>
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   );
 }
 
@@ -712,69 +848,97 @@ function StatusStep({ detail, onClose }: { detail: ImportDetail; onClose: () => 
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-3 gap-2">
-        {(["scheduled", "sent", "opened", "activated", "failed", "skipped"] as const).map((k) => (
-          <Card key={k} data-testid={`card-stat-${k}`}>
-            <CardContent className="p-3 text-center">
-              <p className="text-2xl font-black tabular-nums" data-testid={`text-count-${k}`}>{counts[k] ?? 0}</p>
-              <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{k}</p>
-            </CardContent>
-          </Card>
-        ))}
+        {(["scheduled", "sent", "opened", "activated", "failed", "skipped"] as const).map((k) => {
+          const col = STATUS_COLORS[k] || C.t1;
+          return (
+            <div key={k} style={{ ...cardStyle, padding: 12, textAlign: "center" }} data-testid={`card-stat-${k}`}>
+              <div data-testid={`text-count-${k}`} style={{ display: "flex", justifyContent: "center" }}>
+                <Num size={24} color={col}>{counts[k] ?? 0}</Num>
+              </div>
+              <div style={{ marginTop: 6 }}>
+                <Label>{k}</Label>
+              </div>
+            </div>
+          );
+        })}
       </div>
 
       <div className="flex justify-between">
-        <Button variant="outline" size="sm" onClick={() => flush.mutate()} disabled={flush.isPending} data-testid="button-flush">
-          {flush.isPending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <RotateCw className="h-4 w-4 mr-2" />}
+        <GhostBtn onClick={() => flush.mutate()} disabled={flush.isPending} testid="button-flush">
+          {flush.isPending ? <Dots /> : <RotateCw className="h-4 w-4" />}
           Flush due now
-        </Button>
-        <Button variant="ghost" size="sm" onClick={onClose} data-testid="button-close-status">Done</Button>
+        </GhostBtn>
+        <GhostBtn onClick={onClose} testid="button-close-status">Done</GhostBtn>
       </div>
 
       {detail.rows.some((r) => !!(r as unknown as { previewBody?: string | null }).previewBody) && (
-        <Card className="border-amber-500/30 bg-amber-500/5" data-testid="card-sms-preview-banner">
-          <CardContent className="p-3 flex items-start gap-2">
-            <AlertCircle className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
-            <div className="flex-1">
-              <p className="text-xs font-bold text-amber-400">SMS preview mode</p>
-              <p className="text-[10px] text-muted-foreground">Twilio is not configured. Messages below are shown for you to copy-paste manually until you connect a sender.</p>
-            </div>
-          </CardContent>
-        </Card>
+        <div style={{
+          ...cardStyle, borderColor: tint(C.amber, 30), background: tint(C.amber, 6),
+          padding: 12, display: "flex", alignItems: "flex-start", gap: 8,
+        }} data-testid="card-sms-preview-banner">
+          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" style={{ color: C.amber }} />
+          <div className="flex-1">
+            <p style={{ color: C.amber, fontSize: 12, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase" }}>SMS preview mode</p>
+            <p style={{ color: C.t4, fontSize: 10, marginTop: 2 }}>Twilio is not configured. Messages below are shown for you to copy-paste manually until you connect a sender.</p>
+          </div>
+        </div>
       )}
 
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-bold">Roster ({detail.rows.length})</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-1.5 max-h-96 overflow-y-auto">
+      <div style={{ ...cardStyle, padding: 14 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+          <Label color={C.t2}>Roster ({detail.rows.length})</Label>
+        </div>
+        <div className="space-y-1.5 max-h-96 overflow-y-auto">
           {detail.rows.map((r) => {
             const previewBody = (r as unknown as { previewBody?: string | null }).previewBody ?? null;
             return (
-              <div key={r.id} className="py-1.5 border-b border-border/20 last:border-0" data-testid={`row-status-${r.id}`}>
+              <div key={r.id} style={{ padding: "8px 0", borderBottom: `1px solid ${C.seam}` }} data-testid={`row-status-${r.id}`}>
                 <div className="flex items-center gap-2">
                   <div className="flex-1 min-w-0">
-                    <p className="text-xs font-medium truncate">{r.firstName || "—"} {r.lastName || ""}</p>
-                    <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
-                      {r.phone && <span className="flex items-center gap-0.5"><PhoneIcon className="h-2.5 w-2.5" />{r.phone}</span>}
-                      {r.email && <span className="flex items-center gap-0.5"><Mail className="h-2.5 w-2.5" />{r.email}</span>}
+                    <p style={{ color: C.t2, fontSize: 12, fontWeight: 500 }} className="truncate">{r.firstName || "—"} {r.lastName || ""}</p>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, color: C.t4, fontSize: 10 }}>
+                      {r.phone && <span style={{ display: "flex", alignItems: "center", gap: 2 }}><PhoneIcon className="h-2.5 w-2.5" />{r.phone}</span>}
+                      {r.email && <span style={{ display: "flex", alignItems: "center", gap: 2 }}><Mail className="h-2.5 w-2.5" />{r.email}</span>}
                     </div>
                   </div>
-                  {r.group && <Badge variant="outline" className="text-[9px] h-4 px-1.5">{r.group}</Badge>}
-                  <Badge className={`text-[9px] h-5 px-1.5 ${STATUS_COLOR[r.status] || ""}`}>{r.status}</Badge>
-                  {r.smsError && <span title={r.smsError}><Eye className="h-3 w-3 text-red-400" /></span>}
+                  {r.group && (
+                    <span style={{
+                      border: `1px solid ${C.seam}`, color: C.t3,
+                      fontSize: 9, fontWeight: 700, letterSpacing: 1.5,
+                      padding: "2px 6px", borderRadius: 4,
+                    }}>{r.group}</span>
+                  )}
+                  <StatusPill status={r.status} />
+                  {r.smsError && <span title={r.smsError}><Eye className="h-3 w-3" style={{ color: C.crimson }} /></span>}
                 </div>
                 {previewBody && (
-                  <div className="mt-1.5 ml-1 rounded-md border border-amber-500/20 bg-amber-500/5 px-2 py-1.5 flex items-start gap-2" data-testid={`text-preview-body-${r.id}`}>
-                    <Send className="h-3 w-3 text-amber-400 shrink-0 mt-0.5" />
-                    <p className="text-[10px] text-amber-200 break-words flex-1">{previewBody}</p>
-                    <Button size="sm" variant="ghost" className="h-5 px-1.5 text-[9px]" onClick={() => navigator.clipboard.writeText(previewBody)} data-testid={`button-copy-preview-${r.id}`}>copy</Button>
+                  <div style={{
+                    marginTop: 6, marginLeft: 4,
+                    border: `1px solid ${tint(C.amber, 25)}`, background: tint(C.amber, 6),
+                    borderRadius: 6, padding: "6px 10px",
+                    display: "flex", alignItems: "flex-start", gap: 8,
+                  }} data-testid={`text-preview-body-${r.id}`}>
+                    <Send className="h-3 w-3 shrink-0 mt-0.5" style={{ color: C.amber }} />
+                    <p style={{ color: C.amber, fontSize: 10, flex: 1, wordBreak: "break-word" }}>{previewBody}</p>
+                    <button
+                      type="button"
+                      onClick={() => navigator.clipboard.writeText(previewBody)}
+                      data-testid={`button-copy-preview-${r.id}`}
+                      style={{
+                        background: "transparent", border: `1px solid ${C.seam}`,
+                        borderRadius: 4, color: C.t3, fontSize: 9, fontWeight: 600,
+                        letterSpacing: 1, textTransform: "uppercase", padding: "2px 6px",
+                        cursor: "pointer",
+                      }}
+                      className="hover-elevate"
+                    >copy</button>
                   </div>
                 )}
               </div>
             );
           })}
-        </CardContent>
-      </Card>
+        </div>
+      </div>
     </div>
   );
 }

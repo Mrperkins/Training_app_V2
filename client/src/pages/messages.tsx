@@ -1,14 +1,12 @@
 import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation, useParams } from "wouter";
-import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { ArrowLeft, MessageCircle, Sparkles, Send, Megaphone } from "lucide-react";
+import { C, Ic, Label, Dots, tint } from "@/lib/volt";
 
 interface Thread {
   id: number;
@@ -42,6 +40,46 @@ function timeAgo(date: string | null): string {
   return `${Math.floor(h / 24)}d`;
 }
 
+const PAGE_STYLE: React.CSSProperties = {
+  background: C.ink,
+  minHeight: "100vh",
+  color: C.t1,
+  fontFamily: "'DM Sans',sans-serif",
+};
+
+const PRIMARY_CTA: React.CSSProperties = {
+  background: C.volt,
+  color: C.ink,
+  borderRadius: 8,
+  padding: "12px 16px",
+  fontFamily: "'Rajdhani',sans-serif",
+  fontWeight: 700,
+  letterSpacing: "0.05em",
+  textTransform: "uppercase",
+  border: "none",
+  width: "100%",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 8,
+  cursor: "pointer",
+  fontSize: 14,
+};
+
+const PRIMARY_CTA_DISABLED: React.CSSProperties = {
+  ...PRIMARY_CTA,
+  background: C.ink4,
+  color: C.t4,
+  cursor: "not-allowed",
+};
+
+const TEXTAREA_STYLE: React.CSSProperties = {
+  background: C.ink3,
+  border: `1px solid ${C.seam}`,
+  borderRadius: 8,
+  color: C.t1,
+};
+
 function ThreadView({ threadId, onBack }: { threadId: number; onBack: () => void }) {
   const { toast } = useToast();
   const [reply, setReply] = useState("");
@@ -68,65 +106,127 @@ function ThreadView({ threadId, onBack }: { threadId: number; onBack: () => void
     onError: (e) => toast({ title: "Send failed", description: e.message, variant: "destructive" }),
   });
 
+  const canSend = !!reply.trim() && !replyMutation.isPending;
+
   return (
-    <div className="max-w-lg mx-auto pb-24" data-testid="page-message-thread">
-      <div className="px-5 pt-4 pb-3 border-b border-border/40">
-        <button
-          onClick={onBack}
-          className="flex items-center gap-1.5 text-xs font-bold text-primary mb-2"
-          data-testid="button-back-thread"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" /> Back
-        </button>
-        <h2 className="text-base font-bold" data-testid="text-thread-subject">
-          {detailQ.data?.thread.subject || "Conversation"}
-        </h2>
-      </div>
-      <div className="px-5 py-4 space-y-2.5">
-        {detailQ.isLoading ? (
-          <Skeleton className="h-32 w-full" />
-        ) : (
-          detailQ.data?.messages.map(m => {
-            const mine = m.senderRole === "client";
-            const ai = m.senderRole === "ai";
-            return (
-              <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`} data-testid={`msg-${m.id}`}>
-                <div className={`max-w-[80%] rounded-2xl px-3.5 py-2 text-sm leading-relaxed ${
-                  mine ? "bg-primary/15 border border-primary/30" :
-                  ai ? "bg-purple-500/15 border border-purple-500/30" :
-                  "bg-card border border-border"
-                }`}>
-                  {ai && (
-                    <div className="flex items-center gap-1 text-[9px] font-bold text-purple-300 mb-1 uppercase tracking-wider">
-                      <Sparkles className="h-2.5 w-2.5" /> VOLT (on behalf of Coach)
-                    </div>
-                  )}
-                  <p>{m.body}</p>
-                  <p className="text-[9px] text-muted-foreground mt-1">{timeAgo(m.createdAt)}</p>
+    <div style={PAGE_STYLE} data-testid="page-message-thread">
+      <div className="max-w-lg mx-auto pb-24">
+        <div style={{ padding: "16px 20px 12px", borderBottom: `1px solid ${C.seam}` }}>
+          <button
+            onClick={onBack}
+            style={{
+              display: "inline-flex", alignItems: "center", gap: 6,
+              color: C.volt, background: "transparent", border: "none",
+              fontSize: 11, fontWeight: 700, letterSpacing: "0.1em",
+              textTransform: "uppercase", cursor: "pointer", marginBottom: 8,
+              padding: 0,
+            }}
+            data-testid="button-back-thread"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" /> Back
+          </button>
+          <h2
+            style={{
+              fontFamily: "'Rajdhani',sans-serif",
+              fontWeight: 700,
+              fontSize: 22,
+              letterSpacing: "0.02em",
+              color: C.t1,
+            }}
+            data-testid="text-thread-subject"
+          >
+            {detailQ.data?.thread.subject || "Conversation"}
+          </h2>
+        </div>
+
+        <div style={{ padding: "16px 20px", display: "flex", flexDirection: "column", gap: 10 }}>
+          {detailQ.isLoading ? (
+            <Skeleton className="h-32 w-full" />
+          ) : (
+            detailQ.data?.messages.map(m => {
+              const mine = m.senderRole === "client";
+              const ai = m.senderRole === "ai";
+              const bg = mine
+                ? tint(C.volt, 13)
+                : ai
+                  ? tint(C.orchid, 13)
+                  : C.ink2;
+              const border = mine
+                ? `1px solid ${tint(C.volt, 30)}`
+                : ai
+                  ? `1px solid ${tint(C.orchid, 30)}`
+                  : `1px solid ${C.seam}`;
+              return (
+                <div
+                  key={m.id}
+                  style={{ display: "flex", justifyContent: mine ? "flex-end" : "flex-start" }}
+                  data-testid={`msg-${m.id}`}
+                >
+                  <div
+                    style={{
+                      maxWidth: "80%",
+                      background: bg,
+                      border,
+                      borderRadius: 12,
+                      padding: "8px 14px",
+                      fontSize: 14,
+                      lineHeight: 1.5,
+                      color: C.t1,
+                    }}
+                  >
+                    {ai && (
+                      <div style={{
+                        display: "flex", alignItems: "center", gap: 4,
+                        fontSize: 9, fontWeight: 700, color: C.orchid,
+                        marginBottom: 4, textTransform: "uppercase", letterSpacing: "0.15em",
+                      }}>
+                        <Sparkles className="h-2.5 w-2.5" /> VOLT (on behalf of Coach)
+                      </div>
+                    )}
+                    <p>{m.body}</p>
+                    <p style={{ fontSize: 9, color: C.t4, marginTop: 4 }}>{timeAgo(m.createdAt)}</p>
+                  </div>
                 </div>
-              </div>
-            );
-          })
-        )}
-      </div>
-      <div className="px-5 pt-2 space-y-2 sticky bottom-0 bg-background pb-4 border-t border-border/40">
-        <Textarea
-          value={reply}
-          onChange={(e) => setReply(e.target.value)}
-          placeholder="Reply to your coach…"
-          rows={3}
-          className="resize-none"
-          data-testid="input-client-reply"
-        />
-        <Button
-          className="w-full"
-          onClick={() => reply.trim() && replyMutation.mutate()}
-          disabled={!reply.trim() || replyMutation.isPending}
-          data-testid="button-send-message"
-        >
-          <Send className="h-3.5 w-3.5 mr-2" />
-          {replyMutation.isPending ? "Sending…" : "Send"}
-        </Button>
+              );
+            })
+          )}
+        </div>
+
+        <div style={{
+          padding: "8px 20px 16px",
+          position: "sticky",
+          bottom: 0,
+          background: C.ink,
+          borderTop: `1px solid ${C.seam}`,
+          display: "flex",
+          flexDirection: "column",
+          gap: 8,
+        }}>
+          <Textarea
+            value={reply}
+            onChange={(e) => setReply(e.target.value)}
+            placeholder="Reply to your coach…"
+            rows={3}
+            className="resize-none"
+            style={TEXTAREA_STYLE}
+            data-testid="input-client-reply"
+          />
+          <button
+            style={canSend ? PRIMARY_CTA : PRIMARY_CTA_DISABLED}
+            onClick={() => canSend && replyMutation.mutate()}
+            disabled={!canSend}
+            data-testid="button-send-message"
+          >
+            {replyMutation.isPending ? (
+              <Dots color={C.ink} />
+            ) : (
+              <>
+                <Send className="h-3.5 w-3.5" />
+                Send
+              </>
+            )}
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -166,45 +266,84 @@ function BroadcastView({ broadcastId, onBack }: { broadcastId: number; onBack: (
     onError: (e) => toast({ title: "Send failed", description: e.message, variant: "destructive" }),
   });
 
+  const canSend = !!reply.trim() && !replyMutation.isPending;
+
   return (
-    <div className="max-w-lg mx-auto pb-24" data-testid="page-broadcast-view">
-      <div className="px-5 pt-4 pb-3 border-b border-border/40">
-        <button
-          onClick={onBack}
-          className="flex items-center gap-1.5 text-xs font-bold text-primary mb-2"
-          data-testid="button-back-broadcast"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" /> Back
-        </button>
-        <Badge className="bg-purple-500/15 text-purple-300 border-purple-500/30">Broadcast</Badge>
-      </div>
-      <div className="px-5 py-4">
-        <Card><CardContent className="p-4">
-          {listQ.isLoading ? (
-            <Skeleton className="h-20 w-full" />
-          ) : (
-            <p className="text-sm leading-relaxed" data-testid="text-broadcast-body">{broadcast?.body}</p>
-          )}
-        </CardContent></Card>
-      </div>
-      <div className="px-5 space-y-2">
-        <Textarea
-          value={reply}
-          onChange={(e) => setReply(e.target.value)}
-          placeholder="Reply to your coach…"
-          rows={3}
-          className="resize-none"
-          data-testid="input-broadcast-reply"
-        />
-        <Button
-          className="w-full"
-          onClick={() => reply.trim() && replyMutation.mutate()}
-          disabled={!reply.trim() || replyMutation.isPending}
-          data-testid="button-send-broadcast-reply"
-        >
-          <Send className="h-3.5 w-3.5 mr-2" />
-          {replyMutation.isPending ? "Sending…" : "Reply"}
-        </Button>
+    <div style={PAGE_STYLE} data-testid="page-broadcast-view">
+      <div className="max-w-lg mx-auto pb-24">
+        <div style={{ padding: "16px 20px 12px", borderBottom: `1px solid ${C.seam}` }}>
+          <button
+            onClick={onBack}
+            style={{
+              display: "inline-flex", alignItems: "center", gap: 6,
+              color: C.volt, background: "transparent", border: "none",
+              fontSize: 11, fontWeight: 700, letterSpacing: "0.1em",
+              textTransform: "uppercase", cursor: "pointer", marginBottom: 8,
+              padding: 0,
+            }}
+            data-testid="button-back-broadcast"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" /> Back
+          </button>
+          <span style={{
+            display: "inline-flex", alignItems: "center", gap: 6,
+            background: tint(C.orchid, 13),
+            color: C.orchid,
+            border: `1px solid ${tint(C.orchid, 30)}`,
+            borderRadius: 4,
+            padding: "3px 8px",
+            fontSize: 9,
+            fontWeight: 700,
+            letterSpacing: "0.15em",
+            textTransform: "uppercase",
+          }}>
+            <Megaphone className="h-3 w-3" /> Broadcast
+          </span>
+        </div>
+
+        <div style={{ padding: "16px 20px" }}>
+          <div style={{
+            background: C.ink2,
+            border: `1px solid ${C.seam}`,
+            borderRadius: 12,
+            padding: 16,
+          }}>
+            {listQ.isLoading ? (
+              <Skeleton className="h-20 w-full" />
+            ) : (
+              <p style={{ fontSize: 14, lineHeight: 1.6, color: C.t1 }} data-testid="text-broadcast-body">
+                {broadcast?.body}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div style={{ padding: "0 20px", display: "flex", flexDirection: "column", gap: 8 }}>
+          <Textarea
+            value={reply}
+            onChange={(e) => setReply(e.target.value)}
+            placeholder="Reply to your coach…"
+            rows={3}
+            className="resize-none"
+            style={TEXTAREA_STYLE}
+            data-testid="input-broadcast-reply"
+          />
+          <button
+            style={canSend ? PRIMARY_CTA : PRIMARY_CTA_DISABLED}
+            onClick={() => canSend && replyMutation.mutate()}
+            disabled={!canSend}
+            data-testid="button-send-broadcast-reply"
+          >
+            {replyMutation.isPending ? (
+              <Dots color={C.ink} />
+            ) : (
+              <>
+                <Send className="h-3.5 w-3.5" />
+                Reply
+              </>
+            )}
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -257,77 +396,155 @@ function Inbox({
     onError: (e) => toast({ title: "Send failed", description: e.message, variant: "destructive" }),
   });
 
+  const canSend = !!composer.trim() && !sendMutation.isPending;
+
   return (
-    <div className="max-w-lg mx-auto pb-24" data-testid="page-messages">
-      <div className="px-5 pt-4 pb-3 border-b border-border/40">
-        <h1 className="font-display text-3xl tracking-wide">
-          <MessageCircle className="inline h-6 w-6 mb-1 mr-1.5 text-primary" />
-          MESSAGES
-        </h1>
-        <p className="text-[11px] text-muted-foreground mt-1">Talk to your coach. VOLT AI replies instantly to common questions.</p>
-      </div>
+    <div style={PAGE_STYLE} data-testid="page-messages">
+      <div className="max-w-lg mx-auto pb-24">
+        <div style={{ padding: "16px 20px 12px", borderBottom: `1px solid ${C.seam}` }}>
+          <h1 style={{
+            fontFamily: "'Rajdhani',sans-serif",
+            fontWeight: 700,
+            fontSize: 30,
+            letterSpacing: "0.04em",
+            color: C.t1,
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+          }}>
+            <MessageCircle style={{ width: 24, height: 24, color: C.volt }} />
+            MESSAGES
+          </h1>
+          <p style={{ fontSize: 11, color: C.t4, marginTop: 4 }}>
+            Talk to your coach. VOLT AI replies instantly to common questions.
+          </p>
+        </div>
 
-      <div className="px-5 pt-4 space-y-2">
-        <Textarea
-          value={composer}
-          onChange={(e) => setComposer(e.target.value)}
-          placeholder="Ask your coach anything…"
-          rows={3}
-          className="resize-none"
-          data-testid="input-new-message"
-        />
-        <Button
-          className="w-full"
-          onClick={() => composer.trim() && sendMutation.mutate()}
-          disabled={!composer.trim() || sendMutation.isPending}
-          data-testid="button-send-new-message"
-        >
-          <Send className="h-3.5 w-3.5 mr-2" />
-          {sendMutation.isPending ? "Sending…" : "Send to Coach"}
-        </Button>
-      </div>
+        <div style={{ padding: "16px 20px 0", display: "flex", flexDirection: "column", gap: 8 }}>
+          <Textarea
+            value={composer}
+            onChange={(e) => setComposer(e.target.value)}
+            placeholder="Ask your coach anything…"
+            rows={3}
+            className="resize-none"
+            style={TEXTAREA_STYLE}
+            data-testid="input-new-message"
+          />
+          <button
+            style={canSend ? PRIMARY_CTA : PRIMARY_CTA_DISABLED}
+            onClick={() => canSend && sendMutation.mutate()}
+            disabled={!canSend}
+            data-testid="button-send-new-message"
+          >
+            {sendMutation.isPending ? (
+              <Dots color={C.ink} />
+            ) : (
+              <>
+                <Send className="h-3.5 w-3.5" />
+                Send to Coach
+              </>
+            )}
+          </button>
+        </div>
 
-      <div className="px-5 pt-5 space-y-2">
-        <p className="text-[11px] uppercase tracking-widest text-muted-foreground mb-1">Conversations</p>
-        {threadsQ.isLoading ? (
-          [1, 2].map(i => <Skeleton key={i} className="h-16 w-full rounded-lg" />)
-        ) : (threadsQ.data?.length ?? 0) === 0 ? (
-          <p className="text-xs text-muted-foreground py-3 text-center">No conversations yet.</p>
-        ) : (
-          threadsQ.data!.map(t => (
-            <Card key={t.id} className="cursor-pointer hover-elevate" onClick={() => setLocation(`/messages/${t.id}`)} data-testid={`thread-${t.id}`}>
-              <CardContent className="p-3.5 flex items-center justify-between gap-2">
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold truncate">{t.subject || "Conversation"}</p>
-                  <p className="text-[10px] text-muted-foreground">{timeAgo(t.lastMessageAt)} · {t.status}</p>
+        <div style={{ padding: "20px 20px 0", display: "flex", flexDirection: "column", gap: 8 }}>
+          <Label style={{ marginBottom: 4 }}>Conversations</Label>
+          {threadsQ.isLoading ? (
+            [1, 2].map(i => <Skeleton key={i} className="h-16 w-full rounded-lg" />)
+          ) : (threadsQ.data?.length ?? 0) === 0 ? (
+            <p style={{ fontSize: 12, color: C.t4, padding: "12px 0", textAlign: "center" }}>
+              No conversations yet.
+            </p>
+          ) : (
+            threadsQ.data!.map(t => {
+              const isUnread = t.status === "open";
+              return (
+                <div
+                  key={t.id}
+                  onClick={() => setLocation(`/messages/${t.id}`)}
+                  className="hover-elevate"
+                  style={{
+                    cursor: "pointer",
+                    background: C.ink2,
+                    border: `1px solid ${C.seam}`,
+                    borderLeft: isUnread ? `3px solid ${C.volt}` : `1px solid ${C.seam}`,
+                    borderRadius: 8,
+                    padding: "12px 14px",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                  }}
+                  data-testid={`thread-${t.id}`}
+                >
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <p style={{
+                      fontSize: 14, fontWeight: 600, color: C.t1,
+                      whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
+                    }}>
+                      {t.subject || "Conversation"}
+                    </p>
+                    <p style={{ fontSize: 10, color: C.t4, marginTop: 2 }}>
+                      {timeAgo(t.lastMessageAt)} · {t.status}
+                    </p>
+                  </div>
+                  <Ic n="chevR" sz={14} col={C.t4} />
                 </div>
-                <MessageCircle className="h-4 w-4 text-muted-foreground" />
-              </CardContent>
-            </Card>
-          ))
-        )}
-      </div>
+              );
+            })
+          )}
+        </div>
 
-      <div className="px-5 pt-5 space-y-2">
-        <p className="text-[11px] uppercase tracking-widest text-muted-foreground mb-1">From your coach</p>
-        {broadcastsQ.isLoading ? (
-          [1, 2].map(i => <Skeleton key={i} className="h-16 w-full rounded-lg" />)
-        ) : (broadcastsQ.data?.length ?? 0) === 0 ? (
-          <p className="text-xs text-muted-foreground py-3 text-center">No broadcasts yet.</p>
-        ) : (
-          broadcastsQ.data!.map(b => (
-            <Card key={b.id} className="cursor-pointer hover-elevate border-purple-500/25" onClick={() => setLocation(`/messages/broadcast/${b.id}`)} data-testid={`broadcast-${b.id}`}>
-              <CardContent className="p-3.5">
-                <div className="flex items-center gap-2 mb-1">
-                  <Megaphone className="h-3.5 w-3.5 text-purple-400" />
-                  <span className="text-[10px] uppercase tracking-wider font-bold text-purple-300">Broadcast</span>
-                  <span className="text-[10px] text-muted-foreground ml-auto">{timeAgo(b.sentAt)}</span>
+        <div style={{ padding: "20px 20px 0", display: "flex", flexDirection: "column", gap: 8 }}>
+          <Label style={{ marginBottom: 4 }}>From your coach</Label>
+          {broadcastsQ.isLoading ? (
+            [1, 2].map(i => <Skeleton key={i} className="h-16 w-full rounded-lg" />)
+          ) : (broadcastsQ.data?.length ?? 0) === 0 ? (
+            <p style={{ fontSize: 12, color: C.t4, padding: "12px 0", textAlign: "center" }}>
+              No broadcasts yet.
+            </p>
+          ) : (
+            broadcastsQ.data!.map(b => {
+              const isUnread = !b.delivery.openedAt;
+              return (
+                <div
+                  key={b.id}
+                  onClick={() => setLocation(`/messages/broadcast/${b.id}`)}
+                  className="hover-elevate"
+                  style={{
+                    cursor: "pointer",
+                    background: C.ink2,
+                    border: `1px solid ${C.seam}`,
+                    borderLeft: isUnread ? `3px solid ${C.orchid}` : `1px solid ${C.seam}`,
+                    borderRadius: 8,
+                    padding: "12px 14px",
+                  }}
+                  data-testid={`broadcast-${b.id}`}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+                    <Megaphone style={{ width: 14, height: 14, color: C.orchid }} />
+                    <span style={{
+                      fontSize: 9, fontWeight: 700, color: C.orchid,
+                      textTransform: "uppercase", letterSpacing: "0.15em",
+                    }}>
+                      Broadcast
+                    </span>
+                    <span style={{ fontSize: 10, color: C.t4, marginLeft: "auto" }}>
+                      {timeAgo(b.sentAt)}
+                    </span>
+                  </div>
+                  <p style={{
+                    fontSize: 12, color: C.t3, lineHeight: 1.5,
+                    display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical",
+                    overflow: "hidden",
+                  }}>
+                    {b.body}
+                  </p>
                 </div>
-                <p className="text-xs text-muted-foreground line-clamp-2 leading-relaxed">{b.body}</p>
-              </CardContent>
-            </Card>
-          ))
-        )}
+              );
+            })
+          )}
+        </div>
       </div>
     </div>
   );

@@ -1,14 +1,10 @@
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label as FormLabel } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { useLocation, useParams } from "wouter";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -18,8 +14,74 @@ import {
   TrendingUp, TrendingDown, Minus, AlertTriangle, Lightbulb, Link2,
   ChevronDown, ChevronUp, Trophy, type LucideIcon
 } from "lucide-react";
+import { C, Dots, Label, Num, tint } from "@/lib/volt";
 import type { Program } from "@shared/schema";
 import { PATHWAYS, type PathwayKey, ADAPTED_SESSION_LABELS, type AdaptedSessionType } from "@shared/pathways";
+
+  // VOLT button + pill primitives (file-local — keeps prop surface simple)
+  function VoltBtn({ style, children, ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
+    return (
+      <button
+        {...rest}
+        style={{
+          background: "var(--volt)", color: "var(--ink)", borderRadius: 8,
+          padding: "10px 14px", fontFamily: "'Rajdhani',sans-serif",
+          fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase",
+          border: "none", cursor: "pointer",
+          display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6,
+          fontSize: 12,
+          ...style,
+        }}
+      >
+        {children}
+      </button>
+    );
+  }
+  function GhostBtn({ style, children, ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
+    return (
+      <button
+        {...rest}
+        style={{
+          background: "transparent", border: "1px solid var(--seam)",
+          color: "var(--t2)", borderRadius: 8, padding: "10px 14px",
+          fontFamily: "'DM Sans',sans-serif", fontSize: 12, fontWeight: 600,
+          cursor: "pointer", display: "inline-flex", alignItems: "center",
+          justifyContent: "center", gap: 6,
+          ...style,
+        }}
+      >
+        {children}
+      </button>
+    );
+  }
+  function IconBtn({ style, children, ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
+    return (
+      <button
+        {...rest}
+        style={{
+          background: "transparent", border: "none", color: "var(--t3)",
+          width: 32, height: 32, borderRadius: 8, cursor: "pointer",
+          display: "inline-flex", alignItems: "center", justifyContent: "center",
+          ...style,
+        }}
+      >
+        {children}
+      </button>
+    );
+  }
+  function Pill({ color, bg, children, style }: { color: string; bg?: string; children: React.ReactNode; style?: React.CSSProperties }) {
+    return (
+      <span style={{
+        display: "inline-flex", alignItems: "center", gap: 4,
+        background: bg ?? `color-mix(in srgb, ${color} 13%, transparent)`,
+        color, borderRadius: 4, padding: "2px 6px",
+        fontSize: 9, fontWeight: 700, letterSpacing: "0.08em",
+        textTransform: "uppercase", lineHeight: 1.2,
+        ...style,
+      }}>{children}</span>
+    );
+  }
+  
 
 interface AiReportJson {
   progressSummary: string;
@@ -96,9 +158,9 @@ interface ClientDetail {
 }
 
 function TrendIcon({ trend }: { trend: string }) {
-  if (trend === "increasing") return <TrendingUp className="h-3.5 w-3.5 text-green-400" />;
-  if (trend === "declining") return <TrendingDown className="h-3.5 w-3.5 text-red-400" />;
-  return <Minus className="h-3.5 w-3.5 text-muted-foreground" />;
+  if (trend === "increasing") return <TrendingUp className="h-3.5 w-3.5" style={{ color: C.emerald }} />;
+  if (trend === "declining") return <TrendingDown className="h-3.5 w-3.5" style={{ color: C.crimson }} />;
+  return <Minus className="h-3.5 w-3.5" style={{ color: C.t4 }} />;
 }
 
 function AiReportView({
@@ -124,81 +186,80 @@ function AiReportView({
   return (
     <div className="space-y-3" data-testid="section-ai-report-view">
       <div className="flex items-center justify-between">
-        <p className="text-[10px] text-muted-foreground">
+        <p className="text-[10px] text-[var(--t4)]">
           {report.generatedAt ? new Date(report.generatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : ""}
           {r.dataWindow ? ` · ${r.dataWindow}` : ""}
         </p>
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-6 text-[10px] gap-1 px-2"
+        <GhostBtn
+          style={{ padding: "4px 8px", fontSize: 10 }}
           onClick={handleCopyLink}
           data-testid="button-copy-report-link"
         >
-          <Link2 className="h-3 w-3" /> Share
-        </Button>
+          <Link2 className="h-3 w-3" strokeWidth={1.6} /> Share
+        </GhostBtn>
       </div>
 
-      <Card className="border-purple-700/20 bg-gradient-to-br from-purple-950/30 to-indigo-950/20" data-testid="card-progress-summary">
-        <CardContent className="p-4 space-y-2">
+      <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `3px solid ${C.orchid}` }} data-testid="card-progress-summary">
+        <div className="p-4 space-y-2">
           <div className="flex items-center gap-1.5 mb-1">
-            <Sparkles className="h-3.5 w-3.5 text-purple-400" />
+            <Sparkles className="h-3.5 w-3.5" style={{ color: C.orchid }} />
             <h4 className="text-xs font-bold uppercase tracking-wider">Progress Summary</h4>
           </div>
           <p className="text-sm leading-relaxed" data-testid="text-progress-summary">{r.progressSummary}</p>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
 
       {r.volumeTrends?.length > 0 && (
-        <Card data-testid="card-volume-trends">
-          <CardContent className="p-4">
+        <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }} data-testid="card-volume-trends">
+          <div className="p-4">
             <div className="flex items-center gap-1.5 mb-3">
-              <TrendingUp className="h-3.5 w-3.5 text-primary" />
+              <TrendingUp className="h-3.5 w-3.5" style={{ color: C.volt }} />
               <h4 className="text-xs font-bold uppercase tracking-wider">Volume Trends</h4>
             </div>
             <div className="space-y-2">
-              {r.volumeTrends.map((vt, i) => (
+              {r.volumeTrends.map((vt, i) => {
+                const tcol = vt.trend === "increasing" ? C.emerald : vt.trend === "declining" ? C.crimson : C.t4;
+                return (
                 <div key={i} className="flex items-start gap-2" data-testid={`row-volume-trend-${i}`}>
                   <TrendIcon trend={vt.trend} />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-1.5">
                       <span className="text-xs font-semibold capitalize">{vt.muscleGroup.replace(/_/g, " ")}</span>
-                      <Badge variant="secondary" className={`text-[9px] px-1.5 py-0 ${vt.trend === "increasing" ? "text-green-400 bg-green-400/10" : vt.trend === "declining" ? "text-red-400 bg-red-400/10" : "text-muted-foreground"}`}>
-                        {vt.trend}
-                      </Badge>
+                      <Pill color={tcol}>{vt.trend}</Pill>
                     </div>
-                    <p className="text-[10px] text-muted-foreground">{vt.detail}</p>
+                    <p className="text-[10px] text-[var(--t4)]">{vt.detail}</p>
                   </div>
                 </div>
-              ))}
+              );
+              })}
             </div>
-          </CardContent>
-        </Card>
+          </div>
+        </div>
       )}
 
-      <Card data-testid="card-recovery-status">
-        <CardContent className="p-4">
+      <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }} data-testid="card-recovery-status">
+        <div className="p-4">
           <div className="flex items-center gap-1.5 mb-2">
-            <Heart className="h-3.5 w-3.5 text-pink-400" />
+            <Heart className="h-3.5 w-3.5" style={{ color: C.emerald }} />
             <h4 className="text-xs font-bold uppercase tracking-wider">Recovery Status</h4>
           </div>
           <p className="text-sm leading-relaxed" data-testid="text-recovery-status">{r.recoveryStatus}</p>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
 
       {((r.potentialPlateaus?.length > 0) || (r.injuryRiskFlags?.length > 0)) && (
-        <Card className="border-amber-700/20 bg-amber-950/10" data-testid="card-flags">
-          <CardContent className="p-4 space-y-3">
+        <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `3px solid ${C.amber}` }} data-testid="card-flags">
+          <div className="p-4 space-y-3">
             {r.potentialPlateaus?.length > 0 && (
               <div>
                 <div className="flex items-center gap-1.5 mb-2">
-                  <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-amber-400">Potential Plateaus</h4>
+                  <AlertTriangle className="h-3.5 w-3.5" style={{ color: C.amber }} />
+                  <h4 className="text-xs font-bold uppercase tracking-wider" style={{ color: C.amber }}>Potential Plateaus</h4>
                 </div>
                 <ul className="space-y-1">
                   {r.potentialPlateaus.map((p, i) => (
-                    <li key={i} className="text-xs text-muted-foreground flex items-start gap-1.5" data-testid={`item-plateau-${i}`}>
-                      <span className="text-amber-500 mt-0.5 shrink-0">•</span>{p}
+                    <li key={i} className="text-xs text-[var(--t4)] flex items-start gap-1.5" data-testid={`item-plateau-${i}`}>
+                      <span className="mt-0.5 shrink-0" style={{ color: C.amber }}>•</span>{p}
                     </li>
                   ))}
                 </ul>
@@ -207,48 +268,49 @@ function AiReportView({
             {r.injuryRiskFlags?.length > 0 && r.injuryRiskFlags.some(f => f.toLowerCase() !== "none identified") && (
               <div>
                 <div className="flex items-center gap-1.5 mb-2">
-                  <AlertTriangle className="h-3.5 w-3.5 text-red-400" />
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-red-400">Injury Risk Flags</h4>
+                  <AlertTriangle className="h-3.5 w-3.5" style={{ color: C.crimson }} />
+                  <h4 className="text-xs font-bold uppercase tracking-wider" style={{ color: C.crimson }}>Injury Risk Flags</h4>
                 </div>
                 <ul className="space-y-1">
                   {r.injuryRiskFlags.map((f, i) => (
-                    <li key={i} className="text-xs text-muted-foreground flex items-start gap-1.5" data-testid={`item-risk-${i}`}>
-                      <span className="text-red-500 mt-0.5 shrink-0">•</span>{f}
+                    <li key={i} className="text-xs text-[var(--t4)] flex items-start gap-1.5" data-testid={`item-risk-${i}`}>
+                      <span className="mt-0.5 shrink-0" style={{ color: C.crimson }}>•</span>{f}
                     </li>
                   ))}
                 </ul>
               </div>
             )}
-          </CardContent>
-        </Card>
+          </div>
+        </div>
       )}
 
       {r.recommendations?.length > 0 && (
-        <Card className="border-green-700/20 bg-green-950/10" data-testid="card-recommendations">
-          <CardContent className="p-4">
+        <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `3px solid ${C.emerald}` }} data-testid="card-recommendations">
+          <div className="p-4">
             <div className="flex items-center gap-1.5 mb-3">
-              <Lightbulb className="h-3.5 w-3.5 text-green-400" />
-              <h4 className="text-xs font-bold uppercase tracking-wider text-green-400">Coaching Recommendations</h4>
+              <Lightbulb className="h-3.5 w-3.5" style={{ color: C.emerald }} />
+              <h4 className="text-xs font-bold uppercase tracking-wider" style={{ color: C.emerald }}>Coaching Recommendations</h4>
             </div>
             <ol className="space-y-2">
               {r.recommendations.map((rec, i) => (
                 <li key={i} className="flex items-start gap-2" data-testid={`item-rec-${i}`}>
-                  <span className="text-[10px] font-black text-green-400 tabular-nums mt-0.5 shrink-0">{i + 1}.</span>
+                  <span className="text-[10px] font-black tabular-nums mt-0.5 shrink-0" style={{ color: C.emerald }}>{i + 1}.</span>
                   <p className="text-xs leading-relaxed">{rec}</p>
                 </li>
               ))}
             </ol>
-          </CardContent>
-        </Card>
+          </div>
+        </div>
       )}
 
-      <Card data-testid="card-coach-notes">
-        <CardContent className="p-4">
+      <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }} data-testid="card-coach-notes">
+        <div className="p-4">
           <div className="flex items-center justify-between mb-2">
             <h4 className="text-xs font-bold uppercase tracking-wider">Coach Notes</h4>
             {editingNotes === null && (
               <button
-                className="text-[10px] text-primary hover:underline font-medium"
+                className="text-[10px] hover:underline font-medium"
+                style={{ color: C.volt }}
                 onClick={() => setEditingNotes(report.coachNotes || "")}
                 data-testid="button-edit-notes"
               >
@@ -268,43 +330,40 @@ function AiReportView({
                 data-testid="input-coach-notes"
               />
               <div className="flex gap-2">
-                <Button
-                  size="sm"
-                  className="flex-1 h-8 text-xs"
+                <VoltBtn
+                  style={{ flex: 1, padding: "8px 12px", fontSize: 11 }}
                   onClick={() => onSaveNotes(editingNotes)}
                   disabled={isSavingNotes}
                   data-testid="button-save-notes"
                 >
                   {isSavingNotes ? "Saving..." : "Save"}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-8 text-xs"
+                </VoltBtn>
+                <GhostBtn
+                  style={{ padding: "8px 12px", fontSize: 11 }}
                   onClick={() => setEditingNotes(null)}
                   data-testid="button-cancel-notes"
                 >
                   Cancel
-                </Button>
+                </GhostBtn>
               </div>
             </div>
           ) : (
-            <p className="text-xs text-muted-foreground italic" data-testid="text-coach-notes">
+            <p className="text-xs text-[var(--t4)] italic" data-testid="text-coach-notes">
               {report.coachNotes || "No notes yet."}
             </p>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </div>
     </div>
   );
 }
 
 function StatBox({ label, value, unit, icon: Icon, color }: { label: string; value: string | number | null; unit?: string; icon: LucideIcon; color: string }) {
   return (
-    <div className="text-center p-3 rounded-xl bg-muted/20 border border-border/30">
-      <Icon className={`h-4 w-4 mx-auto mb-1 ${color}`} />
-      <p className="text-base font-bold tabular-nums">{value ?? "—"}{unit && value ? unit : ""}</p>
-      <p className="text-[9px] text-muted-foreground leading-tight">{label}</p>
+    <div className="text-center p-3 rounded-md" style={{ background: C.ink2, border: `1px solid ${C.seam}` }}>
+      <Icon className="h-4 w-4 mx-auto mb-1" style={{ color }} />
+      <p className="text-base tabular-nums" style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, color: C.t1 }}>{value ?? "—"}{unit && value ? unit : ""}</p>
+      <p className="text-[9px] leading-tight" style={{ color: C.t4 }}>{label}</p>
     </div>
   );
 }
@@ -316,7 +375,7 @@ function formatDate(date: string | null): string {
 
 function moodLabel(v: number | null): string {
   if (!v) return "—";
-  return ["", "😞", "😕", "😐", "🙂", "😄"][Math.min(5, Math.round(v))] || "—";
+  return ["", "Low", "Down", "OK", "Good", "Great"][Math.min(5, Math.round(v))] || "—";
 }
 
 const EMPTY_EXERCISE: CustomExercise = { name: "", sets: 3, reps: "8-10", rpe: 7 };
@@ -343,6 +402,7 @@ export default function CoachClientDetail() {
   const [tmCarbs, setTmCarbs] = useState("");
   const [tmFat, setTmFat] = useState("");
   const [tmMealType, setTmMealType] = useState("Lunch");
+  const [activeTab, setActiveTab] = useState<"plan" | "biometrics" | "auto-progression">("plan");
 
   const { data, isLoading, error } = useQuery<ClientDetail>({
     queryKey: ["/api/coach/clients", clientId],
@@ -498,9 +558,9 @@ export default function CoachClientDetail() {
   if (error || !data) {
     return (
       <div className="p-6 max-w-lg mx-auto text-center pt-16">
-        <Users className="h-10 w-10 text-muted-foreground mx-auto mb-3" />
-        <p className="text-sm text-muted-foreground mb-4">Client not found or not in your roster.</p>
-        <Button onClick={() => setLocation("/coach")} data-testid="button-back-coach">Back to Dashboard</Button>
+        <Users className="h-10 w-10 text-[var(--t4)] mx-auto mb-3" />
+        <p className="text-sm text-[var(--t4)] mb-4">Client not found or not in your roster.</p>
+        <VoltBtn onClick={() => setLocation("/coach")} data-testid="button-back-coach">Back to Dashboard</VoltBtn>
       </div>
     );
   }
@@ -517,187 +577,205 @@ export default function CoachClientDetail() {
   return (
     <div className="p-4 pb-24 space-y-5 max-w-lg mx-auto">
       <div className="flex items-center gap-3 pt-2">
-        <Button variant="ghost" size="icon" onClick={() => setLocation("/coach")} data-testid="button-back-coach">
-          <ArrowLeft className="h-5 w-5" />
-        </Button>
-        <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0 overflow-hidden">
+        <IconBtn onClick={() => setLocation("/coach")} data-testid="button-back-coach">
+          <ArrowLeft className="h-5 w-5" strokeWidth={1.6} />
+        </IconBtn>
+        <div className="w-10 h-10 rounded-full bg-[color-mix(in_srgb,var(--volt)_10%,transparent)] flex items-center justify-center shrink-0 overflow-hidden">
           {avatarUrl ? (
             <img src={avatarUrl} alt={displayName || "Client"} className="w-10 h-10 object-cover" loading="lazy" />
           ) : (
-            <Users className="h-5 w-5 text-primary" />
+            <Users className="h-5 w-5 text-[var(--volt)]" />
           )}
         </div>
         <div className="flex-1">
           <h1 className="text-xl font-black tracking-tight" data-testid="text-client-name">
             {displayName || profile?.name || "Client"}
           </h1>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-[var(--t4)]">
             {profile?.age && `${profile.age} yrs · `}
             {profile?.goalType?.replace("_", " ")}
           </p>
         </div>
         <div className="flex flex-col items-end gap-1">
           {pathway && PATHWAYS[pathway] && (
-            <Badge
-              variant="outline"
-              className="text-[10px] font-bold uppercase tracking-wider border-0"
-              style={{
-                backgroundColor: `${PATHWAYS[pathway].color}1F`,
-                color: PATHWAYS[pathway].color,
-              }}
-              data-testid="badge-client-pathway"
+            <Pill
+              color={PATHWAYS[pathway].color}
+              bg={`${PATHWAYS[pathway].color}1F`}
+              style={{ fontSize: 10 }}
             >
-              {PATHWAYS[pathway].label}
-            </Badge>
+              <span data-testid="badge-client-pathway">{PATHWAYS[pathway].label}</span>
+            </Pill>
           )}
           {activeProgram?.programName && (
-            <Badge variant="secondary" className="text-[10px]">
-              <Dumbbell className="h-3 w-3 mr-1" />
+            <Pill color={C.t2} bg={C.ink3} style={{ fontSize: 10, textTransform: "none", letterSpacing: 0 }}>
+              <Dumbbell className="h-3 w-3" strokeWidth={1.6} />
               {activeProgram.programName}
-            </Badge>
+            </Pill>
           )}
         </div>
       </div>
 
       {latestAdaptation && (
-        <Card className="border-amber-500/40 bg-amber-500/[0.05]" data-testid="card-client-latest-adaptation">
-          <CardContent className="p-3.5 flex items-start gap-3">
-            <div className="w-9 h-9 rounded-xl bg-amber-500/15 flex items-center justify-center shrink-0">
-              <Sparkles className="h-4 w-4 text-amber-500" />
+        <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `3px solid ${C.amber}` }} data-testid="card-client-latest-adaptation">
+          <div className="p-3.5 flex items-start gap-3">
+            <div className="w-9 h-9 rounded-md flex items-center justify-center shrink-0" style={{ background: tint(C.amber, 13) }}>
+              <Sparkles className="h-4 w-4" style={{ color: C.amber }} />
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-xs font-bold uppercase tracking-widest text-amber-500" data-testid="text-client-adaptation-label">
+              <p className="text-xs font-bold uppercase tracking-widest" style={{ color: C.amber }} data-testid="text-client-adaptation-label">
                 Today: {ADAPTED_SESSION_LABELS[latestAdaptation.type as AdaptedSessionType] || "Adapted"}
               </p>
-              <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug" data-testid="text-client-adaptation-reason">
+              <p className="text-[11px] text-[var(--t4)] mt-0.5 leading-snug" data-testid="text-client-adaptation-reason">
                 {latestAdaptation.reason}
               </p>
             </div>
-          </CardContent>
-        </Card>
+          </div>
+        </div>
       )}
 
       <div className="grid grid-cols-4 gap-2" data-testid="grid-client-stats">
-        <StatBox label="Sessions" value={stats.totalWorkouts} icon={Dumbbell} color="text-primary" />
-        <StatBox label="Avg Sleep" value={stats.avgSleep ? stats.avgSleep.toFixed(1) : null} unit="h" icon={Moon} color="text-indigo-400" />
-        <StatBox label="Avg Mood" value={stats.avgMood ? moodLabel(Math.round(stats.avgMood)) : null} icon={Heart} color="text-pink-400" />
-        <StatBox label="Calories" value={totalCaloriesToday || null} unit="cal" icon={Flame} color="text-orange-400" />
+        <StatBox label="Sessions" value={stats.totalWorkouts} icon={Dumbbell} color={C.volt} />
+        <StatBox label="Avg Sleep" value={stats.avgSleep ? stats.avgSleep.toFixed(1) : null} unit="h" icon={Moon} color={C.sapphire} />
+        <StatBox label="Avg Mood" value={stats.avgMood ? moodLabel(Math.round(stats.avgMood)) : null} icon={Heart} color={C.emerald} />
+        <StatBox label="Calories" value={totalCaloriesToday || null} unit="cal" icon={Flame} color={C.amber} />
       </div>
 
       <ClientNsvStrip clientId={clientId} />
 
-      <Tabs defaultValue="plan" className="w-full" data-testid="tabs-client-detail">
-      <TabsList className="grid grid-cols-3 w-full mb-3">
-        <TabsTrigger value="plan" data-testid="tab-plan">Plan</TabsTrigger>
-        <TabsTrigger value="biometrics" data-testid="tab-biometrics">Biometrics</TabsTrigger>
-        <TabsTrigger value="auto-progression" data-testid="tab-auto-progression">Progression</TabsTrigger>
-      </TabsList>
+      <div className="w-full" data-testid="tabs-client-detail">
+      <div className="grid grid-cols-3 gap-1.5 mb-3">
+        {(["plan","biometrics","auto-progression"] as const).map(t => {
+          const labels: Record<typeof t, string> = { plan: "Plan", biometrics: "Biometrics", "auto-progression": "Progression" };
+          const active = activeTab === t;
+          return (
+            <button
+              key={t}
+              onClick={() => setActiveTab(t)}
+              data-testid={`tab-${t}`}
+              style={{
+                background: active ? "var(--volt)" : "transparent",
+                color: active ? "var(--ink)" : "var(--t2)",
+                border: active ? "none" : "1px solid var(--seam)",
+                borderRadius: 8, padding: "8px 10px",
+                fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+                letterSpacing: "0.05em", textTransform: "uppercase",
+                fontSize: 11, cursor: "pointer",
+              }}
+            >
+              {labels[t]}
+            </button>
+          );
+        })}
+      </div>
 
-      <TabsContent value="auto-progression" className="space-y-4 mt-0">
+      {activeTab === "auto-progression" && (
+      <div className="space-y-4 mt-0">
         <ClientAutoProgression clientUserId={clientId} />
-      </TabsContent>
+      </div>
+      )}
 
-      <TabsContent value="biometrics" className="space-y-4 mt-0">
+      {activeTab === "biometrics" && (
+      <div className="space-y-4 mt-0">
         <ClientBiometricsCard clientId={clientId} />
         <ClientAssessmentsSection clientId={clientId} />
-      </TabsContent>
+      </div>
+      )}
 
-      <TabsContent value="plan" className="space-y-4 mt-0">
+      {activeTab === "plan" && (
+      <div className="space-y-4 mt-0">
       <div>
         <div className="flex items-center justify-between mb-3">
-          <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Assignments</h3>
+          <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)]">Assignments</h3>
           <div className="flex gap-2">
-            <Button size="sm" variant="outline" className="h-7 text-xs gap-1 border-blue-500/40 text-blue-400" onClick={() => setLocation("/coach/form-audit")} data-testid="button-form-audits">
-              <Sparkles className="h-3 w-3" /> Form Audits
-            </Button>
-            <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={() => setShowCustomDialog(true)} data-testid="button-assign-custom">
-              <Plus className="h-3 w-3" /> Custom
-            </Button>
-            <Button size="sm" className="h-7 text-xs gap-1 bg-primary text-primary-foreground" onClick={() => setShowProgramDialog(true)} data-testid="button-assign-program">
-              <Dumbbell className="h-3 w-3" /> Assign Program
-            </Button>
+            <GhostBtn style={{ padding: "6px 8px", fontSize: 10, borderColor: tint(C.sapphire, 40), color: C.sapphire }} onClick={() => setLocation("/coach/form-audit")} data-testid="button-form-audits">
+              <Sparkles className="h-3 w-3" strokeWidth={1.6} /> Form Audits
+            </GhostBtn>
+            <GhostBtn style={{ padding: "6px 8px", fontSize: 10 }} onClick={() => setShowCustomDialog(true)} data-testid="button-assign-custom">
+              <Plus className="h-3 w-3" strokeWidth={1.6} /> Custom
+            </GhostBtn>
+            <VoltBtn style={{ padding: "6px 10px", fontSize: 10 }} onClick={() => setShowProgramDialog(true)} data-testid="button-assign-program">
+              <Dumbbell className="h-3 w-3" strokeWidth={1.6} /> Assign Program
+            </VoltBtn>
           </div>
         </div>
 
         {activeAssignments.length > 0 ? (
           <div className="space-y-2">
             {activeAssignments.map(a => (
-              <Card key={a.id} className="border-primary/20 bg-primary/5" data-testid={`card-assignment-${a.id}`}>
-                <CardContent className="p-3.5">
+              <div key={a.id} style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `3px solid ${C.volt}` }} data-testid={`card-assignment-${a.id}`}>
+                <div className="p-3.5">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-1.5 mb-0.5">
                         {a.programId ? (
-                          <Dumbbell className="h-3.5 w-3.5 text-primary shrink-0" />
+                          <Dumbbell className="h-3.5 w-3.5 shrink-0" style={{ color: C.volt }} />
                         ) : (
-                          <ClipboardList className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+                          <ClipboardList className="h-3.5 w-3.5 shrink-0" style={{ color: C.amber }} />
                         )}
                         <p className="text-sm font-semibold truncate" data-testid={`text-assignment-name-${a.id}`}>
                           {a.programName || "Custom Workout"}
                         </p>
                       </div>
-                      {a.note && <p className="text-[10px] text-muted-foreground italic">"{a.note}"</p>}
+                      {a.note && <p className="text-[10px] text-[var(--t4)] italic">"{a.note}"</p>}
                       {a.customWorkoutJson?.exercises && (
-                        <p className="text-[10px] text-muted-foreground mt-0.5">
+                        <p className="text-[10px] text-[var(--t4)] mt-0.5">
                           {a.customWorkoutJson.exercises.length} exercise{a.customWorkoutJson.exercises.length !== 1 ? "s" : ""}
                         </p>
                       )}
-                      <p className="text-[9px] text-muted-foreground mt-1">Assigned {formatDate(a.assignedAt)}</p>
+                      <p className="text-[9px] text-[var(--t4)] mt-1">Assigned {formatDate(a.assignedAt)}</p>
                     </div>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-7 w-7 text-muted-foreground hover:text-destructive shrink-0"
+                    <IconBtn
+                      style={{ width: 28, height: 28, color: C.t4 }}
                       onClick={() => deactivateMutation.mutate(a.id)}
                       disabled={deactivateMutation.isPending}
                       data-testid={`button-remove-assignment-${a.id}`}
                     >
-                      <X className="h-3.5 w-3.5" />
-                    </Button>
+                      <X className="h-3.5 w-3.5" strokeWidth={1.6} />
+                    </IconBtn>
                   </div>
-                </CardContent>
-              </Card>
+                </div>
+              </div>
             ))}
           </div>
         ) : (
-          <p className="text-xs text-muted-foreground text-center py-3" data-testid="text-no-assignments">No active assignments — use the buttons above to assign a program or custom workout.</p>
+          <p className="text-xs text-[var(--t4)] text-center py-3" data-testid="text-no-assignments">No active assignments — use the buttons above to assign a program or custom workout.</p>
         )}
       </div>
 
       {activeProgram && (
-        <Card data-testid="card-active-program">
-          <CardContent className="p-4">
+        <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }} data-testid="card-active-program">
+          <div className="p-4">
             <div className="flex items-center justify-between mb-2">
               <h3 className="text-sm font-bold uppercase tracking-wider flex items-center gap-1.5">
-                <Dumbbell className="h-3.5 w-3.5 text-primary" /> Active Program
+                <Dumbbell className="h-3.5 w-3.5" style={{ color: C.volt }} /> Active Program
               </h3>
             </div>
             <p className="text-base font-semibold" data-testid="text-program-name">{activeProgram.programName}</p>
-            <p className="text-xs text-muted-foreground">Week {activeProgram.currentWeek} · Day {activeProgram.currentDay}</p>
-          </CardContent>
-        </Card>
+            <p className="text-xs text-[var(--t4)]">Week {activeProgram.currentWeek} · Day {activeProgram.currentDay}</p>
+          </div>
+        </div>
       )}
 
       {recentWorkouts.length > 0 && (
         <div>
-          <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-3">Recent Workouts</h3>
+          <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)] mb-3">Recent Workouts</h3>
           <div className="space-y-2">
             {recentWorkouts.slice(0, 5).map((w) => {
               const setGroup = recentSetLogs.find(sg => sg.workoutLogId === w.id);
               const completedSets = setGroup?.sets.filter(s => s.completed) ?? [];
               return (
-                <Card key={w.id} data-testid={`card-workout-${w.id}`}>
-                  <CardContent className="p-3.5 space-y-2">
+                <div key={w.id} style={{ background: C.ink2, border: `1px solid ${C.seam}` }} data-testid={`card-workout-${w.id}`}>
+                  <div className="p-3.5 space-y-2">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
-                        <Dumbbell className="h-4 w-4 text-primary" />
+                        <Dumbbell className="h-4 w-4" style={{ color: C.volt }} />
                         <div>
                           <p className="text-sm font-medium">{formatDate(w.completedAt)}</p>
-                          {w.duration && <p className="text-[10px] text-muted-foreground">{Math.round(w.duration / 60)} min</p>}
+                          {w.duration && <p className="text-[10px] text-[var(--t4)]">{Math.round(w.duration / 60)} min</p>}
                         </div>
                       </div>
                       {completedSets.length > 0 && (
-                        <span className="text-[10px] text-muted-foreground tabular-nums" data-testid={`text-sets-${w.id}`}>
+                        <span className="text-[10px] text-[var(--t4)] tabular-nums" data-testid={`text-sets-${w.id}`}>
                           {completedSets.length} sets
                         </span>
                       )}
@@ -706,21 +784,21 @@ export default function CoachClientDetail() {
                       <div className="space-y-1 pl-6">
                         {completedSets.slice(0, 4).map((s, i) => (
                           <div key={s.id} className="flex items-center gap-2 text-[11px]" data-testid={`row-set-${s.id}`}>
-                            <span className="text-muted-foreground w-4 text-right tabular-nums">{i + 1}.</span>
+                            <span className="text-[var(--t4)] w-4 text-right tabular-nums">{i + 1}.</span>
                             <span className="font-medium tabular-nums">
                               {s.weight ? `${s.weight} lbs` : "BW"} × {s.reps ?? "—"} reps
                             </span>
-                            {s.rpe && <span className="text-muted-foreground">RPE {s.rpe}</span>}
+                            {s.rpe && <span className="text-[var(--t4)]">RPE {s.rpe}</span>}
                           </div>
                         ))}
                         {completedSets.length > 4 && (
-                          <p className="text-[10px] text-muted-foreground pl-4">+{completedSets.length - 4} more sets</p>
+                          <p className="text-[10px] text-[var(--t4)] pl-4">+{completedSets.length - 4} more sets</p>
                         )}
                       </div>
                     )}
-                    {w.notes && <p className="text-[10px] text-muted-foreground pl-6 italic">{w.notes}</p>}
-                  </CardContent>
-                </Card>
+                    {w.notes && <p className="text-[10px] text-[var(--t4)] pl-6 italic">{w.notes}</p>}
+                  </div>
+                </div>
               );
             })}
           </div>
@@ -729,37 +807,37 @@ export default function CoachClientDetail() {
 
       {recentCheckIns.length > 0 && (
         <div>
-          <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-3">Recovery Check-ins</h3>
+          <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)] mb-3">Recovery Check-ins</h3>
           <div className="space-y-2">
             {recentCheckIns.slice(0, 5).map((c) => (
-              <Card key={c.id} data-testid={`card-checkin-${c.id}`}>
-                <CardContent className="p-3.5">
+              <div key={c.id} style={{ background: C.ink2, border: `1px solid ${C.seam}` }} data-testid={`card-checkin-${c.id}`}>
+                <div className="p-3.5">
                   <div className="flex items-center justify-between mb-1">
-                    <p className="text-xs text-muted-foreground">{formatDate(c.recordedAt)}</p>
-                    {c.mood && <span className="text-base">{moodLabel(c.mood)}</span>}
+                    <p className="text-xs text-[var(--t4)]">{formatDate(c.recordedAt)}</p>
+                    {c.mood && <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: C.t3 }}>{moodLabel(c.mood)}</span>}
                   </div>
                   <div className="grid grid-cols-3 gap-2 text-center">
                     {c.sleepHours != null && (
                       <div>
                         <p className="text-sm font-bold tabular-nums">{c.sleepHours}h</p>
-                        <p className="text-[9px] text-muted-foreground">Sleep</p>
+                        <p className="text-[9px] text-[var(--t4)]">Sleep</p>
                       </div>
                     )}
                     {c.stressLevel != null && (
                       <div>
                         <p className="text-sm font-bold tabular-nums">{c.stressLevel}/10</p>
-                        <p className="text-[9px] text-muted-foreground">Stress</p>
+                        <p className="text-[9px] text-[var(--t4)]">Stress</p>
                       </div>
                     )}
                     {c.sorenessLevel != null && (
                       <div>
                         <p className="text-sm font-bold tabular-nums">{c.sorenessLevel}/10</p>
-                        <p className="text-[9px] text-muted-foreground">Soreness</p>
+                        <p className="text-[9px] text-[var(--t4)]">Soreness</p>
                       </div>
                     )}
                   </div>
-                </CardContent>
-              </Card>
+                </div>
+              </div>
             ))}
           </div>
         </div>
@@ -767,13 +845,13 @@ export default function CoachClientDetail() {
 
       {recentBodyComp.length > 0 && (
         <div>
-          <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-3">Body Composition</h3>
-          <Card>
-            <CardContent className="p-4">
+          <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)] mb-3">Body Composition</h3>
+          <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }}>
+            <div className="p-4">
               <div className="space-y-2">
                 {recentBodyComp.slice(0, 3).map((b) => (
                   <div key={b.id} className="flex items-center justify-between" data-testid={`row-bodycomp-${b.id}`}>
-                    <p className="text-xs text-muted-foreground">{formatDate(b.recordedAt)}</p>
+                    <p className="text-xs text-[var(--t4)]">{formatDate(b.recordedAt)}</p>
                     <div className="flex gap-4">
                       {b.weight && (
                         <div className="text-right">
@@ -783,107 +861,106 @@ export default function CoachClientDetail() {
                       {b.bodyFatPercent && (
                         <div className="text-right">
                           <p className="text-sm font-bold tabular-nums">{b.bodyFatPercent}%</p>
-                          <p className="text-[9px] text-muted-foreground">BF%</p>
+                          <p className="text-[9px] text-[var(--t4)]">BF%</p>
                         </div>
                       )}
                     </div>
                   </div>
                 ))}
               </div>
-            </CardContent>
-          </Card>
+            </div>
+          </div>
         </div>
       )}
 
       <div>
         <div className="flex items-center justify-between mb-3">
-          <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Recent Nutrition</h3>
-          <Button size="sm" variant="outline" onClick={() => setTrainerMealOpen(true)} data-testid="button-trainer-log-meal">
-            <Plus className="h-3 w-3" />Log meal
-          </Button>
+          <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)]">Recent Nutrition</h3>
+          <GhostBtn style={{ padding: "6px 10px", fontSize: 11 }} onClick={() => setTrainerMealOpen(true)} data-testid="button-trainer-log-meal">
+            <Plus className="h-3 w-3" strokeWidth={1.6} />Log meal
+          </GhostBtn>
         </div>
         {recentNutrition.length > 0 ? (
-          <Card>
-            <CardContent className="p-4">
+          <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }}>
+            <div className="p-4">
               <div className="space-y-2">
                 {recentNutrition.slice(0, 5).map((n) => (
                   <div key={n.id} className="flex items-center justify-between" data-testid={`row-nutrition-${n.id}`}>
                     <div>
                       <p className="text-xs font-medium">{n.foodName}</p>
-                      <p className="text-[10px] text-muted-foreground">{n.logDate}</p>
+                      <p className="text-[10px] text-[var(--t4)]">{n.logDate}</p>
                     </div>
                     <div className="text-right">
                       <p className="text-xs font-bold tabular-nums">{n.calories} kcal</p>
-                      {n.proteinG && <p className="text-[9px] text-muted-foreground">{n.proteinG}g protein</p>}
+                      {n.proteinG && <p className="text-[9px] text-[var(--t4)]">{n.proteinG}g protein</p>}
                     </div>
                   </div>
                 ))}
               </div>
-            </CardContent>
-          </Card>
+            </div>
+          </div>
         ) : (
-          <Card><CardContent className="p-4 text-xs text-muted-foreground text-center">No nutrition logged yet.</CardContent></Card>
+          <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }}><div className="p-4 text-xs text-[var(--t4)] text-center">No nutrition logged yet.</div></div>
         )}
       </div>
 
       {pastAssignments.length > 0 && (
         <div>
-          <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-3">Assignment History</h3>
+          <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)] mb-3">Assignment History</h3>
           <div className="space-y-2">
             {pastAssignments.slice(0, 5).map(a => (
-              <Card key={a.id} className="opacity-70" data-testid={`card-past-assignment-${a.id}`}>
-                <CardContent className="p-3 flex items-center gap-2">
-                  <div className="w-6 h-6 rounded-full bg-muted flex items-center justify-center shrink-0">
-                    {a.programId ? <Dumbbell className="h-3 w-3 text-muted-foreground" /> : <ClipboardList className="h-3 w-3 text-muted-foreground" />}
+              <div key={a.id} className="opacity-70" style={{ background: C.ink2, border: `1px solid ${C.seam}` }} data-testid={`card-past-assignment-${a.id}`}>
+                <div className="p-3 flex items-center gap-2">
+                  <div className="w-6 h-6 rounded-md flex items-center justify-center shrink-0" style={{ background: C.ink3 }}>
+                    {a.programId ? <Dumbbell className="h-3 w-3 text-[var(--t4)]" /> : <ClipboardList className="h-3 w-3 text-[var(--t4)]" />}
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-xs font-medium truncate">{a.programName || "Custom Workout"}</p>
-                    {a.note && <p className="text-[10px] text-muted-foreground italic truncate">"{a.note}"</p>}
+                    {a.note && <p className="text-[10px] text-[var(--t4)] italic truncate">"{a.note}"</p>}
                   </div>
-                  <p className="text-[9px] text-muted-foreground shrink-0">{formatDate(a.assignedAt)}</p>
-                </CardContent>
-              </Card>
+                  <p className="text-[9px] text-[var(--t4)] shrink-0">{formatDate(a.assignedAt)}</p>
+                </div>
+              </div>
             ))}
           </div>
         </div>
       )}
 
       {recentWorkouts.length === 0 && recentCheckIns.length === 0 && recentBodyComp.length === 0 && (
-        <Card data-testid="card-no-data">
-          <CardContent className="p-8 text-center">
-            <BarChart2 className="h-10 w-10 text-muted-foreground mx-auto mb-3" />
+        <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }} data-testid="card-no-data">
+          <div className="p-8 text-center">
+            <BarChart2 className="h-10 w-10 text-[var(--t4)] mx-auto mb-3" />
             <p className="text-sm font-medium mb-1">No data yet</p>
-            <p className="text-xs text-muted-foreground">This client hasn't logged any activity yet. Share the app with them to get started.</p>
-          </CardContent>
-        </Card>
+            <p className="text-xs text-[var(--t4)]">This client hasn't logged any activity yet. Share the app with them to get started.</p>
+          </div>
+        </div>
       )}
 
       <div data-testid="section-ai-insights">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
-            <Brain className="h-4 w-4 text-purple-400" />
-            <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground">AI Insights</h3>
+            <Brain className="h-4 w-4" style={{ color: C.orchid }} />
+            <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)]">AI Insights</h3>
           </div>
-          <Button
-            size="sm"
-            className="h-7 text-xs gap-1 bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-bold"
+          <VoltBtn
+            style={{ padding: "6px 10px", fontSize: 10 }}
             onClick={() => generateReportMutation.mutate()}
             disabled={generateReportMutation.isPending}
             data-testid="button-generate-ai-report"
           >
-            <Sparkles className="h-3 w-3" />
+            <Sparkles className="h-3 w-3" strokeWidth={1.6} />
             {generateReportMutation.isPending ? "Analyzing..." : "Generate Analysis"}
-          </Button>
+          </VoltBtn>
         </div>
 
         {generateReportMutation.isPending && (
-          <Card className="border-purple-700/30 bg-purple-950/20" data-testid="card-ai-loading">
-            <CardContent className="p-6 text-center space-y-3">
-              <Brain className="h-8 w-8 text-purple-400 mx-auto animate-pulse" />
+          <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `3px solid ${C.orchid}` }} data-testid="card-ai-loading">
+            <div className="p-6 text-center space-y-3">
+              <div className="flex justify-center"><Dots color={C.orchid} /></div>
               <p className="text-sm font-medium">Analyzing 4 weeks of training data...</p>
-              <p className="text-xs text-muted-foreground">GPT-4o is reviewing workouts, recovery, and nutrition</p>
-            </CardContent>
-          </Card>
+              <p className="text-xs text-[var(--t4)]">GPT-4o is reviewing workouts, recovery, and nutrition</p>
+            </div>
+          </div>
         )}
 
         {selectedReport && !generateReportMutation.isPending && (
@@ -898,12 +975,13 @@ export default function CoachClientDetail() {
         )}
 
         {!selectedReport && !generateReportMutation.isPending && aiReports && aiReports.length > 0 && (
-          <Card className="border-dashed border-border/50" data-testid="card-no-selected-report">
-            <CardContent className="p-4 text-center">
-              <p className="text-xs text-muted-foreground">
+          <div style={{ background: C.ink2, border: `1px dashed ${C.seam}` }} data-testid="card-no-selected-report">
+            <div className="p-4 text-center">
+              <p className="text-xs text-[var(--t4)]">
                 {aiReports.length} past report{aiReports.length !== 1 ? "s" : ""} available.{" "}
                 <button
-                  className="text-purple-400 hover:underline font-medium"
+                  className="hover:underline font-medium"
+                  style={{ color: C.orchid }}
                   onClick={() => { setShowReportHistory(true); }}
                   data-testid="button-view-history"
                 >
@@ -911,23 +989,23 @@ export default function CoachClientDetail() {
                 </button>
                 {" "}or generate a new analysis.
               </p>
-            </CardContent>
-          </Card>
+            </div>
+          </div>
         )}
 
         {!selectedReport && !generateReportMutation.isPending && (!aiReports || aiReports.length === 0) && (
-          <Card className="border-dashed border-purple-900/40 bg-purple-950/10" data-testid="card-ai-empty">
-            <CardContent className="p-5 text-center space-y-2">
-              <Sparkles className="h-6 w-6 text-purple-400/60 mx-auto" />
-              <p className="text-xs text-muted-foreground">No reports yet. Generate an AI analysis to get personalized coaching insights for this client.</p>
-            </CardContent>
-          </Card>
+          <div style={{ background: C.ink2, border: `1px dashed ${C.seam}` }} data-testid="card-ai-empty">
+            <div className="p-5 text-center space-y-2">
+              <Sparkles className="h-6 w-6 mx-auto" style={{ color: tint(C.orchid, 60) }} />
+              <p className="text-xs text-[var(--t4)]">No reports yet. Generate an AI analysis to get personalized coaching insights for this client.</p>
+            </div>
+          </div>
         )}
 
         {aiReports && aiReports.length > 0 && (
           <div className="mt-3">
             <button
-              className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-muted-foreground hover:text-foreground transition-colors"
+              className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-[var(--t4)] hover:text-[var(--t1)] transition-colors"
               onClick={() => setShowReportHistory(!showReportHistory)}
               data-testid="button-toggle-report-history"
             >
@@ -939,7 +1017,11 @@ export default function CoachClientDetail() {
                 {aiReports.map(r => (
                   <button
                     key={r.id}
-                    className={`w-full text-left p-3 rounded-xl border transition-colors flex items-center justify-between ${selectedReport?.id === r.id ? "border-purple-600 bg-purple-950/30" : "border-border/40 hover:border-border"}`}
+                    className="w-full text-left p-3 rounded-md transition-colors flex items-center justify-between hover-elevate"
+                    style={{
+                      background: selectedReport?.id === r.id ? tint(C.orchid, 13) : C.ink2,
+                      border: `1px solid ${selectedReport?.id === r.id ? C.orchid : C.seam}`,
+                    }}
                     onClick={() => { setSelectedReport(r); setEditingNotes(null); }}
                     data-testid={`button-select-report-${r.id}`}
                   >
@@ -947,9 +1029,9 @@ export default function CoachClientDetail() {
                       <p className="text-xs font-semibold">
                         {r.generatedAt ? new Date(r.generatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "Report"}
                       </p>
-                      {r.coachNotes && <p className="text-[10px] text-muted-foreground truncate max-w-[200px] italic">"{r.coachNotes}"</p>}
+                      {r.coachNotes && <p className="text-[10px] text-[var(--t4)] truncate max-w-[200px] italic">"{r.coachNotes}"</p>}
                     </div>
-                    <Brain className="h-4 w-4 text-purple-400 shrink-0" />
+                    <Brain className="h-4 w-4 shrink-0" style={{ color: C.orchid }} />
                   </button>
                 ))}
               </div>
@@ -969,21 +1051,25 @@ export default function CoachClientDetail() {
                 <button
                   key={p.id}
                   onClick={() => setSelectedProgramId(selectedProgramId === p.id ? null : p.id)}
-                  className={`w-full text-left p-3 rounded-xl border transition-colors ${selectedProgramId === p.id ? "border-primary bg-primary/10" : "border-border/50 hover:border-border"}`}
+                  className="w-full text-left p-3 rounded-md transition-colors hover-elevate"
+                  style={{
+                    background: selectedProgramId === p.id ? tint(C.volt, 13) : C.ink2,
+                    border: `1px solid ${selectedProgramId === p.id ? C.volt : C.seam}`,
+                  }}
                   data-testid={`button-select-program-${p.id}`}
                 >
                   <div className="flex items-center justify-between">
                     <div>
                       <p className="text-sm font-semibold">{p.name}</p>
-                      <p className="text-[10px] text-muted-foreground">{p.totalWeeks} weeks · {p.daysPerWeek}x/week</p>
+                      <p className="text-[10px] text-[var(--t4)]">{p.totalWeeks} weeks · {p.daysPerWeek}x/week</p>
                     </div>
-                    {selectedProgramId === p.id && <CheckCircle2 className="h-4 w-4 text-primary shrink-0" />}
+                    {selectedProgramId === p.id && <CheckCircle2 className="h-4 w-4 shrink-0" style={{ color: C.volt }} />}
                   </div>
                 </button>
               ))}
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="assign-note" className="text-xs">Coach Note (optional)</Label>
+              <FormLabel htmlFor="assign-note" className="text-xs">Coach Note (optional)</FormLabel>
               <Textarea
                 id="assign-note"
                 value={assignNote}
@@ -994,14 +1080,14 @@ export default function CoachClientDetail() {
                 data-testid="input-assign-note"
               />
             </div>
-            <Button
-              className="w-full bg-primary text-primary-foreground font-bold"
+            <VoltBtn
+              style={{ width: "100%" }}
               onClick={() => assignProgramMutation.mutate()}
               disabled={!selectedProgramId || assignProgramMutation.isPending}
               data-testid="button-confirm-assign-program"
             >
               {assignProgramMutation.isPending ? "Assigning..." : "Assign Program"}
-            </Button>
+            </VoltBtn>
           </div>
         </DialogContent>
       </Dialog>
@@ -1014,19 +1100,17 @@ export default function CoachClientDetail() {
           <div className="space-y-4">
             <div className="space-y-3">
               {customExercises.map((ex, i) => (
-                <div key={i} className="p-3 rounded-xl border border-border/50 space-y-2" data-testid={`form-exercise-${i}`}>
+                <div key={i} className="p-3 rounded-xl border border-[var(--seam)]/50 space-y-2" data-testid={`form-exercise-${i}`}>
                   <div className="flex items-center justify-between">
-                    <Label className="text-xs font-bold">Exercise {i + 1}</Label>
+                    <FormLabel className="text-xs font-bold">Exercise {i + 1}</FormLabel>
                     {customExercises.length > 1 && (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-6 w-6 text-muted-foreground"
+                      <IconBtn
+                        style={{ width: 24, height: 24, color: C.t4 }}
                         onClick={() => setCustomExercises(prev => prev.filter((_, idx) => idx !== i))}
                         data-testid={`button-remove-exercise-${i}`}
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
+                        <Trash2 className="h-3.5 w-3.5" strokeWidth={1.6} />
+                      </IconBtn>
                     )}
                   </div>
                   <Input
@@ -1038,7 +1122,7 @@ export default function CoachClientDetail() {
                   />
                   <div className="grid grid-cols-3 gap-2">
                     <div>
-                      <Label className="text-[10px] text-muted-foreground">Sets</Label>
+                      <FormLabel className="text-[10px] text-[var(--t4)]">Sets</FormLabel>
                       <Input
                         type="number"
                         value={ex.sets}
@@ -1050,7 +1134,7 @@ export default function CoachClientDetail() {
                       />
                     </div>
                     <div>
-                      <Label className="text-[10px] text-muted-foreground">Reps</Label>
+                      <FormLabel className="text-[10px] text-[var(--t4)]">Reps</FormLabel>
                       <Input
                         value={ex.reps}
                         onChange={e => updateCustomExercise(i, "reps", e.target.value)}
@@ -1060,7 +1144,7 @@ export default function CoachClientDetail() {
                       />
                     </div>
                     <div>
-                      <Label className="text-[10px] text-muted-foreground">RPE</Label>
+                      <FormLabel className="text-[10px] text-[var(--t4)]">RPE</FormLabel>
                       <Input
                         type="number"
                         value={ex.rpe}
@@ -1074,18 +1158,16 @@ export default function CoachClientDetail() {
                   </div>
                 </div>
               ))}
-              <Button
-                variant="outline"
-                size="sm"
-                className="w-full"
+              <GhostBtn
+                style={{ width: "100%" }}
                 onClick={() => setCustomExercises(prev => [...prev, { ...EMPTY_EXERCISE }])}
                 data-testid="button-add-exercise"
               >
-                <Plus className="h-3.5 w-3.5 mr-1.5" /> Add Exercise
-              </Button>
+                <Plus className="h-3.5 w-3.5" strokeWidth={1.6} /> Add Exercise
+              </GhostBtn>
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="custom-note" className="text-xs">Coach Note (optional)</Label>
+              <FormLabel htmlFor="custom-note" className="text-xs">Coach Note (optional)</FormLabel>
               <Textarea
                 id="custom-note"
                 value={customNote}
@@ -1096,14 +1178,14 @@ export default function CoachClientDetail() {
                 data-testid="input-custom-note"
               />
             </div>
-            <Button
-              className="w-full bg-primary text-primary-foreground font-bold"
+            <VoltBtn
+              style={{ width: "100%" }}
               onClick={() => assignCustomMutation.mutate()}
               disabled={assignCustomMutation.isPending || !customExercises.some(e => e.name.trim())}
               data-testid="button-confirm-assign-custom"
             >
               {assignCustomMutation.isPending ? "Assigning..." : "Assign Workout"}
-            </Button>
+            </VoltBtn>
           </div>
         </DialogContent>
       </Dialog>
@@ -1112,33 +1194,34 @@ export default function CoachClientDetail() {
         <DialogContent className="max-w-md">
           <DialogHeader><DialogTitle>Log meal for {displayName}</DialogTitle></DialogHeader>
           <div className="space-y-3">
-            <p className="text-xs text-muted-foreground">This meal will appear in the client's nutrition feed marked "Trainer logged".</p>
-            <div><Label htmlFor="tm-name">Food</Label><Input id="tm-name" value={tmName} onChange={(e) => setTmName(e.target.value)} data-testid="input-trainer-meal-name" /></div>
+            <p className="text-xs text-[var(--t4)]">This meal will appear in the client's nutrition feed marked "Trainer logged".</p>
+            <div><FormLabel htmlFor="tm-name">Food</FormLabel><Input id="tm-name" value={tmName} onChange={(e) => setTmName(e.target.value)} data-testid="input-trainer-meal-name" /></div>
             <div className="grid grid-cols-2 gap-2">
-              <div><Label htmlFor="tm-cal">Calories</Label><Input id="tm-cal" type="number" value={tmCalories} onChange={(e) => setTmCalories(e.target.value)} data-testid="input-trainer-meal-calories" /></div>
+              <div><FormLabel htmlFor="tm-cal">Calories</FormLabel><Input id="tm-cal" type="number" value={tmCalories} onChange={(e) => setTmCalories(e.target.value)} data-testid="input-trainer-meal-calories" /></div>
               <div>
-                <Label htmlFor="tm-meal">Meal</Label>
-                <select id="tm-meal" value={tmMealType} onChange={(e) => setTmMealType(e.target.value)} className="w-full rounded-md border bg-background px-3 py-2 text-sm" data-testid="select-trainer-meal-type">
+                <FormLabel htmlFor="tm-meal">Meal</FormLabel>
+                <select id="tm-meal" value={tmMealType} onChange={(e) => setTmMealType(e.target.value)} className="w-full rounded-md border bg-[var(--ink)] px-3 py-2 text-sm" data-testid="select-trainer-meal-type">
                   {["Breakfast","Lunch","Dinner","Snack"].map(m => <option key={m} value={m}>{m}</option>)}
                 </select>
               </div>
-              <div><Label htmlFor="tm-p">Protein g</Label><Input id="tm-p" type="number" value={tmProtein} onChange={(e) => setTmProtein(e.target.value)} data-testid="input-trainer-meal-protein" /></div>
-              <div><Label htmlFor="tm-c">Carbs g</Label><Input id="tm-c" type="number" value={tmCarbs} onChange={(e) => setTmCarbs(e.target.value)} data-testid="input-trainer-meal-carbs" /></div>
-              <div><Label htmlFor="tm-f">Fat g</Label><Input id="tm-f" type="number" value={tmFat} onChange={(e) => setTmFat(e.target.value)} data-testid="input-trainer-meal-fat" /></div>
+              <div><FormLabel htmlFor="tm-p">Protein g</FormLabel><Input id="tm-p" type="number" value={tmProtein} onChange={(e) => setTmProtein(e.target.value)} data-testid="input-trainer-meal-protein" /></div>
+              <div><FormLabel htmlFor="tm-c">Carbs g</FormLabel><Input id="tm-c" type="number" value={tmCarbs} onChange={(e) => setTmCarbs(e.target.value)} data-testid="input-trainer-meal-carbs" /></div>
+              <div><FormLabel htmlFor="tm-f">Fat g</FormLabel><Input id="tm-f" type="number" value={tmFat} onChange={(e) => setTmFat(e.target.value)} data-testid="input-trainer-meal-fat" /></div>
             </div>
           </div>
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" onClick={() => setTrainerMealOpen(false)}>Cancel</Button>
-            <Button
+            <GhostBtn onClick={() => setTrainerMealOpen(false)}>Cancel</GhostBtn>
+            <VoltBtn
               onClick={() => trainerLogMealMutation.mutate()}
               disabled={!tmName || !tmCalories || trainerLogMealMutation.isPending}
               data-testid="button-trainer-meal-submit"
-            >Log meal</Button>
+            >Log meal</VoltBtn>
           </div>
         </DialogContent>
       </Dialog>
-      </TabsContent>
-      </Tabs>
+      </div>
+      )}
+      </div>
     </div>
   );
 }
@@ -1156,10 +1239,10 @@ interface ClientProgressionRow {
 }
 
 function clientConfTone(c: number) {
-  if (c >= 92) return { ring: "border-green-500/40", text: "text-green-400", btn: "bg-green-500 hover:bg-green-500/90 text-black" };
-  if (c >= 80) return { ring: "border-primary/40", text: "text-primary", btn: "bg-primary hover:bg-primary/90 text-primary-foreground" };
-  if (c >= 70) return { ring: "border-amber-500/40", text: "text-amber-400", btn: "bg-amber-500 hover:bg-amber-500/90 text-black" };
-  return { ring: "border-muted/40", text: "text-muted-foreground", btn: "bg-muted hover:bg-muted/90 text-foreground" };
+  if (c >= 92) return { color: C.emerald };
+  if (c >= 80) return { color: C.volt };
+  if (c >= 70) return { color: C.amber };
+  return { color: C.t4 };
 }
 
 function ClientAutoProgression({ clientUserId }: { clientUserId: string }) {
@@ -1202,53 +1285,52 @@ function ClientAutoProgression({ clientUserId }: { clientUserId: string }) {
   return (
     <div data-testid="section-client-auto-progression">
       <div className="flex items-center justify-between mb-3">
-        <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground inline-flex items-center gap-1.5">
-          <Sparkles className="h-3 w-3 text-primary" /> Auto-Progression
+        <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)] inline-flex items-center gap-1.5">
+          <Sparkles className="h-3 w-3" style={{ color: C.volt }} /> Auto-Progression
         </h3>
         {list.length > 1 && (
-          <Button
-            size="sm"
-            className="h-7 text-xs gap-1 bg-primary text-primary-foreground"
+          <VoltBtn
+            style={{ padding: "6px 10px", fontSize: 10 }}
             onClick={() => bulk.mutate()}
             disabled={bulk.isPending}
             data-testid="button-bulk-approve-client"
           >
-            <Check className="h-3 w-3" /> Approve all
-          </Button>
+            <Check className="h-3 w-3" strokeWidth={1.6} /> Approve all
+          </VoltBtn>
         )}
       </div>
-      <Card className="border-primary/20 bg-primary/[0.04] mb-3">
-        <CardContent className="p-3 text-[12px] text-muted-foreground leading-relaxed">
+      <div className="mb-3" style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `3px solid ${C.volt}` }}>
+        <div className="p-3 text-[12px] text-[var(--t4)] leading-relaxed">
           Based on the latest RPE data, VOLT AI proposes the following progressions. Approve to push to this client's next session.
-        </CardContent>
-      </Card>
+        </div>
+      </div>
       {suggestionsQuery.isLoading ? (
-        <div className="text-xs text-muted-foreground">Loading…</div>
+        <div className="text-xs text-[var(--t4)]"><Dots /></div>
       ) : list.length === 0 ? (
-        <Card className="border-dashed border-border/60 bg-card/40">
-          <CardContent className="p-4 text-center text-xs text-muted-foreground">
+        <div style={{ background: C.ink2, border: `1px dashed ${C.seam}` }}>
+          <div className="p-4 text-center text-xs text-[var(--t4)]">
             No pending progression suggestions for this client.
-          </CardContent>
-        </Card>
+          </div>
+        </div>
       ) : (
         <div className="space-y-2">
           {list.map(s => {
             const tone = clientConfTone(s.confidence);
             return (
-              <Card key={s.id} className={`bg-card border ${tone.ring}`} data-testid={`card-client-suggestion-${s.id}`}>
-                <CardContent className="p-3 space-y-2">
+              <div key={s.id} style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `3px solid ${tone.color}` }} data-testid={`card-client-suggestion-${s.id}`}>
+                <div className="p-3 space-y-2">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="text-[13px] font-bold text-foreground">{s.liftLabel}</div>
-                      <div className={`text-[12px] ${tone.text} mt-0.5`}>
+                      <div className="text-[13px] font-bold" style={{ color: C.t1 }}>{s.liftLabel}</div>
+                      <div className="text-[12px] mt-0.5" style={{ color: tone.color }}>
                         {s.currentWeight ?? "—"} → {s.proposedWeight ?? "—"} lbs ({s.proposedReps} reps)
-                        {s.edited && <span className="ml-2 text-[10px] uppercase text-muted-foreground">edited</span>}
+                        {s.edited && <span className="ml-2 text-[10px] uppercase text-[var(--t4)]">edited</span>}
                       </div>
-                      <div className="text-[11px] text-muted-foreground italic mt-1">{s.reasoning}</div>
+                      <div className="text-[11px] text-[var(--t4)] italic mt-1">{s.reasoning}</div>
                     </div>
                     <div className="text-right shrink-0">
-                      <div className={`text-[11px] font-bold ${tone.text}`}>{s.confidence}%</div>
-                      <div className="text-[9px] text-muted-foreground">confidence</div>
+                      <Num size={18} color={tone.color}>{s.confidence}</Num>
+                      <div className="text-[9px] text-[var(--t4)]">confidence</div>
                     </div>
                   </div>
                   <div className="flex gap-1.5">
@@ -1256,21 +1338,23 @@ function ClientAutoProgression({ clientUserId }: { clientUserId: string }) {
                       onClick={() => approve.mutate(s.id)}
                       disabled={approve.isPending}
                       data-testid={`button-client-approve-${s.id}`}
-                      className={`flex-1 ${tone.btn} rounded-md text-[11px] font-bold py-1.5 disabled:opacity-50`}
+                      className="flex-1 rounded-md text-[11px] font-bold py-1.5 disabled:opacity-50 inline-flex items-center justify-center gap-1.5 hover-elevate"
+                      style={{ background: tone.color, color: C.ink, fontFamily: "'Rajdhani',sans-serif", letterSpacing: "0.05em", textTransform: "uppercase" }}
                     >
-                      ✓ APPROVE
+                      <Check className="h-3 w-3" /> Approve
                     </button>
                     <button
                       onClick={() => dismiss.mutate(s.id)}
                       disabled={dismiss.isPending}
                       data-testid={`button-client-dismiss-${s.id}`}
-                      className="border border-border rounded-md text-[11px] text-muted-foreground px-2.5 py-1.5 hover-elevate"
+                      className="rounded-md text-[11px] px-2.5 py-1.5 hover-elevate inline-flex items-center justify-center"
+                      style={{ border: `1px solid ${C.seam}`, color: C.t3, background: "transparent" }}
                     >
-                      ✕
+                      <X className="h-3 w-3" />
                     </button>
                   </div>
-                </CardContent>
-              </Card>
+                </div>
+              </div>
             );
           })}
         </div>
@@ -1302,23 +1386,24 @@ function ClientNsvStrip({ clientId }: { clientId: string }) {
   if (!data || data.length === 0) return null;
 
   return (
-    <Card className="border-amber-500/30 bg-gradient-to-br from-amber-950/20 to-transparent" data-testid="card-client-nsvs">
-      <CardContent className="p-3 space-y-2">
+    <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `3px solid ${C.amber}` }} data-testid="card-client-nsvs">
+      <div className="p-3 space-y-2">
         <div className="flex items-center gap-2">
-          <Trophy className="h-3.5 w-3.5 text-amber-400" />
-          <h3 className="text-[11px] font-bold uppercase tracking-widest text-amber-400">Recent Wins</h3>
-          <span className="text-[10px] text-muted-foreground ml-auto" data-testid="text-nsv-count">{data.length}</span>
+          <Trophy className="h-3.5 w-3.5" style={{ color: C.amber }} />
+          <h3 className="text-[11px] font-bold uppercase tracking-widest" style={{ color: C.amber }}>Recent Wins</h3>
+          <span className="text-[10px] text-[var(--t4)] ml-auto" data-testid="text-nsv-count">{data.length}</span>
         </div>
         <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
           {data.slice(0, 8).map(nsv => (
             <div
               key={nsv.id}
-              className="shrink-0 w-44 rounded-md border border-border/40 bg-card/60 p-2.5"
+              className="shrink-0 w-44 rounded-md p-2.5"
+              style={{ background: C.ink3, border: `1px solid ${C.seam}` }}
               data-testid={`card-client-nsv-${nsv.id}`}
             >
               <div className="flex items-center gap-1 mb-1">
-                <Sparkles className="h-3 w-3 text-amber-400 shrink-0" />
-                <span className="text-[9px] font-bold uppercase tracking-wider text-amber-400/80 truncate">
+                <Sparkles className="h-3 w-3 shrink-0" style={{ color: C.amber }} />
+                <span className="text-[9px] font-bold uppercase tracking-wider truncate" style={{ color: tint(C.amber, 80) }}>
                   {nsv.type.replace(/_/g, " ")}
                 </span>
               </div>
@@ -1326,13 +1411,13 @@ function ClientNsvStrip({ clientId }: { clientId: string }) {
                 {nsv.title}
               </p>
               {nsv.description && (
-                <p className="text-[10px] text-muted-foreground mt-1 leading-snug line-clamp-2">{nsv.description}</p>
+                <p className="text-[10px] text-[var(--t4)] mt-1 leading-snug line-clamp-2">{nsv.description}</p>
               )}
             </div>
           ))}
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   );
 }
 
@@ -1373,9 +1458,9 @@ function ClientBiometricsCard({ clientId }: { clientId: string }) {
 
   if (isLoading) {
     return (
-      <Card data-testid="card-biometrics-loading">
-        <CardContent className="p-4 text-xs text-muted-foreground">Loading biometrics…</CardContent>
-      </Card>
+      <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }} data-testid="card-biometrics-loading">
+        <div className="p-4 text-xs text-[var(--t4)] inline-flex items-center gap-2"><Dots /> Loading biometrics…</div>
+      </div>
     );
   }
 
@@ -1384,17 +1469,17 @@ function ClientBiometricsCard({ clientId }: { clientId: string }) {
 
   if (!latest) {
     return (
-      <Card data-testid="card-biometrics-empty">
-        <CardContent className="p-4">
+      <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }} data-testid="card-biometrics-empty">
+        <div className="p-4">
           <div className="flex items-center gap-1.5 mb-2">
-            <Heart className="h-3.5 w-3.5 text-pink-400" />
+            <Heart className="h-3.5 w-3.5" style={{ color: C.sapphire }} />
             <h4 className="text-xs font-bold uppercase tracking-wider">Biometrics</h4>
           </div>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-[var(--t4)]">
             No wearable data yet. Ask this athlete to connect Garmin, WHOOP, or Apple Health on their Connections page.
           </p>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
     );
   }
 
@@ -1412,11 +1497,11 @@ function ClientBiometricsCard({ clientId }: { clientId: string }) {
   }
 
   const Stat = ({ label, value, suffix, testId }: { label: string; value: number | null; suffix: string; testId: string }) => (
-    <div className="rounded-md border border-border/50 p-2.5">
-      <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{label}</div>
-      <div className="text-lg font-black tabular-nums" data-testid={testId}>
+    <div className="rounded-md p-2.5" style={{ background: C.ink3, border: `1px solid ${C.seam}` }}>
+      <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--t4)]">{label}</div>
+      <div className="tabular-nums" data-testid={testId} style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 18, color: C.t1 }}>
         {value != null ? value.toFixed(suffix === "ms" || suffix === "%" || suffix === "bpm" ? 0 : 1) : "—"}
-        {value != null && <span className="text-xs font-medium text-muted-foreground ml-1">{suffix}</span>}
+        {value != null && <span className="text-xs font-medium text-[var(--t4)] ml-1">{suffix}</span>}
       </div>
     </div>
   );
@@ -1437,14 +1522,14 @@ function ClientBiometricsCard({ clientId }: { clientId: string }) {
   const trendRange = Math.max(1, trendMax - trendMin);
 
   return (
-    <Card data-testid="card-biometrics">
-      <CardContent className="p-4">
+    <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }} data-testid="card-biometrics">
+      <div className="p-4">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-1.5">
-            <Heart className="h-3.5 w-3.5 text-pink-400" />
+            <Heart className="h-3.5 w-3.5" style={{ color: C.sapphire }} />
             <h4 className="text-xs font-bold uppercase tracking-wider">Wearable Biometrics</h4>
           </div>
-          <span className="text-[10px] text-muted-foreground" data-testid="text-biometrics-source">
+          <span className="text-[10px] text-[var(--t4)]" data-testid="text-biometrics-source">
             {latest.source} · {latest.recordedDate}
           </span>
         </div>
@@ -1455,9 +1540,9 @@ function ClientBiometricsCard({ clientId }: { clientId: string }) {
             const last = lastBySource.get(p);
             const ageDays = last ? Math.floor((Date.now() - new Date(last.recordedDate).getTime()) / (24 * 60 * 60 * 1000)) : null;
             const stale = ageDays != null && ageDays > 2;
-            const tone = !last ? "text-muted-foreground border-border/40" : stale ? "text-amber-400 border-amber-500/40" : "text-green-400 border-green-500/40";
+            const tcol = !last ? C.t4 : stale ? C.amber : C.emerald;
             return (
-              <div key={p} className={`rounded-md border p-1.5 ${tone}`} data-testid={`provider-status-${p}`}>
+              <div key={p} className="rounded-md p-1.5" style={{ color: tcol, border: `1px solid ${tint(tcol, 40)}` }} data-testid={`provider-status-${p}`}>
                 <div className="text-[9px] font-bold uppercase tracking-wider opacity-80">{p}</div>
                 <div className="text-[10px] font-medium" data-testid={`provider-age-${p}`}>
                   {!last ? "no data" : ageDays === 0 ? "today" : `${ageDays}d ago`}
@@ -1478,17 +1563,16 @@ function ClientBiometricsCard({ clientId }: { clientId: string }) {
         {trendVals.length >= 2 && (
           <div className="mt-3" data-testid="chart-hrv-trend">
             <div className="flex items-center justify-between mb-1">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">HRV · last 7 days</span>
-              <span className="text-[10px] tabular-nums text-muted-foreground" data-testid="text-hrv-range">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--t4)]">HRV · last 7 days</span>
+              <span className="text-[10px] tabular-nums text-[var(--t4)]" data-testid="text-hrv-range">
                 {Math.round(trendMin)}–{Math.round(trendMax)} ms
               </span>
             </div>
             <svg viewBox="0 0 100 24" preserveAspectRatio="none" className="w-full h-6">
               <polyline
                 fill="none"
-                stroke="currentColor"
+                stroke={C.sapphire}
                 strokeWidth="1.5"
-                className="text-pink-400"
                 points={trendVals.map((v, i) => {
                   const x = trendVals.length === 1 ? 50 : (i / (trendVals.length - 1)) * 100;
                   const y = 22 - ((v - trendMin) / trendRange) * 20;
@@ -1500,13 +1584,13 @@ function ClientBiometricsCard({ clientId }: { clientId: string }) {
         )}
 
         {hrvDeltaPct != null && (
-          <div className={`mt-3 text-[11px] font-medium ${hrvDeltaPct <= -0.2 ? "text-amber-400" : "text-muted-foreground"}`} data-testid="text-hrv-trend">
+          <div className="mt-3 text-[11px] font-medium" style={{ color: hrvDeltaPct <= -0.2 ? C.amber : C.t4 }} data-testid="text-hrv-trend">
             HRV trend: {hrvDeltaPct >= 0 ? "+" : ""}{(hrvDeltaPct * 100).toFixed(0)}% vs 7–14d baseline
             {hrvDeltaPct <= -0.2 && " — recovery alert active"}
           </div>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   );
 }
 
@@ -1543,85 +1627,80 @@ function ClientAssessmentsSection({ clientId }: { clientId: string }) {
 
   if (!data || data.length === 0) {
     return (
-      <Card data-testid="card-client-assessments-empty">
-        <CardContent className="p-3.5">
+      <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }} data-testid="card-client-assessments-empty">
+        <div className="p-3.5">
           <div className="flex items-center justify-between">
             <div>
               <p className="text-xs font-bold uppercase tracking-wider">Assessments</p>
-              <p className="text-[10px] text-muted-foreground">No assessments completed yet.</p>
+              <p className="text-[10px] text-[var(--t4)]">No assessments completed yet.</p>
             </div>
-            <ClipboardList className="h-4 w-4 text-muted-foreground" />
+            <ClipboardList className="h-4 w-4 text-[var(--t4)]" />
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
     );
   }
 
   return (
-    <Card data-testid="card-client-assessments">
-      <CardContent className="p-3.5 space-y-2">
+    <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }} data-testid="card-client-assessments">
+      <div className="p-3.5 space-y-2">
         <div className="flex items-center justify-between">
           <p className="text-xs font-bold uppercase tracking-wider">Assessments</p>
-          <ClipboardList className="h-4 w-4 text-muted-foreground" />
+          <ClipboardList className="h-4 w-4 text-[var(--t4)]" />
         </div>
         {data.map(a => (
           <div
             key={a.id}
-            className="rounded-md border border-border/50 p-2.5 space-y-1.5"
+            className="rounded-md p-2.5 space-y-1.5"
+            style={{ background: C.ink3, border: `1px solid ${C.seam}` }}
             data-testid={`row-client-assessment-${a.assessmentType}`}
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="text-xs font-semibold truncate">{ASSESSMENT_LABELS[a.assessmentType] || a.assessmentType}</span>
                 {a.hasDisqualifier && !a.acknowledgedByCoach && (
-                  <Badge variant="outline" className="text-[9px] border-rose-500/40 text-rose-300 px-1.5 py-0">FLAGGED</Badge>
+                  <Pill color={C.crimson}>FLAGGED</Pill>
                 )}
                 {a.status === "needs_reassessment" && (
-                  <Badge variant="outline" className="text-[9px] border-amber-500/40 text-amber-300 px-1.5 py-0">RE-REQUESTED</Badge>
+                  <Pill color={C.amber}>RE-REQUESTED</Pill>
                 )}
               </div>
               <div className="flex items-center gap-1 shrink-0">
                 {a.hasDisqualifier && !a.acknowledgedByCoach && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-6 text-[10px] gap-1 px-2 border-emerald-500/40 text-emerald-300"
+                  <GhostBtn
+                    style={{ padding: "4px 8px", fontSize: 10, borderColor: tint(C.emerald, 40), color: C.emerald }}
                     onClick={() => ackMutation.mutate(a.assessmentType)}
                     disabled={ackMutation.isPending}
                     data-testid={`button-ack-${a.assessmentType}`}
                   >
-                    <Check className="h-3 w-3" /> Acknowledge
-                  </Button>
+                    <Check className="h-3 w-3" strokeWidth={1.6} /> Acknowledge
+                  </GhostBtn>
                 )}
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-6 text-[10px] gap-1 px-2"
+                <GhostBtn
+                  style={{ padding: "4px 8px", fontSize: 10 }}
                   onClick={() => reRequestMutation.mutate(a.assessmentType)}
                   disabled={reRequestMutation.isPending}
                   data-testid={`button-rerequest-${a.assessmentType}`}
                 >
-                  <ClipboardList className="h-3 w-3" /> Re-request
-                </Button>
+                  <ClipboardList className="h-3 w-3" strokeWidth={1.6} /> Re-request
+                </GhostBtn>
               </div>
             </div>
             {a.resultJson?.summary && (
-              <p className="text-[10px] text-muted-foreground" data-testid={`text-assessment-summary-${a.assessmentType}`}>
+              <p className="text-[10px] text-[var(--t4)]" data-testid={`text-assessment-summary-${a.assessmentType}`}>
                 {a.resultJson.summary}
               </p>
             )}
             {a.contraindications?.length > 0 && (
               <div className="flex flex-wrap gap-1">
                 {a.contraindications.map((c, i) => (
-                  <Badge key={i} variant="outline" className="text-[9px] px-1.5 py-0 border-amber-500/40 text-amber-300">
-                    {c}
-                  </Badge>
+                  <Pill key={i} color={C.amber}>{c}</Pill>
                 ))}
               </div>
             )}
           </div>
         ))}
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   );
 }
