@@ -130,7 +130,7 @@ export default function CoachCommandCenter() {
   const QUICK_ACTIONS = [
     { label: "Triage", icon: Inbox, color: "text-amber-400", border: "border-amber-500/30", testId: "action-triage", onClick: () => setLocation("/coach/triage") },
     { label: "Broadcast", icon: Megaphone, color: "text-purple-400", border: "border-purple-500/30", testId: "action-broadcast", onClick: () => setLocation("/coach/broadcast") },
-    { label: "Form Audit", icon: Video, color: "text-blue-400", border: "border-blue-500/30", testId: "action-formaudit", onClick: () => setLocation("/video-coach") },
+    { label: "Form Audit", icon: Video, color: "text-blue-400", border: "border-blue-500/30", testId: "action-formaudit", onClick: () => setLocation("/coach/form-audit") },
     { label: "Roster", icon: Users, color: "text-primary", border: "border-primary/30", testId: "action-roster", onClick: () => setLocation("/coach/roster") },
   ];
 

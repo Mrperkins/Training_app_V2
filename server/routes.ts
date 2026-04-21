@@ -3243,6 +3243,260 @@ Return ONLY valid JSON, no markdown.`;
     }
   });
 
+  // ── FORM AUDIT PIPELINE ───────────────────────────────────────
+  const formAuditCreateSchema = z.object({
+    exerciseName: z.string().min(1).max(120),
+    weightLb: z.number().min(0).max(2000).optional().nullable(),
+    reps: z.number().int().min(1).max(100).optional().nullable(),
+    videoDurationSec: z.number().min(0).max(600).optional().nullable(),
+    athleteNote: z.string().max(500).optional().nullable(),
+    thumbnailDataUrl: z.string().max(800_000).optional().nullable(),
+    angleSeriesJson: z.any(),
+  });
+
+  function buildFormAuditPrompt(exercise: string, reps: number | null | undefined, weight: number | null | undefined, angles: any) {
+    const sample = (() => {
+      try {
+        if (!angles?.frames || !Array.isArray(angles.frames)) return "(no angle samples)";
+        const total = angles.frames.length;
+        const stride = Math.max(1, Math.floor(total / 8));
+        return angles.frames.filter((_: any, i: number) => i % stride === 0).slice(0, 10)
+          .map((f: any, i: number) => `t=${(f.t ?? i).toFixed?.(2) ?? f.t ?? i}s knee=${f.kneeMin ?? "—"}° hip=${f.hipMin ?? "—"}° elbow=${f.elbowMin ?? "—"}° torso=${f.torso ?? "—"}°`)
+          .join("\n");
+      } catch { return "(angle parse failed)"; }
+    })();
+    const dur = angles?.durationSec ?? null;
+    const minKnee = angles?.summary?.minKnee ?? null;
+    const minHip = angles?.summary?.minHip ?? null;
+    const tempoCadence = angles?.summary?.cadenceSec ?? null;
+    return `You are VOLT AI, an elite strength-coaching form analysis engine reviewing a video of a ${exercise} set${reps ? ` (${reps} reps)` : ""}${weight ? ` at ${weight} lb` : ""}.
+
+Joint angle data extracted via MediaPipe Pose:
+- Duration: ${dur ?? "?"}s
+- Min knee angle: ${minKnee ?? "?"}°
+- Min hip angle: ${minHip ?? "?"}°
+- Estimated cadence: ${tempoCadence ?? "?"}s/rep
+- Frame samples:
+${sample}
+
+Return ONLY valid JSON (no markdown) with this exact shape:
+{
+  "tempo": "1-2 sentence tempo analysis (eccentric/concentric speed, control)",
+  "barPath": "1-2 sentence bar/body path observation",
+  "depthRom": "1-2 sentence depth and ROM assessment, reference angle data",
+  "cues": ["First specific cue", "Second specific cue", "Third specific cue"],
+  "confidence": 78,
+  "summary": "2-3 sentence overall verdict for the trainer"
+}
+Be technical, specific, and identify 2-3 actionable issues a real lifter might have. Confidence 0-100 reflects the data quality.`;
+  }
+
+  app.post("/api/form-audits", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const parsed = formAuditCreateSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ message: "Invalid payload", errors: parsed.error.errors });
+      }
+      const rel = await storage.getClientCoach(userId);
+      if (!rel) {
+        return res.status(400).json({ message: "Connect with a coach before submitting a form audit." });
+      }
+
+      const audit = await storage.createVideoAudit({
+        athleteUserId: userId,
+        coachUserId: rel.coachUserId,
+        exerciseName: parsed.data.exerciseName,
+        weightLb: parsed.data.weightLb ?? null,
+        reps: parsed.data.reps ?? null,
+        videoDurationSec: parsed.data.videoDurationSec ?? null,
+        athleteNote: parsed.data.athleteNote ?? null,
+        status: "analyzing",
+        thumbnailDataUrl: parsed.data.thumbnailDataUrl ?? null,
+        angleSeriesJson: parsed.data.angleSeriesJson ?? null,
+        reportJson: null,
+        coachReportJson: null,
+        confidence: null,
+        failureReason: null,
+      });
+
+      // Fire-and-forget Claude analysis so the upload returns fast.
+      (async () => {
+        try {
+          const prompt = buildFormAuditPrompt(
+            parsed.data.exerciseName,
+            parsed.data.reps,
+            parsed.data.weightLb,
+            parsed.data.angleSeriesJson,
+          );
+          const completion = await anthropic.messages.create({
+            model: "claude-sonnet-4-6",
+            max_tokens: 700,
+            messages: [{ role: "user", content: prompt }],
+          });
+          const raw = extractAnthropicText(completion).trim();
+          const cleaned = raw.replace(/```json\s*/g, "").replace(/```\s*/g, "").trim();
+          let report: any;
+          try { report = JSON.parse(cleaned); } catch {
+            report = {
+              tempo: "Tempo data unavailable.",
+              barPath: "Bar path data unavailable.",
+              depthRom: "ROM data unavailable.",
+              cues: ["Confirm full ROM each rep", "Brace before initiating descent", "Maintain neutral spine"],
+              confidence: 50,
+              summary: raw.slice(0, 400) || "Pre-report generated. Review with the lifter.",
+            };
+          }
+          report.cues = Array.isArray(report.cues) ? report.cues.slice(0, 3) : [];
+          report.confidence = Math.max(0, Math.min(100, Math.round(Number(report.confidence) || 60)));
+          await storage.updateVideoAudit(audit.id, {
+            status: "ready",
+            reportJson: report,
+            coachReportJson: report,
+            confidence: report.confidence,
+            readyAt: new Date(),
+          });
+          await storage.createClientNotification({
+            userId: rel.coachUserId,
+            type: "form_audit_ready",
+            message: `New form audit: ${parsed.data.exerciseName}`,
+            link: `/coach/form-audit/${audit.id}`,
+            payload: { auditId: audit.id, athleteUserId: userId },
+          });
+        } catch (err) {
+          console.error("[form-audit] analysis failed", err);
+          await storage.updateVideoAudit(audit.id, {
+            status: "failed",
+            failureReason: (err as Error).message?.slice(0, 200) ?? "analysis error",
+          });
+        }
+      })();
+
+      res.json(audit);
+    } catch (e: any) {
+      console.error("create form audit error", e);
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.get("/api/coach/form-audits", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const profile = await storage.getCoachProfile(coachId);
+      if (!profile) return res.status(403).json({ message: "Coach profile required" });
+      const audits = await storage.getVideoAuditsForCoach(coachId);
+      const enriched = await Promise.all(audits.map(async (a) => {
+        const ath = await storage.getUserProfile(a.athleteUserId);
+        const auth = await authStorage.getUser(a.athleteUserId);
+        return {
+          ...a,
+          athleteName: ath?.name || auth?.firstName || auth?.email || "Athlete",
+          athleteAvatarUrl: auth?.profileImageUrl ?? null,
+        };
+      }));
+      res.json(enriched);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.get("/api/coach/form-audits/:id", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const id = parseInt(req.params.id);
+      const audit = await storage.getVideoAudit(id);
+      if (!audit || audit.coachUserId !== coachId) return res.status(404).json({ message: "Not found" });
+      const ath = await storage.getUserProfile(audit.athleteUserId);
+      const auth = await authStorage.getUser(audit.athleteUserId);
+      res.json({
+        ...audit,
+        athleteName: ath?.name || auth?.firstName || auth?.email || "Athlete",
+        athleteAvatarUrl: auth?.profileImageUrl ?? null,
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  const formAuditEditSchema = z.object({
+    coachReportJson: z.object({
+      tempo: z.string().max(800).optional(),
+      barPath: z.string().max(800).optional(),
+      depthRom: z.string().max(800).optional(),
+      cues: z.array(z.string().max(300)).max(5).optional(),
+      summary: z.string().max(1200).optional(),
+      confidence: z.number().min(0).max(100).optional(),
+    }),
+  });
+
+  app.patch("/api/coach/form-audits/:id", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const id = parseInt(req.params.id);
+      const audit = await storage.getVideoAudit(id);
+      if (!audit || audit.coachUserId !== coachId) return res.status(404).json({ message: "Not found" });
+      if (audit.status !== "ready") return res.status(409).json({ message: "Audit not ready to edit" });
+      const parsed = formAuditEditSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: "Invalid payload" });
+      const merged = { ...(audit.coachReportJson as object || {}), ...parsed.data.coachReportJson };
+      const updated = await storage.updateVideoAudit(id, { coachReportJson: merged });
+      res.json(updated);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/coach/form-audits/:id/send", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const id = parseInt(req.params.id);
+      const sent = await storage.markVideoAuditSent(id, coachId);
+      if (!sent) return res.status(409).json({ message: "Audit cannot be sent (not ready or not yours)" });
+      await storage.createClientNotification({
+        userId: sent.athleteUserId,
+        type: "form_audit_delivered",
+        message: `New form review: ${sent.exerciseName}`,
+        link: `/coach-feedback/${sent.id}`,
+        payload: { auditId: sent.id },
+      });
+      res.json(sent);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.get("/api/form-audits/mine", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const audits = await storage.getVideoAuditsForAthlete(userId);
+      res.json(audits.filter(a => a.status === "sent"));
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.get("/api/form-audits/:id", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const id = parseInt(req.params.id);
+      const audit = await storage.getVideoAudit(id);
+      if (!audit) return res.status(404).json({ message: "Not found" });
+      if (audit.athleteUserId !== userId && audit.coachUserId !== userId) {
+        return res.status(403).json({ message: "Forbidden" });
+      }
+      if (audit.athleteUserId === userId && audit.status !== "sent") {
+        // Athlete can only see sent audits (hide pre-report draft).
+        return res.status(404).json({ message: "Not yet delivered" });
+      }
+      if (audit.athleteUserId === userId && !audit.athleteSeenAt) {
+        await storage.updateVideoAudit(id, { athleteSeenAt: new Date() });
+      }
+      res.json(audit);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
   app.post("/api/coach/upgrade", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);

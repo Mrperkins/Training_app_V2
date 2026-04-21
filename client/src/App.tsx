@@ -39,6 +39,9 @@ import RecoveryScore from "@/pages/recovery-score";
 import Challenges from "@/pages/challenges";
 import WorkoutMusic from "@/pages/workout-music";
 import AISpotter from "@/pages/ai-spotter";
+import FormAuditUpload from "@/pages/form-audit-upload";
+import CoachFormAudits from "@/pages/coach-form-audits";
+import CoachFeedback from "@/pages/coach-feedback";
 import ImportProgram from "@/pages/import-program";
 import Privacy from "@/pages/privacy";
 import Terms from "@/pages/terms";
@@ -98,6 +101,9 @@ function Router() {
       <Route path="/challenges" component={Challenges} />
       <Route path="/workout-music" component={WorkoutMusic} />
       <Route path="/ai-spotter" component={AISpotter} />
+      <Route path="/form-audit" component={FormAuditUpload} />
+      <Route path="/coach-feedback" component={CoachFeedback} />
+      <Route path="/coach-feedback/:id" component={CoachFeedback} />
       <Route path="/customize-plan" component={CustomizePlan} />
       <Route path="/profile" component={ProfilePage} />
       <Route path="/assessments" component={AssessmentsPage} />
@@ -108,6 +114,8 @@ function Router() {
       <Route path="/coach/triage" component={CoachTriage} />
       <Route path="/coach/approvals" component={CoachApprovals} />
       <Route path="/coach/broadcast" component={CoachBroadcast} />
+      <Route path="/coach/form-audit" component={CoachFormAudits} />
+      <Route path="/coach/form-audit/:id" component={CoachFormAudits} />
       <Route path="/coach/roster" component={CoachDashboard} />
       <Route path="/coach/revenue" component={RevenuePage} />
       <Route path="/coach/settings" component={CoachSettings} />

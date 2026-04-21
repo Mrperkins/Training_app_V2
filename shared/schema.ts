@@ -787,6 +787,37 @@ export type InsertClientImportRow = z.infer<typeof insertClientImportRowSchema>;
 export type MagicLinkToken = typeof magicLinkTokens.$inferSelect;
 export type InsertMagicLinkToken = z.infer<typeof insertMagicLinkTokenSchema>;
 
+export const VIDEO_AUDIT_STATUS = ["pending", "analyzing", "ready", "sent", "failed"] as const;
+export type VideoAuditStatus = typeof VIDEO_AUDIT_STATUS[number];
+
+export const videoAudits = pgTable("video_audits", {
+  id: serial("id").primaryKey(),
+  athleteUserId: text("athlete_user_id").notNull(),
+  coachUserId: text("coach_user_id"),
+  exerciseName: text("exercise_name").notNull(),
+  weightLb: real("weight_lb"),
+  reps: integer("reps"),
+  videoDurationSec: real("video_duration_sec"),
+  athleteNote: text("athlete_note"),
+  status: text("status").notNull().default("pending"),
+  thumbnailDataUrl: text("thumbnail_data_url"),
+  angleSeriesJson: jsonb("angle_series_json"),
+  reportJson: jsonb("report_json"),
+  coachReportJson: jsonb("coach_report_json"),
+  confidence: integer("confidence"),
+  failureReason: text("failure_reason"),
+  createdAt: timestamp("created_at").defaultNow(),
+  readyAt: timestamp("ready_at"),
+  sentAt: timestamp("sent_at"),
+  athleteSeenAt: timestamp("athlete_seen_at"),
+});
+
+export const insertVideoAuditSchema = createInsertSchema(videoAudits).omit({
+  id: true, createdAt: true, readyAt: true, sentAt: true, athleteSeenAt: true,
+});
+export type VideoAudit = typeof videoAudits.$inferSelect;
+export type InsertVideoAudit = z.infer<typeof insertVideoAuditSchema>;
+
 export const ASSESSMENT_TYPES = [
   "nasm_opt",
   "fms",

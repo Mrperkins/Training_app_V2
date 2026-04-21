@@ -52,6 +52,8 @@ import {
   type SupplementLog, type InsertSupplementLog,
   clinicalAssessments,
   type ClinicalAssessment, type InsertClinicalAssessment,
+  videoAudits,
+  type VideoAudit, type InsertVideoAudit,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -190,6 +192,13 @@ export interface IStorage {
 
   upsertClientProgramTarget(data: InsertClientProgramTarget): Promise<ClientProgramTarget>;
   getClientProgramTargets(clientUserId: string): Promise<ClientProgramTarget[]>;
+
+  createVideoAudit(data: InsertVideoAudit): Promise<VideoAudit>;
+  getVideoAudit(id: number): Promise<VideoAudit | undefined>;
+  getVideoAuditsForCoach(coachUserId: string): Promise<VideoAudit[]>;
+  getVideoAuditsForAthlete(athleteUserId: string): Promise<VideoAudit[]>;
+  updateVideoAudit(id: number, data: Partial<VideoAudit>): Promise<VideoAudit>;
+  markVideoAuditSent(id: number, coachUserId: string): Promise<VideoAudit | undefined>;
 
   createClientNotification(data: InsertClientNotification): Promise<ClientNotification>;
   getClientNotifications(userId: string, opts?: { unreadOnly?: boolean; limit?: number }): Promise<ClientNotification[]>;
@@ -1007,6 +1016,40 @@ export class DatabaseStorage implements IStorage {
 
   async getClientProgramTargets(clientUserId: string): Promise<ClientProgramTarget[]> {
     return db.select().from(clientProgramTargets).where(eq(clientProgramTargets.clientUserId, clientUserId));
+  }
+
+  async createVideoAudit(data: InsertVideoAudit): Promise<VideoAudit> {
+    const [row] = await db.insert(videoAudits).values(data).returning();
+    return row;
+  }
+  async getVideoAudit(id: number): Promise<VideoAudit | undefined> {
+    const [row] = await db.select().from(videoAudits).where(eq(videoAudits.id, id)).limit(1);
+    return row;
+  }
+  async getVideoAuditsForCoach(coachUserId: string): Promise<VideoAudit[]> {
+    return db.select().from(videoAudits)
+      .where(eq(videoAudits.coachUserId, coachUserId))
+      .orderBy(desc(videoAudits.createdAt));
+  }
+  async getVideoAuditsForAthlete(athleteUserId: string): Promise<VideoAudit[]> {
+    return db.select().from(videoAudits)
+      .where(eq(videoAudits.athleteUserId, athleteUserId))
+      .orderBy(desc(videoAudits.createdAt));
+  }
+  async updateVideoAudit(id: number, data: Partial<VideoAudit>): Promise<VideoAudit> {
+    const [row] = await db.update(videoAudits).set(data).where(eq(videoAudits.id, id)).returning();
+    return row;
+  }
+  async markVideoAuditSent(id: number, coachUserId: string): Promise<VideoAudit | undefined> {
+    const [row] = await db.update(videoAudits)
+      .set({ status: "sent", sentAt: new Date() })
+      .where(and(
+        eq(videoAudits.id, id),
+        eq(videoAudits.coachUserId, coachUserId),
+        eq(videoAudits.status, "ready"),
+      ))
+      .returning();
+    return row;
   }
 
   async createClientNotification(data: InsertClientNotification): Promise<ClientNotification> {

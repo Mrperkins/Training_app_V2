@@ -9,8 +9,9 @@ import { useToast } from "@/hooks/use-toast";
 import {
   Video, Camera, Play, Square, RotateCcw, Check, X,
   Eye, AlertTriangle, TrendingUp, Target, Sparkles,
-  CircleCheck, CircleAlert, Loader2,
+  CircleCheck, CircleAlert, Loader2, Upload, MessageSquare,
 } from "lucide-react";
+import { Link } from "wouter";
 import type { Exercise } from "@shared/schema";
 
 interface JointAngles {
@@ -452,6 +453,35 @@ export default function VideoCoach() {
             </Button>
           </div>
         </Card>
+
+        <div className="grid grid-cols-2 gap-3 mb-6">
+          <Link href="/form-audit">
+            <Card className="cursor-pointer hover-elevate active-elevate-2 border-blue-500/30 h-full" data-testid="card-form-audit">
+              <CardContent className="p-4 flex flex-col items-start gap-2">
+                <div className="w-9 h-9 rounded-lg bg-blue-500/10 border border-blue-500/30 flex items-center justify-center">
+                  <Upload className="h-4 w-4 text-blue-400" />
+                </div>
+                <div>
+                  <p className="text-sm font-bold">Form Audit</p>
+                  <p className="text-[10px] text-muted-foreground">Upload a lift for coach review</p>
+                </div>
+              </CardContent>
+            </Card>
+          </Link>
+          <Link href="/coach-feedback">
+            <Card className="cursor-pointer hover-elevate active-elevate-2 h-full" data-testid="card-coach-feedback">
+              <CardContent className="p-4 flex flex-col items-start gap-2">
+                <div className="w-9 h-9 rounded-lg bg-primary/10 border border-primary/30 flex items-center justify-center">
+                  <MessageSquare className="h-4 w-4 text-primary" />
+                </div>
+                <div>
+                  <p className="text-sm font-bold">Coach Feedback</p>
+                  <p className="text-[10px] text-muted-foreground">See your latest reviews</p>
+                </div>
+              </CardContent>
+            </Card>
+          </Link>
+        </div>
 
         <div className="space-y-3 animate-fade-in-up stagger-2">
           <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground">How It Works</h3>

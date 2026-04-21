@@ -606,6 +606,9 @@ export default function CoachClientDetail() {
         <div className="flex items-center justify-between mb-3">
           <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Assignments</h3>
           <div className="flex gap-2">
+            <Button size="sm" variant="outline" className="h-7 text-xs gap-1 border-blue-500/40 text-blue-400" onClick={() => setLocation("/coach/form-audit")} data-testid="button-form-audits">
+              <Sparkles className="h-3 w-3" /> Form Audits
+            </Button>
             <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={() => setShowCustomDialog(true)} data-testid="button-assign-custom">
               <Plus className="h-3 w-3" /> Custom
             </Button>
