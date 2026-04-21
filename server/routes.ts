@@ -1355,7 +1355,9 @@ export async function registerRoutes(
       });
     }
 
-    const logs = await storage.getWorkoutLogs(activeProgram.id);
+    // Source ALL user logs (program-attached + standalone micros) so micro
+    // sessions count toward streak/adherence even outside an active program.
+    const logs = await storage.getAllWorkoutLogs(userId);
     const totalWorkouts = logs.length;
 
     const startDate = activeProgram.startedAt ? new Date(activeProgram.startedAt) : new Date();
