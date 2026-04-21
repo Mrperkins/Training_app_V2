@@ -7,7 +7,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Check, AlertTriangle, ExternalLink, Users } from "lucide-react";
 
 interface Tier {
-  id: "starter" | "pro" | "business" | "scale";
+  id: "starter" | "professional" | "elite" | "enterprise";
   name: string;
   priceCents: number;
   clientSlots: number;

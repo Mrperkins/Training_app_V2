@@ -182,7 +182,9 @@ export async function applyStripeEvent(event: any): Promise<void> {
         dayOffset: 0,
       });
       if (written) {
-        await emitBillingAlert(coachUserId, 0, "We couldn't process your latest payment. Update your card to avoid service interruption.");
+        const msg = "We couldn't process your latest payment. Update your card to avoid service interruption.";
+        await emitBillingAlert(coachUserId, 0, msg);
+        await dispatchDunningNotification(coachUserId, 0, msg);
       }
       break;
     }
@@ -261,9 +263,80 @@ export async function runDunningSweep(): Promise<{ scanned: number; emitted: num
         ? "Payment still failing after a week — your roster will be paused soon. Update your card now."
         : "Payment still failing after 3 days — please update your card to avoid losing roster access.";
       await emitBillingAlert(c.coachUserId, dueStage, msg);
+      await dispatchDunningNotification(c.coachUserId, dueStage, msg);
     }
   }
   return { scanned: pastDue.length, emitted };
+}
+
+/**
+ * Lookup the coach's email + phone for dunning notifications. Falls back to
+ * empty strings so dispatch can still log a preview when contact info is
+ * missing (Replit dev users often have only one of the two).
+ */
+async function getCoachContact(coachUserId: string): Promise<{ email: string | null; phone: string | null; name: string | null }> {
+  try {
+    const { db } = await import("./db");
+    const { users } = await import("@shared/models/auth");
+    const { eq } = await import("drizzle-orm");
+    const [u] = await db.select().from(users).where(eq(users.id, coachUserId)).limit(1);
+    if (!u) return { email: null, phone: null, name: null };
+    return {
+      email: (u as any).email ?? null,
+      phone: (u as any).phone ?? null,
+      name: (u as any).firstName ?? (u as any).email ?? null,
+    };
+  } catch {
+    return { email: null, phone: null, name: null };
+  }
+}
+
+/**
+ * Dispatch the dunning notification across available channels (SMS + email).
+ * - SMS uses the existing Twilio integration (preview-mode if Twilio creds
+ *   are missing, so dev environments don't blow up).
+ * - Email uses Resend if RESEND_API_KEY is set; otherwise logs a preview.
+ * Failures in one channel never block the other or the alert pipeline.
+ */
+async function dispatchDunningNotification(coachUserId: string, dayOffset: number, msg: string): Promise<void> {
+  const contact = await getCoachContact(coachUserId);
+  const subject = `[VOLT] Trainer billing — Day ${dayOffset} notice`;
+  const body = `${msg}\n\nManage payment: ${process.env.PUBLIC_APP_URL || ""}/coach/billing`;
+
+  if (contact.phone) {
+    try {
+      const { sendSms } = await import("./import-service");
+      await sendSms(contact.phone, `[VOLT D${dayOffset}] ${msg}`);
+    } catch (e) {
+      log(`stripe: dunning SMS failed (${(e as Error).message})`, "stripe");
+    }
+  } else {
+    log(`stripe: dunning SMS preview (no phone) coach=${coachUserId} d=${dayOffset}`, "stripe");
+  }
+
+  if (contact.email) {
+    const apiKey = process.env.RESEND_API_KEY;
+    if (apiKey) {
+      try {
+        await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            from: process.env.RESEND_FROM || "VOLT <billing@volt.app>",
+            to: contact.email,
+            subject,
+            text: body,
+          }),
+        });
+      } catch (e) {
+        log(`stripe: dunning email failed (${(e as Error).message})`, "stripe");
+      }
+    } else {
+      log(`stripe: dunning email preview to=${contact.email} subject="${subject}"`, "stripe");
+    }
+  } else {
+    log(`stripe: dunning email preview (no email) coach=${coachUserId} d=${dayOffset}`, "stripe");
+  }
 }
 
 async function emitBillingAlert(coachUserId: string, dayOffset: number, msg: string): Promise<void> {

@@ -323,7 +323,7 @@ export const coachProfiles = pgTable("coach_profiles", {
   heroImageUrl: text("hero_image_url"),
   philosophy: text("philosophy"),
   // Stripe trainer billing
-  billingTier: text("billing_tier").notNull().default("starter"), // starter | pro | business | scale
+  billingTier: text("billing_tier").notNull().default("starter"), // starter | professional | elite | enterprise
   billingStatus: text("billing_status").notNull().default("inactive"), // inactive | trialing | active | past_due | canceled
   stripeCustomerId: text("stripe_customer_id"),
   stripeSubscriptionId: text("stripe_subscription_id"),
