@@ -2512,7 +2512,18 @@ Use evidence-based exercise selection. Include compound movements first, then is
     limbLengthCm: ybField.optional(),
     left: ybSideSchema,
     right: ybSideSchema,
-  }).passthrough();
+  }).passthrough().refine(
+    (v) => {
+      const sides = [v.left, v.right] as const;
+      return sides.some((s) =>
+        (["anterior", "posteromedial", "posterolateral"] as const).some((d) => {
+          const x = s?.[d];
+          return typeof x === "number";
+        }),
+      );
+    },
+    { message: "At least one Y-Balance reach distance is required" },
+  );
 
   const ROM_JOINT_IDS = [
     "shoulderFlexL", "shoulderFlexR",
@@ -2527,10 +2538,15 @@ Use evidence-based exercise selection. Include compound movements first, then is
     z.coerce.number().min(0).max(360),
   ]);
   const romResultSchema = z.object({
-    values: z.record(romDegree).refine(
-      (v) => ROM_JOINT_IDS.every((j) => j in v),
-      "All ROM joints must be present",
-    ),
+    values: z.record(romDegree)
+      .refine(
+        (v) => ROM_JOINT_IDS.every((j) => j in v),
+        "All ROM joints must be present",
+      )
+      .refine(
+        (v) => ROM_JOINT_IDS.some((j) => typeof v[j] === "number"),
+        "At least one ROM measurement is required",
+      ),
   }).passthrough();
 
   const adaptiveResultSchema = z.object({
@@ -2691,6 +2707,10 @@ Use evidence-based exercise selection. Include compound movements first, then is
       const rel = await storage.getCoachClient(coachId, req.params.clientId);
       if (!rel) return res.status(403).json({ message: "Client not in your roster" });
       const type = assessmentTypeSchema.parse(req.params.type);
+      // Acknowledgement only makes sense for the medically gated assessment.
+      if (type !== "parq_plus") {
+        return res.status(400).json({ message: "Only PAR-Q+ disqualifiers can be acknowledged" });
+      }
       const updated = await storage.acknowledgeAssessmentDisqualifier(req.params.clientId, type);
       if (!updated) return res.status(404).json({ message: "Assessment not found" });
       res.json(updated);
