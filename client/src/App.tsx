@@ -56,6 +56,7 @@ import CoachBroadcast from "@/pages/coach-broadcast";
 import CoachClientDetail from "@/pages/coach-client-detail";
 import CoachAiReport from "@/pages/coach-ai-report";
 import CoachSettings from "@/pages/coach-settings";
+import CoachProfilePage from "@/pages/coach-profile";
 import ConnectionsPage from "@/pages/connections";
 import CoachBillingPage from "@/pages/coach-billing";
 import RevenuePage from "@/pages/revenue";
@@ -121,6 +122,7 @@ function Router() {
       <Route path="/coach/roster" component={CoachDashboard} />
       <Route path="/coach/revenue" component={RevenuePage} />
       <Route path="/coach/settings" component={CoachSettings} />
+      <Route path="/coach/profile" component={CoachProfilePage} />
       <Route path="/coach/billing" component={CoachBillingPage} />
       <Route path="/connections" component={ConnectionsPage} />
       <Route path="/coach/client/:clientId" component={CoachClientDetail} />
@@ -351,7 +353,7 @@ function CoachHeader({
       </Link>
       <div className="flex items-center gap-1">
         {user.profileImageUrl ? (
-          <Link href="/profile">
+          <Link href="/coach/profile">
             <img
               src={user.profileImageUrl}
               alt={user.firstName || "Profile"}
@@ -360,7 +362,7 @@ function CoachHeader({
             />
           </Link>
         ) : (
-          <Link href="/profile">
+          <Link href="/coach/profile">
             <Button variant="ghost" size="icon" className="rounded-full h-9 w-9" data-testid="button-coach-profile-header">
               <User className="h-4 w-4" />
             </Button>
