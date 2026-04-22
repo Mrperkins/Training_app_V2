@@ -159,6 +159,59 @@ export default function AffiliatePage() {
   }
 
   const data = dashQuery.data;
+  if ((data as any)?.notEnrolled) {
+    return (
+      <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, padding: 24 }} data-testid="state-not-enrolled">
+        <div style={{ maxWidth: 600, margin: "64px auto", textAlign: "center" }}>
+          <h1 style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 32, fontWeight: 700, letterSpacing: "0.04em", margin: 0 }}>
+            VOLT AFFILIATE
+          </h1>
+          <p style={{ color: C.t3, marginTop: 12, fontSize: 14 }}>
+            The affiliate program auto-enrolls every paying member. Subscribe to any paid plan and your referral link unlocks immediately — earn 30–50% recurring commission on everyone you refer.
+          </p>
+          <div style={{ marginTop: 24, display: "flex", gap: 12, justifyContent: "center" }}>
+            <a
+              href="/pricing"
+              data-testid="link-pricing"
+              style={{
+                padding: "10px 18px",
+                borderRadius: 6,
+                background: C.volt,
+                color: C.ink,
+                textDecoration: "none",
+                fontFamily: "'Rajdhani',sans-serif",
+                fontWeight: 700,
+                fontSize: 12,
+                textTransform: "uppercase",
+                letterSpacing: "0.08em",
+              }}
+            >
+              See Pricing
+            </a>
+            <a
+              href="/coach/billing"
+              data-testid="link-coach-billing"
+              style={{
+                padding: "10px 18px",
+                borderRadius: 6,
+                background: "transparent",
+                color: C.t1,
+                border: `1px solid ${C.seam}`,
+                textDecoration: "none",
+                fontFamily: "'Rajdhani',sans-serif",
+                fontWeight: 700,
+                fontSize: 12,
+                textTransform: "uppercase",
+                letterSpacing: "0.08em",
+              }}
+            >
+              Coach Billing
+            </a>
+          </div>
+        </div>
+      </div>
+    );
+  }
   if (!data?.affiliate) {
     return (
       <div style={{ padding: 24, color: C.t2 }}>

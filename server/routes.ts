@@ -97,6 +97,25 @@ const updateSetLogSchema = z.object({
   completed: z.boolean().optional(),
 });
 
+// Best-effort server-side affiliate attribution from the 60-day `volt_ref`
+// cookie. Used as a fallback right before checkout creation so we still
+// honor the referral even if the client never managed to call
+// /api/affiliate/resolve. Always swallows errors — attribution must
+// never block a paid checkout.
+async function tryAttributeFromCookie(req: any, userId: string): Promise<void> {
+  try {
+    const rawCookie = req.headers.cookie || "";
+    const m = rawCookie.split(/;\s*/).find((p: string) => p.startsWith("volt_ref="));
+    if (!m) return;
+    const code = decodeURIComponent(m.slice("volt_ref=".length)).toUpperCase();
+    if (!/^[A-Z0-9-]{3,32}$/.test(code)) return;
+    const aff = await import("./affiliate-service");
+    await aff.attributeUserToCode({ userId, code });
+  } catch {
+    // Intentionally swallow — affiliate attribution must never break checkout.
+  }
+}
+
 export async function registerRoutes(
   httpServer: Server,
   app: Express
@@ -3295,6 +3314,11 @@ Use evidence-based exercise selection. Include compound movements first, then is
       if (!validTiers.includes(tier)) return res.status(400).json({ message: "Invalid tier" });
       const billingInterval: "month" | "year" = interval === "year" ? "year" : "month";
       const origin = `${req.protocol}://${req.get("host")}`;
+      // Server-side attribution fallback: if the client never managed to hit
+      // /api/affiliate/resolve (race conditions, blocked third-party JS,
+      // OAuth round-trip glitches) we still honor the 60-day cookie before
+      // the Stripe checkout is created so the discount + commission attach.
+      await tryAttributeFromCookie(req, userId);
       const result = await stripeSvc.createAthleteCheckoutSession(userId, tier, billingInterval, origin);
       res.json(result);
     } catch (e: any) {
@@ -6296,6 +6320,9 @@ async function registerWearableAndBillingRoutes(
       const interval = req.body?.interval === "year" ? "year" : "month";
       if (!COACH_TIERS.find(t => t.id === tierId)) return res.status(400).json({ message: "Invalid tier" });
       const origin = `${req.protocol}://${req.get("host")}`;
+      // Server-side attribution fallback (see /api/subscription/checkout
+      // for the full rationale).
+      await tryAttributeFromCookie(req, userId);
       const result = await stripeSvc.createCheckoutSession(userId, tierId, interval, origin);
       res.json(result);
     } catch (e: any) {
