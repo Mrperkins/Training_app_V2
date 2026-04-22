@@ -575,7 +575,6 @@ export default function Landing() {
           .mode-grid  { grid-template-columns: 1fr !important; }
         }
         @media (max-width: 480px) {
-          .path-grid { grid-template-columns: 1fr !important; }
           .price-grid { max-width: 340px; margin-left: auto; margin-right: auto; }
         }
       `}</style>
