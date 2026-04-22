@@ -35,6 +35,8 @@ const updateWorkoutLogSchema = z.object({
   notes: z.string().optional(),
 });
 
+const videoCoachLastAnalyzeAt = new Map<string, number>();
+
 const updateSetLogSchema = z.object({
   weight: z.number().min(0).optional(),
   reps: z.number().int().min(0).optional(),
@@ -3281,27 +3283,20 @@ Use evidence-based exercise selection. Include compound movements first, then is
   app.post("/api/video-coach/analyze", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const profile = await storage.getUserProfile(userId);
-      const tier = profile?.subscriptionTier || "free";
 
-      if (tier !== "elite") {
-        return res.status(403).json({
-          message: "AI Video Coach is available exclusively with the Elite plan.",
-          requiredTier: "elite",
+      // Light per-user rate limit: at most one analyze call every 10s.
+      // The previous Elite-tier gate and 7-day cooldown have been removed —
+      // form analysis is available to any signed-in athlete.
+      const now = Date.now();
+      const last = videoCoachLastAnalyzeAt.get(userId) || 0;
+      if (now - last < 10_000) {
+        const retryAfter = Math.ceil((10_000 - (now - last)) / 1000);
+        return res.status(429).json({
+          message: `Slow down — try again in ${retryAfter}s.`,
+          retryAfterSeconds: retryAfter,
         });
       }
-
-      const lastCheck = profile?.lastFormCheckDate;
-      if (lastCheck) {
-        const nextDate = new Date(lastCheck);
-        nextDate.setDate(nextDate.getDate() + 7);
-        if (new Date() < nextDate) {
-          return res.status(429).json({
-            message: "Your AI Coach is reviewing your progress! Next check-in available on " + nextDate.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }) + ".",
-            nextCheckAvailable: nextDate.toISOString(),
-          });
-        }
-      }
+      videoCoachLastAnalyzeAt.set(userId, now);
 
       const { exercise, reps, frameData } = req.body;
       if (!exercise || typeof exercise !== "string" || reps === undefined || typeof reps !== "number") {
@@ -3356,8 +3351,6 @@ Return ONLY valid JSON, no markdown.`;
       feedback.score = Math.max(1, Math.min(10, Math.round(feedback.score || 7)));
       feedback.goodPoints = Array.isArray(feedback.goodPoints) ? feedback.goodPoints.slice(0, 3) : [];
       feedback.tips = Array.isArray(feedback.tips) ? feedback.tips.slice(0, 3) : [];
-
-      await storage.recordFormCheck(userId);
 
       res.json(feedback);
     } catch (e: any) {

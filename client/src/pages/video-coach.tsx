@@ -1,19 +1,21 @@
-import { useState, useRef, useCallback, useEffect } from "react";
+import { useState, useRef, useCallback, useEffect, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { apiRequest } from "@/lib/queryClient";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import {
   Video, Camera, Play, Square, RotateCcw, Check, X,
   Eye, AlertTriangle, TrendingUp, Target, Sparkles,
   CircleCheck, CircleAlert, Loader2, Upload, MessageSquare,
-  ShieldAlert,
+  ShieldAlert, Volume2, VolumeX,
 } from "lucide-react";
-import { Link } from "wouter";
-import type { Exercise } from "@shared/schema";
+import { Link, useLocation } from "wouter";
+import type { Exercise, ProgramExercise, SetLog } from "@shared/schema";
+
+interface Landmark { x: number; y: number; z?: number; visibility: number }
 
 interface JointAngles {
   leftKnee: number;
@@ -34,24 +36,159 @@ interface FormFeedback {
   goodPoints: string[];
 }
 
-const EXERCISE_CONFIGS: Record<string, {
-  primaryJoint: string;
-  downThreshold: number;
-  upThreshold: number;
-  formChecks: string[];
-}> = {
-  squat: { primaryJoint: "knee", downThreshold: 100, upThreshold: 160, formChecks: ["Knee tracking over toes", "Back angle", "Depth below parallel"] },
-  "bench press": { primaryJoint: "elbow", downThreshold: 60, upThreshold: 155, formChecks: ["Elbow tuck angle", "Bar path", "Shoulder blade position"] },
-  deadlift: { primaryJoint: "hip", downThreshold: 90, upThreshold: 170, formChecks: ["Back neutrality", "Hip hinge pattern", "Lockout position"] },
-  "overhead press": { primaryJoint: "elbow", downThreshold: 70, upThreshold: 165, formChecks: ["Bar path overhead", "Core bracing", "Elbow position"] },
-  "barbell row": { primaryJoint: "elbow", downThreshold: 100, upThreshold: 165, formChecks: ["Back angle consistency", "Pulling to hip/chest", "Elbow drive"] },
-  "pull-up": { primaryJoint: "elbow", downThreshold: 60, upThreshold: 160, formChecks: ["Full range of motion", "Shoulder engagement", "Body sway"] },
-  curl: { primaryJoint: "elbow", downThreshold: 50, upThreshold: 155, formChecks: ["Upper arm stability", "Wrist position", "Full extension"] },
-  lunge: { primaryJoint: "knee", downThreshold: 95, upThreshold: 160, formChecks: ["Front knee tracking", "Torso upright", "Step length"] },
-  default: { primaryJoint: "knee", downThreshold: 90, upThreshold: 160, formChecks: ["Range of motion", "Control and tempo", "Proper form"] },
+// MediaPipe Pose landmark indices used by the validators below.
+const LM = {
+  NOSE: 0,
+  L_SHOULDER: 11, R_SHOULDER: 12,
+  L_ELBOW: 13, R_ELBOW: 14,
+  L_WRIST: 15, R_WRIST: 16,
+  L_HIP: 23, R_HIP: 24,
+  L_KNEE: 25, R_KNEE: 26,
+  L_ANKLE: 27, R_ANKLE: 28,
 };
 
-function getExerciseConfig(exerciseName: string) {
+const VIS_THRESHOLD = 0.55;
+
+interface ExerciseConfig {
+  primaryJoint: "knee" | "elbow" | "hip" | "shoulder";
+  // Both ends — going below downThreshold = "down" candidate, above upThreshold = "up" candidate.
+  downThreshold: number;
+  upThreshold: number;
+  // Min ms the joint must dwell at each end before transitioning. Stops blips/swings counting.
+  dwellMs: number;
+  // Landmarks that MUST be visible (>= VIS_THRESHOLD) for any rep to count.
+  requiredLandmarks: number[];
+  // Returns null if framing is fine, else a short hint to show the user.
+  framingHint: (lm: Landmark[]) => string | null;
+  // Returns true if the *secondary* joint pattern corroborates the primary. Stops arm waves
+  // counting as squats etc. by requiring a second body part to actually move.
+  corroborate: (a: JointAngles, phase: "down" | "up") => boolean;
+  formChecks: string[];
+}
+
+function vis(lm: Landmark[], idx: number): boolean {
+  const p = lm[idx];
+  return !!p && (p.visibility ?? 0) >= VIS_THRESHOLD;
+}
+
+function allVisible(lm: Landmark[], indices: number[]): boolean {
+  return indices.every(i => vis(lm, i));
+}
+
+// Standing posture: hips clearly above knees, shoulders clearly above hips. Y grows downward.
+function isStanding(lm: Landmark[]): boolean {
+  const lHip = lm[LM.L_HIP], rHip = lm[LM.R_HIP];
+  const lKnee = lm[LM.L_KNEE], rKnee = lm[LM.R_KNEE];
+  const lSh = lm[LM.L_SHOULDER], rSh = lm[LM.R_SHOULDER];
+  if (!lHip || !rHip || !lKnee || !rKnee || !lSh || !rSh) return false;
+  const hipY = (lHip.y + rHip.y) / 2;
+  const kneeY = (lKnee.y + rKnee.y) / 2;
+  const shY = (lSh.y + rSh.y) / 2;
+  return hipY < kneeY - 0.05 && shY < hipY - 0.05;
+}
+
+function fullBodyVisible(lm: Landmark[]): string | null {
+  const need = [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE, LM.L_ANKLE, LM.R_ANKLE];
+  if (!allVisible(lm, need)) return "Step back so we can see your full body";
+  if (!isStanding(lm)) return "Get into starting position";
+  return null;
+}
+
+function upperBodyVisible(lm: Landmark[]): string | null {
+  const need = [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_WRIST, LM.R_WRIST];
+  if (!allVisible(lm, need)) return "Frame your upper body so arms are visible";
+  return null;
+}
+
+const EXERCISE_CONFIGS: Record<string, ExerciseConfig> = {
+  squat: {
+    primaryJoint: "knee",
+    downThreshold: 100, upThreshold: 160, dwellMs: 200,
+    requiredLandmarks: [LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE, LM.L_ANKLE, LM.R_ANKLE],
+    framingHint: fullBodyVisible,
+    // Squat = knees flex AND hips drop together.
+    corroborate: (a, phase) => phase === "down"
+      ? Math.min(a.leftHip, a.rightHip) < 130
+      : Math.min(a.leftHip, a.rightHip) > 150,
+    formChecks: ["Knee tracking over toes", "Back angle", "Depth below parallel"],
+  },
+  deadlift: {
+    primaryJoint: "hip",
+    downThreshold: 110, upThreshold: 170, dwellMs: 250,
+    requiredLandmarks: [LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE, LM.L_SHOULDER, LM.R_SHOULDER],
+    framingHint: fullBodyVisible,
+    // Hip hinge corroborated by knee bend at the bottom.
+    corroborate: (a, phase) => phase === "down"
+      ? Math.min(a.leftKnee, a.rightKnee) < 160
+      : Math.min(a.leftKnee, a.rightKnee) > 165,
+    formChecks: ["Back neutrality", "Hip hinge pattern", "Lockout position"],
+  },
+  lunge: {
+    primaryJoint: "knee",
+    downThreshold: 100, upThreshold: 160, dwellMs: 200,
+    requiredLandmarks: [LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE, LM.L_ANKLE, LM.R_ANKLE],
+    framingHint: fullBodyVisible,
+    corroborate: (a, phase) => phase === "down"
+      ? Math.min(a.leftHip, a.rightHip) < 140
+      : Math.min(a.leftHip, a.rightHip) > 150,
+    formChecks: ["Front knee tracking", "Torso upright", "Step length"],
+  },
+  "bench press": {
+    primaryJoint: "elbow",
+    downThreshold: 75, upThreshold: 155, dwellMs: 150,
+    requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_WRIST, LM.R_WRIST],
+    framingHint: upperBodyVisible,
+    // Both elbows must move together — stops a single arm wave from counting.
+    corroborate: (a, phase) => Math.abs(a.leftElbow - a.rightElbow) < 35,
+    formChecks: ["Elbow tuck angle", "Bar path", "Shoulder blade position"],
+  },
+  "overhead press": {
+    primaryJoint: "elbow",
+    downThreshold: 80, upThreshold: 160, dwellMs: 200,
+    requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_WRIST, LM.R_WRIST],
+    framingHint: upperBodyVisible,
+    corroborate: (a, phase) => Math.abs(a.leftElbow - a.rightElbow) < 35
+      && (phase === "up"
+        ? Math.min(a.leftShoulder, a.rightShoulder) > 140
+        : Math.min(a.leftShoulder, a.rightShoulder) < 130),
+    formChecks: ["Bar path overhead", "Core bracing", "Elbow position"],
+  },
+  "barbell row": {
+    primaryJoint: "elbow",
+    downThreshold: 100, upThreshold: 160, dwellMs: 200,
+    requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_HIP, LM.R_HIP],
+    framingHint: upperBodyVisible,
+    corroborate: (a) => Math.abs(a.leftElbow - a.rightElbow) < 35,
+    formChecks: ["Back angle consistency", "Pulling to hip/chest", "Elbow drive"],
+  },
+  "pull-up": {
+    primaryJoint: "elbow",
+    downThreshold: 70, upThreshold: 160, dwellMs: 200,
+    requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_WRIST, LM.R_WRIST],
+    framingHint: upperBodyVisible,
+    corroborate: (a) => Math.abs(a.leftElbow - a.rightElbow) < 30,
+    formChecks: ["Full range of motion", "Shoulder engagement", "Body sway"],
+  },
+  curl: {
+    primaryJoint: "elbow",
+    downThreshold: 60, upThreshold: 155, dwellMs: 150,
+    requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_WRIST, LM.R_WRIST],
+    framingHint: upperBodyVisible,
+    // Allow single-arm curls — at least one arm has moved through full ROM.
+    corroborate: () => true,
+    formChecks: ["Upper arm stability", "Wrist position", "Full extension"],
+  },
+  default: {
+    primaryJoint: "knee",
+    downThreshold: 100, upThreshold: 160, dwellMs: 200,
+    requiredLandmarks: [LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE],
+    framingHint: fullBodyVisible,
+    corroborate: () => true,
+    formChecks: ["Range of motion", "Control and tempo", "Proper form"],
+  },
+};
+
+function getExerciseConfig(exerciseName: string): ExerciseConfig {
   const lower = exerciseName.toLowerCase();
   for (const [key, config] of Object.entries(EXERCISE_CONFIGS)) {
     if (key !== "default" && lower.includes(key)) return config;
@@ -70,7 +207,7 @@ function calculateAngle(a: { x: number; y: number }, b: { x: number; y: number }
   return Math.round((Math.acos(cosAngle) * 180) / Math.PI);
 }
 
-function getJointAngles(landmarks: any[]): JointAngles {
+function getJointAngles(landmarks: Landmark[]): JointAngles {
   const lHip = landmarks[23], rHip = landmarks[24];
   const lKnee = landmarks[25], rKnee = landmarks[26];
   const lAnkle = landmarks[27], rAnkle = landmarks[28];
@@ -92,17 +229,16 @@ function getJointAngles(landmarks: any[]): JointAngles {
   };
 }
 
-function getPrimaryAngle(angles: JointAngles, joint: string): number {
+function getPrimaryAngle(angles: JointAngles, joint: ExerciseConfig["primaryJoint"]): number {
   switch (joint) {
     case "knee": return Math.min(angles.leftKnee, angles.rightKnee);
     case "elbow": return Math.min(angles.leftElbow, angles.rightElbow);
     case "hip": return Math.min(angles.leftHip, angles.rightHip);
     case "shoulder": return Math.min(angles.leftShoulder, angles.rightShoulder);
-    default: return Math.min(angles.leftKnee, angles.rightKnee);
   }
 }
 
-function drawSkeleton(ctx: CanvasRenderingContext2D, landmarks: any[], width: number, height: number) {
+function drawSkeleton(ctx: CanvasRenderingContext2D, landmarks: Landmark[], width: number, height: number) {
   const connections = [
     [11, 12], [11, 13], [13, 15], [12, 14], [14, 16],
     [11, 23], [12, 24], [23, 24],
@@ -133,7 +269,7 @@ function drawSkeleton(ctx: CanvasRenderingContext2D, landmarks: any[], width: nu
   }
 }
 
-function LiveFormCue({ angles, config }: { angles: JointAngles | null; config: typeof EXERCISE_CONFIGS.default }) {
+function LiveFormCue({ angles, config }: { angles: JointAngles | null; config: ExerciseConfig }) {
   if (!angles) return null;
   const primaryAngle = getPrimaryAngle(angles, config.primaryJoint);
   const isDeep = primaryAngle < config.downThreshold;
@@ -145,7 +281,7 @@ function LiveFormCue({ angles, config }: { angles: JointAngles | null; config: t
   if (config.primaryJoint === "knee") {
     if (isDeep) cues.push({ text: "Good depth", type: "good" });
     else if (primaryAngle < config.downThreshold + 20) cues.push({ text: "Go deeper", type: "warn" });
-    if (!torsoUpright && config.primaryJoint === "knee") cues.push({ text: "Keep chest up", type: "warn" });
+    if (!torsoUpright) cues.push({ text: "Keep chest up", type: "warn" });
   } else if (config.primaryJoint === "elbow") {
     if (isDeep) cues.push({ text: "Full ROM", type: "good" });
     if (isLocked) cues.push({ text: "Lockout", type: "info" });
@@ -238,8 +374,88 @@ function describeMediaError(err: unknown): CameraError {
   }
 }
 
+// ---------- Voice cues (Web Speech API) ---------------------------------------------------------
+
+const VOICE_MUTED_KEY = "voltVideoCoachMuted";
+
+type CuePriority = "low" | "high";
+
+function useVoice() {
+  const supported = typeof window !== "undefined" && "speechSynthesis" in window;
+  const [muted, setMutedState] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    return localStorage.getItem(VOICE_MUTED_KEY) === "1";
+  });
+  const lastSpokenRef = useRef<{ text: string; at: number }>({ text: "", at: 0 });
+
+  const setMuted = useCallback((v: boolean) => {
+    setMutedState(v);
+    try { localStorage.setItem(VOICE_MUTED_KEY, v ? "1" : "0"); } catch {}
+    if (v && supported) {
+      window.speechSynthesis.cancel();
+    } else if (!v && supported) {
+      // User just unmuted — this click is a fresh user gesture, prime synthesis.
+      try {
+        const u = new SpeechSynthesisUtterance("");
+        u.volume = 0;
+        window.speechSynthesis.speak(u);
+      } catch {}
+    }
+  }, [supported]);
+
+  // Must be called from a user-gesture handler (iOS Safari requirement) so subsequent
+  // synthesis calls are allowed without a fresh gesture.
+  const init = useCallback(() => {
+    if (!supported || muted) return;
+    try {
+      const u = new SpeechSynthesisUtterance("");
+      u.volume = 0;
+      window.speechSynthesis.speak(u);
+    } catch {}
+  }, [supported, muted]);
+
+  const speak = useCallback((text: string, priority: CuePriority = "low") => {
+    if (!supported || muted || !text) return;
+    const now = Date.now();
+    // Debounce identical low-priority cues (e.g. rep counts) within 300ms.
+    if (priority === "low" && lastSpokenRef.current.text === text && now - lastSpokenRef.current.at < 300) return;
+    try {
+      if (priority === "high") window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.rate = 1.05;
+      u.pitch = 1.0;
+      u.volume = 1.0;
+      window.speechSynthesis.speak(u);
+      lastSpokenRef.current = { text, at: now };
+    } catch {}
+  }, [supported, muted]);
+
+  return { supported, muted, setMuted, init, speak };
+}
+
+// ---------- Guided-mode types ------------------------------------------------------------------
+
+interface GuidedExerciseStep {
+  programExercise: ProgramExercise;
+  exercise: Exercise;
+  // Sets that have already been logged for this exercise on the current workoutLog.
+  completedSets: number;
+  targetSets: number;
+  targetReps: number;
+}
+
+function parseTargetReps(reps: string): number {
+  // "10", "8-10", "6-8" — pick the upper bound so the user gets the spoken cue at the *target*.
+  const matches = reps.match(/\d+/g);
+  if (!matches || matches.length === 0) return 10;
+  return Math.max(...matches.map(n => parseInt(n, 10)));
+}
+
+// ===============================================================================================
+
 export default function VideoCoach() {
   const { toast } = useToast();
+  const [, setLocation] = useLocation();
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const poseLandmarkerRef = useRef<any>(null);
@@ -253,11 +469,17 @@ export default function VideoCoach() {
   const [cameraError, setCameraError] = useState<CameraError | null>(null);
   const [poseReady, setPoseReady] = useState(false);
   const [loadingPose, setLoadingPose] = useState(false);
-  const initialExercise = (() => {
-    if (typeof window === "undefined") return "Barbell Squat";
-    const params = new URLSearchParams(window.location.search);
-    return params.get("exercise") || "Barbell Squat";
-  })();
+
+  // Parse query params once.
+  const params = useMemo(() => {
+    if (typeof window === "undefined") return new URLSearchParams();
+    return new URLSearchParams(window.location.search);
+  }, []);
+  const guidedMode = params.get("guided") === "1";
+  const guidedWorkoutLogId = params.get("workoutLogId") ? Number(params.get("workoutLogId")) : null;
+  const guidedProgramWorkoutId = params.get("programWorkoutId") ? Number(params.get("programWorkoutId")) : null;
+  const initialExercise = params.get("exercise") || "Barbell Squat";
+
   const [selectedExercise, setSelectedExercise] = useState<string>(initialExercise);
   const [isTracking, setIsTracking] = useState(false);
   const [repCount, setRepCount] = useState(0);
@@ -265,32 +487,133 @@ export default function VideoCoach() {
   const [completedSets, setCompletedSets] = useState<{ reps: number }[]>([]);
   const [currentPhase, setCurrentPhase] = useState<"up" | "down" | "neutral">("neutral");
   const [currentAngles, setCurrentAngles] = useState<JointAngles | null>(null);
+  const [framingHint, setFramingHint] = useState<string | null>(null);
   const [formFeedback, setFormFeedback] = useState<FormFeedback | null>(null);
   const [analyzingForm, setAnalyzingForm] = useState(false);
   const [showResults, setShowResults] = useState(false);
 
+  // Guided-mode state (set after fetching the program workout's exercises + existing logs).
+  const [guidedSteps, setGuidedSteps] = useState<GuidedExerciseStep[] | null>(null);
+  const [guidedIndex, setGuidedIndex] = useState(0);
+  const [guidedSetsDoneThisStep, setGuidedSetsDoneThisStep] = useState(0);
+  const [restCountdown, setRestCountdown] = useState<number>(0);
+  const restIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // Refs the rAF loop reads each frame.
   const phaseRef = useRef<"up" | "down" | "neutral">("neutral");
   const repCountRef = useRef(0);
+  const dwellStartRef = useRef<number>(0);
+  const trackingRef = useRef(false);
+  const targetRepsRef = useRef<number>(0);
+  const finishCalledRef = useRef(false);
+
+  useEffect(() => { trackingRef.current = isTracking; }, [isTracking]);
+
+  const voice = useVoice();
+  const voiceRef = useRef(voice);
+  useEffect(() => { voiceRef.current = voice; }, [voice]);
 
   const { data: exercises } = useQuery<Exercise[]>({ queryKey: ["/api/exercises"] });
 
+  // ----- Guided mode bootstrap ------------------------------------------------------------------
+
+  const { data: guidedProgramExercises } = useQuery<ProgramExercise[]>({
+    queryKey: ["/api/program-workouts", guidedProgramWorkoutId, "exercises"],
+    enabled: guidedMode && !!guidedProgramWorkoutId,
+  });
+
+  const { data: existingSetLogs } = useQuery<SetLog[]>({
+    queryKey: ["/api/workout-logs", guidedWorkoutLogId, "sets"],
+    enabled: guidedMode && !!guidedWorkoutLogId,
+  });
+
+  useEffect(() => {
+    if (!guidedMode || !guidedProgramExercises || !existingSetLogs || !exercises) return;
+    const exerciseById = new Map(exercises.map(e => [e.id, e]));
+    const sorted = [...guidedProgramExercises].sort((a, b) => a.orderIndex - b.orderIndex);
+    const steps: GuidedExerciseStep[] = sorted
+      .map(pe => {
+        const ex = exerciseById.get(pe.exerciseId);
+        if (!ex) return null;
+        const done = existingSetLogs.filter(s => s.programExerciseId === pe.id && s.completed).length;
+        return {
+          programExercise: pe,
+          exercise: ex,
+          completedSets: done,
+          targetSets: pe.sets,
+          targetReps: parseTargetReps(pe.reps),
+        };
+      })
+      .filter((s): s is GuidedExerciseStep => s !== null);
+    setGuidedSteps(steps);
+    // Jump to first step that still has sets remaining.
+    const startIdx = steps.findIndex(s => s.completedSets < s.targetSets);
+    const idx = startIdx === -1 ? steps.length - 1 : startIdx;
+    setGuidedIndex(idx);
+    if (steps[idx]) {
+      setSelectedExercise(steps[idx].exercise.name);
+      setGuidedSetsDoneThisStep(steps[idx].completedSets);
+      targetRepsRef.current = steps[idx].targetReps;
+    }
+  }, [guidedMode, guidedProgramExercises, existingSetLogs]);
+
+  const currentGuidedStep = guidedMode && guidedSteps ? guidedSteps[guidedIndex] : null;
+
+  useEffect(() => {
+    if (currentGuidedStep) {
+      targetRepsRef.current = currentGuidedStep.targetReps;
+      setSelectedExercise(currentGuidedStep.exercise.name);
+    } else if (!guidedMode) {
+      targetRepsRef.current = 0;
+    }
+  }, [currentGuidedStep, guidedMode]);
+
   const exerciseConfig = getExerciseConfig(selectedExercise);
+
+  // ----- Mutations -----------------------------------------------------------------------------
 
   const formAnalysisMutation = useMutation({
     mutationFn: async (data: { exercise: string; reps: number; frameData: string }) => {
       const res = await apiRequest("POST", "/api/video-coach/analyze", data);
       return res.json();
     },
-    onSuccess: (data) => {
+    onSuccess: (data: FormFeedback) => {
       setFormFeedback(data);
       setAnalyzingForm(false);
       setShowResults(true);
+      if (data.tips && data.tips[0]) {
+        // Speak the top tip once.
+        voiceRef.current.speak(data.tips[0], "high");
+      }
     },
     onError: () => {
       setAnalyzingForm(false);
       toast({ title: "Analysis failed", description: "Could not analyze form. Try again.", variant: "destructive" });
     },
   });
+
+  const setLogMutation = useMutation({
+    mutationFn: async (data: {
+      workoutLogId: number;
+      programExerciseId: number;
+      exerciseId: number;
+      setNumber: number;
+      weight: number;
+      reps: number;
+      rpe: number;
+      completed: boolean;
+    }) => {
+      const res = await apiRequest("POST", "/api/set-logs", data);
+      return res.json();
+    },
+    onSuccess: () => {
+      if (guidedWorkoutLogId) {
+        queryClient.invalidateQueries({ queryKey: ["/api/workout-logs", guidedWorkoutLogId, "sets"] });
+      }
+    },
+  });
+
+  // ----- Pose / camera lifecycle ----------------------------------------------------------------
 
   const initPoseLandmarker = useCallback(async () => {
     setLoadingPose(true);
@@ -333,6 +656,9 @@ export default function VideoCoach() {
   }, [toast]);
 
   const startCamera = useCallback(async () => {
+    // User gesture — warm up speech synthesis FIRST, before any await, so iOS Safari
+    // doesn't drop the gesture context after the camera permission prompt.
+    voiceRef.current.init();
     setCameraError(null);
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
       setCameraError(describeMediaError(null));
@@ -366,6 +692,7 @@ export default function VideoCoach() {
       pendingStreamRef.current = null;
     }
     if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
+    if (restIntervalRef.current) { clearInterval(restIntervalRef.current); restIntervalRef.current = null; }
     setCameraActive(false);
     setCameraReady(false);
     setCameraStarting(false);
@@ -424,6 +751,36 @@ export default function VideoCoach() {
     };
   }, [cameraActive]);
 
+  // ----- Detection loop with per-exercise validators --------------------------------------------
+
+  const handleRepIncrement = useCallback((newCount: number) => {
+    const target = targetRepsRef.current;
+    const v = voiceRef.current;
+    if (target > 0) {
+      const remaining = target - newCount;
+      if (remaining === 2) v.speak("Three more", "high");
+      else if (remaining === 1) v.speak("Two more, push through", "high");
+      else if (remaining === 0) v.speak("Last one, finish strong", "high");
+      else if (remaining < 0) {
+        // already past target — finishSet will fire below
+      } else {
+        v.speak(String(newCount), "low");
+      }
+    } else {
+      v.speak(String(newCount), "low");
+    }
+
+    if (target > 0 && newCount >= target && !finishCalledRef.current) {
+      finishCalledRef.current = true;
+      // Stop the rep loop immediately so no more reps can be counted in the
+      // 250ms before finishSet runs.
+      trackingRef.current = false;
+      setIsTracking(false);
+      // Defer so the final spoken cue ("Last one, finish strong") is queued first.
+      setTimeout(() => { finishSetRef.current?.(); }, 250);
+    }
+  }, []);
+
   const detectPose = useCallback(() => {
     if (!poseLandmarkerRef.current || !videoRef.current) return;
     const video = videoRef.current;
@@ -449,36 +806,79 @@ export default function VideoCoach() {
 
     try {
       const result = poseLandmarkerRef.current.detectForVideo(video, now);
-      if (result.landmarks && result.landmarks.length > 0) {
-        const lm = result.landmarks[0];
-        const mirroredLm = lm.map((pt: any) => ({ ...pt, x: 1 - pt.x }));
+      if (result?.landmarks && result.landmarks.length > 0 && Array.isArray(result.landmarks[0])) {
+        const lm = result.landmarks[0] as Landmark[];
+        const mirroredLm = lm.map(pt => ({ ...pt, x: 1 - pt.x }));
         if (canvas && ctx) {
           drawSkeleton(ctx, mirroredLm, canvas.width, canvas.height);
         }
         const angles = getJointAngles(mirroredLm);
         setCurrentAngles(angles);
 
-        if (isTracking) {
+        if (trackingRef.current) {
           const config = getExerciseConfig(selectedExercise);
+
+          // (a) visibility gate.
+          const visOk = allVisible(mirroredLm, config.requiredLandmarks);
+          // (b) framing/orientation gate.
+          const hint = visOk ? config.framingHint(mirroredLm) : "Step into frame";
+          setFramingHint(hint);
+
+          if (!visOk || hint) {
+            // Pause counting; reset dwell timer so we don't count a transition that started off-frame.
+            dwellStartRef.current = 0;
+            animFrameRef.current = requestAnimationFrame(detectPose);
+            return;
+          }
+
           const primaryAngle = getPrimaryAngle(angles, config.primaryJoint);
           const prevPhase = phaseRef.current;
 
-          if (primaryAngle < config.downThreshold) {
-            phaseRef.current = "down";
-          } else if (primaryAngle > config.upThreshold) {
-            if (prevPhase === "down") {
-              repCountRef.current += 1;
-              setRepCount(repCountRef.current);
+          const inDown = primaryAngle < config.downThreshold && config.corroborate(angles, "down");
+          const inUp = primaryAngle > config.upThreshold && config.corroborate(angles, "up");
+
+          if (inDown) {
+            if (prevPhase !== "down") {
+              if (dwellStartRef.current === 0) dwellStartRef.current = now;
+              if (now - dwellStartRef.current >= config.dwellMs) {
+                phaseRef.current = "down";
+                dwellStartRef.current = 0;
+              }
             }
-            phaseRef.current = "up";
+          } else if (inUp) {
+            if (prevPhase === "down") {
+              if (dwellStartRef.current === 0) dwellStartRef.current = now;
+              if (now - dwellStartRef.current >= config.dwellMs) {
+                repCountRef.current += 1;
+                const newCount = repCountRef.current;
+                setRepCount(newCount);
+                phaseRef.current = "up";
+                dwellStartRef.current = 0;
+                handleRepIncrement(newCount);
+              }
+            } else {
+              phaseRef.current = "up";
+              dwellStartRef.current = 0;
+            }
+          } else {
+            // Mid-range — clear pending dwell.
+            dwellStartRef.current = 0;
           }
           setCurrentPhase(phaseRef.current);
+        } else {
+          // Not tracking — still surface framing hint so the user knows when they're set.
+          const config = getExerciseConfig(selectedExercise);
+          if (allVisible(mirroredLm, config.requiredLandmarks)) {
+            setFramingHint(config.framingHint(mirroredLm));
+          } else {
+            setFramingHint("Step back so we can see your full body");
+          }
         }
       }
     } catch {}
 
     animFrameRef.current = requestAnimationFrame(detectPose);
-  }, [isTracking, selectedExercise]);
+  }, [selectedExercise, handleRepIncrement]);
 
   useEffect(() => {
     if (cameraReady && poseReady) {
@@ -493,22 +893,35 @@ export default function VideoCoach() {
     return () => { stopCamera(); };
   }, [stopCamera]);
 
+  // ----- Set lifecycle --------------------------------------------------------------------------
+
   const startTracking = () => {
     setIsTracking(true);
     setRepCount(0);
     repCountRef.current = 0;
     phaseRef.current = "neutral";
+    dwellStartRef.current = 0;
+    finishCalledRef.current = false;
     setCurrentPhase("neutral");
     setShowResults(false);
     setFormFeedback(null);
+    voiceRef.current.speak(currentGuidedStep ? `${currentGuidedStep.exercise.name}, set ${guidedSetsDoneThisStep + 1}` : "Start", "high");
   };
 
-  const finishSet = () => {
+  // finishSet needs a stable ref because handleRepIncrement (created early) calls it.
+  const finishSetRef = useRef<() => void>();
+  const finishingRef = useRef(false);
+  finishSetRef.current = () => {
+    if (finishingRef.current) return;
+    finishingRef.current = true;
     setIsTracking(false);
+    trackingRef.current = false;
     const reps = repCountRef.current;
     setCompletedSets(prev => [...prev, { reps }]);
     setSetCount(prev => prev + 1);
+    voiceRef.current.speak("Good job", "high");
 
+    // Capture frame for AI analysis.
     setAnalyzingForm(true);
     let frameData = "";
     try {
@@ -525,6 +938,89 @@ export default function VideoCoach() {
       }
     } catch {}
     formAnalysisMutation.mutate({ exercise: selectedExercise, reps, frameData });
+
+    // Guided mode: persist set + auto-advance.
+    if (guidedMode && currentGuidedStep && guidedWorkoutLogId) {
+      setLogMutation.mutate({
+        workoutLogId: guidedWorkoutLogId,
+        programExerciseId: currentGuidedStep.programExercise.id,
+        exerciseId: currentGuidedStep.exercise.id,
+        setNumber: guidedSetsDoneThisStep + 1,
+        weight: 0,
+        reps,
+        rpe: currentGuidedStep.programExercise.rpe ?? 7,
+        completed: true,
+      });
+
+      const newSetsDone = guidedSetsDoneThisStep + 1;
+      const lastSetOfExercise = newSetsDone >= currentGuidedStep.targetSets;
+      const lastExercise = guidedSteps && guidedIndex >= guidedSteps.length - 1;
+
+      // Start rest timer (skip after last set of last exercise).
+      if (!(lastSetOfExercise && lastExercise)) {
+        startRestCountdown(parseRest(currentGuidedStep.programExercise.restTime));
+      }
+
+      if (lastSetOfExercise) {
+        if (lastExercise) {
+          // All done — return to workout summary.
+          setTimeout(() => {
+            voiceRef.current.speak("Workout complete", "high");
+            setLocation("/workout");
+          }, 1500);
+        } else {
+          // Advance to next exercise after a brief pause.
+          setTimeout(() => {
+            const nextIdx = guidedIndex + 1;
+            setGuidedIndex(nextIdx);
+            setGuidedSetsDoneThisStep(0);
+            setRepCount(0);
+            repCountRef.current = 0;
+            finishCalledRef.current = false;
+            finishingRef.current = false;
+          }, 1500);
+        }
+      } else {
+        setGuidedSetsDoneThisStep(newSetsDone);
+        finishCalledRef.current = false;
+        finishingRef.current = false;
+      }
+    } else {
+      // Standalone mode — release the lock so the next set can start.
+      finishCalledRef.current = false;
+      finishingRef.current = false;
+    }
+  };
+
+  const finishSet = () => finishSetRef.current?.();
+
+  const parseRest = (restTime: string | null | undefined): number => {
+    if (!restTime) return 90;
+    const m = restTime.match(/(\d+)\s*(s|sec|m|min)?/i);
+    if (!m) return 90;
+    const num = parseInt(m[1], 10);
+    const unit = (m[2] || "").toLowerCase();
+    return unit.startsWith("m") ? num * 60 : (unit === "" && num <= 10 ? num * 60 : num);
+  };
+
+  const startRestCountdown = (seconds: number) => {
+    if (restIntervalRef.current) clearInterval(restIntervalRef.current);
+    setRestCountdown(seconds);
+    restIntervalRef.current = setInterval(() => {
+      setRestCountdown(prev => {
+        if (prev <= 1) {
+          if (restIntervalRef.current) { clearInterval(restIntervalRef.current); restIntervalRef.current = null; }
+          voiceRef.current.speak("Rest complete, ready when you are", "high");
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+  };
+
+  const skipRest = () => {
+    if (restIntervalRef.current) { clearInterval(restIntervalRef.current); restIntervalRef.current = null; }
+    setRestCountdown(0);
   };
 
   const resetSession = () => {
@@ -535,11 +1031,14 @@ export default function VideoCoach() {
     setShowResults(false);
     repCountRef.current = 0;
     phaseRef.current = "neutral";
+    finishCalledRef.current = false;
   };
 
   const uniqueExercises = exercises
     ? Array.from(new Set(exercises.map(e => e.name))).sort()
     : [];
+
+  // ---------- Render: pre-camera --------------------------------------------------------------
 
   if (!cameraActive) {
     return (
@@ -547,6 +1046,11 @@ export default function VideoCoach() {
         <div className="space-y-1 pt-2 mb-6">
           <p className="text-xs font-medium text-muted-foreground uppercase tracking-widest">AI-Powered</p>
           <h1 className="text-2xl font-extrabold tracking-tight" data-testid="text-video-coach-title">Video Coach</h1>
+          {guidedMode && currentGuidedStep && (
+            <p className="text-sm text-muted-foreground" data-testid="text-guided-context">
+              Guided session · {guidedSteps?.length || 0} exercises
+            </p>
+          )}
         </div>
 
         <Card className="overflow-hidden mb-6">
@@ -554,9 +1058,13 @@ export default function VideoCoach() {
             <div className="w-20 h-20 rounded-2xl gradient-primary flex items-center justify-center mb-5 shadow-lg glow-primary">
               <Video className="h-10 w-10 text-primary-foreground" />
             </div>
-            <h2 className="text-lg font-bold text-white mb-2">Real-Time Form Analysis</h2>
+            <h2 className="text-lg font-bold text-white mb-2">
+              {guidedMode ? "Guided Workout with AI Coach" : "Real-Time Form Analysis"}
+            </h2>
             <p className="text-sm text-white/70 mb-6 max-w-xs">
-              Record your lifts and get instant AI-powered form guidance for every rep with automatic rep counting.
+              {guidedMode
+                ? "We'll count your reps, call out the last few, and log every set automatically."
+                : "Record your lifts and get instant AI-powered form guidance for every rep with automatic rep counting."}
             </p>
             <Button
               size="lg"
@@ -597,42 +1105,44 @@ export default function VideoCoach() {
           </Card>
         )}
 
-        <div className="grid grid-cols-2 gap-3 mb-6">
-          <Link href="/form-audit">
-            <Card className="cursor-pointer hover-elevate active-elevate-2 border-blue-500/30 h-full" data-testid="card-form-audit">
-              <CardContent className="p-4 flex flex-col items-start gap-2">
-                <div className="w-9 h-9 rounded-none bg-[var(--ink-2)] border border-[var(--ink-5)] flex items-center justify-center">
-                  <Upload className="h-4 w-4 text-blue-400" />
-                </div>
-                <div>
-                  <p className="text-sm font-bold">Form Audit</p>
-                  <p className="text-[10px] text-muted-foreground">Upload a lift for coach review</p>
-                </div>
-              </CardContent>
-            </Card>
-          </Link>
-          <Link href="/coach-feedback">
-            <Card className="cursor-pointer hover-elevate active-elevate-2 h-full" data-testid="card-coach-feedback">
-              <CardContent className="p-4 flex flex-col items-start gap-2">
-                <div className="w-9 h-9 rounded-lg bg-primary/10 border border-primary/30 flex items-center justify-center">
-                  <MessageSquare className="h-4 w-4 text-primary" />
-                </div>
-                <div>
-                  <p className="text-sm font-bold">Coach Feedback</p>
-                  <p className="text-[10px] text-muted-foreground">See your latest reviews</p>
-                </div>
-              </CardContent>
-            </Card>
-          </Link>
-        </div>
+        {!guidedMode && (
+          <div className="grid grid-cols-2 gap-3 mb-6">
+            <Link href="/form-audit">
+              <Card className="cursor-pointer hover-elevate active-elevate-2 border-blue-500/30 h-full" data-testid="card-form-audit">
+                <CardContent className="p-4 flex flex-col items-start gap-2">
+                  <div className="w-9 h-9 rounded-none bg-[var(--ink-2)] border border-[var(--ink-5)] flex items-center justify-center">
+                    <Upload className="h-4 w-4 text-blue-400" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-bold">Form Audit</p>
+                    <p className="text-[10px] text-muted-foreground">Upload a lift for coach review</p>
+                  </div>
+                </CardContent>
+              </Card>
+            </Link>
+            <Link href="/coach-feedback">
+              <Card className="cursor-pointer hover-elevate active-elevate-2 h-full" data-testid="card-coach-feedback">
+                <CardContent className="p-4 flex flex-col items-start gap-2">
+                  <div className="w-9 h-9 rounded-lg bg-primary/10 border border-primary/30 flex items-center justify-center">
+                    <MessageSquare className="h-4 w-4 text-primary" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-bold">Coach Feedback</p>
+                    <p className="text-[10px] text-muted-foreground">See your latest reviews</p>
+                  </div>
+                </CardContent>
+              </Card>
+            </Link>
+          </div>
+        )}
 
         <div className="space-y-3 animate-fade-in-up stagger-2">
           <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground">How It Works</h3>
           <div className="grid gap-3">
             {[
               { icon: Camera, title: "Point your camera", desc: "Set up your phone or webcam to capture your full body during lifts" },
-              { icon: Eye, title: "AI tracks your body", desc: "33-point body tracking detects joint angles in real-time" },
-              { icon: Target, title: "Automatic rep counting", desc: "Reps are counted by detecting the up and down phases of each movement" },
+              { icon: Eye, title: "AI tracks your body", desc: "33-point body tracking with visibility checks so only real reps count" },
+              { icon: Target, title: "Voice-guided counting", desc: "Hear your reps spoken aloud plus three-two-one cues at the finish" },
               { icon: Sparkles, title: "Form feedback", desc: "After each set, AI analyzes your form and gives specific coaching tips" },
             ].map((step, i) => (
               <Card key={i} className="premium-card">
@@ -673,6 +1183,8 @@ export default function VideoCoach() {
     );
   }
 
+  // ---------- Render: in-camera ---------------------------------------------------------------
+
   return (
     <div className="max-w-lg mx-auto animate-fade-in">
       <div className="relative bg-black overflow-hidden" style={{ aspectRatio: "4/3" }}>
@@ -712,6 +1224,15 @@ export default function VideoCoach() {
           </div>
         )}
 
+        {framingHint && cameraReady && poseReady && (
+          <div className="absolute top-1/2 left-4 right-4 -translate-y-1/2 z-30 pointer-events-none flex justify-center">
+            <div className="bg-amber-500/90 text-white text-xs font-bold px-3 py-2 rounded-lg backdrop-blur-sm flex items-center gap-2" data-testid="text-framing-hint">
+              <Eye className="h-3.5 w-3.5" />
+              {framingHint}
+            </div>
+          </div>
+        )}
+
         <LiveFormCue angles={currentAngles} config={exerciseConfig} />
 
         {isTracking && (
@@ -719,11 +1240,15 @@ export default function VideoCoach() {
             <div className="bg-black/70 backdrop-blur-sm rounded-2xl px-6 py-3 flex items-center gap-6">
               <div className="text-center">
                 <p className="text-3xl font-extrabold text-white stat-number" data-testid="text-rep-count">{repCount}</p>
-                <p className="text-[9px] text-white/60 uppercase tracking-widest font-medium">Reps</p>
+                <p className="text-[9px] text-white/60 uppercase tracking-widest font-medium">
+                  {targetRepsRef.current > 0 ? `Reps · target ${targetRepsRef.current}` : "Reps"}
+                </p>
               </div>
               <div className="w-px h-8 bg-white/20" />
               <div className="text-center">
-                <p className="text-lg font-bold text-white stat-number">{setCount + 1}</p>
+                <p className="text-lg font-bold text-white stat-number">
+                  {currentGuidedStep ? `${guidedSetsDoneThisStep + 1}/${currentGuidedStep.targetSets}` : setCount + 1}
+                </p>
                 <p className="text-[9px] text-white/60 uppercase tracking-widest font-medium">Set</p>
               </div>
               <div className="w-px h-8 bg-white/20" />
@@ -736,7 +1261,17 @@ export default function VideoCoach() {
           </div>
         )}
 
-        <div className="absolute top-4 right-4 z-20">
+        <div className="absolute top-4 right-4 z-20 flex items-center gap-2">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="bg-black/50 text-white rounded-full h-9 w-9 backdrop-blur-sm"
+            onClick={() => voice.setMuted(!voice.muted)}
+            data-testid="button-toggle-voice"
+            title={voice.muted ? "Unmute coach voice" : "Mute coach voice"}
+          >
+            {voice.muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+          </Button>
           <Button
             variant="ghost"
             size="icon"
@@ -750,29 +1285,64 @@ export default function VideoCoach() {
       </div>
 
       <div className="p-4 pb-24 space-y-4">
-        <div className="flex items-center gap-3">
-          <Select value={selectedExercise} onValueChange={setSelectedExercise} data-testid="select-exercise">
-            <SelectTrigger className="flex-1 h-11 rounded-xl font-medium" data-testid="trigger-exercise-select">
-              <SelectValue placeholder="Select exercise" />
-            </SelectTrigger>
-            <SelectContent className="max-h-60">
-              {uniqueExercises.map(name => (
-                <SelectItem key={name} value={name}>{name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        {currentGuidedStep ? (
+          <div
+            className="flex items-center justify-between gap-2 px-3 py-2 rounded-md border"
+            style={{ borderColor: "hsl(var(--border))", background: "hsl(var(--muted) / 0.4)" }}
+            data-testid="banner-guided-current"
+          >
+            <div className="min-w-0">
+              <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-bold">Now</p>
+              <p className="text-sm font-bold truncate">{currentGuidedStep.exercise.name}</p>
+              <p className="text-[11px] text-muted-foreground">
+                Set {guidedSetsDoneThisStep + 1} of {currentGuidedStep.targetSets} · target {currentGuidedStep.targetReps} reps
+              </p>
+            </div>
+            <Badge variant="secondary" className="text-[10px]">
+              {guidedIndex + 1}/{guidedSteps?.length || 0}
+            </Badge>
+          </div>
+        ) : (
+          <div className="flex items-center gap-3">
+            <Select value={selectedExercise} onValueChange={setSelectedExercise} data-testid="select-exercise">
+              <SelectTrigger className="flex-1 h-11 rounded-xl font-medium" data-testid="trigger-exercise-select">
+                <SelectValue placeholder="Select exercise" />
+              </SelectTrigger>
+              <SelectContent className="max-h-60">
+                {uniqueExercises.map(name => (
+                  <SelectItem key={name} value={name}>{name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+
+        {restCountdown > 0 && (
+          <div
+            className="flex items-center justify-between gap-3 px-3 py-2 rounded-md border"
+            style={{ borderColor: "hsl(var(--border))", background: "hsl(var(--accent) / 0.2)" }}
+            data-testid="banner-rest-countdown"
+          >
+            <div>
+              <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-bold">Rest</p>
+              <p className="text-lg font-extrabold tabular-nums" data-testid="text-rest-countdown">
+                {Math.floor(restCountdown / 60)}:{(restCountdown % 60).toString().padStart(2, "0")}
+              </p>
+            </div>
+            <Button size="sm" variant="outline" onClick={skipRest} data-testid="button-skip-rest">Skip rest</Button>
+          </div>
+        )}
 
         <div className="flex gap-3">
           {!isTracking ? (
             <Button
               className="flex-1 h-12 rounded-xl font-bold glow-primary"
               onClick={startTracking}
-              disabled={!poseReady}
+              disabled={!poseReady || restCountdown > 0}
               data-testid="button-start-tracking"
             >
               <Play className="mr-2 h-5 w-5" />
-              Start Set
+              {currentGuidedStep ? `Start Set ${guidedSetsDoneThisStep + 1}` : "Start Set"}
             </Button>
           ) : (
             <Button
@@ -785,15 +1355,17 @@ export default function VideoCoach() {
               Finish Set ({repCount} reps)
             </Button>
           )}
-          <Button
-            variant="outline"
-            size="icon"
-            className="h-12 w-12 rounded-xl"
-            onClick={resetSession}
-            data-testid="button-reset-session"
-          >
-            <RotateCcw className="h-5 w-5" />
-          </Button>
+          {!guidedMode && (
+            <Button
+              variant="outline"
+              size="icon"
+              className="h-12 w-12 rounded-xl"
+              onClick={resetSession}
+              data-testid="button-reset-session"
+            >
+              <RotateCcw className="h-5 w-5" />
+            </Button>
+          )}
         </div>
 
         {poseReady && !isTracking && (
