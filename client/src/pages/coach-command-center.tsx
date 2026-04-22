@@ -487,7 +487,8 @@ interface CoachSessionRow {
   type: string;
   status: string;
   note: string | null;
-  coachNote: string | null;
+  coachNotes: string | null;
+  athleteRecap: string | null;
   scheduledAt: string | null;
   durationMinutes: number;
   meetingUrl: string | null;
@@ -506,8 +507,10 @@ function CoachSessionsSection() {
   });
 
   const updateSession = useMutation({
-    mutationFn: async ({ id, status, scheduledAt, meetingUrl, coachNote }: { id: number; status: string; scheduledAt?: string; meetingUrl?: string; coachNote?: string }) => {
-      const res = await apiRequest("PATCH", `/api/coach/sessions/${id}`, { status, scheduledAt, meetingUrl, coachNote });
+    mutationFn: async ({
+      id, status, scheduledAt, meetingUrl, coachNotes, athleteRecap,
+    }: { id: number; status?: string; scheduledAt?: string; meetingUrl?: string; coachNotes?: string; athleteRecap?: string }) => {
+      const res = await apiRequest("PATCH", `/api/coach/sessions/${id}`, { status, scheduledAt, meetingUrl, coachNotes, athleteRecap });
       return res.json();
     },
     onSuccess: () => {
@@ -521,7 +524,11 @@ function CoachSessionsSection() {
   const [scheduledAt, setScheduledAt] = useState("");
   const [meetingUrl, setMeetingUrl] = useState("");
   const [completingId, setCompletingId] = useState<number | null>(null);
+  const [addingNotesId, setAddingNotesId] = useState<number | null>(null);
   const [recapNote, setRecapNote] = useState("");
+  const [privateNote, setPrivateNote] = useState("");
+  const [addNotesCoachNotes, setAddNotesCoachNotes] = useState("");
+  const [addNotesAthleteRecap, setAddNotesAthleteRecap] = useState("");
 
   const requested = (sessionsQuery.data ?? []).filter((s) => s.status === "requested").slice(0, 5);
   const confirmed = (sessionsQuery.data ?? []).filter((s) => s.status === "confirmed").slice(0, 5);
@@ -563,7 +570,7 @@ function CoachSessionsSection() {
               <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.12em", color: C.amber, fontFamily: "'DM Sans',sans-serif", textTransform: "uppercase" }}>
                 Pending ({requested.length})
               </p>
-              {requested.map((s) => <SessionCard key={s.id} s={s} confirmingId={confirmingId} setConfirmingId={setConfirmingId} scheduledAt={scheduledAt} setScheduledAt={setScheduledAt} meetingUrl={meetingUrl} setMeetingUrl={setMeetingUrl} completingId={completingId} setCompletingId={setCompletingId} recapNote={recapNote} setRecapNote={setRecapNote} updateSession={updateSession} fmtDate={fmtDate} statusColor={statusColor} cardStyle={cardStyle} ctaStyle={ctaStyle} ghostStyle={ghostStyle} />)}
+              {requested.map((s) => <SessionCard key={s.id} s={s} confirmingId={confirmingId} setConfirmingId={setConfirmingId} scheduledAt={scheduledAt} setScheduledAt={setScheduledAt} meetingUrl={meetingUrl} setMeetingUrl={setMeetingUrl} completingId={completingId} setCompletingId={setCompletingId} recapNote={recapNote} setRecapNote={setRecapNote} privateNote={privateNote} setPrivateNote={setPrivateNote} addingNotesId={addingNotesId} setAddingNotesId={setAddingNotesId} addNotesCoachNotes={addNotesCoachNotes} setAddNotesCoachNotes={setAddNotesCoachNotes} addNotesAthleteRecap={addNotesAthleteRecap} setAddNotesAthleteRecap={setAddNotesAthleteRecap} updateSession={updateSession} fmtDate={fmtDate} statusColor={statusColor} cardStyle={cardStyle} ctaStyle={ctaStyle} ghostStyle={ghostStyle} />)}
             </>
           )}
           {confirmed.length > 0 && (
@@ -571,7 +578,7 @@ function CoachSessionsSection() {
               <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.12em", color: C.emerald, fontFamily: "'DM Sans',sans-serif", textTransform: "uppercase", marginTop: requested.length > 0 ? 6 : 0 }}>
                 Confirmed ({confirmed.length})
               </p>
-              {confirmed.map((s) => <SessionCard key={s.id} s={s} confirmingId={confirmingId} setConfirmingId={setConfirmingId} scheduledAt={scheduledAt} setScheduledAt={setScheduledAt} meetingUrl={meetingUrl} setMeetingUrl={setMeetingUrl} completingId={completingId} setCompletingId={setCompletingId} recapNote={recapNote} setRecapNote={setRecapNote} updateSession={updateSession} fmtDate={fmtDate} statusColor={statusColor} cardStyle={cardStyle} ctaStyle={ctaStyle} ghostStyle={ghostStyle} />)}
+              {confirmed.map((s) => <SessionCard key={s.id} s={s} confirmingId={confirmingId} setConfirmingId={setConfirmingId} scheduledAt={scheduledAt} setScheduledAt={setScheduledAt} meetingUrl={meetingUrl} setMeetingUrl={setMeetingUrl} completingId={completingId} setCompletingId={setCompletingId} recapNote={recapNote} setRecapNote={setRecapNote} privateNote={privateNote} setPrivateNote={setPrivateNote} addingNotesId={addingNotesId} setAddingNotesId={setAddingNotesId} addNotesCoachNotes={addNotesCoachNotes} setAddNotesCoachNotes={setAddNotesCoachNotes} addNotesAthleteRecap={addNotesAthleteRecap} setAddNotesAthleteRecap={setAddNotesAthleteRecap} updateSession={updateSession} fmtDate={fmtDate} statusColor={statusColor} cardStyle={cardStyle} ctaStyle={ctaStyle} ghostStyle={ghostStyle} />)}
             </>
           )}
         </>
@@ -582,7 +589,9 @@ function CoachSessionsSection() {
 
 function SessionCard({
   s, confirmingId, setConfirmingId, scheduledAt, setScheduledAt, meetingUrl, setMeetingUrl,
-  completingId, setCompletingId, recapNote, setRecapNote,
+  completingId, setCompletingId, recapNote, setRecapNote, privateNote, setPrivateNote,
+  addingNotesId, setAddingNotesId, addNotesCoachNotes, setAddNotesCoachNotes,
+  addNotesAthleteRecap, setAddNotesAthleteRecap,
   updateSession, fmtDate, statusColor, cardStyle, ctaStyle, ghostStyle,
 }: {
   s: CoachSessionRow;
@@ -596,7 +605,15 @@ function SessionCard({
   setCompletingId: (id: number | null) => void;
   recapNote: string;
   setRecapNote: (v: string) => void;
-  updateSession: ReturnType<typeof useMutation<unknown, Error, { id: number; status: string; scheduledAt?: string; meetingUrl?: string; coachNote?: string }>>;
+  privateNote: string;
+  setPrivateNote: (v: string) => void;
+  addingNotesId: number | null;
+  setAddingNotesId: (id: number | null) => void;
+  addNotesCoachNotes: string;
+  setAddNotesCoachNotes: (v: string) => void;
+  addNotesAthleteRecap: string;
+  setAddNotesAthleteRecap: (v: string) => void;
+  updateSession: ReturnType<typeof useMutation<unknown, Error, { id: number; status?: string; scheduledAt?: string; meetingUrl?: string; coachNotes?: string; athleteRecap?: string }>>;
   fmtDate: (d: string | null) => string;
   statusColor: (s: string) => string;
   cardStyle: React.CSSProperties;
@@ -606,6 +623,16 @@ function SessionCard({
   const accent = statusColor(s.status);
   const isConfirming = confirmingId === s.id;
   const isCompleting = completingId === s.id;
+  const isAddingNotes = addingNotesId === s.id;
+
+  const inputStyle: React.CSSProperties = {
+    background: C.ink3, border: `1px solid ${C.seam}`, borderRadius: 6,
+    color: C.t1, padding: "6px 10px", fontSize: 12, width: "100%",
+    fontFamily: "'DM Sans',sans-serif",
+  };
+  const textareaStyle: React.CSSProperties = {
+    ...inputStyle, resize: "vertical", lineHeight: 1.45, outline: "none",
+  };
 
   return (
     <div
@@ -620,6 +647,7 @@ function SessionCard({
         gap: 8,
       }}
     >
+      {/* Header row */}
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
         <div>
           <span style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 13, color: C.t1, textTransform: "uppercase", letterSpacing: "0.04em" }}>
@@ -643,18 +671,14 @@ function SessionCard({
                 background: tint(C.emerald, 13), color: C.emerald,
                 fontSize: 9, fontWeight: 700, letterSpacing: "0.16em",
                 textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
-              }}>
-                PAID
-              </span>
+              }}>PAID</span>
             ) : (
               <span data-testid={`badge-coach-unpaid-${s.id}`} style={{
                 padding: "2px 7px", borderRadius: 4,
                 background: tint(C.amber, 13), color: C.amber,
                 fontSize: 9, fontWeight: 700, letterSpacing: "0.16em",
                 textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
-              }}>
-                UNPAID
-              </span>
+              }}>UNPAID</span>
             )
           )}
           <span style={{
@@ -668,125 +692,146 @@ function SessionCard({
         </div>
       </div>
 
+      {/* Existing coach notes & recap (coach-only view) */}
+      {(s.coachNotes || s.athleteRecap) && !isAddingNotes && !isCompleting && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          {s.coachNotes && (
+            <div data-testid={`text-coach-notes-${s.id}`} style={{
+              background: tint(C.volt, 8), border: `1px solid ${tint(C.volt, 20)}`,
+              borderRadius: 6, padding: "8px 10px",
+            }}>
+              <Label color={C.volt}>Private notes</Label>
+              <p style={{ fontSize: 11, color: C.t2, marginTop: 3, lineHeight: 1.4, fontFamily: "'DM Sans',sans-serif" }}>{s.coachNotes}</p>
+            </div>
+          )}
+          {s.athleteRecap && (
+            <div data-testid={`text-athlete-recap-${s.id}`} style={{
+              background: tint(C.sapphire, 8), border: `1px solid ${tint(C.sapphire, 20)}`,
+              borderRadius: 6, padding: "8px 10px",
+            }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                <Label color={C.sapphire}>Athlete recap</Label>
+                {s.recapSentAt && <Ic n="check" sz={10} col={C.sapphire} />}
+              </div>
+              <p style={{ fontSize: 11, color: C.t2, marginTop: 3, lineHeight: 1.4, fontFamily: "'DM Sans',sans-serif" }}>{s.athleteRecap}</p>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Confirm inline form */}
       {isConfirming && (
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <input
-            type="datetime-local"
-            value={scheduledAt}
-            onChange={(e) => setScheduledAt(e.target.value)}
-            data-testid={`input-schedule-${s.id}`}
-            style={{
-              background: C.ink3, border: `1px solid ${C.seam}`, borderRadius: 6,
-              color: C.t1, padding: "6px 10px", fontSize: 12, width: "100%",
-            }}
-          />
-          <input
-            type="url"
-            value={meetingUrl}
-            onChange={(e) => setMeetingUrl(e.target.value)}
-            placeholder="Meeting URL (optional)"
-            data-testid={`input-meeting-url-${s.id}`}
-            style={{
-              background: C.ink3, border: `1px solid ${C.seam}`, borderRadius: 6,
-              color: C.t1, padding: "6px 10px", fontSize: 12, width: "100%",
-            }}
-          />
+          <input type="datetime-local" value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)}
+            data-testid={`input-schedule-${s.id}`} style={inputStyle} />
+          <input type="url" value={meetingUrl} onChange={(e) => setMeetingUrl(e.target.value)}
+            placeholder="Meeting URL (optional)" data-testid={`input-meeting-url-${s.id}`} style={inputStyle} />
           <div style={{ display: "flex", gap: 6 }}>
-            <button
-              type="button"
-              disabled={!scheduledAt || updateSession.isPending}
+            <button type="button" disabled={!scheduledAt || updateSession.isPending}
               onClick={() => updateSession.mutate({ id: s.id, status: "confirmed", scheduledAt, meetingUrl: meetingUrl || undefined }, { onSuccess: () => setConfirmingId(null) })}
               data-testid={`button-confirm-session-${s.id}`}
-              style={{ ...ctaStyle, flex: 1, padding: "8px 0", fontSize: 11, opacity: !scheduledAt || updateSession.isPending ? 0.5 : 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}
-            >
+              style={{ ...ctaStyle, flex: 1, padding: "8px 0", fontSize: 11, opacity: !scheduledAt || updateSession.isPending ? 0.5 : 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
               <Ic n="check" sz={12} col={C.ink} /> Confirm
             </button>
-            <button
-              type="button"
-              onClick={() => setConfirmingId(null)}
-              style={{ ...ghostStyle, padding: "8px 10px" }}
-            >
-              Cancel
-            </button>
+            <button type="button" onClick={() => setConfirmingId(null)} style={{ ...ghostStyle, padding: "8px 10px" }}>Cancel</button>
           </div>
         </div>
       )}
 
-      {/* Complete + Recap inline form */}
+      {/* Complete + Dual-note inline form */}
       {isCompleting && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <Label color={C.t4}>Session notes (optional — sent to athlete as recap)</Label>
-          <textarea
-            value={recapNote}
-            onChange={(e) => setRecapNote(e.target.value)}
-            placeholder="Great work today. Key focus areas: …"
-            rows={3}
-            data-testid={`input-recap-note-${s.id}`}
-            style={{
-              background: C.ink3, border: `1px solid ${C.seam}`, borderRadius: 6,
-              color: C.t1, padding: "8px 10px", fontSize: 12, width: "100%",
-              resize: "vertical", fontFamily: "'DM Sans',sans-serif", lineHeight: 1.45,
-              outline: "none",
-            }}
-          />
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <Label color={C.t4}>Private notes (coach only)</Label>
+            <textarea value={privateNote} onChange={(e) => setPrivateNote(e.target.value)}
+              placeholder="Internal observations, cues to remember…" rows={2}
+              data-testid={`input-private-note-${s.id}`} style={textareaStyle} />
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <Label color={C.sapphire}>Athlete recap (sent to athlete)</Label>
+            <textarea value={recapNote} onChange={(e) => setRecapNote(e.target.value)}
+              placeholder="Great work today! Key focus areas: …" rows={3}
+              data-testid={`input-recap-note-${s.id}`} style={{ ...textareaStyle, border: `1px solid ${tint(C.sapphire, 30)}` }} />
+          </div>
           <div style={{ display: "flex", gap: 6 }}>
-            <button
-              type="button"
-              disabled={updateSession.isPending}
+            <button type="button" disabled={updateSession.isPending}
               onClick={() => updateSession.mutate(
-                { id: s.id, status: "completed", coachNote: recapNote || undefined },
-                { onSuccess: () => { setCompletingId(null); setRecapNote(""); } }
+                { id: s.id, status: "completed", coachNotes: privateNote || undefined, athleteRecap: recapNote || undefined },
+                { onSuccess: () => { setCompletingId(null); setRecapNote(""); setPrivateNote(""); } }
               )}
               data-testid={`button-complete-session-${s.id}`}
-              style={{ ...ctaStyle, flex: 1, padding: "8px 0", fontSize: 11, opacity: updateSession.isPending ? 0.5 : 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}
-            >
+              style={{ ...ctaStyle, flex: 1, padding: "8px 0", fontSize: 11, opacity: updateSession.isPending ? 0.5 : 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
               <Ic n="check" sz={12} col={C.ink} />
               {recapNote.trim() ? "Complete & Send Recap" : "Mark Complete"}
             </button>
-            <button
-              type="button"
-              onClick={() => { setCompletingId(null); setRecapNote(""); }}
-              style={{ ...ghostStyle, padding: "8px 10px" }}
-            >
-              Cancel
-            </button>
+            <button type="button" onClick={() => { setCompletingId(null); setRecapNote(""); setPrivateNote(""); }}
+              style={{ ...ghostStyle, padding: "8px 10px" }}>Cancel</button>
           </div>
         </div>
       )}
 
-      {!isConfirming && !isCompleting && (
+      {/* Add / Edit notes form (for confirmed sessions, without changing status) */}
+      {isAddingNotes && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <Label color={C.t4}>Private notes (coach only)</Label>
+            <textarea value={addNotesCoachNotes} onChange={(e) => setAddNotesCoachNotes(e.target.value)}
+              placeholder="Internal observations…" rows={2}
+              data-testid={`input-add-private-note-${s.id}`} style={textareaStyle} />
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <Label color={C.sapphire}>Athlete recap (sent to athlete)</Label>
+            <textarea value={addNotesAthleteRecap} onChange={(e) => setAddNotesAthleteRecap(e.target.value)}
+              placeholder="Notes to share with the athlete…" rows={3}
+              data-testid={`input-add-athlete-recap-${s.id}`} style={{ ...textareaStyle, border: `1px solid ${tint(C.sapphire, 30)}` }} />
+          </div>
+          <div style={{ display: "flex", gap: 6 }}>
+            <button type="button" disabled={updateSession.isPending}
+              onClick={() => updateSession.mutate(
+                { id: s.id, coachNotes: addNotesCoachNotes || undefined, athleteRecap: addNotesAthleteRecap || undefined },
+                { onSuccess: () => { setAddingNotesId(null); setAddNotesCoachNotes(""); setAddNotesAthleteRecap(""); } }
+              )}
+              data-testid={`button-save-notes-${s.id}`}
+              style={{ ...ctaStyle, flex: 1, padding: "8px 0", fontSize: 11, opacity: updateSession.isPending ? 0.5 : 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+              {addNotesAthleteRecap.trim() ? "Save & Send Recap" : "Save Notes"}
+            </button>
+            <button type="button" onClick={() => { setAddingNotesId(null); setAddNotesCoachNotes(""); setAddNotesAthleteRecap(""); }}
+              style={{ ...ghostStyle, padding: "8px 10px" }}>Cancel</button>
+          </div>
+        </div>
+      )}
+
+      {/* Action buttons */}
+      {!isConfirming && !isCompleting && !isAddingNotes && (
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
           {s.status === "requested" && (
-            <button
-              type="button"
-              onClick={() => { setConfirmingId(s.id); setScheduledAt(""); setMeetingUrl(""); }}
+            <button type="button" onClick={() => { setConfirmingId(s.id); setScheduledAt(""); setMeetingUrl(""); }}
               data-testid={`button-open-confirm-${s.id}`}
-              style={{ ...ctaStyle, padding: "8px 14px", fontSize: 11, display: "flex", alignItems: "center", gap: 6 }}
-            >
+              style={{ ...ctaStyle, padding: "8px 14px", fontSize: 11, display: "flex", alignItems: "center", gap: 6 }}>
               <Ic n="calendar" sz={12} col={C.ink} /> Confirm
             </button>
           )}
           {s.status === "requested" && (
-            <button
-              type="button"
-              onClick={() => updateSession.mutate({ id: s.id, status: "declined" })}
-              disabled={updateSession.isPending}
-              data-testid={`button-decline-session-${s.id}`}
-              style={{ ...ghostStyle, opacity: updateSession.isPending ? 0.5 : 1 }}
-            >
+            <button type="button" onClick={() => updateSession.mutate({ id: s.id, status: "declined" })}
+              disabled={updateSession.isPending} data-testid={`button-decline-session-${s.id}`}
+              style={{ ...ghostStyle, opacity: updateSession.isPending ? 0.5 : 1 }}>
               Decline
             </button>
           )}
           {s.status === "confirmed" && (
-            <button
-              type="button"
-              onClick={() => { setCompletingId(s.id); setRecapNote(""); }}
-              data-testid={`button-open-complete-${s.id}`}
-              style={{ ...ctaStyle, padding: "8px 14px", fontSize: 11, display: "flex", alignItems: "center", gap: 6 }}
-            >
-              <Ic n="check" sz={12} col={C.ink} /> Mark Complete
-            </button>
+            <>
+              <button type="button" onClick={() => { setCompletingId(s.id); setRecapNote(""); setPrivateNote(""); }}
+                data-testid={`button-open-complete-${s.id}`}
+                style={{ ...ctaStyle, padding: "8px 14px", fontSize: 11, display: "flex", alignItems: "center", gap: 6 }}>
+                <Ic n="check" sz={12} col={C.ink} /> Mark Complete
+              </button>
+              <button type="button"
+                onClick={() => { setAddingNotesId(s.id); setAddNotesCoachNotes(s.coachNotes ?? ""); setAddNotesAthleteRecap(s.athleteRecap ?? ""); }}
+                data-testid={`button-add-notes-${s.id}`}
+                style={{ ...ghostStyle }}>
+                <Ic n="pencil" sz={11} col={C.t2} /> Notes
+              </button>
+            </>
           )}
         </div>
       )}

@@ -14,7 +14,7 @@ interface CoachSession {
   type: string;
   status: string;
   note: string | null;
-  coachNote: string | null;
+  athleteRecap: string | null;
   scheduledAt: string | null;
   durationMinutes: number;
   meetingUrl: string | null;
@@ -57,6 +57,7 @@ function fmtDate(date: string | null): string {
 
 function SessionCard({ session }: { session: CoachSession }) {
   const { toast } = useToast();
+  const [recapExpanded, setRecapExpanded] = useState(false);
   const statusColor = STATUS_COLORS[session.status] ?? C.t4;
   const statusLabel = STATUS_LABELS[session.status] ?? session.status;
   const isPaid = session.paymentStatus === "paid";
@@ -179,39 +180,57 @@ function SessionCard({ session }: { session: CoachSession }) {
         </p>
       )}
 
-      {/* Coach post-session recap */}
-      {session.coachNote && session.status === "completed" && (
+      {/* Coach post-session recap (collapsible) */}
+      {session.athleteRecap && (
         <div
           data-testid={`card-recap-${session.id}`}
           style={{
             background: tint(C.sapphire, 8),
             border: `1px solid ${tint(C.sapphire, 25)}`,
             borderRadius: 8,
-            padding: "10px 12px",
-            display: "flex",
-            flexDirection: "column",
-            gap: 4,
+            overflow: "hidden",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-            <Ic n="pencil" sz={10} col={C.sapphire} />
-            <span style={{
-              fontSize: 9, fontWeight: 700, letterSpacing: "0.14em",
-              color: C.sapphire, textTransform: "uppercase",
-              fontFamily: "'DM Sans',sans-serif",
-            }}>
-              Coach Recap
-            </span>
-          </div>
-          <p
-            data-testid={`text-coach-note-${session.id}`}
+          <button
+            type="button"
+            data-testid={`button-toggle-recap-${session.id}`}
+            onClick={() => setRecapExpanded((v) => !v)}
             style={{
-              fontSize: 12, color: C.t2, lineHeight: 1.5,
-              fontFamily: "'DM Sans',sans-serif",
+              width: "100%",
+              background: "transparent",
+              border: "none",
+              cursor: "pointer",
+              padding: "8px 12px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 6,
             }}
           >
-            {session.coachNote}
-          </p>
+            <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+              <Ic n="pencil" sz={10} col={C.sapphire} />
+              <span style={{
+                fontSize: 9, fontWeight: 700, letterSpacing: "0.14em",
+                color: C.sapphire, textTransform: "uppercase",
+                fontFamily: "'DM Sans',sans-serif",
+              }}>
+                {recapExpanded ? "Hide Recap" : "View Coach Recap"}
+              </span>
+            </div>
+            <Ic n={recapExpanded ? "chevD" : "chevR"} sz={10} col={C.sapphire} />
+          </button>
+          {recapExpanded && (
+            <p
+              data-testid={`text-athlete-recap-${session.id}`}
+              style={{
+                fontSize: 12, color: C.t2, lineHeight: 1.55,
+                fontFamily: "'DM Sans',sans-serif",
+                padding: "0 12px 12px",
+              }}
+            >
+              {session.athleteRecap}
+            </p>
+          )}
         </div>
       )}
 

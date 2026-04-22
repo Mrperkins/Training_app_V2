@@ -4432,7 +4432,9 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
             }
             coachNameCache.set(s.coachUserId, coachDisplayName!);
           }
-          return { ...s, coachDisplayName };
+          // Strip private coach notes — athletes only see athleteRecap
+          const { coachNotes: _private, ...safeSession } = s;
+          return { ...safeSession, coachDisplayName };
         })
       );
       res.json(enriched);
@@ -4481,12 +4483,14 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       if (!existing) return res.status(404).json({ message: "Session not found" });
       if (existing.coachUserId !== userId) return res.status(403).json({ message: "Not your session" });
 
-      const { status, scheduledAt, durationMinutes, meetingUrl, note, coachNote } = req.body;
+      const { status, scheduledAt, durationMinutes, meetingUrl, note, coachNotes, athleteRecap } = req.body;
       const allowed = ["confirmed", "declined", "completed"];
       if (status && !allowed.includes(status)) return res.status(400).json({ message: `status must be one of ${allowed.join(", ")}` });
 
       const isCompleting = status === "completed" && existing.status !== "completed";
-      const trimmedCoachNote = typeof coachNote === "string" ? coachNote.trim() : undefined;
+      const trimmedCoachNotes = typeof coachNotes === "string" ? coachNotes.trim() : undefined;
+      const trimmedAthleteRecap = typeof athleteRecap === "string" ? athleteRecap.trim() : undefined;
+      const sendingRecap = (isCompleting || !status) && trimmedAthleteRecap != null && trimmedAthleteRecap !== (existing.athleteRecap ?? "");
 
       const updated = await storage.updateCoachSession(id, {
         ...(status ? { status } : {}),
@@ -4494,46 +4498,44 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         ...(durationMinutes ? { durationMinutes } : {}),
         ...(meetingUrl !== undefined ? { meetingUrl } : {}),
         ...(note !== undefined ? { note } : {}),
-        ...(trimmedCoachNote !== undefined ? { coachNote: trimmedCoachNote || null } : {}),
-        ...(isCompleting && trimmedCoachNote ? { recapSentAt: new Date() } : {}),
+        ...(trimmedCoachNotes !== undefined ? { coachNotes: trimmedCoachNotes || null } : {}),
+        ...(trimmedAthleteRecap !== undefined ? { athleteRecap: trimmedAthleteRecap || null } : {}),
+        ...(sendingRecap ? { recapSentAt: new Date() } : {}),
       });
 
-      // Notify athlete of status change
-      if (status && status !== existing.status) {
-        try {
-          const coachProfile = await storage.getCoachProfile(userId);
-          const coachUser = await authStorage.getUser(userId);
-          const coachName = coachProfile?.businessName ||
-            (coachUser?.firstName ? `${coachUser.firstName} ${coachUser.lastName || ""}`.trim() : "Your coach");
+      // Notify athlete of status change or when a new recap is published
+      try {
+        const coachProfile = await storage.getCoachProfile(userId);
+        const coachUser = await authStorage.getUser(userId);
+        const coachName = coachProfile?.businessName ||
+          (coachUser?.firstName ? `${coachUser.firstName} ${coachUser.lastName || ""}`.trim() : "Your coach");
 
-          if (isCompleting && trimmedCoachNote) {
-            // Send a recap notification with the coach's note
+        if (sendingRecap && trimmedAthleteRecap) {
+          await storage.createClientNotification({
+            userId: existing.athleteUserId,
+            type: "session_recap",
+            message: `${coachName} sent you a session recap: "${trimmedAthleteRecap.slice(0, 120)}${trimmedAthleteRecap.length > 120 ? "…" : ""}"`,
+            link: "/sessions",
+            payload: { sessionId: id, status: updated.status },
+          });
+        } else if (status && status !== existing.status) {
+          const msgMap: Record<string, string> = {
+            confirmed: `${coachName} confirmed your session request.`,
+            declined: `${coachName} declined your session request.`,
+            completed: `${coachName} marked your session as completed.`,
+          };
+          const msg = msgMap[status];
+          if (msg) {
             await storage.createClientNotification({
               userId: existing.athleteUserId,
-              type: "session_recap",
-              message: `${coachName} sent you a session recap: "${trimmedCoachNote.slice(0, 120)}${trimmedCoachNote.length > 120 ? "…" : ""}"`,
+              type: "session_update",
+              message: msg,
               link: "/sessions",
-              payload: { sessionId: id, status, coachNote: trimmedCoachNote },
+              payload: { sessionId: id, status },
             });
-          } else {
-            const msgMap: Record<string, string> = {
-              confirmed: `${coachName} confirmed your session request.`,
-              declined: `${coachName} declined your session request.`,
-              completed: `${coachName} marked your session as completed.`,
-            };
-            const msg = msgMap[status];
-            if (msg) {
-              await storage.createClientNotification({
-                userId: existing.athleteUserId,
-                type: "session_update",
-                message: msg,
-                link: "/sessions",
-                payload: { sessionId: id, status },
-              });
-            }
           }
-        } catch { /* non-blocking */ }
-      }
+        }
+      } catch { /* non-blocking */ }
 
       res.json(updated);
     } catch (e: any) {
