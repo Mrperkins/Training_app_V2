@@ -21,6 +21,7 @@ import Cardio from "@/pages/cardio";
 import CreatinePage from "@/pages/creatine";
 import ProfilePage from "@/pages/profile";
 import AffiliatePage from "@/pages/affiliate";
+import AffiliateAdminPage from "@/pages/affiliate-admin";
 import RecompQuest from "@/pages/recomp";
 import AIProgramBuilder from "@/pages/ai-program";
 import Analytics from "@/pages/analytics";
@@ -116,6 +117,7 @@ function Router() {
       <Route path="/customize-plan" component={CustomizePlan} />
       <Route path="/profile" component={ProfilePage} />
       <Route path="/affiliate" component={AffiliatePage} />
+      <Route path="/affiliate/admin" component={AffiliateAdminPage} />
       <Route path="/assessments" component={AssessmentsPage} />
       <Route path="/messages" component={MessagesPage} />
       <Route path="/messages/broadcast/:broadcastId" component={MessagesPage} />

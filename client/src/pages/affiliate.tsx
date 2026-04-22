@@ -181,7 +181,7 @@ export default function AffiliatePage() {
           <h1 style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 32, fontWeight: 700, letterSpacing: "0.04em", margin: 0 }} data-testid="text-affiliate-title">
             VOLT AFFILIATE
           </h1>
-          <p style={{ color: C.t3, marginTop: 4 }}>Earn 20–35% recurring commission for every athlete or coach you refer.</p>
+          <p style={{ color: C.t3, marginTop: 4 }}>Earn 30–50% recurring commission for every athlete or coach you refer. Auto-enrolled — no application needed.</p>
         </div>
 
         {/* Share card */}

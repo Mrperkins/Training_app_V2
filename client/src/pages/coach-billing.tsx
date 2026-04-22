@@ -95,6 +95,13 @@ function formatCents(cents: number): string {
 export default function CoachBillingPage() {
   const { toast } = useToast();
   const [interval, setInterval] = useState<"month" | "year">("month");
+  const [refCode, setRefCode] = useState<string>(() => {
+    try {
+      const p = new URLSearchParams(window.location.search).get("ref");
+      return p || localStorage.getItem("volt_ref") || "";
+    } catch { return ""; }
+  });
+  const [refStatus, setRefStatus] = useState<"idle" | "valid" | "invalid">("idle");
 
   const tiersQuery = useQuery<{ tiers: CoachTier[]; configured: boolean; activeWindowDays: number }>({
     queryKey: ["/api/coach/billing/tiers"],
@@ -422,6 +429,79 @@ export default function CoachBillingPage() {
               </button>
             );
           })}
+        </div>
+
+        <div
+          data-testid="affiliate-code-coach"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            background: C.ink2,
+            border: `1px solid ${C.seam}`,
+            borderRadius: 8,
+            padding: 12,
+            maxWidth: 480,
+          }}
+        >
+          <input
+            data-testid="input-affiliate-code"
+            value={refCode}
+            onChange={e => { setRefCode(e.target.value.toUpperCase()); setRefStatus("idle"); }}
+            placeholder="Affiliate code (optional)"
+            style={{
+              flex: 1,
+              padding: "8px 10px",
+              borderRadius: 6,
+              border: `1px solid ${C.seam}`,
+              background: C.ink,
+              color: C.t1,
+              fontFamily: "ui-monospace,monospace",
+              fontSize: 12,
+            }}
+          />
+          <button
+            data-testid="button-apply-affiliate"
+            onClick={async () => {
+              const code = refCode.trim();
+              if (!code) return;
+              try {
+                const res = await apiRequest("POST", "/api/affiliate/validate", { code });
+                const j = await res.json();
+                if (j.valid) {
+                  setRefStatus("valid");
+                  toast({ title: "Code applied", description: `${j.discountPct}% off your first ${j.discountMonths} months.` });
+                } else {
+                  setRefStatus("invalid");
+                  toast({ title: "Invalid code", description: j.error || "Code not recognized.", variant: "destructive" });
+                }
+              } catch (e: any) {
+                setRefStatus("invalid");
+                toast({ title: "Couldn't apply code", description: e.message, variant: "destructive" });
+              }
+            }}
+            style={{
+              padding: "8px 14px",
+              borderRadius: 6,
+              background: C.volt,
+              color: C.ink,
+              border: "none",
+              fontFamily: "'Rajdhani',sans-serif",
+              fontWeight: 700,
+              fontSize: 12,
+              textTransform: "uppercase",
+              letterSpacing: "0.08em",
+              cursor: "pointer",
+            }}
+          >
+            Apply
+          </button>
+          {refStatus === "valid" && (
+            <span data-testid="text-affiliate-applied" style={{ color: C.volt, fontSize: 11 }}>✓ Applied</span>
+          )}
+          {refStatus === "invalid" && (
+            <span style={{ color: "#ef4444", fontSize: 11 }}>Invalid</span>
+          )}
         </div>
 
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">

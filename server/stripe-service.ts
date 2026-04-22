@@ -125,6 +125,20 @@ export async function createCheckoutSession(
       customerId = customer.id;
       await storage.updateCoachBilling(coachUserId, { stripeCustomerId: customerId });
     }
+    // If this coach has an attributed referral, apply the same 20%-off-3-mo
+    // affiliate coupon used on the athlete checkout. Lookup is best-effort —
+    // a missing/misconfigured coupon must never block checkout.
+    let discounts: { coupon: string }[] | undefined;
+    try {
+      const aff = await import("./affiliate-service");
+      const signup = await storage.getAttributedSignupByReferred(coachUserId);
+      if (signup) {
+        const couponId = await aff.getReferredDiscountCouponId();
+        if (couponId) discounts = [{ coupon: couponId }];
+      }
+    } catch (e) {
+      log(`stripe: coach affiliate coupon lookup failed: ${(e as Error).message}`, "stripe");
+    }
     const session = await stripe.checkout.sessions.create({
       mode: "subscription",
       customer: customerId,
@@ -133,6 +147,7 @@ export async function createCheckoutSession(
       cancel_url: `${origin}/coach/billing?status=cancelled`,
       metadata: { coachUserId, tierId, billingInterval: interval },
       subscription_data: { metadata: { coachUserId, tierId, billingInterval: interval } },
+      ...(discounts ? { discounts } : {}),
     });
     return { configured: true, url: session.url || undefined };
   } catch (e: any) {
