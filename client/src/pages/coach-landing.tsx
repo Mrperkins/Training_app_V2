@@ -282,7 +282,7 @@ export default function CoachLanding() {
           <p style={{ fontSize: 16, fontWeight: 600, color: C.t1, marginBottom: 6 }}>
             {joined ? "You're connected!" : "Ready to transform your training?"}
           </p>
-          <p style={{ fontSize: 12, color: C.t4, marginBottom: 18 }}>
+          <p style={{ fontSize: 12, color: C.t4, marginBottom: data.sessionRateCents && !joined ? 10 : 18 }}>
             {joined
               ? `You've joined ${data.displayName}'s coaching platform.`
               : !user
@@ -290,6 +290,11 @@ export default function CoachLanding() {
               : `Join ${data.displayName}'s coaching platform and get personalized workouts, progress tracking, and AI analytics.`
             }
           </p>
+          {data.sessionRateCents && !joined && (
+            <p style={{ fontSize: 13, fontWeight: 700, color: accent, marginBottom: 14, fontFamily: "'Rajdhani',sans-serif", letterSpacing: "0.04em" }} data-testid="text-cta-rate">
+              from ${Math.round(data.sessionRateCents / 100)} / session
+            </p>
+          )}
           {joined ? (
             <button
               style={accentCta}
