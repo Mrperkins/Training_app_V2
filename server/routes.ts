@@ -3523,6 +3523,10 @@ Use evidence-based exercise selection. Include compound movements first, then is
       let coachPoolUsed = false;
       let coachPoolOverageCents = 0;
       let remainingAfter: number = Math.max(0, limit);
+      // Per-branch authoritative `used` count surfaced to the client. For
+      // coach-pool paths we report the saturated `limit` since the athlete's
+      // own daily counter is irrelevant (the analysis was billed to the coach).
+      let usedAfter: number = limit;
 
       if (useCoachPool && coach && coachTier) {
         // Pool-first: try atomic pool decrement.
@@ -3555,6 +3559,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
               await storage.incrementVideoCoachUsageIfUnderLimit(userId, usageDate, Number.MAX_SAFE_INTEGER);
               overageCharged = true;
               remainingAfter = 0;
+              usedAfter = limit;
             } catch (e: any) {
               return res.status(429).json({
                 message: `Limit reached and overage billing failed: ${e.message}`,
@@ -3569,6 +3574,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
           }
         } else {
           remainingAfter = Math.max(0, limit - newCount);
+          usedAfter = newCount;
         }
       }
 
@@ -3618,11 +3624,11 @@ Return ONLY valid JSON, no markdown.`;
       feedback.tips = Array.isArray(feedback.tips) ? feedback.tips.slice(0, 3) : [];
       feedback.quota = {
         limit,
-        // In the overage path `newCount` is null because the atomic
-        // check-and-increment short-circuited on the cap; we surface the
-        // saturated `limit` as `used` so the UI reflects "cap reached, paid
-        // overage" rather than `null`.
-        used: newCount ?? limit,
+        // `usedAfter` is set per-branch above: athlete cap branches return
+        // the post-increment counter (or saturated `limit` on overage), and
+        // coach-pool branches return the saturated `limit` since the analysis
+        // was billed to the coach rather than the athlete's daily counter.
+        used: usedAfter,
         remaining: remainingAfter,
         resetsAt,
         overageCharged,

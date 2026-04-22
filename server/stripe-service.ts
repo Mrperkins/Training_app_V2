@@ -152,13 +152,47 @@ export async function recordCoachAiOverage(
   coachUserId: string,
   customerId: string,
   tierId: CoachTierId,
-): Promise<{ amountCents: number }> {
+): Promise<{ amountCents: number; method: "metered" | "invoice_item" }> {
   const stripe = await getStripe();
   if (!stripe) throw new Error("Stripe not configured for coach overage billing");
   const tier = tierById(tierId);
   if (!tier || tier.overageCents <= 0) {
     throw new Error(`Coach tier ${tierId} does not support AI overage billing`);
   }
+  // Preferred path: report a Stripe metered usage record on the coach's
+  // metered overage subscription item. This requires a metered Price ID
+  // (env var `STRIPE_PRICE_COACH_<TIER>_OVERAGE_METER`) attached as a
+  // subscription item on the coach's active subscription. Invoiced amounts
+  // are derived by Stripe from the metered price (per-unit overageCents),
+  // giving accurate revenue attribution and proration.
+  const meteredEnv = `STRIPE_PRICE_COACH_${tierId.toUpperCase()}_OVERAGE_METER`;
+  const meteredPriceId = process.env[meteredEnv];
+  if (meteredPriceId) {
+    try {
+      const profile = await storage.getCoachProfile(coachUserId);
+      if (profile?.stripeSubscriptionId) {
+        const sub = await stripe.subscriptions.retrieve(profile.stripeSubscriptionId);
+        const meteredItem = sub.items.data.find((it) => it.price?.id === meteredPriceId);
+        if (meteredItem) {
+          await (stripe.subscriptionItems as any).createUsageRecord(meteredItem.id, {
+            quantity: 1,
+            timestamp: Math.floor(Date.now() / 1000),
+            action: "increment",
+          });
+          return { amountCents: tier.overageCents, method: "metered" };
+        }
+      }
+    } catch (err) {
+      // Fall through to invoice item fallback so a misconfigured metered
+      // item never blocks billing — overage still gets charged.
+      log(
+        `stripe: metered usage record failed for coach ${coachUserId} (${tierId}), falling back to invoice item: ${(err as Error).message}`,
+        "stripe",
+      );
+    }
+  }
+  // Fallback: one-off invoice item (used when metered price is not yet
+  // wired up in Stripe Dashboard, or while migrating tiers).
   await stripe.invoiceItems.create({
     customer: customerId,
     amount: tier.overageCents,
@@ -166,7 +200,7 @@ export async function recordCoachAiOverage(
     description: `AI Video Coach analysis (overage, ${tier.name})`,
     metadata: { coachUserId, kind: "coach_ai_overage", tier: tierId },
   });
-  return { amountCents: tier.overageCents };
+  return { amountCents: tier.overageCents, method: "invoice_item" };
 }
 
 export async function createBillingPortalSession(coachUserId: string, origin: string): Promise<CheckoutResult> {
@@ -352,6 +386,11 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
             billingStatus: sub.status,
             billingTier: tierId || undefined,
             billingInterval,
+            // Persist renewal anchor so the billing dashboard's "Renews" card
+            // stays in sync after upgrades / downgrades / interval swaps.
+            currentPeriodEnd: sub.current_period_end
+              ? new Date(sub.current_period_end * 1000)
+              : null,
             // For new-tier coaches we mirror the active-client cap into the
             // legacy `client_slot_limit` column for back-compat display. The
             // real enforcement uses `getCoachActiveClientCount` against this
