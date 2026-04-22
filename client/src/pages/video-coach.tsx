@@ -555,7 +555,7 @@ export default function VideoCoach() {
       setGuidedSetsDoneThisStep(steps[idx].completedSets);
       targetRepsRef.current = steps[idx].targetReps;
     }
-  }, [guidedMode, guidedProgramExercises, existingSetLogs]);
+  }, [guidedMode, guidedProgramExercises, existingSetLogs, exercises]);
 
   const currentGuidedStep = guidedMode && guidedSteps ? guidedSteps[guidedIndex] : null;
 
@@ -758,9 +758,9 @@ export default function VideoCoach() {
     const v = voiceRef.current;
     if (target > 0) {
       const remaining = target - newCount;
-      if (remaining === 2) v.speak("Three more", "high");
-      else if (remaining === 1) v.speak("Two more, push through", "high");
-      else if (remaining === 0) v.speak("Last one, finish strong", "high");
+      if (remaining === 3) v.speak("Three more", "high");
+      else if (remaining === 2) v.speak("Two more, push through", "high");
+      else if (remaining === 1) v.speak("Last one, finish strong", "high");
       else if (remaining < 0) {
         // already past target — finishSet will fire below
       } else {
