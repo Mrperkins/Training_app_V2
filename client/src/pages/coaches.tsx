@@ -280,13 +280,21 @@ export default function CoachesPage() {
 
   const { data: browseCoaches = [], isLoading: browseLoading } = useQuery<CoachCard[]>({
     queryKey: browseQK,
-    queryFn: () => fetch(`/api/coaches${buildQueryString()}`).then((r) => r.json()),
+    queryFn: async () => {
+      const r = await fetch(`/api/coaches${buildQueryString()}`);
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).message || "Failed to load coaches");
+      return r.json();
+    },
     enabled: tab === "browse",
   });
 
   const { data: savedCoaches = [], isLoading: savedLoading } = useQuery<CoachCard[]>({
     queryKey: savedQK,
-    queryFn: () => fetch("/api/coaches/saved").then((r) => r.json()),
+    queryFn: async () => {
+      const r = await fetch("/api/coaches/saved");
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).message || "Failed to load saved coaches");
+      return r.json();
+    },
     enabled: tab === "saved",
   });
 

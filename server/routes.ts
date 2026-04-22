@@ -4161,20 +4161,19 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
     }
   });
 
-  // GET /api/coaches/saved — the current athlete's saved coach list (full objects)
+  // GET /api/coaches/saved — the current athlete's saved coach list (athlete only, no 50-cap)
   app.get("/api/coaches/saved", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
       const userProfile = await storage.getUserProfile(userId);
       if (userProfile?.role !== "athlete") return res.status(403).json({ message: "Athlete account required" });
 
-      const savedIds = await storage.getSavedCoachIds(userId);
-      if (savedIds.length === 0) return res.json([]);
-      const all = await storage.getPublicCoaches();
-      const savedSet = new Set(savedIds);
+      // Uses a direct join — not subject to the 50-result browse cap
+      const coaches = await storage.getSavedCoachProfiles(userId);
+      if (coaches.length === 0) return res.json([]);
 
-      // Enrich display names for saved coaches without businessName
-      const missingNameIds = all.filter((c) => savedSet.has(c.coachUserId) && !c.businessName).map((c) => c.coachUserId);
+      // Enrich display names for coaches without businessName
+      const missingNameIds = coaches.filter((c) => !c.businessName).map((c) => c.coachUserId);
       const nameMap = new Map<string, string>();
       if (missingNameIds.length > 0) {
         await Promise.all(missingNameIds.map(async (id) => {
@@ -4185,22 +4184,20 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         }));
       }
 
-      const result = all
-        .filter((c) => savedSet.has(c.coachUserId))
-        .map((c) => ({
-          coachUserId: c.coachUserId,
-          displayName: c.businessName || nameMap.get(c.coachUserId) || "Coach",
-          slug: c.slug,
-          logoUrl: c.logoUrl,
-          tagline: c.tagline,
-          specialties: c.specialties,
-          coachingStyle: c.coachingStyle,
-          sessionRateCents: c.sessionRateCents,
-          location: c.location,
-          pronouns: c.pronouns,
-          yearsExperience: c.yearsExperience,
-          isSaved: true,
-        }));
+      const result = coaches.map((c) => ({
+        coachUserId: c.coachUserId,
+        displayName: c.businessName || nameMap.get(c.coachUserId) || "Coach",
+        slug: c.slug,
+        logoUrl: c.logoUrl,
+        tagline: c.tagline,
+        specialties: c.specialties,
+        coachingStyle: c.coachingStyle,
+        sessionRateCents: c.sessionRateCents,
+        location: c.location,
+        pronouns: c.pronouns,
+        yearsExperience: c.yearsExperience,
+        isSaved: true,
+      }));
       res.json(result);
     } catch (e: any) {
       res.status(500).json({ message: e.message });

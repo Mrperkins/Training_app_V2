@@ -399,6 +399,20 @@ export interface IStorage {
   saveCoach(athleteUserId: string, coachUserId: string): Promise<SavedCoach>;
   unsaveCoach(athleteUserId: string, coachUserId: string): Promise<void>;
   getSavedCoachIds(athleteUserId: string): Promise<string[]>;
+  getSavedCoachProfiles(athleteUserId: string): Promise<Array<{
+    coachUserId: string;
+    businessName: string | null;
+    slug: string | null;
+    logoUrl: string | null;
+    tagline: string | null;
+    specialties: string[];
+    coachingStyle: string | null;
+    sessionRateCents: number | null;
+    location: string | null;
+    pronouns: string | null;
+    yearsExperience: number | null;
+    savedAt: Date | null;
+  }>>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -2017,6 +2031,7 @@ export class DatabaseStorage implements IStorage {
       })
       .from(coachProfiles)
       .where(and(...conditions))
+      .orderBy(desc(coachProfiles.id))
       .limit(50);
     // Keyword search: filter by businessName or specialties containing query
     if (opts.q) {
@@ -2066,6 +2081,42 @@ export class DatabaseStorage implements IStorage {
       .from(savedCoaches)
       .where(eq(savedCoaches.athleteUserId, athleteUserId));
     return rows.map((r) => r.coachUserId);
+  }
+
+  async getSavedCoachProfiles(athleteUserId: string): Promise<Array<{
+    coachUserId: string;
+    businessName: string | null;
+    slug: string | null;
+    logoUrl: string | null;
+    tagline: string | null;
+    specialties: string[];
+    coachingStyle: string | null;
+    sessionRateCents: number | null;
+    location: string | null;
+    pronouns: string | null;
+    yearsExperience: number | null;
+    savedAt: Date | null;
+  }>> {
+    const rows = await db
+      .select({
+        coachUserId: coachProfiles.coachUserId,
+        businessName: coachProfiles.businessName,
+        slug: coachProfiles.slug,
+        logoUrl: coachProfiles.logoUrl,
+        tagline: coachProfiles.tagline,
+        specialties: coachProfiles.specialties,
+        coachingStyle: coachProfiles.coachingStyle,
+        sessionRateCents: coachProfiles.sessionRateCents,
+        location: coachProfiles.location,
+        pronouns: coachProfiles.pronouns,
+        yearsExperience: coachProfiles.yearsExperience,
+        savedAt: savedCoaches.savedAt,
+      })
+      .from(savedCoaches)
+      .innerJoin(coachProfiles, eq(coachProfiles.coachUserId, savedCoaches.coachUserId))
+      .where(eq(savedCoaches.athleteUserId, athleteUserId))
+      .orderBy(desc(savedCoaches.savedAt));
+    return rows.map((r) => ({ ...r, specialties: r.specialties ?? [] }));
   }
 
   async createLead(data: InsertLead): Promise<Lead> {
