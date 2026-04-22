@@ -521,8 +521,21 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
           // Direct refund path — claw back commissions for the affected
           // referred user (athlete or coach). We resolve the user via
           // customer id since refund events don't carry our metadata.
-          const charge: any = event.data.object;
-          const customerId = typeof charge.customer === "string" ? charge.customer : charge.customer?.id || null;
+          const charge = event.data.object as Stripe.Charge;
+          const customerId = typeof charge.customer === "string" ? charge.customer : (charge.customer as Stripe.Customer | null)?.id || null;
+
+          // If the refunded charge is linked to a coach session payment intent,
+          // mark that session as refunded for data consistency.
+          const chargePaymentIntent = typeof charge.payment_intent === "string"
+            ? charge.payment_intent
+            : (charge.payment_intent as Stripe.PaymentIntent | null)?.id || null;
+          if (chargePaymentIntent) {
+            await tx
+              .update(coachSessions)
+              .set({ paymentStatus: "refunded" })
+              .where(eq(coachSessions.stripePaymentIntentId, chargePaymentIntent));
+          }
+
           if (!customerId) break;
           const athleteId = await lookupAthleteIdByCustomerTx(tx, customerId);
           const coachId = athleteId ? null : await lookupCoachIdByCustomerTx(tx, customerId);

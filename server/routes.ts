@@ -4342,6 +4342,22 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       if (session.paymentStatus === "paid") return res.status(409).json({ message: "Session already paid" });
 
       const { createSessionPaymentCheckout } = await import("./stripe-service");
+
+      // Idempotency: if a checkout session was already created, attempt to
+      // reuse it rather than creating a duplicate charge opportunity.
+      if (session.stripeCheckoutSessionId) {
+        try {
+          const { default: StripeCtor } = await import("stripe");
+          if (process.env.STRIPE_SECRET_KEY) {
+            const stripe = new StripeCtor(process.env.STRIPE_SECRET_KEY);
+            const existing = await stripe.checkout.sessions.retrieve(session.stripeCheckoutSessionId);
+            if (existing.status === "open" && existing.url) {
+              return res.json({ url: existing.url });
+            }
+            // Session expired or completed — fall through to create a fresh one
+          }
+        } catch { /* fall through to create a new checkout */ }
+      }
       const origin = `${req.protocol}://${req.get("host")}`;
 
       // Fetch coach name for the line item label
