@@ -67,6 +67,11 @@ interface ExerciseConfig {
   requiredLandmarks: number[];
   // Returns null if framing is fine, else a short hint to show the user.
   framingHint: (lm: Landmark[]) => string | null;
+  // Preferred camera orientation. "side" lifts read joint angles cleanly only when the
+  // athlete is rotated 90° to the camera (RDL, deadlift, hip thrust, calf raise, row).
+  // "front" lifts need the athlete facing the camera so left/right symmetry is visible
+  // (lateral raise, overhead press). "either" skips the orientation check entirely.
+  preferredOrientation: "front" | "side" | "either";
   // Returns true if the *secondary* joint pattern corroborates the primary. Stops arm waves
   // counting as squats etc. by requiring a second body part to actually move.
   corroborate: (a: JointAngles, phase: "down" | "up") => boolean;
@@ -115,6 +120,42 @@ function lyingHingeFraming(lm: Landmark[]): string | null {
   return null;
 }
 
+// Detect whether the athlete is facing the camera ("front") or rotated 90° to it ("side").
+// We compare the horizontal span of the shoulders + hips to the torso height (shoulder→hip
+// vertical distance). When facing the camera both shoulders and both hips are spread apart
+// horizontally, so width/height ≈ 0.6–1.0. When sideways one shoulder occludes the other
+// and the same is true for the hips, so width/height collapses below ~0.2. Return "unknown"
+// when we don't have confident landmarks or the torso is too small to judge.
+function detectOrientation(lm: Landmark[]): "front" | "side" | "unknown" {
+  const need = [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_HIP, LM.R_HIP];
+  if (!allVisible(lm, need)) return "unknown";
+  const lSh = lm[LM.L_SHOULDER], rSh = lm[LM.R_SHOULDER];
+  const lHip = lm[LM.L_HIP], rHip = lm[LM.R_HIP];
+  const shoulderWidth = Math.abs(lSh.x - rSh.x);
+  const hipWidth = Math.abs(lHip.x - rHip.x);
+  const avgWidth = (shoulderWidth + hipWidth) / 2;
+  const torsoHeight = Math.abs(((lSh.y + rSh.y) / 2) - ((lHip.y + rHip.y) / 2));
+  if (torsoHeight < 0.05) return "unknown";
+  const ratio = avgWidth / torsoHeight;
+  if (ratio > 0.35) return "front";
+  if (ratio < 0.18) return "side";
+  return "unknown";
+}
+
+// Combine the orientation check with the per-exercise framing hint. Orientation comes
+// first because if the athlete is the wrong way round, the rest of the hint won't help.
+function getFramingHint(lm: Landmark[], config: ExerciseConfig): string | null {
+  if (config.preferredOrientation !== "either") {
+    const orientation = detectOrientation(lm);
+    if (orientation !== "unknown" && orientation !== config.preferredOrientation) {
+      return config.preferredOrientation === "side"
+        ? "Turn sideways to the camera"
+        : "Face the camera";
+    }
+  }
+  return config.framingHint(lm);
+}
+
 // Calf raise needs the foot itself in frame so we can read ankle plantarflexion.
 function calfRaiseFraming(lm: Landmark[]): string | null {
   const need = [LM.L_KNEE, LM.R_KNEE, LM.L_ANKLE, LM.R_ANKLE, LM.L_FOOT_INDEX, LM.R_FOOT_INDEX];
@@ -128,6 +169,7 @@ const EXERCISE_CONFIGS: Record<string, ExerciseConfig> = {
     downThreshold: 100, upThreshold: 160, dwellMs: 200,
     requiredLandmarks: [LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE, LM.L_ANKLE, LM.R_ANKLE],
     framingHint: fullBodyVisible,
+    preferredOrientation: "either",
     // Squat = knees flex AND hips drop together.
     corroborate: (a, phase) => phase === "down"
       ? Math.min(a.leftHip, a.rightHip) < 130
@@ -140,6 +182,7 @@ const EXERCISE_CONFIGS: Record<string, ExerciseConfig> = {
     downThreshold: 115, upThreshold: 170, dwellMs: 250,
     requiredLandmarks: [LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE, LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ANKLE, LM.R_ANKLE],
     framingHint: fullBodyVisible,
+    preferredOrientation: "side",
     // RDL = hip hinge with mostly straight legs. Knees stay relatively extended throughout
     // (distinguishes it from a conventional deadlift / squat). Reject reps where knees
     // collapse below ~140° at the bottom.
@@ -157,6 +200,7 @@ const EXERCISE_CONFIGS: Record<string, ExerciseConfig> = {
     downThreshold: 115, upThreshold: 170, dwellMs: 250,
     requiredLandmarks: [LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE, LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ANKLE, LM.R_ANKLE],
     framingHint: fullBodyVisible,
+    preferredOrientation: "side",
     corroborate: (a, phase) => {
       const minKnee = Math.min(a.leftKnee, a.rightKnee);
       if (minKnee < 140) return false;
@@ -171,6 +215,7 @@ const EXERCISE_CONFIGS: Record<string, ExerciseConfig> = {
     downThreshold: 110, upThreshold: 170, dwellMs: 250,
     requiredLandmarks: [LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE, LM.L_SHOULDER, LM.R_SHOULDER],
     framingHint: fullBodyVisible,
+    preferredOrientation: "side",
     // Hip hinge corroborated by knee bend at the bottom.
     corroborate: (a, phase) => phase === "down"
       ? Math.min(a.leftKnee, a.rightKnee) < 160
@@ -182,6 +227,7 @@ const EXERCISE_CONFIGS: Record<string, ExerciseConfig> = {
     downThreshold: 100, upThreshold: 160, dwellMs: 200,
     requiredLandmarks: [LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE, LM.L_ANKLE, LM.R_ANKLE],
     framingHint: fullBodyVisible,
+    preferredOrientation: "either",
     corroborate: (a, phase) => phase === "down"
       ? Math.min(a.leftHip, a.rightHip) < 140
       : Math.min(a.leftHip, a.rightHip) > 150,
@@ -192,6 +238,8 @@ const EXERCISE_CONFIGS: Record<string, ExerciseConfig> = {
     downThreshold: 75, upThreshold: 155, dwellMs: 150,
     requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_WRIST, LM.R_WRIST],
     framingHint: upperBodyVisible,
+    // Bench is supine on a bench — orientation depends on phone placement, so don't force it.
+    preferredOrientation: "either",
     // Both elbows must move together — stops a single arm wave from counting.
     corroborate: (a, phase) => Math.abs(a.leftElbow - a.rightElbow) < 35,
     formChecks: ["Elbow tuck angle", "Bar path", "Shoulder blade position"],
@@ -201,6 +249,7 @@ const EXERCISE_CONFIGS: Record<string, ExerciseConfig> = {
     downThreshold: 80, upThreshold: 160, dwellMs: 200,
     requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_WRIST, LM.R_WRIST],
     framingHint: upperBodyVisible,
+    preferredOrientation: "front",
     corroborate: (a, phase) => Math.abs(a.leftElbow - a.rightElbow) < 35
       && (phase === "up"
         ? Math.min(a.leftShoulder, a.rightShoulder) > 140
@@ -213,6 +262,7 @@ const EXERCISE_CONFIGS: Record<string, ExerciseConfig> = {
     downThreshold: 80, upThreshold: 160, dwellMs: 200,
     requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_WRIST, LM.R_WRIST],
     framingHint: upperBodyVisible,
+    preferredOrientation: "front",
     corroborate: (a, phase) => Math.abs(a.leftElbow - a.rightElbow) < 35
       && (phase === "up"
         ? Math.min(a.leftShoulder, a.rightShoulder) > 140
@@ -225,6 +275,8 @@ const EXERCISE_CONFIGS: Record<string, ExerciseConfig> = {
     downThreshold: 80, upThreshold: 160, dwellMs: 200,
     requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_WRIST, LM.R_WRIST, LM.L_HIP, LM.R_HIP],
     framingHint: upperBodyVisible,
+    // Side view shows the bent-over torso angle and the elbow drive behind the body.
+    preferredOrientation: "side",
     // Both elbows must flex roughly together AND the wrists should travel toward the
     // torso (wrist ends up near or behind the shoulder line at the top of the row).
     // This rejects bicep curls (wrists go up to shoulder, not back to hip).
@@ -243,6 +295,7 @@ const EXERCISE_CONFIGS: Record<string, ExerciseConfig> = {
     downThreshold: 70, upThreshold: 160, dwellMs: 250,
     requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_WRIST, LM.R_WRIST, LM.L_HIP, LM.R_HIP],
     framingHint: upperBodyVisible,
+    preferredOrientation: "either",
     // Both elbows must flex together. At the top, the shoulder angle (elbow-shoulder-hip)
     // is large because the arms are overhead — distinguishes from a curl/row where the
     // upper arms hang at the sides.
@@ -260,6 +313,7 @@ const EXERCISE_CONFIGS: Record<string, ExerciseConfig> = {
     downThreshold: 70, upThreshold: 160, dwellMs: 250,
     requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_WRIST, LM.R_WRIST, LM.L_HIP, LM.R_HIP],
     framingHint: upperBodyVisible,
+    preferredOrientation: "either",
     corroborate: (a, phase) => {
       if (Math.abs(a.leftElbow - a.rightElbow) > 30) return false;
       return Math.min(a.leftShoulder, a.rightShoulder) > 110
@@ -275,6 +329,7 @@ const EXERCISE_CONFIGS: Record<string, ExerciseConfig> = {
     downThreshold: 70, upThreshold: 160, dwellMs: 250,
     requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_WRIST, LM.R_WRIST, LM.L_HIP, LM.R_HIP],
     framingHint: upperBodyVisible,
+    preferredOrientation: "either",
     corroborate: (a, phase) => {
       if (Math.abs(a.leftElbow - a.rightElbow) > 30) return false;
       return Math.min(a.leftShoulder, a.rightShoulder) > 110
@@ -291,6 +346,9 @@ const EXERCISE_CONFIGS: Record<string, ExerciseConfig> = {
     downThreshold: 30, upThreshold: 75, dwellMs: 200,
     requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_HIP, LM.R_HIP],
     framingHint: upperBodyVisible,
+    // Side view collapses both arms onto each other so abduction can't be measured —
+    // we need the athlete facing the camera.
+    preferredOrientation: "front",
     // Both shoulders must abduct together AND elbows stay relatively extended
     // (rejects an overhead press where elbows are deeply bent).
     corroborate: (a) => {
@@ -307,6 +365,7 @@ const EXERCISE_CONFIGS: Record<string, ExerciseConfig> = {
     downThreshold: 120, upThreshold: 160, dwellMs: 250,
     requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE],
     framingHint: lyingHingeFraming,
+    preferredOrientation: "side",
     // Knees must stay flexed throughout — rejects squats/deadlifts where knees lock out.
     corroborate: (a, phase) => {
       if (Math.min(a.leftKnee, a.rightKnee) > 130) return false;
@@ -322,6 +381,7 @@ const EXERCISE_CONFIGS: Record<string, ExerciseConfig> = {
     downThreshold: 120, upThreshold: 155, dwellMs: 250,
     requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE],
     framingHint: lyingHingeFraming,
+    preferredOrientation: "side",
     corroborate: (a, phase) => {
       if (Math.min(a.leftKnee, a.rightKnee) > 130) return false;
       return phase === "down"
@@ -340,6 +400,7 @@ const EXERCISE_CONFIGS: Record<string, ExerciseConfig> = {
     downThreshold: 100, upThreshold: 140, dwellMs: 200,
     requiredLandmarks: [LM.L_KNEE, LM.R_KNEE, LM.L_ANKLE, LM.R_ANKLE, LM.L_FOOT_INDEX, LM.R_FOOT_INDEX],
     framingHint: calfRaiseFraming,
+    preferredOrientation: "side",
     // Knees must stay extended — rejects squats where knee bend dominates the motion.
     // Both ankles should plantarflex roughly together — rejects single-leg shifting.
     corroborate: (a, phase) => {
@@ -356,6 +417,7 @@ const EXERCISE_CONFIGS: Record<string, ExerciseConfig> = {
     downThreshold: 60, upThreshold: 155, dwellMs: 150,
     requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_WRIST, LM.R_WRIST],
     framingHint: upperBodyVisible,
+    preferredOrientation: "either",
     // Allow single-arm curls — at least one arm has moved through full ROM.
     corroborate: () => true,
     formChecks: ["Upper arm stability", "Wrist position", "Full extension"],
@@ -365,6 +427,7 @@ const EXERCISE_CONFIGS: Record<string, ExerciseConfig> = {
     downThreshold: 100, upThreshold: 160, dwellMs: 200,
     requiredLandmarks: [LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE],
     framingHint: fullBodyVisible,
+    preferredOrientation: "either",
     corroborate: () => true,
     formChecks: ["Range of motion", "Control and tempo", "Proper form"],
   },
@@ -1116,7 +1179,7 @@ export default function VideoCoach() {
           // (a) visibility gate.
           const visOk = allVisible(mirroredLm, config.requiredLandmarks);
           // (b) framing/orientation gate.
-          const hint = visOk ? config.framingHint(mirroredLm) : "Step into frame";
+          const hint = visOk ? getFramingHint(mirroredLm, config) : "Step into frame";
           setFramingHint(hint);
 
           if (!visOk || hint) {
@@ -1164,7 +1227,7 @@ export default function VideoCoach() {
           // Not tracking — still surface framing hint so the user knows when they're set.
           const config = getExerciseConfig(selectedExercise);
           if (allVisible(mirroredLm, config.requiredLandmarks)) {
-            setFramingHint(config.framingHint(mirroredLm));
+            setFramingHint(getFramingHint(mirroredLm, config));
           } else {
             setFramingHint("Step back so we can see your full body");
           }
