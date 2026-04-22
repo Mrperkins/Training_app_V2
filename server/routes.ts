@@ -4262,8 +4262,9 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       );
       if (activeWithCoach) return res.status(409).json({ message: "You already have an active session request with this coach" });
 
-      // Pull the rate from the coach profile (display-only)
+      // Pull the rate from the coach profile (display-only) — also validates coachUserId is a real coach
       const coachProfile = await storage.getCoachProfile(coachUserId);
+      if (!coachProfile) return res.status(400).json({ message: "Coach not found" });
       const rateCents = coachProfile?.sessionRateCents ?? null;
 
       const session = await storage.createCoachSession({
