@@ -85,6 +85,8 @@ export interface CheckoutResult {
   url?: string;
   checkoutSessionId?: string;
   message?: string;
+  /** "not_configured" = Stripe key/price missing; "stripe_error" = Stripe API failure */
+  reason?: "not_configured" | "stripe_error";
 }
 
 export async function createCheckoutSession(
@@ -251,7 +253,7 @@ export async function createSessionPaymentCheckout(opts: {
   origin: string;
 }): Promise<CheckoutResult> {
   const stripe = await getStripe();
-  if (!stripe) return { configured: false, message: "Stripe not configured" };
+  if (!stripe) return { configured: false, reason: "not_configured", message: "Stripe not configured" };
 
   const { athleteUserId, coachUserId, sessionId, rateCents, sessionLabel, origin } = opts;
 
@@ -287,7 +289,7 @@ export async function createSessionPaymentCheckout(opts: {
     return { configured: true, url: session.url || undefined, checkoutSessionId: session.id };
   } catch (e: any) {
     log(`stripe: session payment checkout error: ${e.message}`, "stripe");
-    return { configured: false, message: e.message };
+    return { configured: false, reason: "stripe_error", message: e.message };
   }
 }
 

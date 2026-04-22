@@ -4368,7 +4368,10 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       });
 
       if (!result.configured || !result.url) {
-        return res.status(502).json({ message: result.message || "Payment not configured" });
+        // 502 = Stripe not yet configured (key/price missing) — expected fallback.
+        // 503 = Stripe API error — transient failure; must not silently book unpaid.
+        const httpStatus = result.reason === "stripe_error" ? 503 : 502;
+        return res.status(httpStatus).json({ message: result.message || "Payment not configured" });
       }
 
       // Persist the Stripe checkout session ID so the webhook can reconcile
