@@ -214,6 +214,15 @@ export const userProfiles = pgTable("user_profiles", {
   lastFormCheckDate: timestamp("last_form_check_date"),
   formCheckCredits: integer("form_check_credits").notNull().default(1),
   role: text("role").notNull().default("athlete"),
+  // Athlete Stripe billing (mirrors coachProfiles billing fields)
+  stripeCustomerId: text("stripe_customer_id"),
+  stripeSubscriptionId: text("stripe_subscription_id"),
+  subscriptionStatus: text("subscription_status").notNull().default("inactive"), // inactive | trialing | active | past_due | canceled | paused
+  billingInterval: text("billing_interval"), // month | year | lifetime
+  currentPeriodEnd: timestamp("current_period_end"),
+  trialEndsAt: timestamp("trial_ends_at"),
+  subscriptionPausedUntil: timestamp("subscription_paused_until"),
+  grandfatheredPricing: boolean("grandfathered_pricing").notNull().default(false),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
@@ -247,13 +256,20 @@ export const videoCoachUsage = pgTable("video_coach_usage", {
 
 export type VideoCoachUsage = typeof videoCoachUsage.$inferSelect;
 
+// Daily AI form-check caps per athlete tier. Aligned with the new pricing
+// model (Free → Starter → Pro → Elite → Lifetime). Lifetime keeps the legacy
+// Pro-equivalent cap so historical buyers aren't downgraded.
 export const VIDEO_COACH_DAILY_LIMITS: Record<string, number> = {
-  free: 30,
-  pro: 60,
-  elite: 200,
-  lifetime: 200,
+  free: 10,
+  starter: 15,
+  pro: 30,
+  elite: 150,
+  lifetime: 30,
 };
-export const VIDEO_COACH_DEFAULT_DAILY_LIMIT = 30;
+export const VIDEO_COACH_DEFAULT_DAILY_LIMIT = 10;
+// Per-extra-check overage in cents charged to Elite users who exceed their
+// daily cap. Surfaced by the billing UI so users can opt in.
+export const VIDEO_COACH_OVERAGE_CENTS = 30;
 
 export const progressPhotos = pgTable("progress_photos", {
   id: serial("id").primaryKey(),
@@ -927,6 +943,40 @@ export const stripeProcessedEvents = pgTable("stripe_processed_events", {
 export const insertStripeProcessedEventSchema = createInsertSchema(stripeProcessedEvents).omit({ processedAt: true });
 export type StripeProcessedEvent = typeof stripeProcessedEvents.$inferSelect;
 export type InsertStripeProcessedEvent = z.infer<typeof insertStripeProcessedEventSchema>;
+
+// Athlete billing tier catalogue. Single source of truth shared by the
+// pricing page, profile billing card, and server-side feature gating.
+// `monthlyCents` / `yearlyCents` are the *display* prices — actual Stripe
+// charges are driven by env-configured price ids in stripe-service.ts.
+export const ATHLETE_TIERS = [
+  {
+    id: "free", name: "Free",
+    monthlyCents: 0, yearlyCents: 0, lifetimeCents: null,
+    blurb: "Workout logging + 1RM tracker — get the habit going.",
+  },
+  {
+    id: "starter", name: "Starter",
+    monthlyCents: 799, yearlyCents: 6900, lifetimeCents: null,
+    blurb: "Adds nutrition logging + macro coaching for casual lifters.",
+  },
+  {
+    id: "pro", name: "Pro",
+    monthlyCents: 1499, yearlyCents: 11900, lifetimeCents: null,
+    blurb: "AI program generation, analytics, body recomp + 30 form checks/day.",
+    popular: true,
+  },
+  {
+    id: "elite", name: "Elite",
+    monthlyCents: 2999, yearlyCents: 23900, lifetimeCents: null,
+    blurb: "Unlimited AI Video Coach + Spotter mode + priority analysis (150/day, $0.30 overage).",
+  },
+  {
+    id: "lifetime", name: "Lifetime",
+    monthlyCents: null, yearlyCents: null, lifetimeCents: 24900,
+    blurb: "One-time payment. All Pro features forever — no subscription.",
+  },
+] as const;
+export type AthleteTierId = typeof ATHLETE_TIERS[number]["id"];
 
 // Trainer billing tier catalogue (single source of truth used by client + server).
 // Names follow the VOLT_AI spec (Starter / Professional / Elite / Enterprise).

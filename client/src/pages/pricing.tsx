@@ -1,94 +1,186 @@
-import { Dumbbell, Check, Zap, Video, Brain, BarChart3, UtensilsCrossed, Sparkles, Crown, ArrowLeft, Shield } from "lucide-react";
+import { useState } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { Dumbbell, Check, Zap, Video, Brain, Crown, ArrowLeft, Shield, Sparkles, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/hooks/use-auth";
-import { useSubscription } from "@/hooks/use-subscription";
+import { useSubscription, type AthleteTier } from "@/hooks/use-subscription";
+import { useToast } from "@/hooks/use-toast";
+import { apiRequest } from "@/lib/queryClient";
 import { useLocation } from "wouter";
 
-const tiers = [
+type Interval = "month" | "year";
+
+interface TierCard {
+  id: AthleteTier;
+  name: string;
+  monthly: number; // dollars
+  yearly: number;  // dollars
+  description: string;
+  features: string[];
+  cta: string;
+  highlighted?: boolean;
+  badge?: string;
+  icon: typeof Dumbbell;
+  iconClass: string;
+  borderClass: string;
+}
+
+const TIERS: TierCard[] = [
   {
     id: "free",
-    name: "Basic",
-    price: "Free",
-    period: "forever",
-    description: "For casual lifters who want a beautiful, modern tracker.",
+    name: "Free",
+    monthly: 0,
+    yearly: 0,
+    description: "For casual lifters who want a clean, modern tracker.",
     features: [
       "Workout logging & rest timers",
-      "Exercise library with instructions",
-      "1-rep max tracking",
+      "Exercise library + 1RM tracking",
       "Basic progress tracking",
-      "Program import (JSON/CSV)",
+      "Program import (JSON/CSV/PDF)",
+      "10 AI form checks per day",
     ],
     cta: "Get Started Free",
-    highlighted: false,
-    gradient: "from-slate-500/10 to-slate-600/10",
-    borderColor: "border-border/50",
     icon: Dumbbell,
-    iconColor: "text-[var(--t4)]",
+    iconClass: "text-muted-foreground",
+    borderClass: "border-border/50",
+  },
+  {
+    id: "starter",
+    name: "Starter",
+    monthly: 7.99,
+    yearly: 69,
+    description: "Smarter logging + nutrition for casual lifters.",
+    features: [
+      "Everything in Free",
+      "Nutrition logging & macro tracking",
+      "Personal records tracking",
+      "Workout history insights",
+      "15 AI form checks per day",
+    ],
+    cta: "Start Starter",
+    icon: Zap,
+    iconClass: "text-emerald-500",
+    borderClass: "border-emerald-500/30",
   },
   {
     id: "pro",
-    name: "VOLT Pro",
-    price: "$12.99",
-    yearlyPrice: "$79.99/yr",
-    period: "/month",
-    description: "For intermediate lifters who want data-driven results.",
+    name: "Pro",
+    monthly: 14.99,
+    yearly: 119,
+    description: "AI-driven programming + analytics for serious lifters.",
     features: [
-      "Everything in Basic",
-      "Nutrition logging & macro tracking",
-      "Advanced analytics dashboard",
+      "Everything in Starter",
       "AI program generation",
-      "Body Recomp Quest (gamified tracking)",
+      "Advanced analytics dashboard",
+      "Body Recomp Quest (gamified)",
       "Weekly report cards",
-      "Personal records tracking",
+      "30 AI form checks per day",
     ],
-    cta: "Upgrade to Pro",
+    cta: "Go Pro",
     highlighted: true,
-    gradient: "from-blue-500/10 to-cyan-500/10",
-    borderColor: "border-blue-500/30",
-    icon: Brain,
-    iconColor: "text-blue-500",
     badge: "Most Popular",
+    icon: Brain,
+    iconClass: "text-blue-500",
+    borderClass: "border-blue-500/40",
   },
   {
     id: "elite",
-    name: "VOLT Elite",
-    price: "$24.99",
-    yearlyPrice: "$149.99/yr",
-    period: "/month",
-    description: "For serious lifters who want AI coaching without the $75/hr trainer.",
+    name: "Elite",
+    monthly: 29.99,
+    yearly: 239,
+    description: "Personal AI coaching — replace the $75/hr trainer.",
     features: [
       "Everything in Pro",
-      "AI Video Coach (weekly form check-in)",
-      "AI Spotter Mode with real-time cues",
-      "Comprehensive biomechanical breakdown",
+      "AI Video Coach (unlimited weekly)",
+      "AI Spotter Mode (real-time cues)",
+      "Comprehensive biomechanical breakdowns",
       "Priority AI analysis",
+      "150 form checks/day · $0.30 overage",
     ],
     cta: "Go Elite",
-    highlighted: false,
-    gradient: "from-purple-500/10 to-pink-500/10",
-    borderColor: "border-purple-500/30",
-    icon: Video,
-    iconColor: "text-purple-500",
     badge: "Best Value",
+    icon: Video,
+    iconClass: "text-purple-500",
+    borderClass: "border-purple-500/40",
   },
 ];
 
-const lifetimeOption = {
-  id: "lifetime",
+const LIFETIME = {
+  id: "lifetime" as const,
   name: "Lifetime Pass",
-  price: "$149.99",
-  description: "One-time payment for VOLT Pro features. Perfect for users who hate subscriptions.",
-  note: "Includes all Pro features. AI Video Coach (Elite) requires a monthly subscription to cover ongoing API costs.",
-  icon: Crown,
-  iconColor: "text-amber-500",
+  price: 249,
+  description: "One-time payment for VOLT Pro features. No subscription, no surprise renewals.",
+  note: "Includes all Pro features permanently. Elite features (AI Video Coach + Spotter) require an active monthly/yearly plan to cover ongoing API costs.",
 };
+
+function fmt(n: number) {
+  return n % 1 === 0 ? `$${n}` : `$${n.toFixed(2)}`;
+}
 
 export default function Pricing() {
   const { user } = useAuth();
   const { data: subscription } = useSubscription();
   const [, navigate] = useLocation();
+  const { toast } = useToast();
+  const [pendingTier, setPendingTier] = useState<AthleteTier | null>(null);
+  const [interval, setInterval] = useState<Interval>("month");
+
+  const checkout = useMutation({
+    mutationFn: async ({ tier, interval }: { tier: AthleteTier; interval: Interval }) => {
+      const res = await apiRequest("POST", "/api/subscription/checkout", { tier, interval });
+      return res.json();
+    },
+    onSuccess: (data) => {
+      if (data.url) {
+        window.location.href = data.url;
+        return;
+      }
+      toast({
+        title: "Billing not yet enabled",
+        description: data.message || "Stripe is not configured for this environment.",
+        variant: "destructive",
+      });
+      setPendingTier(null);
+    },
+    onError: (err: Error) => {
+      toast({ title: "Couldn't start checkout", description: err.message, variant: "destructive" });
+      setPendingTier(null);
+    },
+  });
+
+  const startTrial = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/subscription/trial", {});
+      return res.json();
+    },
+    onSuccess: () => {
+      toast({ title: "14-day Pro trial started", description: "All Pro features unlocked. No card required." });
+      navigate("/profile");
+    },
+    onError: (err: Error) => {
+      toast({ title: "Couldn't start trial", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const handleSelect = (tierId: AthleteTier) => {
+    if (!user) {
+      window.location.href = "/login-choice";
+      return;
+    }
+    if (tierId === "free") {
+      navigate("/profile");
+      return;
+    }
+    setPendingTier(tierId);
+  };
+
+  const confirmCheckout = (tierId: AthleteTier) => {
+    checkout.mutate({ tier: tierId, interval });
+  };
+
+  const trialUsed = !!subscription?.trialEndsAt;
 
   return (
     <div className="min-h-screen bg-background">
@@ -117,14 +209,14 @@ export default function Pricing() {
 
       {user && (
         <div className="max-w-lg mx-auto px-4 pt-4">
-          <Button variant="ghost" size="sm" onClick={() => navigate("/")} className="mb-4" data-testid="button-back-pricing">
-            <ArrowLeft className="h-4 w-4 mr-1" /> Back
+          <Button variant="ghost" size="sm" onClick={() => navigate("/profile")} className="mb-4" data-testid="button-back-pricing">
+            <ArrowLeft className="h-4 w-4 mr-1" /> Back to Profile
           </Button>
         </div>
       )}
 
       <div className={`max-w-6xl mx-auto px-4 ${!user ? "pt-24" : ""} pb-24`}>
-        <div className="text-center mb-12">
+        <div className="text-center mb-10">
           <div className="inline-flex items-center gap-2 bg-primary/10 rounded-full px-4 py-1.5 mb-4 text-sm text-primary">
             <Zap className="h-3.5 w-3.5" />
             Choose Your Plan
@@ -136,46 +228,54 @@ export default function Pricing() {
             </span>
           </h1>
           <p className="text-muted-foreground max-w-lg mx-auto text-lg">
-            From free workout logging to AI-powered video coaching. Pick the plan that matches your training goals.
+            From free workout logging to AI-powered video coaching. Cancel any time. Pause for up to 3 months instead.
           </p>
+          {user && !trialUsed && subscription?.tier === "free" && (
+            <div className="mt-6">
+              <Button
+                size="lg"
+                variant="outline"
+                onClick={() => startTrial.mutate()}
+                disabled={startTrial.isPending}
+                data-testid="button-start-trial"
+              >
+                <Sparkles className="h-4 w-4 mr-2 text-amber-500" />
+                {startTrial.isPending ? "Starting..." : "Start 14-day Pro trial — no card required"}
+              </Button>
+            </div>
+          )}
         </div>
 
-        <div className="grid md:grid-cols-3 gap-6 mb-12">
-          {tiers.map((tier) => {
+        <div className="grid md:grid-cols-4 gap-4 mb-12">
+          {TIERS.map((tier) => {
             const isCurrentTier = subscription?.tier === tier.id;
+            const Icon = tier.icon;
+            const monthlyDisplay = tier.monthly === 0 ? "Free" : fmt(tier.monthly);
             return (
               <Card
                 key={tier.id}
-                className={`relative overflow-hidden bg-gradient-to-br ${tier.gradient} ${
-                  tier.highlighted ? "ring-2 ring-blue-500/50 shadow-lg scale-[1.02]" : ""
-                } ${tier.borderColor}`}
+                className={`relative bg-card ${tier.highlighted ? "ring-2 ring-blue-500/50 shadow-lg" : ""} ${tier.borderClass}`}
                 data-testid={`card-tier-${tier.id}`}
               >
                 {tier.badge && (
-                  <div className="absolute top-4 right-4">
-                    <Badge variant="secondary" className="text-xs font-semibold">{tier.badge}</Badge>
+                  <div className="absolute top-3 right-3">
+                    <Badge variant="secondary" className="text-[10px] font-semibold">{tier.badge}</Badge>
                   </div>
                 )}
-                <CardContent className="p-6">
-                  <div className={`w-10 h-10 rounded-lg bg-background/80 flex items-center justify-center mb-4 ${tier.iconColor}`}>
-                    <tier.icon className="h-5 w-5" />
+                <CardContent className="p-5">
+                  <div className={`w-9 h-9 rounded-lg bg-background flex items-center justify-center mb-3 ${tier.iconClass}`}>
+                    <Icon className="h-4 w-4" />
                   </div>
-                  <h3 className="text-xl font-bold mb-1">{tier.name}</h3>
+                  <h3 className="text-lg font-bold mb-1">{tier.name}</h3>
                   <div className="flex items-baseline gap-1 mb-1">
-                    <span className="text-3xl font-extrabold">{tier.price}</span>
-                    {tier.period !== "forever" && (
-                      <span className="text-sm text-muted-foreground">{tier.period}</span>
-                    )}
+                    <span className="text-2xl font-extrabold">{monthlyDisplay}</span>
+                    {tier.monthly > 0 && <span className="text-sm text-muted-foreground">/mo</span>}
                   </div>
-                  {tier.yearlyPrice && (
-                    <p className="text-xs text-muted-foreground mb-3">or {tier.yearlyPrice} (save ~50%)</p>
-                  )}
-                  {!tier.yearlyPrice && <div className="mb-3" />}
-                  <p className="text-sm text-muted-foreground mb-5">{tier.description}</p>
-                  <ul className="space-y-2.5 mb-6">
+                  <p className="text-xs text-muted-foreground min-h-[36px] mb-3">{tier.description}</p>
+                  <ul className="space-y-2 mb-5">
                     {tier.features.map((feature) => (
-                      <li key={feature} className="flex items-start gap-2 text-sm">
-                        <Check className="h-4 w-4 text-green-500 mt-0.5 shrink-0" />
+                      <li key={feature} className="flex items-start gap-2 text-xs">
+                        <Check className="h-3.5 w-3.5 text-green-500 mt-0.5 shrink-0" />
                         <span>{feature}</span>
                       </li>
                     ))}
@@ -185,15 +285,14 @@ export default function Pricing() {
                       <Check className="h-4 w-4 mr-1" /> Current Plan
                     </Button>
                   ) : (
-                    <a href={user ? undefined : "/login-choice"}>
-                      <Button
-                        className={`w-full ${tier.highlighted ? "gradient-primary text-primary-foreground" : ""}`}
-                        variant={tier.highlighted ? "default" : "outline"}
-                        data-testid={`button-select-${tier.id}`}
-                      >
-                        {tier.cta}
-                      </Button>
-                    </a>
+                    <Button
+                      className={`w-full ${tier.highlighted ? "gradient-primary text-primary-foreground" : ""}`}
+                      variant={tier.highlighted ? "default" : "outline"}
+                      onClick={() => handleSelect(tier.id)}
+                      data-testid={`button-select-${tier.id}`}
+                    >
+                      {tier.cta}
+                    </Button>
                   )}
                 </CardContent>
               </Card>
@@ -201,24 +300,80 @@ export default function Pricing() {
           })}
         </div>
 
+        {/* Checkout step 2 — only shown after a paid tier is selected. The
+            annual toggle lives here (not on the tier cards) so the headline
+            monthly price preserves the anchoring effect. */}
+        {pendingTier && pendingTier !== "free" && pendingTier !== "lifetime" && (() => {
+          const tier = TIERS.find(t => t.id === pendingTier)!;
+          const yearlyMonthlyEquiv = tier.yearly / 12;
+          const savings = Math.round(((tier.monthly * 12 - tier.yearly) / (tier.monthly * 12)) * 100);
+          return (
+            <Card className="mb-8 border-blue-500/40" data-testid="card-checkout-confirm">
+              <CardContent className="p-6">
+                <h3 className="text-xl font-bold mb-1">Confirm your {tier.name} plan</h3>
+                <p className="text-sm text-muted-foreground mb-5">Billed by Stripe. Cancel any time from your profile.</p>
+                <div className="grid grid-cols-2 gap-3 mb-5">
+                  <button
+                    onClick={() => setInterval("month")}
+                    className={`text-left p-4 rounded-lg border-2 transition-all ${interval === "month" ? "border-blue-500 bg-blue-500/5" : "border-border/50"}`}
+                    data-testid="button-interval-month"
+                  >
+                    <div className="text-xs uppercase font-semibold tracking-wider text-muted-foreground mb-1">Monthly</div>
+                    <div className="text-2xl font-extrabold">{fmt(tier.monthly)}<span className="text-sm font-normal text-muted-foreground">/mo</span></div>
+                    <div className="text-xs text-muted-foreground mt-1">Billed monthly. Pause or cancel anytime.</div>
+                  </button>
+                  <button
+                    onClick={() => setInterval("year")}
+                    className={`text-left p-4 rounded-lg border-2 transition-all relative ${interval === "year" ? "border-blue-500 bg-blue-500/5" : "border-border/50"}`}
+                    data-testid="button-interval-year"
+                  >
+                    <Badge className="absolute top-3 right-3 text-[10px]" variant="secondary">Save {savings}%</Badge>
+                    <div className="text-xs uppercase font-semibold tracking-wider text-muted-foreground mb-1">Annual</div>
+                    <div className="text-2xl font-extrabold">{fmt(yearlyMonthlyEquiv)}<span className="text-sm font-normal text-muted-foreground">/mo</span></div>
+                    <div className="text-xs text-muted-foreground mt-1">{fmt(tier.yearly)} billed yearly.</div>
+                  </button>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <Button
+                    className="flex-1 gradient-primary text-primary-foreground"
+                    onClick={() => confirmCheckout(pendingTier)}
+                    disabled={checkout.isPending}
+                    data-testid="button-confirm-checkout"
+                  >
+                    {checkout.isPending ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Redirecting...</> : `Continue to checkout`}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() => setPendingTier(null)}
+                    disabled={checkout.isPending}
+                    data-testid="button-cancel-checkout"
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          );
+        })()}
+
         <Card className="bg-[var(--ink-2)] border-amber-500/30" data-testid="card-tier-lifetime">
           <CardContent className="p-6">
             <div className="flex flex-col md:flex-row md:items-center gap-6">
               <div className="flex-1">
                 <div className="flex items-center gap-3 mb-2">
-                  <div className={`w-10 h-10 rounded-lg bg-background/80 flex items-center justify-center ${lifetimeOption.iconColor}`}>
-                    <lifetimeOption.icon className="h-5 w-5" />
+                  <div className="w-10 h-10 rounded-lg bg-background flex items-center justify-center text-amber-500">
+                    <Crown className="h-5 w-5" />
                   </div>
                   <div>
-                    <h3 className="text-xl font-bold">{lifetimeOption.name}</h3>
-                    <span className="text-2xl font-extrabold">{lifetimeOption.price}</span>
+                    <h3 className="text-xl font-bold">{LIFETIME.name}</h3>
+                    <span className="text-2xl font-extrabold">{fmt(LIFETIME.price)}</span>
                     <span className="text-sm text-muted-foreground ml-1">one-time</span>
                   </div>
                 </div>
-                <p className="text-sm text-muted-foreground mb-2">{lifetimeOption.description}</p>
+                <p className="text-sm text-muted-foreground mb-2">{LIFETIME.description}</p>
                 <div className="flex items-start gap-2 text-xs text-amber-600 dark:text-amber-400">
                   <Shield className="h-3.5 w-3.5 mt-0.5 shrink-0" />
-                  <span>{lifetimeOption.note}</span>
+                  <span>{LIFETIME.note}</span>
                 </div>
               </div>
               <div className="shrink-0">
@@ -227,11 +382,16 @@ export default function Pricing() {
                     <Check className="h-4 w-4 mr-1" /> Current Plan
                   </Button>
                 ) : (
-                  <a href={user ? undefined : "/login-choice"}>
-                    <Button variant="outline" className="border-amber-500/50" data-testid="button-select-lifetime">
-                      Get Lifetime Access
-                    </Button>
-                  </a>
+                  <Button
+                    variant="outline"
+                    className="border-amber-500/50"
+                    onClick={() => user ? checkout.mutate({ tier: "lifetime", interval: "month" }) : (window.location.href = "/login-choice")}
+                    disabled={checkout.isPending}
+                    data-testid="button-select-lifetime"
+                  >
+                    {checkout.isPending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
+                    Get Lifetime Access
+                  </Button>
                 )}
               </div>
             </div>
@@ -243,20 +403,20 @@ export default function Pricing() {
           <div className="max-w-2xl mx-auto space-y-4 text-left">
             {[
               {
-                q: "What is the Weekly Form Check-In?",
-                a: "Elite members get one AI video analysis per week. Submit your heaviest lift of the week to your AI Coach for a comprehensive biomechanical breakdown. This mirrors the experience of having a real personal trainer review your form weekly.",
-              },
-              {
-                q: "Why is AI Video Coach only on the Elite plan?",
-                a: "Each AI video analysis uses advanced GPT-4o vision processing which has real server costs. The Elite subscription ensures we can sustain high-quality analysis for every user without cutting corners.",
-              },
-              {
                 q: "Can I switch plans anytime?",
-                a: "Yes! You can upgrade or downgrade your plan at any time. When you upgrade, you get immediate access to new features.",
+                a: "Yes. Upgrade and you get instant access. Downgrade and you keep the higher tier until the period ends. Pause for 1, 2, or 3 months instead of canceling.",
               },
               {
-                q: "Does the Lifetime Pass include AI Video Coach?",
-                a: "The Lifetime Pass includes all Pro features permanently. AI Video Coach (Elite) requires a monthly/yearly subscription because each analysis has ongoing API costs that scale with usage.",
+                q: "What's the 14-day Pro trial?",
+                a: "Click the trial button on this page (signed-in only). You get full Pro access for 14 days with no card required. We auto-downgrade to Free if you don't subscribe.",
+              },
+              {
+                q: "Why is AI Video Coach only on Elite?",
+                a: "Each AI video analysis uses GPT-4o vision processing which has real per-call costs. Elite covers 150 checks/day; additional checks are billed at $0.30 each so power users never get blocked.",
+              },
+              {
+                q: "Does Lifetime include AI Video Coach?",
+                a: "Lifetime includes all Pro features permanently. AI Video Coach (Elite) requires a monthly/yearly subscription because each analysis has ongoing API costs that scale with usage.",
               },
             ].map((faq) => (
               <Card key={faq.q} className="border-border/50">

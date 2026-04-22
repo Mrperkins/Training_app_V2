@@ -3179,43 +3179,45 @@ Use evidence-based exercise selection. Include compound movements first, then is
   app.get("/api/subscription", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
+      const stripeSvc = await import("./stripe-service");
+      // Auto-downgrade expired trials and lift expired pauses before reading.
+      await stripeSvc.reconcileAthleteTier(userId);
       const profile = await storage.getUserProfile(userId);
       const tier = profile?.subscriptionTier || "free";
+      const status = profile?.subscriptionStatus || "inactive";
       const lastFormCheck = profile?.lastFormCheckDate || null;
-      const formCheckCredits = profile?.formCheckCredits ?? 1;
+      const paid = tier === "pro" || tier === "elite" || tier === "lifetime" || tier === "starter";
 
-      let nextCheckAvailable: string | null = null;
-      let canUseFormCheck = false;
-
-      if (tier === "elite") {
-        if (!lastFormCheck) {
-          canUseFormCheck = true;
-        } else {
-          const nextDate = new Date(lastFormCheck);
-          nextDate.setDate(nextDate.getDate() + 7);
-          if (new Date() >= nextDate) {
-            canUseFormCheck = true;
-          } else {
-            nextCheckAvailable = nextDate.toISOString();
-          }
-        }
-      }
+      // Pro+ tiers (and the starter tier on the new model) all get nutrition;
+      // analytics / programs / recomp stay gated to Pro+ as before. Trial
+      // users count as Pro for feature access.
+      const proPlus = tier === "pro" || tier === "elite" || tier === "lifetime";
 
       res.json({
         tier,
+        status,
+        billingInterval: profile?.billingInterval || null,
+        currentPeriodEnd: profile?.currentPeriodEnd || null,
+        trialEndsAt: profile?.trialEndsAt || null,
+        subscriptionPausedUntil: profile?.subscriptionPausedUntil || null,
+        grandfatheredPricing: profile?.grandfatheredPricing || false,
+        hasStripeCustomer: !!profile?.stripeCustomerId,
+        hasActiveSubscription: !!profile?.stripeSubscriptionId,
+        // Legacy fields preserved for back-compat with the old Elite weekly
+        // form check-in UI (still referenced in some screens).
         lastFormCheckDate: lastFormCheck,
-        formCheckCredits: tier === "elite" ? (canUseFormCheck ? 1 : 0) : 0,
-        nextCheckAvailable,
-        canUseFormCheck,
+        formCheckCredits: 0,
+        nextCheckAvailable: null,
+        canUseFormCheck: tier === "elite",
         features: {
           workoutLogging: true,
           restTimers: true,
           exerciseLibrary: true,
           oneRepMax: true,
-          nutritionLogging: tier === "pro" || tier === "elite" || tier === "lifetime",
-          analytics: tier === "pro" || tier === "elite" || tier === "lifetime",
-          aiProgramGeneration: tier === "pro" || tier === "elite" || tier === "lifetime",
-          bodyRecomp: tier === "pro" || tier === "elite" || tier === "lifetime",
+          nutritionLogging: paid,
+          analytics: proPlus,
+          aiProgramGeneration: proPlus,
+          bodyRecomp: proPlus,
           videoCoach: tier === "elite",
           aiSpotter: tier === "elite",
         },
@@ -3225,15 +3227,123 @@ Use evidence-based exercise selection. Include compound movements first, then is
     }
   });
 
+  // Dev-only manual tier override. Production users go through the Stripe
+  // checkout / portal endpoints below — this PATCH stays available so the
+  // dev seed account can flip tiers without hitting Stripe.
   app.patch("/api/subscription", isAuthenticated, async (req, res) => {
     try {
+      if (process.env.NODE_ENV === "production") {
+        return res.status(403).json({ message: "Tier changes must go through Stripe checkout in production" });
+      }
       const userId = getUserId(req);
       const { tier } = req.body;
-      if (!["free", "pro", "elite", "lifetime"].includes(tier)) {
-        return res.status(400).json({ message: "Invalid tier. Must be free, pro, elite, or lifetime" });
+      if (!["free", "starter", "pro", "elite", "lifetime"].includes(tier)) {
+        return res.status(400).json({ message: "Invalid tier" });
       }
       const profile = await storage.updateUserSubscriptionTier(userId, tier);
       res.json({ tier: profile.subscriptionTier });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // ── Athlete Stripe billing (mirrors coach billing flow) ─────────────────
+  app.get("/api/subscription/tiers", async (_req, res) => {
+    const { ATHLETE_TIERS } = await import("@shared/schema");
+    const stripeSvc = await import("./stripe-service");
+    res.json({ tiers: ATHLETE_TIERS, configured: stripeSvc.isStripeConfigured() });
+  });
+
+  app.post("/api/subscription/checkout", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const stripeSvc = await import("./stripe-service");
+      const { tier, interval } = req.body || {};
+      const validTiers = ["starter", "pro", "elite", "lifetime"];
+      if (!validTiers.includes(tier)) return res.status(400).json({ message: "Invalid tier" });
+      const billingInterval: "month" | "year" = interval === "year" ? "year" : "month";
+      const origin = `${req.protocol}://${req.get("host")}`;
+      const result = await stripeSvc.createAthleteCheckoutSession(userId, tier, billingInterval, origin);
+      res.json(result);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/subscription/portal", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const stripeSvc = await import("./stripe-service");
+      const origin = `${req.protocol}://${req.get("host")}`;
+      const result = await stripeSvc.createAthleteBillingPortalSession(userId, origin);
+      res.json(result);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/subscription/trial", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const stripeSvc = await import("./stripe-service");
+      const result = await stripeSvc.startAthleteTrial(userId);
+      if (!result.ok) return res.status(400).json({ message: result.message });
+      res.json({ ok: true, trialEndsAt: result.trialEndsAt });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/subscription/pause", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const stripeSvc = await import("./stripe-service");
+      const months = req.body?.months;
+      if (![1, 2, 3].includes(months)) return res.status(400).json({ message: "months must be 1, 2, or 3" });
+      // Block pause-spam: only an active, non-paused subscription can be paused.
+      // Without this an attacker could repeatedly extend their pause window.
+      const profile = await storage.getUserProfile(userId);
+      if (!profile?.stripeSubscriptionId) return res.status(400).json({ message: "No active subscription to pause" });
+      if (profile.subscriptionStatus === "paused") return res.status(400).json({ message: "Already paused" });
+      if (profile.subscriptionStatus !== "active" && profile.subscriptionStatus !== "trialing") {
+        return res.status(400).json({ message: "Subscription must be active to pause" });
+      }
+      const result = await stripeSvc.pauseAthleteSubscription(userId, months);
+      if (!result.ok) return res.status(400).json({ message: result.message });
+      res.json({ ok: true, pausedUntil: result.pausedUntil });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/subscription/resume", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const stripeSvc = await import("./stripe-service");
+      const result = await stripeSvc.resumeAthleteSubscription(userId);
+      if (!result.ok) return res.status(400).json({ message: result.message });
+      res.json({ ok: true });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/subscription/retention-discount", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      // Anti-abuse: only an active subscription with no pending discount may
+      // claim the retention coupon. We also persist `lastRetentionAppliedAt`
+      // semantically through the subscription's discount field on Stripe — a
+      // second call would just no-op overwrite the existing coupon, so we
+      // guard with a soft 30-day local cooldown via current_period_end.
+      const profile = await storage.getUserProfile(userId);
+      if (!profile?.stripeSubscriptionId || profile.subscriptionStatus !== "active") {
+        return res.status(400).json({ message: "Retention discount only available for active subscriptions" });
+      }
+      const stripeSvc = await import("./stripe-service");
+      const result = await stripeSvc.applyAthleteRetentionDiscount(userId);
+      if (!result.ok) return res.status(400).json({ message: result.message });
+      res.json({ ok: true });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }

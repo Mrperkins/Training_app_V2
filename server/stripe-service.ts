@@ -4,7 +4,10 @@ import { log } from "./index";
 import {
   TRAINER_TIERS,
   type TrainerTierId,
+  ATHLETE_TIERS,
+  type AthleteTierId,
   coachProfiles,
+  userProfiles,
   stripeProcessedEvents,
   billingDunningEvents,
 } from "@shared/schema";
@@ -258,6 +261,22 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
         case "customer.subscription.created":
         case "customer.subscription.updated": {
           const sub = event.data.object;
+          // Athlete subscriptions carry `athleteUserId` in metadata; coach
+          // subscriptions carry `coachUserId`. Route by which key is present.
+          const athleteUserId = sub.metadata?.athleteUserId;
+          if (athleteUserId) {
+            const athleteTier = sub.metadata?.athleteTier as AthleteTierId | undefined;
+            const billingInterval = (sub.metadata?.billingInterval as string | undefined) || "month";
+            await updateAthleteBillingTx(tx, athleteUserId, {
+              stripeSubscriptionId: sub.id,
+              stripeCustomerId: typeof sub.customer === "string" ? sub.customer : sub.customer?.id || null,
+              subscriptionStatus: sub.status,
+              subscriptionTier: athleteTier || undefined,
+              billingInterval,
+              currentPeriodEnd: sub.current_period_end ? new Date(sub.current_period_end * 1000) : null,
+            });
+            break;
+          }
           const coachUserId = sub.metadata?.coachUserId;
           const tierId = sub.metadata?.tierId as TrainerTierId | undefined;
           if (!coachUserId) return;
@@ -274,6 +293,17 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
         }
         case "customer.subscription.deleted": {
           const sub = event.data.object;
+          const athleteUserId = sub.metadata?.athleteUserId;
+          if (athleteUserId) {
+            await updateAthleteBillingTx(tx, athleteUserId, {
+              subscriptionTier: "free",
+              subscriptionStatus: "canceled",
+              stripeSubscriptionId: null,
+              currentPeriodEnd: null,
+              subscriptionPausedUntil: null,
+            });
+            break;
+          }
           const coachUserId = sub.metadata?.coachUserId;
           if (!coachUserId) return;
           const starter = tierById("starter")!;
@@ -286,10 +316,37 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
           });
           break;
         }
+        case "checkout.session.completed": {
+          // Lifetime is a one-time `mode: payment` checkout — there's no
+          // subscription event to drive tier upgrade, so we promote on the
+          // checkout completion event itself.
+          const session = event.data.object;
+          if (session.mode !== "payment") break;
+          const athleteUserId = session.metadata?.athleteUserId;
+          const athleteTier = session.metadata?.athleteTier as AthleteTierId | undefined;
+          if (!athleteUserId || athleteTier !== "lifetime") break;
+          await updateAthleteBillingTx(tx, athleteUserId, {
+            subscriptionTier: "lifetime",
+            subscriptionStatus: "active",
+            billingInterval: "lifetime",
+            stripeCustomerId: typeof session.customer === "string" ? session.customer : session.customer?.id || null,
+          });
+          break;
+        }
         case "invoice.payment_failed": {
           const inv = event.data.object;
           const sub = inv.subscription;
           if (!sub) return;
+          // Athlete invoices: surface past_due locally. We don't run dunning
+          // for athletes (Stripe's built-in retries cover them). Fall back to
+          // customer-id lookup since Stripe's automatic retry invoices don't
+          // always carry subscription metadata.
+          const athleteUserId = inv.subscription_details?.metadata?.athleteUserId
+            || (typeof inv.customer === "string" ? await lookupAthleteIdByCustomerTx(tx, inv.customer) : null);
+          if (athleteUserId) {
+            await updateAthleteBillingTx(tx, athleteUserId, { subscriptionStatus: "past_due" });
+            break;
+          }
           const coachUserId = inv.subscription_details?.metadata?.coachUserId
             || (await lookupCoachIdByCustomerTx(tx, inv.customer));
           if (!coachUserId) return;
@@ -315,6 +372,13 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
         }
         case "invoice.payment_succeeded": {
           const inv = event.data.object;
+          // Athlete first: clears `past_due` once Stripe collects.
+          const athleteUserId = inv.subscription_details?.metadata?.athleteUserId
+            || (typeof inv.customer === "string" ? await lookupAthleteIdByCustomerTx(tx, inv.customer) : null);
+          if (athleteUserId) {
+            await updateAthleteBillingTx(tx, athleteUserId, { subscriptionStatus: "active" });
+            break;
+          }
           const coachUserId = inv.subscription_details?.metadata?.coachUserId
             || (await lookupCoachIdByCustomerTx(tx, inv.customer));
           if (!coachUserId) return;
@@ -508,6 +572,267 @@ export function startDunningScheduler(intervalMs: number = 12 * 60 * 60 * 1000):
   dunningHandle = setInterval(() => {
     runDunningSweep().catch(e => log(`stripe: dunning failed ${e.message}`, "stripe"));
   }, intervalMs);
+}
+
+// ===========================================================================
+// Athlete-side billing (Free / Starter / Pro / Elite + Lifetime one-time)
+// ===========================================================================
+//
+// Mirrors the trainer billing flow: env-configured price ids per tier,
+// Stripe Checkout for upgrades, billing portal for cancel/payment-method.
+// Webhook idempotency reuses the same `stripe_processed_events` table so a
+// single event id can never be applied twice across coach + athlete branches.
+
+export function athletePriceIdFor(tier: AthleteTierId, interval: "month" | "year"): string | undefined {
+  if (tier === "free" || tier === "lifetime") return undefined;
+  // STRIPE_PRICE_ATHLETE_<TIER>_MONTHLY / _YEARLY
+  const key = `STRIPE_PRICE_ATHLETE_${tier.toUpperCase()}_${interval === "year" ? "YEARLY" : "MONTHLY"}`;
+  return process.env[key];
+}
+
+export function athleteLifetimePriceId(): string | undefined {
+  return process.env.STRIPE_PRICE_ATHLETE_LIFETIME;
+}
+
+export function athleteTierById(id: string) {
+  return ATHLETE_TIERS.find(t => t.id === id);
+}
+
+/**
+ * Create a Stripe Checkout session for an athlete upgrade. Lifetime is a
+ * one-time `mode: payment` charge; everything else is a recurring
+ * subscription. Returns `{ configured: false, message }` if Stripe / price
+ * ids aren't wired so the UI can fall back to a "billing not yet enabled"
+ * notice instead of crashing.
+ */
+export async function createAthleteCheckoutSession(
+  userId: string,
+  tierId: AthleteTierId,
+  interval: "month" | "year",
+  origin: string,
+): Promise<CheckoutResult> {
+  const tier = athleteTierById(tierId);
+  if (!tier || tier.id === "free") return { configured: false, message: "Invalid tier" };
+
+  const stripe = await getStripe();
+  if (!stripe) {
+    return {
+      configured: false,
+      message: "Stripe is not yet configured. Add STRIPE_SECRET_KEY and STRIPE_PRICE_ATHLETE_* secrets to enable athlete billing.",
+    };
+  }
+
+  const isLifetime = tierId === "lifetime";
+  const priceId = isLifetime ? athleteLifetimePriceId() : athletePriceIdFor(tierId, interval);
+  if (!priceId) {
+    return {
+      configured: false,
+      message: `Stripe price id missing for ${tierId} (${interval}). Set the STRIPE_PRICE_ATHLETE_* env var to enable this tier.`,
+    };
+  }
+
+  try {
+    const profile = await storage.getUserProfile(userId);
+    let customerId = profile?.stripeCustomerId || undefined;
+    if (!customerId) {
+      const customer = await stripe.customers.create({ metadata: { athleteUserId: userId } });
+      // Re-read profile after the (slow) Stripe round-trip; if a concurrent
+      // request beat us we keep their customer and let Stripe garbage-collect
+      // the unused one (no successful charges = no risk).
+      const fresh = await storage.getUserProfile(userId);
+      if (fresh?.stripeCustomerId && fresh.stripeCustomerId !== customer.id) {
+        customerId = fresh.stripeCustomerId;
+      } else {
+        customerId = customer.id;
+        await storage.updateAthleteBilling(userId, { stripeCustomerId: customerId });
+      }
+    }
+
+    const session = await stripe.checkout.sessions.create({
+      mode: isLifetime ? "payment" : "subscription",
+      customer: customerId,
+      line_items: [{ price: priceId, quantity: 1 }],
+      success_url: `${origin}/profile?billing=success&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${origin}/pricing?billing=cancelled`,
+      metadata: { athleteUserId: userId, athleteTier: tierId, billingInterval: interval },
+      ...(isLifetime
+        ? { payment_intent_data: { metadata: { athleteUserId: userId, athleteTier: tierId } } }
+        : { subscription_data: { metadata: { athleteUserId: userId, athleteTier: tierId, billingInterval: interval } } }),
+    });
+    return { configured: true, url: session.url || undefined };
+  } catch (e: any) {
+    log(`stripe: athlete checkout error: ${e.message}`, "stripe");
+    return { configured: false, message: e.message };
+  }
+}
+
+export async function createAthleteBillingPortalSession(userId: string, origin: string): Promise<CheckoutResult> {
+  const stripe = await getStripe();
+  if (!stripe) return { configured: false, message: "Stripe not configured" };
+  const profile = await storage.getUserProfile(userId);
+  if (!profile?.stripeCustomerId) return { configured: false, message: "No active subscription" };
+  try {
+    const portal = await stripe.billingPortal.sessions.create({
+      customer: profile.stripeCustomerId,
+      return_url: `${origin}/profile`,
+    });
+    return { configured: true, url: portal.url };
+  } catch (e: any) {
+    return { configured: false, message: e.message };
+  }
+}
+
+/**
+ * Pause an athlete's active subscription via Stripe `pause_collection`. We
+ * pause invoicing (not access) for `months` months, mirroring competitor
+ * "snooze" UX. The local `subscriptionPausedUntil` column drives the UI
+ * banner; the webhook keeps Stripe state authoritative.
+ */
+export async function pauseAthleteSubscription(userId: string, months: 1 | 2 | 3): Promise<{ ok: boolean; message?: string; pausedUntil?: Date }> {
+  const stripe = await getStripe();
+  const profile = await storage.getUserProfile(userId);
+  const subId = profile?.stripeSubscriptionId;
+  const pausedUntil = new Date(Date.now() + months * 30 * 24 * 60 * 60 * 1000);
+  if (stripe && subId) {
+    try {
+      await stripe.subscriptions.update(subId, {
+        pause_collection: { behavior: "void", resumes_at: Math.floor(pausedUntil.getTime() / 1000) },
+      });
+    } catch (e: any) {
+      return { ok: false, message: e.message };
+    }
+  }
+  await storage.updateAthleteBilling(userId, {
+    subscriptionStatus: "paused",
+    subscriptionPausedUntil: pausedUntil,
+  });
+  return { ok: true, pausedUntil };
+}
+
+export async function resumeAthleteSubscription(userId: string): Promise<{ ok: boolean; message?: string }> {
+  const stripe = await getStripe();
+  const profile = await storage.getUserProfile(userId);
+  const subId = profile?.stripeSubscriptionId;
+  if (stripe && subId) {
+    try {
+      await stripe.subscriptions.update(subId, { pause_collection: "" as any });
+    } catch (e: any) {
+      // Stripe SDK type quirk: passing null/empty resumes collection.
+      try {
+        await (stripe.subscriptions as any).update(subId, { pause_collection: null });
+      } catch (e2: any) {
+        return { ok: false, message: e2.message };
+      }
+    }
+  }
+  await storage.updateAthleteBilling(userId, {
+    subscriptionStatus: profile?.stripeSubscriptionId ? "active" : "inactive",
+    subscriptionPausedUntil: null,
+  });
+  return { ok: true };
+}
+
+/**
+ * Apply a 50%-off-2-months retention coupon to an athlete subscription as
+ * the last step of the cancel flow. If `STRIPE_RETENTION_COUPON` is set we
+ * use that pre-created coupon (idempotent). Otherwise we create a one-shot
+ * coupon on the fly so the flow still works in dev/test.
+ */
+export async function applyAthleteRetentionDiscount(userId: string): Promise<{ ok: boolean; message?: string }> {
+  const stripe = await getStripe();
+  const profile = await storage.getUserProfile(userId);
+  if (!stripe || !profile?.stripeSubscriptionId) {
+    return { ok: false, message: "No active subscription to discount" };
+  }
+  try {
+    let couponId = process.env.STRIPE_RETENTION_COUPON;
+    if (!couponId) {
+      const c = await stripe.coupons.create({
+        percent_off: 50, duration: "repeating", duration_in_months: 2,
+        name: "VOLT 50% off — 2 months",
+      });
+      couponId = c.id;
+    }
+    await stripe.subscriptions.update(profile.stripeSubscriptionId, { coupon: couponId } as any);
+    return { ok: true };
+  } catch (e: any) {
+    return { ok: false, message: e.message };
+  }
+}
+
+/**
+ * Start a 14-day Pro trial without collecting a card. Local-only — we don't
+ * create a Stripe subscription until the trial ends or the user upgrades.
+ * Returns the new trial expiration so the UI can render a countdown.
+ */
+export async function startAthleteTrial(userId: string): Promise<{ ok: boolean; message?: string; trialEndsAt?: Date }> {
+  const profile = await storage.getUserProfile(userId);
+  // One trial per account — anyone with a prior trial / paid subscription
+  // can't reset to claim another 14 days.
+  if (profile?.trialEndsAt) return { ok: false, message: "Trial already used" };
+  if (profile?.subscriptionTier && profile.subscriptionTier !== "free") {
+    return { ok: false, message: "Already on a paid plan" };
+  }
+  const trialEndsAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+  await storage.updateAthleteBilling(userId, {
+    subscriptionTier: "pro",
+    subscriptionStatus: "trialing",
+    trialEndsAt,
+  });
+  return { ok: true, trialEndsAt };
+}
+
+/**
+ * Lazy-resolve the effective athlete tier. Called from the GET
+ * /api/subscription handler so an expired trial or pause auto-downgrades on
+ * the next request without needing a background job.
+ */
+export async function reconcileAthleteTier(userId: string): Promise<void> {
+  const p = await storage.getUserProfile(userId);
+  if (!p) return;
+  const now = Date.now();
+  // Trial expired with no Stripe sub → drop to free.
+  if (p.subscriptionStatus === "trialing" && p.trialEndsAt && p.trialEndsAt.getTime() < now && !p.stripeSubscriptionId) {
+    await storage.updateAthleteBilling(userId, {
+      subscriptionTier: "free",
+      subscriptionStatus: "inactive",
+    });
+    return;
+  }
+  // Pause window elapsed: do NOT auto-flip to active locally — the
+  // subscription may have been canceled mid-pause. We just clear the local
+  // `subscriptionPausedUntil` marker and wait for Stripe's resume webhook
+  // (customer.subscription.updated) to set the authoritative status.
+  if (p.subscriptionStatus === "paused" && p.subscriptionPausedUntil && p.subscriptionPausedUntil.getTime() < now) {
+    await storage.updateAthleteBilling(userId, {
+      subscriptionPausedUntil: null,
+    });
+  }
+}
+
+// Internal: apply athlete subscription/payment events inside the same
+// idempotent transaction wrapper used by `applyStripeEvent` for coaches.
+async function updateAthleteBillingTx(tx: Tx, userId: string, data: Partial<{
+  subscriptionTier: string;
+  subscriptionStatus: string;
+  billingInterval: string | null;
+  stripeCustomerId: string | null;
+  stripeSubscriptionId: string | null;
+  currentPeriodEnd: Date | null;
+  trialEndsAt: Date | null;
+  subscriptionPausedUntil: Date | null;
+}>): Promise<void> {
+  const [existing] = await tx.select().from(userProfiles).where(eq(userProfiles.userId, userId)).limit(1);
+  if (existing) {
+    await tx.update(userProfiles).set({ ...data, updatedAt: new Date() }).where(eq(userProfiles.id, existing.id));
+    return;
+  }
+  await tx.insert(userProfiles).values({ userId, ...data });
+}
+
+async function lookupAthleteIdByCustomerTx(tx: Tx, customerId: string): Promise<string | null> {
+  const [row] = await tx.select().from(userProfiles).where(eq(userProfiles.stripeCustomerId, customerId)).limit(1);
+  return row?.userId || null;
 }
 
 export async function verifyWebhookSignature(rawBody: Buffer, signature: string): Promise<any | null> {

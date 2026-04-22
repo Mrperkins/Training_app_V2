@@ -1,7 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
 
+export type AthleteTier = "free" | "starter" | "pro" | "elite" | "lifetime";
+
 export interface SubscriptionData {
-  tier: "free" | "pro" | "elite" | "lifetime";
+  tier: AthleteTier;
+  status: "inactive" | "trialing" | "active" | "past_due" | "canceled" | "paused";
+  billingInterval: "month" | "year" | "lifetime" | null;
+  currentPeriodEnd: string | null;
+  trialEndsAt: string | null;
+  subscriptionPausedUntil: string | null;
+  grandfatheredPricing: boolean;
+  hasStripeCustomer: boolean;
+  hasActiveSubscription: boolean;
+  // Legacy fields kept for back-compat with the weekly Elite form-check UI.
   lastFormCheckDate: string | null;
   formCheckCredits: number;
   nextCheckAvailable: string | null;
@@ -28,7 +39,8 @@ export function useSubscription() {
 
 export function getTierLabel(tier: string): string {
   switch (tier) {
-    case "free": return "Basic (Free)";
+    case "free": return "Free";
+    case "starter": return "VOLT Starter";
     case "pro": return "VOLT Pro";
     case "elite": return "VOLT Elite";
     case "lifetime": return "Lifetime Pass";
@@ -39,6 +51,7 @@ export function getTierLabel(tier: string): string {
 export function getTierColor(tier: string): string {
   switch (tier) {
     case "free": return "text-muted-foreground";
+    case "starter": return "text-emerald-500";
     case "pro": return "text-blue-500";
     case "elite": return "text-purple-500";
     case "lifetime": return "text-amber-500";

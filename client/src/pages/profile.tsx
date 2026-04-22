@@ -554,33 +554,103 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
 function SubscriptionCard() {
   const { data: subscription, isLoading } = useSubscription();
   const [, setLocation] = useLocation();
+  const { toast } = useToast();
+  // `cancelStep` drives the multi-step cancel flow:
+  //   null    → no modal
+  //   pause   → "want to pause instead?" prompt
+  //   discount→ "take 50% off 2 months instead?"
+  //   confirm → final "really cancel" with portal redirect
+  const [cancelStep, setCancelStep] = useState<null | "pause" | "discount" | "confirm">(null);
+
+  const portal = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/subscription/portal", {});
+      return res.json();
+    },
+    onSuccess: (data) => {
+      if (data.url) window.location.href = data.url;
+      else toast({ title: "Billing portal unavailable", description: data.message, variant: "destructive" });
+    },
+    onError: (err: Error) => toast({ title: "Couldn't open billing portal", description: err.message, variant: "destructive" }),
+  });
+
+  const pause = useMutation({
+    mutationFn: async (months: 1 | 2 | 3) => {
+      const res = await apiRequest("POST", "/api/subscription/pause", { months });
+      return res.json();
+    },
+    onSuccess: () => {
+      toast({ title: "Subscription paused", description: "We'll resume billing automatically when the pause ends." });
+      queryClient.invalidateQueries({ queryKey: ["/api/subscription"] });
+      setCancelStep(null);
+    },
+    onError: (err: Error) => toast({ title: "Couldn't pause", description: err.message, variant: "destructive" }),
+  });
+
+  const resume = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/subscription/resume", {});
+      return res.json();
+    },
+    onSuccess: () => {
+      toast({ title: "Subscription resumed" });
+      queryClient.invalidateQueries({ queryKey: ["/api/subscription"] });
+    },
+    onError: (err: Error) => toast({ title: "Couldn't resume", description: err.message, variant: "destructive" }),
+  });
+
+  const discount = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/subscription/retention-discount", {});
+      return res.json();
+    },
+    onSuccess: () => {
+      toast({ title: "50% off applied to your next 2 months" });
+      queryClient.invalidateQueries({ queryKey: ["/api/subscription"] });
+      setCancelStep(null);
+    },
+    onError: (err: Error) => toast({ title: "Couldn't apply discount", description: err.message, variant: "destructive" }),
+  });
 
   if (isLoading || !subscription) return null;
 
   const tier = subscription.tier;
+  const status = subscription.status;
   const tierAccent: Record<string, string> = {
     free: C.t4,
+    starter: C.lime,
     pro: C.sapphire,
     elite: C.orchid,
     lifetime: C.amber,
   };
-  const tierIconName: Record<string, string> = {
-    free: "trophy",
-    pro: "bolt",
-    elite: "trophy",
-    lifetime: "trophy",
-  };
   const accent = tierAccent[tier] || C.t4;
-  const iconName = tierIconName[tier] || "trophy";
+
+  // Trial / pause both block normal billing UI and surface their own banners.
+  const trialActive = status === "trialing" && subscription.trialEndsAt;
+  const trialDaysLeft = trialActive
+    ? Math.max(0, Math.ceil((new Date(subscription.trialEndsAt!).getTime() - Date.now()) / (24 * 60 * 60 * 1000)))
+    : 0;
+  const pauseActive = status === "paused" && subscription.subscriptionPausedUntil;
+  const pauseUntilLabel = pauseActive
+    ? new Date(subscription.subscriptionPausedUntil!).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
+    : null;
+  const periodEndLabel = subscription.currentPeriodEnd
+    ? new Date(subscription.currentPeriodEnd).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
+    : null;
 
   const tierBlurb =
     tier === "free"
       ? "Upgrade to unlock nutrition tracking, analytics, AI program generation, and more."
+      : tier === "starter"
+      ? "Nutrition tracking and 15 AI form checks per day. Upgrade for AI programs and analytics."
       : tier === "pro"
-      ? "You have access to nutrition, analytics, AI programs, and body recomp. Upgrade to Elite for AI video coaching."
+      ? "Nutrition, analytics, AI programs, and body recomp. Upgrade to Elite for AI video coaching."
       : tier === "elite"
-      ? "Full access to all features including weekly AI form check-ins."
-      : "Lifetime access to all Pro features. Thank you for your support!";
+      ? "Full access including AI Video Coach (150 checks/day) and AI Spotter Mode."
+      : "Lifetime Pro access. Thanks for backing VOLT.";
+
+  const isPaid = tier !== "free";
+  const isStripeBacked = subscription.hasActiveSubscription; // true only for sub tiers, not lifetime/trial
 
   return (
     <div
@@ -598,29 +668,209 @@ function SubscriptionCard() {
             textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
           }}
         >
-          <Ic n={iconName} sz={11} col={accent} />
+          <Ic n="bolt" sz={11} col={accent} />
           {getTierLabel(tier)}
+          {subscription.billingInterval === "year" && " · Annual"}
         </div>
       </div>
+
+      {trialActive && (
+        <div
+          data-testid="banner-trial-status"
+          style={{ background: tint(C.amber, 10), border: `1px solid ${tint(C.amber, 30)}`, padding: 10, marginBottom: 10, fontSize: 12, fontFamily: "'DM Sans',sans-serif", color: C.t2 }}
+        >
+          <strong style={{ color: C.amber }}>Trial: {trialDaysLeft} day{trialDaysLeft === 1 ? "" : "s"} left.</strong> Upgrade to keep Pro access — no card charged yet.
+        </div>
+      )}
+      {pauseActive && (
+        <div
+          data-testid="banner-pause-status"
+          style={{ background: tint(C.sapphire, 10), border: `1px solid ${tint(C.sapphire, 30)}`, padding: 10, marginBottom: 10, fontSize: 12, fontFamily: "'DM Sans',sans-serif", color: C.t2 }}
+        >
+          <strong style={{ color: C.sapphire }}>Paused until {pauseUntilLabel}.</strong> No billing during pause. Resume anytime.
+        </div>
+      )}
+      {status === "past_due" && (
+        <div
+          data-testid="banner-past-due"
+          style={{ background: tint(C.danger, 10), border: `1px solid ${tint(C.danger, 30)}`, padding: 10, marginBottom: 10, fontSize: 12, fontFamily: "'DM Sans',sans-serif", color: C.t2 }}
+        >
+          <strong style={{ color: C.danger }}>Payment failed.</strong> Update your card to keep your subscription active.
+        </div>
+      )}
+
       <p style={{ color: C.t3, fontSize: 13, lineHeight: 1.5, fontFamily: "'DM Sans',sans-serif", margin: 0 }}>
         {tierBlurb}
       </p>
-      {(tier === "free" || tier === "pro") && (
-        <button
-          onClick={() => setLocation("/pricing")}
-          data-testid="button-manage-subscription"
-          style={{
-            marginTop: 12, width: "100%",
-            display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
-            padding: "10px 12px", background: "transparent",
-            border: `1px solid ${C.seam}`, color: C.t2, cursor: "pointer",
-            fontSize: 12, fontWeight: 700, letterSpacing: 0.6,
-            textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
-          }}
+      {periodEndLabel && isStripeBacked && !pauseActive && (
+        <p style={{ color: C.t4, fontSize: 11, marginTop: 6, fontFamily: "'DM Sans',sans-serif" }}>
+          Renews {periodEndLabel}
+        </p>
+      )}
+
+      <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+        {/* Upgrade CTA: shown for free, starter, pro (not elite/lifetime). */}
+        {(tier === "free" || tier === "starter" || tier === "pro") && (
+          <button
+            onClick={() => setLocation("/pricing")}
+            data-testid="button-view-plans"
+            style={{
+              width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
+              padding: "10px 12px", background: tint(accent, 14),
+              border: `1px solid ${tint(accent, 30)}`, color: accent, cursor: "pointer",
+              fontSize: 12, fontWeight: 700, letterSpacing: 0.6,
+              textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+            }}
+          >
+            {tier === "free" ? "View Plans" : "Upgrade"}
+            <Ic n="chevR" sz={12} col={accent} />
+          </button>
+        )}
+
+        {/* Manage billing — only when there's a Stripe customer to manage. */}
+        {subscription.hasStripeCustomer && (
+          <button
+            onClick={() => portal.mutate()}
+            disabled={portal.isPending}
+            data-testid="button-manage-billing"
+            style={{
+              width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
+              padding: "10px 12px", background: "transparent",
+              border: `1px solid ${C.seam}`, color: C.t2, cursor: "pointer",
+              fontSize: 12, fontWeight: 700, letterSpacing: 0.6,
+              textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+              opacity: portal.isPending ? 0.6 : 1,
+            }}
+          >
+            {portal.isPending ? "Opening..." : "Manage Billing"}
+          </button>
+        )}
+
+        {pauseActive && (
+          <button
+            onClick={() => resume.mutate()}
+            disabled={resume.isPending}
+            data-testid="button-resume-subscription"
+            style={{
+              width: "100%", padding: "10px 12px", background: tint(C.sapphire, 14),
+              border: `1px solid ${tint(C.sapphire, 30)}`, color: C.sapphire, cursor: "pointer",
+              fontSize: 12, fontWeight: 700, letterSpacing: 0.6, textTransform: "uppercase",
+              fontFamily: "'DM Sans',sans-serif",
+            }}
+          >
+            {resume.isPending ? "Resuming..." : "Resume Now"}
+          </button>
+        )}
+
+        {isStripeBacked && !pauseActive && (
+          <button
+            onClick={() => setCancelStep("pause")}
+            data-testid="button-cancel-flow"
+            style={{
+              width: "100%", padding: "8px 12px", background: "transparent",
+              border: "none", color: C.t4, cursor: "pointer",
+              fontSize: 11, fontWeight: 600, letterSpacing: 0.4,
+              textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+            }}
+          >
+            Cancel Subscription
+          </button>
+        )}
+      </div>
+
+      {/* Multi-step cancel flow — pause then discount then portal redirect.
+          Each step is a single overlay swap so the user always sees just one
+          "save offer" instead of a wall of options. */}
+      {cancelStep && (
+        <div
+          data-testid="modal-cancel-flow"
+          onClick={() => setCancelStep(null)}
+          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", zIndex: 100, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}
         >
-          {tier === "free" ? "View Plans" : "Upgrade Plan"}
-          <Ic n="chevR" sz={12} col={C.t2} />
-        </button>
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ background: C.ink2, border: `1px solid ${C.seam}`, padding: 24, maxWidth: 460, width: "100%", fontFamily: "'DM Sans',sans-serif" }}
+          >
+            {cancelStep === "pause" && (
+              <>
+                <h3 style={{ color: C.t1, fontSize: 18, fontWeight: 700, margin: 0, marginBottom: 8 }}>Take a break instead?</h3>
+                <p style={{ color: C.t3, fontSize: 13, marginBottom: 16 }}>
+                  Pause your subscription for 1, 2, or 3 months. We won't bill you, and your data stays put.
+                </p>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 8, marginBottom: 12 }}>
+                  {[1, 2, 3].map((m) => (
+                    <button
+                      key={m}
+                      onClick={() => pause.mutate(m as 1 | 2 | 3)}
+                      disabled={pause.isPending}
+                      data-testid={`button-pause-${m}mo`}
+                      style={{ padding: "12px 8px", background: tint(C.sapphire, 14), border: `1px solid ${tint(C.sapphire, 30)}`, color: C.sapphire, cursor: "pointer", fontSize: 12, fontWeight: 700 }}
+                    >
+                      {m} MONTH{m > 1 ? "S" : ""}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  onClick={() => setCancelStep("discount")}
+                  data-testid="button-skip-pause"
+                  style={{ width: "100%", padding: 10, background: "transparent", border: "none", color: C.t4, cursor: "pointer", fontSize: 11 }}
+                >
+                  No thanks, continue cancelling →
+                </button>
+              </>
+            )}
+            {cancelStep === "discount" && (
+              <>
+                <h3 style={{ color: C.t1, fontSize: 18, fontWeight: 700, margin: 0, marginBottom: 8 }}>50% off your next 2 months?</h3>
+                <p style={{ color: C.t3, fontSize: 13, marginBottom: 16 }}>
+                  Stick around at half price. Applied to your next two billing cycles automatically.
+                </p>
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  <button
+                    onClick={() => discount.mutate()}
+                    disabled={discount.isPending}
+                    data-testid="button-accept-discount"
+                    style={{ padding: 12, background: tint(C.amber, 14), border: `1px solid ${tint(C.amber, 30)}`, color: C.amber, cursor: "pointer", fontSize: 13, fontWeight: 700 }}
+                  >
+                    {discount.isPending ? "Applying..." : "Yes, give me 50% off"}
+                  </button>
+                  <button
+                    onClick={() => setCancelStep("confirm")}
+                    data-testid="button-skip-discount"
+                    style={{ padding: 10, background: "transparent", border: "none", color: C.t4, cursor: "pointer", fontSize: 11 }}
+                  >
+                    No thanks, continue cancelling →
+                  </button>
+                </div>
+              </>
+            )}
+            {cancelStep === "confirm" && (
+              <>
+                <h3 style={{ color: C.t1, fontSize: 18, fontWeight: 700, margin: 0, marginBottom: 8 }}>Cancel for real?</h3>
+                <p style={{ color: C.t3, fontSize: 13, marginBottom: 16 }}>
+                  You'll keep access until {periodEndLabel || "the end of your period"}, then drop to Free. The actual cancel happens in our secure billing portal.
+                </p>
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  <button
+                    onClick={() => portal.mutate()}
+                    disabled={portal.isPending}
+                    data-testid="button-confirm-cancel"
+                    style={{ padding: 12, background: tint(C.danger, 14), border: `1px solid ${tint(C.danger, 30)}`, color: C.danger, cursor: "pointer", fontSize: 13, fontWeight: 700 }}
+                  >
+                    Open Billing Portal to Cancel
+                  </button>
+                  <button
+                    onClick={() => setCancelStep(null)}
+                    data-testid="button-keep-subscription"
+                    style={{ padding: 10, background: "transparent", border: `1px solid ${C.seam}`, color: C.t2, cursor: "pointer", fontSize: 12, fontWeight: 700 }}
+                  >
+                    Keep my subscription
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

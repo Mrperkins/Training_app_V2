@@ -140,6 +140,18 @@ export interface IStorage {
   deleteNutritionLog(id: number): Promise<void>;
 
   updateUserSubscriptionTier(userId: string, tier: string): Promise<UserProfile>;
+  updateAthleteBilling(userId: string, data: Partial<{
+    subscriptionTier: string;
+    subscriptionStatus: string;
+    billingInterval: string | null;
+    stripeCustomerId: string | null;
+    stripeSubscriptionId: string | null;
+    currentPeriodEnd: Date | null;
+    trialEndsAt: Date | null;
+    subscriptionPausedUntil: Date | null;
+    grandfatheredPricing: boolean;
+  }>): Promise<UserProfile>;
+  findAthleteByStripeCustomerId(customerId: string): Promise<UserProfile | undefined>;
   recordFormCheck(userId: string): Promise<UserProfile>;
 
   getVideoCoachUsageCount(userId: string, usageDate: string): Promise<number>;
@@ -659,6 +671,38 @@ export class DatabaseStorage implements IStorage {
       .values({ userId, subscriptionTier: tier })
       .returning();
     return created;
+  }
+
+  async updateAthleteBilling(userId: string, data: Partial<{
+    subscriptionTier: string;
+    subscriptionStatus: string;
+    billingInterval: string | null;
+    stripeCustomerId: string | null;
+    stripeSubscriptionId: string | null;
+    currentPeriodEnd: Date | null;
+    trialEndsAt: Date | null;
+    subscriptionPausedUntil: Date | null;
+    grandfatheredPricing: boolean;
+  }>): Promise<UserProfile> {
+    const existing = await this.getUserProfile(userId);
+    if (existing) {
+      const [updated] = await db.update(userProfiles)
+        .set({ ...data, updatedAt: new Date() })
+        .where(eq(userProfiles.id, existing.id))
+        .returning();
+      return updated;
+    }
+    const [created] = await db.insert(userProfiles)
+      .values({ userId, ...data })
+      .returning();
+    return created;
+  }
+
+  async findAthleteByStripeCustomerId(customerId: string): Promise<UserProfile | undefined> {
+    const [row] = await db.select().from(userProfiles)
+      .where(eq(userProfiles.stripeCustomerId, customerId))
+      .limit(1);
+    return row;
   }
 
   async recordFormCheck(userId: string): Promise<UserProfile> {
