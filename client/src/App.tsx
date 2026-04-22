@@ -690,7 +690,7 @@ export default function App() {
         <TooltipProvider>
           <AppLayout />
           <Toaster />
-          <DevRoleSwitcher />
+          {import.meta.env.DEV && <DevRoleSwitcher />}
         </TooltipProvider>
       </ThemeProvider>
     </QueryClientProvider>

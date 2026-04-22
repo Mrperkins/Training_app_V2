@@ -793,6 +793,11 @@ export default function Workout() {
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
       toast({ title: "Workout Complete!", description: "Great session! Keep pushing." });
     },
+    onError: () => {
+      // Sets are already logged — still show the summary even if program advancement failed
+      setShowShareCard(true);
+      toast({ title: "Workout logged", description: "Sets saved. Program day will sync on next open.", variant: "default" });
+    },
   });
 
   useEffect(() => {
@@ -845,6 +850,9 @@ export default function Workout() {
     if (allCompleted) {
       if (currentExerciseIndex < sorted.length - 1) {
         setTimeout(() => setCurrentExerciseIndex(prev => prev + 1), 300);
+      } else {
+        // Last set of last exercise — auto-launch the finish/rating flow
+        setTimeout(handleFinish, 900);
       }
     } else {
       setShowRestTimer(true);
@@ -1017,7 +1025,7 @@ export default function Workout() {
     );
   }
 
-  if (showShareCard && finishWorkoutMutation.isSuccess) {
+  if (showShareCard) {
     const handleShareSummary = async () => {
       const text = `Just crushed my workout! ${durationMin} min | ${totalVolume.toLocaleString()} lbs | ${totalReps} reps #VOLT`;
       try {
