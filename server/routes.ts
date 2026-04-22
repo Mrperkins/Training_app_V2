@@ -4091,6 +4091,115 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
     }
   });
 
+  // ── Coach Marketplace / Directory ─────────────────────────────────────────
+  // Public coach directory — returns up to 50 coaches with isPubliclyListed=true.
+  // Query params: q (keyword), style (online|inperson|hybrid), specialties
+  // (comma-separated), pronouns. Requires auth to include isSaved flag.
+  app.get("/api/coaches", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const q = typeof req.query.q === "string" ? req.query.q.trim() : undefined;
+      const style = typeof req.query.style === "string" ? req.query.style.trim() : undefined;
+      const pronouns = typeof req.query.pronouns === "string" ? req.query.pronouns.trim() : undefined;
+      const specialtiesRaw = typeof req.query.specialties === "string" ? req.query.specialties : "";
+      const specialties = specialtiesRaw ? specialtiesRaw.split(",").map((s) => s.trim()).filter(Boolean) : [];
+
+      const [coaches, savedIds] = await Promise.all([
+        storage.getPublicCoaches({ q: q || undefined, style: style || undefined, specialties: specialties.length ? specialties : undefined, pronouns: pronouns || undefined }),
+        storage.getSavedCoachIds(userId),
+      ]);
+      const savedSet = new Set(savedIds);
+
+      // Build display names — batch auth user lookup for coaches without businessName
+      const missingNameIds = coaches.filter((c) => !c.businessName).map((c) => c.coachUserId);
+      const nameMap = new Map<string, string>();
+      if (missingNameIds.length > 0) {
+        await Promise.all(missingNameIds.map(async (id) => {
+          try {
+            const u = await authStorage.getUser(id);
+            if (u?.firstName) {
+              nameMap.set(id, `${u.firstName} ${u.lastName || ""}`.trim());
+            }
+          } catch { /* skip */ }
+        }));
+      }
+
+      const result = coaches.map((c) => ({
+        coachUserId: c.coachUserId,
+        displayName: c.businessName || nameMap.get(c.coachUserId) || "Coach",
+        slug: c.slug,
+        logoUrl: c.logoUrl,
+        tagline: c.tagline,
+        specialties: c.specialties,
+        coachingStyle: c.coachingStyle,
+        sessionRateCents: c.sessionRateCents,
+        location: c.location,
+        pronouns: c.pronouns,
+        yearsExperience: c.yearsExperience,
+        isSaved: savedSet.has(c.coachUserId),
+      }));
+
+      res.json(result);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // GET /api/coaches/saved — the current athlete's saved coach list (full objects)
+  app.get("/api/coaches/saved", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const savedIds = await storage.getSavedCoachIds(userId);
+      if (savedIds.length === 0) return res.json([]);
+      const all = await storage.getPublicCoaches();
+      const savedSet = new Set(savedIds);
+      const result = all
+        .filter((c) => savedSet.has(c.coachUserId))
+        .map((c) => ({
+          coachUserId: c.coachUserId,
+          displayName: c.businessName || "Coach",
+          slug: c.slug,
+          logoUrl: c.logoUrl,
+          tagline: c.tagline,
+          specialties: c.specialties,
+          coachingStyle: c.coachingStyle,
+          sessionRateCents: c.sessionRateCents,
+          location: c.location,
+          pronouns: c.pronouns,
+          yearsExperience: c.yearsExperience,
+          isSaved: true,
+        }));
+      res.json(result);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // POST /api/coaches/:coachUserId/save — bookmark a coach
+  app.post("/api/coaches/:coachUserId/save", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const { coachUserId } = req.params;
+      if (coachUserId === userId) return res.status(400).json({ message: "Cannot save yourself" });
+      await storage.saveCoach(userId, coachUserId);
+      res.json({ saved: true });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // DELETE /api/coaches/:coachUserId/save — unbookmark a coach
+  app.delete("/api/coaches/:coachUserId/save", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const { coachUserId } = req.params;
+      await storage.unsaveCoach(userId, coachUserId);
+      res.json({ saved: false });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
   app.post("/api/coach/invite", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);

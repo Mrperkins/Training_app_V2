@@ -6,6 +6,8 @@ import {
   cardioProfiles, vo2TestResults, cardioPlans, creatineLogs, userProfiles,
   progressPhotos, recompSnapshots, nutritionLogs, exerciseSwaps,
   coachProfiles, coachClients, clientInvites, coachAssignments, coachAiReports, coachPayments, coachAlerts, coachBriefings,
+  savedCoaches,
+  type SavedCoach, type InsertSavedCoach,
   systemMigrations,
   clientImports, clientImportRows, magicLinkTokens,
   type ClientImport, type InsertClientImport,
@@ -374,6 +376,29 @@ export interface IStorage {
   createLead(data: InsertLead): Promise<Lead>;
   getLeadByEmail(email: string): Promise<Lead | undefined>;
   listLeads(opts?: { limit?: number }): Promise<Lead[]>;
+
+  // ── Coach marketplace / directory ──
+  getPublicCoaches(opts?: {
+    q?: string;
+    style?: string;
+    specialties?: string[];
+    pronouns?: string;
+  }): Promise<Array<{
+    coachUserId: string;
+    businessName: string | null;
+    slug: string | null;
+    logoUrl: string | null;
+    tagline: string | null;
+    specialties: string[];
+    coachingStyle: string | null;
+    sessionRateCents: number | null;
+    location: string | null;
+    pronouns: string | null;
+    yearsExperience: number | null;
+  }>>;
+  saveCoach(athleteUserId: string, coachUserId: string): Promise<SavedCoach>;
+  unsaveCoach(athleteUserId: string, coachUserId: string): Promise<void>;
+  getSavedCoachIds(athleteUserId: string): Promise<string[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -1949,6 +1974,98 @@ export class DatabaseStorage implements IStorage {
   }
   async listCommissionEvents(affiliateId: number, limit = 50): Promise<CommissionEvent[]> {
     return db.select().from(commissionEvents).where(eq(commissionEvents.affiliateId, affiliateId)).orderBy(desc(commissionEvents.createdAt)).limit(limit);
+  }
+
+  async getPublicCoaches(opts: {
+    q?: string;
+    style?: string;
+    specialties?: string[];
+    pronouns?: string;
+  } = {}): Promise<Array<{
+    coachUserId: string;
+    businessName: string | null;
+    slug: string | null;
+    logoUrl: string | null;
+    tagline: string | null;
+    specialties: string[];
+    coachingStyle: string | null;
+    sessionRateCents: number | null;
+    location: string | null;
+    pronouns: string | null;
+    yearsExperience: number | null;
+  }>> {
+    const conditions = [eq(coachProfiles.isPubliclyListed, true)];
+    if (opts.style) {
+      conditions.push(eq(coachProfiles.coachingStyle, opts.style));
+    }
+    if (opts.pronouns) {
+      conditions.push(eq(coachProfiles.pronouns, opts.pronouns));
+    }
+    let rows = await db
+      .select({
+        coachUserId: coachProfiles.coachUserId,
+        businessName: coachProfiles.businessName,
+        slug: coachProfiles.slug,
+        logoUrl: coachProfiles.logoUrl,
+        tagline: coachProfiles.tagline,
+        specialties: coachProfiles.specialties,
+        coachingStyle: coachProfiles.coachingStyle,
+        sessionRateCents: coachProfiles.sessionRateCents,
+        location: coachProfiles.location,
+        pronouns: coachProfiles.pronouns,
+        yearsExperience: coachProfiles.yearsExperience,
+      })
+      .from(coachProfiles)
+      .where(and(...conditions))
+      .limit(50);
+    // Keyword search: filter by businessName or specialties containing query
+    if (opts.q) {
+      const q = opts.q.toLowerCase();
+      rows = rows.filter((r) => {
+        const name = (r.businessName || "").toLowerCase();
+        const specs = (r.specialties || []).join(" ").toLowerCase();
+        return name.includes(q) || specs.includes(q);
+      });
+    }
+    // Filter by specialties overlap
+    if (opts.specialties && opts.specialties.length > 0) {
+      rows = rows.filter((r) => {
+        const specs = r.specialties || [];
+        return opts.specialties!.some((s) => specs.includes(s));
+      });
+    }
+    return rows.map((r) => ({
+      ...r,
+      specialties: r.specialties ?? [],
+    }));
+  }
+
+  async saveCoach(athleteUserId: string, coachUserId: string): Promise<SavedCoach> {
+    const [row] = await db
+      .insert(savedCoaches)
+      .values({ athleteUserId, coachUserId })
+      .onConflictDoNothing({ target: [savedCoaches.athleteUserId, savedCoaches.coachUserId] })
+      .returning();
+    if (row) return row;
+    const [existing] = await db
+      .select()
+      .from(savedCoaches)
+      .where(and(eq(savedCoaches.athleteUserId, athleteUserId), eq(savedCoaches.coachUserId, coachUserId)));
+    return existing;
+  }
+
+  async unsaveCoach(athleteUserId: string, coachUserId: string): Promise<void> {
+    await db
+      .delete(savedCoaches)
+      .where(and(eq(savedCoaches.athleteUserId, athleteUserId), eq(savedCoaches.coachUserId, coachUserId)));
+  }
+
+  async getSavedCoachIds(athleteUserId: string): Promise<string[]> {
+    const rows = await db
+      .select({ coachUserId: savedCoaches.coachUserId })
+      .from(savedCoaches)
+      .where(eq(savedCoaches.athleteUserId, athleteUserId));
+    return rows.map((r) => r.coachUserId);
   }
 
   async createLead(data: InsertLead): Promise<Lead> {

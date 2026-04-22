@@ -1238,6 +1238,21 @@ export const insertLeadSchema = createInsertSchema(leads).omit({ id: true, captu
 export type Lead = typeof leads.$inferSelect;
 export type InsertLead = z.infer<typeof insertLeadSchema>;
 
+// Athletes can bookmark coaches for later reference.
+// Separate from joining a coach's roster — just a save/wishlist action.
+export const savedCoaches = pgTable("saved_coaches", {
+  id: serial("id").primaryKey(),
+  athleteUserId: text("athlete_user_id").notNull(),
+  coachUserId: text("coach_user_id").notNull(),
+  savedAt: timestamp("saved_at").defaultNow(),
+}, (t) => [
+  unique("saved_coach_unique").on(t.athleteUserId, t.coachUserId),
+]);
+
+export const insertSavedCoachSchema = createInsertSchema(savedCoaches).omit({ id: true, savedAt: true });
+export type SavedCoach = typeof savedCoaches.$inferSelect;
+export type InsertSavedCoach = z.infer<typeof insertSavedCoachSchema>;
+
 // One-time application-level migrations tracker.
 // Each row represents a named migration that has been run exactly once.
 export const systemMigrations = pgTable("system_migrations", {

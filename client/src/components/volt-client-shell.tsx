@@ -48,12 +48,18 @@ export const ATHLETE_NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    title: "Coaches",
+    items: [
+      { label: "Find a Coach", href: "/coaches", icon: "person", color: C.volt },
+      { label: "Messages", href: "/messages", icon: "pencil" },
+      { label: "Coach Feedback", href: "/coach-feedback", icon: "pencil" },
+    ],
+  },
+  {
     title: "Account",
     items: [
       { label: "Profile", href: "/profile", icon: "person" },
       { label: "Connections", href: "/connections", icon: "refresh" },
-      { label: "Coach Feedback", href: "/coach-feedback", icon: "pencil" },
-      { label: "Messages", href: "/messages", icon: "pencil" },
       { label: "Pricing", href: "/pricing", icon: "bolt" },
     ],
   },
