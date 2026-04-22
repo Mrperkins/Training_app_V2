@@ -323,9 +323,17 @@ export default function AffiliateProgramPage() {
                       <Ic d={CHK} w={22} h={22} col="#00E87A" sw={2.5} />
                     </div>
                     <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 24, fontWeight: 700, color: "#fff", marginBottom: 8 }}>Application Submitted</div>
-                    <div style={{ color: "rgba(255,255,255,0.36)", fontSize: 14, lineHeight: 1.6 }}>
+                    <div style={{ color: "rgba(255,255,255,0.36)", fontSize: 14, lineHeight: 1.6, marginBottom: 20 }}>
                       Your link will be sent to <strong style={{ color: "#fff" }}>{affEmail}</strong> within 24 hours.
                     </div>
+                    <button
+                      data-testid="button-aff-create-account"
+                      className="avb"
+                      onClick={() => setLocation("/login-choice")}
+                      style={{ background: "#C8FF00", border: "none", borderRadius: 7, padding: "12px 24px", color: "#000", fontFamily: "'Rajdhani',sans-serif", fontSize: 13, fontWeight: 700, letterSpacing: 1.5 }}
+                    >
+                      CREATE YOUR ACCOUNT
+                    </button>
                   </div>
                 )}
               </div>

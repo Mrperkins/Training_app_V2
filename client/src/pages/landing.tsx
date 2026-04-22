@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { useLocation } from "wouter";
 
 const useScrollY = () => {
   const [y, setY] = useState(0);
@@ -518,6 +519,8 @@ export default function Landing() {
   const [activeTab, setActiveTab] = useState("athlete");
   const [emailCTA, setEmailCTA]   = useState("");
   const [emailDone, setEmailDone] = useState(false);
+  const [, setLocation] = useLocation();
+  const goAuth = () => setLocation("/login-choice");
 
   useEffect(() => {
     document.title = "VOLT — Train With Intelligence.";
@@ -598,8 +601,8 @@ export default function Landing() {
             <a href="/affiliate-program" className="na" style={{ color: "#444", fontSize: 13, fontWeight: 500 }}>Affiliate</a>
           </div>
           <div style={{ display: "flex", gap: 8 }}>
-            <button className="gb" style={{ background: "none", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 7, padding: "7px 14px", color: "#666", fontSize: 13, fontWeight: 500 }}>Log in</button>
-            <button className="vb" style={{ background: "#C8FF00", border: "none", borderRadius: 7, padding: "7px 16px", color: "#000", fontFamily: "'Rajdhani',sans-serif", fontSize: 13, fontWeight: 700, letterSpacing: 1 }}>START FREE</button>
+            <button data-testid="button-nav-login" onClick={goAuth} className="gb" style={{ background: "none", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 7, padding: "7px 14px", color: "#666", fontSize: 13, fontWeight: 500 }}>Log in</button>
+            <button data-testid="button-nav-start-free" onClick={goAuth} className="vb" style={{ background: "#C8FF00", border: "none", borderRadius: 7, padding: "7px 16px", color: "#000", fontFamily: "'Rajdhani',sans-serif", fontSize: 13, fontWeight: 700, letterSpacing: 1 }}>START FREE</button>
           </div>
         </div>
       </nav>
@@ -629,7 +632,7 @@ export default function Landing() {
             A $100/month platform that adapts to how you actually feel. Built for elite athletes and the coaches who train them.
           </p>
           <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
-            <button className="vb" style={{ background: "#C8FF00", border: "none", borderRadius: 8, padding: "13px 26px", color: "#000", fontFamily: "'Rajdhani',sans-serif", fontSize: 14, fontWeight: 700, letterSpacing: 1.5, display: "flex", alignItems: "center", gap: 8 }}>
+            <button data-testid="button-hero-start-free-trial" onClick={goAuth} className="vb" style={{ background: "#C8FF00", border: "none", borderRadius: 8, padding: "13px 26px", color: "#000", fontFamily: "'Rajdhani',sans-serif", fontSize: 14, fontWeight: 700, letterSpacing: 1.5, display: "flex", alignItems: "center", gap: 8 }}>
               <Ic d={BOLT} w={13} h={13} col="#000" fill="#000" sw={0} />START FREE TRIAL
             </button>
             <button className="gb" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 8, padding: "13px 20px", color: "rgba(255,255,255,0.55)", fontSize: 14, fontWeight: 500 }}>Watch demo</button>
@@ -820,7 +823,7 @@ export default function Landing() {
                         </div>
                       ))}
                     </div>
-                    <button style={{ width: "100%", background: t.h ? "#C8FF00" : "rgba(255,255,255,0.05)", border: t.h ? "none" : "1px solid rgba(255,255,255,0.08)", borderRadius: 7, padding: "10px 0", color: t.h ? "#000" : "rgba(255,255,255,0.42)", fontFamily: "'Rajdhani',sans-serif", fontSize: 12, fontWeight: 700, letterSpacing: 1 }}>{t.cta.toUpperCase()}</button>
+                    <button data-testid={`button-pricing-${t.name.toLowerCase()}`} onClick={goAuth} style={{ width: "100%", background: t.h ? "#C8FF00" : "rgba(255,255,255,0.05)", border: t.h ? "none" : "1px solid rgba(255,255,255,0.08)", borderRadius: 7, padding: "10px 0", color: t.h ? "#000" : "rgba(255,255,255,0.42)", fontFamily: "'Rajdhani',sans-serif", fontSize: 12, fontWeight: 700, letterSpacing: 1 }}>{t.cta.toUpperCase()}</button>
                   </div>
                 </div>
               </Reveal>
@@ -876,8 +879,8 @@ export default function Landing() {
             </div>
           ) : (
             <div style={{ display: "flex", gap: 7, justifyContent: "center", maxWidth: 360, margin: "0 auto" }}>
-              <input value={emailCTA} onChange={e => setEmailCTA(e.target.value)} placeholder="Enter your email" style={{ flex: 1, background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 7, padding: "12px 13px", color: "#fff", fontSize: 13, outline: "none" }} />
-              <button className="vb" onClick={() => emailCTA && setEmailDone(true)} style={{ background: "#C8FF00", border: "none", borderRadius: 7, padding: "12px 16px", color: "#000", fontFamily: "'Rajdhani',sans-serif", fontSize: 12, fontWeight: 700, letterSpacing: 1, flexShrink: 0 }}>JOIN</button>
+              <input data-testid="input-cta-email" value={emailCTA} onChange={e => setEmailCTA(e.target.value)} placeholder="Enter your email" style={{ flex: 1, background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 7, padding: "12px 13px", color: "#fff", fontSize: 13, outline: "none" }} />
+              <button data-testid="button-cta-join" className="vb" onClick={() => { if (emailCTA) { setEmailDone(true); goAuth(); } }} style={{ background: "#C8FF00", border: "none", borderRadius: 7, padding: "12px 16px", color: "#000", fontFamily: "'Rajdhani',sans-serif", fontSize: 12, fontWeight: 700, letterSpacing: 1, flexShrink: 0 }}>JOIN</button>
             </div>
           )}
         </Reveal>
