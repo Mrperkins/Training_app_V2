@@ -4094,18 +4094,22 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
   // ── Coach Marketplace / Directory ─────────────────────────────────────────
   // Public coach directory — returns up to 50 coaches with isPubliclyListed=true.
   // Query params: q (keyword), style (online|inperson|hybrid), specialties
-  // (comma-separated), pronouns. Requires auth to include isSaved flag.
+  // (comma-separated), pronouns. Requires athlete role.
   app.get("/api/coaches", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
+      const userProfile = await storage.getUserProfile(userId);
+      if (userProfile?.role !== "athlete") return res.status(403).json({ message: "Athlete account required" });
+
       const q = typeof req.query.q === "string" ? req.query.q.trim() : undefined;
       const style = typeof req.query.style === "string" ? req.query.style.trim() : undefined;
       const pronouns = typeof req.query.pronouns === "string" ? req.query.pronouns.trim() : undefined;
       const specialtiesRaw = typeof req.query.specialties === "string" ? req.query.specialties : "";
       const specialties = specialtiesRaw ? specialtiesRaw.split(",").map((s) => s.trim()).filter(Boolean) : [];
 
+      // Fetch coaches from storage (style/pronouns/specialties filtered there; q deferred to route)
       const [coaches, savedIds] = await Promise.all([
-        storage.getPublicCoaches({ q: q || undefined, style: style || undefined, specialties: specialties.length ? specialties : undefined, pronouns: pronouns || undefined }),
+        storage.getPublicCoaches({ style: style || undefined, specialties: specialties.length ? specialties : undefined, pronouns: pronouns || undefined }),
         storage.getSavedCoachIds(userId),
       ]);
       const savedSet = new Set(savedIds);
@@ -4124,7 +4128,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         }));
       }
 
-      const result = coaches.map((c) => ({
+      let result = coaches.map((c) => ({
         coachUserId: c.coachUserId,
         displayName: c.businessName || nameMap.get(c.coachUserId) || "Coach",
         slug: c.slug,
@@ -4139,6 +4143,18 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         isSaved: savedSet.has(c.coachUserId),
       }));
 
+      // Keyword filter applied here so it works against the computed displayName (not just businessName)
+      if (q) {
+        const lq = q.toLowerCase();
+        result = result.filter((c) => {
+          return (
+            c.displayName.toLowerCase().includes(lq) ||
+            c.specialties.some((s) => s.toLowerCase().includes(lq)) ||
+            (c.tagline || "").toLowerCase().includes(lq)
+          );
+        });
+      }
+
       res.json(result);
     } catch (e: any) {
       res.status(500).json({ message: e.message });
@@ -4149,15 +4165,31 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
   app.get("/api/coaches/saved", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
+      const userProfile = await storage.getUserProfile(userId);
+      if (userProfile?.role !== "athlete") return res.status(403).json({ message: "Athlete account required" });
+
       const savedIds = await storage.getSavedCoachIds(userId);
       if (savedIds.length === 0) return res.json([]);
       const all = await storage.getPublicCoaches();
       const savedSet = new Set(savedIds);
+
+      // Enrich display names for saved coaches without businessName
+      const missingNameIds = all.filter((c) => savedSet.has(c.coachUserId) && !c.businessName).map((c) => c.coachUserId);
+      const nameMap = new Map<string, string>();
+      if (missingNameIds.length > 0) {
+        await Promise.all(missingNameIds.map(async (id) => {
+          try {
+            const u = await authStorage.getUser(id);
+            if (u?.firstName) nameMap.set(id, `${u.firstName} ${u.lastName || ""}`.trim());
+          } catch { /* skip */ }
+        }));
+      }
+
       const result = all
         .filter((c) => savedSet.has(c.coachUserId))
         .map((c) => ({
           coachUserId: c.coachUserId,
-          displayName: c.businessName || "Coach",
+          displayName: c.businessName || nameMap.get(c.coachUserId) || "Coach",
           slug: c.slug,
           logoUrl: c.logoUrl,
           tagline: c.tagline,
@@ -4175,12 +4207,22 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
     }
   });
 
-  // POST /api/coaches/:coachUserId/save — bookmark a coach
+  // POST /api/coaches/:coachUserId/save — bookmark a coach (athlete only)
   app.post("/api/coaches/:coachUserId/save", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
+      const userProfile = await storage.getUserProfile(userId);
+      if (userProfile?.role !== "athlete") return res.status(403).json({ message: "Athlete account required" });
+
       const { coachUserId } = req.params;
       if (coachUserId === userId) return res.status(400).json({ message: "Cannot save yourself" });
+
+      // Verify target is a real, publicly-listed coach profile
+      const coachProfile = await storage.getCoachProfile(coachUserId);
+      if (!coachProfile || !coachProfile.isPubliclyListed) {
+        return res.status(404).json({ message: "Coach not found in directory" });
+      }
+
       await storage.saveCoach(userId, coachUserId);
       res.json({ saved: true });
     } catch (e: any) {
@@ -4188,10 +4230,13 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
     }
   });
 
-  // DELETE /api/coaches/:coachUserId/save — unbookmark a coach
+  // DELETE /api/coaches/:coachUserId/save — unbookmark a coach (athlete only)
   app.delete("/api/coaches/:coachUserId/save", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
+      const userProfile = await storage.getUserProfile(userId);
+      if (userProfile?.role !== "athlete") return res.status(403).json({ message: "Athlete account required" });
+
       const { coachUserId } = req.params;
       await storage.unsaveCoach(userId, coachUserId);
       res.json({ saved: false });
