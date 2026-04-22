@@ -154,6 +154,17 @@ export async function registerRoutes(
     seedDevPayments(DEV_USER_ID).catch((e) => console.error("[dev] Payment seed failed:", e.message));
   }
 
+  // One-time backfill: mark as onboarding-complete every coach whose account
+  // was created before the onboardingComplete column was introduced (2026-04-22).
+  // New coaches always start with onboardingComplete=false so the wizard runs.
+  // This block is intentionally idempotent — safe to run on every boot.
+  {
+    const MIGRATION_DATE = new Date("2026-04-22T00:00:00Z");
+    storage.backfillCoachOnboarding(MIGRATION_DATE).catch((e: unknown) => {
+      console.error("[onboarding-backfill] Failed:", e instanceof Error ? e.message : e);
+    });
+  }
+
   // Role toggle endpoint — available in all environments while auth is bypassed.
   app.post("/api/dev/toggle-role", async (_req, res) => {
     const profile = await storage.getUserProfile(DEV_USER_ID);
@@ -3992,8 +4003,25 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
       const profile = await storage.upsertCoachProfile({ coachUserId: userId, onboardingComplete: true });
       res.json(profile);
-    } catch (e: any) {
-      res.status(500).json({ message: e.message });
+    } catch (e: unknown) {
+      res.status(500).json({ message: e instanceof Error ? e.message : "Unknown error" });
+    }
+  });
+
+  // Slug availability check for the onboarding wizard and settings page.
+  // Returns { available: boolean } — 200 even when slug is taken so the
+  // client can render an inline error without treating it as a fetch failure.
+  app.get("/api/coach/slug-check", isAuthenticated, async (req, res) => {
+    try {
+      const slug = typeof req.query.slug === "string" ? req.query.slug.trim() : "";
+      if (!slug || slug.length < 2) return res.json({ available: false });
+      const existing = await storage.getCoachProfileBySlug(slug);
+      if (!existing) return res.json({ available: true });
+      // A slug that belongs to the current coach is still "available" for them.
+      const userId = getUserId(req);
+      res.json({ available: existing.coachUserId === userId });
+    } catch (e: unknown) {
+      res.status(500).json({ message: e instanceof Error ? e.message : "Unknown error" });
     }
   });
 

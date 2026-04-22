@@ -1,20 +1,25 @@
-import { useState, useEffect, type ReactNode } from "react";
+import { useState, useEffect, type ReactNode, type CSSProperties } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useLocation } from "wouter";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Form, FormControl, FormField, FormItem, FormMessage } from "@/components/ui/form";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { C, Ic, tint } from "@/lib/volt";
-import { COACH_TIERS } from "@shared/schema";
-import { Check, Copy, ExternalLink, ChevronRight, ChevronLeft, Users, Zap, BarChart3, Megaphone, Brain, Video, AlertTriangle } from "lucide-react";
+import { COACH_TIERS, type CoachTierId } from "@shared/schema";
+import {
+  Check, Copy, ExternalLink, ChevronRight, ChevronLeft,
+  Users, Zap, BarChart3, Megaphone, Brain, Video, AlertTriangle,
+} from "lucide-react";
 
 const TOTAL_STEPS = 5;
+
+// Popular tier ids — avoids (t as any) casts
+const POPULAR_TIERS: ReadonlySet<CoachTierId> = new Set<CoachTierId>(["studio"]);
 
 const brandSchema = z.object({
   businessName: z.string().min(1, "Business name is required").max(80),
@@ -195,9 +200,35 @@ function Step1Welcome({ onNext }: { onNext: () => void }) {
   );
 }
 
+function useSlugCheck(slug: string, debounceMs = 600) {
+  const [status, setStatus] = useState<"idle" | "checking" | "available" | "taken">("idle");
+
+  useEffect(() => {
+    if (!slug || slug.length < 2) { setStatus("idle"); return; }
+    setStatus("checking");
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/coach/slug-check?slug=${encodeURIComponent(slug)}`, { credentials: "include" });
+        const data: { available: boolean } = await res.json();
+        setStatus(data.available ? "available" : "taken");
+      } catch {
+        setStatus("idle");
+      }
+    }, debounceMs);
+    return () => clearTimeout(timer);
+  }, [slug, debounceMs]);
+
+  return status;
+}
+
 function Step2Brand({ onBack, onNext }: { onBack: () => void; onNext: () => void }) {
   const { toast } = useToast();
-  const { data: profile } = useQuery<{ businessName?: string | null; tagline?: string | null; slug?: string | null; bio?: string | null } | null>({
+  const { data: profile } = useQuery<{
+    businessName?: string | null;
+    tagline?: string | null;
+    slug?: string | null;
+    bio?: string | null;
+  } | null>({
     queryKey: ["/api/coach/profile"],
   });
 
@@ -217,26 +248,34 @@ function Step2Brand({ onBack, onNext }: { onBack: () => void; onNext: () => void
     }
   }, [profile]);
 
+  const businessName = form.watch("businessName");
+  const slugValue = form.watch("slug") ?? "";
+  const slugCheckStatus = useSlugCheck(slugValue);
+
+  useEffect(() => {
+    const currentSlug = form.getValues("slug");
+    if (businessName && !currentSlug) {
+      form.setValue("slug", slugify(businessName), { shouldValidate: false });
+    }
+  }, [businessName]);
+
   const saveMutation = useMutation({
     mutationFn: async (data: BrandForm) => {
       const res = await apiRequest("PATCH", "/api/coach/profile", data);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error((err as { message?: string }).message || "Failed to save");
+      }
       return res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/coach/profile"] });
       onNext();
     },
-    onError: (e: any) => {
-      toast({ title: e?.message || "Failed to save brand", variant: "destructive" });
+    onError: (e: unknown) => {
+      toast({ title: e instanceof Error ? e.message : "Failed to save brand", variant: "destructive" });
     },
   });
-
-  const businessName = form.watch("businessName");
-  useEffect(() => {
-    if (businessName && !form.getValues("slug")) {
-      form.setValue("slug", slugify(businessName), { shouldValidate: false });
-    }
-  }, [businessName]);
 
   const fieldStyle = {
     background: C.ink3,
@@ -249,8 +288,21 @@ function Step2Brand({ onBack, onNext }: { onBack: () => void; onNext: () => void
     width: "100%",
     outline: "none",
   };
+  const labelStyle: CSSProperties = {
+    color: C.t3, fontSize: 11, fontWeight: 600, letterSpacing: 2,
+    textTransform: "uppercase", fontFamily: "'Rajdhani',sans-serif",
+    display: "block", marginBottom: 6,
+  };
 
-  const labelStyle = { color: C.t3, fontSize: 11, fontWeight: 600, letterSpacing: 2, textTransform: "uppercase" as const, fontFamily: "'Rajdhani',sans-serif", display: "block", marginBottom: 6 };
+  const slugHint = (() => {
+    if (!slugValue || slugValue.length < 2) return null;
+    if (slugCheckStatus === "checking") return { color: C.t4, text: "Checking availability…" };
+    if (slugCheckStatus === "taken") return { color: C.crimson, text: "That slug is already taken" };
+    if (slugCheckStatus === "available") return { color: C.emerald, text: "Available" };
+    return null;
+  })();
+
+  const canSubmit = !saveMutation.isPending && slugCheckStatus !== "taken" && slugCheckStatus !== "checking";
 
   return (
     <div>
@@ -290,12 +342,18 @@ function Step2Brand({ onBack, onNext }: { onBack: () => void; onNext: () => void
               <FormItem>
                 <label style={labelStyle}>Public URL Slug <span style={{ color: C.t4 }}>(optional)</span></label>
                 <FormControl>
-                  <Input {...field} placeholder="e.g. peak-performance" data-testid="input-slug" style={fieldStyle} />
+                  <Input {...field} placeholder="e.g. peak-performance" data-testid="input-slug" style={{
+                    ...fieldStyle,
+                    borderColor: slugCheckStatus === "taken" ? C.crimson : slugCheckStatus === "available" ? C.emerald : C.seam,
+                  }} />
                 </FormControl>
-                {field.value && (
+                {field.value && field.value.length >= 2 && (
                   <p style={{ color: C.t4, fontSize: 11, marginTop: 4 }}>
-                    Your landing page: <span style={{ color: C.t2 }}>volt.app/c/{field.value}</span>
+                    volt.app/c/<span style={{ color: C.t2 }}>{field.value}</span>
                   </p>
+                )}
+                {slugHint && (
+                  <p style={{ color: slugHint.color, fontSize: 11, marginTop: 2 }}>{slugHint.text}</p>
                 )}
                 <FormMessage style={{ color: "#f87171", fontSize: 12 }} />
               </FormItem>
@@ -327,33 +385,93 @@ function Step2Brand({ onBack, onNext }: { onBack: () => void; onNext: () => void
         onNext={form.handleSubmit((data) => saveMutation.mutate(data))}
         nextLabel="Save & Continue"
         nextLoading={saveMutation.isPending}
-        nextDisabled={!form.formState.isValid && form.formState.isSubmitted}
+        nextDisabled={!canSubmit}
       />
     </div>
   );
 }
 
 function Step3Plan({ onBack, onNext }: { onBack: () => void; onNext: () => void }) {
-  const [, setLocation] = useLocation();
+  const { toast } = useToast();
+  const [selectedTier, setSelectedTier] = useState<CoachTierId | null>(null);
+  const [interval, setInterval] = useState<"month" | "year">("month");
+
+  const checkoutMutation = useMutation({
+    mutationFn: async ({ tierId, interval }: { tierId: CoachTierId; interval: "month" | "year" }) => {
+      const res = await apiRequest("POST", "/api/coach/billing/checkout", { tierId, interval });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error((err as { message?: string }).message || "Checkout failed");
+      }
+      return res.json() as Promise<{ url?: string }>;
+    },
+    onSuccess: (data) => {
+      if (data.url) window.location.href = data.url;
+      else toast({ title: "Checkout session created — redirecting…" });
+    },
+    onError: (e: unknown) => {
+      toast({ title: e instanceof Error ? e.message : "Could not start checkout", variant: "destructive" });
+    },
+  });
+
+  function handleChooseTier(tierId: CoachTierId) {
+    if (tierId === "solo") {
+      // Solo is the free (default) tier — no checkout needed, just advance
+      onNext();
+    } else {
+      checkoutMutation.mutate({ tierId, interval });
+    }
+  }
 
   return (
     <div>
-      <StepHeader step={3} title="Choose Your Plan" sub="Start free with Solo (5 clients). Upgrade any time from Coach Settings → Billing." />
+      <StepHeader step={3} title="Choose Your Plan" sub="Start free with Solo (5 clients). Upgrade any time — or pick a plan now to unlock the full platform." />
+
+      <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
+        {(["month", "year"] as const).map((i) => (
+          <button
+            key={i}
+            onClick={() => setInterval(i)}
+            data-testid={`button-interval-${i}`}
+            style={{
+              flex: 1, padding: "8px", borderRadius: 6,
+              background: interval === i ? C.volt : C.ink3,
+              color: interval === i ? "#000" : C.t3,
+              border: `1px solid ${interval === i ? C.volt : C.seam}`,
+              fontSize: 12, fontWeight: 700, fontFamily: "'Rajdhani',sans-serif",
+              letterSpacing: 1.5, textTransform: "uppercase", cursor: "pointer",
+            }}
+          >
+            {i === "month" ? "Monthly" : "Yearly (save 17%)"}
+          </button>
+        ))}
+      </div>
 
       <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 8 }}>
         {COACH_TIERS.map((t) => {
-          const monthly = (t.monthlyCents / 100).toFixed(0);
-          const isPopular = (t as any).popular;
+          const isPopular = POPULAR_TIERS.has(t.id);
+          const isSolo = t.id === "solo";
+          const cents = interval === "year" ? t.yearlyCents : t.monthlyCents;
+          const dollars = Math.floor(cents / 100);
+          const isSelected = selectedTier === t.id;
           return (
-            <div
+            <button
               key={t.id}
+              onClick={() => setSelectedTier(t.id)}
               data-testid={`card-onboarding-tier-${t.id}`}
               style={{
-                border: isPopular ? `1px solid ${tint(C.volt, 50)}` : `1px solid ${C.seam}`,
+                width: "100%",
+                textAlign: "left",
+                border: isSelected
+                  ? `1px solid ${C.volt}`
+                  : isPopular
+                    ? `1px solid ${tint(C.volt, 50)}`
+                    : `1px solid ${C.seam}`,
                 borderRadius: 8,
                 padding: "14px 16px",
-                background: isPopular ? tint(C.ink, 93) : C.ink3,
+                background: isSelected ? tint(C.volt, 10) : isPopular ? tint(C.ink, 93) : C.ink3,
                 position: "relative",
+                cursor: "pointer",
               }}
             >
               {isPopular && (
@@ -363,35 +481,80 @@ function Step3Plan({ onBack, onNext }: { onBack: () => void; onNext: () => void 
               )}
               <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
                 <div style={{ flex: 1 }}>
-                  <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 16, fontWeight: 700, color: C.t1, letterSpacing: 1, marginBottom: 4 }}>
-                    {t.name}
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+                    <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 16, fontWeight: 700, color: C.t1, letterSpacing: 1 }}>
+                      {t.name}
+                    </div>
+                    {isSelected && <Check size={14} color={C.volt} />}
                   </div>
                   <div style={{ color: C.t3, fontSize: 12, lineHeight: 1.5 }}>{t.blurb}</div>
                 </div>
                 <div style={{ textAlign: "right", flexShrink: 0 }}>
-                  <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 18, fontWeight: 700, color: t.id === "solo" ? C.t2 : C.volt }}>
-                    ${monthly}
-                    <span style={{ fontSize: 11, fontWeight: 400, color: C.t4 }}>/mo</span>
+                  <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 18, fontWeight: 700, color: isSolo ? C.t2 : C.volt }}>
+                    ${dollars}
+                    <span style={{ fontSize: 11, fontWeight: 400, color: C.t4 }}>/{interval === "year" ? "yr" : "mo"}</span>
                   </div>
                   <div style={{ color: C.t4, fontSize: 11 }}>
-                    {t.activeClientCap === 5 && t.id === "solo" ? "Free tier" : `${t.activeClientCap} clients`}
+                    {t.activeClientCap} clients
                   </div>
                 </div>
               </div>
-            </div>
+            </button>
           );
         })}
       </div>
 
-      <NavRow
-        onBack={onBack}
-        onNext={() => {
-          setLocation("/coach/billing");
-        }}
-        nextLabel="View Plans & Upgrade"
-        skipLabel="Skip — start free"
-        onSkip={onNext}
-      />
+      <div style={{ paddingTop: 16, display: "flex", flexDirection: "column", gap: 10 }}>
+        {selectedTier && selectedTier !== "solo" ? (
+          <button
+            onClick={() => handleChooseTier(selectedTier)}
+            disabled={checkoutMutation.isPending}
+            data-testid="button-start-checkout"
+            style={{
+              width: "100%",
+              background: C.volt,
+              color: "#000",
+              border: "none",
+              borderRadius: 8,
+              padding: "13px",
+              fontSize: 14,
+              fontWeight: 700,
+              fontFamily: "'Rajdhani',sans-serif",
+              letterSpacing: 1.8,
+              textTransform: "uppercase",
+              cursor: checkoutMutation.isPending ? "default" : "pointer",
+            }}
+          >
+            {checkoutMutation.isPending ? "Opening Checkout…" : `Subscribe to ${COACH_TIERS.find(t => t.id === selectedTier)?.name} →`}
+          </button>
+        ) : selectedTier === "solo" ? (
+          <button
+            onClick={() => handleChooseTier("solo")}
+            data-testid="button-choose-solo"
+            style={{
+              width: "100%",
+              background: C.volt,
+              color: "#000",
+              border: "none",
+              borderRadius: 8,
+              padding: "13px",
+              fontSize: 14,
+              fontWeight: 700,
+              fontFamily: "'Rajdhani',sans-serif",
+              letterSpacing: 1.8,
+              textTransform: "uppercase",
+              cursor: "pointer",
+            }}
+          >
+            Continue with Solo (Free)
+          </button>
+        ) : null}
+        <NavRow
+          onBack={onBack}
+          skipLabel="Skip — start free"
+          onSkip={onNext}
+        />
+      </div>
     </div>
   );
 }
@@ -404,10 +567,14 @@ function Step4Invite({ onBack, onNext }: { onBack: () => void; onNext: () => voi
   const inviteMutation = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("POST", "/api/coach/invite");
-      return res.json();
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error((err as { message?: string }).message || "Could not generate invite");
+      }
+      return res.json() as Promise<{ token: string }>;
     },
     onSuccess: (data) => setInvite(data),
-    onError: () => toast({ title: "Could not generate invite link", variant: "destructive" }),
+    onError: (e: unknown) => toast({ title: e instanceof Error ? e.message : "Could not generate invite link", variant: "destructive" }),
   });
 
   const inviteUrl = invite ? `${window.location.origin}/join/${invite.token}` : "";
@@ -463,7 +630,7 @@ function Step4Invite({ onBack, onNext }: { onBack: () => void; onNext: () => voi
             </button>
           </div>
           <p style={{ color: C.t4, fontSize: 12, margin: 0 }}>
-            Link expires in 7 days. You can generate more links from the Connections page.
+            Link expires in 7 days. Generate more from the Connections page.
           </p>
         </div>
       )}
@@ -480,6 +647,13 @@ function Step4Invite({ onBack, onNext }: { onBack: () => void; onNext: () => voi
 }
 
 function Step5Live({ onBack, onFinish, finishing }: { onBack: () => void; onFinish: () => void; finishing: boolean }) {
+  const { data: profile } = useQuery<{ slug?: string | null; businessName?: string | null } | null>({
+    queryKey: ["/api/coach/profile"],
+    staleTime: 0,
+  });
+
+  const publicUrl = profile?.slug ? `${window.location.origin}/c/${profile.slug}` : null;
+
   return (
     <div>
       <div style={{ textAlign: "center", padding: "24px 0 28px" }}>
@@ -494,12 +668,28 @@ function Step5Live({ onBack, onFinish, finishing }: { onBack: () => void; onFini
         </p>
       </div>
 
+      {publicUrl && (
+        <div style={{ marginBottom: 16, padding: "12px 14px", borderRadius: 8, border: `1px solid ${tint(C.volt, 30)}`, background: tint(C.volt, 8) }}>
+          <div style={{ color: C.t3, fontSize: 11, fontWeight: 600, letterSpacing: 2, textTransform: "uppercase", fontFamily: "'Rajdhani',sans-serif", marginBottom: 4 }}>
+            Your Public Page
+          </div>
+          <a
+            href={publicUrl}
+            target="_blank"
+            rel="noreferrer"
+            data-testid="link-public-page"
+            style={{ color: C.volt, fontSize: 13, fontFamily: "'DM Sans',sans-serif", wordBreak: "break-all", textDecoration: "none" }}
+          >
+            {publicUrl}
+          </a>
+        </div>
+      )}
+
       <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 28 }}>
         {[
           { icon: <Zap size={16} color={C.volt} />, label: "Check your AI Daily Briefing every morning", href: "/coach" },
-          { icon: <Users size={16} color={C.volt} />, label: "View your client roster", href: "/coach/roster" },
-          { icon: <BarChart3 size={16} color={C.volt} />, label: "Review incoming form audits", href: "/coach/form-audit" },
-          { icon: <Megaphone size={16} color={C.volt} />, label: "Send your first broadcast", href: "/coach/broadcast" },
+          { icon: <Users size={16} color={C.volt} />, label: "View your client roster and send your first invite", href: "/coach/roster" },
+          { icon: <BarChart3 size={16} color={C.volt} />, label: "Review incoming form audits from clients", href: "/coach/form-audit" },
         ].map((item) => (
           <a
             key={item.href}
@@ -558,14 +748,18 @@ export default function CoachOnboarding() {
   const finishMutation = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("PATCH", "/api/coach/onboarding-complete");
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error((err as { message?: string }).message || "Could not save");
+      }
       return res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/coach/profile"] });
       setLocation("/coach");
     },
-    onError: () => {
-      toast({ title: "Could not save progress — please try again", variant: "destructive" });
+    onError: (e: unknown) => {
+      toast({ title: e instanceof Error ? e.message : "Could not save progress — please try again", variant: "destructive" });
     },
   });
 

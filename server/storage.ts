@@ -188,6 +188,7 @@ export interface IStorage {
   getCoachProfileBySlug(slug: string): Promise<CoachProfile | undefined>;
   getCoachForClient(clientUserId: string): Promise<CoachProfile | undefined>;
   upsertCoachProfile(data: InsertCoachProfile): Promise<CoachProfile>;
+  backfillCoachOnboarding(cutoff: Date): Promise<void>;
   getCoachClients(coachUserId: string): Promise<CoachClient[]>;
   getCoachClient(coachUserId: string, clientUserId: string): Promise<CoachClient | undefined>;
   addCoachClient(data: InsertCoachClient): Promise<CoachClient>;
@@ -915,6 +916,19 @@ export class DatabaseStorage implements IStorage {
     }
     const [created] = await db.insert(coachProfiles).values(data).returning();
     return created;
+  }
+
+  async backfillCoachOnboarding(cutoff: Date): Promise<void> {
+    // Set onboardingComplete=true for coaches created before the column was
+    // introduced. Coaches created after cutoff correctly start at false.
+    await db.update(coachProfiles)
+      .set({ onboardingComplete: true })
+      .where(
+        and(
+          eq(coachProfiles.onboardingComplete, false),
+          sql`${coachProfiles.createdAt} < ${cutoff.toISOString()}`
+        )
+      );
   }
 
   async getCoachClients(coachUserId: string): Promise<CoachClient[]> {
