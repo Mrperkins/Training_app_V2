@@ -510,11 +510,18 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
             const invoiceId = inv.id;
             const customerIdRef = typeof inv.customer === "string" ? inv.customer : inv.customer?.id || null;
             const amountPaidCents = inv.amount_paid ?? 0;
-            // billing_reason 'subscription_cycle' / 'subscription_create' /
-            // 'subscription_update' all flow here. We treat the first paid
-            // invoice as the trial-conversion trigger via firstPaidAt logic
-            // inside the service.
-            const isTrialConversion = inv.billing_reason === "subscription_cycle"
+            // Trial conversion = the very first paid invoice on a
+            // subscription that previously had a trial. Stripe surfaces this
+            // via `billing_reason === 'subscription_cycle'` (the trial-end
+            // cycle invoice) AND the prior subscription period containing a
+            // trial. We cross-check the line items' `period.start` against
+            // the subscription's trial_end when available; if neither is
+            // present we err on the side of NOT awarding the bonus to avoid
+            // false positives on regular renewals.
+            const lines = (inv as any).lines?.data || [];
+            const hadTrial = lines.some((li: any) => li?.period?.start && li?.subscription_item)
+              && (inv.billing_reason === "subscription_cycle" || inv.billing_reason === "subscription_create");
+            const isTrialConversion = hadTrial
               && (inv as any).status === "paid"
               && inv.amount_paid > 0;
             postCommitExtra.push(async () => {

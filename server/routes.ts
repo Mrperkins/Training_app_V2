@@ -6437,6 +6437,80 @@ async function registerWearableAndBillingRoutes(
     }
   });
 
+  // Admin: disable / re-enable an affiliate.
+  app.post("/api/affiliate/admin/:id/status", isAuthenticated, async (req, res) => {
+    try {
+      const aff = await import("./affiliate-service");
+      if (!aff.isAffiliateAdmin(getUserId(req))) return res.status(403).json({ error: "Forbidden" });
+      const id = Number(req.params.id);
+      const status = req.body?.status === "disabled" ? "disabled" : "active";
+      const updated = await aff.setAffiliateStatus(id, status);
+      if (!updated) return res.status(404).json({ error: "Not found" });
+      res.json({ affiliate: updated });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // Admin: write a manual commission adjustment (positive bonus or negative
+  // correction). Body: { amountCents, note, status? }.
+  app.post("/api/affiliate/admin/:id/adjust", isAuthenticated, async (req, res) => {
+    try {
+      const aff = await import("./affiliate-service");
+      if (!aff.isAffiliateAdmin(getUserId(req))) return res.status(403).json({ error: "Forbidden" });
+      const affiliateId = Number(req.params.id);
+      const amountCents = Number(req.body?.amountCents);
+      const note = String(req.body?.note || "").trim();
+      const status = req.body?.status === "paid" ? "paid" : "pending";
+      if (!Number.isFinite(amountCents) || !note) {
+        return res.status(400).json({ error: "amountCents and note required" });
+      }
+      const row = await aff.recordManualAdjustment({ affiliateId, amountCents, note, status });
+      res.json({ event: row });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // Admin: payout export — returns CSV by default, JSON with ?format=json.
+  app.get("/api/affiliate/admin/payouts/export", isAuthenticated, async (req, res) => {
+    try {
+      const aff = await import("./affiliate-service");
+      if (!aff.isAffiliateAdmin(getUserId(req))) return res.status(403).json({ error: "Forbidden" });
+      const rows = await aff.exportPayoutReport();
+      if (req.query.format === "json") return res.json({ rows });
+      const header = "payout_id,affiliate_code,user_id,amount_cents,status,period_start,period_end,paid_at,stripe_transfer_id\n";
+      const csv = rows.map(r => [
+        r.payoutId, r.affiliateCode, r.userId, r.amountCents, r.status,
+        r.periodStart, r.periodEnd, r.paidAt || "", r.stripeTransferId || "",
+      ].map(v => String(v).replace(/[",\n]/g, " ")).join(",")).join("\n");
+      res.setHeader("Content-Type", "text/csv");
+      res.setHeader("Content-Disposition", `attachment; filename="affiliate-payouts-${new Date().toISOString().slice(0,10)}.csv"`);
+      res.send(header + csv);
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // Validate an affiliate code at checkout time. Used by the pricing page to
+  // show a green check + 20%-off-3-months hint when the code is recognized,
+  // and to attribute the user *before* they're sent to Stripe.
+  app.post("/api/affiliate/validate", isAuthenticated, async (req, res) => {
+    try {
+      const code = String(req.body?.code || "").trim();
+      if (!/^[A-Z0-9-]{3,32}$/.test(code)) return res.json({ valid: false });
+      const a = await storage.getAffiliateByCode(code);
+      if (!a || a.status !== "active") return res.json({ valid: false });
+      const userId = getUserId(req);
+      if (a.userId === userId) return res.json({ valid: false, error: "Cannot use your own code" });
+      const aff = await import("./affiliate-service");
+      await aff.attributeUserToCode({ userId, code });
+      res.json({ valid: true, code: a.code, discountPct: 20, discountMonths: 3 });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
   // Stripe webhook — uses the raw body captured by the global json verify hook
   // (server/index.ts) so signature verification works without re-registering
   // a route-level raw parser (which would lose the body to the global parser).

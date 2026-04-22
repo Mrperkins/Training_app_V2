@@ -84,13 +84,89 @@ export async function ensureAffiliate(opts: {
     return existing;
   }
   const code = await generateUniqueCode(opts.displayName || opts.userId);
+  // Wire the sub-affiliate relationship: if this user was attributed to a
+  // referrer, that referrer becomes their `referredByAffiliateId` so 5%
+  // overrides flow upstream automatically.
+  const signup = await storage.getAttributedSignupByReferred(opts.userId);
   return storage.createAffiliate({
     userId: opts.userId,
     code,
     tier: "bronze",
     status: "active",
     isCoach: !!opts.isCoach,
+    referredByAffiliateId: signup?.affiliateId ?? null,
   });
+}
+
+// Admin: flip status (active ↔ disabled). Disabled affiliates can't earn new
+// commissions and are hidden from the recruiter override chain.
+export async function setAffiliateStatus(affiliateId: number, status: "active" | "disabled"): Promise<Affiliate | null> {
+  const [updated] = await db.update(affiliates).set({ status, updatedAt: new Date() }).where(eq(affiliates.id, affiliateId)).returning();
+  return updated || null;
+}
+
+// Admin: write a manual commission ledger entry — positive (bonus) or
+// negative (correction). Status defaults to `pending` so the next sweep
+// includes it; pass `paid` to write a paid-out adjustment after-the-fact.
+export async function recordManualAdjustment(opts: {
+  affiliateId: number;
+  amountCents: number;
+  note: string;
+  status?: "pending" | "paid";
+}): Promise<CommissionEvent | null> {
+  if (!opts.amountCents) return null;
+  const [row] = await db.insert(commissionEvents).values({
+    affiliateId: opts.affiliateId,
+    kind: "adjustment",
+    amountCents: opts.amountCents,
+    basisCents: 0,
+    ratePct: 0,
+    sourceInvoiceId: `manual:${opts.affiliateId}:${Date.now()}`,
+    payableAt: new Date(),
+    status: opts.status || "pending",
+    note: opts.note.slice(0, 500),
+  }).returning();
+  await refreshAffiliateAggregates(opts.affiliateId);
+  return row || null;
+}
+
+// Admin: payout export — flat list of every payout with the affiliate code
+// and total. Used to drive the "Export CSV" button in the admin panel.
+export async function exportPayoutReport(): Promise<Array<{
+  payoutId: number;
+  affiliateCode: string;
+  userId: string;
+  amountCents: number;
+  status: string;
+  periodStart: string;
+  periodEnd: string;
+  paidAt: string | null;
+  stripeTransferId: string | null;
+}>> {
+  const rows = await db
+    .select({
+      payoutId: affiliatePayouts.id,
+      affiliateCode: affiliates.code,
+      userId: affiliates.userId,
+      amountCents: affiliatePayouts.amountCents,
+      status: affiliatePayouts.status,
+      periodStart: affiliatePayouts.periodStart,
+      periodEnd: affiliatePayouts.periodEnd,
+      paidAt: affiliatePayouts.paidAt,
+      stripeTransferId: affiliatePayouts.stripeTransferId,
+    })
+    .from(affiliatePayouts)
+    .leftJoin(affiliates, eq(affiliates.id, affiliatePayouts.affiliateId))
+    .orderBy(desc(affiliatePayouts.createdAt))
+    .limit(2000);
+  return rows.map(r => ({
+    ...r,
+    periodStart: r.periodStart.toISOString(),
+    periodEnd: r.periodEnd.toISOString(),
+    paidAt: r.paidAt?.toISOString() || null,
+    affiliateCode: r.affiliateCode || "?",
+    userId: r.userId || "?",
+  }));
 }
 
 // ── Attribution ───────────────────────────────────────────────────────────────

@@ -126,6 +126,17 @@ export default function Pricing() {
   const { toast } = useToast();
   const [pendingTier, setPendingTier] = useState<AthleteTier | null>(null);
   const [interval, setInterval] = useState<Interval>("month");
+  // Affiliate referral code: pre-fill from `?ref=` (set by /r/:code redirect)
+  // or from localStorage (set by AppLayout on first landing). Validated
+  // server-side; on success we attribute the user immediately so the
+  // checkout session picks up the 20%-off-3-months coupon automatically.
+  const [refCode, setRefCode] = useState<string>(() => {
+    try {
+      const p = new URLSearchParams(window.location.search).get("ref");
+      return p || localStorage.getItem("volt_ref") || "";
+    } catch { return ""; }
+  });
+  const [refStatus, setRefStatus] = useState<"idle" | "valid" | "invalid">("idle");
 
   const checkout = useMutation({
     mutationFn: async ({ tier, interval }: { tier: AthleteTier; interval: Interval }) => {
@@ -242,6 +253,50 @@ export default function Pricing() {
                 <Sparkles className="h-4 w-4 mr-2 text-amber-500" />
                 {startTrial.isPending ? "Starting..." : "Start 14-day Pro trial — no card required"}
               </Button>
+            </div>
+          )}
+          {user && (
+            <div className="mt-6 max-w-md mx-auto">
+              <div className="flex items-center gap-2">
+                <input
+                  data-testid="input-affiliate-code"
+                  value={refCode}
+                  onChange={e => { setRefCode(e.target.value.toUpperCase()); setRefStatus("idle"); }}
+                  placeholder="Affiliate code (optional)"
+                  className="flex-1 px-3 py-2 rounded-md border border-border/50 bg-background text-sm font-mono"
+                />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  data-testid="button-apply-affiliate"
+                  onClick={async () => {
+                    const code = refCode.trim();
+                    if (!code) return;
+                    try {
+                      const res = await apiRequest("POST", "/api/affiliate/validate", { code });
+                      const j = await res.json();
+                      if (j.valid) {
+                        setRefStatus("valid");
+                        toast({ title: "Code applied", description: `${j.discountPct}% off your first ${j.discountMonths} months.` });
+                      } else {
+                        setRefStatus("invalid");
+                        toast({ title: "Invalid code", description: j.error || "Code not recognized.", variant: "destructive" });
+                      }
+                    } catch (e: any) {
+                      setRefStatus("invalid");
+                      toast({ title: "Couldn't apply code", description: e.message, variant: "destructive" });
+                    }
+                  }}
+                >
+                  Apply
+                </Button>
+              </div>
+              {refStatus === "valid" && (
+                <p className="text-xs text-emerald-500 mt-2" data-testid="text-affiliate-applied">✓ 20% off your first 3 months</p>
+              )}
+              {refStatus === "invalid" && (
+                <p className="text-xs text-destructive mt-2">Code not recognized</p>
+              )}
             </div>
           )}
         </div>

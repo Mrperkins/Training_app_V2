@@ -98,10 +98,10 @@ function fmt(cents: number) {
 
 function tierMeta(t: string) {
   switch (t) {
-    case "platinum": return { label: "PLATINUM", rate: 35, color: C.volt };
-    case "gold": return { label: "GOLD", rate: 30, color: C.volt };
-    case "silver": return { label: "SILVER", rate: 25, color: C.t1 };
-    default: return { label: "BRONZE", rate: 20, color: C.t2 };
+    case "platinum": return { label: "PLATINUM", rate: 50, color: C.volt };
+    case "gold": return { label: "GOLD", rate: 40, color: C.volt };
+    case "silver": return { label: "SILVER", rate: 35, color: C.t1 };
+    default: return { label: "BRONZE", rate: 30, color: C.t2 };
   }
 }
 
