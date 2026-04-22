@@ -356,7 +356,10 @@ interface SubscriptionPaymentEvent {
  */
 export async function recordSubscriptionCommission(ev: SubscriptionPaymentEvent): Promise<boolean> {
   const signup = await storage.getAttributedSignupByReferred(ev.referredUserId);
-  if (!signup || !signup.active) return false;
+  // Attribution is durable: a prior cancellation/clawback does not block
+  // future commissions if the referred user resubscribes. We only require
+  // the signup row exists.
+  if (!signup) return false;
   const affiliate = await storage.getAffiliateById(signup.affiliateId);
   if (!affiliate || affiliate.status !== "active") return false;
   if (ev.amountPaidCents <= 0) return false;
@@ -487,7 +490,7 @@ export async function recordLifetimeBonus(opts: {
   customerId: string | null;
 }): Promise<void> {
   const signup = await storage.getAttributedSignupByReferred(opts.referredUserId);
-  if (!signup || !signup.active) return;
+  if (!signup) return;
   const affiliate = await storage.getAffiliateById(signup.affiliateId);
   if (!affiliate || affiliate.status !== "active") return;
   const payableAt = new Date(Date.now() + AFFILIATE_CLAWBACK_DAYS * 24 * 60 * 60 * 1000);
@@ -528,7 +531,7 @@ export async function recordLifetimeBonus(opts: {
  */
 export async function recordTrialConversionBonus(referredUserId: string, invoiceId: string): Promise<void> {
   const signup = await storage.getAttributedSignupByReferred(referredUserId);
-  if (!signup || !signup.active || signup.trialBonusPaidAt) return;
+  if (!signup || signup.trialBonusPaidAt) return;
   const affiliate = await storage.getAffiliateById(signup.affiliateId);
   if (!affiliate || affiliate.status !== "active") return;
   const payableAt = new Date(Date.now() + AFFILIATE_CLAWBACK_DAYS * 24 * 60 * 60 * 1000);
@@ -579,8 +582,14 @@ export async function clawbackForReferred(referredUserId: string): Promise<numbe
       gte(commissionEvents.payableAt, cutoff),
     ))
     .returning({ id: commissionEvents.id });
+  // Record the churn timestamp for analytics, but DO NOT flip
+  // `active = false`. Attribution is durable for the lifetime of the
+  // referral relationship — if the referred user later resubscribes,
+  // future paid invoices must still accrue commissions per the program
+  // spec. The clawback only voids pending events that fell inside the
+  // 30-day window above; it does not permanently disable the referral.
   await db.update(attributedSignups)
-    .set({ active: false, churnedAt: new Date() })
+    .set({ churnedAt: new Date() })
     .where(eq(attributedSignups.id, signup.id));
   await refreshAffiliateAggregates(signup.affiliateId);
   return result.length;
