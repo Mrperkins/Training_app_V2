@@ -154,13 +154,19 @@ export async function registerRoutes(
     seedDevPayments(DEV_USER_ID).catch((e) => console.error("[dev] Payment seed failed:", e.message));
   }
 
-  // Migration note: the onboarding_complete column was added to coach_profiles
-  // on 2026-04-22 with DEFAULT false. All pre-existing coach rows were set to
-  // true via a one-time SQL migration run at rollout:
-  //   UPDATE coach_profiles SET onboarding_complete = true
-  //   WHERE onboarding_complete = false;
-  // The storage.backfillCoachOnboarding() method is available for re-running
-  // this migration in any new environment if needed.
+  // One-time startup migration: mark all pre-existing coaches as onboarding-complete
+  // so they bypass the wizard. Runs exactly once per environment, tracked via the
+  // system_migrations table (migration marker pattern). Safe to call on every boot —
+  // hasRanMigration returns true on the second and all subsequent boots.
+  storage.hasRanMigration("coach_onboarding_backfill_v1").then(async (done) => {
+    if (!done) {
+      await storage.backfillCoachOnboarding();
+      await storage.markMigrationRan("coach_onboarding_backfill_v1");
+      console.log("[migration] coach_onboarding_backfill_v1: marked all existing coaches onboardingComplete=true");
+    }
+  }).catch((e: unknown) => {
+    console.error("[migration] coach_onboarding_backfill_v1 failed:", e instanceof Error ? e.message : e);
+  });
 
   // Role toggle endpoint — available in all environments while auth is bypassed.
   app.post("/api/dev/toggle-role", async (_req, res) => {

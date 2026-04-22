@@ -1219,4 +1219,11 @@ export const insertLeadSchema = createInsertSchema(leads).omit({ id: true, captu
 export type Lead = typeof leads.$inferSelect;
 export type InsertLead = z.infer<typeof insertLeadSchema>;
 
+// One-time application-level migrations tracker.
+// Each row represents a named migration that has been run exactly once.
+export const systemMigrations = pgTable("system_migrations", {
+  key: text("key").primaryKey(),
+  ranAt: timestamp("ran_at").notNull().default(sql`now()`),
+});
+
 

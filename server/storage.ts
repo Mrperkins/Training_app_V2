@@ -6,6 +6,7 @@ import {
   cardioProfiles, vo2TestResults, cardioPlans, creatineLogs, userProfiles,
   progressPhotos, recompSnapshots, nutritionLogs, exerciseSwaps,
   coachProfiles, coachClients, clientInvites, coachAssignments, coachAiReports, coachPayments, coachAlerts, coachBriefings,
+  systemMigrations,
   clientImports, clientImportRows, magicLinkTokens,
   type ClientImport, type InsertClientImport,
   type ClientImportRow, type InsertClientImportRow,
@@ -189,6 +190,8 @@ export interface IStorage {
   getCoachForClient(clientUserId: string): Promise<CoachProfile | undefined>;
   upsertCoachProfile(data: InsertCoachProfile): Promise<CoachProfile>;
   backfillCoachOnboarding(): Promise<void>;
+  hasRanMigration(key: string): Promise<boolean>;
+  markMigrationRan(key: string): Promise<void>;
   getCoachClients(coachUserId: string): Promise<CoachClient[]>;
   getCoachClient(coachUserId: string, clientUserId: string): Promise<CoachClient | undefined>;
   addCoachClient(data: InsertCoachClient): Promise<CoachClient>;
@@ -920,11 +923,19 @@ export class DatabaseStorage implements IStorage {
 
   async backfillCoachOnboarding(): Promise<void> {
     // Set onboardingComplete=true for all coaches that still have false.
-    // Used as a one-time migration helper for environments where the rollout
-    // SQL was not run. Safe to call multiple times (idempotent).
+    // Called once on first boot via the migration marker pattern (see below).
     await db.update(coachProfiles)
       .set({ onboardingComplete: true })
       .where(eq(coachProfiles.onboardingComplete, false));
+  }
+
+  async hasRanMigration(key: string): Promise<boolean> {
+    const rows = await db.select().from(systemMigrations).where(eq(systemMigrations.key, key));
+    return rows.length > 0;
+  }
+
+  async markMigrationRan(key: string): Promise<void> {
+    await db.insert(systemMigrations).values({ key }).onConflictDoNothing();
   }
 
   async getCoachClients(coachUserId: string): Promise<CoachClient[]> {
