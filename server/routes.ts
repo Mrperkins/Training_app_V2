@@ -6343,25 +6343,22 @@ async function checkCoachSlotAvailability(coachUserId: string): Promise<{ ok: bo
     }
     return { ok: true, count, limit };
   }
-  // New-tier coaches: enforce the **active-client** cap (workouts in the
-  // trailing window) as a hard block. This is the monetization control —
-  // inactive clients (no workouts in window) consume no slot and never
-  // block invites, so coaches can keep large rosters of dormant athletes
-  // without pressure. Agency tier ($599) gets +extraSeats added on top of
-  // its base activeClientCap.
+  // New-tier coaches: invites are NEVER blocked. Two reasons:
+  //   1. A newly-added client is inactive by definition (no workouts yet),
+  //      so adding them cannot push activeCount over the cap.
+  //   2. Monetization for over-cap usage is handled by **metered AI
+  //      overage** (Stripe usage records billed at tier.overageCents per
+  //      analysis once the pooled monthly cap is exhausted), not by seat
+  //      blocking. A coach who exceeds the active cap simply pays for the
+  //      additional AI usage their extra clients generate, while the
+  //      dashboard surfaces upgrade pressure.
+  // We still return current counts so the caller can render an
+  // informational badge ("8/10 active in last 14d").
   const tierId = profile?.billingTier || "solo";
   const tier = COACH_TIERS.find(t => t.id === tierId) || COACH_TIERS[0];
   const extras = profile?.extraSeats ?? 0;
   const activeLimit = tier.activeClientCap + extras;
   const activeCount = await storage.getCoachActiveClientCount(coachUserId, COACH_ACTIVE_CLIENT_WINDOW_DAYS);
-  if (activeCount >= activeLimit) {
-    return {
-      ok: false,
-      count: activeCount,
-      limit: activeLimit,
-      message: `Active client cap reached (${activeCount}/${activeLimit} in last ${COACH_ACTIVE_CLIENT_WINDOW_DAYS}d). Upgrade your plan or add seats. Inactive athletes don't count toward this limit.`,
-    };
-  }
   return { ok: true, count: activeCount, limit: activeLimit };
 }
 
@@ -6395,21 +6392,12 @@ async function enforceAndAddCoachClient(
 > {
   // Two-tier enforcement:
   //   • Grandfathered (legacy) coaches keep the hard total-roster cap so
-  //     existing customers don't lose features mid-cycle.
-  //   • New-tier coaches: the cap is on **active** clients (workouts in
-  //     trailing window), not total roster — so the atomic insert always
-  //     lands (unbounded limit) and we pre-check the active cap above so
-  //     we can fail fast with a clean message instead of letting the row
-  //     land and surfacing the cap reactively.
-  const pre = await checkCoachSlotAvailability(coachUserId);
-  if (!pre.ok) {
-    return {
-      ok: false,
-      count: pre.count ?? 0,
-      limit: pre.limit ?? 0,
-      message: pre.message ?? "Slot limit reached",
-    };
-  }
+  //     existing customers don't lose features mid-cycle. The atomic insert
+  //     enforces this via `limit` below and rejects when over.
+  //   • New-tier coaches: invites are unblocked. The active-client cap is
+  //     monetized via metered AI overage (see checkCoachSlotAvailability
+  //     comment for the rationale) — newly added clients are inactive by
+  //     definition and contribute zero seat pressure until they log work.
   const { LEGACY_COACH_TIERS } = await import("@shared/schema");
   const profile = await storage.getCoachProfile(coachUserId);
   const isGrandfathered = !!profile?.grandfatheredPricing
