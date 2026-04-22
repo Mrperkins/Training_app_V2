@@ -448,6 +448,32 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
             stripeSubscriptionId: null,
             currentPeriodEnd: null,
           });
+          // Clawback any commissions paid on this referred coach that are
+          // still inside the 30-day window (mirrors athlete cancellation
+          // path). Refunds also flow here via Stripe's
+          // cancellation_details.reason='payment_failed' / refunded paths.
+          postCommitExtra.push(async () => {
+            const { clawbackForReferred } = await import("./affiliate-service");
+            await clawbackForReferred(coachUserId);
+          });
+          break;
+        }
+        case "charge.refunded": {
+          // Direct refund path — claw back commissions for the affected
+          // referred user (athlete or coach). We resolve the user via
+          // customer id since refund events don't carry our metadata.
+          const charge: any = event.data.object;
+          const customerId = typeof charge.customer === "string" ? charge.customer : charge.customer?.id || null;
+          if (!customerId) break;
+          const athleteId = await lookupAthleteIdByCustomerTx(tx, customerId);
+          const coachId = athleteId ? null : await lookupCoachIdByCustomerTx(tx, customerId);
+          const referredUserId = athleteId || coachId;
+          if (referredUserId) {
+            postCommitExtra.push(async () => {
+              const { clawbackForReferred } = await import("./affiliate-service");
+              await clawbackForReferred(referredUserId);
+            });
+          }
           break;
         }
         case "checkout.session.completed": {
@@ -525,20 +551,9 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
             const invoiceId = inv.id;
             const customerIdRef = typeof inv.customer === "string" ? inv.customer : inv.customer?.id || null;
             const amountPaidCents = inv.amount_paid ?? 0;
-            // Trial conversion = the very first paid invoice on a
-            // subscription that previously had a trial. Stripe surfaces this
-            // via `billing_reason === 'subscription_cycle'` (the trial-end
-            // cycle invoice) AND the prior subscription period containing a
-            // trial. We cross-check the line items' `period.start` against
-            // the subscription's trial_end when available; if neither is
-            // present we err on the side of NOT awarding the bonus to avoid
-            // false positives on regular renewals.
-            const lines = (inv as any).lines?.data || [];
-            const hadTrial = lines.some((li: any) => li?.period?.start && li?.subscription_item)
-              && (inv.billing_reason === "subscription_cycle" || inv.billing_reason === "subscription_create");
-            const isTrialConversion = hadTrial
-              && (inv as any).status === "paid"
-              && inv.amount_paid > 0;
+            const subId = typeof inv.subscription === "string"
+              ? inv.subscription
+              : (inv.subscription as any)?.id || null;
             postCommitExtra.push(async () => {
               const svc = await import("./affiliate-service");
               await svc.ensureAffiliate({ userId: athleteUserId });
@@ -549,8 +564,28 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
                 amountPaidCents,
                 isAthlete: true,
               });
-              if (wrote && isTrialConversion) {
-                await svc.recordTrialConversionBonus(athleteUserId, invoiceId);
+              // Trial conversion bonus is only paid when the subscription
+              // actually had a trial that ended at-or-before this invoice.
+              // We retrieve the subscription from Stripe and check
+              // `trial_end` (epoch seconds, in the past) — this is the only
+              // authoritative signal. The downstream
+              // `recordTrialConversionBonus` is itself idempotent on
+              // `attributed_signups.trialBonusPaidAt`, so even if a renewal
+              // somehow slipped through, it would be paid at most once.
+              if (wrote && subId && inv.amount_paid > 0) {
+                try {
+                  const stripe = await getStripe();
+                  if (stripe) {
+                    const sub = await stripe.subscriptions.retrieve(subId);
+                    const trialEnd = (sub as any).trial_end as number | null;
+                    const nowSec = Math.floor(Date.now() / 1000);
+                    if (trialEnd && trialEnd <= nowSec) {
+                      await svc.recordTrialConversionBonus(athleteUserId, invoiceId);
+                    }
+                  }
+                } catch (e) {
+                  log(`stripe: trial-conversion lookup failed: ${(e as Error).message}`, "stripe");
+                }
               }
             });
             break;

@@ -6350,13 +6350,15 @@ async function registerWearableAndBillingRoutes(
     try {
       const userId = getUserId(req);
       const aff = await import("./affiliate-service");
-      // Lazy-create the affiliate row so any signed-in user can view their
-      // dashboard the moment they land — even before their first paid
-      // invoice triggers the auto-enroll path.
-      const user = await authStorage.getUser(userId);
-      const display = user?.firstName || user?.email?.split("@")[0] || userId.slice(0, 6);
-      const coachProfile = await storage.getCoachProfile(userId);
-      await aff.ensureAffiliate({ userId, displayName: display, isCoach: !!coachProfile });
+      // Enrollment is paid-only: affiliate rows are created exclusively by
+      // the Stripe webhook paths (invoice.payment_succeeded /
+      // checkout.session.completed) once the user actually pays. Visiting
+      // the dashboard before paying returns a `notEnrolled: true` payload
+      // so the UI can show "subscribe to unlock your referral code".
+      const existing = await storage.getAffiliateByUserId(userId);
+      if (!existing) {
+        return res.json({ notEnrolled: true });
+      }
       const data = await aff.getAffiliateDashboard(userId);
       res.json(data);
     } catch (e: any) {
