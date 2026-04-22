@@ -13,7 +13,7 @@ import {
   ShieldAlert, Volume2, VolumeX,
 } from "lucide-react";
 import { Link, useLocation } from "wouter";
-import type { Exercise, ProgramExercise, SetLog } from "@shared/schema";
+import type { Exercise, ProgramExercise, SetLog, UserProgram, Program } from "@shared/schema";
 
 interface Landmark { x: number; y: number; z?: number; visibility: number }
 
@@ -527,6 +527,36 @@ export default function VideoCoach() {
     enabled: guidedMode && !!guidedWorkoutLogId,
   });
 
+  const { data: activeUserProgram } = useQuery<UserProgram | null>({
+    queryKey: ["/api/active-program"],
+    enabled: guidedMode,
+  });
+
+  const guidedProgramId = activeUserProgram?.programId;
+  const { data: guidedProgram } = useQuery<Program>({
+    queryKey: ["/api/programs", guidedProgramId],
+    enabled: guidedMode && !!guidedProgramId,
+  });
+
+  // Map of programExerciseId -> last known weight, seeded from prior set logs
+  // so the first guided set carries forward the user's most recent load and
+  // we never persist a misleading weight: 0.
+  const lastWeightByPeRef = useRef<Map<number, number>>(new Map());
+  useEffect(() => {
+    if (!existingSetLogs) return;
+    const m = lastWeightByPeRef.current;
+    const sorted = [...existingSetLogs].sort((a, b) => a.setNumber - b.setNumber);
+    for (const s of sorted) {
+      if (typeof s.weight === "number" && s.weight > 0) {
+        m.set(s.programExerciseId, s.weight);
+      }
+    }
+  }, [existingSetLogs]);
+
+  // When this guided session started — used for the workout-log duration on
+  // finalize, mirroring workout.tsx's startTime semantics.
+  const guidedStartTimeRef = useRef<number>(Date.now());
+
   useEffect(() => {
     if (!guidedMode || !guidedProgramExercises || !existingSetLogs || !exercises) return;
     const exerciseById = new Map(exercises.map(e => [e.id, e]));
@@ -941,12 +971,17 @@ export default function VideoCoach() {
 
     // Guided mode: persist set + auto-advance.
     if (guidedMode && currentGuidedStep && guidedWorkoutLogId) {
+      // Carry forward the user's most recent weight for this exercise so guided
+      // logs match what /workout would have written. Falls back to 0 only if
+      // there is no prior set anywhere for this program-exercise.
+      const peId = currentGuidedStep.programExercise.id;
+      const carriedWeight = lastWeightByPeRef.current.get(peId) ?? 0;
       setLogMutation.mutate({
         workoutLogId: guidedWorkoutLogId,
-        programExerciseId: currentGuidedStep.programExercise.id,
+        programExerciseId: peId,
         exerciseId: currentGuidedStep.exercise.id,
         setNumber: guidedSetsDoneThisStep + 1,
-        weight: 0,
+        weight: carriedWeight,
         reps,
         rpe: currentGuidedStep.programExercise.rpe ?? 7,
         completed: true,
@@ -963,9 +998,35 @@ export default function VideoCoach() {
 
       if (lastSetOfExercise) {
         if (lastExercise) {
-          // All done — return to workout summary.
-          setTimeout(() => {
+          // Finalize the workout the same way /workout's Finish button does:
+          // PATCH the workout-log with elapsed duration, then advance the
+          // user-program's currentDay/currentWeek by mirroring program.daysPerWeek
+          // and program.totalWeeks. This lands the athlete on a truly finalized
+          // workout summary state when we navigate back.
+          setTimeout(async () => {
             voiceRef.current.speak("Workout complete", "high");
+            try {
+              const duration = Math.round((Date.now() - guidedStartTimeRef.current) / 60000);
+              await apiRequest("PATCH", `/api/workout-logs/${guidedWorkoutLogId}`, { duration });
+              if (activeUserProgram && guidedProgram) {
+                let nextDay = (activeUserProgram.currentDay ?? 1) + 1;
+                let nextWeek = activeUserProgram.currentWeek ?? 1;
+                if (nextDay > guidedProgram.daysPerWeek) {
+                  nextDay = 1;
+                  nextWeek = nextWeek + 1;
+                  if (nextWeek > guidedProgram.totalWeeks) nextWeek = guidedProgram.totalWeeks;
+                }
+                await apiRequest("PATCH", `/api/user-programs/${activeUserProgram.id}`, {
+                  currentWeek: nextWeek, currentDay: nextDay,
+                });
+              }
+              queryClient.invalidateQueries({ queryKey: ["/api/active-program"] });
+              queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
+              queryClient.invalidateQueries({ queryKey: ["/api/workout-logs", guidedWorkoutLogId, "sets"] });
+              toast({ title: "Workout Complete!", description: "Great session! Keep pushing." });
+            } catch (e) {
+              toast({ title: "Couldn't finalize workout", description: "Your sets are saved. Open the workout tab to finish manually.", variant: "destructive" });
+            }
             setLocation("/workout");
           }, 1500);
         } else {
