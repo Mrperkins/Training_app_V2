@@ -203,6 +203,7 @@ export interface IStorage {
   markMigrationRan(key: string): Promise<void>;
   getCoachClients(coachUserId: string): Promise<CoachClient[]>;
   getCoachClient(coachUserId: string, clientUserId: string): Promise<CoachClient | undefined>;
+  updateCoachClient(coachUserId: string, clientUserId: string, data: Partial<{ notes: string | null; checkinTemplateNote: string | null }>): Promise<CoachClient | undefined>;
   addCoachClient(data: InsertCoachClient): Promise<CoachClient>;
   tryAddCoachClientAtomic(
     coachUserId: string,
@@ -1012,6 +1013,13 @@ export class DatabaseStorage implements IStorage {
       and(eq(coachClients.coachUserId, coachUserId), eq(coachClients.clientUserId, clientUserId))
     ).limit(1);
     return rel;
+  }
+
+  async updateCoachClient(coachUserId: string, clientUserId: string, data: Partial<{ notes: string | null; checkinTemplateNote: string | null }>): Promise<CoachClient | undefined> {
+    const [row] = await db.update(coachClients).set(data)
+      .where(and(eq(coachClients.coachUserId, coachUserId), eq(coachClients.clientUserId, clientUserId)))
+      .returning();
+    return row;
   }
 
   async addCoachClient(data: InsertCoachClient): Promise<CoachClient> {

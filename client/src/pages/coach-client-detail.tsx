@@ -380,6 +380,29 @@ function moodLabel(v: number | null): string {
 
 const EMPTY_EXERCISE: CustomExercise = { name: "", sets: 3, reps: "8-10", rpe: 7 };
 
+function Sparkline({ values, color, width = 80, height = 24 }: { values: (number | null)[]; color: string; width?: number; height?: number }) {
+  const pts = values.filter((v): v is number => v != null);
+  if (pts.length < 2) return <span style={{ color: C.t5, fontSize: 10 }}>—</span>;
+  const min = Math.min(...pts);
+  const max = Math.max(...pts);
+  const range = max - min || 1;
+  const step = width / (pts.length - 1);
+  const points = pts.map((v, i) => {
+    const x = i * step;
+    const y = height - ((v - min) / range) * (height - 4) - 2;
+    return `${x},${y}`;
+  }).join(" ");
+  const lastIdx = pts.length - 1;
+  const lastX = lastIdx * step;
+  const lastY = height - ((pts[lastIdx] - min) / range) * (height - 4) - 2;
+  return (
+    <svg width={width} height={height} style={{ overflow: "visible" }}>
+      <polyline points={points} fill="none" stroke={color} strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx={lastX} cy={lastY} r={2.5} fill={color} />
+    </svg>
+  );
+}
+
 export default function CoachClientDetail() {
   const [, setLocation] = useLocation();
   const params = useParams<{ clientId: string }>();
@@ -406,6 +429,7 @@ export default function CoachClientDetail() {
   const [showCheckinDialog, setShowCheckinDialog] = useState(false);
   const [checkinNote, setCheckinNote] = useState("");
   const [showCheckinHistory, setShowCheckinHistory] = useState(false);
+  const [savingTemplate, setSavingTemplate] = useState(false);
 
   const { data, isLoading, error } = useQuery<ClientDetail>({
     queryKey: ["/api/coach/clients", clientId],
@@ -522,12 +546,21 @@ export default function CoachClientDetail() {
 
   const { data: checkinHistory, refetch: refetchCheckins } = useQuery<Array<{
     id: number; sentAt: string; status: string; customNote: string | null;
-    response: { adherenceScore: number | null; energyScore: number | null; bodyWeightLb: number | null; notes: string | null; respondedAt: string } | null;
+    response: { adherenceScore: number | null; energyScore: number | null; bodyWeightLb: number | null; notes: string | null; photoUrl: string | null; respondedAt: string } | null;
   }>>({
     queryKey: ["/api/coach/clients", clientId, "checkins"],
     queryFn: async () => {
       const res = await fetch(`/api/coach/clients/${clientId}/checkins`, { credentials: "include" });
       if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+  });
+
+  const { data: checkinTemplate } = useQuery<{ checkinTemplateNote: string | null }>({
+    queryKey: ["/api/coach/clients", clientId, "checkin-template"],
+    queryFn: async () => {
+      const res = await fetch(`/api/coach/clients/${clientId}/checkin-template`, { credentials: "include" });
+      if (!res.ok) return { checkinTemplateNote: null };
       return res.json();
     },
   });
@@ -547,6 +580,22 @@ export default function CoachClientDetail() {
       refetchCheckins();
     },
     onError: (e: Error) => toast({ title: e.message || "Failed to send check-in", variant: "destructive" }),
+  });
+
+  const saveTemplateMutation = useMutation({
+    mutationFn: async (note: string) => {
+      const res = await apiRequest("PUT", `/api/coach/clients/${clientId}/checkin-template`, {
+        checkinTemplateNote: note.trim() || null,
+      });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/clients", clientId, "checkin-template"] });
+      setSavingTemplate(false);
+      toast({ title: "Template saved", description: "This note will auto-fill next time." });
+    },
+    onError: (e: Error) => toast({ title: e.message, variant: "destructive" }),
   });
 
   const trainerLogMealMutation = useMutation({
@@ -798,50 +847,92 @@ export default function CoachClientDetail() {
               : <ChevronDown className="h-3.5 w-3.5 text-[var(--t4)]" />
             }
           </button>
-          {showCheckinHistory && (
-            <div className="space-y-2">
-              {checkinHistory.slice(0, 8).map(ci => {
-                const statusColor = ci.status === "responded" ? C.emerald : ci.status === "pending" ? C.amber : C.t4;
-                const statusLabel = ci.status === "responded" ? "Responded" : ci.status === "pending" ? "Pending" : "Dismissed";
-                return (
-                  <div key={ci.id} style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `3px solid ${statusColor}` }} data-testid={`card-checkin-${ci.id}`}>
-                    <div className="p-3.5 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold" style={{ color: C.t2 }}>{formatDate(ci.sentAt)}</span>
-                        <span style={{
-                          background: `color-mix(in srgb, ${statusColor} 13%, transparent)`,
-                          color: statusColor, borderRadius: 4, padding: "1px 6px",
-                          fontSize: 9, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase",
-                        }}>{statusLabel}</span>
-                      </div>
-                      {ci.customNote && (
-                        <p className="text-[11px] text-[var(--t4)] italic">Note: "{ci.customNote}"</p>
-                      )}
-                      {ci.response && (
-                        <div className="grid grid-cols-3 gap-2 pt-1">
-                          {[
-                            { label: "Adherence", val: ci.response.adherenceScore, color: C.volt, suffix: "/5" },
-                            { label: "Energy", val: ci.response.energyScore, color: C.emerald, suffix: "/5" },
-                            { label: "Weight", val: ci.response.bodyWeightLb, color: C.sapphire, suffix: " lbs" },
-                          ].map(m => (
-                            <div key={m.label} className="text-center p-2 rounded" style={{ background: C.ink4 }}>
-                              <div style={{ color: m.color, fontFamily: "'Rajdhani',sans-serif", fontSize: 15, fontWeight: 700 }}>
-                                {m.val != null ? `${m.val}${m.suffix}` : "—"}
-                              </div>
-                              <div style={{ color: C.t5, fontSize: 9 }}>{m.label}</div>
-                            </div>
-                          ))}
+          {showCheckinHistory && (() => {
+            const responded = checkinHistory.filter(ci => ci.response);
+            const adherenceVals = responded.map(ci => ci.response?.adherenceScore ?? null).reverse();
+            const energyVals = responded.map(ci => ci.response?.energyScore ?? null).reverse();
+            const weightVals = responded.map(ci => ci.response?.bodyWeightLb ?? null).reverse();
+            return (
+              <div className="space-y-2">
+                {responded.length >= 2 && (
+                  <div
+                    data-testid="section-checkin-trends"
+                    style={{
+                      background: C.ink2, border: `1px solid ${C.seam}`,
+                      borderRadius: 8, padding: "10px 12px",
+                    }}
+                  >
+                    <div style={{ color: C.t5, fontSize: 9, letterSpacing: 1.4, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif", marginBottom: 8 }}>Trends ({responded.length} check-ins)</div>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
+                      {[
+                        { label: "Adherence", vals: adherenceVals, color: C.volt },
+                        { label: "Energy", vals: energyVals, color: C.emerald },
+                        { label: "Weight (lbs)", vals: weightVals, color: C.sapphire },
+                      ].map(t => (
+                        <div key={t.label} style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-start" }}>
+                          <span style={{ color: C.t5, fontSize: 9, fontFamily: "'DM Sans',sans-serif" }}>{t.label}</span>
+                          <Sparkline values={t.vals} color={t.color} width={72} height={22} />
                         </div>
-                      )}
-                      {ci.response?.notes && (
-                        <p className="text-[11px] text-[var(--t4)]">"{ci.response.notes}"</p>
-                      )}
+                      ))}
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          )}
+                )}
+                {checkinHistory.slice(0, 8).map(ci => {
+                  const statusColor = ci.status === "responded" ? C.emerald : ci.status === "pending" ? C.amber : C.t4;
+                  const statusLabel = ci.status === "responded" ? "Responded" : ci.status === "pending" ? "Pending" : "Dismissed";
+                  return (
+                    <div key={ci.id} style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `3px solid ${statusColor}` }} data-testid={`card-checkin-${ci.id}`}>
+                      <div className="p-3.5 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-semibold" style={{ color: C.t2 }}>{formatDate(ci.sentAt)}</span>
+                          <span style={{
+                            background: `color-mix(in srgb, ${statusColor} 13%, transparent)`,
+                            color: statusColor, borderRadius: 4, padding: "1px 6px",
+                            fontSize: 9, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase",
+                          }}>{statusLabel}</span>
+                        </div>
+                        {ci.customNote && (
+                          <p className="text-[11px] text-[var(--t4)] italic">Note: "{ci.customNote}"</p>
+                        )}
+                        {ci.response && (
+                          <>
+                            <div className="grid grid-cols-3 gap-2 pt-1">
+                              {[
+                                { label: "Adherence", val: ci.response.adherenceScore, color: C.volt, suffix: "/5" },
+                                { label: "Energy", val: ci.response.energyScore, color: C.emerald, suffix: "/5" },
+                                { label: "Weight", val: ci.response.bodyWeightLb, color: C.sapphire, suffix: " lbs" },
+                              ].map(m => (
+                                <div key={m.label} className="text-center p-2 rounded" style={{ background: C.ink4 }}>
+                                  <div style={{ color: m.color, fontFamily: "'Rajdhani',sans-serif", fontSize: 15, fontWeight: 700 }}>
+                                    {m.val != null ? `${m.val}${m.suffix}` : "—"}
+                                  </div>
+                                  <div style={{ color: C.t5, fontSize: 9 }}>{m.label}</div>
+                                </div>
+                              ))}
+                            </div>
+                            {ci.response.notes && (
+                              <p className="text-[11px] text-[var(--t4)]">"{ci.response.notes}"</p>
+                            )}
+                            {ci.response.photoUrl && (
+                              <img
+                                src={ci.response.photoUrl}
+                                alt="Progress photo"
+                                data-testid={`img-checkin-photo-${ci.id}`}
+                                style={{
+                                  width: "100%", maxHeight: 160, objectFit: "cover",
+                                  borderRadius: 6, border: `1px solid ${C.seam}`, marginTop: 4,
+                                }}
+                              />
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
         </div>
       )}
 
@@ -1324,17 +1415,34 @@ export default function CoachClientDetail() {
       </Dialog>
 
       {/* Send Weekly Check-in Dialog */}
-      <Dialog open={showCheckinDialog} onOpenChange={setShowCheckinDialog}>
+      <Dialog open={showCheckinDialog} onOpenChange={(open) => {
+        setShowCheckinDialog(open);
+        if (open && checkinNote === "") {
+          setCheckinNote(checkinTemplate?.checkinTemplateNote ?? "");
+        }
+        if (!open) { setCheckinNote(""); setSavingTemplate(false); }
+      }}>
         <DialogContent className="max-w-sm mx-auto">
           <DialogHeader>
             <DialogTitle>Send Weekly Check-In</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 pt-1">
             <p className="text-xs text-[var(--t4)]">
-              Send a weekly check-in to <strong>{displayName || "this athlete"}</strong>. They'll see it on their dashboard and can reply with their adherence, energy, and body weight.
+              Send a weekly check-in to <strong>{displayName || "this athlete"}</strong>. They'll see it on their dashboard and can reply with their adherence, energy, weight, and a progress photo.
             </p>
             <div className="space-y-1.5">
-              <FormLabel className="text-xs uppercase tracking-wider text-[var(--t4)]">Optional note for athlete</FormLabel>
+              <div className="flex items-center justify-between">
+                <FormLabel className="text-xs uppercase tracking-wider text-[var(--t4)]">Note for athlete</FormLabel>
+                {checkinTemplate?.checkinTemplateNote && (
+                  <button
+                    onClick={() => setCheckinNote(checkinTemplate.checkinTemplateNote!)}
+                    data-testid="button-load-template"
+                    style={{ background: "none", border: "none", cursor: "pointer", color: C.orchid, fontSize: 10, fontFamily: "'DM Sans',sans-serif", fontWeight: 600 }}
+                  >
+                    Load template
+                  </button>
+                )}
+              </div>
               <Textarea
                 value={checkinNote}
                 onChange={e => setCheckinNote(e.target.value)}
@@ -1343,6 +1451,18 @@ export default function CoachClientDetail() {
                 className="text-sm resize-none"
                 data-testid="input-checkin-coach-note"
               />
+              <button
+                onClick={() => { setSavingTemplate(true); saveTemplateMutation.mutate(checkinNote); }}
+                disabled={saveTemplateMutation.isPending}
+                data-testid="button-save-template"
+                style={{
+                  background: "none", border: "none", cursor: "pointer",
+                  color: savingTemplate && saveTemplateMutation.isPending ? C.t4 : C.orchid,
+                  fontSize: 10, fontFamily: "'DM Sans',sans-serif", fontWeight: 600, padding: "2px 0",
+                }}
+              >
+                {saveTemplateMutation.isPending ? "Saving…" : "Save as default template"}
+              </button>
             </div>
             <div className="flex gap-2">
               <VoltBtn

@@ -5408,6 +5408,33 @@ Return ONLY valid JSON with this exact structure:
     }
   });
 
+  // Coach: get/set per-client check-in template note
+  app.get("/api/coach/clients/:clientId/checkin-template", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const rel = await storage.getCoachClient(coachId, req.params.clientId);
+      if (!rel) return res.status(403).json({ message: "Not your client" });
+      res.json({ checkinTemplateNote: rel.checkinTemplateNote ?? null });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.put("/api/coach/clients/:clientId/checkin-template", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const rel = await storage.getCoachClient(coachId, req.params.clientId);
+      if (!rel) return res.status(403).json({ message: "Not your client" });
+      const { checkinTemplateNote } = req.body;
+      const updated = await storage.updateCoachClient(coachId, req.params.clientId, {
+        checkinTemplateNote: typeof checkinTemplateNote === "string" ? checkinTemplateNote.trim() || null : null,
+      });
+      res.json({ checkinTemplateNote: updated?.checkinTemplateNote ?? null });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
   // Athlete fetches their pending check-ins
   app.get("/api/checkins/pending", isAuthenticated, async (req, res) => {
     try {
@@ -5429,14 +5456,14 @@ Return ONLY valid JSON with this exact structure:
       if (checkin.athleteUserId !== userId) return res.status(403).json({ message: "Not your check-in" });
       if (checkin.status !== "pending") return res.status(409).json({ message: "Already responded" });
 
-      const { adherenceScore, bodyWeightLb, energyScore, notes } = req.body;
+      const { adherenceScore, bodyWeightLb, energyScore, notes, photoUrl } = req.body;
       const response = await storage.createCoachCheckinResponse({
         checkinId,
         adherenceScore: adherenceScore ?? null,
         bodyWeightLb: bodyWeightLb ?? null,
         energyScore: energyScore ?? null,
         notes: notes || null,
-        photoUrl: null,
+        photoUrl: typeof photoUrl === "string" && photoUrl.startsWith("data:image/") ? photoUrl : null,
       });
       await storage.updateCoachCheckin(checkinId, { status: "responded" });
 

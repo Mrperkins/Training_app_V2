@@ -412,6 +412,7 @@ export const coachClients = pgTable("coach_clients", {
   coachUserId: text("coach_user_id").notNull(),
   clientUserId: text("client_user_id").notNull(),
   notes: text("notes"),
+  checkinTemplateNote: text("checkin_template_note"),
   joinedAt: timestamp("joined_at").defaultNow(),
 }, (t) => [
   unique("coach_client_unique").on(t.coachUserId, t.clientUserId),

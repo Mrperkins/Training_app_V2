@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -70,6 +70,28 @@ export function WeeklyCheckinCard() {
   const [energy, setEnergy] = useState<number | null>(null);
   const [weight, setWeight] = useState("");
   const [notes, setNotes] = useState("");
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  const [photoName, setPhotoName] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const handlePhotoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      toast({ title: "Please select an image file", variant: "destructive" });
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast({ title: "Image must be under 5 MB", variant: "destructive" });
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      setPhotoUrl(ev.target?.result as string);
+      setPhotoName(file.name);
+    };
+    reader.readAsDataURL(file);
+  };
 
   const respondMutation = useMutation({
     mutationFn: async (checkinId: number) => {
@@ -78,6 +100,7 @@ export function WeeklyCheckinCard() {
         energyScore: energy,
         bodyWeightLb: weight ? parseFloat(weight) : null,
         notes: notes.trim() || null,
+        photoUrl: photoUrl ?? null,
       });
       if (!res.ok) throw new Error(await res.text());
       return res.json();
@@ -89,6 +112,8 @@ export function WeeklyCheckinCard() {
       setEnergy(null);
       setWeight("");
       setNotes("");
+      setPhotoUrl(null);
+      setPhotoName(null);
     },
     onError: (e: Error) => toast({ title: "Could not submit", description: e.message, variant: "destructive" }),
   });
@@ -200,6 +225,62 @@ export function WeeklyCheckinCard() {
                 fontFamily: "'DM Sans',sans-serif", lineHeight: 1.5,
                 resize: "vertical", width: "100%", boxSizing: "border-box",
               }}
+            />
+          </div>
+
+          {/* Photo upload */}
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <Label>Progress Photo (optional)</Label>
+            {photoUrl ? (
+              <div style={{ position: "relative", display: "inline-block" }}>
+                <img
+                  src={photoUrl}
+                  alt="Progress photo preview"
+                  data-testid="img-checkin-photo-preview"
+                  style={{
+                    width: "100%", maxHeight: 180, objectFit: "cover",
+                    borderRadius: 8, border: `1px solid ${C.seam}`,
+                  }}
+                />
+                <button
+                  onClick={() => { setPhotoUrl(null); setPhotoName(null); if (fileRef.current) fileRef.current.value = ""; }}
+                  data-testid="button-remove-checkin-photo"
+                  style={{
+                    position: "absolute", top: 6, right: 6,
+                    background: "rgba(0,0,0,0.65)", border: "none", borderRadius: 6,
+                    color: "#fff", fontSize: 10, padding: "3px 8px",
+                    cursor: "pointer", fontFamily: "'DM Sans',sans-serif", fontWeight: 600,
+                  }}
+                >
+                  Remove
+                </button>
+                {photoName && (
+                  <div style={{ color: C.t4, fontSize: 10, marginTop: 4, fontFamily: "'DM Sans',sans-serif" }}>{photoName}</div>
+                )}
+              </div>
+            ) : (
+              <button
+                onClick={() => fileRef.current?.click()}
+                data-testid="button-upload-checkin-photo"
+                style={{
+                  background: C.ink4, border: `1px dashed ${C.seam}`,
+                  borderRadius: 8, padding: "14px 0",
+                  display: "flex", flexDirection: "column", alignItems: "center", gap: 6,
+                  cursor: "pointer", width: "100%",
+                }}
+              >
+                <Ic n="person" sz={16} col={C.t4} />
+                <span style={{ color: C.t4, fontSize: 11, fontFamily: "'DM Sans',sans-serif" }}>Tap to attach a progress photo</span>
+              </button>
+            )}
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={handlePhotoSelect}
+              data-testid="input-checkin-photo-file"
+              style={{ display: "none" }}
             />
           </div>
 
