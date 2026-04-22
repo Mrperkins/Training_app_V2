@@ -359,12 +359,24 @@ export const coachProfiles = pgTable("coach_profiles", {
   heroImageUrl: text("hero_image_url"),
   philosophy: text("philosophy"),
   // Stripe trainer billing
-  billingTier: text("billing_tier").notNull().default("starter"), // starter | professional | elite | enterprise
+  billingTier: text("billing_tier").notNull().default("solo"), // new: solo | studio | pro | agency. legacy: starter | professional | elite | enterprise
   billingStatus: text("billing_status").notNull().default("inactive"), // inactive | trialing | active | past_due | canceled
+  billingInterval: text("billing_interval"), // month | year
   stripeCustomerId: text("stripe_customer_id"),
   stripeSubscriptionId: text("stripe_subscription_id"),
   currentPeriodEnd: timestamp("current_period_end"),
+  // Legacy slot-based cap, retained for grandfathered coaches on the old plan
   clientSlotLimit: integer("client_slot_limit").notNull().default(5),
+  // Pooled AI Video Coach usage counters (current monthly cycle).
+  // cycleStart is the YYYY-MM-DD anchor of the cycle's first day; counters
+  // reset when a new month rolls over.
+  aiUsageCycleStart: text("ai_usage_cycle_start"),
+  aiUsageCount: integer("ai_usage_count").notNull().default(0),
+  aiOverageCount: integer("ai_overage_count").notNull().default(0),
+  // Agency tier: extra seats above the base 75-active cap, billed at $5/seat.
+  extraSeats: integer("extra_seats").notNull().default(0),
+  // Grandfathered coaches keep their old plan until they manually upgrade.
+  grandfatheredPricing: boolean("grandfathered_pricing").notNull().default(false),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
@@ -978,14 +990,63 @@ export const ATHLETE_TIERS = [
 ] as const;
 export type AthleteTierId = typeof ATHLETE_TIERS[number]["id"];
 
-// Trainer billing tier catalogue (single source of truth used by client + server).
-// Names follow the VOLT_AI spec (Starter / Professional / Elite / Enterprise).
-export const TRAINER_TIERS = [
-  { id: "starter", name: "Starter", priceCents: 0, clientSlots: 5, blurb: "Try the platform with up to 5 athletes." },
-  { id: "professional", name: "Professional", priceCents: 4900, clientSlots: 25, blurb: "For growing coaches with active rosters." },
-  { id: "elite", name: "Elite", priceCents: 14900, clientSlots: 100, blurb: "Full feature set + bulk roster tools." },
-  { id: "enterprise", name: "Enterprise", priceCents: 39900, clientSlots: 9999, blurb: "White-glove tier — unlimited athletes." },
+// Coach billing tier catalogue — per-active-client tiers with pooled AI usage.
+// "Active client" = client who logged a workout in the last 14 days. Inactive
+// invites do not count against `activeClientCap`. `pooledAiCap` is the
+// trailing-30-day cap on AI Video Coach analyses run by any client of the
+// coach. Overage above the cap bills to the coach via Stripe at
+// `overageCents` per analysis.
+export const COACH_TIERS = [
+  {
+    id: "solo", name: "Solo",
+    monthlyCents: 3900, yearlyCents: 39000,
+    activeClientCap: 5, pooledAiCap: 0, overageCents: 0,
+    extraSeatCents: 0,
+    blurb: "Solo coaches with up to 5 active clients. Clients self-upgrade for AI Video Coach.",
+  },
+  {
+    id: "studio", name: "Studio",
+    monthlyCents: 9900, yearlyCents: 99000,
+    activeClientCap: 20, pooledAiCap: 300, overageCents: 40,
+    extraSeatCents: 0,
+    blurb: "Growing rosters with 20 active clients + 300 pooled AI analyses ($0.40 overage).",
+    popular: true,
+  },
+  {
+    id: "pro", name: "Pro",
+    monthlyCents: 24900, yearlyCents: 249000,
+    activeClientCap: 75, pooledAiCap: 1500, overageCents: 30,
+    extraSeatCents: 0,
+    blurb: "Established gyms with 75 active clients + 1,500 pooled analyses ($0.30 overage).",
+  },
+  {
+    id: "agency", name: "Agency",
+    monthlyCents: 59900, yearlyCents: 599000,
+    activeClientCap: 75, pooledAiCap: 5000, overageCents: 20,
+    extraSeatCents: 500, // $5/extra-seat/month above the 75-active base
+    blurb: "Agencies & teams. 75+ active ($5/extra-seat) + 5,000 pooled analyses ($0.20 overage).",
+  },
 ] as const;
-export type TrainerTierId = typeof TRAINER_TIERS[number]["id"];
+export type CoachTierId = typeof COACH_TIERS[number]["id"];
+
+// Legacy coach tiers retained for grandfathering: coaches who subscribed
+// before the new pricing keep their old plan name and slot cap until they
+// manually upgrade to a new tier. Lookup keyed by old `billing_tier` value.
+export const LEGACY_COACH_TIERS: Record<string, { name: string; clientSlots: number }> = {
+  starter: { name: "Starter (Legacy)", clientSlots: 5 },
+  professional: { name: "Professional (Legacy)", clientSlots: 25 },
+  elite: { name: "Elite (Legacy)", clientSlots: 100 },
+  enterprise: { name: "Enterprise (Legacy)", clientSlots: 9999 },
+};
+
+// Backwards-compat alias so existing imports of TRAINER_TIERS still resolve to
+// the active coach catalogue while we migrate the rest of the codebase.
+export const TRAINER_TIERS = COACH_TIERS;
+export type TrainerTierId = CoachTierId;
+
+// Active-client window: a client counts as "active" if they completed a
+// workout in the trailing N days. Used by both the slot-enforcement check
+// and the billing dashboard display.
+export const COACH_ACTIVE_CLIENT_WINDOW_DAYS = 14;
 
 

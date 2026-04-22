@@ -2,8 +2,9 @@ import { storage } from "./storage";
 import { db } from "./db";
 import { log } from "./index";
 import {
-  TRAINER_TIERS,
-  type TrainerTierId,
+  COACH_TIERS,
+  type CoachTierId,
+  LEGACY_COACH_TIERS,
   ATHLETE_TIERS,
   type AthleteTierId,
   VIDEO_COACH_OVERAGE_CENTS,
@@ -42,12 +43,40 @@ export function isStripeConfigured(): boolean {
 }
 
 export function tierById(tierId: string) {
-  return TRAINER_TIERS.find(t => t.id === tierId);
+  return COACH_TIERS.find(t => t.id === tierId);
 }
 
-export function priceIdFor(tier: TrainerTierId): string | undefined {
-  if (tier === "starter") return undefined;
-  return process.env[`STRIPE_PRICE_${tier.toUpperCase()}`];
+// Re-export under the legacy name for callers that still import `TrainerTierId`.
+export type TrainerTierId = CoachTierId;
+
+/**
+ * Stripe price id lookup for a coach tier + interval. Env var pattern:
+ *   STRIPE_PRICE_COACH_<TIER>_<MONTHLY|YEARLY>
+ * Returns undefined if the secret isn't wired (so the UI can render a
+ * "billing not configured" message instead of redirecting to a broken
+ * checkout).
+ */
+export function coachPriceIdFor(tier: CoachTierId, interval: "month" | "year"): string | undefined {
+  const key = `STRIPE_PRICE_COACH_${tier.toUpperCase()}_${interval === "year" ? "YEARLY" : "MONTHLY"}`;
+  return process.env[key];
+}
+
+/**
+ * Reverse-lookup: derive (tier, interval) from a Stripe subscription's
+ * active price id. Webhooks rely on this so plan swaps via the Billing
+ * Portal stay in sync without trusting metadata.
+ */
+export function coachTierFromPriceId(priceId: string): { tier: CoachTierId; interval: "month" | "year" } | null {
+  for (const t of COACH_TIERS) {
+    if (process.env[`STRIPE_PRICE_COACH_${t.id.toUpperCase()}_MONTHLY`] === priceId) return { tier: t.id, interval: "month" };
+    if (process.env[`STRIPE_PRICE_COACH_${t.id.toUpperCase()}_YEARLY`] === priceId) return { tier: t.id, interval: "year" };
+  }
+  return null;
+}
+
+// Legacy alias retained for any caller still importing `priceIdFor`.
+export function priceIdFor(tier: CoachTierId): string | undefined {
+  return coachPriceIdFor(tier, "month");
 }
 
 export interface CheckoutResult {
@@ -58,67 +87,41 @@ export interface CheckoutResult {
 
 export async function createCheckoutSession(
   coachUserId: string,
-  tierId: TrainerTierId,
+  tierId: CoachTierId,
+  interval: "month" | "year",
   origin: string,
 ): Promise<CheckoutResult> {
   const tier = tierById(tierId);
   if (!tier) return { configured: false, message: "Unknown tier" };
 
-  // Downgrade to starter: must cancel any active Stripe subscription so we
-  // stop charging the customer. We schedule cancel-at-period-end so they keep
-  // access until the paid period expires; the webhook
-  // (`customer.subscription.deleted`) is the source of truth that flips local
-  // state to starter once Stripe confirms cancellation.
-  if (tierId === "starter") {
-    const profile = await storage.getCoachProfile(coachUserId);
-    const subId = profile?.stripeSubscriptionId;
-    if (subId) {
-      const stripe = await getStripe();
-      if (!stripe) {
-        return {
-          configured: false,
-          message: "Cannot downgrade — Stripe is not configured but you have an active subscription. Add STRIPE_SECRET_KEY to cancel it.",
-        };
-      }
-      try {
-        await stripe.subscriptions.update(subId, { cancel_at_period_end: true });
-        // Reflect the pending cancellation locally so the UI shows the change
-        // immediately. Tier/slots stay on the paid plan until period end —
-        // the webhook will downgrade them to starter when Stripe finalizes.
-        await storage.updateCoachBilling(coachUserId, { billingStatus: "canceled" });
-        return { configured: true, url: `${origin}/coach/billing?downgrade_pending=1` };
-      } catch (e: any) {
-        log(`stripe: downgrade cancel error: ${e.message}`, "stripe");
-        return { configured: false, message: e.message };
-      }
-    }
-    // No active Stripe subscription — safe to update locally.
-    await storage.updateCoachBilling(coachUserId, {
-      billingTier: "starter",
-      billingStatus: "active",
-      clientSlotLimit: tier.clientSlots,
-      stripeSubscriptionId: null,
-      currentPeriodEnd: null,
-    });
-    return { configured: true, url: `${origin}/coach/billing?downgraded=1` };
-  }
-
   const stripe = await getStripe();
-  const priceId = priceIdFor(tierId);
+  const priceId = coachPriceIdFor(tierId, interval);
   if (!stripe || !priceId) {
     return {
       configured: false,
-      message: "Stripe is not yet configured for this environment. Add STRIPE_SECRET_KEY and STRIPE_PRICE_* secrets to enable trainer billing.",
+      message: `Stripe price id missing for ${tierId} (${interval}). Add STRIPE_SECRET_KEY and STRIPE_PRICE_COACH_${tierId.toUpperCase()}_${interval === "year" ? "YEARLY" : "MONTHLY"} to enable this tier.`,
     };
   }
 
   try {
     const profile = await storage.getCoachProfile(coachUserId);
+    // Already on a live subscription? Send them to the Billing Portal where
+    // Stripe will handle plan swap with proration — opening a second
+    // checkout would create a duplicate sub and double-bill.
+    if (
+      profile?.stripeSubscriptionId
+      && profile.billingStatus
+      && ["active", "trialing", "past_due"].includes(profile.billingStatus)
+    ) {
+      const portal = await stripe.billingPortal.sessions.create({
+        customer: profile.stripeCustomerId!,
+        return_url: `${origin}/coach/billing`,
+      });
+      return { configured: true, url: portal.url };
+    }
     let customerId = profile?.stripeCustomerId || undefined;
     if (!customerId) {
-      const customer = await stripe.customers.create({
-        metadata: { coachUserId },
-      });
+      const customer = await stripe.customers.create({ metadata: { coachUserId } });
       customerId = customer.id;
       await storage.updateCoachBilling(coachUserId, { stripeCustomerId: customerId });
     }
@@ -128,14 +131,42 @@ export async function createCheckoutSession(
       line_items: [{ price: priceId, quantity: 1 }],
       success_url: `${origin}/coach/billing?status=success&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${origin}/coach/billing?status=cancelled`,
-      metadata: { coachUserId, tierId },
-      subscription_data: { metadata: { coachUserId, tierId } },
+      metadata: { coachUserId, tierId, billingInterval: interval },
+      subscription_data: { metadata: { coachUserId, tierId, billingInterval: interval } },
     });
     return { configured: true, url: session.url || undefined };
   } catch (e: any) {
     log(`stripe: checkout error: ${e.message}`, "stripe");
     return { configured: false, message: e.message };
   }
+}
+
+/**
+ * Record a single AI Video Coach overage charge for a coach whose pooled
+ * monthly usage has exceeded their tier cap. Tier-specific cents per
+ * analysis (Studio $0.40 / Pro $0.30 / Agency $0.20) are read from
+ * `COACH_TIERS`. Solo has cap=0 and overage=0, so we never charge them — UI
+ * blocks AI Video Coach entirely for Solo clients.
+ */
+export async function recordCoachAiOverage(
+  coachUserId: string,
+  customerId: string,
+  tierId: CoachTierId,
+): Promise<{ amountCents: number }> {
+  const stripe = await getStripe();
+  if (!stripe) throw new Error("Stripe not configured for coach overage billing");
+  const tier = tierById(tierId);
+  if (!tier || tier.overageCents <= 0) {
+    throw new Error(`Coach tier ${tierId} does not support AI overage billing`);
+  }
+  await stripe.invoiceItems.create({
+    customer: customerId,
+    amount: tier.overageCents,
+    currency: "usd",
+    description: `AI Video Coach analysis (overage, ${tier.name})`,
+    metadata: { coachUserId, kind: "coach_ai_overage", tier: tierId },
+  });
+  return { amountCents: tier.overageCents };
 }
 
 export async function createBillingPortalSession(coachUserId: string, origin: string): Promise<CheckoutResult> {
@@ -180,10 +211,12 @@ async function updateCoachBillingTx(
   data: Partial<{
     billingTier: string;
     billingStatus: string;
+    billingInterval: string | null;
     stripeCustomerId: string | null;
     stripeSubscriptionId: string | null;
     currentPeriodEnd: Date | null;
     clientSlotLimit: number;
+    grandfatheredPricing: boolean;
   }>,
 ): Promise<void> {
   const [existing] = await tx
@@ -300,16 +333,32 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
             break;
           }
           const coachUserId = sub.metadata?.coachUserId;
-          const tierId = sub.metadata?.tierId as TrainerTierId | undefined;
           if (!coachUserId) return;
+          // Authoritative source for tier + interval is the active price id,
+          // not metadata. Billing Portal plan swaps mutate the price item but
+          // leave the original metadata intact, so deriving from price ids
+          // keeps local state in sync after coach upgrades / downgrades.
+          const items = sub.items?.data ?? [];
+          const activePriceId = items[0]?.price?.id;
+          const fromPrice = activePriceId ? coachTierFromPriceId(activePriceId) : null;
+          const tierId = (fromPrice?.tier
+            ?? (sub.metadata?.tierId as CoachTierId | undefined)) as CoachTierId | undefined;
+          const billingInterval = fromPrice?.interval
+            ?? ((sub.metadata?.billingInterval as string | undefined) || "month");
           const tier = tierId ? tierById(tierId) : undefined;
           await updateCoachBillingTx(tx, coachUserId, {
             stripeSubscriptionId: sub.id,
-            stripeCustomerId: sub.customer,
+            stripeCustomerId: typeof sub.customer === "string" ? sub.customer : sub.customer?.id,
             billingStatus: sub.status,
             billingTier: tierId || undefined,
-            clientSlotLimit: tier?.clientSlots,
-            currentPeriodEnd: sub.current_period_end ? new Date(sub.current_period_end * 1000) : null,
+            billingInterval,
+            // For new-tier coaches we mirror the active-client cap into the
+            // legacy `client_slot_limit` column for back-compat display. The
+            // real enforcement uses `getCoachActiveClientCount` against this
+            // tier's `activeClientCap`. Grandfathered coaches who upgrade are
+            // moved off the legacy plan, so we also clear the flag.
+            clientSlotLimit: tier?.activeClientCap,
+            grandfatheredPricing: tierId ? false : undefined,
           });
           break;
         }
@@ -326,13 +375,15 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
             });
             break;
           }
-          const coachUserId = sub.metadata?.coachUserId;
+          const coachUserId = sub.metadata?.coachUserId
+            || (typeof sub.customer === "string" ? await lookupCoachIdByCustomerTx(tx, sub.customer) : null);
           if (!coachUserId) return;
-          const starter = tierById("starter")!;
+          // No "free" coach tier on the new pricing — cancellation just
+          // clears the subscription pointer and flips billingStatus. The
+          // coach keeps their last paid tier label so the UI can surface
+          // "subscription canceled, reactivate?" without losing context.
           await updateCoachBillingTx(tx, coachUserId, {
             billingStatus: "canceled",
-            billingTier: "starter",
-            clientSlotLimit: starter.clientSlots,
             stripeSubscriptionId: null,
             currentPeriodEnd: null,
           });

@@ -61,6 +61,14 @@ import {
   type BillingDunningEvent, type InsertBillingDunningEvent,
 } from "@shared/schema";
 
+// First-of-month UTC anchor (YYYY-MM-DD) used by coach pooled-AI billing
+// cycles. Counters reset whenever the stored cycle no longer matches today's.
+function currentMonthCycleStart(d: Date = new Date()): string {
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  return `${y}-${m}-01`;
+}
+
 export interface IStorage {
   getExercises(): Promise<Exercise[]>;
   getExercise(id: number): Promise<Exercise | undefined>;
@@ -309,12 +317,27 @@ export interface IStorage {
   updateCoachBilling(coachUserId: string, data: Partial<{
     billingTier: string;
     billingStatus: string;
+    billingInterval: string | null;
     stripeCustomerId: string | null;
     stripeSubscriptionId: string | null;
     currentPeriodEnd: Date | null;
     clientSlotLimit: number;
+    extraSeats: number;
+    grandfatheredPricing: boolean;
   }>): Promise<CoachProfile>;
   getCoachClientCount(coachUserId: string): Promise<number>;
+  // Active = client logged a workout in trailing N days. Inactive clients
+  // don't count against the new tier cap and don't block invites.
+  getCoachActiveClientCount(coachUserId: string, sinceDays: number): Promise<number>;
+  // Pooled AI Video Coach usage (current monthly cycle).
+  getCoachAiPool(coachUserId: string): Promise<{ cycleStart: string; used: number; overage: number }>;
+  // Atomic check-and-increment of pooled AI usage for the current cycle.
+  // Auto-rolls the cycle on first call of a new month. Returns the new used
+  // count if a regular allocation was consumed, or null if the cap was hit
+  // (caller must charge overage and then call incrementCoachAiOverage).
+  incrementCoachAiPoolIfUnderCap(coachUserId: string, cap: number): Promise<{ used: number; cycleStart: string } | null>;
+  // Bump the overage counter (after a successful Stripe overage charge).
+  incrementCoachAiOverage(coachUserId: string): Promise<{ used: number; overage: number; cycleStart: string }>;
   recordDunningEvent(data: InsertBillingDunningEvent): Promise<BillingDunningEvent | null>;
 }
 
@@ -1680,10 +1703,13 @@ export class DatabaseStorage implements IStorage {
   async updateCoachBilling(coachUserId: string, data: Partial<{
     billingTier: string;
     billingStatus: string;
+    billingInterval: string | null;
     stripeCustomerId: string | null;
     stripeSubscriptionId: string | null;
     currentPeriodEnd: Date | null;
     clientSlotLimit: number;
+    extraSeats: number;
+    grandfatheredPricing: boolean;
   }>): Promise<CoachProfile> {
     const existing = await this.getCoachProfile(coachUserId);
     if (existing) {
@@ -1700,6 +1726,105 @@ export class DatabaseStorage implements IStorage {
   async getCoachClientCount(coachUserId: string): Promise<number> {
     const rows = await db.select().from(coachClients).where(eq(coachClients.coachUserId, coachUserId));
     return rows.length;
+  }
+
+  async getCoachActiveClientCount(coachUserId: string, sinceDays: number): Promise<number> {
+    // Count distinct coach-client athletes who completed a workout in the
+    // trailing window. Uses a single COUNT(DISTINCT) to avoid loading the
+    // full set client-side.
+    const rows = await db.execute<{ count: string }>(sql`
+      SELECT COUNT(DISTINCT cc.client_user_id)::text AS count
+      FROM coach_clients cc
+      JOIN workout_logs wl ON wl.user_id = cc.client_user_id
+      WHERE cc.coach_user_id = ${coachUserId}
+        AND wl.completed_at > NOW() - (${sinceDays}::int * INTERVAL '1 day')
+    `);
+    const raw = (rows as any).rows?.[0]?.count ?? (rows as any)[0]?.count ?? "0";
+    return parseInt(raw, 10) || 0;
+  }
+
+  async getCoachAiPool(coachUserId: string): Promise<{ cycleStart: string; used: number; overage: number }> {
+    const cycleStart = currentMonthCycleStart();
+    const profile = await this.getCoachProfile(coachUserId);
+    if (!profile || profile.aiUsageCycleStart !== cycleStart) {
+      return { cycleStart, used: 0, overage: 0 };
+    }
+    return {
+      cycleStart,
+      used: profile.aiUsageCount ?? 0,
+      overage: profile.aiOverageCount ?? 0,
+    };
+  }
+
+  async incrementCoachAiPoolIfUnderCap(coachUserId: string, cap: number): Promise<{ used: number; cycleStart: string } | null> {
+    const cycleStart = currentMonthCycleStart();
+    // Single-statement upsert that:
+    //  - inserts a coach_profiles row if the coach has no profile yet
+    //    (defensive — most coaches have one already)
+    //  - rolls the cycle counter to 0 + 1 when the stored cycle is older
+    //  - increments by 1 only when (cycle matches AND used < cap)
+    // The SET branch uses a CASE to express both behaviors atomically; the
+    // setWhere clause prevents incrementing past the cap while the cycle is
+    // current (cycle rollover always succeeds, regardless of cap).
+    const rows = await db.insert(coachProfiles)
+      .values({
+        coachUserId,
+        aiUsageCycleStart: cycleStart,
+        aiUsageCount: 1,
+        aiOverageCount: 0,
+      })
+      .onConflictDoUpdate({
+        target: coachProfiles.coachUserId,
+        set: {
+          aiUsageCycleStart: cycleStart,
+          aiUsageCount: sql`CASE
+            WHEN ${coachProfiles.aiUsageCycleStart} = ${cycleStart} THEN ${coachProfiles.aiUsageCount} + 1
+            ELSE 1
+          END`,
+          aiOverageCount: sql`CASE
+            WHEN ${coachProfiles.aiUsageCycleStart} = ${cycleStart} THEN ${coachProfiles.aiOverageCount}
+            ELSE 0
+          END`,
+          updatedAt: new Date(),
+        },
+        // Allow the row update if either: cap not yet hit, OR cycle is rolling.
+        setWhere: sql`(${coachProfiles.aiUsageCycleStart} <> ${cycleStart}) OR (${coachProfiles.aiUsageCount} < ${cap})`,
+      })
+      .returning({ used: coachProfiles.aiUsageCount });
+    if (rows.length === 0) return null;
+    return { used: rows[0].used ?? 0, cycleStart };
+  }
+
+  async incrementCoachAiOverage(coachUserId: string): Promise<{ used: number; overage: number; cycleStart: string }> {
+    const cycleStart = currentMonthCycleStart();
+    const rows = await db.insert(coachProfiles)
+      .values({
+        coachUserId,
+        aiUsageCycleStart: cycleStart,
+        aiUsageCount: 0,
+        aiOverageCount: 1,
+      })
+      .onConflictDoUpdate({
+        target: coachProfiles.coachUserId,
+        set: {
+          aiUsageCycleStart: cycleStart,
+          aiUsageCount: sql`CASE
+            WHEN ${coachProfiles.aiUsageCycleStart} = ${cycleStart} THEN ${coachProfiles.aiUsageCount}
+            ELSE 0
+          END`,
+          aiOverageCount: sql`CASE
+            WHEN ${coachProfiles.aiUsageCycleStart} = ${cycleStart} THEN ${coachProfiles.aiOverageCount} + 1
+            ELSE 1
+          END`,
+          updatedAt: new Date(),
+        },
+      })
+      .returning({ used: coachProfiles.aiUsageCount, overage: coachProfiles.aiOverageCount });
+    return {
+      used: rows[0]?.used ?? 0,
+      overage: rows[0]?.overage ?? 1,
+      cycleStart,
+    };
   }
 
   async recordDunningEvent(data: InsertBillingDunningEvent): Promise<BillingDunningEvent | null> {

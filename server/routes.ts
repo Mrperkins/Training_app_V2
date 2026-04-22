@@ -55,7 +55,38 @@ async function getVideoCoachQuota(userId: string) {
   const remaining = Math.max(0, limit - used);
   const now = new Date();
   const resetsAt = new Date(now.getTime() + msUntilNextUtcMidnight(now)).toISOString();
-  return { tier, limit, used, remaining, resetsAt, date };
+  // Coach pool: if the athlete has no paid athlete plan but is part of a
+  // coach's roster, surface the coach's pooled AI cap as a fallback source.
+  // The athlete's own daily counter is still the first source of truth — we
+  // only fall back to coach pool when the athlete tier has zero remaining.
+  let coachPool: { coachUserId: string; tier: string; cap: number; used: number; remaining: number; overageCents: number } | null = null;
+  if (tier === "free" || remaining === 0) {
+    try {
+      const coach = await storage.getCoachForClient(userId);
+      if (coach?.coachUserId) {
+        const { COACH_TIERS, LEGACY_COACH_TIERS } = await import("@shared/schema");
+        const coachTierId = coach.billingTier || "solo";
+        const coachTier = COACH_TIERS.find(t => t.id === coachTierId);
+        const isLegacy = !!LEGACY_COACH_TIERS[coachTierId];
+        // Legacy coaches have no pooled cap — their clients keep using the
+        // per-athlete daily cap and don't benefit from the new pool.
+        if (coachTier && !isLegacy && coachTier.pooledAiCap > 0) {
+          const pool = await storage.getCoachAiPool(coach.coachUserId);
+          coachPool = {
+            coachUserId: coach.coachUserId,
+            tier: coachTierId,
+            cap: coachTier.pooledAiCap,
+            used: pool.used,
+            remaining: Math.max(0, coachTier.pooledAiCap - pool.used),
+            overageCents: coachTier.overageCents,
+          };
+        }
+      }
+    } catch {
+      // Best-effort — coach lookup must not break the athlete's own quota read.
+    }
+  }
+  return { tier, limit, used, remaining, resetsAt, date, coachPool };
 }
 
 const updateSetLogSchema = z.object({
@@ -3469,34 +3500,72 @@ Use evidence-based exercise selection. Include compound movements first, then is
 
       const newCount = await storage.incrementVideoCoachUsageIfUnderLimit(userId, usageDate, limit);
       let overageCharged = false;
+      let coachPoolUsed = false;
+      let coachPoolOverageCents = 0;
       let remainingAfter: number;
       if (newCount === null) {
-        // Hit the per-tier daily cap. Elite + Lifetime can keep going via
-        // metered overage at $0.30/check — we add a Stripe invoice item per
-        // analysis so it bills with their next invoice (or end-of-cycle for
-        // lifetime customers via a dedicated end-of-month sweep).
-        const overageEligible = (tier === "elite" || tier === "lifetime") && !!profile?.stripeCustomerId;
-        if (!overageEligible) {
-          return res.status(429).json({
-            message: `Daily form-check limit reached (${limit}/day). Resets at midnight UTC.`,
-            dailyLimitReached: true,
-            limit, used: limit, remaining: 0, resetsAt, tier,
-          });
-        }
-        try {
-          const { recordVideoCoachOverage } = await import("./stripe-service");
-          await recordVideoCoachOverage(userId, profile!.stripeCustomerId!);
-          // Bump the local counter past the limit so the UI shows the true
-          // usage; we ignore the cap on the next insert by reusing the same
-          // row via a direct increment.
-          await storage.incrementVideoCoachUsageIfUnderLimit(userId, usageDate, Number.MAX_SAFE_INTEGER);
-          overageCharged = true;
-          remainingAfter = 0;
-        } catch (e: any) {
-          return res.status(429).json({
-            message: `Limit reached and overage billing failed: ${e.message}`,
-            dailyLimitReached: true, limit, used: limit, remaining: 0, resetsAt, tier,
-          });
+        // Athlete daily cap exhausted. Resolution order:
+        //   1) Athlete-side overage for Elite/Lifetime customers ($0.30/check
+        //      against the athlete's own Stripe customer).
+        //   2) Coach pool — if the athlete is on a coach roster and the coach
+        //      is on a new tier with pooled AI, decrement coach's pool. If
+        //      pool is exhausted, charge coach overage at the tier's rate.
+        //   3) Otherwise hard-block with 429.
+        const athleteOverageEligible = (tier === "elite" || tier === "lifetime") && !!profile?.stripeCustomerId;
+        if (athleteOverageEligible) {
+          try {
+            const { recordVideoCoachOverage } = await import("./stripe-service");
+            await recordVideoCoachOverage(userId, profile!.stripeCustomerId!);
+            await storage.incrementVideoCoachUsageIfUnderLimit(userId, usageDate, Number.MAX_SAFE_INTEGER);
+            overageCharged = true;
+            remainingAfter = 0;
+          } catch (e: any) {
+            return res.status(429).json({
+              message: `Limit reached and overage billing failed: ${e.message}`,
+              dailyLimitReached: true, limit, used: limit, remaining: 0, resetsAt, tier,
+            });
+          }
+        } else {
+          // Try coach pool fallback.
+          const coach = await storage.getCoachForClient(userId);
+          const { COACH_TIERS, LEGACY_COACH_TIERS } = await import("@shared/schema");
+          const coachTierId = coach?.billingTier;
+          const coachTier = coachTierId ? COACH_TIERS.find(t => t.id === coachTierId) : undefined;
+          const isLegacyCoach = !!(coachTierId && LEGACY_COACH_TIERS[coachTierId]);
+          const poolEligible = !!coach
+            && !isLegacyCoach
+            && !!coachTier
+            && coachTier.pooledAiCap > 0
+            && !!coach.stripeCustomerId
+            && coach.billingStatus === "active";
+          if (!poolEligible) {
+            return res.status(429).json({
+              message: `Daily form-check limit reached (${limit}/day). Resets at midnight UTC.`,
+              dailyLimitReached: true, limit, used: limit, remaining: 0, resetsAt, tier,
+            });
+          }
+          // Atomic pool-or-overage decision: try regular allocation first,
+          // fall back to overage charge if the pool cap was hit.
+          const poolResult = await storage.incrementCoachAiPoolIfUnderCap(coach.coachUserId, coachTier.pooledAiCap);
+          if (poolResult) {
+            coachPoolUsed = true;
+            remainingAfter = 0;
+          } else {
+            try {
+              const { recordCoachAiOverage } = await import("./stripe-service");
+              const charge = await recordCoachAiOverage(coach.coachUserId, coach.stripeCustomerId!, coachTierId as any);
+              await storage.incrementCoachAiOverage(coach.coachUserId);
+              coachPoolUsed = true;
+              coachPoolOverageCents = charge.amountCents;
+              overageCharged = true;
+              remainingAfter = 0;
+            } catch (e: any) {
+              return res.status(429).json({
+                message: `Coach pool exhausted and overage billing failed: ${e.message}`,
+                dailyLimitReached: true, limit, used: limit, remaining: 0, resetsAt, tier,
+              });
+            }
+          }
         }
       } else {
         remainingAfter = Math.max(0, limit - newCount);
@@ -3556,6 +3625,12 @@ Return ONLY valid JSON, no markdown.`;
         remaining: remainingAfter,
         resetsAt,
         overageCharged,
+        // When the analysis was served from the coach's pooled allowance,
+        // surface that fact so the UI can show "Used coach plan" instead of
+        // "1 less in your daily cap" — and report the per-analysis overage
+        // amount if the coach pool was exhausted and the coach was billed.
+        coachPoolUsed,
+        coachPoolOverageCents,
       };
 
       res.json(feedback);
@@ -6083,9 +6158,15 @@ async function registerWearableAndBillingRoutes(
     }
   });
 
-  // ── Trainer billing ──────────────────────────────────────────────────────
+  // ── Coach billing ────────────────────────────────────────────────────────
   app.get("/api/coach/billing/tiers", isAuthenticated, async (_req, res) => {
-    res.json({ tiers: TRAINER_TIERS, configured: stripeSvc.isStripeConfigured() });
+    const { COACH_TIERS, LEGACY_COACH_TIERS, COACH_ACTIVE_CLIENT_WINDOW_DAYS } = await import("@shared/schema");
+    res.json({
+      tiers: COACH_TIERS,
+      legacyTiers: LEGACY_COACH_TIERS,
+      activeWindowDays: COACH_ACTIVE_CLIENT_WINDOW_DAYS,
+      configured: stripeSvc.isStripeConfigured(),
+    });
   });
 
   app.get("/api/coach/billing/status", isAuthenticated, async (req, res) => {
@@ -6093,17 +6174,71 @@ async function registerWearableAndBillingRoutes(
       const userId = getUserId(req);
       const profile = await storage.getUserProfile(userId);
       if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const { COACH_TIERS, LEGACY_COACH_TIERS, COACH_ACTIVE_CLIENT_WINDOW_DAYS } = await import("@shared/schema");
       const coach = await storage.getCoachProfile(userId);
-      const clientCount = await storage.getCoachClientCount(userId);
-      const tier = TRAINER_TIERS.find(t => t.id === (coach?.billingTier || "starter")) || TRAINER_TIERS[0];
+      const billingTier = coach?.billingTier || "solo";
+      const grandfathered = coach?.grandfatheredPricing || !!LEGACY_COACH_TIERS[billingTier];
+      const tier = COACH_TIERS.find(t => t.id === billingTier);
+      const legacy = LEGACY_COACH_TIERS[billingTier];
+
+      // Roster counts: total = anyone invited/joined; active = logged a workout
+      // in the trailing window. Inactive invites no longer block roster ops on
+      // new tiers — only the active count is checked against the cap.
+      const totalClients = await storage.getCoachClientCount(userId);
+      const activeClients = await storage.getCoachActiveClientCount(userId, COACH_ACTIVE_CLIENT_WINDOW_DAYS);
+
+      // Pooled AI usage for current cycle (resets monthly).
+      const pool = await storage.getCoachAiPool(userId);
+      const pooledCap = tier?.pooledAiCap ?? 0;
+      const overageRateCents = tier?.overageCents ?? 0;
+      const projectedOverageCents = pool.overage * overageRateCents;
+
+      // Active-client cap. For grandfathered coaches we keep the legacy slot
+      // count as a hard cap on roster size; for new tiers we use the new
+      // active-client cap (informational — not enforced as a hard block).
+      const activeCap = grandfathered
+        ? (coach?.clientSlotLimit ?? legacy?.clientSlots ?? 5)
+        : (tier?.activeClientCap ?? 5);
+
+      // Agency tier supports buying additional active-seat capacity above 75
+      // at $5/seat/month. Other tiers don't have extras.
+      const extraSeats = coach?.extraSeats ?? 0;
+      const extraSeatCents = (tier?.extraSeatCents ?? 0) * extraSeats;
+      const effectiveActiveCap = activeCap + extraSeats;
+
       res.json({
         configured: stripeSvc.isStripeConfigured(),
-        billingTier: coach?.billingTier || "starter",
+        billingTier,
         billingStatus: coach?.billingStatus || "inactive",
+        billingInterval: coach?.billingInterval || null,
         currentPeriodEnd: coach?.currentPeriodEnd || null,
-        clientSlotLimit: coach?.clientSlotLimit ?? tier.clientSlots,
-        clientCount,
-        atLimit: clientCount >= (coach?.clientSlotLimit ?? tier.clientSlots),
+        grandfathered,
+        legacyTier: grandfathered ? legacy ?? null : null,
+        // Active-client info (new pricing model)
+        activeClients,
+        activeCap: effectiveActiveCap,
+        atActiveLimit: activeClients >= effectiveActiveCap,
+        activeWindowDays: COACH_ACTIVE_CLIENT_WINDOW_DAYS,
+        // Roster info (informational)
+        totalClients,
+        // Pooled AI Video Coach usage (informational + overage projection)
+        pooledAi: {
+          cap: pooledCap,
+          used: pool.used,
+          remaining: Math.max(0, pooledCap - pool.used),
+          overageCount: pool.overage,
+          overageRateCents,
+          projectedOverageCents,
+          cycleStart: pool.cycleStart,
+        },
+        // Agency seats
+        extraSeats,
+        extraSeatCents,
+        // Legacy field — back-compat for older UI; equals effectiveActiveCap
+        // for new tiers, slot limit for grandfathered coaches.
+        clientSlotLimit: effectiveActiveCap,
+        clientCount: totalClients,
+        atLimit: grandfathered ? totalClients >= effectiveActiveCap : false,
         hasStripeCustomer: !!coach?.stripeCustomerId,
       });
     } catch (e: any) {
@@ -6116,10 +6251,12 @@ async function registerWearableAndBillingRoutes(
       const userId = getUserId(req);
       const profile = await storage.getUserProfile(userId);
       if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const { COACH_TIERS } = await import("@shared/schema");
       const tierId = req.body?.tierId;
-      if (!TRAINER_TIERS.find(t => t.id === tierId)) return res.status(400).json({ message: "Invalid tier" });
+      const interval = req.body?.interval === "year" ? "year" : "month";
+      if (!COACH_TIERS.find(t => t.id === tierId)) return res.status(400).json({ message: "Invalid tier" });
       const origin = `${req.protocol}://${req.get("host")}`;
-      const result = await stripeSvc.createCheckoutSession(userId, tierId, origin);
+      const result = await stripeSvc.createCheckoutSession(userId, tierId, interval, origin);
       res.json(result);
     } catch (e: any) {
       res.status(500).json({ message: e.message });
@@ -6157,7 +6294,19 @@ async function registerWearableAndBillingRoutes(
 
 // Module-scope slot enforcement helper. Used by both registerRoutes and
 // registerImportRoutes to gate any path that adds a coach-client relationship.
+//
+// New pricing model: invites are unlimited and inactive clients no longer
+// count against the cap. We only hard-block coach-client adds for legacy
+// (grandfathered) coaches still on starter/professional/elite/enterprise —
+// they keep their original slot caps until they manually upgrade. New-tier
+// coaches always pass this check; the active-client cap surfaces in the
+// billing dashboard as informational pressure to upgrade.
 async function checkCoachSlotAvailability(coachUserId: string): Promise<{ ok: boolean; message?: string; count?: number; limit?: number }> {
+  const { LEGACY_COACH_TIERS } = await import("@shared/schema");
+  const profile = await storage.getCoachProfile(coachUserId);
+  const isGrandfathered = !!profile?.grandfatheredPricing
+    || !!LEGACY_COACH_TIERS[profile?.billingTier || ""];
+  if (!isGrandfathered) return { ok: true };
   const limit = await getCoachSlotLimit(coachUserId);
   const count = await storage.getCoachClientCount(coachUserId);
   if (count >= limit) {
@@ -6166,12 +6315,20 @@ async function checkCoachSlotAvailability(coachUserId: string): Promise<{ ok: bo
   return { ok: true, count, limit };
 }
 
-// Resolve a coach's effective client slot limit (custom override or tier default).
+// Resolve a coach's effective client slot limit. For grandfathered coaches
+// this is the legacy tier cap (or custom override). For new-tier coaches we
+// return the active-client cap as a soft target — the value still appears in
+// dashboards and is what `tryAddCoachClientAtomic` uses, but the gate above
+// short-circuits to ok=true so adds never actually fail on new tiers.
 async function getCoachSlotLimit(coachUserId: string): Promise<number> {
-  const { TRAINER_TIERS } = await import("@shared/schema");
+  const { COACH_TIERS, LEGACY_COACH_TIERS } = await import("@shared/schema");
   const profile = await storage.getCoachProfile(coachUserId);
-  const tier = TRAINER_TIERS.find(t => t.id === (profile?.billingTier || "starter")) || TRAINER_TIERS[0];
-  return profile?.clientSlotLimit ?? tier.clientSlots;
+  const tierId = profile?.billingTier || "solo";
+  const legacy = LEGACY_COACH_TIERS[tierId];
+  if (legacy) return profile?.clientSlotLimit ?? legacy.clientSlots;
+  const newTier = COACH_TIERS.find(t => t.id === tierId) || COACH_TIERS[0];
+  const extras = profile?.extraSeats ?? 0;
+  return (profile?.clientSlotLimit ?? newTier.activeClientCap) + extras;
 }
 
 // Atomically reserve a slot and insert the coach-client relationship inside a
