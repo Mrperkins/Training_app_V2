@@ -485,6 +485,10 @@ export default function VideoCoach() {
   const [repCount, setRepCount] = useState(0);
   const [setCount, setSetCount] = useState(0);
   const [completedSets, setCompletedSets] = useState<{ reps: number }[]>([]);
+  const [guidedComplete, setGuidedComplete] = useState<{
+    durationMin: number; totalReps: number; totalVolume: number; setCount: number;
+  } | null>(null);
+  const completedSetsByPeRef = useRef<Map<number, { reps: number; weight: number }[]>>(new Map());
   const [currentPhase, setCurrentPhase] = useState<"up" | "down" | "neutral">("neutral");
   const [currentAngles, setCurrentAngles] = useState<JointAngles | null>(null);
   const [framingHint, setFramingHint] = useState<string | null>(null);
@@ -941,7 +945,7 @@ export default function VideoCoach() {
   // finishSet needs a stable ref because handleRepIncrement (created early) calls it.
   const finishSetRef = useRef<() => void>();
   const finishingRef = useRef(false);
-  finishSetRef.current = () => {
+  finishSetRef.current = async () => {
     if (finishingRef.current) return;
     finishingRef.current = true;
     setIsTracking(false);
@@ -976,16 +980,31 @@ export default function VideoCoach() {
       // there is no prior set anywhere for this program-exercise.
       const peId = currentGuidedStep.programExercise.id;
       const carriedWeight = lastWeightByPeRef.current.get(peId) ?? 0;
-      setLogMutation.mutate({
-        workoutLogId: guidedWorkoutLogId,
-        programExerciseId: peId,
-        exerciseId: currentGuidedStep.exercise.id,
-        setNumber: guidedSetsDoneThisStep + 1,
-        weight: carriedWeight,
-        reps,
-        rpe: currentGuidedStep.programExercise.rpe ?? 7,
-        completed: true,
-      });
+      // Await persistence before advancing/finalizing — matches the awaited
+      // saveSetMutation pattern in workout.tsx so we never advance past a
+      // failed write or finalize a workout missing its last set.
+      try {
+        await setLogMutation.mutateAsync({
+          workoutLogId: guidedWorkoutLogId,
+          programExerciseId: peId,
+          exerciseId: currentGuidedStep.exercise.id,
+          setNumber: guidedSetsDoneThisStep + 1,
+          weight: carriedWeight,
+          reps,
+          rpe: currentGuidedStep.programExercise.rpe ?? 7,
+          completed: true,
+        });
+      } catch {
+        toast({ title: "Couldn't save set", description: "Network error — set was not logged. Please retry.", variant: "destructive" });
+        finishCalledRef.current = false;
+        finishingRef.current = false;
+        return;
+      }
+
+      // Track for the end-of-workout summary so we can show duration + volume + reps.
+      const peLog = completedSetsByPeRef.current.get(peId) ?? [];
+      peLog.push({ reps, weight: carriedWeight });
+      completedSetsByPeRef.current.set(peId, peLog);
 
       const newSetsDone = guidedSetsDoneThisStep + 1;
       const lastSetOfExercise = newSetsDone >= currentGuidedStep.targetSets;
@@ -1023,11 +1042,29 @@ export default function VideoCoach() {
               queryClient.invalidateQueries({ queryKey: ["/api/active-program"] });
               queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
               queryClient.invalidateQueries({ queryKey: ["/api/workout-logs", guidedWorkoutLogId, "sets"] });
-              toast({ title: "Workout Complete!", description: "Great session! Keep pushing." });
             } catch (e) {
               toast({ title: "Couldn't finalize workout", description: "Your sets are saved. Open the workout tab to finish manually.", variant: "destructive" });
             }
-            setLocation("/workout");
+            // Compute summary stats from this session's tracked sets and render
+            // the in-page summary card instead of blind-navigating away — the
+            // workout is now in a finalised state on the server.
+            let totalReps = 0;
+            let totalVolume = 0;
+            let totalSets = 0;
+            completedSetsByPeRef.current.forEach(arr => {
+              for (const s of arr) {
+                totalReps += s.reps;
+                totalVolume += s.reps * s.weight;
+                totalSets += 1;
+              }
+            });
+            const durationMin = Math.max(1, Math.round((Date.now() - guidedStartTimeRef.current) / 60000));
+            setGuidedComplete({ durationMin, totalReps, totalVolume, setCount: totalSets });
+            // Stop the camera/pose loop now that the session is over.
+            try {
+              const stream = videoRef.current?.srcObject as MediaStream | null;
+              stream?.getTracks().forEach(t => t.stop());
+            } catch {}
           }, 1500);
         } else {
           // Advance to next exercise after a brief pause.
@@ -1098,6 +1135,45 @@ export default function VideoCoach() {
   const uniqueExercises = exercises
     ? Array.from(new Set(exercises.map(e => e.name))).sort()
     : [];
+
+  // ---------- Render: guided workout summary --------------------------------------------------
+
+  if (guidedComplete) {
+    return (
+      <div className="p-4 pb-24 max-w-lg mx-auto animate-fade-in-up" data-testid="screen-guided-summary">
+        <div className="space-y-1 pt-2 mb-6 text-center">
+          <p className="text-xs font-medium text-muted-foreground uppercase tracking-widest">Session Complete</p>
+          <h1 className="text-3xl font-extrabold tracking-tight" data-testid="text-summary-title">Workout Complete</h1>
+          <p className="text-sm text-muted-foreground">Great session — keep pushing.</p>
+        </div>
+        <Card className="overflow-hidden mb-4">
+          <CardContent className="p-6">
+            <div className="grid grid-cols-3 gap-4 text-center">
+              <div>
+                <p className="text-2xl font-extrabold tracking-tight" data-testid="text-summary-duration">{guidedComplete.durationMin}</p>
+                <p className="text-xs text-muted-foreground uppercase tracking-wider mt-1">Min</p>
+              </div>
+              <div>
+                <p className="text-2xl font-extrabold tracking-tight" data-testid="text-summary-volume">{guidedComplete.totalVolume.toLocaleString()}</p>
+                <p className="text-xs text-muted-foreground uppercase tracking-wider mt-1">Lbs</p>
+              </div>
+              <div>
+                <p className="text-2xl font-extrabold tracking-tight" data-testid="text-summary-reps">{guidedComplete.totalReps}</p>
+                <p className="text-xs text-muted-foreground uppercase tracking-wider mt-1">Reps</p>
+              </div>
+            </div>
+            <div className="mt-4 pt-4 border-t text-center">
+              <p className="text-sm text-muted-foreground" data-testid="text-summary-sets">{guidedComplete.setCount} sets logged</p>
+            </div>
+          </CardContent>
+        </Card>
+        <div className="flex gap-2">
+          <Button className="flex-1" onClick={() => setLocation("/")} data-testid="button-summary-home">Back to Home</Button>
+          <Button variant="outline" className="flex-1" onClick={() => setLocation("/workout")} data-testid="button-summary-workout">View Workout</Button>
+        </div>
+      </div>
+    );
+  }
 
   // ---------- Render: pre-camera --------------------------------------------------------------
 
