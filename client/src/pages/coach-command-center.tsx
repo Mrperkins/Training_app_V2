@@ -624,15 +624,26 @@ function SessionCard({
           )}
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 5, flexShrink: 0 }}>
-          {s.paymentStatus === "paid" && (
-            <span data-testid={`badge-coach-paid-${s.id}`} style={{
-              padding: "2px 7px", borderRadius: 4,
-              background: tint(C.emerald, 13), color: C.emerald,
-              fontSize: 9, fontWeight: 700, letterSpacing: "0.16em",
-              textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
-            }}>
-              PAID
-            </span>
+          {s.rateCents && s.rateCents > 0 && (
+            s.paymentStatus === "paid" ? (
+              <span data-testid={`badge-coach-paid-${s.id}`} style={{
+                padding: "2px 7px", borderRadius: 4,
+                background: tint(C.emerald, 13), color: C.emerald,
+                fontSize: 9, fontWeight: 700, letterSpacing: "0.16em",
+                textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+              }}>
+                PAID
+              </span>
+            ) : (
+              <span data-testid={`badge-coach-unpaid-${s.id}`} style={{
+                padding: "2px 7px", borderRadius: 4,
+                background: tint(C.amber, 13), color: C.amber,
+                fontSize: 9, fontWeight: 700, letterSpacing: "0.16em",
+                textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+              }}>
+                UNPAID
+              </span>
+            )
           )}
           <span style={{
             padding: "2px 7px", borderRadius: 4,

@@ -540,9 +540,9 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
           if (session.metadata?.kind === "coach_session") {
             const coachSessionId = session.metadata.coachSessionId ? parseInt(session.metadata.coachSessionId, 10) : null;
             if (!coachSessionId || isNaN(coachSessionId)) break;
-            const paymentIntentId = typeof session.payment_intent === "string"
-              ? session.payment_intent
-              : (session.payment_intent as any)?.id || null;
+            // payment_intent on a Checkout session is string | Stripe.PaymentIntent | null
+            const pi = session.payment_intent;
+            const paymentIntentId = !pi ? null : typeof pi === "string" ? pi : pi.id;
             await tx
               .update(coachSessions)
               .set({ paymentStatus: "paid", stripePaymentIntentId: paymentIntentId })

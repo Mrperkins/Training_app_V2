@@ -58,7 +58,8 @@ function SessionCard({ session }: { session: CoachSession }) {
   const statusColor = STATUS_COLORS[session.status] ?? C.t4;
   const statusLabel = STATUS_LABELS[session.status] ?? session.status;
   const isPaid = session.paymentStatus === "paid";
-  const needsPayment = session.rateCents && session.rateCents > 0 && !isPaid && session.status !== "declined";
+  const isUnpaid = session.paymentStatus === "unpaid" || session.paymentStatus == null;
+  const needsPayment = session.rateCents && session.rateCents > 0 && isUnpaid && session.status !== "declined";
 
   const payMutation = useMutation({
     mutationFn: async () => {

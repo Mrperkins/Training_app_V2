@@ -4371,9 +4371,6 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         return res.status(502).json({ message: result.message || "Payment not configured" });
       }
 
-      // Mark as payment pending so repeated checkout attempts are idempotent
-      await storage.updateCoachSession(id, { paymentStatus: "pending" });
-
       res.json({ url: result.url });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
