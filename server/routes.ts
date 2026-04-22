@@ -3468,18 +3468,39 @@ Use evidence-based exercise selection. Include compound movements first, then is
       const resetsAt = new Date(Date.now() + msUntilNextUtcMidnight()).toISOString();
 
       const newCount = await storage.incrementVideoCoachUsageIfUnderLimit(userId, usageDate, limit);
+      let overageCharged = false;
+      let remainingAfter: number;
       if (newCount === null) {
-        return res.status(429).json({
-          message: `Daily form-check limit reached (${limit}/day). Resets at midnight UTC.`,
-          dailyLimitReached: true,
-          limit,
-          used: limit,
-          remaining: 0,
-          resetsAt,
-          tier,
-        });
+        // Hit the per-tier daily cap. Elite + Lifetime can keep going via
+        // metered overage at $0.30/check — we add a Stripe invoice item per
+        // analysis so it bills with their next invoice (or end-of-cycle for
+        // lifetime customers via a dedicated end-of-month sweep).
+        const overageEligible = (tier === "elite" || tier === "lifetime") && !!profile?.stripeCustomerId;
+        if (!overageEligible) {
+          return res.status(429).json({
+            message: `Daily form-check limit reached (${limit}/day). Resets at midnight UTC.`,
+            dailyLimitReached: true,
+            limit, used: limit, remaining: 0, resetsAt, tier,
+          });
+        }
+        try {
+          const { recordVideoCoachOverage } = await import("./stripe-service");
+          await recordVideoCoachOverage(userId, profile!.stripeCustomerId!);
+          // Bump the local counter past the limit so the UI shows the true
+          // usage; we ignore the cap on the next insert by reusing the same
+          // row via a direct increment.
+          await storage.incrementVideoCoachUsageIfUnderLimit(userId, usageDate, Number.MAX_SAFE_INTEGER);
+          overageCharged = true;
+          remainingAfter = 0;
+        } catch (e: any) {
+          return res.status(429).json({
+            message: `Limit reached and overage billing failed: ${e.message}`,
+            dailyLimitReached: true, limit, used: limit, remaining: 0, resetsAt, tier,
+          });
+        }
+      } else {
+        remainingAfter = Math.max(0, limit - newCount);
       }
-      const remainingAfter = Math.max(0, limit - newCount);
 
       const prompt = `You are an expert strength coach analyzing a ${exercise} set of ${reps} reps from a video frame. Provide form feedback in JSON format with exactly these fields:
 - "analysis": A 2-3 sentence overall assessment of the lift technique
@@ -4201,9 +4222,22 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
 
       const existingProfile = await storage.getUserProfile(userId);
       if (!existingProfile) {
-        // Brand new user — apply the role they chose at login
+        // Brand new user — apply the role they chose at login. Athletes are
+        // auto-enrolled in a 14-day no-card Pro trial so the first session
+        // already has full Pro features unlocked. Trial expiry is enforced by
+        // `reconcileAthleteTier` in GET /api/subscription.
         const role = intent === "coach" ? "coach" : "athlete";
-        await storage.upsertUserProfile({ userId, role });
+        if (role === "athlete") {
+          const trialEndsAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+          await storage.upsertUserProfile({
+            userId, role,
+            subscriptionTier: "pro",
+            subscriptionStatus: "trialing",
+            trialEndsAt,
+          } as Parameters<typeof storage.upsertUserProfile>[0]);
+        } else {
+          await storage.upsertUserProfile({ userId, role });
+        }
         if (role === "coach") {
           return res.redirect("/coach");
         }

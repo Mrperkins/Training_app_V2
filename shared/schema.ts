@@ -956,7 +956,7 @@ export const ATHLETE_TIERS = [
   },
   {
     id: "starter", name: "Starter",
-    monthlyCents: 799, yearlyCents: 6900, lifetimeCents: null,
+    monthlyCents: 799, yearlyCents: 5900, lifetimeCents: null,
     blurb: "Adds nutrition logging + macro coaching for casual lifters.",
   },
   {

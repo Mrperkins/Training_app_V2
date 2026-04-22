@@ -50,7 +50,7 @@ const TIERS: TierCard[] = [
     id: "starter",
     name: "Starter",
     monthly: 7.99,
-    yearly: 69,
+    yearly: 59,
     description: "Smarter logging + nutrition for casual lifters.",
     features: [
       "Everything in Free",

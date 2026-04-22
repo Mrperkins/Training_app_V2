@@ -6,6 +6,7 @@ import {
   type TrainerTierId,
   ATHLETE_TIERS,
   type AthleteTierId,
+  VIDEO_COACH_OVERAGE_CENTS,
   coachProfiles,
   userProfiles,
   stripeProcessedEvents,
@@ -715,14 +716,11 @@ export async function resumeAthleteSubscription(userId: string): Promise<{ ok: b
   const subId = profile?.stripeSubscriptionId;
   if (stripe && subId) {
     try {
-      await stripe.subscriptions.update(subId, { pause_collection: "" as any });
+      // Passing `null` for `pause_collection` clears the pause and resumes
+      // invoicing immediately. Stripe's TS types accept `Stripe.Emptyable`.
+      await stripe.subscriptions.update(subId, { pause_collection: null });
     } catch (e: any) {
-      // Stripe SDK type quirk: passing null/empty resumes collection.
-      try {
-        await (stripe.subscriptions as any).update(subId, { pause_collection: null });
-      } catch (e2: any) {
-        return { ok: false, message: e2.message };
-      }
+      return { ok: false, message: e.message };
     }
   }
   await storage.updateAthleteBilling(userId, {
@@ -753,7 +751,12 @@ export async function applyAthleteRetentionDiscount(userId: string): Promise<{ o
       });
       couponId = c.id;
     }
-    await stripe.subscriptions.update(profile.stripeSubscriptionId, { coupon: couponId } as any);
+    // The modern Stripe API expects discounts as an array of {coupon} objects
+    // on subscription update; this is the typed replacement for the legacy
+    // top-level `coupon` field.
+    await stripe.subscriptions.update(profile.stripeSubscriptionId, {
+      discounts: [{ coupon: couponId }],
+    });
     return { ok: true };
   } catch (e: any) {
     return { ok: false, message: e.message };
@@ -780,6 +783,28 @@ export async function startAthleteTrial(userId: string): Promise<{ ok: boolean; 
     trialEndsAt,
   });
   return { ok: true, trialEndsAt };
+}
+
+/**
+ * Record a single AI Video Coach overage charge ($0.30) for an Elite or
+ * Lifetime user who exceeded their daily cap. We add a one-off invoice item
+ * to the customer; for Elite (subscription) it's swept onto the next monthly
+ * invoice automatically, and for Lifetime users (no subscription) the item
+ * accumulates on the customer for end-of-month manual invoicing.
+ *
+ * Throws on failure so the caller can short-circuit the analysis request
+ * rather than silently giving away free inferences.
+ */
+export async function recordVideoCoachOverage(userId: string, customerId: string): Promise<void> {
+  const stripe = await getStripe();
+  if (!stripe) throw new Error("Stripe not configured for overage billing");
+  await stripe.invoiceItems.create({
+    customer: customerId,
+    amount: VIDEO_COACH_OVERAGE_CENTS,
+    currency: "usd",
+    description: "AI Video Coach analysis (overage)",
+    metadata: { athleteUserId: userId, kind: "video_coach_overage" },
+  });
 }
 
 /**
