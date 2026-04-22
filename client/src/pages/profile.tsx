@@ -989,8 +989,9 @@ function CoachSection() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/me/role"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/profile"] });
       refetch();
-      toast({ title: "Coach mode activated! Head to the Coach tab to get started." });
+      setLocation("/coach/onboarding");
     },
     onError: () => toast({ title: "Failed to activate coach mode", variant: "destructive" }),
   });

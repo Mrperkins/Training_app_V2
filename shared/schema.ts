@@ -381,6 +381,9 @@ export const coachProfiles = pgTable("coach_profiles", {
   extraSeats: integer("extra_seats").notNull().default(0),
   // Grandfathered coaches keep their old plan until they manually upgrade.
   grandfatheredPricing: boolean("grandfathered_pricing").notNull().default(false),
+  // Onboarding wizard — false until the coach completes the 5-step flow.
+  // Set true for all existing coaches so they skip the wizard on next login.
+  onboardingComplete: boolean("onboarding_complete").notNull().default(false),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });

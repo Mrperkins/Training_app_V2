@@ -1,0 +1,598 @@
+import { useState, useEffect, type ReactNode } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { useLocation } from "wouter";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Form, FormControl, FormField, FormItem, FormMessage } from "@/components/ui/form";
+import { useToast } from "@/hooks/use-toast";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { C, Ic, tint } from "@/lib/volt";
+import { COACH_TIERS } from "@shared/schema";
+import { Check, Copy, ExternalLink, ChevronRight, ChevronLeft, Users, Zap, BarChart3, Megaphone, Brain, Video, AlertTriangle } from "lucide-react";
+
+const TOTAL_STEPS = 5;
+
+const brandSchema = z.object({
+  businessName: z.string().min(1, "Business name is required").max(80),
+  tagline: z.string().max(120).optional().or(z.literal("")),
+  slug: z
+    .string()
+    .min(2, "Minimum 2 characters")
+    .max(40)
+    .regex(/^[a-z0-9-]+$/, "Only lowercase letters, numbers, and hyphens")
+    .optional()
+    .or(z.literal("")),
+  bio: z.string().max(500).optional().or(z.literal("")),
+});
+type BrandForm = z.infer<typeof brandSchema>;
+
+function slugify(v: string) {
+  return v
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 40);
+}
+
+function ProgressBar({ step }: { step: number }) {
+  const pct = Math.round(((step - 1) / (TOTAL_STEPS - 1)) * 100);
+  return (
+    <div style={{ width: "100%", height: 2, background: C.ink4, position: "relative" }}>
+      <div
+        style={{
+          position: "absolute", left: 0, top: 0, bottom: 0,
+          width: `${pct}%`,
+          background: C.volt,
+          transition: "width 0.35s ease",
+        }}
+      />
+    </div>
+  );
+}
+
+function StepHeader({ step, title, sub }: { step: number; title: string; sub: string }) {
+  return (
+    <div style={{ padding: "0 0 20px" }}>
+      <div style={{ color: C.t4, fontSize: 11, fontWeight: 600, letterSpacing: 2.5, textTransform: "uppercase", fontFamily: "'Rajdhani',sans-serif", marginBottom: 6 }}>
+        Step {step} of {TOTAL_STEPS}
+      </div>
+      <h1 style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 28, fontWeight: 700, color: C.t1, letterSpacing: 1.5, margin: "0 0 6px" }}>
+        {title}
+      </h1>
+      <p style={{ color: C.t3, fontSize: 14, lineHeight: 1.5, margin: 0 }}>{sub}</p>
+    </div>
+  );
+}
+
+function NavRow({
+  onBack,
+  onNext,
+  nextLabel = "Next",
+  nextDisabled = false,
+  nextLoading = false,
+  skipLabel,
+  onSkip,
+}: {
+  onBack?: () => void;
+  onNext?: () => void;
+  nextLabel?: string;
+  nextDisabled?: boolean;
+  nextLoading?: boolean;
+  skipLabel?: string;
+  onSkip?: () => void;
+}) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", paddingTop: 24, gap: 12 }}>
+      <div>
+        {onBack && (
+          <button
+            onClick={onBack}
+            data-testid="button-onboarding-back"
+            style={{ background: "none", border: "none", color: C.t3, fontSize: 13, cursor: "pointer", padding: "8px 0", display: "flex", alignItems: "center", gap: 4 }}
+          >
+            <ChevronLeft size={14} /> Back
+          </button>
+        )}
+      </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        {skipLabel && onSkip && (
+          <button
+            onClick={onSkip}
+            data-testid="button-onboarding-skip"
+            style={{ background: "none", border: "none", color: C.t3, fontSize: 13, cursor: "pointer", padding: "8px 0" }}
+          >
+            {skipLabel}
+          </button>
+        )}
+        {onNext && (
+          <button
+            onClick={onNext}
+            disabled={nextDisabled || nextLoading}
+            data-testid="button-onboarding-next"
+            style={{
+              background: nextDisabled ? C.ink4 : C.volt,
+              color: nextDisabled ? C.t4 : "#000",
+              border: "none",
+              borderRadius: 6,
+              padding: "10px 22px",
+              fontSize: 13,
+              fontWeight: 700,
+              fontFamily: "'Rajdhani',sans-serif",
+              letterSpacing: 1.5,
+              textTransform: "uppercase",
+              cursor: nextDisabled ? "default" : "pointer",
+              display: "flex", alignItems: "center", gap: 6,
+              transition: "background 0.15s",
+            }}
+          >
+            {nextLoading ? "Saving…" : nextLabel}
+            {!nextLoading && <ChevronRight size={14} />}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function FeatureChip({ icon, label }: { icon: ReactNode; label: string }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderRadius: 8, border: `1px solid ${C.seam}`, background: C.ink3 }}>
+      {icon}
+      <span style={{ color: C.t2, fontSize: 13, fontFamily: "'DM Sans',sans-serif" }}>{label}</span>
+    </div>
+  );
+}
+
+function Step1Welcome({ onNext }: { onNext: () => void }) {
+  return (
+    <div>
+      <div style={{ textAlign: "center", padding: "24px 0 32px" }}>
+        <div style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 64, height: 64, borderRadius: 16, background: C.volt, marginBottom: 20 }}>
+          <Ic n="bolt" sz={32} col="#000" />
+        </div>
+        <h1 style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 32, fontWeight: 700, letterSpacing: 2, color: C.t1, margin: "0 0 8px" }}>
+          WELCOME TO VOLT COACH
+        </h1>
+        <p style={{ color: C.t3, fontSize: 14, lineHeight: 1.6, maxWidth: 340, margin: "0 auto" }}>
+          You're 5 quick steps away from running your coaching business like a pro. Let's get you set up.
+        </p>
+      </div>
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 32 }}>
+        <FeatureChip icon={<Brain size={16} color={C.volt} />} label="AI Daily Briefings — your roster summarised every morning" />
+        <FeatureChip icon={<Video size={16} color={C.volt} />} label="Form Audits — AI analysis on every client video" />
+        <FeatureChip icon={<AlertTriangle size={16} color={C.volt} />} label="Smart Triage — flag at-risk clients before they go quiet" />
+        <FeatureChip icon={<Megaphone size={16} color={C.volt} />} label="Broadcast — message your whole roster in one tap" />
+        <FeatureChip icon={<Users size={16} color={C.volt} />} label="Client Roster — track progress, assign programs, log payments" />
+      </div>
+
+      <button
+        onClick={onNext}
+        data-testid="button-onboarding-start"
+        style={{
+          width: "100%",
+          background: C.volt,
+          color: "#000",
+          border: "none",
+          borderRadius: 8,
+          padding: "14px",
+          fontSize: 15,
+          fontWeight: 700,
+          fontFamily: "'Rajdhani',sans-serif",
+          letterSpacing: 2,
+          textTransform: "uppercase",
+          cursor: "pointer",
+          display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
+        }}
+      >
+        Start Setup <ChevronRight size={16} />
+      </button>
+    </div>
+  );
+}
+
+function Step2Brand({ onBack, onNext }: { onBack: () => void; onNext: () => void }) {
+  const { toast } = useToast();
+  const { data: profile } = useQuery<{ businessName?: string | null; tagline?: string | null; slug?: string | null; bio?: string | null } | null>({
+    queryKey: ["/api/coach/profile"],
+  });
+
+  const form = useForm<BrandForm>({
+    resolver: zodResolver(brandSchema),
+    defaultValues: { businessName: "", tagline: "", slug: "", bio: "" },
+  });
+
+  useEffect(() => {
+    if (profile) {
+      form.reset({
+        businessName: profile.businessName || "",
+        tagline: profile.tagline || "",
+        slug: profile.slug || "",
+        bio: profile.bio || "",
+      });
+    }
+  }, [profile]);
+
+  const saveMutation = useMutation({
+    mutationFn: async (data: BrandForm) => {
+      const res = await apiRequest("PATCH", "/api/coach/profile", data);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/profile"] });
+      onNext();
+    },
+    onError: (e: any) => {
+      toast({ title: e?.message || "Failed to save brand", variant: "destructive" });
+    },
+  });
+
+  const businessName = form.watch("businessName");
+  useEffect(() => {
+    if (businessName && !form.getValues("slug")) {
+      form.setValue("slug", slugify(businessName), { shouldValidate: false });
+    }
+  }, [businessName]);
+
+  const fieldStyle = {
+    background: C.ink3,
+    border: `1px solid ${C.seam}`,
+    borderRadius: 6,
+    color: C.t1,
+    fontSize: 14,
+    padding: "10px 12px",
+    fontFamily: "'DM Sans',sans-serif",
+    width: "100%",
+    outline: "none",
+  };
+
+  const labelStyle = { color: C.t3, fontSize: 11, fontWeight: 600, letterSpacing: 2, textTransform: "uppercase" as const, fontFamily: "'Rajdhani',sans-serif", display: "block", marginBottom: 6 };
+
+  return (
+    <div>
+      <StepHeader step={2} title="Your Brand" sub="How clients will see your business. You can change this any time in Settings." />
+      <Form {...form}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <FormField
+            control={form.control}
+            name="businessName"
+            render={({ field }) => (
+              <FormItem>
+                <label style={labelStyle}>Business Name <span style={{ color: C.volt }}>*</span></label>
+                <FormControl>
+                  <Input {...field} placeholder="e.g. Peak Performance Coaching" data-testid="input-business-name" style={fieldStyle} />
+                </FormControl>
+                <FormMessage style={{ color: "#f87171", fontSize: 12 }} />
+              </FormItem>
+            )}
+          />
+          <FormField
+            control={form.control}
+            name="tagline"
+            render={({ field }) => (
+              <FormItem>
+                <label style={labelStyle}>Tagline <span style={{ color: C.t4 }}>(optional)</span></label>
+                <FormControl>
+                  <Input {...field} placeholder="e.g. Train smarter. Live stronger." data-testid="input-tagline" style={fieldStyle} />
+                </FormControl>
+                <FormMessage style={{ color: "#f87171", fontSize: 12 }} />
+              </FormItem>
+            )}
+          />
+          <FormField
+            control={form.control}
+            name="slug"
+            render={({ field }) => (
+              <FormItem>
+                <label style={labelStyle}>Public URL Slug <span style={{ color: C.t4 }}>(optional)</span></label>
+                <FormControl>
+                  <Input {...field} placeholder="e.g. peak-performance" data-testid="input-slug" style={fieldStyle} />
+                </FormControl>
+                {field.value && (
+                  <p style={{ color: C.t4, fontSize: 11, marginTop: 4 }}>
+                    Your landing page: <span style={{ color: C.t2 }}>volt.app/c/{field.value}</span>
+                  </p>
+                )}
+                <FormMessage style={{ color: "#f87171", fontSize: 12 }} />
+              </FormItem>
+            )}
+          />
+          <FormField
+            control={form.control}
+            name="bio"
+            render={({ field }) => (
+              <FormItem>
+                <label style={labelStyle}>Short Bio <span style={{ color: C.t4 }}>(optional)</span></label>
+                <FormControl>
+                  <Textarea
+                    {...field}
+                    placeholder="Tell clients what makes your coaching unique…"
+                    data-testid="input-bio"
+                    rows={3}
+                    style={{ ...fieldStyle, resize: "none" }}
+                  />
+                </FormControl>
+                <FormMessage style={{ color: "#f87171", fontSize: 12 }} />
+              </FormItem>
+            )}
+          />
+        </div>
+      </Form>
+      <NavRow
+        onBack={onBack}
+        onNext={form.handleSubmit((data) => saveMutation.mutate(data))}
+        nextLabel="Save & Continue"
+        nextLoading={saveMutation.isPending}
+        nextDisabled={!form.formState.isValid && form.formState.isSubmitted}
+      />
+    </div>
+  );
+}
+
+function Step3Plan({ onBack, onNext }: { onBack: () => void; onNext: () => void }) {
+  const [, setLocation] = useLocation();
+
+  return (
+    <div>
+      <StepHeader step={3} title="Choose Your Plan" sub="Start free with Solo (5 clients). Upgrade any time from Coach Settings → Billing." />
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 8 }}>
+        {COACH_TIERS.map((t) => {
+          const monthly = (t.monthlyCents / 100).toFixed(0);
+          const isPopular = (t as any).popular;
+          return (
+            <div
+              key={t.id}
+              data-testid={`card-onboarding-tier-${t.id}`}
+              style={{
+                border: isPopular ? `1px solid ${tint(C.volt, 50)}` : `1px solid ${C.seam}`,
+                borderRadius: 8,
+                padding: "14px 16px",
+                background: isPopular ? tint(C.ink, 93) : C.ink3,
+                position: "relative",
+              }}
+            >
+              {isPopular && (
+                <span style={{ position: "absolute", top: -1, right: 14, background: C.volt, color: "#000", fontSize: 9, fontWeight: 800, letterSpacing: 1.8, textTransform: "uppercase", padding: "2px 8px", borderRadius: "0 0 4px 4px", fontFamily: "'Rajdhani',sans-serif" }}>
+                  Popular
+                </span>
+              )}
+              <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 16, fontWeight: 700, color: C.t1, letterSpacing: 1, marginBottom: 4 }}>
+                    {t.name}
+                  </div>
+                  <div style={{ color: C.t3, fontSize: 12, lineHeight: 1.5 }}>{t.blurb}</div>
+                </div>
+                <div style={{ textAlign: "right", flexShrink: 0 }}>
+                  <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 18, fontWeight: 700, color: t.id === "solo" ? C.t2 : C.volt }}>
+                    ${monthly}
+                    <span style={{ fontSize: 11, fontWeight: 400, color: C.t4 }}>/mo</span>
+                  </div>
+                  <div style={{ color: C.t4, fontSize: 11 }}>
+                    {t.activeClientCap === 5 && t.id === "solo" ? "Free tier" : `${t.activeClientCap} clients`}
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <NavRow
+        onBack={onBack}
+        onNext={() => {
+          setLocation("/coach/billing");
+        }}
+        nextLabel="View Plans & Upgrade"
+        skipLabel="Skip — start free"
+        onSkip={onNext}
+      />
+    </div>
+  );
+}
+
+function Step4Invite({ onBack, onNext }: { onBack: () => void; onNext: () => void }) {
+  const { toast } = useToast();
+  const [invite, setInvite] = useState<{ token: string } | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const inviteMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/coach/invite");
+      return res.json();
+    },
+    onSuccess: (data) => setInvite(data),
+    onError: () => toast({ title: "Could not generate invite link", variant: "destructive" }),
+  });
+
+  const inviteUrl = invite ? `${window.location.origin}/join/${invite.token}` : "";
+
+  function copyLink() {
+    if (!inviteUrl) return;
+    navigator.clipboard.writeText(inviteUrl).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    });
+  }
+
+  return (
+    <div>
+      <StepHeader step={4} title="Invite Your First Client" sub="Share a unique invite link. Clients click it, sign up, and land straight on your roster." />
+
+      {!invite ? (
+        <button
+          onClick={() => inviteMutation.mutate()}
+          disabled={inviteMutation.isPending}
+          data-testid="button-generate-invite"
+          style={{
+            width: "100%",
+            background: C.volt,
+            color: "#000",
+            border: "none",
+            borderRadius: 8,
+            padding: "14px",
+            fontSize: 14,
+            fontWeight: 700,
+            fontFamily: "'Rajdhani',sans-serif",
+            letterSpacing: 1.8,
+            textTransform: "uppercase",
+            cursor: inviteMutation.isPending ? "default" : "pointer",
+            marginBottom: 8,
+          }}
+        >
+          {inviteMutation.isPending ? "Generating…" : "Generate Invite Link"}
+        </button>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "12px 14px", borderRadius: 8, border: `1px solid ${C.seam}`, background: C.ink3 }}>
+            <span style={{ flex: 1, color: C.t2, fontSize: 12, fontFamily: "'DM Sans',sans-serif", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} data-testid="text-invite-url">
+              {inviteUrl}
+            </span>
+            <button
+              onClick={copyLink}
+              data-testid="button-copy-invite"
+              style={{ background: "none", border: "none", cursor: "pointer", color: copied ? C.volt : C.t3, display: "flex", alignItems: "center", gap: 4, flexShrink: 0, padding: 0 }}
+            >
+              {copied ? <Check size={14} /> : <Copy size={14} />}
+              <span style={{ fontSize: 12, fontWeight: 600, fontFamily: "'DM Sans',sans-serif" }}>{copied ? "Copied!" : "Copy"}</span>
+            </button>
+          </div>
+          <p style={{ color: C.t4, fontSize: 12, margin: 0 }}>
+            Link expires in 7 days. You can generate more links from the Connections page.
+          </p>
+        </div>
+      )}
+
+      <NavRow
+        onBack={onBack}
+        onNext={invite ? onNext : undefined}
+        nextLabel="Continue"
+        skipLabel="Skip for now"
+        onSkip={onNext}
+      />
+    </div>
+  );
+}
+
+function Step5Live({ onBack, onFinish, finishing }: { onBack: () => void; onFinish: () => void; finishing: boolean }) {
+  return (
+    <div>
+      <div style={{ textAlign: "center", padding: "24px 0 28px" }}>
+        <div style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 64, height: 64, borderRadius: "50%", border: `2px solid ${C.volt}`, marginBottom: 20 }}>
+          <Check size={28} color={C.volt} strokeWidth={2.5} />
+        </div>
+        <h1 style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 30, fontWeight: 700, letterSpacing: 2, color: C.t1, margin: "0 0 8px" }}>
+          YOU'RE LIVE
+        </h1>
+        <p style={{ color: C.t3, fontSize: 14, lineHeight: 1.6, maxWidth: 320, margin: "0 auto" }}>
+          Your VOLT Coach account is ready. Here's what to do next:
+        </p>
+      </div>
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 28 }}>
+        {[
+          { icon: <Zap size={16} color={C.volt} />, label: "Check your AI Daily Briefing every morning", href: "/coach" },
+          { icon: <Users size={16} color={C.volt} />, label: "View your client roster", href: "/coach/roster" },
+          { icon: <BarChart3 size={16} color={C.volt} />, label: "Review incoming form audits", href: "/coach/form-audit" },
+          { icon: <Megaphone size={16} color={C.volt} />, label: "Send your first broadcast", href: "/coach/broadcast" },
+        ].map((item) => (
+          <a
+            key={item.href}
+            href={item.href}
+            data-testid={`link-live-${item.href.replace(/\//g, "-")}`}
+            style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", borderRadius: 8, border: `1px solid ${C.seam}`, background: C.ink3, textDecoration: "none" }}
+          >
+            {item.icon}
+            <span style={{ flex: 1, color: C.t2, fontSize: 13, fontFamily: "'DM Sans',sans-serif" }}>{item.label}</span>
+            <ExternalLink size={12} color={C.t4} />
+          </a>
+        ))}
+      </div>
+
+      <button
+        onClick={onFinish}
+        disabled={finishing}
+        data-testid="button-open-dashboard"
+        style={{
+          width: "100%",
+          background: C.volt,
+          color: "#000",
+          border: "none",
+          borderRadius: 8,
+          padding: "14px",
+          fontSize: 15,
+          fontWeight: 700,
+          fontFamily: "'Rajdhani',sans-serif",
+          letterSpacing: 2,
+          textTransform: "uppercase",
+          cursor: finishing ? "default" : "pointer",
+          display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
+        }}
+      >
+        {finishing ? "Setting up…" : "Open Command Center"}
+        {!finishing && <ChevronRight size={16} />}
+      </button>
+
+      <div style={{ paddingTop: 12, textAlign: "center" }}>
+        <button
+          onClick={onBack}
+          style={{ background: "none", border: "none", color: C.t4, fontSize: 12, cursor: "pointer" }}
+        >
+          Go back
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export default function CoachOnboarding() {
+  const [step, setStep] = useState(1);
+  const [, setLocation] = useLocation();
+  const { toast } = useToast();
+
+  const finishMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("PATCH", "/api/coach/onboarding-complete");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/profile"] });
+      setLocation("/coach");
+    },
+    onError: () => {
+      toast({ title: "Could not save progress — please try again", variant: "destructive" });
+    },
+  });
+
+  function next() { setStep((s) => Math.min(s + 1, TOTAL_STEPS)); }
+  function back() { setStep((s) => Math.max(s - 1, 1)); }
+
+  return (
+    <div
+      className="min-h-screen"
+      style={{ background: C.ink, color: C.t1, display: "flex", flexDirection: "column" }}
+      data-testid="page-coach-onboarding"
+    >
+      <ProgressBar step={step} />
+
+      <div style={{ flex: 1, maxWidth: 480, width: "100%", margin: "0 auto", padding: "24px 20px 40px" }}>
+        {step === 1 && <Step1Welcome onNext={next} />}
+        {step === 2 && <Step2Brand onBack={back} onNext={next} />}
+        {step === 3 && <Step3Plan onBack={back} onNext={next} />}
+        {step === 4 && <Step4Invite onBack={back} onNext={next} />}
+        {step === 5 && (
+          <Step5Live
+            onBack={back}
+            onFinish={() => finishMutation.mutate()}
+            finishing={finishMutation.isPending}
+          />
+        )}
+      </div>
+    </div>
+  );
+}

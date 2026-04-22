@@ -136,7 +136,9 @@ export async function registerRoutes(
     }
     const existingCoach = await storage.getCoachProfile(DEV_USER_ID);
     if (!existingCoach) {
-      await storage.upsertCoachProfile({ coachUserId: DEV_USER_ID, businessName: "VOLT Demo Coaching", bio: "Dev test coach account" });
+      await storage.upsertCoachProfile({ coachUserId: DEV_USER_ID, businessName: "VOLT Demo Coaching", bio: "Dev test coach account", onboardingComplete: true });
+    } else if (!existingCoach.onboardingComplete) {
+      await storage.upsertCoachProfile({ coachUserId: DEV_USER_ID, onboardingComplete: true });
     }
     console.log("[dev] Dev user seeded:", DEV_USER_ID);
 
@@ -3979,6 +3981,18 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       if (e.code === "23505" && e.constraint?.includes("slug")) {
         return res.status(409).json({ message: "That URL slug is already taken. Please choose a different one." });
       }
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.patch("/api/coach/onboarding-complete", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const userProfile = await storage.getUserProfile(userId);
+      if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const profile = await storage.upsertCoachProfile({ coachUserId: userId, onboardingComplete: true });
+      res.json(profile);
+    } catch (e: any) {
       res.status(500).json({ message: e.message });
     }
   });

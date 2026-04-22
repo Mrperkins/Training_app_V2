@@ -72,6 +72,7 @@ import LoginChoice from "@/pages/login-choice";
 import AssessmentsPage from "@/pages/assessments";
 import CoachMigration from "@/pages/coach-migration";
 import MigrateLanding from "@/pages/migrate-landing";
+import CoachOnboarding from "@/pages/coach-onboarding";
 import { BrandingProvider } from "@/lib/branding";
 import { useEffect, ElementType, useState } from "react";
 import { CoachSlideMenu } from "@/components/coach-slide-menu";
@@ -141,6 +142,7 @@ function Router() {
       <Route path="/coach/client/:clientId" component={CoachClientDetail} />
       <Route path="/coach/report/:reportId" component={CoachAiReport} />
       <Route path="/coach/migration" component={CoachMigration} />
+      <Route path="/coach/onboarding" component={CoachOnboarding} />
       <Route path="/m/:token" component={MigrateLanding} />
       <Route path="/join/:token" component={JoinInvite} />
       <Route path="/c/:slug" component={CoachLanding} />
@@ -389,11 +391,30 @@ function CoachAppShell({
   const [location, setLocation] = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
 
+  const { data: coachProfile } = useQuery<{ onboardingComplete?: boolean } | null>({
+    queryKey: ["/api/coach/profile"],
+    staleTime: 60 * 1000,
+  });
+
   useEffect(() => {
     if (location === "/") setLocation("/coach");
   }, []); // Only on initial mount — coaches can navigate back to / freely
 
-  const hideHeader = location === "/workout";
+  // Redirect coaches who haven't finished the wizard yet.
+  useEffect(() => {
+    if (
+      coachProfile !== undefined &&
+      coachProfile !== null &&
+      coachProfile.onboardingComplete === false &&
+      location !== "/coach/onboarding"
+    ) {
+      setLocation("/coach/onboarding");
+    }
+  }, [coachProfile, location]);
+
+  const isOnboarding = location === "/coach/onboarding";
+  const hideHeader = location === "/workout" || isOnboarding;
+  const hideNav = isOnboarding;
 
   return (
     <div className="min-h-screen" style={{ background: C.ink, color: C.t1 }}>
@@ -409,13 +430,13 @@ function CoachAppShell({
           <CoachHeader user={user} onMenu={() => setMenuOpen(true)} />
         </header>
       )}
-      <main className="pb-20">
+      <main className={hideNav ? "" : "pb-20"}>
         <ErrorBoundary>
           <Router />
         </ErrorBoundary>
       </main>
-      <CoachBottomNav />
-      <CoachSlideMenu open={menuOpen} onClose={() => setMenuOpen(false)} />
+      {!hideNav && <CoachBottomNav />}
+      {!hideNav && <CoachSlideMenu open={menuOpen} onClose={() => setMenuOpen(false)} />}
       <PWAInstallPrompt />
     </div>
   );
