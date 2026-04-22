@@ -572,6 +572,8 @@ export default function Landing() {
           .feat-phone { order: -1; }
           .path-grid  { grid-template-columns: repeat(2,1fr) !important; }
           .price-grid { grid-template-columns: 1fr !important; }
+        }
+        @media (max-width: 640px) {
           .mode-grid  { grid-template-columns: 1fr !important; }
         }
         @media (max-width: 480px) {
@@ -833,7 +835,7 @@ export default function Landing() {
       </section>
 
       {/* AFFILIATE TEASER */}
-      <section id="affiliate" style={{ padding: "80px 28px", borderTop: "1px solid rgba(255,255,255,0.05)", background: "linear-gradient(180deg,#000,#040300)" }}>
+      <section style={{ padding: "80px 28px", borderTop: "1px solid rgba(255,255,255,0.05)", background: "linear-gradient(180deg,#000,#040300)" }}>
         <div style={{ maxWidth: 1100, margin: "0 auto" }}>
           <Reveal>
             <div style={{ textAlign: "center" }}>
