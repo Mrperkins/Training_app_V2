@@ -270,6 +270,10 @@ export const VIDEO_COACH_DEFAULT_DAILY_LIMIT = 10;
 // Per-extra-check overage in cents charged to Elite users who exceed their
 // daily cap. Surfaced by the billing UI so users can opt in.
 export const VIDEO_COACH_OVERAGE_CENTS = 30;
+// Rough OpenAI vision spend per AI form-check call. Used to estimate roster
+// cost on the coach AI usage dashboard so coaches can spot abuse before the
+// month-end bill lands. Adjust as model pricing shifts.
+export const VIDEO_COACH_COST_PER_CHECK_CENTS = 4;
 
 export const progressPhotos = pgTable("progress_photos", {
   id: serial("id").primaryKey(),

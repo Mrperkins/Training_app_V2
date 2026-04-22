@@ -1,5 +1,5 @@
 import { db } from "./db";
-import { eq, and, desc, inArray, sql, or } from "drizzle-orm";
+import { eq, and, desc, inArray, sql, or, gte } from "drizzle-orm";
 import {
   exercises, programs, programWorkouts, programExercises,
   userPrograms, workoutLogs, setLogs, bodyComposition, dailyCheckIns,
@@ -55,6 +55,7 @@ import {
   videoAudits,
   type VideoAudit, type InsertVideoAudit,
   videoCoachUsage,
+  type VideoCoachUsage,
   wearableConnections, biometrics, billingDunningEvents,
   type WearableConnection, type InsertWearableConnection,
   type Biometric, type InsertBiometric,
@@ -168,6 +169,14 @@ export interface IStorage {
   getVideoCoachUsageCount(userId: string, usageDate: string): Promise<number>;
   hasVideoCoachUsageHistory(userId: string): Promise<boolean>;
   incrementVideoCoachUsageIfUnderLimit(userId: string, usageDate: string, limit: number): Promise<number | null>;
+  // Aggregate per-day video-coach usage rows for a set of users since the
+  // given date (inclusive, YYYY-MM-DD UTC). Used by the coach roster usage
+  // dashboard to roll up last-7-days counts and cap-hit days.
+  getVideoCoachUsageForUsersSince(userIds: string[], sinceDate: string): Promise<VideoCoachUsage[]>;
+  // All-users variant for the admin view of the AI usage dashboard. Returns
+  // every video_coach_usage row with usageDate >= sinceDate, regardless of
+  // coach assignment, so platform admins can spot abuse outside any roster.
+  getAllVideoCoachUsageSince(sinceDate: string): Promise<VideoCoachUsage[]>;
 
   getExerciseSwaps(userProgramId: number, userId: string): Promise<ExerciseSwap[]>;
   createExerciseSwap(data: InsertExerciseSwap): Promise<ExerciseSwap>;
@@ -820,6 +829,20 @@ export class DatabaseStorage implements IStorage {
       })
       .returning({ count: videoCoachUsage.count });
     return rows[0]?.count ?? null;
+  }
+
+  async getVideoCoachUsageForUsersSince(userIds: string[], sinceDate: string): Promise<VideoCoachUsage[]> {
+    if (userIds.length === 0) return [];
+    return db.select().from(videoCoachUsage)
+      .where(and(
+        inArray(videoCoachUsage.userId, userIds),
+        gte(videoCoachUsage.usageDate, sinceDate),
+      ));
+  }
+
+  async getAllVideoCoachUsageSince(sinceDate: string): Promise<VideoCoachUsage[]> {
+    return db.select().from(videoCoachUsage)
+      .where(gte(videoCoachUsage.usageDate, sinceDate));
   }
 
   async getExerciseSwaps(userProgramId: number, userId: string): Promise<ExerciseSwap[]> {

@@ -5,7 +5,7 @@ import { type Server } from "http";
 import { storage } from "./storage";
 import { seedDatabase } from "./seed";
 import { seedDummyClients, seedDevPayments } from "./seed-dev-clients";
-import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, type ProgressionSuggestion, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT } from "@shared/schema";
+import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, type ProgressionSuggestion, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS } from "@shared/schema";
 import { openai } from "./replit_integrations/image/client";
 import Anthropic from "@anthropic-ai/sdk";
 
@@ -4113,6 +4113,110 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         return { ...c, lastWorkout, programName, totalWorkouts: workoutLogs.length, displayName, avatarUrl, pathway, latestAdaptation };
       }));
       res.json(enriched);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Roster-wide AI form-check usage rollup. Powers the coach AI usage page so
+  // coaches/admins can spot abusive accounts and roughly forecast OpenAI spend
+  // before the bill lands. Aggregates the per-user daily counters captured by
+  // /api/video-coach/analyze. Days are UTC (matching the daily cap reset).
+  //
+  // Authz scopes:
+  //   • role === "coach"  → restricted to that coach's roster (coach_clients).
+  //   • platform admin    → all users with usage in the window, regardless of
+  //                         coach assignment. Reuses the AFFILIATE_ADMIN_USERS
+  //                         env-var allowlist (the only platform-admin signal
+  //                         we have today). Surfaces `scope: "admin"` so the
+  //                         UI can label the view.
+  app.get("/api/coach/video-coach-usage", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const userProfile = await storage.getUserProfile(userId);
+      const { isAffiliateAdmin } = await import("./affiliate-service");
+      const isAdmin = isAffiliateAdmin(userId);
+      const isCoach = userProfile?.role === "coach";
+      if (!isCoach && !isAdmin) {
+        return res.status(403).json({ message: "Coach or admin access required" });
+      }
+
+      // Window: trailing 7 days inclusive of today (UTC).
+      const days = 7;
+      const today = new Date();
+      const windowDates: string[] = [];
+      for (let i = days - 1; i >= 0; i--) {
+        const d = new Date(today);
+        d.setUTCDate(d.getUTCDate() - i);
+        windowDates.push(getUtcDateString(d));
+      }
+      const sinceDate = windowDates[0];
+
+      // Resolve the set of users to summarize and pull usage rows for them.
+      // Admin privileges take precedence so a user who is both allowlisted
+      // admin AND a coach still gets the global firehose (otherwise platform
+      // admins who happen to coach would silently get under-scoped data).
+      let userIds: string[];
+      let usageRows: Awaited<ReturnType<typeof storage.getAllVideoCoachUsageSince>>;
+      if (isAdmin) {
+        usageRows = await storage.getAllVideoCoachUsageSince(sinceDate);
+        userIds = Array.from(new Set(usageRows.map(r => r.userId)));
+      } else {
+        const clients = await storage.getCoachClients(userId);
+        userIds = clients.map(c => c.clientUserId);
+        usageRows = await storage.getVideoCoachUsageForUsersSince(userIds, sinceDate);
+      }
+
+      // Bucket usage rows by user.
+      const byUser = new Map<string, Map<string, number>>();
+      for (const row of usageRows) {
+        let m = byUser.get(row.userId);
+        if (!m) { m = new Map(); byUser.set(row.userId, m); }
+        m.set(row.usageDate, row.count);
+      }
+
+      const enriched = await Promise.all(userIds.map(async (clientUserId) => {
+        const [clientUser, clientProfile] = await Promise.all([
+          authStorage.getUser(clientUserId),
+          storage.getUserProfile(clientUserId),
+        ]);
+        const tier = clientProfile?.subscriptionTier || "free";
+        const dailyLimit = VIDEO_COACH_DAILY_LIMITS[tier] ?? VIDEO_COACH_DEFAULT_DAILY_LIMIT;
+        const dayMap = byUser.get(clientUserId) || new Map<string, number>();
+        const dayBuckets = windowDates.map(date => {
+          const count = dayMap.get(date) ?? 0;
+          return { date, count, atCap: count >= dailyLimit };
+        });
+        const last7Days = dayBuckets.reduce((sum, d) => sum + d.count, 0);
+        const capHits = dayBuckets.filter(d => d.atCap && d.count > 0).length;
+        const estimatedCostCents = last7Days * VIDEO_COACH_COST_PER_CHECK_CENTS;
+        const displayName = clientProfile?.name ||
+          (clientUser?.firstName ? `${clientUser.firstName} ${clientUser.lastName || ""}`.trim() : null) ||
+          clientUser?.email || clientUserId;
+        return {
+          clientUserId,
+          displayName,
+          avatarUrl: clientUser?.profileImageUrl || null,
+          tier,
+          dailyLimit,
+          last7Days,
+          capHits,
+          estimatedCostCents,
+          days: dayBuckets,
+        };
+      }));
+
+      const totalUsage = enriched.reduce((s, c) => s + c.last7Days, 0);
+      const totalEstimatedCostCents = totalUsage * VIDEO_COACH_COST_PER_CHECK_CENTS;
+      res.json({
+        scope: isAdmin ? "admin" : "coach",
+        windowDays: days,
+        sinceDate,
+        costPerCheckCents: VIDEO_COACH_COST_PER_CHECK_CENTS,
+        totalUsage,
+        totalEstimatedCostCents,
+        clients: enriched,
+      });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }
