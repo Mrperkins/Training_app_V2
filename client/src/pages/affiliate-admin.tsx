@@ -65,7 +65,10 @@ export default function AffiliateAdminPage() {
       const r = await apiRequest("POST", "/api/affiliate/admin/run-payouts");
       return r.json();
     },
-    onSuccess: (j) => toast({ title: "Payout sweep complete", description: `Paid: ${j?.paid ?? 0}, Skipped: ${j?.skipped ?? 0}` }),
+    onSuccess: (j) => toast({
+      title: "Payout sweep complete",
+      description: `Processed: ${j?.processed ?? 0} ($${(((j?.transferredCents ?? 0) / 100) || 0).toFixed(2)}), Skipped: ${j?.skipped ?? 0}, Errors: ${j?.errors ?? 0}`,
+    }),
     onError: (e: any) => toast({ title: "Sweep failed", description: e.message, variant: "destructive" }),
   });
 

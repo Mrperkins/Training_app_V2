@@ -9,6 +9,8 @@ import {
   affiliatePayouts,
   pendingAttributions,
   referralClicks,
+  userProfiles,
+  coachProfiles,
   AFFILIATE_TIERS,
   AFFILIATE_COOKIE_DAYS,
   AFFILIATE_CLAWBACK_DAYS,
@@ -315,10 +317,25 @@ function tierForCount(count: number, vetted: boolean): AffiliateTierId {
 export async function refreshAffiliateAggregates(affiliateId: number): Promise<void> {
   const [a] = await db.select().from(affiliates).where(eq(affiliates.id, affiliateId)).limit(1);
   if (!a) return;
-  const [{ count: activeCount }] = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(attributedSignups)
-    .where(and(eq(attributedSignups.affiliateId, affiliateId), eq(attributedSignups.active, true)));
+  // Active = referred user currently has a paid subscription. We derive
+  // this from billing state (athlete subscriptionStatus or coach
+  // billingStatus = 'active' or 'trialing') rather than the durable
+  // attributed_signups.active flag, so tier promotion correctly tracks
+  // *currently subscribed* referrals — not lifetime-attributed ones.
+  // Attribution itself remains durable (so re-subscriptions still earn
+  // commissions); this query only governs the activeReferralCount metric
+  // and tier auto-promotion.
+  const [{ count: activeCount }] = await db.execute<{ count: number }>(sql`
+    SELECT COUNT(DISTINCT s.referred_user_id)::int AS count
+    FROM ${attributedSignups} s
+    LEFT JOIN ${userProfiles} up ON up.user_id = s.referred_user_id
+    LEFT JOIN ${coachProfiles} cp ON cp.user_id = s.referred_user_id
+    WHERE s.affiliate_id = ${affiliateId}
+      AND (
+        up.subscription_status IN ('active', 'trialing')
+        OR cp.billing_status IN ('active', 'trialing')
+      )
+  `).then((r: any) => (r.rows ?? r));
   const [{ pending, paid, total }] = await db
     .select({
       pending: sql<number>`coalesce(sum(case when status = 'pending' then amount_cents else 0 end), 0)::int`,
