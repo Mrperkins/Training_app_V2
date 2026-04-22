@@ -104,6 +104,7 @@ app.use((req, res, next) => {
       import("./supplement-correlation").then(m => m.startSupplementCorrelationScheduler(7 * 24 * 60 * 60 * 1000)).catch(e => log(`supplement-correlation bootstrap failed: ${e.message}`));
       import("./wearables-service").then(m => m.startWearablePoller()).catch(e => log(`wearables bootstrap failed: ${e.message}`));
       import("./stripe-service").then(m => m.startDunningScheduler()).catch(e => log(`dunning bootstrap failed: ${e.message}`));
+      import("./affiliate-service").then(m => m.startAffiliatePayoutScheduler()).catch(e => log(`affiliate bootstrap failed: ${e.message}`));
     },
   );
 })();

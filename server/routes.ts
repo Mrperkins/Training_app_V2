@@ -1,5 +1,6 @@
 import type { Express } from "express";
 import express from "express";
+import crypto from "crypto";
 import { type Server } from "http";
 import { storage } from "./storage";
 import { seedDatabase } from "./seed";
@@ -6310,6 +6311,129 @@ async function registerWearableAndBillingRoutes(
       res.json(result);
     } catch (e: any) {
       res.status(500).json({ message: e.message });
+    }
+  });
+
+  // ── Affiliate program ───────────────────────────────────────────────────────
+  // Public referral landing: sets attribution cookie + records click, then
+  // redirects to the right onboarding surface.
+  app.get("/r/:code", async (req, res) => {
+    try {
+      const code = String(req.params.code || "").trim();
+      // Whitelist code shape so the redirect can never be coerced into an
+      // open-redirect (e.g. `//evil.com`) via path traversal or unicode.
+      if (!code || !/^[A-Z0-9-]{3,32}$/.test(code)) return res.redirect("/");
+      const aff = await import("./affiliate-service");
+      const ipHash = req.ip ? crypto.createHash("sha256").update(req.ip).digest("hex").slice(0, 32) : undefined;
+      const click = await aff.recordReferralClick({
+        code,
+        ipHash,
+        userAgent: req.get("user-agent") || undefined,
+        landingPath: req.originalUrl,
+        referer: req.get("referer") || undefined,
+      });
+      const sessionId = (req as any).sessionID as string | undefined;
+      if (sessionId && click.affiliate) {
+        await aff.setPendingAttribution(sessionId, code);
+      }
+      // Pass the code through to checkout via querystring so the client can
+      // also persist it locally (defense in depth — not all browsers send our
+      // session cookie back during the OAuth dance).
+      res.redirect(`/?ref=${encodeURIComponent(code)}`);
+    } catch (e: any) {
+      res.redirect("/");
+    }
+  });
+
+  // Affiliate dashboard data for the signed-in user.
+  app.get("/api/affiliate/me", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const aff = await import("./affiliate-service");
+      // Lazy-create the affiliate row so any signed-in user can view their
+      // dashboard the moment they land — even before their first paid
+      // invoice triggers the auto-enroll path.
+      const user = await authStorage.getUser(userId);
+      const display = user?.firstName || user?.email?.split("@")[0] || userId.slice(0, 6);
+      const coachProfile = await storage.getCoachProfile(userId);
+      await aff.ensureAffiliate({ userId, displayName: display, isCoach: !!coachProfile });
+      const data = await aff.getAffiliateDashboard(userId);
+      res.json(data);
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // Resolve any pending attribution for the current session → first authed
+  // request after the OAuth round trip. Idempotent.
+  app.post("/api/affiliate/resolve", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const sessionId = (req as any).sessionID as string | null;
+      const code = (req.body?.code as string | undefined)?.trim();
+      const aff = await import("./affiliate-service");
+      if (code) await aff.attributeUserToCode({ userId, code });
+      await aff.resolvePendingAttribution({ userId, sessionId });
+      res.json({ ok: true });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // Begin Stripe Connect Express onboarding.
+  app.post("/api/affiliate/connect", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const aff = await import("./affiliate-service");
+      const a = await storage.getAffiliateByUserId(userId);
+      if (!a) return res.status(400).json({ error: "Affiliate row not initialized" });
+      const user = await storage.getUser(userId);
+      const origin = `${req.protocol}://${req.get("host")}`;
+      const link = await aff.createConnectOnboardingLink({
+        userId, affiliateId: a.id, email: user?.email || null, origin,
+      });
+      if (!link.url) return res.status(503).json({ error: link.message || "Stripe Connect unavailable" });
+      res.json({ url: link.url });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // Stripe Connect callback — sync the latest payouts_enabled flag.
+  app.post("/api/affiliate/connect/sync", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const aff = await import("./affiliate-service");
+      const a = await storage.getAffiliateByUserId(userId);
+      if (!a) return res.status(404).json({ error: "Not found" });
+      await aff.syncConnectStatus(a.id);
+      const fresh = await storage.getAffiliateByUserId(userId);
+      res.json({ affiliate: fresh });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // Admin-only: list all affiliates + manual payout trigger.
+  app.get("/api/affiliate/admin/list", isAuthenticated, async (req, res) => {
+    try {
+      const aff = await import("./affiliate-service");
+      if (!aff.isAffiliateAdmin(getUserId(req))) return res.status(403).json({ error: "Forbidden" });
+      const list = await storage.listAffiliates({ limit: 500 });
+      res.json({ affiliates: list });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post("/api/affiliate/admin/run-payouts", isAuthenticated, async (req, res) => {
+    try {
+      const aff = await import("./affiliate-service");
+      if (!aff.isAffiliateAdmin(getUserId(req))) return res.status(403).json({ error: "Forbidden" });
+      const result = await aff.runMonthlyPayouts();
+      res.json(result);
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
     }
   });
 

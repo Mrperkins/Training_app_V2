@@ -304,6 +304,7 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
   // the tx by branches that need to notify the coach. Kept outside the tx so
   // a flaky email provider can never roll back a billing state change.
   let postCommit: (() => Promise<void>) | null = null;
+  const postCommitExtra: Array<() => Promise<void>> = [];
   let claimed = false;
 
   try {
@@ -412,6 +413,12 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
               currentPeriodEnd: null,
               subscriptionPausedUntil: null,
             });
+            // Affiliate clawback: void any pending commissions still inside
+            // the 30-day window for this referred athlete.
+            postCommitExtra.push(async () => {
+              const { clawbackForReferred } = await import("./affiliate-service");
+              await clawbackForReferred(athleteUserId);
+            });
             break;
           }
           const coachUserId = sub.metadata?.coachUserId
@@ -442,6 +449,16 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
             subscriptionStatus: "active",
             billingInterval: "lifetime",
             stripeCustomerId: typeof session.customer === "string" ? session.customer : session.customer?.id || null,
+          });
+          // Affiliate $40 one-time lifetime bonus.
+          const sessionId = session.id;
+          const customerId = typeof session.customer === "string" ? session.customer : session.customer?.id || null;
+          postCommitExtra.push(async () => {
+            const { recordLifetimeBonus, ensureAffiliate } = await import("./affiliate-service");
+            // Auto-enroll the buyer as an affiliate too — every paying user
+            // gets their own referral code on first purchase.
+            await ensureAffiliate({ userId: athleteUserId });
+            await recordLifetimeBonus({ referredUserId: athleteUserId, sessionId, customerId });
           });
           break;
         }
@@ -489,12 +506,54 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
             || (typeof inv.customer === "string" ? await lookupAthleteIdByCustomerTx(tx, inv.customer) : null);
           if (athleteUserId) {
             await updateAthleteBillingTx(tx, athleteUserId, { subscriptionStatus: "active" });
+            // Affiliate recurring commission + trial-conversion bonus.
+            const invoiceId = inv.id;
+            const customerIdRef = typeof inv.customer === "string" ? inv.customer : inv.customer?.id || null;
+            const amountPaidCents = inv.amount_paid ?? 0;
+            // billing_reason 'subscription_cycle' / 'subscription_create' /
+            // 'subscription_update' all flow here. We treat the first paid
+            // invoice as the trial-conversion trigger via firstPaidAt logic
+            // inside the service.
+            const isTrialConversion = inv.billing_reason === "subscription_cycle"
+              && (inv as any).status === "paid"
+              && inv.amount_paid > 0;
+            postCommitExtra.push(async () => {
+              const svc = await import("./affiliate-service");
+              await svc.ensureAffiliate({ userId: athleteUserId });
+              const wrote = await svc.recordSubscriptionCommission({
+                invoiceId,
+                customerId: customerIdRef,
+                referredUserId: athleteUserId,
+                amountPaidCents,
+                isAthlete: true,
+              });
+              if (wrote && isTrialConversion) {
+                await svc.recordTrialConversionBonus(athleteUserId, invoiceId);
+              }
+            });
             break;
           }
           const coachUserId = inv.subscription_details?.metadata?.coachUserId
             || (await lookupCoachIdByCustomerTx(tx, inv.customer));
           if (!coachUserId) return;
           await updateCoachBillingTx(tx, coachUserId, { billingStatus: "active" });
+          // Coach recurring commission (if this coach was referred). Coaches
+          // get the standard 12-month window — no coach-on-coach lifetime
+          // override.
+          const coachInvoiceId = inv.id;
+          const coachCustomerId = typeof inv.customer === "string" ? inv.customer : inv.customer?.id || null;
+          const coachAmount = inv.amount_paid ?? 0;
+          postCommitExtra.push(async () => {
+            const svc = await import("./affiliate-service");
+            await svc.ensureAffiliate({ userId: coachUserId, isCoach: true });
+            await svc.recordSubscriptionCommission({
+              invoiceId: coachInvoiceId,
+              customerId: coachCustomerId,
+              referredUserId: coachUserId,
+              amountPaidCents: coachAmount,
+              isAthlete: false,
+            });
+          });
           break;
         }
       }
@@ -513,6 +572,13 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
       await postCommit();
     } catch (e) {
       log(`stripe: post-commit notify failed for ${event.id}: ${(e as Error).message}`, "stripe");
+    }
+  }
+  if (claimed) {
+    for (const cb of postCommitExtra) {
+      try { await cb(); } catch (e) {
+        log(`stripe: post-commit hook failed for ${event.id}: ${(e as Error).message}`, "stripe");
+      }
     }
   }
 }
@@ -792,6 +858,22 @@ export async function createAthleteCheckoutSession(
       }
     }
 
+    // Affiliate referred-user discount: 20% off first 3 months for
+    // subscription tiers (no discount on the one-time Lifetime price).
+    let discounts: { coupon: string }[] | undefined;
+    if (!isLifetime) {
+      try {
+        const aff = await import("./affiliate-service");
+        const signup = await storage.getAttributedSignupByReferred(userId);
+        if (signup) {
+          const couponId = await aff.getReferredDiscountCouponId();
+          if (couponId) discounts = [{ coupon: couponId }];
+        }
+      } catch (e) {
+        log(`stripe: affiliate coupon lookup failed: ${(e as Error).message}`, "stripe");
+      }
+    }
+
     const session = await stripe.checkout.sessions.create({
       mode: isLifetime ? "payment" : "subscription",
       customer: customerId,
@@ -799,6 +881,7 @@ export async function createAthleteCheckoutSession(
       success_url: `${origin}/profile?billing=success&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${origin}/pricing?billing=cancelled`,
       metadata: { athleteUserId: userId, athleteTier: tierId, billingInterval: interval },
+      ...(discounts ? { discounts } : {}),
       ...(isLifetime
         ? { payment_intent_data: { metadata: { athleteUserId: userId, athleteTier: tierId } } }
         : { subscription_data: { metadata: { athleteUserId: userId, athleteTier: tierId, billingInterval: interval } } }),

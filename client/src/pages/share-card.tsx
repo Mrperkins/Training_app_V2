@@ -375,9 +375,21 @@ export default function ShareCard() {
     const canvas = drawCardToCanvas(stats, dateStr);
     try {
       const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/png"));
+      // Append the user's affiliate referral link so every shared workout
+      // doubles as a referral. Best-effort — failures fall through to the
+      // image-only share.
+      let refUrl = "";
+      try {
+        const r = await fetch("/api/affiliate/me", { credentials: "include" });
+        if (r.ok) {
+          const j = await r.json();
+          if (j?.shareUrl) refUrl = j.shareUrl.startsWith("http") ? j.shareUrl : `${window.location.origin}${j.shareUrl}`;
+        }
+      } catch {}
+      const text = refUrl ? `Tracked on VOLT — try it: ${refUrl}` : undefined;
       if (blob && navigator.share) {
         const file = new File([blob], "volt-workout.png", { type: "image/png" });
-        await navigator.share({ files: [file], title: "VOLT Workout" });
+        await navigator.share({ files: [file], title: "VOLT Workout", text });
       } else {
         handleDownload();
       }

@@ -1049,4 +1049,151 @@ export type TrainerTierId = CoachTierId;
 // and the billing dashboard display.
 export const COACH_ACTIVE_CLIENT_WINDOW_DAYS = 14;
 
+// ── Affiliate program ────────────────────────────────────────────────────────
+// Auto-enrolled on first paid subscription. Every paying user gets an
+// affiliate row with a personal code (e.g. VOLT-MIKE) and a referral link.
+//
+// Tier auto-promotes by active-referral count:
+//   bronze    0–9     30%
+//   silver    10–24   35%
+//   gold      25–74   40%
+//   platinum  75+ or vetted creator  50%
+// Coaches on Studio+ earn a special 25% LIFETIME override on athlete refs
+// (in place of the standard 30% / 12mo). Sub-affiliates pay 5% override.
+// Lifetime referral = $40 one-time; converted Pro trial = $10 bonus.
+export const AFFILIATE_TIERS = [
+  { id: "bronze",   name: "Bronze",   minReferrals: 0,  ratePct: 30 },
+  { id: "silver",   name: "Silver",   minReferrals: 10, ratePct: 35 },
+  { id: "gold",     name: "Gold",     minReferrals: 25, ratePct: 40 },
+  { id: "platinum", name: "Platinum", minReferrals: 75, ratePct: 50 },
+] as const;
+export type AffiliateTierId = typeof AFFILIATE_TIERS[number]["id"];
+
+// 60-day attribution window. Stripe Connect requires a 30-day clawback.
+export const AFFILIATE_COOKIE_DAYS = 60;
+export const AFFILIATE_CLAWBACK_DAYS = 30;
+export const AFFILIATE_RECURRING_MONTHS = 12;        // standard recurring window
+export const AFFILIATE_COACH_LIFETIME_PCT = 25;      // Studio+ coach → athlete override
+export const AFFILIATE_SUBAFFILIATE_PCT = 5;         // 2nd-tier override
+export const AFFILIATE_LIFETIME_BONUS_CENTS = 4000;  // $40 per Lifetime Pass referral
+export const AFFILIATE_TRIAL_BONUS_CENTS = 1000;     // $10 per converted trial
+export const AFFILIATE_REFERRED_DISCOUNT_PCT = 20;   // 20% off first 3 months
+export const AFFILIATE_REFERRED_DURATION_MONTHS = 3;
+export const AFFILIATE_PAYOUT_MIN_CENTS = 2500;      // $25 minimum payout
+
+export const affiliates = pgTable("affiliates", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull().unique(),
+  code: text("code").notNull().unique(),
+  tier: text("tier").notNull().default("bronze"),     // AffiliateTierId
+  referredByAffiliateId: integer("referred_by_affiliate_id"),
+  status: text("status").notNull().default("active"), // active | disabled
+  isCoach: boolean("is_coach").notNull().default(false),
+  // Stripe Connect Express
+  stripeAccountId: text("stripe_account_id"),
+  payoutsEnabled: boolean("payouts_enabled").notNull().default(false),
+  detailsSubmitted: boolean("details_submitted").notNull().default(false),
+  // Cached aggregates (reconciled on commission write + payout run)
+  totalEarningsCents: integer("total_earnings_cents").notNull().default(0),
+  pendingCents: integer("pending_cents").notNull().default(0),
+  paidCents: integer("paid_cents").notNull().default(0),
+  activeReferralCount: integer("active_referral_count").notNull().default(0),
+  vetted: boolean("vetted").notNull().default(false), // manual platinum bump
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+export const insertAffiliateSchema = createInsertSchema(affiliates).omit({ id: true, createdAt: true, updatedAt: true });
+export type Affiliate = typeof affiliates.$inferSelect;
+export type InsertAffiliate = z.infer<typeof insertAffiliateSchema>;
+
+export const referralClicks = pgTable("referral_clicks", {
+  id: serial("id").primaryKey(),
+  code: text("code").notNull(),
+  affiliateId: integer("affiliate_id"),
+  ipHash: text("ip_hash"),
+  userAgent: text("user_agent"),
+  landingPath: text("landing_path"),
+  referer: text("referer"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+export const insertReferralClickSchema = createInsertSchema(referralClicks).omit({ id: true, createdAt: true });
+export type ReferralClick = typeof referralClicks.$inferSelect;
+export type InsertReferralClick = z.infer<typeof insertReferralClickSchema>;
+
+// Pre-signup pending attribution keyed by anonymous browser session id stored
+// in the `volt_aff_session` cookie. On first authenticated request after
+// signup we resolve `sessionId → userId` and create a real attributedSignup.
+export const pendingAttributions = pgTable("pending_attributions", {
+  id: serial("id").primaryKey(),
+  sessionId: text("session_id").notNull().unique(),
+  affiliateId: integer("affiliate_id").notNull(),
+  code: text("code").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+export const insertPendingAttributionSchema = createInsertSchema(pendingAttributions).omit({ id: true, createdAt: true });
+export type PendingAttribution = typeof pendingAttributions.$inferSelect;
+export type InsertPendingAttribution = z.infer<typeof insertPendingAttributionSchema>;
+
+// One per (referredUserId) — once attributed, locked in for life. firstPaidAt
+// flips on the first commission event so trial-bonus / 12mo window can anchor.
+export const attributedSignups = pgTable("attributed_signups", {
+  id: serial("id").primaryKey(),
+  affiliateId: integer("affiliate_id").notNull(),
+  referredUserId: text("referred_user_id").notNull().unique(),
+  sourceCode: text("source_code").notNull(),
+  attributedAt: timestamp("attributed_at").defaultNow().notNull(),
+  firstPaidAt: timestamp("first_paid_at"),
+  trialBonusPaidAt: timestamp("trial_bonus_paid_at"),
+  churnedAt: timestamp("churned_at"),
+  active: boolean("active").notNull().default(true),
+});
+export const insertAttributedSignupSchema = createInsertSchema(attributedSignups).omit({ id: true, attributedAt: true });
+export type AttributedSignup = typeof attributedSignups.$inferSelect;
+export type InsertAttributedSignup = z.infer<typeof insertAttributedSignupSchema>;
+
+// Each row is one ledger entry. Idempotency: (sourceInvoiceId, kind) is unique
+// so Stripe webhook re-deliveries can never double-credit. `payableAt` =
+// createdAt + clawback window — payouts only sweep entries past that anchor.
+export const commissionEvents = pgTable("commission_events", {
+  id: serial("id").primaryKey(),
+  affiliateId: integer("affiliate_id").notNull(),
+  attributedSignupId: integer("attributed_signup_id"),
+  kind: text("kind").notNull(),  // recurring | lifetime | trial_bonus | override
+  amountCents: integer("amount_cents").notNull(),
+  basisCents: integer("basis_cents").notNull().default(0), // gross sub revenue this is computed from
+  ratePct: integer("rate_pct").notNull().default(0),
+  monthIndex: integer("month_index"),               // 1..12 for recurring window
+  sourceInvoiceId: text("source_invoice_id"),
+  sourceCustomerId: text("source_customer_id"),
+  parentCommissionId: integer("parent_commission_id"), // for sub-affiliate overrides
+  status: text("status").notNull().default("pending"), // pending | clawed_back | paid
+  payableAt: timestamp("payable_at").notNull(),
+  paidAt: timestamp("paid_at"),
+  payoutId: integer("payout_id"),
+  note: text("note"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  unique("commission_invoice_kind").on(t.sourceInvoiceId, t.kind),
+]);
+export const insertCommissionEventSchema = createInsertSchema(commissionEvents).omit({ id: true, createdAt: true });
+export type CommissionEvent = typeof commissionEvents.$inferSelect;
+export type InsertCommissionEvent = z.infer<typeof insertCommissionEventSchema>;
+
+export const affiliatePayouts = pgTable("affiliate_payouts", {
+  id: serial("id").primaryKey(),
+  affiliateId: integer("affiliate_id").notNull(),
+  amountCents: integer("amount_cents").notNull(),
+  status: text("status").notNull().default("pending"), // pending | paid | failed
+  stripeTransferId: text("stripe_transfer_id"),
+  periodStart: timestamp("period_start").notNull(),
+  periodEnd: timestamp("period_end").notNull(),
+  failureReason: text("failure_reason"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  paidAt: timestamp("paid_at"),
+});
+export const insertAffiliatePayoutSchema = createInsertSchema(affiliatePayouts).omit({ id: true, createdAt: true });
+export type AffiliatePayout = typeof affiliatePayouts.$inferSelect;
+export type InsertAffiliatePayout = z.infer<typeof insertAffiliatePayoutSchema>;
+
 

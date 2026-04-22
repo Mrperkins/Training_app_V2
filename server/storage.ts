@@ -59,6 +59,9 @@ import {
   type WearableConnection, type InsertWearableConnection,
   type Biometric, type InsertBiometric,
   type BillingDunningEvent, type InsertBillingDunningEvent,
+  affiliates, attributedSignups, commissionEvents, affiliatePayouts,
+  type Affiliate, type InsertAffiliate,
+  type AttributedSignup, type CommissionEvent, type AffiliatePayout,
 } from "@shared/schema";
 
 // First-of-month UTC anchor (YYYY-MM-DD) used by coach pooled-AI billing
@@ -339,6 +342,18 @@ export interface IStorage {
   // Bump the overage counter (after a successful Stripe overage charge).
   incrementCoachAiOverage(coachUserId: string): Promise<{ used: number; overage: number; cycleStart: string }>;
   recordDunningEvent(data: InsertBillingDunningEvent): Promise<BillingDunningEvent | null>;
+
+  // ── Affiliate program ──
+  getAffiliateById(id: number): Promise<Affiliate | undefined>;
+  getAffiliateByUserId(userId: string): Promise<Affiliate | undefined>;
+  getAffiliateByCode(code: string): Promise<Affiliate | undefined>;
+  createAffiliate(data: InsertAffiliate): Promise<Affiliate>;
+  updateAffiliate(id: number, data: Partial<Affiliate>): Promise<Affiliate>;
+  listAffiliates(opts?: { status?: string; limit?: number }): Promise<Affiliate[]>;
+  getAttributedSignupByReferred(referredUserId: string): Promise<AttributedSignup | undefined>;
+  markAttributedSignupFirstPaid(id: number, at: Date): Promise<void>;
+  listAffiliatePayouts(affiliateId: number): Promise<AffiliatePayout[]>;
+  listCommissionEvents(affiliateId: number, limit?: number): Promise<CommissionEvent[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -1837,6 +1852,46 @@ export class DatabaseStorage implements IStorage {
     }
   }
 
+  // ── Affiliate program ──
+  async getAffiliateById(id: number): Promise<Affiliate | undefined> {
+    const [a] = await db.select().from(affiliates).where(eq(affiliates.id, id)).limit(1);
+    return a;
+  }
+  async getAffiliateByUserId(userId: string): Promise<Affiliate | undefined> {
+    const [a] = await db.select().from(affiliates).where(eq(affiliates.userId, userId)).limit(1);
+    return a;
+  }
+  async getAffiliateByCode(code: string): Promise<Affiliate | undefined> {
+    const [a] = await db.select().from(affiliates).where(eq(affiliates.code, code)).limit(1);
+    return a;
+  }
+  async createAffiliate(data: InsertAffiliate): Promise<Affiliate> {
+    const [a] = await db.insert(affiliates).values(data).returning();
+    return a;
+  }
+  async updateAffiliate(id: number, data: Partial<Affiliate>): Promise<Affiliate> {
+    const [a] = await db.update(affiliates).set({ ...data, updatedAt: new Date() }).where(eq(affiliates.id, id)).returning();
+    return a;
+  }
+  async listAffiliates(opts: { status?: string; limit?: number } = {}): Promise<Affiliate[]> {
+    let q = db.select().from(affiliates).$dynamic();
+    if (opts.status) q = q.where(eq(affiliates.status, opts.status));
+    q = q.orderBy(desc(affiliates.totalEarningsCents)).limit(opts.limit ?? 200);
+    return q;
+  }
+  async getAttributedSignupByReferred(referredUserId: string): Promise<AttributedSignup | undefined> {
+    const [s] = await db.select().from(attributedSignups).where(eq(attributedSignups.referredUserId, referredUserId)).limit(1);
+    return s;
+  }
+  async markAttributedSignupFirstPaid(id: number, at: Date): Promise<void> {
+    await db.update(attributedSignups).set({ firstPaidAt: at }).where(eq(attributedSignups.id, id));
+  }
+  async listAffiliatePayouts(affiliateId: number): Promise<AffiliatePayout[]> {
+    return db.select().from(affiliatePayouts).where(eq(affiliatePayouts.affiliateId, affiliateId)).orderBy(desc(affiliatePayouts.createdAt)).limit(50);
+  }
+  async listCommissionEvents(affiliateId: number, limit = 50): Promise<CommissionEvent[]> {
+    return db.select().from(commissionEvents).where(eq(commissionEvents.affiliateId, affiliateId)).orderBy(desc(commissionEvents.createdAt)).limit(limit);
+  }
 }
 
 export const storage = new DatabaseStorage();

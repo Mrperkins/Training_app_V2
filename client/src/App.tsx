@@ -20,6 +20,7 @@ import Volume from "@/pages/volume";
 import Cardio from "@/pages/cardio";
 import CreatinePage from "@/pages/creatine";
 import ProfilePage from "@/pages/profile";
+import AffiliatePage from "@/pages/affiliate";
 import RecompQuest from "@/pages/recomp";
 import AIProgramBuilder from "@/pages/ai-program";
 import Analytics from "@/pages/analytics";
@@ -114,6 +115,7 @@ function Router() {
       <Route path="/coach-feedback/:id" component={CoachFeedback} />
       <Route path="/customize-plan" component={CustomizePlan} />
       <Route path="/profile" component={ProfilePage} />
+      <Route path="/affiliate" component={AffiliatePage} />
       <Route path="/assessments" component={AssessmentsPage} />
       <Route path="/messages" component={MessagesPage} />
       <Route path="/messages/broadcast/:broadcastId" component={MessagesPage} />
@@ -455,6 +457,27 @@ function ClientAppShell({
 function AppLayout() {
   const { user, isLoading } = useAuth();
   const [location] = useLocation();
+
+  // Affiliate ref-capture: persist `?ref=CODE` from the landing URL so we can
+  // resolve the attribution after OAuth round-trips. Once authed, POST to
+  // /api/affiliate/resolve and clear local storage.
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const ref = params.get("ref");
+      if (ref) localStorage.setItem("volt_ref", ref);
+    } catch {}
+  }, []);
+  useEffect(() => {
+    if (!user) return;
+    const ref = localStorage.getItem("volt_ref");
+    fetch("/api/affiliate/resolve", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify(ref ? { code: ref } : {}),
+    }).then(() => localStorage.removeItem("volt_ref")).catch(() => {});
+  }, [user]);
 
   const { data: roleData, isLoading: roleLoading } = useQuery<{ role: string }>({
     queryKey: ["/api/me/role"],
