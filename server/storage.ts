@@ -593,6 +593,38 @@ export class DatabaseStorage implements IStorage {
 
   async getUserProfile(userId: string): Promise<UserProfile | undefined> {
     const [profile] = await db.select().from(userProfiles).where(eq(userProfiles.userId, userId)).limit(1);
+    if (!profile) return profile;
+    // Lazy entitlement reconciliation: any read that lands here will
+    // auto-downgrade an expired trial and clear an elapsed pause marker.
+    // We do this inline (rather than calling reconcileAthleteTier from
+    // stripe-service) to avoid a recursive call into getUserProfile and to
+    // keep entitlement-sensitive reads tier-correct everywhere — not just
+    // on the /api/subscription endpoint.
+    const now = Date.now();
+    const trialExpired = profile.subscriptionStatus === "trialing"
+      && profile.trialEndsAt
+      && profile.trialEndsAt.getTime() < now
+      && !profile.stripeSubscriptionId;
+    const pauseElapsed = profile.subscriptionStatus === "paused"
+      && profile.subscriptionPausedUntil
+      && profile.subscriptionPausedUntil.getTime() < now;
+    if (trialExpired) {
+      const [updated] = await db.update(userProfiles)
+        .set({ subscriptionTier: "free", subscriptionStatus: "inactive", updatedAt: new Date() })
+        .where(eq(userProfiles.id, profile.id))
+        .returning();
+      return updated;
+    }
+    if (pauseElapsed) {
+      // Clear the pause marker only — let the Stripe webhook drive the
+      // authoritative subscriptionStatus on resume so we don't incorrectly
+      // re-activate a sub that was canceled mid-pause.
+      const [updated] = await db.update(userProfiles)
+        .set({ subscriptionPausedUntil: null, updatedAt: new Date() })
+        .where(eq(userProfiles.id, profile.id))
+        .returning();
+      return updated;
+    }
     return profile;
   }
 

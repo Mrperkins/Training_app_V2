@@ -268,13 +268,22 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
           if (athleteUserId) {
             const athleteTier = sub.metadata?.athleteTier as AthleteTierId | undefined;
             const billingInterval = (sub.metadata?.billingInterval as string | undefined) || "month";
+            // Pause is authoritative from `pause_collection` (Stripe leaves
+            // sub.status as "active" while pause_collection is set, so we
+            // must derive paused-ness explicitly to avoid overwriting our
+            // local "paused" status with "active" on the next webhook).
+            const pauseCollection = (sub as any).pause_collection;
+            const isPaused = !!pauseCollection;
+            const resumesAt = pauseCollection?.resumes_at ? new Date(pauseCollection.resumes_at * 1000) : null;
+            const effectiveStatus = isPaused ? "paused" : sub.status;
             await updateAthleteBillingTx(tx, athleteUserId, {
               stripeSubscriptionId: sub.id,
               stripeCustomerId: typeof sub.customer === "string" ? sub.customer : sub.customer?.id || null,
-              subscriptionStatus: sub.status,
+              subscriptionStatus: effectiveStatus,
               subscriptionTier: athleteTier || undefined,
               billingInterval,
               currentPeriodEnd: sub.current_period_end ? new Date(sub.current_period_end * 1000) : null,
+              subscriptionPausedUntil: isPaused ? resumesAt : null,
             });
             break;
           }

@@ -618,7 +618,7 @@ function SubscriptionCard() {
   const status = subscription.status;
   const tierAccent: Record<string, string> = {
     free: C.t4,
-    starter: C.lime,
+    starter: C.emerald,
     pro: C.sapphire,
     elite: C.orchid,
     lifetime: C.amber,
@@ -693,9 +693,9 @@ function SubscriptionCard() {
       {status === "past_due" && (
         <div
           data-testid="banner-past-due"
-          style={{ background: tint(C.danger, 10), border: `1px solid ${tint(C.danger, 30)}`, padding: 10, marginBottom: 10, fontSize: 12, fontFamily: "'DM Sans',sans-serif", color: C.t2 }}
+          style={{ background: tint(C.crimson, 10), border: `1px solid ${tint(C.crimson, 30)}`, padding: 10, marginBottom: 10, fontSize: 12, fontFamily: "'DM Sans',sans-serif", color: C.t2 }}
         >
-          <strong style={{ color: C.danger }}>Payment failed.</strong> Update your card to keep your subscription active.
+          <strong style={{ color: C.crimson }}>Payment failed.</strong> Update your card to keep your subscription active.
         </div>
       )}
 
@@ -855,7 +855,7 @@ function SubscriptionCard() {
                     onClick={() => portal.mutate()}
                     disabled={portal.isPending}
                     data-testid="button-confirm-cancel"
-                    style={{ padding: 12, background: tint(C.danger, 14), border: `1px solid ${tint(C.danger, 30)}`, color: C.danger, cursor: "pointer", fontSize: 13, fontWeight: 700 }}
+                    style={{ padding: 12, background: tint(C.crimson, 14), border: `1px solid ${tint(C.crimson, 30)}`, color: C.crimson, cursor: "pointer", fontSize: 13, fontWeight: 700 }}
                   >
                     Open Billing Portal to Cancel
                   </button>
