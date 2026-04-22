@@ -617,10 +617,16 @@ function AppLayout() {
 function DevRoleSwitcher() {
   const { data: roleData } = useQuery<{ role: string }>({ queryKey: ["/api/me/role"] });
   const [busy, setBusy] = useState<"coach" | "athlete" | null>(null);
+  const [location, navigate] = useLocation();
 
   const role = roleData?.role ?? "athlete";
+  const onLanding = location === "/landing";
 
   async function setRole(next: "coach" | "athlete") {
+    if (onLanding) {
+      navigate("/");
+      return;
+    }
     if (role === next || busy) return;
     setBusy(next);
     try {
@@ -646,10 +652,18 @@ function DevRoleSwitcher() {
       className="fixed bottom-24 right-3 z-[9999] flex items-center gap-0 rounded-full border border-white/20 bg-black/80 shadow-lg backdrop-blur overflow-hidden"
     >
       <button
+        onClick={() => navigate("/landing")}
+        data-testid="button-view-landing"
+        className={`${baseBtn} rounded-l-full ${onLanding ? active : idle}`}
+      >
+        Landing
+      </button>
+      <span className="w-px h-4 bg-white/20" />
+      <button
         onClick={() => setRole("athlete")}
         disabled={!!busy}
         data-testid="button-role-athlete"
-        className={`${baseBtn} rounded-l-full ${role === "athlete" ? active : idle}`}
+        className={`${baseBtn} ${!onLanding && role === "athlete" ? active : idle}`}
       >
         {busy === "athlete" ? <Dots size={4} color={C.t2} /> : "Athlete"}
       </button>
@@ -658,7 +672,7 @@ function DevRoleSwitcher() {
         onClick={() => setRole("coach")}
         disabled={!!busy}
         data-testid="button-role-coach"
-        className={`${baseBtn} rounded-r-full ${role === "coach" ? active : idle}`}
+        className={`${baseBtn} rounded-r-full ${!onLanding && role === "coach" ? active : idle}`}
       >
         {busy === "coach" ? <Dots size={4} color={C.t2} /> : "Trainer"}
       </button>
