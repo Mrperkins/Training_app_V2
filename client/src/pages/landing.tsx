@@ -516,10 +516,6 @@ export default function Landing() {
   const scrollY = useScrollY();
   const navOpaque = scrollY > 50;
   const [activeTab, setActiveTab] = useState("athlete");
-  const [affName, setAffName]     = useState("");
-  const [affEmail, setAffEmail]   = useState("");
-  const [affHow, setAffHow]       = useState("");
-  const [affDone, setAffDone]     = useState(false);
   const [emailCTA, setEmailCTA]   = useState("");
   const [emailDone, setEmailDone] = useState(false);
 
@@ -568,6 +564,20 @@ export default function Landing() {
         .na:hover{color:rgba(255,255,255,.8)!important;transition:color .2s}
         .ch:hover{border-color:rgba(255,255,255,.1)!important;transition:border-color .2s}
         .ph:hover{transform:translateY(-4px);transition:transform .3s cubic-bezier(.4,0,.2,1)}
+
+        /* ── MOBILE RESPONSIVE ── */
+        @media (max-width: 768px) {
+          .nav-links { display: none !important; }
+          .feat-grid { grid-template-columns: 1fr !important; gap: 28px !important; padding: 48px 20px !important; }
+          .feat-phone { order: -1; }
+          .path-grid  { grid-template-columns: repeat(2,1fr) !important; }
+          .price-grid { grid-template-columns: 1fr !important; }
+          .mode-grid  { grid-template-columns: 1fr !important; }
+        }
+        @media (max-width: 480px) {
+          .path-grid { grid-template-columns: 1fr !important; }
+          .price-grid { max-width: 340px; margin-left: auto; margin-right: auto; }
+        }
       `}</style>
 
       {/* NAV */}
@@ -580,10 +590,11 @@ export default function Landing() {
             <span style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 17, fontWeight: 700, letterSpacing: 4 }}>VOLT</span>
             <span style={{ color: "#282828", fontSize: 11, letterSpacing: 1 }}>AI</span>
           </div>
-          <div style={{ display: "flex", gap: 26, alignItems: "center" }}>
-            {["Features", "Pathways", "Pricing", "Affiliate"].map(l => (
+          <div className="nav-links" style={{ display: "flex", gap: 26, alignItems: "center" }}>
+            {["Features", "Pathways", "Pricing"].map(l => (
               <a key={l} href={`#${l.toLowerCase()}`} className="na" style={{ color: "#444", fontSize: 13, fontWeight: 500 }}>{l}</a>
             ))}
+            <a href="/affiliate-program" className="na" style={{ color: "#444", fontSize: 13, fontWeight: 500 }}>Affiliate</a>
           </div>
           <div style={{ display: "flex", gap: 8 }}>
             <button className="gb" style={{ background: "none", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 7, padding: "7px 14px", color: "#666", fontSize: 13, fontWeight: 500 }}>Log in</button>
@@ -656,21 +667,21 @@ export default function Landing() {
                 <img src={f.img} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: i === 1 ? "center top" : "center", opacity: 0.07 }} />
                 <div style={{ position: "absolute", inset: 0, background: `linear-gradient(${isRight ? "90deg" : "270deg"},#000 42%,rgba(0,0,0,0.55) 100%)` }} />
               </div>
-              <div style={{ maxWidth: 1100, margin: "0 auto", padding: "80px 28px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 52, alignItems: "center", position: "relative", zIndex: 1 }}>
+              <div className="feat-grid" style={{ maxWidth: 1100, margin: "0 auto", padding: "80px 28px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 52, alignItems: "center", position: "relative", zIndex: 1 }}>
                 {isRight ? <>
-                  <Reveal><FText f={f} /></Reveal>
-                  <Reveal delay={0.1} sx={{ display: "flex", justifyContent: "center" }}>
+                  <div className="feat-text"><Reveal><FText f={f} /></Reveal></div>
+                  <div className="feat-phone"><Reveal delay={0.1} sx={{ display: "flex", justifyContent: "center" }}>
                     <div style={{ filter: `drop-shadow(0 32px 64px rgba(0,0,0,0.85)) drop-shadow(0 0 28px ${f.col}0A)` }}>
                       <Phone>{f.screen}</Phone>
                     </div>
-                  </Reveal>
+                  </Reveal></div>
                 </> : <>
-                  <Reveal delay={0.05} sx={{ display: "flex", justifyContent: "center" }}>
+                  <div className="feat-phone"><Reveal delay={0.05} sx={{ display: "flex", justifyContent: "center" }}>
                     <div style={{ filter: `drop-shadow(0 32px 64px rgba(0,0,0,0.85)) drop-shadow(0 0 28px ${f.col}0A)` }}>
                       <Phone>{f.screen}</Phone>
                     </div>
-                  </Reveal>
-                  <Reveal delay={0.1}><FText f={f} /></Reveal>
+                  </Reveal></div>
+                  <div className="feat-text"><Reveal delay={0.1}><FText f={f} /></Reveal></div>
                 </>}
               </div>
             </div>
@@ -689,7 +700,7 @@ export default function Landing() {
               </h2>
             </div>
           </Reveal>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 2 }}>
+          <div className="path-grid" style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 2 }}>
             {pathways.map((pw, i) => (
               <Reveal key={pw.label} delay={i * 0.055}>
                 <div className="ch" style={{ background: "#070707", border: "1px solid rgba(255,255,255,0.055)", borderRadius: i === 0 ? "12px 3px 3px 3px" : i === 2 ? "3px 12px 3px 3px" : i === 3 ? "3px 3px 3px 12px" : i === 5 ? "3px 3px 12px 3px" : "3px", padding: "24px 20px", position: "relative", overflow: "hidden", height: "100%" }}>
@@ -722,7 +733,7 @@ export default function Landing() {
               ))}
             </div>
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(2,1fr)", gap: 2 }}>
+          <div className="mode-grid" style={{ display: "grid", gridTemplateColumns: "repeat(2,1fr)", gap: 2 }}>
             {(activeTab === "athlete" ? [
               { d: "M22 12h-4l-3 9L9 3l-3 9H2", col: "#C8FF00", t: "Morning Check-In", b: "Log sleep, energy, and pain. VOLT adapts the session before you touch the app. Your streak survives even on a hard day." },
               { d: "M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z", col: "#00E87A", t: "In-Session AI", b: "Chat bar knows your current set, your last weight, and your trainer's guardrails. Ask anything. Get a real answer." },
@@ -750,8 +761,8 @@ export default function Landing() {
 
       {/* PHOTO BANNER */}
       <section style={{ position: "relative", height: 280, overflow: "hidden", borderTop: "1px solid rgba(255,255,255,0.05)" }}>
-        <img src="https://images.unsplash.com/photo-1476480862126-209bfaa8edc8?w=1600&h=500&fit=crop&crop=center" alt="" style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "center 35%" }} />
-        <div style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg,rgba(0,0,0,0.6) 0%,rgba(0,0,0,0.78) 100%)" }} />
+        <img src="https://images.unsplash.com/photo-1526506118085-60ce8714f8c5?w=1600&h=600&fit=crop&crop=center" alt="" style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "center 40%" }} />
+        <div style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg,rgba(0,0,0,0.72) 0%,rgba(0,0,0,0.85) 100%)" }} />
         <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
           <Reveal>
             <div style={{ textAlign: "center", padding: "0 24px" }}>
@@ -778,7 +789,7 @@ export default function Landing() {
               <p style={{ color: "rgba(255,255,255,0.28)", fontSize: 14 }}>Client app is always free for managed athletes.</p>
             </div>
           </Reveal>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 8 }}>
+          <div className="price-grid" style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 8 }}>
             {[
               { name: "Starter",      price: 49,  clients: "Up to 10 clients",  h: false, cta: "Get Started",    features: ["AI morning briefings", "Plan manager", "Triage inbox", "Auto-progression engine", "Basic analytics"] },
               { name: "Professional", price: 99,  clients: "Up to 30 clients",  h: true,  cta: "Start Free Trial",features: ["Everything in Starter", "AI Form Audit", "Broadcast channel", "Biometric dashboard", "Revenue analytics + Stripe", "Priority support"] },
@@ -822,160 +833,22 @@ export default function Landing() {
         </div>
       </section>
 
-      {/* AFFILIATE */}
+      {/* AFFILIATE TEASER */}
       <section id="affiliate" style={{ padding: "80px 28px", borderTop: "1px solid rgba(255,255,255,0.05)", background: "linear-gradient(180deg,#000,#040300)" }}>
         <div style={{ maxWidth: 1100, margin: "0 auto" }}>
           <Reveal>
-            <div style={{ textAlign: "center", marginBottom: 60 }}>
+            <div style={{ textAlign: "center" }}>
               <div style={{ color: "rgba(200,255,0,0.45)", fontSize: 10, fontWeight: 600, letterSpacing: 3, textTransform: "uppercase", marginBottom: 12 }}>Affiliate Program</div>
-              <h2 style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: "clamp(40px,7.5vw,74px)", fontWeight: 700, letterSpacing: -1.5, lineHeight: 0.88, marginBottom: 12 }}>
+              <h2 style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: "clamp(36px,7vw,72px)", fontWeight: 700, letterSpacing: -1.5, lineHeight: 0.88, marginBottom: 14 }}>
                 REFER ONCE.<br /><span className="vt">EARN FOREVER.</span>
               </h2>
-              <p style={{ color: "rgba(255,255,255,0.34)", fontSize: 16, maxWidth: 460, margin: "0 auto" }}>
-                30% recurring commission on every subscription — for the full life of their account. No minimums. No caps.
+              <p style={{ color: "rgba(255,255,255,0.34)", fontSize: 16, maxWidth: 440, margin: "0 auto 28px", lineHeight: 1.65 }}>
+                30% recurring commission on every subscription — for the life of their account. No minimums. No caps. Free to join.
               </p>
-            </div>
-          </Reveal>
-          <Reveal>
-            <div style={{ display: "flex", gap: 2, maxWidth: 760, margin: "0 auto 60px" }}>
-              {[["30%", "Starting commission"], ["40%", "Elite tier commission"], ["$0", "To join"], ["1st", "Monthly Stripe payout"]].map(([v, l], i, a) => (
-                <div key={l} style={{ flex: 1, textAlign: "center", padding: "20px 10px", background: "rgba(200,255,0,0.04)", border: "1px solid rgba(200,255,0,0.09)", borderRadius: i === 0 ? "9px 3px 3px 9px" : i === a.length - 1 ? "3px 9px 9px 3px" : "3px" }}>
-                  <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 30, fontWeight: 700, color: "#C8FF00", lineHeight: 1 }}>{v}</div>
-                  <div style={{ color: "rgba(255,255,255,0.26)", fontSize: 11, marginTop: 4, lineHeight: 1.35 }}>{l}</div>
-                </div>
-              ))}
-            </div>
-          </Reveal>
-          <Reveal>
-            <div style={{ textAlign: "center", marginBottom: 36 }}>
-              <div style={{ color: "rgba(255,255,255,0.22)", fontSize: 10, fontWeight: 600, letterSpacing: 3, textTransform: "uppercase", marginBottom: 10 }}>How It Works</div>
-              <h3 style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: "clamp(26px,4vw,42px)", fontWeight: 700, letterSpacing: -0.5, color: "#fff" }}>Four steps from application to payout.</h3>
-            </div>
-          </Reveal>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(2,1fr)", gap: 6, marginBottom: 52 }}>
-            {[
-              { n: "01", col: "#C8FF00", title: "Apply in 2 minutes", sub: "Free. No follower minimum. No prior requirements.", points: ["Fill out the short form below with your name, email, and how you'll promote VOLT. Takes 2 minutes.", "Applications are reviewed within 24 hours. Fitness professionals, coaches, content creators, and gym owners are all welcome.", "Once approved, you receive your unique affiliate link and dashboard access via magic link — no password required."] },
-              { n: "02", col: "#00E87A", title: "Get your unique link", sub: "Tracked at the account level, for life.", points: ["Your link is voltai.app/ref/YOUR-CODE. Every click, signup, and subscription through that link is permanently attributed to you.", "Attribution window is 90 days. Click today, subscribe in three months — you still earn. No exceptions.", "The link covers all plans: Starter, Professional, Elite, and self-directed athlete subscriptions."] },
-              { n: "03", col: "#3388FF", title: "Share on any platform", sub: "Your audience, your way.", points: ["Instagram bio, YouTube description, podcast show notes, email lists, LinkedIn — wherever your audience lives.", "We provide pre-made social assets, product screenshots, and a copy kit in your dashboard. You're not starting from blank.", "VOLT converts well with personal trainers, gym owners, fitness influencers, EMS professionals, and serious recreational athletes."] },
-              { n: "04", col: "#AA66FF", title: "Get paid on the 1st", sub: "Recurring. Automatic. No threshold.", points: ["Commissions are calculated on the 1st of each month and paid via Stripe within 3 business days. Zero minimum payout threshold.", "You earn as long as the subscriber stays active. A Professional trainer at $99/month earns you $29.70 every month — forever.", "Tier upgrades apply retroactively. Hit Gold (20 active) and your rate jumps to 35% across every existing subscriber instantly."] },
-            ].map((s, i) => (
-              <Reveal key={i} delay={i * 0.06}>
-                <div style={{ background: "#080808", border: "1px solid rgba(255,255,255,0.055)", borderRadius: i === 0 ? "12px 3px 3px 3px" : i === 1 ? "3px 12px 3px 3px" : i === 2 ? "3px 3px 3px 12px" : "3px 3px 12px 3px", padding: "26px 24px", height: "100%", position: "relative", overflow: "hidden" }}>
-                  <div style={{ position: "absolute", top: 10, right: 14, fontFamily: "'Rajdhani',sans-serif", fontSize: 52, fontWeight: 700, color: "rgba(255,255,255,0.023)", lineHeight: 1 }}>{s.n}</div>
-                  <div style={{ width: 6, height: 6, borderRadius: 2, background: s.col, boxShadow: `0 0 9px ${s.col}`, marginBottom: 12 }} />
-                  <div style={{ color: "#fff", fontSize: 17, fontWeight: 700, marginBottom: 4 }}>{s.title}</div>
-                  <div style={{ color: s.col, fontSize: 12, fontWeight: 600, marginBottom: 14 }}>{s.sub}</div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
-                    {s.points.map((p, pi) => (
-                      <div key={pi} style={{ display: "flex", gap: 9, alignItems: "flex-start" }}>
-                        <div style={{ width: 4, height: 4, borderRadius: "50%", background: s.col, flexShrink: 0, marginTop: 6, opacity: .65 }} />
-                        <p style={{ color: "rgba(255,255,255,0.36)", fontSize: 13, lineHeight: 1.6, margin: 0 }}>{p}</p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </Reveal>
-            ))}
-          </div>
-
-          {/* Commission tiers */}
-          <Reveal>
-            <div style={{ marginBottom: 52 }}>
-              <div style={{ textAlign: "center", marginBottom: 24 }}>
-                <div style={{ color: "rgba(255,255,255,0.22)", fontSize: 10, fontWeight: 600, letterSpacing: 3, textTransform: "uppercase", marginBottom: 10 }}>Commission Tiers</div>
-                <h3 style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: "clamp(22px,3.5vw,38px)", fontWeight: 700, letterSpacing: -0.5, color: "#fff" }}>The more you refer, the more you earn.</h3>
-              </div>
-              <div style={{ maxWidth: 720, margin: "0 auto", display: "flex", flexDirection: "column", gap: 2 }}>
-                {[
-                  { tier: "Bronze", threshold: "Starting point",       rate: "25%", col: "#CD7F32", desc: "All new affiliates start here. Earn immediately on your first referral." },
-                  { tier: "Silver", threshold: "5+ active referrals",  rate: "30%", col: "#B8B8B8", desc: "Five active subscribers after first billing cycle. Upgrade is automatic." },
-                  { tier: "Gold",   threshold: "20+ active referrals", rate: "35%", col: "#FFD700", desc: "Twenty active subscribers. A Professional trainer earns you $34.65/month forever." },
-                  { tier: "Elite",  threshold: "50+ active referrals", rate: "40%", col: "#C8FF00", desc: "Tier upgrades apply retroactively across all existing subscribers instantly." },
-                ].map((t, i, a) => (
-                  <div key={t.tier} style={{ display: "flex", gap: 16, alignItems: "center", background: "#080808", border: "1px solid rgba(255,255,255,0.055)", borderRadius: i === 0 ? "8px 8px 3px 3px" : i === a.length - 1 ? "3px 3px 8px 8px" : "3px", padding: "16px 20px" }}>
-                    <div style={{ width: 2.5, height: 32, borderRadius: 2, background: t.col, flexShrink: 0 }} />
-                    <div style={{ flex: 1 }}>
-                      <div style={{ display: "flex", gap: 8, alignItems: "baseline", marginBottom: 3 }}>
-                        <span style={{ color: "#fff", fontSize: 15, fontWeight: 700 }}>{t.tier}</span>
-                        <span style={{ color: "rgba(255,255,255,0.26)", fontSize: 12 }}>{t.threshold}</span>
-                      </div>
-                      <div style={{ color: "rgba(255,255,255,0.32)", fontSize: 13, lineHeight: 1.4 }}>{t.desc}</div>
-                    </div>
-                    <div style={{ textAlign: "right", flexShrink: 0 }}>
-                      <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 26, fontWeight: 700, color: t.col, lineHeight: 1 }}>{t.rate}</div>
-                      <div style={{ color: "rgba(255,255,255,0.18)", fontSize: 10, marginTop: 1 }}>recurring</div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </Reveal>
-
-          {/* Earnings example */}
-          <Reveal>
-            <div style={{ background: "rgba(200,255,0,0.03)", border: "1px solid rgba(200,255,0,0.09)", borderRadius: 13, overflow: "hidden", maxWidth: 720, margin: "0 auto 52px" }}>
-              <div style={{ height: 1.5, background: "linear-gradient(90deg,transparent,#C8FF00,transparent)" }} />
-              <div style={{ padding: "26px 28px" }}>
-                <div style={{ color: "#C8FF00", fontSize: 9.5, fontWeight: 700, letterSpacing: 2.5, textTransform: "uppercase", marginBottom: 8 }}>Earnings Example</div>
-                <h4 style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 22, fontWeight: 700, color: "#fff", marginBottom: 14, lineHeight: 1 }}>What does 20 referrals look like?</h4>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 8, marginBottom: 14 }}>
-                  {[
-                    { label: "10 Starter trainers", calc: "10 × $49 × 30%",  mo: "$147",    yr: "$1,764" },
-                    { label: "8 Pro trainers",       calc: "8 × $99 × 30%",   mo: "$237.60", yr: "$2,851" },
-                    { label: "2 Elite trainers",     calc: "2 × $199 × 30%",  mo: "$119.40", yr: "$1,433" },
-                  ].map(e => (
-                    <div key={e.label} style={{ background: "#0A0A0A", border: "1px solid #181818", borderRadius: 7, padding: "12px 10px" }}>
-                      <div style={{ color: "rgba(255,255,255,0.28)", fontSize: 10, marginBottom: 4, lineHeight: 1.3 }}>{e.label}</div>
-                      <div style={{ color: "rgba(255,255,255,0.14)", fontSize: 9, marginBottom: 6, fontFamily: "'Courier New',monospace" }}>{e.calc}</div>
-                      <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 18, fontWeight: 700, color: "#C8FF00", lineHeight: 1 }}>{e.mo}<span style={{ color: "rgba(255,255,255,0.18)", fontSize: 10 }}>/mo</span></div>
-                      <div style={{ color: "rgba(255,255,255,0.25)", fontSize: 10, marginTop: 2 }}>{e.yr}/yr</div>
-                    </div>
-                  ))}
-                </div>
-                <div style={{ padding: "12px 14px", background: "rgba(200,255,0,0.05)", border: "1px solid rgba(200,255,0,0.1)", borderRadius: 7, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <div>
-                    <div style={{ color: "rgba(255,255,255,0.36)", fontSize: 13, marginBottom: 1 }}>Combined at Silver tier (30%)</div>
-                    <div style={{ color: "rgba(255,255,255,0.2)", fontSize: 11 }}>Upgrade to Gold and earn 5% more — retroactively</div>
-                  </div>
-                  <div style={{ textAlign: "right" }}>
-                    <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 28, fontWeight: 700, color: "#C8FF00", lineHeight: 1 }}>$504</div>
-                    <div style={{ color: "rgba(255,255,255,0.28)", fontSize: 11 }}>per month</div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </Reveal>
-
-          {/* Application form */}
-          <Reveal>
-            <div style={{ maxWidth: 560, margin: "0 auto" }}>
-              <div style={{ background: "rgba(200,255,0,0.03)", border: "1px solid rgba(200,255,0,0.12)", borderRadius: 13, overflow: "hidden" }}>
-                <div style={{ height: 1.5, background: "linear-gradient(90deg,transparent,#C8FF00,transparent)" }} />
-                <div style={{ padding: "28px 24px" }}>
-                  {!affDone ? (<>
-                    <div style={{ color: "#C8FF00", fontSize: 9.5, fontWeight: 700, letterSpacing: 2.5, textTransform: "uppercase", marginBottom: 5 }}>Apply Now</div>
-                    <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 24, fontWeight: 700, color: "#fff", lineHeight: 1, marginBottom: 4 }}>Free to join. Paid monthly.</div>
-                    <div style={{ color: "rgba(255,255,255,0.3)", fontSize: 13, marginBottom: 18 }}>Approval within 24 hours. Affiliate link delivered immediately on approval.</div>
-                    <div style={{ display: "flex", flexDirection: "column", gap: 9, marginBottom: 13 }}>
-                      <input placeholder="Full name" value={affName} onChange={e => setAffName(e.target.value)} style={{ width: "100%", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.09)", borderRadius: 7, padding: "11px 13px", color: "#fff", fontSize: 13, outline: "none" }} />
-                      <input type="email" placeholder="Email address" value={affEmail} onChange={e => setAffEmail(e.target.value)} style={{ width: "100%", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.09)", borderRadius: 7, padding: "11px 13px", color: "#fff", fontSize: 13, outline: "none" }} />
-                      <textarea placeholder="How will you promote VOLT? Social media, podcast, personal training clients, email list..." rows={3} value={affHow} onChange={e => setAffHow(e.target.value)} style={{ width: "100%", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.09)", borderRadius: 7, padding: "11px 13px", color: "#fff", fontSize: 13, outline: "none", resize: "none" }} />
-                    </div>
-                    <button className="vb" onClick={() => affName && affEmail && setAffDone(true)} style={{ width: "100%", background: "#C8FF00", border: "none", borderRadius: 7, padding: "12px 0", color: "#000", fontFamily: "'Rajdhani',sans-serif", fontSize: 13, fontWeight: 700, letterSpacing: 1.5, marginBottom: 9 }}>SUBMIT APPLICATION</button>
-                    <div style={{ color: "rgba(255,255,255,0.18)", fontSize: 11, textAlign: "center" }}>Free · Stripe payouts on the 1st · Zero minimums</div>
-                  </>) : (
-                    <div style={{ textAlign: "center", padding: "12px 0" }}>
-                      <div style={{ width: 48, height: 48, borderRadius: "50%", background: "rgba(0,232,122,0.09)", border: "2px solid rgba(0,232,122,0.22)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 14px" }}>
-                        <Ic d={CHK} w={22} h={22} col="#00E87A" sw={2.5} />
-                      </div>
-                      <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 22, fontWeight: 700, color: "#fff", marginBottom: 7 }}>Application Submitted</div>
-                      <div style={{ color: "rgba(255,255,255,0.36)", fontSize: 13, lineHeight: 1.6 }}>
-                        Your link will be sent to <strong style={{ color: "#fff" }}>{affEmail}</strong> within 24 hours.
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
+              <a href="/affiliate-program" className="vb" style={{ display: "inline-flex", alignItems: "center", gap: 9, background: "#C8FF00", border: "none", borderRadius: 8, padding: "13px 26px", color: "#000", fontFamily: "'Rajdhani',sans-serif", fontSize: 14, fontWeight: 700, letterSpacing: 1.5, textDecoration: "none" }}>
+                <Ic d={BOLT} w={13} h={13} col="#000" fill="#000" sw={0} />
+                SEE COMMISSION TIERS &amp; APPLY
+              </a>
             </div>
           </Reveal>
         </div>
@@ -1019,9 +892,10 @@ export default function Landing() {
             <span style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 13, fontWeight: 700, letterSpacing: 3 }}>VOLT AI</span>
           </div>
           <div style={{ display: "flex", gap: 20, flexWrap: "wrap" }}>
-            {["Privacy", "Terms", "Support", "Affiliate Program"].map(l => (
-              <a key={l} href={l === "Affiliate Program" ? "#affiliate" : "#"} className="na" style={{ color: "rgba(255,255,255,0.2)", fontSize: 13 }}>{l}</a>
+            {["Privacy", "Terms", "Support"].map(l => (
+              <a key={l} href="#" className="na" style={{ color: "rgba(255,255,255,0.2)", fontSize: 13 }}>{l}</a>
             ))}
+            <a href="/affiliate-program" className="na" style={{ color: "rgba(255,255,255,0.2)", fontSize: 13 }}>Affiliate Program</a>
           </div>
           <div style={{ color: "rgba(255,255,255,0.14)", fontSize: 12 }}>© 2026 VOLT AI. All rights reserved.</div>
         </div>

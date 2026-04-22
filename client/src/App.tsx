@@ -22,6 +22,7 @@ import CreatinePage from "@/pages/creatine";
 import ProfilePage from "@/pages/profile";
 import AffiliatePage from "@/pages/affiliate";
 import AffiliateAdminPage from "@/pages/affiliate-admin";
+import AffiliateProgramPage from "@/pages/affiliate-program";
 import AdminLeadsPage from "@/pages/admin-leads";
 import RecompQuest from "@/pages/recomp";
 import AIProgramBuilder from "@/pages/ai-program";
@@ -123,6 +124,7 @@ function Router() {
       <Route path="/profile" component={ProfilePage} />
       <Route path="/affiliate" component={AffiliatePage} />
       <Route path="/affiliate/admin" component={AffiliateAdminPage} />
+      <Route path="/affiliate-program" component={AffiliateProgramPage} />
       <Route path="/admin/leads" component={AdminLeadsPage} />
       <Route path="/assessments" component={AssessmentsPage} />
       <Route path="/messages" component={MessagesPage} />
@@ -589,6 +591,7 @@ function AppLayout() {
   // this gives a stable preview URL for iterating on the page. Placed
   // after all hooks above to satisfy the Rules of Hooks.
   if (location === "/landing") return <Landing />;
+  if (location === "/affiliate-program") return <AffiliateProgramPage />;
 
   if (isLoading) return <LoadingScreen />;
 
