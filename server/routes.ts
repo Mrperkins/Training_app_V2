@@ -3498,77 +3498,78 @@ Use evidence-based exercise selection. Include compound movements first, then is
       const usageDate = getUtcDateString();
       const resetsAt = new Date(Date.now() + msUntilNextUtcMidnight()).toISOString();
 
-      const newCount = await storage.incrementVideoCoachUsageIfUnderLimit(userId, usageDate, limit);
+      // Pricing model (Task #64): coach-rostered athletes whose coach is on a
+      // **new** tier consume the coach's pooled monthly AI counter as the
+      // PRIMARY mechanism (not per-athlete daily caps). Per-athlete daily caps
+      // remain the gate for solo athletes and athletes whose coach is on a
+      // legacy plan. Resolution order:
+      //   • New-tier coach client → coach pool, then coach overage.
+      //   • Solo / legacy-coach client → athlete daily cap, then athlete
+      //     overage (Elite/Lifetime only).
+      const coach = await storage.getCoachForClient(userId);
+      const { COACH_TIERS, LEGACY_COACH_TIERS } = await import("@shared/schema");
+      const coachTier = coach?.billingTier
+        ? COACH_TIERS.find(t => t.id === coach.billingTier)
+        : undefined;
+      const isLegacyCoach = !!(coach?.billingTier && LEGACY_COACH_TIERS[coach.billingTier]);
+      const useCoachPool = !!coach
+        && !isLegacyCoach
+        && !!coachTier
+        && coachTier.pooledAiCap > 0
+        && !!coach.stripeCustomerId
+        && coach.billingStatus === "active";
+
       let overageCharged = false;
       let coachPoolUsed = false;
       let coachPoolOverageCents = 0;
-      let remainingAfter: number;
-      if (newCount === null) {
-        // Athlete daily cap exhausted. Resolution order:
-        //   1) Athlete-side overage for Elite/Lifetime customers ($0.30/check
-        //      against the athlete's own Stripe customer).
-        //   2) Coach pool — if the athlete is on a coach roster and the coach
-        //      is on a new tier with pooled AI, decrement coach's pool. If
-        //      pool is exhausted, charge coach overage at the tier's rate.
-        //   3) Otherwise hard-block with 429.
-        const athleteOverageEligible = (tier === "elite" || tier === "lifetime") && !!profile?.stripeCustomerId;
-        if (athleteOverageEligible) {
+      let remainingAfter: number = Math.max(0, limit);
+
+      if (useCoachPool && coach && coachTier) {
+        // Pool-first: try atomic pool decrement.
+        const poolResult = await storage.incrementCoachAiPoolIfUnderCap(coach.coachUserId, coachTier.pooledAiCap);
+        if (poolResult) {
+          coachPoolUsed = true;
+        } else {
           try {
-            const { recordVideoCoachOverage } = await import("./stripe-service");
-            await recordVideoCoachOverage(userId, profile!.stripeCustomerId!);
-            await storage.incrementVideoCoachUsageIfUnderLimit(userId, usageDate, Number.MAX_SAFE_INTEGER);
+            const { recordCoachAiOverage } = await import("./stripe-service");
+            const charge = await recordCoachAiOverage(coach.coachUserId, coach.stripeCustomerId!, coachTier.id);
+            await storage.incrementCoachAiOverage(coach.coachUserId);
+            coachPoolUsed = true;
+            coachPoolOverageCents = charge.amountCents;
             overageCharged = true;
-            remainingAfter = 0;
           } catch (e: any) {
             return res.status(429).json({
-              message: `Limit reached and overage billing failed: ${e.message}`,
+              message: `Coach pool exhausted and overage billing failed: ${e.message}`,
               dailyLimitReached: true, limit, used: limit, remaining: 0, resetsAt, tier,
             });
           }
-        } else {
-          // Try coach pool fallback.
-          const coach = await storage.getCoachForClient(userId);
-          const { COACH_TIERS, LEGACY_COACH_TIERS } = await import("@shared/schema");
-          const coachTierId = coach?.billingTier;
-          const coachTier = coachTierId ? COACH_TIERS.find(t => t.id === coachTierId) : undefined;
-          const isLegacyCoach = !!(coachTierId && LEGACY_COACH_TIERS[coachTierId]);
-          const poolEligible = !!coach
-            && !isLegacyCoach
-            && !!coachTier
-            && coachTier.pooledAiCap > 0
-            && !!coach.stripeCustomerId
-            && coach.billingStatus === "active";
-          if (!poolEligible) {
+        }
+      } else {
+        const newCount = await storage.incrementVideoCoachUsageIfUnderLimit(userId, usageDate, limit);
+        if (newCount === null) {
+          const athleteOverageEligible = (tier === "elite" || tier === "lifetime") && !!profile?.stripeCustomerId;
+          if (athleteOverageEligible) {
+            try {
+              const { recordVideoCoachOverage } = await import("./stripe-service");
+              await recordVideoCoachOverage(userId, profile!.stripeCustomerId!);
+              await storage.incrementVideoCoachUsageIfUnderLimit(userId, usageDate, Number.MAX_SAFE_INTEGER);
+              overageCharged = true;
+              remainingAfter = 0;
+            } catch (e: any) {
+              return res.status(429).json({
+                message: `Limit reached and overage billing failed: ${e.message}`,
+                dailyLimitReached: true, limit, used: limit, remaining: 0, resetsAt, tier,
+              });
+            }
+          } else {
             return res.status(429).json({
               message: `Daily form-check limit reached (${limit}/day). Resets at midnight UTC.`,
               dailyLimitReached: true, limit, used: limit, remaining: 0, resetsAt, tier,
             });
           }
-          // Atomic pool-or-overage decision: try regular allocation first,
-          // fall back to overage charge if the pool cap was hit.
-          const poolResult = await storage.incrementCoachAiPoolIfUnderCap(coach.coachUserId, coachTier.pooledAiCap);
-          if (poolResult) {
-            coachPoolUsed = true;
-            remainingAfter = 0;
-          } else {
-            try {
-              const { recordCoachAiOverage } = await import("./stripe-service");
-              const charge = await recordCoachAiOverage(coach.coachUserId, coach.stripeCustomerId!, coachTierId as any);
-              await storage.incrementCoachAiOverage(coach.coachUserId);
-              coachPoolUsed = true;
-              coachPoolOverageCents = charge.amountCents;
-              overageCharged = true;
-              remainingAfter = 0;
-            } catch (e: any) {
-              return res.status(429).json({
-                message: `Coach pool exhausted and overage billing failed: ${e.message}`,
-                dailyLimitReached: true, limit, used: limit, remaining: 0, resetsAt, tier,
-              });
-            }
-          }
+        } else {
+          remainingAfter = Math.max(0, limit - newCount);
         }
-      } else {
-        remainingAfter = Math.max(0, limit - newCount);
       }
 
       const prompt = `You are an expert strength coach analyzing a ${exercise} set of ${reps} reps from a video frame. Provide form feedback in JSON format with exactly these fields:

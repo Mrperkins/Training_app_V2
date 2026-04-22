@@ -18,6 +18,20 @@ interface Payment {
   paidAt: string | null;
 }
 
+interface CoachBillingStatus {
+  billingTier: string;
+  billingStatus: string;
+  pooledAi: {
+    cap: number;
+    used: number;
+    remaining: number;
+    overageCount: number;
+    overageRateCents: number;
+    projectedOverageCents: number;
+    cycleStart: string;
+  };
+}
+
 function fmt(cents: number): string {
   return "$" + (cents / 100).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 }
@@ -180,6 +194,10 @@ export default function RevenuePage() {
     queryKey: ["/api/coach/revenue"],
   });
 
+  const { data: billingStatus } = useQuery<CoachBillingStatus>({
+    queryKey: ["/api/coach/billing/status"],
+  });
+
   const chartData = useMemo(
     () => (payments ? buildChartData(payments, range) : []),
     [payments, range],
@@ -322,6 +340,54 @@ export default function RevenuePage() {
             </>
           )}
         </div>
+
+        {/* Platform AI Overage (this cycle) */}
+        {billingStatus && billingStatus.pooledAi.cap > 0 && (
+          <div
+            data-testid="card-ai-overage"
+            style={{
+              ...cardStyle,
+              padding: 16,
+              marginBottom: 24,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 16,
+              flexWrap: "wrap",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+              <div style={{
+                width: 32, height: 32, borderRadius: 16,
+                background: tint(C.amber, 13),
+                display: "flex", alignItems: "center", justifyContent: "center",
+                flexShrink: 0,
+              }}>
+                <Ic n="bolt" sz={14} col={C.amber} />
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <Label>Platform AI Overage</Label>
+                <div style={{ marginTop: 4, color: C.t4, fontSize: 11, fontFamily: "'DM Sans',sans-serif" }}>
+                  Pool {billingStatus.pooledAi.used.toLocaleString()} / {billingStatus.pooledAi.cap.toLocaleString()} this cycle
+                </div>
+              </div>
+            </div>
+            <div style={{ textAlign: "right" }}>
+              <Num size={22} color={billingStatus.pooledAi.overageCount > 0 ? C.amber : C.t2}>
+                <span data-testid="text-ai-overage-charge">
+                  {fmt(billingStatus.pooledAi.projectedOverageCents)}
+                </span>
+              </Num>
+              <div style={{ marginTop: 4 }} data-testid="text-ai-overage-count">
+                <Label color={billingStatus.pooledAi.overageCount > 0 ? C.amber : undefined}>
+                  {billingStatus.pooledAi.overageCount > 0
+                    ? `${billingStatus.pooledAi.overageCount} overage @ $${(billingStatus.pooledAi.overageRateCents / 100).toFixed(2)}`
+                    : "no overage yet"}
+                </Label>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Chart */}
         <div style={{ ...cardStyle, padding: 20, position: "relative", overflow: "hidden" }} data-testid="card-revenue-chart">
