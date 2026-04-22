@@ -5457,12 +5457,21 @@ Return ONLY valid JSON with this exact structure:
       if (checkin.status !== "pending") return res.status(409).json({ message: "Already responded" });
 
       const { adherenceScore, bodyWeightLb, energyScore, notes, photoUrl } = req.body;
+      if (adherenceScore != null && (typeof adherenceScore !== "number" || adherenceScore < 1 || adherenceScore > 5 || !Number.isInteger(adherenceScore))) {
+        return res.status(400).json({ message: "adherenceScore must be an integer 1–5" });
+      }
+      if (energyScore != null && (typeof energyScore !== "number" || energyScore < 1 || energyScore > 5 || !Number.isInteger(energyScore))) {
+        return res.status(400).json({ message: "energyScore must be an integer 1–5" });
+      }
+      if (bodyWeightLb != null && (typeof bodyWeightLb !== "number" || bodyWeightLb <= 0 || bodyWeightLb > 2000)) {
+        return res.status(400).json({ message: "bodyWeightLb must be a positive number under 2000" });
+      }
       const response = await storage.createCoachCheckinResponse({
         checkinId,
         adherenceScore: adherenceScore ?? null,
         bodyWeightLb: bodyWeightLb ?? null,
         energyScore: energyScore ?? null,
-        notes: notes || null,
+        notes: typeof notes === "string" ? notes.trim() || null : null,
         photoUrl: typeof photoUrl === "string" && photoUrl.startsWith("data:image/") ? photoUrl : null,
       });
       await storage.updateCoachCheckin(checkinId, { status: "responded" });
