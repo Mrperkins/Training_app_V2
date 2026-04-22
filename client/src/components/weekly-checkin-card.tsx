@@ -1,136 +1,227 @@
-import { useState, useEffect } from "react";
-import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { useSubscription } from "@/hooks/use-subscription";
-import { useLocation } from "wouter";
-import { Video, Lock, Clock, Zap, ChevronRight } from "lucide-react";
+import { useState } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+import { C, Ic, Label, tint } from "@/lib/volt";
 
-function CountdownTimer({ targetDate }: { targetDate: string }) {
-  const [timeLeft, setTimeLeft] = useState("");
+interface CoachCheckin {
+  id: number;
+  coachUserId: string;
+  athleteUserId: string;
+  sentAt: string;
+  customNote: string | null;
+  status: string;
+}
 
-  useEffect(() => {
-    function update() {
-      const now = new Date().getTime();
-      const target = new Date(targetDate).getTime();
-      const diff = target - now;
-
-      if (diff <= 0) {
-        setTimeLeft("Available now!");
-        return;
-      }
-
-      const days = Math.floor(diff / (1000 * 60 * 60 * 24));
-      const hours = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
-      const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
-
-      if (days > 0) {
-        setTimeLeft(`${days}d ${hours}h ${minutes}m`);
-      } else if (hours > 0) {
-        setTimeLeft(`${hours}h ${minutes}m`);
-      } else {
-        setTimeLeft(`${minutes}m`);
-      }
-    }
-
-    update();
-    const interval = setInterval(update, 60000);
-    return () => clearInterval(interval);
-  }, [targetDate]);
-
-  return <span className="font-mono text-lg font-bold">{timeLeft}</span>;
+function ScaleRow({
+  label, icon, value, onChange,
+  lowLabel, highLabel, color,
+  testIdPrefix,
+}: {
+  label: string;
+  icon: string;
+  value: number | null;
+  onChange: (v: number) => void;
+  lowLabel: string;
+  highLabel: string;
+  color: string;
+  testIdPrefix: string;
+}) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <Ic n={icon} sz={11} col={color} />
+        <Label>{label}</Label>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(5,1fr)", gap: 6 }}>
+        {[1, 2, 3, 4, 5].map(n => (
+          <button
+            key={n}
+            data-testid={`button-${testIdPrefix}-${n}`}
+            onClick={() => onChange(n)}
+            style={{
+              background: value === n ? color : C.ink4,
+              border: `1px solid ${value === n ? color : C.seam}`,
+              borderRadius: 8, padding: "8px 0",
+              fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+              fontSize: 14, color: value === n ? "#000" : C.t3,
+              cursor: "pointer", transition: "all 0.15s",
+            }}
+          >
+            {n}
+          </button>
+        ))}
+      </div>
+      <div style={{ display: "flex", justifyContent: "space-between" }}>
+        <span style={{ color: C.t5, fontSize: 9, fontFamily: "'DM Sans',sans-serif" }}>{lowLabel}</span>
+        <span style={{ color: C.t5, fontSize: 9, fontFamily: "'DM Sans',sans-serif" }}>{highLabel}</span>
+      </div>
+    </div>
+  );
 }
 
 export function WeeklyCheckinCard() {
-  const { data: subscription, isLoading } = useSubscription();
-  const [, navigate] = useLocation();
+  const { toast } = useToast();
+  const { data: pending, isLoading } = useQuery<CoachCheckin[]>({
+    queryKey: ["/api/checkins/pending"],
+  });
 
-  if (isLoading) return null;
-  if (!subscription) return null;
+  const [adherence, setAdherence] = useState<number | null>(null);
+  const [energy, setEnergy] = useState<number | null>(null);
+  const [weight, setWeight] = useState("");
+  const [notes, setNotes] = useState("");
 
-  const { tier, canUseFormCheck, nextCheckAvailable } = subscription;
+  const respondMutation = useMutation({
+    mutationFn: async (checkinId: number) => {
+      const res = await apiRequest("POST", `/api/checkins/${checkinId}/respond`, {
+        adherenceScore: adherence,
+        energyScore: energy,
+        bodyWeightLb: weight ? parseFloat(weight) : null,
+        notes: notes.trim() || null,
+      });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/checkins/pending"] });
+      toast({ title: "Check-in submitted!", description: "Your coach has been notified." });
+      setAdherence(null);
+      setEnergy(null);
+      setWeight("");
+      setNotes("");
+    },
+    onError: (e: Error) => toast({ title: "Could not submit", description: e.message, variant: "destructive" }),
+  });
 
-  if (tier !== "elite") {
-    return (
-      <Card className="bg-gradient-to-br from-purple-500/10 to-pink-500/10 border-purple-500/20 overflow-hidden" data-testid="card-checkin-upgrade">
-        <CardContent className="p-4">
-          <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-lg bg-purple-500/10 flex items-center justify-center shrink-0">
-              <Lock className="h-5 w-5 text-purple-500" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2 mb-1">
-                <h3 className="font-bold text-sm">Weekly AI Form Check-In</h3>
-                <Badge variant="secondary" className="text-[10px]">Elite</Badge>
-              </div>
-              <p className="text-xs text-muted-foreground mb-3">
-                Submit your heaviest lift for a comprehensive biomechanical breakdown by your AI Coach.
-              </p>
-              <Button size="sm" variant="outline" className="border-purple-500/30 text-purple-600 dark:text-purple-400" onClick={() => navigate("/pricing")} data-testid="button-upgrade-checkin">
-                Upgrade to Elite
-                <ChevronRight className="h-3.5 w-3.5 ml-1" />
-              </Button>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-    );
-  }
+  if (isLoading || !pending || pending.length === 0) return null;
 
-  if (canUseFormCheck) {
-    return (
-      <Card className="bg-gradient-to-br from-green-500/10 to-emerald-500/10 border-green-500/20 overflow-hidden" data-testid="card-checkin-available">
-        <CardContent className="p-4">
-          <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-lg bg-green-500/10 flex items-center justify-center shrink-0 relative">
-              <Video className="h-5 w-5 text-green-500" />
-              <div className="absolute -top-0.5 -right-0.5 w-3 h-3 bg-green-500 rounded-full border-2 border-background" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2 mb-1">
-                <h3 className="font-bold text-sm">Weekly Form Check-In</h3>
-                <Badge className="bg-green-500/20 text-green-600 dark:text-green-400 border-0 text-[10px]">Ready</Badge>
-              </div>
-              <p className="text-xs text-muted-foreground mb-3">
-                Your AI Coach is ready! Submit your heaviest lift of the week for a comprehensive form analysis.
-              </p>
-              <Button size="sm" className="gradient-primary text-primary-foreground" onClick={() => navigate("/video-coach")} data-testid="button-use-checkin">
-                <Zap className="h-3.5 w-3.5 mr-1" />
-                Start Form Check-In
-              </Button>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-    );
-  }
+  const checkin = pending[0];
+  const canSubmit = adherence != null && energy != null;
 
   return (
-    <Card className="bg-gradient-to-br from-blue-500/10 to-cyan-500/10 border-blue-500/20 overflow-hidden" data-testid="card-checkin-countdown">
-      <CardContent className="p-4">
-        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-lg bg-blue-500/10 flex items-center justify-center shrink-0">
-            <Clock className="h-5 w-5 text-blue-500" />
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2 mb-1">
-              <h3 className="font-bold text-sm">Next Form Check-In</h3>
-              <Badge variant="secondary" className="text-[10px]">Cooldown</Badge>
+    <div style={{ padding: "12px 20px 0", animation: "fadeUp 0.46s ease" }}>
+      <div
+        data-testid="card-weekly-checkin"
+        style={{
+          background: C.ink2,
+          borderRadius: 12,
+          border: `1px solid ${C.seam}`,
+          borderTop: `3px solid ${C.orchid}`,
+          overflow: "hidden",
+        }}
+      >
+        <div style={{ padding: "14px 16px 16px", display: "flex", flexDirection: "column", gap: 18 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <div style={{
+              width: 30, height: 30, borderRadius: 8,
+              background: tint(C.orchid, 10), border: `1px solid ${tint(C.orchid, 20)}`,
+              display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+            }}>
+              <Ic n="calendar" sz={14} col={C.orchid} />
             </div>
-            <p className="text-xs text-muted-foreground mb-2">
-              Your AI Coach is reviewing your progress. Next check-in available in:
-            </p>
-            {nextCheckAvailable && (
-              <div className="flex items-center gap-2">
-                <CountdownTimer targetDate={nextCheckAvailable} />
-                <span className="text-xs text-muted-foreground">
-                  ({new Date(nextCheckAvailable).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })})
-                </span>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <Label color={C.orchid}>Coach Weekly Check-In</Label>
+              <div style={{ color: C.t4, fontSize: 10, marginTop: 2, fontFamily: "'DM Sans',sans-serif" }}>
+                Your coach wants to hear from you
               </div>
-            )}
+            </div>
           </div>
+
+          {checkin.customNote && (
+            <div style={{
+              background: tint(C.orchid, 5),
+              border: `1px solid ${tint(C.orchid, 15)}`,
+              borderRadius: 8, padding: "10px 12px",
+            }}>
+              <div style={{ color: C.t4, fontSize: 9, letterSpacing: 1.5, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif", marginBottom: 4 }}>Note from your coach</div>
+              <div data-testid="text-coach-checkin-note" style={{ color: C.t2, fontSize: 13, lineHeight: 1.45, fontFamily: "'DM Sans',sans-serif" }}>
+                {checkin.customNote}
+              </div>
+            </div>
+          )}
+
+          <ScaleRow
+            label="Program Adherence This Week"
+            icon="check"
+            value={adherence}
+            onChange={setAdherence}
+            lowLabel="Missed most"
+            highLabel="Hit every session"
+            color={C.volt}
+            testIdPrefix="adherence"
+          />
+
+          <ScaleRow
+            label="Energy This Week"
+            icon="activity"
+            value={energy}
+            onChange={setEnergy}
+            lowLabel="Drained"
+            highLabel="Charged"
+            color={C.emerald}
+            testIdPrefix="checkin-energy"
+          />
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <Label>Body Weight (optional)</Label>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <input
+                type="number"
+                step="0.1"
+                inputMode="decimal"
+                value={weight}
+                onChange={e => setWeight(e.target.value)}
+                placeholder="e.g. 172.5"
+                data-testid="input-checkin-weight"
+                style={{
+                  width: 100,
+                  background: C.ink4, border: `1px solid ${C.seam}`,
+                  borderRadius: 8, padding: "8px 10px",
+                  color: C.t1, fontSize: 14, outline: "none",
+                  fontFamily: "'Rajdhani',sans-serif", fontWeight: 600,
+                }}
+              />
+              <span style={{ color: C.t4, fontSize: 12, fontFamily: "'DM Sans',sans-serif" }}>lbs</span>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <Label>Notes for your coach (optional)</Label>
+            <textarea
+              value={notes}
+              onChange={e => setNotes(e.target.value)}
+              placeholder="Anything your coach should know this week…"
+              data-testid="input-checkin-notes"
+              rows={3}
+              style={{
+                background: C.ink4, border: `1px solid ${C.seam}`,
+                borderRadius: 8, padding: "10px 12px",
+                color: C.t1, fontSize: 13, outline: "none",
+                fontFamily: "'DM Sans',sans-serif", lineHeight: 1.5,
+                resize: "vertical", width: "100%", boxSizing: "border-box",
+              }}
+            />
+          </div>
+
+          <button
+            data-testid="button-submit-checkin"
+            disabled={!canSubmit || respondMutation.isPending}
+            onClick={() => respondMutation.mutate(checkin.id)}
+            style={{
+              background: canSubmit ? C.orchid : C.ink4,
+              color: canSubmit ? "#fff" : C.t4,
+              border: "none", borderRadius: 8,
+              padding: "12px 0", width: "100%",
+              fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+              fontSize: 13, letterSpacing: "0.06em", textTransform: "uppercase",
+              cursor: canSubmit ? "pointer" : "not-allowed",
+              transition: "all 0.15s",
+            }}
+          >
+            {respondMutation.isPending ? "Submitting…" : "Submit Check-In"}
+          </button>
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   );
 }

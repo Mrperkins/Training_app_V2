@@ -71,6 +71,9 @@ import {
   type Affiliate, type InsertAffiliate,
   type AttributedSignup, type CommissionEvent, type AffiliatePayout,
   leads, type Lead, type InsertLead,
+  coachCheckins, coachCheckinResponses,
+  type CoachCheckin, type InsertCoachCheckin,
+  type CoachCheckinResponse, type InsertCoachCheckinResponse,
 } from "@shared/schema";
 
 // First-of-month UTC anchor (YYYY-MM-DD) used by coach pooled-AI billing
@@ -380,6 +383,14 @@ export interface IStorage {
   createLead(data: InsertLead): Promise<Lead>;
   getLeadByEmail(email: string): Promise<Lead | undefined>;
   listLeads(opts?: { limit?: number }): Promise<Lead[]>;
+
+  createCoachCheckin(data: InsertCoachCheckin): Promise<CoachCheckin>;
+  getCoachCheckin(id: number): Promise<CoachCheckin | undefined>;
+  listCoachCheckinsForAthlete(coachUserId: string, athleteUserId: string): Promise<CoachCheckin[]>;
+  getPendingCheckinsForAthlete(athleteUserId: string): Promise<CoachCheckin[]>;
+  updateCoachCheckin(id: number, data: Partial<CoachCheckin>): Promise<CoachCheckin>;
+  createCoachCheckinResponse(data: InsertCoachCheckinResponse): Promise<CoachCheckinResponse>;
+  getCheckinResponse(checkinId: number): Promise<CoachCheckinResponse | undefined>;
 
   // ── Coach marketplace / directory ──
   getPublicCoaches(opts?: {
@@ -2206,6 +2217,53 @@ export class DatabaseStorage implements IStorage {
   }
   async listLeads(opts: { limit?: number } = {}): Promise<Lead[]> {
     return db.select().from(leads).orderBy(desc(leads.capturedAt)).limit(opts.limit ?? 1000);
+  }
+
+  async createCoachCheckin(data: InsertCoachCheckin): Promise<CoachCheckin> {
+    const [row] = await db.insert(coachCheckins).values(data).returning();
+    return row;
+  }
+
+  async getCoachCheckin(id: number): Promise<CoachCheckin | undefined> {
+    const [row] = await db.select().from(coachCheckins).where(eq(coachCheckins.id, id));
+    return row;
+  }
+
+  async listCoachCheckinsForAthlete(coachUserId: string, athleteUserId: string): Promise<CoachCheckin[]> {
+    return db
+      .select()
+      .from(coachCheckins)
+      .where(and(eq(coachCheckins.coachUserId, coachUserId), eq(coachCheckins.athleteUserId, athleteUserId)))
+      .orderBy(desc(coachCheckins.sentAt));
+  }
+
+  async getPendingCheckinsForAthlete(athleteUserId: string): Promise<CoachCheckin[]> {
+    return db
+      .select()
+      .from(coachCheckins)
+      .where(and(eq(coachCheckins.athleteUserId, athleteUserId), eq(coachCheckins.status, "pending")))
+      .orderBy(desc(coachCheckins.sentAt));
+  }
+
+  async updateCoachCheckin(id: number, data: Partial<CoachCheckin>): Promise<CoachCheckin> {
+    const [row] = await db.update(coachCheckins).set(data).where(eq(coachCheckins.id, id)).returning();
+    if (!row) throw new Error("Check-in not found");
+    return row;
+  }
+
+  async createCoachCheckinResponse(data: InsertCoachCheckinResponse): Promise<CoachCheckinResponse> {
+    const [row] = await db.insert(coachCheckinResponses).values(data).returning();
+    return row;
+  }
+
+  async getCheckinResponse(checkinId: number): Promise<CoachCheckinResponse | undefined> {
+    const [row] = await db
+      .select()
+      .from(coachCheckinResponses)
+      .where(eq(coachCheckinResponses.checkinId, checkinId))
+      .orderBy(desc(coachCheckinResponses.respondedAt))
+      .limit(1);
+    return row;
   }
 }
 

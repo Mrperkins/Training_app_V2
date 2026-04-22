@@ -7,6 +7,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useVideoCoachUsage } from "@/hooks/use-video-coach-usage";
 import { C, Ic, Label, Num, Delta, ThinBar, Arc, Rule, Dots, tint } from "@/lib/volt";
 import { VoltSlideMenu } from "@/components/volt-client-shell";
+import { WeeklyCheckinCard } from "@/components/weekly-checkin-card";
 import type { ReactNode } from "react";
 import type { User } from "@shared/models/auth";
 
@@ -925,6 +926,8 @@ export default function Dashboard() {
           </Link>
         </div>
       )}
+
+      <WeeklyCheckinCard />
 
       <div style={{ padding: "20px 20px 100px", display: "flex", flexDirection: "column" }}>
         {order.map((id, idx) => {

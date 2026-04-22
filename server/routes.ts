@@ -5363,6 +5363,104 @@ Return ONLY valid JSON with this exact structure:
     }
   });
 
+  // ── Coach weekly check-ins ──────────────────────────────────────────────────
+
+  // Coach sends a weekly check-in to one of their athletes
+  app.post("/api/coach/clients/:clientId/checkins", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const coachProfile = await storage.getUserProfile(coachId);
+      if (coachProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const rel = await storage.getCoachClient(coachId, req.params.clientId);
+      if (!rel) return res.status(403).json({ message: "Client not in your roster" });
+      const { customNote } = req.body;
+      const checkin = await storage.createCoachCheckin({
+        coachUserId: coachId,
+        athleteUserId: req.params.clientId,
+        customNote: customNote || null,
+        status: "pending",
+      });
+      res.json(checkin);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Coach fetches check-in history for one athlete
+  app.get("/api/coach/clients/:clientId/checkins", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const coachProfile = await storage.getUserProfile(coachId);
+      if (coachProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const rel = await storage.getCoachClient(coachId, req.params.clientId);
+      if (!rel) return res.status(403).json({ message: "Client not in your roster" });
+      const checkins = await storage.listCoachCheckinsForAthlete(coachId, req.params.clientId);
+      // attach response to each checkin
+      const withResponses = await Promise.all(
+        checkins.map(async (c) => {
+          const response = await storage.getCheckinResponse(c.id);
+          return { ...c, response: response || null };
+        })
+      );
+      res.json(withResponses);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Athlete fetches their pending check-ins
+  app.get("/api/checkins/pending", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const pending = await storage.getPendingCheckinsForAthlete(userId);
+      res.json(pending);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Athlete responds to a check-in
+  app.post("/api/checkins/:id/respond", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const checkinId = Number(req.params.id);
+      const checkin = await storage.getCoachCheckin(checkinId);
+      if (!checkin) return res.status(404).json({ message: "Check-in not found" });
+      if (checkin.athleteUserId !== userId) return res.status(403).json({ message: "Not your check-in" });
+      if (checkin.status !== "pending") return res.status(409).json({ message: "Already responded" });
+
+      const { adherenceScore, bodyWeightLb, energyScore, notes } = req.body;
+      const response = await storage.createCoachCheckinResponse({
+        checkinId,
+        adherenceScore: adherenceScore ?? null,
+        bodyWeightLb: bodyWeightLb ?? null,
+        energyScore: energyScore ?? null,
+        notes: notes || null,
+        photoUrl: null,
+      });
+      await storage.updateCoachCheckin(checkinId, { status: "responded" });
+
+      // emit coach alert
+      try {
+        await storage.createCoachAlert({
+          coachUserId: checkin.coachUserId,
+          clientUserId: userId,
+          type: "checkin_response",
+          severity: "info",
+          message: `Athlete submitted their weekly check-in. Adherence: ${adherenceScore ?? "—"}/5, Energy: ${energyScore ?? "—"}/5.`,
+          suggestedAction: "Review check-in and update programming if needed.",
+          payload: { checkinId, adherenceScore, energyScore, bodyWeightLb, notes },
+        });
+      } catch (alertErr) {
+        console.error("Failed to emit checkin_response alert:", alertErr);
+      }
+
+      res.json({ checkin: { ...checkin, status: "responded" }, response });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
   app.get("/api/coach/ai-reports/share/:token", async (req, res) => {
     try {
       const report = await storage.getCoachAiReportByToken(req.params.token);

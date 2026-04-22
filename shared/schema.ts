@@ -1294,6 +1294,35 @@ export const insertCoachAvailabilitySchema = createInsertSchema(coachAvailabilit
 export type CoachAvailability = typeof coachAvailability.$inferSelect;
 export type InsertCoachAvailability = z.infer<typeof insertCoachAvailabilitySchema>;
 
+// Coach-assigned weekly check-ins sent to remote athletes.
+// status: "pending" (awaiting response) | "responded" | "dismissed"
+export const coachCheckins = pgTable("coach_checkins", {
+  id: serial("id").primaryKey(),
+  coachUserId: text("coach_user_id").notNull(),
+  athleteUserId: text("athlete_user_id").notNull(),
+  sentAt: timestamp("sent_at").defaultNow().notNull(),
+  customNote: text("custom_note"),
+  status: text("status").notNull().default("pending"), // pending | responded | dismissed
+});
+export const insertCoachCheckinSchema = createInsertSchema(coachCheckins).omit({ id: true, sentAt: true });
+export type CoachCheckin = typeof coachCheckins.$inferSelect;
+export type InsertCoachCheckin = z.infer<typeof insertCoachCheckinSchema>;
+
+// Athlete responses to coach-assigned weekly check-ins.
+export const coachCheckinResponses = pgTable("coach_checkin_responses", {
+  id: serial("id").primaryKey(),
+  checkinId: integer("checkin_id").notNull().references(() => coachCheckins.id),
+  adherenceScore: integer("adherence_score"), // 1-5
+  bodyWeightLb: real("body_weight_lb"),
+  energyScore: integer("energy_score"), // 1-5
+  notes: text("notes"),
+  photoUrl: text("photo_url"),
+  respondedAt: timestamp("responded_at").defaultNow().notNull(),
+});
+export const insertCoachCheckinResponseSchema = createInsertSchema(coachCheckinResponses).omit({ id: true, respondedAt: true });
+export type CoachCheckinResponse = typeof coachCheckinResponses.$inferSelect;
+export type InsertCoachCheckinResponse = z.infer<typeof insertCoachCheckinResponseSchema>;
+
 // One-time application-level migrations tracker.
 // Each row represents a named migration that has been run exactly once.
 export const systemMigrations = pgTable("system_migrations", {

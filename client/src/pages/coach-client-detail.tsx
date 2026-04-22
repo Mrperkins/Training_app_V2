@@ -12,7 +12,7 @@ import {
   ArrowLeft, Dumbbell, Moon, Flame, Heart, BarChart2, Users,
   Plus, Trash2, ClipboardList, CheckCircle2, Check, X, Brain, Sparkles,
   TrendingUp, TrendingDown, Minus, AlertTriangle, Lightbulb, Link2,
-  ChevronDown, ChevronUp, Trophy, type LucideIcon
+  ChevronDown, ChevronUp, Trophy, Calendar, type LucideIcon
 } from "lucide-react";
 import { C, Dots, Label, Num, tint } from "@/lib/volt";
 import type { Program } from "@shared/schema";
@@ -403,6 +403,9 @@ export default function CoachClientDetail() {
   const [tmFat, setTmFat] = useState("");
   const [tmMealType, setTmMealType] = useState("Lunch");
   const [activeTab, setActiveTab] = useState<"plan" | "biometrics" | "auto-progression">("plan");
+  const [showCheckinDialog, setShowCheckinDialog] = useState(false);
+  const [checkinNote, setCheckinNote] = useState("");
+  const [showCheckinHistory, setShowCheckinHistory] = useState(false);
 
   const { data, isLoading, error } = useQuery<ClientDetail>({
     queryKey: ["/api/coach/clients", clientId],
@@ -515,6 +518,35 @@ export default function CoachClientDetail() {
       refetchReports();
     },
     onError: (e: Error) => toast({ title: e.message, variant: "destructive" }),
+  });
+
+  const { data: checkinHistory, refetch: refetchCheckins } = useQuery<Array<{
+    id: number; sentAt: string; status: string; customNote: string | null;
+    response: { adherenceScore: number | null; energyScore: number | null; bodyWeightLb: number | null; notes: string | null; respondedAt: string } | null;
+  }>>({
+    queryKey: ["/api/coach/clients", clientId, "checkins"],
+    queryFn: async () => {
+      const res = await fetch(`/api/coach/clients/${clientId}/checkins`, { credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+  });
+
+  const sendCheckinMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", `/api/coach/clients/${clientId}/checkins`, {
+        customNote: checkinNote.trim() || null,
+      });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    onSuccess: () => {
+      toast({ title: "Check-in sent!" });
+      setShowCheckinDialog(false);
+      setCheckinNote("");
+      refetchCheckins();
+    },
+    onError: (e: Error) => toast({ title: e.message || "Failed to send check-in", variant: "destructive" }),
   });
 
   const trainerLogMealMutation = useMutation({
@@ -687,6 +719,9 @@ export default function CoachClientDetail() {
         <div className="flex items-center justify-between mb-3">
           <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)]">Assignments</h3>
           <div className="flex gap-2">
+            <GhostBtn style={{ padding: "6px 8px", fontSize: 10, borderColor: tint(C.orchid, 40), color: C.orchid }} onClick={() => setShowCheckinDialog(true)} data-testid="button-send-checkin">
+              <Calendar className="h-3 w-3" strokeWidth={1.6} /> Check-In
+            </GhostBtn>
             <GhostBtn style={{ padding: "6px 8px", fontSize: 10, borderColor: tint(C.sapphire, 40), color: C.sapphire }} onClick={() => setLocation("/coach/form-audit")} data-testid="button-form-audits">
               <Sparkles className="h-3 w-3" strokeWidth={1.6} /> Form Audits
             </GhostBtn>
@@ -741,6 +776,74 @@ export default function CoachClientDetail() {
           <p className="text-xs text-[var(--t4)] text-center py-3" data-testid="text-no-assignments">No active assignments — use the buttons above to assign a program or custom workout.</p>
         )}
       </div>
+
+      {/* Weekly check-in history */}
+      {checkinHistory && checkinHistory.length > 0 && (
+        <div data-testid="section-checkin-history">
+          <button
+            onClick={() => setShowCheckinHistory(v => !v)}
+            className="w-full flex items-center justify-between mb-2"
+            style={{ background: "none", border: "none", cursor: "pointer", padding: 0 }}
+            data-testid="button-toggle-checkin-history"
+          >
+            <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)] flex items-center gap-1.5">
+              <Calendar className="h-3 w-3" style={{ color: C.orchid }} />
+              Check-in History
+              <span style={{ color: C.orchid, fontFamily: "'Rajdhani',sans-serif", fontWeight: 700 }}>
+                ({checkinHistory.length})
+              </span>
+            </h3>
+            {showCheckinHistory
+              ? <ChevronUp className="h-3.5 w-3.5 text-[var(--t4)]" />
+              : <ChevronDown className="h-3.5 w-3.5 text-[var(--t4)]" />
+            }
+          </button>
+          {showCheckinHistory && (
+            <div className="space-y-2">
+              {checkinHistory.slice(0, 8).map(ci => {
+                const statusColor = ci.status === "responded" ? C.emerald : ci.status === "pending" ? C.amber : C.t4;
+                const statusLabel = ci.status === "responded" ? "Responded" : ci.status === "pending" ? "Pending" : "Dismissed";
+                return (
+                  <div key={ci.id} style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `3px solid ${statusColor}` }} data-testid={`card-checkin-${ci.id}`}>
+                    <div className="p-3.5 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold" style={{ color: C.t2 }}>{formatDate(ci.sentAt)}</span>
+                        <span style={{
+                          background: `color-mix(in srgb, ${statusColor} 13%, transparent)`,
+                          color: statusColor, borderRadius: 4, padding: "1px 6px",
+                          fontSize: 9, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase",
+                        }}>{statusLabel}</span>
+                      </div>
+                      {ci.customNote && (
+                        <p className="text-[11px] text-[var(--t4)] italic">Note: "{ci.customNote}"</p>
+                      )}
+                      {ci.response && (
+                        <div className="grid grid-cols-3 gap-2 pt-1">
+                          {[
+                            { label: "Adherence", val: ci.response.adherenceScore, color: C.volt, suffix: "/5" },
+                            { label: "Energy", val: ci.response.energyScore, color: C.emerald, suffix: "/5" },
+                            { label: "Weight", val: ci.response.bodyWeightLb, color: C.sapphire, suffix: " lbs" },
+                          ].map(m => (
+                            <div key={m.label} className="text-center p-2 rounded" style={{ background: C.ink4 }}>
+                              <div style={{ color: m.color, fontFamily: "'Rajdhani',sans-serif", fontSize: 15, fontWeight: 700 }}>
+                                {m.val != null ? `${m.val}${m.suffix}` : "—"}
+                              </div>
+                              <div style={{ color: C.t5, fontSize: 9 }}>{m.label}</div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {ci.response?.notes && (
+                        <p className="text-[11px] text-[var(--t4)]">"{ci.response.notes}"</p>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {activeProgram && (
         <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }} data-testid="card-active-program">
@@ -1216,6 +1319,48 @@ export default function CoachClientDetail() {
               disabled={!tmName || !tmCalories || trainerLogMealMutation.isPending}
               data-testid="button-trainer-meal-submit"
             >Log meal</VoltBtn>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Send Weekly Check-in Dialog */}
+      <Dialog open={showCheckinDialog} onOpenChange={setShowCheckinDialog}>
+        <DialogContent className="max-w-sm mx-auto">
+          <DialogHeader>
+            <DialogTitle>Send Weekly Check-In</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 pt-1">
+            <p className="text-xs text-[var(--t4)]">
+              Send a weekly check-in to <strong>{displayName || "this athlete"}</strong>. They'll see it on their dashboard and can reply with their adherence, energy, and body weight.
+            </p>
+            <div className="space-y-1.5">
+              <FormLabel className="text-xs uppercase tracking-wider text-[var(--t4)]">Optional note for athlete</FormLabel>
+              <Textarea
+                value={checkinNote}
+                onChange={e => setCheckinNote(e.target.value)}
+                placeholder="e.g. Focus on how recovery has felt this week…"
+                rows={3}
+                className="text-sm resize-none"
+                data-testid="input-checkin-coach-note"
+              />
+            </div>
+            <div className="flex gap-2">
+              <VoltBtn
+                style={{ flex: 1, padding: "10px 12px", fontSize: 11 }}
+                onClick={() => sendCheckinMutation.mutate()}
+                disabled={sendCheckinMutation.isPending}
+                data-testid="button-confirm-send-checkin"
+              >
+                {sendCheckinMutation.isPending ? "Sending…" : "Send Check-In"}
+              </VoltBtn>
+              <GhostBtn
+                style={{ padding: "10px 12px", fontSize: 11 }}
+                onClick={() => { setShowCheckinDialog(false); setCheckinNote(""); }}
+                data-testid="button-cancel-send-checkin"
+              >
+                Cancel
+              </GhostBtn>
+            </div>
           </div>
         </DialogContent>
       </Dialog>
