@@ -4,6 +4,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useAuth } from "@/hooks/use-auth";
+import { useVideoCoachUsage } from "@/hooks/use-video-coach-usage";
 import { C, Ic, Label, Num, Delta, ThinBar, Arc, Rule, Dots, tint } from "@/lib/volt";
 import { VoltSlideMenu } from "@/components/volt-client-shell";
 import type { ReactNode } from "react";
@@ -759,6 +760,13 @@ export default function Dashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId, D.streak, D.volThisWk, D.bio.readiness, D.bio.hrv]);
 
+  const { data: videoCoachUsage } = useVideoCoachUsage();
+  const showAiUsageCard = !!videoCoachUsage && videoCoachUsage.limit > 0
+    && (videoCoachUsage.hasHistoricalUsage || videoCoachUsage.used > 0);
+  const aiUsagePct = videoCoachUsage && videoCoachUsage.limit > 0 ? videoCoachUsage.used / videoCoachUsage.limit : 0;
+  const aiUsageHigh = aiUsagePct > 0.75;
+  const aiUsageColor = videoCoachUsage && videoCoachUsage.remaining <= 0 ? C.crimson : aiUsageHigh ? C.amber : C.volt;
+
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Morning" : hour < 17 ? "Afternoon" : "Evening";
 
@@ -873,6 +881,50 @@ export default function Dashboard() {
           </Link>
         </div>
       </div>
+
+      {showAiUsageCard && videoCoachUsage && (
+        <div style={{ padding: "12px 20px 0", animation: "fadeUp 0.5s ease" }}>
+          <Link href="/video-coach">
+            <div data-testid="card-ai-form-checks" style={{
+              background: C.ink2, borderRadius: 12, border: `1px solid ${C.seam}`,
+              padding: "14px 16px", cursor: "pointer", display: "flex", flexDirection: "column", gap: 12,
+            }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <div style={{ width: 36, height: 36, borderRadius: 8, background: tint(aiUsageColor, 8), border: `1px solid ${tint(aiUsageColor, 16)}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                  <Ic n="cpu" sz={16} col={aiUsageColor} />
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <Label color={C.t4}>AI Form Checks · Today</Label>
+                  <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginTop: 4 }}>
+                    <span data-testid="text-ai-usage-used" style={{ color: aiUsageColor, fontFamily: "'Rajdhani',sans-serif", fontSize: 22, fontWeight: 700, lineHeight: 1 }}>
+                      {videoCoachUsage.used}
+                    </span>
+                    <span style={{ color: C.t4, fontSize: 12, fontFamily: "'DM Sans',sans-serif" }}>
+                      / {videoCoachUsage.limit} used
+                    </span>
+                    <span style={{ flex: 1 }} />
+                    <span data-testid="text-ai-usage-remaining" style={{ color: C.t3, fontSize: 11, fontWeight: 600, fontFamily: "'DM Sans',sans-serif" }}>
+                      {videoCoachUsage.remaining} left
+                    </span>
+                  </div>
+                </div>
+                <Ic n="chevR" sz={12} col={C.t4} />
+              </div>
+              <ThinBar pct={aiUsagePct} color={aiUsageColor} h={2} />
+              {aiUsageHigh && videoCoachUsage.remaining > 0 && (
+                <div data-testid="text-ai-usage-warning" style={{ color: C.amber, fontSize: 11, fontWeight: 500, lineHeight: 1.4 }}>
+                  Heads up — you've used most of today's AI form checks. Save a few for later sets.
+                </div>
+              )}
+              {videoCoachUsage.remaining <= 0 && (
+                <div data-testid="text-ai-usage-limit" style={{ color: C.crimson, fontSize: 11, fontWeight: 500, lineHeight: 1.4 }}>
+                  Daily limit reached — resets at midnight UTC.
+                </div>
+              )}
+            </div>
+          </Link>
+        </div>
+      )}
 
       <div style={{ padding: "20px 20px 100px", display: "flex", flexDirection: "column" }}>
         {order.map((id, idx) => {

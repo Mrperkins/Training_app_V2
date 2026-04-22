@@ -3471,12 +3471,14 @@ Use evidence-based exercise selection. Include compound movements first, then is
     try {
       const userId = getUserId(req);
       const quota = await getVideoCoachQuota(userId);
+      const hasHistoricalUsage = await storage.hasVideoCoachUsageHistory(userId);
       res.json({
         tier: quota.tier,
         limit: quota.limit,
         used: quota.used,
         remaining: quota.remaining,
         resetsAt: quota.resetsAt,
+        hasHistoricalUsage,
       });
     } catch (e: any) {
       res.status(500).json({ message: e.message });

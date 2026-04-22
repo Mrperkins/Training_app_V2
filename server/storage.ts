@@ -166,6 +166,7 @@ export interface IStorage {
   recordFormCheck(userId: string): Promise<UserProfile>;
 
   getVideoCoachUsageCount(userId: string, usageDate: string): Promise<number>;
+  hasVideoCoachUsageHistory(userId: string): Promise<boolean>;
   incrementVideoCoachUsageIfUnderLimit(userId: string, usageDate: string, limit: number): Promise<number | null>;
 
   getExerciseSwaps(userProgramId: number, userId: string): Promise<ExerciseSwap[]>;
@@ -795,6 +796,13 @@ export class DatabaseStorage implements IStorage {
       .where(and(eq(videoCoachUsage.userId, userId), eq(videoCoachUsage.usageDate, usageDate)))
       .limit(1);
     return row?.count ?? 0;
+  }
+
+  async hasVideoCoachUsageHistory(userId: string): Promise<boolean> {
+    const [row] = await db.select({ id: videoCoachUsage.id }).from(videoCoachUsage)
+      .where(eq(videoCoachUsage.userId, userId))
+      .limit(1);
+    return !!row;
   }
 
   async incrementVideoCoachUsageIfUnderLimit(userId: string, usageDate: string, limit: number): Promise<number | null> {
