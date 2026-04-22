@@ -122,10 +122,26 @@ export function BookSessionModal({
         note: note.trim() || undefined,
         scheduledAt: selectedSlot || undefined,
       });
-      return res.json();
+      const session = await res.json();
+
+      // If this coach has a rate and Stripe is configured, go straight to checkout
+      if (session.rateCents && session.rateCents > 0) {
+        try {
+          const checkoutRes = await apiRequest("POST", `/api/sessions/${session.id}/checkout`, {});
+          const { url } = await checkoutRes.json();
+          if (url) return { checkoutUrl: url };
+        } catch {
+          // Stripe not configured — fall through to normal booking success
+        }
+      }
+      return { checkoutUrl: null };
     },
-    onSuccess: () => {
+    onSuccess: ({ checkoutUrl }) => {
       queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
+      if (checkoutUrl) {
+        window.location.href = checkoutUrl;
+        return;
+      }
       toast({ title: "Request sent!", description: `${coachName} will confirm your session.` });
       onSuccess?.();
       onClose();
@@ -346,14 +362,20 @@ export function BookSessionModal({
             <Dots color={C.t3} />
           ) : (
             <>
-              <Ic n="calendar" sz={15} col={!canSubmit ? C.t4 : C.ink} />
-              {hasAvailability && upcomingSlots.length > 0 && !selectedSlot ? "Select a Time Slot" : "Request Session"}
+              <Ic n={rateCents ? "scale" : "calendar"} sz={15} col={!canSubmit ? C.t4 : C.ink} />
+              {hasAvailability && upcomingSlots.length > 0 && !selectedSlot
+                ? "Select a Time Slot"
+                : rateCents
+                ? `Pay $${Math.round(rateCents / 100)} & Request`
+                : "Request Session"}
             </>
           )}
         </button>
 
         <p style={{ fontSize: 10, color: C.t5, textAlign: "center" }}>
-          {selectedSlot
+          {rateCents
+            ? `You'll be redirected to secure checkout to pay $${Math.round(rateCents / 100)}. ${coachName} confirms once payment clears.`
+            : selectedSlot
             ? `Requesting ${upcomingSlots.find((s) => s.isoString === selectedSlot)?.label ?? "selected slot"} — ${coachName} will confirm.`
             : `${coachName} will confirm your request with a time and details.`}
         </p>

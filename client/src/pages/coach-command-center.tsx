@@ -491,6 +491,7 @@ interface CoachSessionRow {
   durationMinutes: number;
   meetingUrl: string | null;
   rateCents: number | null;
+  paymentStatus: string | null;
   createdAt: string | null;
   athleteDisplayName?: string;
 }
@@ -622,15 +623,26 @@ function SessionCard({
             <p style={{ fontSize: 11, color: C.t3, marginTop: 2 }}>{fmtDate(s.scheduledAt)} · {s.durationMinutes} min</p>
           )}
         </div>
-        <span style={{
-          padding: "2px 7px", borderRadius: 4,
-          background: tint(accent, 13), color: accent,
-          fontSize: 9, fontWeight: 700, letterSpacing: "0.16em",
-          textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
-          flexShrink: 0,
-        }}>
-          {s.status}
-        </span>
+        <div style={{ display: "flex", alignItems: "center", gap: 5, flexShrink: 0 }}>
+          {s.paymentStatus === "paid" && (
+            <span data-testid={`badge-coach-paid-${s.id}`} style={{
+              padding: "2px 7px", borderRadius: 4,
+              background: tint(C.emerald, 13), color: C.emerald,
+              fontSize: 9, fontWeight: 700, letterSpacing: "0.16em",
+              textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+            }}>
+              PAID
+            </span>
+          )}
+          <span style={{
+            padding: "2px 7px", borderRadius: 4,
+            background: tint(accent, 13), color: accent,
+            fontSize: 9, fontWeight: 700, letterSpacing: "0.16em",
+            textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+          }}>
+            {s.status}
+          </span>
+        </div>
       </div>
 
       {/* Confirm inline form */}

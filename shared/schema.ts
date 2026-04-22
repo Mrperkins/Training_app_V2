@@ -1255,7 +1255,7 @@ export type InsertSavedCoach = z.infer<typeof insertSavedCoachSchema>;
 
 // Session bookings: athletes request a live session with a coach.
 // Coaches confirm (setting date/time and optional meeting URL) or decline.
-// No Stripe payment collection — rate is display-only.
+// paymentStatus: null = free/no rate set, "pending" = awaiting payment, "paid" = Stripe confirmed
 export const coachSessions = pgTable("coach_sessions", {
   id: serial("id").primaryKey(),
   coachUserId: text("coach_user_id").notNull(),
@@ -1267,6 +1267,8 @@ export const coachSessions = pgTable("coach_sessions", {
   durationMinutes: integer("duration_minutes").notNull().default(60),
   meetingUrl: text("meeting_url"),
   rateCents: integer("rate_cents"),
+  paymentStatus: text("payment_status"), // null | "pending" | "paid"
+  stripePaymentIntentId: text("stripe_payment_intent_id"),
   createdAt: timestamp("created_at").defaultNow(),
 });
 

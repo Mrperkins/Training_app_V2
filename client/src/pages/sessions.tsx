@@ -1,9 +1,11 @@
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useState, useEffect } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Calendar, Video, MapPin } from "lucide-react";
-import { C, Ic, Label, tint } from "@/lib/volt";
+import { C, Ic, Label, tint, Dots } from "@/lib/volt";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 
 interface CoachSession {
   id: number;
@@ -16,6 +18,7 @@ interface CoachSession {
   durationMinutes: number;
   meetingUrl: string | null;
   rateCents: number | null;
+  paymentStatus: string | null;
   createdAt: string | null;
   coachDisplayName?: string;
 }
@@ -51,8 +54,26 @@ function fmtDate(date: string | null): string {
 }
 
 function SessionCard({ session }: { session: CoachSession }) {
+  const { toast } = useToast();
   const statusColor = STATUS_COLORS[session.status] ?? C.t4;
   const statusLabel = STATUS_LABELS[session.status] ?? session.status;
+  const isPaid = session.paymentStatus === "paid";
+  const needsPayment = session.rateCents && session.rateCents > 0 && !isPaid && session.status !== "declined";
+
+  const payMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", `/api/sessions/${session.id}/checkout`, {});
+      const { url } = await res.json();
+      return url as string;
+    },
+    onSuccess: (url) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
+      window.location.href = url;
+    },
+    onError: (e: Error) => {
+      toast({ title: "Payment unavailable", description: e.message, variant: "destructive" });
+    },
+  });
 
   return (
     <div
@@ -96,22 +117,42 @@ function SessionCard({ session }: { session: CoachSession }) {
             </span>
           )}
         </div>
-        <span
-          data-testid={`badge-status-${session.id}`}
-          style={{
-            padding: "2px 8px",
-            borderRadius: 4,
-            background: tint(statusColor, 13),
-            color: statusColor,
-            fontSize: 9,
-            fontWeight: 700,
-            letterSpacing: "0.16em",
-            textTransform: "uppercase",
-            fontFamily: "'DM Sans',sans-serif",
-          }}
-        >
-          {statusLabel}
-        </span>
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          {isPaid && (
+            <span
+              data-testid={`badge-paid-${session.id}`}
+              style={{
+                padding: "2px 8px",
+                borderRadius: 4,
+                background: tint(C.emerald, 13),
+                color: C.emerald,
+                fontSize: 9,
+                fontWeight: 700,
+                letterSpacing: "0.16em",
+                textTransform: "uppercase",
+                fontFamily: "'DM Sans',sans-serif",
+              }}
+            >
+              PAID
+            </span>
+          )}
+          <span
+            data-testid={`badge-status-${session.id}`}
+            style={{
+              padding: "2px 8px",
+              borderRadius: 4,
+              background: tint(statusColor, 13),
+              color: statusColor,
+              fontSize: 9,
+              fontWeight: 700,
+              letterSpacing: "0.16em",
+              textTransform: "uppercase",
+              fontFamily: "'DM Sans',sans-serif",
+            }}
+          >
+            {statusLabel}
+          </span>
+        </div>
       </div>
 
       {/* Date + Duration */}
@@ -133,6 +174,40 @@ function SessionCard({ session }: { session: CoachSession }) {
         <p style={{ fontSize: 12, color: C.t3, fontStyle: "italic", lineHeight: 1.45 }} data-testid={`text-note-${session.id}`}>
           "{session.note}"
         </p>
+      )}
+
+      {/* Pay Now button for unpaid sessions */}
+      {needsPayment && (
+        <button
+          type="button"
+          onClick={() => payMutation.mutate()}
+          disabled={payMutation.isPending}
+          data-testid={`button-pay-session-${session.id}`}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 6,
+            padding: "8px 14px",
+            borderRadius: 8,
+            background: C.volt,
+            color: C.ink,
+            border: "none",
+            fontSize: 12,
+            fontWeight: 700,
+            fontFamily: "'Rajdhani',sans-serif",
+            letterSpacing: "0.06em",
+            textTransform: "uppercase",
+            cursor: payMutation.isPending ? "not-allowed" : "pointer",
+            opacity: payMutation.isPending ? 0.7 : 1,
+          }}
+        >
+          {payMutation.isPending ? <Dots size={5} color={C.ink} /> : (
+            <>
+              <Ic n="scale" sz={12} col={C.ink} />
+              Pay ${Math.round(session.rateCents! / 100)}
+            </>
+          )}
+        </button>
       )}
 
       {/* Meeting URL (confirmed only) */}
@@ -173,6 +248,21 @@ function SessionCard({ session }: { session: CoachSession }) {
 export default function SessionsPage() {
   const [tab, setTab] = useState<"upcoming" | "past">("upcoming");
   const [, setLocation] = useLocation();
+  const { toast } = useToast();
+
+  // Show feedback toast when returning from Stripe checkout
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const payment = params.get("payment");
+    if (payment === "success") {
+      toast({ title: "Payment received!", description: "Your session has been paid. Your coach will confirm shortly." });
+      window.history.replaceState({}, "", "/sessions");
+    } else if (payment === "cancelled") {
+      toast({ title: "Payment cancelled", description: "You can pay anytime from your Sessions page.", variant: "destructive" });
+      window.history.replaceState({}, "", "/sessions");
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const sessionsQ = useQuery<CoachSession[]>({ queryKey: ["/api/sessions"] });
 

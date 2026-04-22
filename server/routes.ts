@@ -4325,6 +4325,61 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
     }
   });
 
+  // POST /api/sessions/:id/checkout — athlete initiates Stripe payment for a paid session
+  app.post("/api/sessions/:id/checkout", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const userProfile = await storage.getUserProfile(userId);
+      if (userProfile?.role !== "athlete") return res.status(403).json({ message: "Athlete account required" });
+
+      const id = parseInt(req.params.id, 10);
+      if (isNaN(id)) return res.status(400).json({ message: "Invalid session id" });
+
+      const session = await storage.getCoachSessionById(id);
+      if (!session) return res.status(404).json({ message: "Session not found" });
+      if (session.athleteUserId !== userId) return res.status(403).json({ message: "Not your session" });
+      if (!session.rateCents || session.rateCents <= 0) return res.status(400).json({ message: "This session has no charge" });
+      if (session.paymentStatus === "paid") return res.status(409).json({ message: "Session already paid" });
+
+      const { createSessionPaymentCheckout } = await import("./stripe-service");
+      const origin = `${req.protocol}://${req.get("host")}`;
+
+      // Fetch coach name for the line item label
+      let coachLabel = "1:1 Coaching Session";
+      try {
+        const cp = await storage.getCoachProfile(session.coachUserId);
+        if (cp?.businessName) {
+          coachLabel = `1:1 Session with ${cp.businessName}`;
+        } else {
+          const coachUser = await authStorage.getUser(session.coachUserId);
+          if (coachUser?.firstName) {
+            coachLabel = `1:1 Session with ${coachUser.firstName} ${coachUser.lastName || ""}`.trim();
+          }
+        }
+      } catch { /* keep default label */ }
+
+      const result = await createSessionPaymentCheckout({
+        athleteUserId: userId,
+        coachUserId: session.coachUserId,
+        sessionId: id,
+        rateCents: session.rateCents,
+        sessionLabel: coachLabel,
+        origin,
+      });
+
+      if (!result.configured || !result.url) {
+        return res.status(502).json({ message: result.message || "Payment not configured" });
+      }
+
+      // Mark as payment pending so repeated checkout attempts are idempotent
+      await storage.updateCoachSession(id, { paymentStatus: "pending" });
+
+      res.json({ url: result.url });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
   // GET /api/sessions — athlete fetches their own sessions enriched with coach display name
   app.get("/api/sessions", isAuthenticated, async (req, res) => {
     try {

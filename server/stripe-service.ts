@@ -12,6 +12,7 @@ import {
   userProfiles,
   stripeProcessedEvents,
   billingDunningEvents,
+  coachSessions,
 } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import type Stripe from "stripe";
@@ -230,6 +231,61 @@ export async function createBillingPortalSession(coachUserId: string, origin: st
     });
     return { configured: true, url: portal.url };
   } catch (e: any) {
+    return { configured: false, message: e.message };
+  }
+}
+
+/**
+ * Create a Stripe Checkout Session so an athlete can pay for a 1:1 coaching
+ * session. The Checkout session uses `mode: "payment"` (one-time charge).
+ * Metadata carries `kind: "coach_session"` and `coachSessionId` so the
+ * webhook can identify and mark the booking as paid.
+ */
+export async function createSessionPaymentCheckout(opts: {
+  athleteUserId: string;
+  coachUserId: string;
+  sessionId: number;
+  rateCents: number;
+  sessionLabel: string;
+  origin: string;
+}): Promise<CheckoutResult> {
+  const stripe = await getStripe();
+  if (!stripe) return { configured: false, message: "Stripe not configured" };
+
+  const { athleteUserId, coachUserId, sessionId, rateCents, sessionLabel, origin } = opts;
+
+  try {
+    // Always create a fresh one-time Stripe customer for this checkout.
+    // Athletes don't have a stripeCustomerId on their profile (that belongs
+    // to their subscription billing), so we create an anonymous customer
+    // keyed by metadata for refund/dispute lookups.
+    const customer = await stripe.customers.create({ metadata: { athleteUserId } });
+    const customerId = customer.id;
+
+    const session = await stripe.checkout.sessions.create({
+      mode: "payment",
+      customer: customerId,
+      line_items: [{
+        price_data: {
+          currency: "usd",
+          unit_amount: rateCents,
+          product_data: { name: sessionLabel },
+        },
+        quantity: 1,
+      }],
+      success_url: `${origin}/sessions?payment=success&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${origin}/sessions?payment=cancelled`,
+      metadata: {
+        kind: "coach_session",
+        coachSessionId: String(sessionId),
+        athleteUserId,
+        coachUserId,
+      },
+    });
+
+    return { configured: true, url: session.url || undefined };
+  } catch (e: any) {
+    log(`stripe: session payment checkout error: ${e.message}`, "stripe");
     return { configured: false, message: e.message };
   }
 }
@@ -477,11 +533,24 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
           break;
         }
         case "checkout.session.completed": {
-          // Lifetime is a one-time `mode: payment` checkout — there's no
-          // subscription event to drive tier upgrade, so we promote on the
-          // checkout completion event itself.
           const session = event.data.object;
           if (session.mode !== "payment") break;
+
+          // ── Branch A: 1:1 coaching session payment ──────────────────────
+          if (session.metadata?.kind === "coach_session") {
+            const coachSessionId = session.metadata.coachSessionId ? parseInt(session.metadata.coachSessionId, 10) : null;
+            if (!coachSessionId || isNaN(coachSessionId)) break;
+            const paymentIntentId = typeof session.payment_intent === "string"
+              ? session.payment_intent
+              : (session.payment_intent as any)?.id || null;
+            await tx
+              .update(coachSessions)
+              .set({ paymentStatus: "paid", stripePaymentIntentId: paymentIntentId })
+              .where(eq(coachSessions.id, coachSessionId));
+            break;
+          }
+
+          // ── Branch B: Lifetime athlete pass ─────────────────────────────
           const athleteUserId = session.metadata?.athleteUserId;
           const athleteTier = session.metadata?.athleteTier as AthleteTierId | undefined;
           if (!athleteUserId || athleteTier !== "lifetime") break;
