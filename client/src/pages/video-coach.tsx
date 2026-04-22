@@ -1065,6 +1065,10 @@ export default function VideoCoach() {
               const stream = videoRef.current?.srcObject as MediaStream | null;
               stream?.getTracks().forEach(t => t.stop());
             } catch {}
+            // Auto-return to home after the user has had a moment to read
+            // the summary — satisfies "When all exercises are done, return
+            // to workout summary" without requiring a manual tap.
+            setTimeout(() => { setLocation("/"); }, 4500);
           }, 1500);
         } else {
           // Advance to next exercise after a brief pause.
@@ -1171,6 +1175,7 @@ export default function VideoCoach() {
           <Button className="flex-1" onClick={() => setLocation("/")} data-testid="button-summary-home">Back to Home</Button>
           <Button variant="outline" className="flex-1" onClick={() => setLocation("/workout")} data-testid="button-summary-workout">View Workout</Button>
         </div>
+        <p className="text-xs text-muted-foreground text-center mt-3">Returning to home in a few seconds…</p>
       </div>
     );
   }
