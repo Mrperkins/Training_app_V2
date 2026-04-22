@@ -464,12 +464,6 @@ function AppLayout() {
   const { user, isLoading } = useAuth();
   const [location] = useLocation();
 
-  // Dev/preview convenience: /landing always renders the marketing page
-  // regardless of auth state. In dev the auth bypass auto-signs every
-  // request, so the normal "sign out → see landing" flow doesn't work;
-  // this gives a stable preview URL for iterating on the page.
-  if (location === "/landing") return <Landing />;
-
   // Affiliate ref-capture: persist `?ref=CODE` from the landing URL so we can
   // resolve the attribution after OAuth round-trips. Once authed, POST to
   // /api/affiliate/resolve and clear local storage.
@@ -563,6 +557,13 @@ function AppLayout() {
     enabled: !!user,
     staleTime: 10 * 60 * 1000,
   });
+
+  // Dev/preview convenience: /landing always renders the marketing page
+  // regardless of auth state. In dev the auth bypass auto-signs every
+  // request, so the normal "sign out → see landing" flow doesn't work;
+  // this gives a stable preview URL for iterating on the page. Placed
+  // after all hooks above to satisfy the Rules of Hooks.
+  if (location === "/landing") return <Landing />;
 
   if (isLoading) return <LoadingScreen />;
 
