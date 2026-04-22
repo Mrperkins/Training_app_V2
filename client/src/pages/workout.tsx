@@ -467,10 +467,104 @@ function speak(text: string) {
   } catch {}
 }
 
+function GuidedSummaryView({ workoutLogId, latestInsight, setLocation, toast }: {
+  workoutLogId: number;
+  latestInsight: string;
+  setLocation: (path: string) => void;
+  toast: ReturnType<typeof useToast>["toast"];
+}) {
+  const { data: setLogs } = useQuery<SetLog[]>({
+    queryKey: ["/api/workout-logs", workoutLogId, "sets"],
+  });
+  const { data: workoutLog } = useQuery<{ duration: number | null }>({
+    queryKey: ["/api/workout-logs", workoutLogId],
+  });
+  const totals = useMemo(() => {
+    const completed = (setLogs || []).filter(s => s.completed);
+    const totalReps = completed.reduce((sum, s) => sum + (s.reps || 0), 0);
+    const totalVolume = completed.reduce((sum, s) => sum + (s.reps || 0) * (s.weight || 0), 0);
+    return { totalReps, totalVolume };
+  }, [setLogs]);
+  const durationMin = workoutLog?.duration ?? 0;
+
+  const handleShareSummary = async () => {
+    const text = `Just crushed my workout! ${durationMin} min | ${totals.totalVolume.toLocaleString()} lbs | ${totals.totalReps} reps #VOLT`;
+    try {
+      await navigator.clipboard.writeText(text);
+      toast({ title: "Workout summary copied to clipboard!" });
+    } catch {
+      toast({ title: "Could not copy to clipboard", variant: "destructive" });
+    }
+  };
+
+  return (
+    <div className="max-w-lg mx-auto min-h-screen flex flex-col bg-background" data-testid="screen-guided-workout-summary">
+      <div className="flex-1 flex items-center justify-center p-4">
+        <div
+          style={{
+            width: "100%", position: "relative", overflow: "hidden",
+            background: C.ink2, border: `1px solid ${C.seam}`,
+            borderLeft: `2px solid ${C.emerald}`, padding: 24, display: "flex",
+            flexDirection: "column", gap: 16, textAlign: "center",
+          }}
+          data-testid="card-guided-summary"
+        >
+          <h2 style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 24, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase" }}>
+            Great workout!
+          </h2>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
+            {[
+              { label: "min", value: String(durationMin), color: C.volt, testId: "text-summary-duration" },
+              { label: "lbs", value: totals.totalVolume.toLocaleString(), color: C.sapphire, testId: "text-summary-volume" },
+              { label: "reps", value: String(totals.totalReps), color: C.amber, testId: "text-summary-reps" },
+            ].map(s => (
+              <div key={s.label} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
+                <span data-testid={s.testId} style={{ color: s.color, fontFamily: "'Rajdhani',sans-serif", fontSize: 26, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{s.value}</span>
+                <Label>{s.label}</Label>
+              </div>
+            ))}
+          </div>
+          {latestInsight && (
+            <div
+              style={{
+                background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.volt}`,
+                padding: 14, display: "flex", flexDirection: "column", gap: 8, textAlign: "left",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <Ic n="cpu" sz={14} col={C.volt} />
+                <Label color={C.volt} style={{ fontSize: 10, letterSpacing: 2 }}>VOLT AI Insights</Label>
+              </div>
+              <p style={{ color: C.t2, fontSize: 13, lineHeight: 1.5, whiteSpace: "pre-line" }}>{latestInsight}</p>
+            </div>
+          )}
+          <div className="flex flex-col gap-2 pt-2">
+            <Button onClick={handleShareSummary} data-testid="button-share-summary">
+              <Ic n="menu" sz={16} sx={{ marginRight: 8 }} />
+              Share Summary
+            </Button>
+            <Button variant="outline" onClick={() => setLocation("/")} data-testid="button-done-workout">
+              Done
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function Workout() {
-  const [, setLocation] = useLocation();
+  const [location, setLocation] = useLocation();
   const { toast } = useToast();
-  const [workoutLogId, setWorkoutLogId] = useState<number | null>(null);
+  // Detect a guided-completion handoff from /video-coach. When set, the page
+  // jumps straight to the workout-summary share card instead of the editor.
+  const guidedSummaryWorkoutLogId = (() => {
+    if (typeof window === "undefined") return null;
+    const p = new URLSearchParams(window.location.search);
+    const v = p.get("summary");
+    return v ? Number(v) : null;
+  })();
+  const [workoutLogId, setWorkoutLogId] = useState<number | null>(guidedSummaryWorkoutLogId);
   const [currentExerciseIndex, setCurrentExerciseIndex] = useState(0);
   const [focusMode, setFocusMode] = useState(false);
   const [sets, setSets] = useState<Record<number, SetEntry[]>>({});
@@ -913,6 +1007,13 @@ export default function Workout() {
         onComplete={handleRatingComplete}
       />
     );
+  }
+
+  // Guided-completion handoff from /video-coach: render the workout-summary
+  // share card directly using persisted set logs, since the local `sets`
+  // editor state was never populated for a guided session.
+  if (guidedSummaryWorkoutLogId) {
+    return <GuidedSummaryView workoutLogId={guidedSummaryWorkoutLogId} latestInsight={latestInsight} setLocation={setLocation} toast={toast} />;
   }
 
   if (showShareCard && finishWorkoutMutation.isSuccess) {

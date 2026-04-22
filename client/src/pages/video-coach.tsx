@@ -485,9 +485,6 @@ export default function VideoCoach() {
   const [repCount, setRepCount] = useState(0);
   const [setCount, setSetCount] = useState(0);
   const [completedSets, setCompletedSets] = useState<{ reps: number }[]>([]);
-  const [guidedComplete, setGuidedComplete] = useState<{
-    durationMin: number; totalReps: number; totalVolume: number; setCount: number;
-  } | null>(null);
   const completedSetsByPeRef = useRef<Map<number, { reps: number; weight: number }[]>>(new Map());
   const [currentPhase, setCurrentPhase] = useState<"up" | "down" | "neutral">("neutral");
   const [currentAngles, setCurrentAngles] = useState<JointAngles | null>(null);
@@ -1058,17 +1055,16 @@ export default function VideoCoach() {
                 totalSets += 1;
               }
             });
-            const durationMin = Math.max(1, Math.round((Date.now() - guidedStartTimeRef.current) / 60000));
-            setGuidedComplete({ durationMin, totalReps, totalVolume, setCount: totalSets });
             // Stop the camera/pose loop now that the session is over.
             try {
               const stream = videoRef.current?.srcObject as MediaStream | null;
               stream?.getTracks().forEach(t => t.stop());
             } catch {}
-            // Auto-return to home after the user has had a moment to read
-            // the summary — satisfies "When all exercises are done, return
-            // to workout summary" without requiring a manual tap.
-            setTimeout(() => { setLocation("/"); }, 4500);
+            // Hand off to the workout-summary route — workout.tsx renders the
+            // share card directly from the persisted set logs when ?summary=
+            // is present, matching the post-finish UX of the regular flow.
+            void totalReps; void totalVolume; void totalSets;
+            setLocation(`/workout?summary=${guidedWorkoutLogId}`);
           }, 1500);
         } else {
           // Advance to next exercise after a brief pause.
@@ -1139,46 +1135,6 @@ export default function VideoCoach() {
   const uniqueExercises = exercises
     ? Array.from(new Set(exercises.map(e => e.name))).sort()
     : [];
-
-  // ---------- Render: guided workout summary --------------------------------------------------
-
-  if (guidedComplete) {
-    return (
-      <div className="p-4 pb-24 max-w-lg mx-auto animate-fade-in-up" data-testid="screen-guided-summary">
-        <div className="space-y-1 pt-2 mb-6 text-center">
-          <p className="text-xs font-medium text-muted-foreground uppercase tracking-widest">Session Complete</p>
-          <h1 className="text-3xl font-extrabold tracking-tight" data-testid="text-summary-title">Workout Complete</h1>
-          <p className="text-sm text-muted-foreground">Great session — keep pushing.</p>
-        </div>
-        <Card className="overflow-hidden mb-4">
-          <CardContent className="p-6">
-            <div className="grid grid-cols-3 gap-4 text-center">
-              <div>
-                <p className="text-2xl font-extrabold tracking-tight" data-testid="text-summary-duration">{guidedComplete.durationMin}</p>
-                <p className="text-xs text-muted-foreground uppercase tracking-wider mt-1">Min</p>
-              </div>
-              <div>
-                <p className="text-2xl font-extrabold tracking-tight" data-testid="text-summary-volume">{guidedComplete.totalVolume.toLocaleString()}</p>
-                <p className="text-xs text-muted-foreground uppercase tracking-wider mt-1">Lbs</p>
-              </div>
-              <div>
-                <p className="text-2xl font-extrabold tracking-tight" data-testid="text-summary-reps">{guidedComplete.totalReps}</p>
-                <p className="text-xs text-muted-foreground uppercase tracking-wider mt-1">Reps</p>
-              </div>
-            </div>
-            <div className="mt-4 pt-4 border-t text-center">
-              <p className="text-sm text-muted-foreground" data-testid="text-summary-sets">{guidedComplete.setCount} sets logged</p>
-            </div>
-          </CardContent>
-        </Card>
-        <div className="flex gap-2">
-          <Button className="flex-1" onClick={() => setLocation("/")} data-testid="button-summary-home">Back to Home</Button>
-          <Button variant="outline" className="flex-1" onClick={() => setLocation("/workout")} data-testid="button-summary-workout">View Workout</Button>
-        </div>
-        <p className="text-xs text-muted-foreground text-center mt-3">Returning to home in a few seconds…</p>
-      </div>
-    );
-  }
 
   // ---------- Render: pre-camera --------------------------------------------------------------
 
