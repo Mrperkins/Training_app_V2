@@ -3548,9 +3548,14 @@ Return ONLY valid JSON, no markdown.`;
       feedback.tips = Array.isArray(feedback.tips) ? feedback.tips.slice(0, 3) : [];
       feedback.quota = {
         limit,
-        used: newCount,
+        // In the overage path `newCount` is null because the atomic
+        // check-and-increment short-circuited on the cap; we surface the
+        // saturated `limit` as `used` so the UI reflects "cap reached, paid
+        // overage" rather than `null`.
+        used: newCount ?? limit,
         remaining: remainingAfter,
         resetsAt,
+        overageCharged,
       };
 
       res.json(feedback);

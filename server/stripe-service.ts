@@ -266,8 +266,20 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
           // subscriptions carry `coachUserId`. Route by which key is present.
           const athleteUserId = sub.metadata?.athleteUserId;
           if (athleteUserId) {
-            const athleteTier = sub.metadata?.athleteTier as AthleteTierId | undefined;
-            const billingInterval = (sub.metadata?.billingInterval as string | undefined) || "month";
+            // Authoritative source for tier + interval is the subscription's
+            // active price id (not metadata) — Billing Portal plan swaps
+            // update the price item but do NOT mutate metadata, so deriving
+            // entitlements from price ids keeps local tier in sync after a
+            // user upgrades / downgrades / switches monthly↔yearly.
+            const items = sub.items?.data ?? [];
+            const activePriceId = items[0]?.price?.id;
+            const fromPrice = activePriceId ? athleteTierFromPriceId(activePriceId) : null;
+            const athleteTier: AthleteTierId | undefined =
+              fromPrice?.tier
+              ?? (sub.metadata?.athleteTier as AthleteTierId | undefined);
+            const billingInterval =
+              fromPrice?.interval
+              ?? ((sub.metadata?.billingInterval as string | undefined) || "month");
             // Pause is authoritative from `pause_collection` (Stripe leaves
             // sub.status as "active" while pause_collection is set, so we
             // must derive paused-ness explicitly to avoid overwriting our
@@ -598,6 +610,21 @@ export function athletePriceIdFor(tier: AthleteTierId, interval: "month" | "year
   // STRIPE_PRICE_ATHLETE_<TIER>_MONTHLY / _YEARLY
   const key = `STRIPE_PRICE_ATHLETE_${tier.toUpperCase()}_${interval === "year" ? "YEARLY" : "MONTHLY"}`;
   return process.env[key];
+}
+
+/**
+ * Reverse-lookup: given a Stripe price id, return the (tier, interval) pair
+ * it corresponds to. Used by webhook handlers to derive entitlements from
+ * the authoritative Stripe subscription items rather than trusting the
+ * metadata, which can go stale after a Billing Portal plan swap.
+ */
+export function athleteTierFromPriceId(priceId: string): { tier: AthleteTierId; interval: "month" | "year" } | null {
+  const candidates: AthleteTierId[] = ["starter", "pro", "elite"];
+  for (const tier of candidates) {
+    if (process.env[`STRIPE_PRICE_ATHLETE_${tier.toUpperCase()}_MONTHLY`] === priceId) return { tier, interval: "month" };
+    if (process.env[`STRIPE_PRICE_ATHLETE_${tier.toUpperCase()}_YEARLY`] === priceId) return { tier, interval: "year" };
+  }
+  return null;
 }
 
 export function athleteLifetimePriceId(): string | undefined {
