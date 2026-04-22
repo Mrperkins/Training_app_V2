@@ -32,6 +32,16 @@ interface CoachBillingStatus {
   };
 }
 
+interface RevenueEnvelope {
+  payments: Payment[];
+  aiOverage: {
+    count: number;
+    rateCents: number;
+    chargedCents: number;
+    cycleStart: string;
+  } | null;
+}
+
 function fmt(cents: number): string {
   return "$" + (cents / 100).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 }
@@ -190,9 +200,11 @@ function ChartTooltip({ active, payload, label }: any) {
 export default function RevenuePage() {
   const [range, setRange] = useState<Range>("monthly");
 
-  const { data: payments, isLoading } = useQuery<Payment[]>({
+  const { data: envelope, isLoading } = useQuery<RevenueEnvelope>({
     queryKey: ["/api/coach/revenue"],
   });
+  const payments = envelope?.payments;
+  const aiOverage = envelope?.aiOverage ?? null;
 
   const { data: billingStatus } = useQuery<CoachBillingStatus>({
     queryKey: ["/api/coach/billing/status"],
@@ -207,6 +219,14 @@ export default function RevenuePage() {
     () => (payments ? buildKpis(payments, range) : null),
     [payments, range],
   );
+
+  // Net revenue this cycle = client subscriptions current minus platform AI
+  // overage charges this billing cycle. Surfaces overage as a real cost line
+  // in the dashboard's totals rather than only as a separate informational
+  // card.
+  const netCurrentAfterPlatform = kpis
+    ? Math.max(0, kpis.netCurrent - (aiOverage?.chargedCents ?? 0))
+    : 0;
 
   const maxRev = Math.max(...chartData.map(d => d.revenue), 1);
 
@@ -297,11 +317,18 @@ export default function RevenuePage() {
               <div style={cardStyle} data-testid="card-kpi-net">
                 <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10 }}>
                   <Ic n="check" sz={11} col={C.emerald} />
-                  <Label>Net (after fees)</Label>
+                  <Label>{aiOverage && aiOverage.chargedCents > 0 ? "Net (fees + AI)" : "Net (after fees)"}</Label>
                 </div>
-                <Num size={26} color={C.emerald}><span data-testid="text-net-revenue">{fmtK(kpis.netCurrent)}</span></Num>
+                <Num size={26} color={C.emerald}>
+                  <span data-testid="text-net-revenue">{fmtK(netCurrentAfterPlatform)}</span>
+                </Num>
                 <div style={{ marginTop: 8 }} data-testid="text-fees">
-                  <Label>Stripe fees ~{fmtK(kpis.feesCents)}</Label>
+                  <Label>
+                    Stripe ~{fmtK(kpis.feesCents)}
+                    {aiOverage && aiOverage.chargedCents > 0
+                      ? ` · AI ${fmtK(aiOverage.chargedCents)}`
+                      : ""}
+                  </Label>
                 </div>
               </div>
 

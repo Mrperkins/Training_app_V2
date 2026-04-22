@@ -4658,14 +4658,37 @@ Return ONLY valid JSON with this exact structure:
     }
   });
 
-  // Revenue tracker
+  // Revenue tracker. Returns the coach's manually-tracked client payments
+  // plus the platform AI overage total for the current cycle so the UI can
+  // surface both income and platform-side cost in a single payload.
   app.get("/api/coach/revenue", isAuthenticated, async (req, res) => {
     try {
       const coachId = getUserId(req);
       const profile = await storage.getUserProfile(coachId);
       if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
       const payments = await storage.getCoachPayments(coachId);
-      res.json(payments);
+      const coachProfile = await storage.getCoachProfile(coachId);
+      const { COACH_TIERS } = await import("@shared/schema");
+      const tier = coachProfile?.billingTier
+        ? COACH_TIERS.find(t => t.id === coachProfile.billingTier)
+        : undefined;
+      const pool = tier
+        ? await storage.getCoachAiPool(coachId, tier.pooledAiCap)
+        : null;
+      const aiOverage = pool && tier
+        ? {
+            count: pool.overageCount,
+            rateCents: tier.overageCents,
+            chargedCents: pool.overageCount * tier.overageCents,
+            cycleStart: pool.cycleStart,
+          }
+        : null;
+      // Back-compat: legacy clients consume `payments` directly as an array.
+      // Newer clients may read `payments` + `aiOverage` from the object form.
+      // Surface both shapes by returning the array with metadata attached as
+      // a non-enumerable property is not JSON-friendly, so we return a small
+      // envelope and keep the array under `payments`.
+      res.json({ payments, aiOverage });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }
@@ -6350,7 +6373,19 @@ async function enforceAndAddCoachClient(
   | { ok: true; alreadyJoined: boolean; count: number }
   | { ok: false; message: string; count: number; limit: number }
 > {
-  const limit = await getCoachSlotLimit(coachUserId);
+  // For non-grandfathered (new-tier) coaches the roster cap is soft —
+  // inactive clients don't block invites, only billing pressure on the
+  // active-client cap surfaces in the dashboard. We therefore pass an
+  // effectively-unbounded limit into the atomic insert so the row always
+  // lands without rejecting on total roster size. Grandfathered coaches
+  // continue to honor their legacy hard cap.
+  const { LEGACY_COACH_TIERS } = await import("@shared/schema");
+  const profile = await storage.getCoachProfile(coachUserId);
+  const isGrandfathered = !!profile?.grandfatheredPricing
+    || !!LEGACY_COACH_TIERS[profile?.billingTier || ""];
+  const limit = isGrandfathered
+    ? await getCoachSlotLimit(coachUserId)
+    : Number.MAX_SAFE_INTEGER;
   const result = await storage.tryAddCoachClientAtomic(coachUserId, clientUserId, limit);
   if (!result.ok) {
     return {

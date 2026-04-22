@@ -174,7 +174,7 @@ export async function recordCoachAiOverage(
         const sub = await stripe.subscriptions.retrieve(profile.stripeSubscriptionId);
         const meteredItem = sub.items.data.find((it) => it.price?.id === meteredPriceId);
         if (meteredItem) {
-          await (stripe.subscriptionItems as any).createUsageRecord(meteredItem.id, {
+          await stripe.subscriptionItems.createUsageRecord(meteredItem.id, {
             quantity: 1,
             timestamp: Math.floor(Date.now() / 1000),
             action: "increment",
