@@ -18,6 +18,13 @@ interface CoachLandingData {
   brandColorHex: string | null;
   accentColorHex: string | null;
   heroImageUrl: string | null;
+  specialties: string[];
+  coachingStyle: string | null;
+  sessionRateCents: number | null;
+  certifications: string[];
+  location: string | null;
+  pronouns: string | null;
+  yearsExperience: number | null;
 }
 
 export default function CoachLanding() {
@@ -189,15 +196,61 @@ export default function CoachLanding() {
             </p>
           )}
 
-          <div style={{ display: "flex", alignItems: "center", gap: 2, marginBottom: 16 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 2, marginBottom: 10 }}>
             {[...Array(5)].map((_, i) => (
               <Star key={i} style={{ width: 14, height: 14, fill: accent, color: accent }} />
             ))}
           </div>
+
+          {/* Coaching style + location + rate badges */}
+          {(data.coachingStyle || data.location || data.sessionRateCents) && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, justifyContent: "center", marginBottom: 12 }}>
+              {data.coachingStyle && (
+                <span
+                  style={{ padding: "3px 10px", borderRadius: 20, fontSize: 11, fontWeight: 600, fontFamily: "'DM Sans',sans-serif", background: tint(accent, 15), color: accent, textTransform: "capitalize" }}
+                  data-testid="badge-coaching-style"
+                >
+                  {data.coachingStyle === "inperson" ? "In-Person" : data.coachingStyle.charAt(0).toUpperCase() + data.coachingStyle.slice(1)}
+                </span>
+              )}
+              {data.location && (
+                <span style={{ padding: "3px 10px", borderRadius: 20, fontSize: 11, background: C.ink3, color: C.t3, border: `1px solid ${C.seam}` }} data-testid="text-coach-location">
+                  {data.location}
+                </span>
+              )}
+              {data.sessionRateCents && (
+                <span style={{ padding: "3px 10px", borderRadius: 20, fontSize: 11, fontWeight: 600, background: C.ink3, color: C.t2, border: `1px solid ${C.seam}` }} data-testid="text-coach-rate">
+                  from ${Math.round(data.sessionRateCents / 100)}/session
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Specialties chips */}
+          {data.specialties && data.specialties.length > 0 && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, justifyContent: "center", marginBottom: 8 }} data-testid="div-specialties">
+              {data.specialties.map((s) => (
+                <span key={s} style={{ padding: "3px 10px", borderRadius: 20, fontSize: 11, background: C.ink2, color: C.t3, border: `1px solid ${C.seam}` }}>
+                  {s}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {/* Certifications */}
+          {data.certifications && data.certifications.length > 0 && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 4, justifyContent: "center", marginBottom: 10 }} data-testid="div-certifications">
+              {data.certifications.map((c) => (
+                <span key={c} style={{ padding: "2px 8px", borderRadius: 4, fontSize: 10, fontWeight: 700, fontFamily: "'Rajdhani',sans-serif", letterSpacing: "0.06em", background: "transparent", color: C.t4, border: `1px solid ${C.seam}`, textTransform: "uppercase" }}>
+                  {c}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
 
         {data.bio && (
-          <div style={{ marginBottom: 32, textAlign: "center" }}>
+          <div style={{ marginBottom: 24, textAlign: "center" }}>
             <p style={{ fontSize: 14, lineHeight: 1.55, color: C.t3 }} data-testid="text-coach-bio">
               {data.bio}
             </p>

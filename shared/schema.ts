@@ -384,6 +384,25 @@ export const coachProfiles = pgTable("coach_profiles", {
   // Onboarding wizard — false until the coach completes the 5-step flow.
   // Set true for all existing coaches so they skip the wizard on next login.
   onboardingComplete: boolean("onboarding_complete").notNull().default(false),
+  // ── Marketplace / directory fields ──────────────────────────────────────
+  // Controls visibility in the public "Find a Coach" directory.
+  isPubliclyListed: boolean("is_publicly_listed").notNull().default(false),
+  // Coaching delivery mode shown as a badge in directory + landing page.
+  // Allowed values: "online" | "inperson" | "hybrid"
+  coachingStyle: text("coaching_style"),
+  // Indicative session rate displayed to prospective clients (display-only;
+  // not collected or processed by VOLT billing).
+  sessionRateCents: integer("session_rate_cents"),
+  // Curated specialties (e.g. ["Strength","Fat Loss"]). Max 6 enforced in UI.
+  specialties: text("specialties").array(),
+  // Credential chips shown on the directory card / landing page.
+  certifications: text("certifications").array(),
+  // Location string (city/country) for display and future geo-filtering.
+  location: text("location"),
+  // Preferred pronouns or gender expression for directory filtering.
+  pronouns: text("pronouns"),
+  // Years of coaching experience (display-only).
+  yearsExperience: integer("years_experience"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });

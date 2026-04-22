@@ -3988,7 +3988,12 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       const userProfile = await storage.getUserProfile(userId);
       if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
       const { coachUserId: _ignored, ...bodyRest } = req.body;
-      const parsed = insertCoachProfileSchema.partial().safeParse(bodyRest);
+      const parsed = insertCoachProfileSchema.partial().extend({
+        coachingStyle: z.enum(["online", "inperson", "hybrid"]).nullable().optional(),
+        specialties: z.array(z.string().max(60)).max(6).nullable().optional(),
+        certifications: z.array(z.string().max(60)).max(20).nullable().optional(),
+        yearsExperience: z.number().int().min(0).max(80).nullable().optional(),
+      }).safeParse(bodyRest);
       if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
       const profile = await storage.upsertCoachProfile({ ...parsed.data, coachUserId: userId });
       res.json(profile);
@@ -4057,6 +4062,14 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         brandColorHex: profile.brandColorHex,
         accentColorHex: profile.accentColorHex,
         heroImageUrl: profile.heroImageUrl,
+        // Marketplace fields (new) — always included; null when not set
+        specialties: profile.specialties ?? [],
+        coachingStyle: profile.coachingStyle ?? null,
+        sessionRateCents: profile.sessionRateCents ?? null,
+        certifications: profile.certifications ?? [],
+        location: profile.location ?? null,
+        pronouns: profile.pronouns ?? null,
+        yearsExperience: profile.yearsExperience ?? null,
       });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
