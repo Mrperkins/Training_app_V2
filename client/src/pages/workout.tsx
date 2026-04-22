@@ -901,6 +901,14 @@ export default function Workout() {
     );
   }
 
+  // Guided-completion handoff from /video-coach: must win over every other
+  // early return (no-active-program, no-today-workout, rest/mobility days)
+  // because the workout is already finalised on the server when the
+  // ?summary= param arrives.
+  if (guidedSummaryWorkoutLogId) {
+    return <GuidedSummaryView workoutLogId={guidedSummaryWorkoutLogId} latestInsight={latestInsight} setLocation={setLocation} toast={toast} />;
+  }
+
   if (!activeProgram) {
     return (
       <div style={{ padding: "16px 20px 96px", maxWidth: 512, margin: "0 auto" }}>
@@ -1007,13 +1015,6 @@ export default function Workout() {
         onComplete={handleRatingComplete}
       />
     );
-  }
-
-  // Guided-completion handoff from /video-coach: render the workout-summary
-  // share card directly using persisted set logs, since the local `sets`
-  // editor state was never populated for a guided session.
-  if (guidedSummaryWorkoutLogId) {
-    return <GuidedSummaryView workoutLogId={guidedSummaryWorkoutLogId} latestInsight={latestInsight} setLocation={setLocation} toast={toast} />;
   }
 
   if (showShareCard && finishWorkoutMutation.isSuccess) {
