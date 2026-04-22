@@ -10,8 +10,11 @@ import {
   Video, Camera, Play, Square, RotateCcw, Check, X,
   Eye, AlertTriangle, TrendingUp, Target, Sparkles,
   CircleCheck, CircleAlert, Loader2, Upload, MessageSquare,
-  ShieldAlert, Volume2, VolumeX,
+  ShieldAlert, Volume2, VolumeX, Settings as SettingsIcon,
 } from "lucide-react";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetTrigger } from "@/components/ui/sheet";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
 import { Link, useLocation } from "wouter";
 import type { Exercise, ProgramExercise, SetLog, UserProgram, Program } from "@shared/schema";
 
@@ -492,6 +495,21 @@ function describeMediaError(err: unknown): CameraError {
 const VOICE_MUTED_KEY = "voltVideoCoachMuted";
 
 type CuePriority = "low" | "high";
+type CueKind = "repCount" | "countdown" | "completion" | "aiTip";
+
+const CUE_STORAGE_KEYS: Record<CueKind, string> = {
+  repCount: "voltVideoCoach.repCounts",
+  countdown: "voltVideoCoach.countdown",
+  completion: "voltVideoCoach.completion",
+  aiTip: "voltVideoCoach.aiTip",
+};
+
+function readCueFlag(kind: CueKind): boolean {
+  if (typeof window === "undefined") return true;
+  const v = localStorage.getItem(CUE_STORAGE_KEYS[kind]);
+  // Default to enabled when never set.
+  return v === null ? true : v === "1";
+}
 
 function useVoice() {
   const supported = typeof window !== "undefined" && "speechSynthesis" in window;
@@ -499,6 +517,12 @@ function useVoice() {
     if (typeof window === "undefined") return false;
     return localStorage.getItem(VOICE_MUTED_KEY) === "1";
   });
+  const [cueEnabled, setCueEnabledState] = useState<Record<CueKind, boolean>>(() => ({
+    repCount: readCueFlag("repCount"),
+    countdown: readCueFlag("countdown"),
+    completion: readCueFlag("completion"),
+    aiTip: readCueFlag("aiTip"),
+  }));
   const lastSpokenRef = useRef<{ text: string; at: number }>({ text: "", at: 0 });
 
   const setMuted = useCallback((v: boolean) => {
@@ -516,6 +540,14 @@ function useVoice() {
     }
   }, [supported]);
 
+  const setCueEnabled = useCallback((kind: CueKind, enabled: boolean) => {
+    setCueEnabledState(prev => ({ ...prev, [kind]: enabled }));
+    try { localStorage.setItem(CUE_STORAGE_KEYS[kind], enabled ? "1" : "0"); } catch {}
+    if (!enabled && supported) {
+      window.speechSynthesis.cancel();
+    }
+  }, [supported]);
+
   // Must be called from a user-gesture handler (iOS Safari requirement) so subsequent
   // synthesis calls are allowed without a fresh gesture.
   const init = useCallback(() => {
@@ -527,8 +559,9 @@ function useVoice() {
     } catch {}
   }, [supported, muted]);
 
-  const speak = useCallback((text: string, priority: CuePriority = "low") => {
+  const speak = useCallback((text: string, priority: CuePriority = "low", kind?: CueKind) => {
     if (!supported || muted || !text) return;
+    if (kind && !cueEnabled[kind]) return;
     const now = Date.now();
     // Debounce identical low-priority cues (e.g. rep counts) within 300ms.
     if (priority === "low" && lastSpokenRef.current.text === text && now - lastSpokenRef.current.at < 300) return;
@@ -541,9 +574,9 @@ function useVoice() {
       window.speechSynthesis.speak(u);
       lastSpokenRef.current = { text, at: now };
     } catch {}
-  }, [supported, muted]);
+  }, [supported, muted, cueEnabled]);
 
-  return { supported, muted, setMuted, init, speak };
+  return { supported, muted, setMuted, init, speak, cueEnabled, setCueEnabled };
 }
 
 // ---------- Guided-mode types ------------------------------------------------------------------
@@ -745,7 +778,7 @@ export default function VideoCoach() {
       queryClient.invalidateQueries({ queryKey: ["/api/video-coach/usage"] });
       if (data.tips && data.tips[0]) {
         // Speak the top tip once.
-        voiceRef.current.speak(data.tips[0], "high");
+        voiceRef.current.speak(data.tips[0], "high", "aiTip");
       }
     },
     onError: async (err: any) => {
@@ -937,16 +970,16 @@ export default function VideoCoach() {
     const v = voiceRef.current;
     if (target > 0) {
       const remaining = target - newCount;
-      if (remaining === 3) v.speak("Three more", "high");
-      else if (remaining === 2) v.speak("Two more, push through", "high");
-      else if (remaining === 1) v.speak("Last one, finish strong", "high");
+      if (remaining === 3) v.speak("Three more", "high", "countdown");
+      else if (remaining === 2) v.speak("Two more, push through", "high", "countdown");
+      else if (remaining === 1) v.speak("Last one, finish strong", "high", "countdown");
       else if (remaining < 0) {
         // already past target — finishSet will fire below
       } else {
-        v.speak(String(newCount), "low");
+        v.speak(String(newCount), "low", "repCount");
       }
     } else {
-      v.speak(String(newCount), "low");
+      v.speak(String(newCount), "low", "repCount");
     }
 
     if (target > 0 && newCount >= target && !finishCalledRef.current) {
@@ -1084,7 +1117,7 @@ export default function VideoCoach() {
     setCurrentPhase("neutral");
     setShowResults(false);
     setFormFeedback(null);
-    voiceRef.current.speak(currentGuidedStep ? `${currentGuidedStep.exercise.name}, set ${guidedSetsDoneThisStep + 1}` : "Start", "high");
+    voiceRef.current.speak(currentGuidedStep ? `${currentGuidedStep.exercise.name}, set ${guidedSetsDoneThisStep + 1}` : "Start", "high", "completion");
   };
 
   // finishSet needs a stable ref because handleRepIncrement (created early) calls it.
@@ -1098,7 +1131,7 @@ export default function VideoCoach() {
     const reps = repCountRef.current;
     setCompletedSets(prev => [...prev, { reps }]);
     setSetCount(prev => prev + 1);
-    voiceRef.current.speak("Good job", "high");
+    voiceRef.current.speak("Good job", "high", "completion");
 
     // Skip AI analysis if the user has already burned through today's quota —
     // the server would 429 anyway and we want a friendly, immediate message.
@@ -1180,7 +1213,7 @@ export default function VideoCoach() {
           // and program.totalWeeks. This lands the athlete on a truly finalized
           // workout summary state when we navigate back.
           setTimeout(async () => {
-            voiceRef.current.speak("Workout complete", "high");
+            voiceRef.current.speak("Workout complete", "high", "completion");
             try {
               const duration = Math.round((Date.now() - guidedStartTimeRef.current) / 60000);
               await apiRequest("PATCH", `/api/workout-logs/${guidedWorkoutLogId}`, { duration });
@@ -1254,7 +1287,7 @@ export default function VideoCoach() {
       setRestCountdown(prev => {
         if (prev <= 1) {
           if (restIntervalRef.current) { clearInterval(restIntervalRef.current); restIntervalRef.current = null; }
-          voiceRef.current.speak("Rest complete, ready when you are", "high");
+          voiceRef.current.speak("Rest complete, ready when you are", "high", "completion");
           return 0;
         }
         return prev - 1;
@@ -1532,6 +1565,55 @@ export default function VideoCoach() {
           >
             {voice.muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
           </Button>
+          <Sheet>
+            <SheetTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="bg-black/50 text-white rounded-full h-9 w-9 backdrop-blur-sm"
+                data-testid="button-voice-settings"
+                title="Voice cue settings"
+              >
+                <SettingsIcon className="h-4 w-4" />
+              </Button>
+            </SheetTrigger>
+            <SheetContent side="right" className="w-[320px] sm:w-[360px]">
+              <SheetHeader>
+                <SheetTitle>Voice cue settings</SheetTitle>
+                <SheetDescription>
+                  Pick which spoken cues you want to hear during a session.
+                </SheetDescription>
+              </SheetHeader>
+              <div className="mt-6 flex flex-col gap-5">
+                {([
+                  { kind: "repCount" as const, label: "Rep counts", desc: "Counts each rep out loud (e.g. \"five\")." },
+                  { kind: "countdown" as const, label: "Countdown cues", desc: "\"Three more, two more, last one.\"" },
+                  { kind: "completion" as const, label: "Completion cues", desc: "\"Good job\", \"Workout complete\", rest end." },
+                  { kind: "aiTip" as const, label: "AI tip readout", desc: "Reads the top form tip after analysis." },
+                ]).map(({ kind, label, desc }) => (
+                  <div key={kind} className="flex items-start justify-between gap-4">
+                    <div className="flex-1">
+                      <Label htmlFor={`voice-cue-${kind}`} className="text-sm font-semibold">
+                        {label}
+                      </Label>
+                      <p className="text-xs text-muted-foreground mt-0.5">{desc}</p>
+                    </div>
+                    <Switch
+                      id={`voice-cue-${kind}`}
+                      checked={voice.cueEnabled[kind]}
+                      onCheckedChange={(v) => voice.setCueEnabled(kind, v)}
+                      data-testid={`switch-voice-${kind}`}
+                    />
+                  </div>
+                ))}
+                {voice.muted && (
+                  <p className="text-xs text-amber-500 mt-2">
+                    Coach voice is currently muted globally. Unmute to hear any of these cues.
+                  </p>
+                )}
+              </div>
+            </SheetContent>
+          </Sheet>
           <Button
             variant="ghost"
             size="icon"
