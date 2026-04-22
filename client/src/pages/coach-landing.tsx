@@ -8,8 +8,10 @@ import { useAuth } from "@/hooks/use-auth";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { C, Ic, Label, Dots, tint } from "@/lib/volt";
+import { BookSessionModal } from "@/components/book-session-modal";
 
 interface CoachLandingData {
+  coachUserId: string;
   displayName: string;
   slug: string | null;
   bio: string | null;
@@ -33,6 +35,7 @@ export default function CoachLanding() {
   const { user } = useAuth();
   const { toast } = useToast();
   const [joined, setJoined] = useState(false);
+  const [showBookModal, setShowBookModal] = useState(false);
 
   const { branding: providerBranding } = useBranding();
 
@@ -324,6 +327,16 @@ export default function CoachLanding() {
           {!user && (
             <p style={{ fontSize: 10, color: C.t5, marginTop: 8 }}>You'll be prompted to sign in first</p>
           )}
+          {user && joined && data.sessionRateCents && (
+            <button
+              style={{ ...ghostBtn, width: "100%", marginTop: 8 }}
+              onClick={() => setShowBookModal(true)}
+              data-testid="button-book-session-landing"
+            >
+              <Ic n="calendar" sz={15} col={C.t2} />
+              Book a Session
+            </button>
+          )}
         </div>
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10, marginBottom: 32 }}>
@@ -355,6 +368,17 @@ export default function CoachLanding() {
           </p>
         </div>
       </div>
+
+      {showBookModal && data && (
+        <BookSessionModal
+          coachUserId={data.coachUserId}
+          coachName={data.displayName}
+          rateCents={data.sessionRateCents}
+          accent={accent}
+          onClose={() => setShowBookModal(false)}
+          onSuccess={() => setShowBookModal(false)}
+        />
+      )}
     </div>
   );
 }

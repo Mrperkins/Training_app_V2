@@ -1253,6 +1253,27 @@ export const insertSavedCoachSchema = createInsertSchema(savedCoaches).omit({ id
 export type SavedCoach = typeof savedCoaches.$inferSelect;
 export type InsertSavedCoach = z.infer<typeof insertSavedCoachSchema>;
 
+// Session bookings: athletes request a live session with a coach.
+// Coaches confirm (setting date/time and optional meeting URL) or decline.
+// No Stripe payment collection — rate is display-only.
+export const coachSessions = pgTable("coach_sessions", {
+  id: serial("id").primaryKey(),
+  coachUserId: text("coach_user_id").notNull(),
+  athleteUserId: text("athlete_user_id").notNull(),
+  type: text("type").notNull().default("online"), // online | inperson
+  status: text("status").notNull().default("requested"), // requested | confirmed | declined | completed
+  note: text("note"),
+  scheduledAt: timestamp("scheduled_at"),
+  durationMinutes: integer("duration_minutes").notNull().default(60),
+  meetingUrl: text("meeting_url"),
+  rateCents: integer("rate_cents"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertCoachSessionSchema = createInsertSchema(coachSessions).omit({ id: true, createdAt: true });
+export type CoachSession = typeof coachSessions.$inferSelect;
+export type InsertCoachSession = z.infer<typeof insertCoachSessionSchema>;
+
 // One-time application-level migrations tracker.
 // Each row represents a named migration that has been run exactly once.
 export const systemMigrations = pgTable("system_migrations", {

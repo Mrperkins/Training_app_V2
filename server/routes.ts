@@ -4054,6 +4054,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       const displayName = profile.businessName ||
         (coachUser?.firstName ? `${coachUser.firstName} ${coachUser.lastName || ""}`.trim() : "Coach");
       res.json({
+        coachUserId: profile.coachUserId,
         displayName,
         slug: profile.slug,
         bio: profile.bio,
@@ -4237,6 +4238,103 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       const { coachUserId } = req.params;
       await storage.unsaveCoach(userId, coachUserId);
       res.json({ saved: false });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // ─── Session Booking ────────────────────────────────────────────────────────
+
+  // POST /api/sessions — athlete requests a session with a coach they're connected to
+  app.post("/api/sessions", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const userProfile = await storage.getUserProfile(userId);
+      if (userProfile?.role !== "athlete") return res.status(403).json({ message: "Athlete account required" });
+
+      const { coachUserId, type, note } = req.body;
+      if (!coachUserId) return res.status(400).json({ message: "coachUserId is required" });
+
+      // Rate-limit: don't allow a new request if one is already pending/confirmed
+      const existing = await storage.getSessionsForAthlete(userId);
+      const activeWithCoach = existing.find(
+        (s) => s.coachUserId === coachUserId && (s.status === "requested" || s.status === "confirmed")
+      );
+      if (activeWithCoach) return res.status(409).json({ message: "You already have an active session request with this coach" });
+
+      // Pull the rate from the coach profile (display-only)
+      const coachProfile = await storage.getCoachProfile(coachUserId);
+      const rateCents = coachProfile?.sessionRateCents ?? null;
+
+      const session = await storage.createCoachSession({
+        coachUserId,
+        athleteUserId: userId,
+        type: type === "inperson" ? "inperson" : "online",
+        status: "requested",
+        note: note?.trim() || null,
+        rateCents,
+        durationMinutes: 60,
+      });
+      res.json(session);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // GET /api/sessions — athlete fetches their own sessions
+  app.get("/api/sessions", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const userProfile = await storage.getUserProfile(userId);
+      if (userProfile?.role !== "athlete") return res.status(403).json({ message: "Athlete account required" });
+
+      const sessions = await storage.getSessionsForAthlete(userId);
+      res.json(sessions);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // GET /api/coach/sessions — coach fetches all session requests for their athletes
+  app.get("/api/coach/sessions", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const userProfile = await storage.getUserProfile(userId);
+      if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+
+      const sessions = await storage.getSessionsForCoach(userId);
+      res.json(sessions);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // PATCH /api/coach/sessions/:id — coach confirms, declines, or completes a session
+  app.patch("/api/coach/sessions/:id", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const userProfile = await storage.getUserProfile(userId);
+      if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+
+      const id = parseInt(req.params.id, 10);
+      if (isNaN(id)) return res.status(400).json({ message: "Invalid session id" });
+
+      const existing = await storage.getCoachSessionById(id);
+      if (!existing) return res.status(404).json({ message: "Session not found" });
+      if (existing.coachUserId !== userId) return res.status(403).json({ message: "Not your session" });
+
+      const { status, scheduledAt, durationMinutes, meetingUrl, note } = req.body;
+      const allowed = ["confirmed", "declined", "completed"];
+      if (status && !allowed.includes(status)) return res.status(400).json({ message: `status must be one of ${allowed.join(", ")}` });
+
+      const updated = await storage.updateCoachSession(id, {
+        ...(status ? { status } : {}),
+        ...(scheduledAt ? { scheduledAt: new Date(scheduledAt) } : {}),
+        ...(durationMinutes ? { durationMinutes } : {}),
+        ...(meetingUrl !== undefined ? { meetingUrl } : {}),
+        ...(note !== undefined ? { note } : {}),
+      });
+      res.json(updated);
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }

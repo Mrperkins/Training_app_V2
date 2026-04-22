@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { useToast } from "@/hooks/use-toast";
@@ -421,6 +422,8 @@ export default function CoachCommandCenter() {
 
         <PendingApprovalsSection setLocation={setLocation} />
 
+        <CoachSessionsSection />
+
         {/* Quick Actions */}
         <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <Label>Quick Actions</Label>
@@ -474,6 +477,205 @@ function StatTile({
         <Label>{label}</Label>
       </div>
     </div>
+  );
+}
+
+interface CoachSessionRow {
+  id: number;
+  coachUserId: string;
+  athleteUserId: string;
+  type: string;
+  status: string;
+  note: string | null;
+  scheduledAt: string | null;
+  durationMinutes: number;
+  meetingUrl: string | null;
+  rateCents: number | null;
+  createdAt: string | null;
+}
+
+function CoachSessionsSection() {
+  const { toast } = useToast();
+
+  const sessionsQuery = useQuery<CoachSessionRow[]>({
+    queryKey: ["/api/coach/sessions"],
+  });
+
+  const updateSession = useMutation({
+    mutationFn: async ({ id, status, scheduledAt, meetingUrl }: { id: number; status: string; scheduledAt?: string; meetingUrl?: string }) => {
+      const res = await apiRequest("PATCH", `/api/coach/sessions/${id}`, { status, scheduledAt, meetingUrl });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/sessions"] });
+      toast({ title: "Session updated" });
+    },
+    onError: (e: Error) => toast({ title: "Update failed", description: e.message, variant: "destructive" }),
+  });
+
+  const [confirmingId, setConfirmingId] = useState<number | null>(null);
+  const [scheduledAt, setScheduledAt] = useState("");
+  const [meetingUrl, setMeetingUrl] = useState("");
+
+  const requested = (sessionsQuery.data ?? []).filter((s) => s.status === "requested");
+  const confirmed = (sessionsQuery.data ?? []).filter((s) => s.status === "confirmed");
+  const shown = [...requested, ...confirmed].slice(0, 5);
+
+  function fmtDate(date: string | null) {
+    if (!date) return "—";
+    return new Date(date).toLocaleDateString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  }
+
+  const statusColor = (s: string) =>
+    s === "requested" ? C.amber : s === "confirmed" ? C.emerald : C.t4;
+
+  return (
+    <section style={{ display: "flex", flexDirection: "column", gap: 8 }} data-testid="section-coach-sessions">
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <Ic n="calendar" sz={11} col={C.sapphire} />
+          <Label>Session Requests</Label>
+        </div>
+        {(sessionsQuery.data?.length ?? 0) > 0 && (
+          <span style={{ fontSize: 10, color: C.t4, fontFamily: "'DM Sans',sans-serif" }}>
+            {requested.length} pending · {confirmed.length} confirmed
+          </span>
+        )}
+      </div>
+
+      {sessionsQuery.isLoading ? (
+        <div style={{ ...cardStyle, padding: 20, display: "flex", justifyContent: "center" }}><Dots /></div>
+      ) : shown.length === 0 ? (
+        <div style={{ ...cardStyle, padding: 16, display: "flex", alignItems: "center", gap: 10 }} data-testid="empty-coach-sessions">
+          <Ic n="check" sz={14} col={C.t5} />
+          <span style={{ color: C.t3, fontSize: 13, fontFamily: "'DM Sans',sans-serif" }}>No active session requests.</span>
+        </div>
+      ) : (
+        shown.map((s) => {
+          const accent = statusColor(s.status);
+          const isConfirming = confirmingId === s.id;
+          return (
+            <div
+              key={s.id}
+              data-testid={`coach-session-${s.id}`}
+              style={{
+                ...cardStyle,
+                borderLeft: `3px solid ${accent}`,
+                padding: 14,
+                display: "flex",
+                flexDirection: "column",
+                gap: 8,
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
+                <div>
+                  <span style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 13, color: C.t1, textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                    {s.type === "online" ? "Online" : "In-Person"} Session
+                  </span>
+                  {s.note && (
+                    <p style={{ fontSize: 11, color: C.t4, marginTop: 2, fontStyle: "italic", lineHeight: 1.4 }}>"{s.note}"</p>
+                  )}
+                  {s.scheduledAt && (
+                    <p style={{ fontSize: 11, color: C.t3, marginTop: 2 }}>{fmtDate(s.scheduledAt)} · {s.durationMinutes} min</p>
+                  )}
+                </div>
+                <span style={{
+                  padding: "2px 7px", borderRadius: 4,
+                  background: tint(accent, 13), color: accent,
+                  fontSize: 9, fontWeight: 700, letterSpacing: "0.16em",
+                  textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+                  flexShrink: 0,
+                }}>
+                  {s.status}
+                </span>
+              </div>
+
+              {/* Confirm inline form */}
+              {isConfirming && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  <input
+                    type="datetime-local"
+                    value={scheduledAt}
+                    onChange={(e) => setScheduledAt(e.target.value)}
+                    data-testid={`input-schedule-${s.id}`}
+                    style={{
+                      background: C.ink3, border: `1px solid ${C.seam}`, borderRadius: 6,
+                      color: C.t1, padding: "6px 10px", fontSize: 12, width: "100%",
+                    }}
+                  />
+                  <input
+                    type="url"
+                    value={meetingUrl}
+                    onChange={(e) => setMeetingUrl(e.target.value)}
+                    placeholder="Meeting URL (optional)"
+                    data-testid={`input-meeting-url-${s.id}`}
+                    style={{
+                      background: C.ink3, border: `1px solid ${C.seam}`, borderRadius: 6,
+                      color: C.t1, padding: "6px 10px", fontSize: 12, width: "100%",
+                    }}
+                  />
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button
+                      type="button"
+                      disabled={!scheduledAt || updateSession.isPending}
+                      onClick={() => updateSession.mutate({ id: s.id, status: "confirmed", scheduledAt, meetingUrl: meetingUrl || undefined }, { onSuccess: () => setConfirmingId(null) })}
+                      data-testid={`button-confirm-session-${s.id}`}
+                      style={{ ...ctaStyle, flex: 1, padding: "8px 0", fontSize: 11, opacity: !scheduledAt || updateSession.isPending ? 0.5 : 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}
+                    >
+                      <Ic n="check" sz={12} col={C.ink} /> Confirm
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmingId(null)}
+                      style={{ ...ghostStyle, padding: "8px 10px" }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {!isConfirming && (
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  {s.status === "requested" && (
+                    <button
+                      type="button"
+                      onClick={() => { setConfirmingId(s.id); setScheduledAt(""); setMeetingUrl(""); }}
+                      data-testid={`button-open-confirm-${s.id}`}
+                      style={{ ...ctaStyle, padding: "8px 14px", fontSize: 11, display: "flex", alignItems: "center", gap: 6 }}
+                    >
+                      <Ic n="calendar" sz={12} col={C.ink} /> Confirm
+                    </button>
+                  )}
+                  {s.status === "requested" && (
+                    <button
+                      type="button"
+                      onClick={() => updateSession.mutate({ id: s.id, status: "declined" })}
+                      disabled={updateSession.isPending}
+                      data-testid={`button-decline-session-${s.id}`}
+                      style={{ ...ghostStyle, opacity: updateSession.isPending ? 0.5 : 1 }}
+                    >
+                      Decline
+                    </button>
+                  )}
+                  {s.status === "confirmed" && (
+                    <button
+                      type="button"
+                      onClick={() => updateSession.mutate({ id: s.id, status: "completed" })}
+                      disabled={updateSession.isPending}
+                      data-testid={`button-complete-session-${s.id}`}
+                      style={{ ...ctaStyle, padding: "8px 14px", fontSize: 11, display: "flex", alignItems: "center", gap: 6 }}
+                    >
+                      <Ic n="check" sz={12} col={C.ink} /> Mark Complete
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })
+      )}
+    </section>
   );
 }
 

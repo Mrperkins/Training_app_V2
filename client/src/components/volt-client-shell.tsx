@@ -51,6 +51,7 @@ export const ATHLETE_NAV_GROUPS: NavGroup[] = [
     title: "Coaches",
     items: [
       { label: "Find a Coach", href: "/coaches", icon: "person", color: C.volt },
+      { label: "My Sessions", href: "/sessions", icon: "calendar" },
       { label: "Messages", href: "/messages", icon: "pencil" },
       { label: "Coach Feedback", href: "/coach-feedback", icon: "pencil" },
     ],

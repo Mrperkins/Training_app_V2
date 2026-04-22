@@ -68,6 +68,7 @@ import RevenuePage from "@/pages/revenue";
 import CoachLanding from "@/pages/coach-landing";
 import CoachesPage from "@/pages/coaches";
 import MessagesPage from "@/pages/messages";
+import SessionsPage from "@/pages/sessions";
 import JoinInvite from "@/pages/join-invite";
 import LoginChoice from "@/pages/login-choice";
 import AssessmentsPage from "@/pages/assessments";
@@ -147,6 +148,7 @@ function Router() {
       <Route path="/m/:token" component={MigrateLanding} />
       <Route path="/join/:token" component={JoinInvite} />
       <Route path="/coaches" component={CoachesPage} />
+      <Route path="/sessions" component={SessionsPage} />
       <Route path="/c/:slug" component={CoachLanding} />
       <Route component={NotFound} />
     </Switch>

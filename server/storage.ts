@@ -8,6 +8,8 @@ import {
   coachProfiles, coachClients, clientInvites, coachAssignments, coachAiReports, coachPayments, coachAlerts, coachBriefings,
   savedCoaches,
   type SavedCoach, type InsertSavedCoach,
+  coachSessions,
+  type CoachSession, type InsertCoachSession,
   systemMigrations,
   clientImports, clientImportRows, magicLinkTokens,
   type ClientImport, type InsertClientImport,
@@ -413,6 +415,13 @@ export interface IStorage {
     yearsExperience: number | null;
     savedAt: Date | null;
   }>>;
+
+  // Coach Sessions
+  createCoachSession(data: InsertCoachSession): Promise<CoachSession>;
+  getCoachSessionById(id: number): Promise<CoachSession | undefined>;
+  getSessionsForAthlete(athleteUserId: string): Promise<CoachSession[]>;
+  getSessionsForCoach(coachUserId: string): Promise<CoachSession[]>;
+  updateCoachSession(id: number, data: Partial<CoachSession>): Promise<CoachSession>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -2117,6 +2126,42 @@ export class DatabaseStorage implements IStorage {
       .where(eq(savedCoaches.athleteUserId, athleteUserId))
       .orderBy(desc(savedCoaches.savedAt));
     return rows.map((r) => ({ ...r, specialties: r.specialties ?? [] }));
+  }
+
+  async createCoachSession(data: InsertCoachSession): Promise<CoachSession> {
+    const [row] = await db.insert(coachSessions).values(data).returning();
+    return row;
+  }
+
+  async getCoachSessionById(id: number): Promise<CoachSession | undefined> {
+    const [row] = await db.select().from(coachSessions).where(eq(coachSessions.id, id));
+    return row;
+  }
+
+  async getSessionsForAthlete(athleteUserId: string): Promise<CoachSession[]> {
+    return db
+      .select()
+      .from(coachSessions)
+      .where(eq(coachSessions.athleteUserId, athleteUserId))
+      .orderBy(desc(coachSessions.createdAt));
+  }
+
+  async getSessionsForCoach(coachUserId: string): Promise<CoachSession[]> {
+    return db
+      .select()
+      .from(coachSessions)
+      .where(eq(coachSessions.coachUserId, coachUserId))
+      .orderBy(desc(coachSessions.createdAt));
+  }
+
+  async updateCoachSession(id: number, data: Partial<CoachSession>): Promise<CoachSession> {
+    const [row] = await db
+      .update(coachSessions)
+      .set(data)
+      .where(eq(coachSessions.id, id))
+      .returning();
+    if (!row) throw new Error("Session not found");
+    return row;
   }
 
   async createLead(data: InsertLead): Promise<Lead> {

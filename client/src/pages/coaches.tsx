@@ -6,7 +6,8 @@ import { Input } from "@/components/ui/input";
 import { Search, Heart, MapPin, Dumbbell } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { C, tint } from "@/lib/volt";
+import { C, Ic, tint } from "@/lib/volt";
+import { BookSessionModal } from "@/components/book-session-modal";
 
 interface CoachCard {
   coachUserId: string;
@@ -82,6 +83,7 @@ function CoachCardComponent({
   isSavePending: boolean;
 }) {
   const [, setLocation] = useLocation();
+  const [showBook, setShowBook] = useState(false);
   const accent = C.volt;
 
   return (
@@ -216,22 +218,59 @@ function CoachCardComponent({
         </div>
       )}
 
-      {/* View profile CTA */}
-      <button
-        type="button"
-        onClick={(e) => { e.stopPropagation(); if (coach.slug) setLocation(`/c/${coach.slug}`); }}
-        style={{
-          width: "100%", padding: "7px 0", borderRadius: 8, border: "none",
-          fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 12,
-          letterSpacing: "0.06em", textTransform: "uppercase",
-          background: C.ink3, color: C.t2,
-          cursor: coach.slug ? "pointer" : "default",
-          outline: `1px solid ${C.seam}`,
-        }}
-        data-testid={`button-view-coach-${coach.coachUserId}`}
-      >
-        View Profile
-      </button>
+      {/* Action buttons */}
+      <div style={{ display: "flex", gap: 6 }}>
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); if (coach.slug) setLocation(`/c/${coach.slug}`); }}
+          style={{
+            flex: 1, padding: "7px 0", borderRadius: 8, border: "none",
+            fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 12,
+            letterSpacing: "0.06em", textTransform: "uppercase",
+            background: C.ink3, color: C.t2,
+            cursor: coach.slug ? "pointer" : "default",
+            outline: `1px solid ${C.seam}`,
+          }}
+          data-testid={`button-view-coach-${coach.coachUserId}`}
+        >
+          View Profile
+        </button>
+        {coach.sessionRateCents && (
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); setShowBook(true); }}
+            style={{
+              padding: "7px 12px", borderRadius: 8,
+              border: `1px solid ${C.seam}`,
+              background: tint(C.volt, 10),
+              color: C.volt,
+              fontFamily: "'Rajdhani',sans-serif",
+              fontWeight: 700,
+              fontSize: 12,
+              letterSpacing: "0.06em",
+              textTransform: "uppercase",
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              gap: 5,
+              flexShrink: 0,
+            }}
+            data-testid={`button-book-coach-${coach.coachUserId}`}
+          >
+            <Ic n="calendar" sz={12} col={C.volt} />
+            Book
+          </button>
+        )}
+      </div>
+
+      {showBook && (
+        <BookSessionModal
+          coachUserId={coach.coachUserId}
+          coachName={coach.displayName}
+          rateCents={coach.sessionRateCents}
+          onClose={() => setShowBook(false)}
+        />
+      )}
     </div>
   );
 }

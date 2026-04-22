@@ -1,0 +1,356 @@
+import { useState } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { useLocation } from "wouter";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Calendar, Video, MapPin } from "lucide-react";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+import { C, Ic, Label, Dots, tint } from "@/lib/volt";
+import { BookSessionModal } from "@/components/book-session-modal";
+
+interface CoachSession {
+  id: number;
+  coachUserId: string;
+  athleteUserId: string;
+  type: string;
+  status: string;
+  note: string | null;
+  scheduledAt: string | null;
+  durationMinutes: number;
+  meetingUrl: string | null;
+  rateCents: number | null;
+  createdAt: string | null;
+}
+
+const STATUS_LABELS: Record<string, string> = {
+  requested: "Pending",
+  confirmed: "Confirmed",
+  declined: "Declined",
+  completed: "Completed",
+};
+
+const STATUS_COLORS: Record<string, string> = {
+  requested: C.amber,
+  confirmed: C.emerald,
+  declined: C.crimson,
+  completed: C.t4,
+};
+
+function timeAgo(date: string | null): string {
+  if (!date) return "—";
+  const diff = Date.now() - new Date(date).getTime();
+  const m = Math.floor(diff / 60000);
+  if (m < 1) return "now";
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h`;
+  return `${Math.floor(h / 24)}d`;
+}
+
+function fmtDate(date: string | null): string {
+  if (!date) return "TBD";
+  return new Date(date).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+function SessionCard({ session }: { session: CoachSession }) {
+  const statusColor = STATUS_COLORS[session.status] ?? C.t4;
+  const statusLabel = STATUS_LABELS[session.status] ?? session.status;
+
+  return (
+    <div
+      data-testid={`card-session-${session.id}`}
+      style={{
+        background: C.ink2,
+        border: `1px solid ${C.seam}`,
+        borderLeft: `3px solid ${statusColor}`,
+        borderRadius: 12,
+        padding: 14,
+        display: "flex",
+        flexDirection: "column",
+        gap: 10,
+      }}
+    >
+      {/* Header row */}
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+          {session.type === "online" ? (
+            <Video style={{ width: 14, height: 14, color: C.sapphire, strokeWidth: 1.6 }} />
+          ) : (
+            <MapPin style={{ width: 14, height: 14, color: C.orchid, strokeWidth: 1.6 }} />
+          )}
+          <span
+            style={{
+              fontFamily: "'Rajdhani',sans-serif",
+              fontWeight: 700,
+              fontSize: 14,
+              color: C.t1,
+              textTransform: "uppercase",
+              letterSpacing: "0.04em",
+            }}
+          >
+            {session.type === "online" ? "Online" : "In-Person"} Session
+          </span>
+        </div>
+        <span
+          data-testid={`badge-status-${session.id}`}
+          style={{
+            padding: "2px 8px",
+            borderRadius: 4,
+            background: tint(statusColor, 13),
+            color: statusColor,
+            fontSize: 9,
+            fontWeight: 700,
+            letterSpacing: "0.16em",
+            textTransform: "uppercase",
+            fontFamily: "'DM Sans',sans-serif",
+          }}
+        >
+          {statusLabel}
+        </span>
+      </div>
+
+      {/* Date + Duration */}
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+          <Calendar style={{ width: 12, height: 12, color: C.t4, strokeWidth: 1.6 }} />
+          <span style={{ fontSize: 12, color: C.t3 }} data-testid={`text-scheduled-${session.id}`}>
+            {fmtDate(session.scheduledAt)}
+          </span>
+        </div>
+        <span style={{ fontSize: 11, color: C.t4 }}>· {session.durationMinutes} min</span>
+        {session.rateCents && (
+          <span style={{ fontSize: 11, color: C.t4 }}>· ${Math.round(session.rateCents / 100)}</span>
+        )}
+      </div>
+
+      {/* Note */}
+      {session.note && (
+        <p style={{ fontSize: 12, color: C.t3, fontStyle: "italic", lineHeight: 1.45 }} data-testid={`text-note-${session.id}`}>
+          "{session.note}"
+        </p>
+      )}
+
+      {/* Meeting URL (confirmed only) */}
+      {session.status === "confirmed" && session.meetingUrl && (
+        <a
+          href={session.meetingUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-testid={`link-meeting-${session.id}`}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 6,
+            padding: "8px 12px",
+            borderRadius: 8,
+            background: tint(C.sapphire, 13),
+            color: C.sapphire,
+            border: `1px solid ${tint(C.sapphire, 30)}`,
+            fontSize: 12,
+            fontWeight: 600,
+            fontFamily: "'DM Sans',sans-serif",
+            textDecoration: "none",
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <Video style={{ width: 13, height: 13, strokeWidth: 1.6 }} />
+          Join Meeting
+        </a>
+      )}
+
+      <p style={{ fontSize: 9, color: C.t5, marginTop: -4 }}>
+        Requested {timeAgo(session.createdAt)}
+      </p>
+    </div>
+  );
+}
+
+export default function SessionsPage() {
+  const [tab, setTab] = useState<"upcoming" | "past">("upcoming");
+  const [showBookModal, setShowBookModal] = useState(false);
+  const [, setLocation] = useLocation();
+
+  const sessionsQ = useQuery<CoachSession[]>({ queryKey: ["/api/sessions"] });
+
+  const sessions = sessionsQ.data ?? [];
+  const upcoming = sessions.filter((s) => s.status === "requested" || s.status === "confirmed");
+  const past = sessions.filter((s) => s.status === "declined" || s.status === "completed");
+
+  const displayed = tab === "upcoming" ? upcoming : past;
+
+  function TabBtn({ val, label, count }: { val: "upcoming" | "past"; label: string; count: number }) {
+    const active = tab === val;
+    return (
+      <button
+        type="button"
+        onClick={() => setTab(val)}
+        data-testid={`tab-sessions-${val}`}
+        style={{
+          flex: 1,
+          padding: "8px 0",
+          borderRadius: 8,
+          border: "none",
+          background: active ? C.volt : "transparent",
+          color: active ? C.ink : C.t3,
+          fontFamily: "'Rajdhani',sans-serif",
+          fontWeight: 700,
+          fontSize: 12,
+          letterSpacing: "0.1em",
+          textTransform: "uppercase",
+          cursor: "pointer",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 6,
+        }}
+      >
+        {label}
+        {count > 0 && (
+          <span
+            style={{
+              background: active ? C.ink : tint(C.volt, 20),
+              color: active ? C.volt : C.volt,
+              borderRadius: 10,
+              padding: "1px 5px",
+              fontSize: 9,
+              fontWeight: 700,
+            }}
+          >
+            {count}
+          </span>
+        )}
+      </button>
+    );
+  }
+
+  return (
+    <div
+      style={{ background: C.ink, minHeight: "100vh", color: C.t1, fontFamily: "'DM Sans',sans-serif" }}
+      data-testid="page-sessions"
+    >
+      <div className="max-w-lg mx-auto px-4 pt-6 pb-24" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        {/* Header */}
+        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
+          <div>
+            <Label>MY SESSIONS</Label>
+            <h1
+              style={{
+                fontFamily: "'Rajdhani',sans-serif",
+                fontWeight: 700,
+                fontSize: 36,
+                lineHeight: 0.95,
+                letterSpacing: "-0.01em",
+                color: C.t1,
+                marginTop: 6,
+              }}
+            >
+              SESSIONS
+            </h1>
+          </div>
+          <button
+            type="button"
+            onClick={() => setLocation("/coaches")}
+            data-testid="button-find-coaches"
+            style={{
+              background: C.volt,
+              color: C.ink,
+              border: "none",
+              borderRadius: 8,
+              padding: "10px 14px",
+              fontFamily: "'Rajdhani',sans-serif",
+              fontWeight: 700,
+              fontSize: 12,
+              letterSpacing: "0.06em",
+              textTransform: "uppercase",
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              marginTop: 4,
+            }}
+          >
+            <Ic n="person" sz={13} col={C.ink} />
+            Find a Coach
+          </button>
+        </div>
+
+        {/* Tabs */}
+        <div
+          style={{
+            display: "flex",
+            background: C.ink3,
+            borderRadius: 10,
+            padding: 3,
+            border: `1px solid ${C.seam}`,
+          }}
+        >
+          <TabBtn val="upcoming" label="Upcoming" count={upcoming.length} />
+          <TabBtn val="past" label="Past" count={past.length} />
+        </div>
+
+        {/* Session list */}
+        {sessionsQ.isLoading ? (
+          [1, 2].map((i) => <Skeleton key={i} className="h-28 w-full rounded-xl" />)
+        ) : displayed.length === 0 ? (
+          <div
+            style={{
+              background: C.ink2,
+              border: `1px solid ${C.seam}`,
+              borderRadius: 12,
+              padding: 28,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 10,
+              textAlign: "center",
+            }}
+            data-testid="empty-sessions"
+          >
+            <Ic n="calendar" sz={28} col={C.t5} />
+            <p style={{ fontSize: 14, fontWeight: 600, color: C.t3 }}>
+              {tab === "upcoming" ? "No upcoming sessions" : "No past sessions"}
+            </p>
+            <p style={{ fontSize: 12, color: C.t5 }}>
+              {tab === "upcoming"
+                ? "Browse coaches and book your first session."
+                : "Completed and declined sessions will appear here."}
+            </p>
+            {tab === "upcoming" && (
+              <button
+                type="button"
+                onClick={() => setLocation("/coaches")}
+                data-testid="button-browse-coaches-empty"
+                style={{
+                  marginTop: 4,
+                  padding: "9px 18px",
+                  borderRadius: 8,
+                  border: `1px solid ${C.seam}`,
+                  background: "transparent",
+                  color: C.t2,
+                  fontFamily: "'Rajdhani',sans-serif",
+                  fontWeight: 700,
+                  fontSize: 12,
+                  letterSpacing: "0.06em",
+                  textTransform: "uppercase",
+                  cursor: "pointer",
+                }}
+              >
+                Browse Coaches
+              </button>
+            )}
+          </div>
+        ) : (
+          displayed.map((s) => <SessionCard key={s.id} session={s} />)
+        )}
+      </div>
+
+      {showBookModal && (
+        <BookSessionModal
+          coachUserId=""
+          coachName=""
+          onClose={() => setShowBookModal(false)}
+        />
+      )}
+    </div>
+  );
+}
