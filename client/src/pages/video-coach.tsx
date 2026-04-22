@@ -164,6 +164,78 @@ function calfRaiseFraming(lm: Landmark[]): string | null {
 }
 
 const EXERCISE_CONFIGS: Record<string, ExerciseConfig> = {
+  // Single-leg lower-body lifts. Listed BEFORE "squat" so substring matching in
+  // getExerciseConfig (lower.includes(key)) doesn't pick up "squat" first for
+  // names like "split squat" or "bulgarian split squat".
+  //
+  // For all three the working leg flexes deeply while the trailing/support leg
+  // moves through a much smaller (or different) range. Math.min(leftKnee,
+  // rightKnee) consistently tracks the working leg through the whole rep, so
+  // the primary joint is "knee" with the standard min selector. Crucially the
+  // corroborate function does NOT require left/right symmetry — split-stance
+  // lifts are inherently asymmetric, and the generic detector double-counted
+  // because it expected both legs to mirror each other.
+  //
+  // Bulgarian split squat — rear foot elevated, front leg works. The rear knee
+  // stays partially flexed throughout because the bench is behind/below the
+  // hip, so up-phase thresholds are intentionally lower than a back squat.
+  "bulgarian split squat": {
+    primaryJoint: "knee",
+    downThreshold: 105, upThreshold: 145, dwellMs: 250,
+    requiredLandmarks: [LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE, LM.L_ANKLE, LM.R_ANKLE],
+    framingHint: fullBodyVisible,
+    preferredOrientation: "either",
+    // Use the more-flexed hip at the bottom (front/working leg) and the more-
+    // extended hip at the top (working leg drives back to lockout). Don't
+    // demand bilateral hip symmetry.
+    corroborate: (a, phase) => phase === "down"
+      ? Math.min(a.leftHip, a.rightHip) < 130
+      : Math.max(a.leftHip, a.rightHip) > 150,
+    formChecks: ["Front knee tracking", "Torso upright", "Even tempo each leg"],
+  },
+  // Split squat — both feet on the floor in a static lunge stance. Working
+  // (front) leg gets the deep ROM; trailing leg also bends but less. Both
+  // knees can extend close to straight at the top so upThreshold is higher
+  // than the Bulgarian variant.
+  "split squat": {
+    primaryJoint: "knee",
+    downThreshold: 105, upThreshold: 155, dwellMs: 250,
+    requiredLandmarks: [LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE, LM.L_ANKLE, LM.R_ANKLE],
+    framingHint: fullBodyVisible,
+    preferredOrientation: "either",
+    corroborate: (a, phase) => phase === "down"
+      ? Math.min(a.leftHip, a.rightHip) < 140
+      : Math.max(a.leftHip, a.rightHip) > 155,
+    formChecks: ["Front knee tracking", "Torso upright", "Even tempo each leg"],
+  },
+  // Step-up — athlete drives through one planted leg to stand on a box, then
+  // lowers under control. One full up+down cycle = one rep. Working knee goes
+  // ~90° (foot just on box) → ~170° (standing tall on box) → back to ~90°
+  // when stepping down. Math.min tracks the working leg the whole way.
+  "step-up": {
+    primaryJoint: "knee",
+    downThreshold: 115, upThreshold: 160, dwellMs: 250,
+    requiredLandmarks: [LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE, LM.L_ANKLE, LM.R_ANKLE],
+    framingHint: fullBodyVisible,
+    preferredOrientation: "either",
+    corroborate: (a, phase) => phase === "down"
+      ? Math.min(a.leftHip, a.rightHip) < 135
+      : Math.max(a.leftHip, a.rightHip) > 155,
+    formChecks: ["Drive through working leg", "Stand fully tall at top", "Lower under control"],
+  },
+  // Space-separated alias so labels like "step up" or "DB step up" match too —
+  // substring matching on "step-up" alone won't catch the un-hyphenated form.
+  "step up": {
+    primaryJoint: "knee",
+    downThreshold: 115, upThreshold: 160, dwellMs: 250,
+    requiredLandmarks: [LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE, LM.L_ANKLE, LM.R_ANKLE],
+    framingHint: fullBodyVisible,
+    preferredOrientation: "either",
+    corroborate: (a, phase) => phase === "down"
+      ? Math.min(a.leftHip, a.rightHip) < 135
+      : Math.max(a.leftHip, a.rightHip) > 155,
+    formChecks: ["Drive through working leg", "Stand fully tall at top", "Lower under control"],
+  },
   squat: {
     primaryJoint: "knee",
     downThreshold: 100, upThreshold: 160, dwellMs: 200,
