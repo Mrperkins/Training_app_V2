@@ -475,9 +475,17 @@ export default function VideoCoach() {
     if (typeof window === "undefined") return new URLSearchParams();
     return new URLSearchParams(window.location.search);
   }, []);
-  const guidedMode = params.get("guided") === "1";
+  // Guided mode requires the full context — query flag alone isn't enough.
+  // Without a workoutLogId AND a programWorkoutId we cannot fetch the
+  // program steps or persist set logs, so fall back to standalone UX
+  // rather than entering a partial guided state.
   const guidedWorkoutLogId = params.get("workoutLogId") ? Number(params.get("workoutLogId")) : null;
   const guidedProgramWorkoutId = params.get("programWorkoutId") ? Number(params.get("programWorkoutId")) : null;
+  const guidedMode = params.get("guided") === "1"
+    && Number.isFinite(guidedWorkoutLogId)
+    && (guidedWorkoutLogId ?? 0) > 0
+    && Number.isFinite(guidedProgramWorkoutId)
+    && (guidedProgramWorkoutId ?? 0) > 0;
   const initialExercise = params.get("exercise") || "Barbell Squat";
 
   const [selectedExercise, setSelectedExercise] = useState<string>(initialExercise);
@@ -1039,31 +1047,17 @@ export default function VideoCoach() {
               queryClient.invalidateQueries({ queryKey: ["/api/active-program"] });
               queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
               queryClient.invalidateQueries({ queryKey: ["/api/workout-logs", guidedWorkoutLogId, "sets"] });
-            } catch (e) {
+            } catch {
               toast({ title: "Couldn't finalize workout", description: "Your sets are saved. Open the workout tab to finish manually.", variant: "destructive" });
             }
-            // Compute summary stats from this session's tracked sets and render
-            // the in-page summary card instead of blind-navigating away — the
-            // workout is now in a finalised state on the server.
-            let totalReps = 0;
-            let totalVolume = 0;
-            let totalSets = 0;
-            completedSetsByPeRef.current.forEach(arr => {
-              for (const s of arr) {
-                totalReps += s.reps;
-                totalVolume += s.reps * s.weight;
-                totalSets += 1;
-              }
-            });
-            // Stop the camera/pose loop now that the session is over.
+            // Stop the camera/pose loop, then hand off to the workout-summary
+            // route. workout.tsx renders the share card directly from the
+            // persisted set logs when ?summary= is present, matching the
+            // post-finish UX of the regular Finish-Workout flow.
             try {
               const stream = videoRef.current?.srcObject as MediaStream | null;
               stream?.getTracks().forEach(t => t.stop());
             } catch {}
-            // Hand off to the workout-summary route — workout.tsx renders the
-            // share card directly from the persisted set logs when ?summary=
-            // is present, matching the post-finish UX of the regular flow.
-            void totalReps; void totalVolume; void totalSets;
             setLocation(`/workout?summary=${guidedWorkoutLogId}`);
           }, 1500);
         } else {
