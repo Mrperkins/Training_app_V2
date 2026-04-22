@@ -756,7 +756,7 @@ function SessionCard({
           <div style={{ display: "flex", gap: 6 }}>
             <button type="button" disabled={updateSession.isPending}
               onClick={() => updateSession.mutate(
-                { id: s.id, status: "completed", coachNotes: privateNote || undefined, athleteRecap: recapNote || undefined },
+                { id: s.id, status: "completed", coachNotes: privateNote, athleteRecap: recapNote },
                 { onSuccess: () => { setCompletingId(null); setRecapNote(""); setPrivateNote(""); } }
               )}
               data-testid={`button-complete-session-${s.id}`}
@@ -788,7 +788,7 @@ function SessionCard({
           <div style={{ display: "flex", gap: 6 }}>
             <button type="button" disabled={updateSession.isPending}
               onClick={() => updateSession.mutate(
-                { id: s.id, coachNotes: addNotesCoachNotes || undefined, athleteRecap: addNotesAthleteRecap || undefined },
+                { id: s.id, coachNotes: addNotesCoachNotes, athleteRecap: addNotesAthleteRecap },
                 { onSuccess: () => { setAddingNotesId(null); setAddNotesCoachNotes(""); setAddNotesAthleteRecap(""); } }
               )}
               data-testid={`button-save-notes-${s.id}`}

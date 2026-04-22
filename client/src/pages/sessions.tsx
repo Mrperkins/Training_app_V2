@@ -180,8 +180,8 @@ function SessionCard({ session }: { session: CoachSession }) {
         </p>
       )}
 
-      {/* Coach post-session recap (collapsible) */}
-      {session.athleteRecap && (
+      {/* Coach post-session recap (collapsible, completed sessions only) */}
+      {session.athleteRecap && session.status === "completed" && (
         <div
           data-testid={`card-recap-${session.id}`}
           style={{
