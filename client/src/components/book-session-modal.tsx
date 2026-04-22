@@ -10,6 +10,8 @@ interface BookSessionModalProps {
   coachName: string;
   rateCents?: number | null;
   accent?: string;
+  disabled?: boolean;
+  disabledReason?: string;
   onClose: () => void;
   onSuccess?: () => void;
 }
@@ -46,6 +48,8 @@ export function BookSessionModal({
   coachName,
   rateCents,
   accent = C.volt,
+  disabled = false,
+  disabledReason,
   onClose,
   onSuccess,
 }: BookSessionModalProps) {
@@ -55,15 +59,12 @@ export function BookSessionModal({
 
   const bookMutation = useMutation({
     mutationFn: async () => {
+      // apiRequest throws on non-ok responses
       const res = await apiRequest("POST", "/api/sessions", {
         coachUserId,
         type: sessionType,
         note: note.trim() || undefined,
       });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({ message: "Failed to book" }));
-        throw new Error(err.message || "Failed to book");
-      }
       return res.json();
     },
     onSuccess: () => {
@@ -134,6 +135,11 @@ export function BookSessionModal({
                   from ${Math.round(rateCents / 100)} / session
                 </p>
               )}
+              {disabled && disabledReason && (
+                <p style={{ fontSize: 11, color: C.amber, marginTop: 4, fontWeight: 600 }} data-testid="text-modal-disabled-reason">
+                  {disabledReason}
+                </p>
+              )}
             </div>
             <button
               type="button"
@@ -172,22 +178,22 @@ export function BookSessionModal({
         {/* Submit */}
         <button
           type="button"
-          onClick={() => bookMutation.mutate()}
-          disabled={bookMutation.isPending}
+          onClick={() => !disabled && bookMutation.mutate()}
+          disabled={disabled || bookMutation.isPending}
           data-testid="button-submit-book-session"
           style={{
             width: "100%",
             padding: "13px 0",
             borderRadius: 8,
             border: "none",
-            background: bookMutation.isPending ? C.ink4 : accent,
-            color: bookMutation.isPending ? C.t4 : C.ink,
+            background: disabled || bookMutation.isPending ? C.ink4 : accent,
+            color: disabled || bookMutation.isPending ? C.t4 : C.ink,
             fontFamily: "'Rajdhani',sans-serif",
             fontWeight: 700,
             fontSize: 14,
             letterSpacing: "0.06em",
             textTransform: "uppercase",
-            cursor: bookMutation.isPending ? "not-allowed" : "pointer",
+            cursor: (disabled || bookMutation.isPending) ? "not-allowed" : "pointer",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",

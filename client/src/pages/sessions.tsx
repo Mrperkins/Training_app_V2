@@ -1,12 +1,9 @@
 import { useState } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Calendar, Video, MapPin } from "lucide-react";
-import { apiRequest, queryClient } from "@/lib/queryClient";
-import { useToast } from "@/hooks/use-toast";
-import { C, Ic, Label, Dots, tint } from "@/lib/volt";
-import { BookSessionModal } from "@/components/book-session-modal";
+import { C, Ic, Label, tint } from "@/lib/volt";
 
 interface CoachSession {
   id: number;
@@ -20,6 +17,7 @@ interface CoachSession {
   meetingUrl: string | null;
   rateCents: number | null;
   createdAt: string | null;
+  coachDisplayName?: string;
 }
 
 const STATUS_LABELS: Record<string, string> = {
@@ -72,24 +70,31 @@ function SessionCard({ session }: { session: CoachSession }) {
     >
       {/* Header row */}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-          {session.type === "online" ? (
-            <Video style={{ width: 14, height: 14, color: C.sapphire, strokeWidth: 1.6 }} />
-          ) : (
-            <MapPin style={{ width: 14, height: 14, color: C.orchid, strokeWidth: 1.6 }} />
+        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+            {session.type === "online" ? (
+              <Video style={{ width: 13, height: 13, color: C.sapphire, strokeWidth: 1.6 }} />
+            ) : (
+              <MapPin style={{ width: 13, height: 13, color: C.orchid, strokeWidth: 1.6 }} />
+            )}
+            <span
+              style={{
+                fontFamily: "'Rajdhani',sans-serif",
+                fontWeight: 700,
+                fontSize: 14,
+                color: C.t1,
+                textTransform: "uppercase",
+                letterSpacing: "0.04em",
+              }}
+            >
+              {session.type === "online" ? "Online" : "In-Person"} Session
+            </span>
+          </div>
+          {session.coachDisplayName && (
+            <span style={{ fontSize: 11, color: C.t4 }} data-testid={`text-coach-name-${session.id}`}>
+              with {session.coachDisplayName}
+            </span>
           )}
-          <span
-            style={{
-              fontFamily: "'Rajdhani',sans-serif",
-              fontWeight: 700,
-              fontSize: 14,
-              color: C.t1,
-              textTransform: "uppercase",
-              letterSpacing: "0.04em",
-            }}
-          >
-            {session.type === "online" ? "Online" : "In-Person"} Session
-          </span>
         </div>
         <span
           data-testid={`badge-status-${session.id}`}
@@ -167,7 +172,6 @@ function SessionCard({ session }: { session: CoachSession }) {
 
 export default function SessionsPage() {
   const [tab, setTab] = useState<"upcoming" | "past">("upcoming");
-  const [showBookModal, setShowBookModal] = useState(false);
   const [, setLocation] = useLocation();
 
   const sessionsQ = useQuery<CoachSession[]>({ queryKey: ["/api/sessions"] });
@@ -344,13 +348,6 @@ export default function SessionsPage() {
         )}
       </div>
 
-      {showBookModal && (
-        <BookSessionModal
-          coachUserId=""
-          coachName=""
-          onClose={() => setShowBookModal(false)}
-        />
-      )}
     </div>
   );
 }

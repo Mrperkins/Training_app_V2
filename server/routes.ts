@@ -4275,13 +4275,31 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         rateCents,
         durationMinutes: 60,
       });
+
+      // Notify coach of new session request
+      try {
+        const athleteUser = await authStorage.getUser(userId);
+        const athleteName = athleteUser?.firstName
+          ? `${athleteUser.firstName} ${athleteUser.lastName || ""}`.trim()
+          : "An athlete";
+        await storage.createCoachAlert({
+          coachUserId,
+          clientUserId: userId,
+          type: "session_request",
+          severity: "info",
+          message: `${athleteName} requested a ${session.type === "inperson" ? "in-person" : "online"} session.`,
+          suggestedAction: "Review and confirm in Command Center.",
+          payload: { sessionId: session.id },
+        });
+      } catch { /* non-blocking */ }
+
       res.json(session);
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }
   });
 
-  // GET /api/sessions — athlete fetches their own sessions
+  // GET /api/sessions — athlete fetches their own sessions enriched with coach display name
   app.get("/api/sessions", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
@@ -4289,13 +4307,38 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       if (userProfile?.role !== "athlete") return res.status(403).json({ message: "Athlete account required" });
 
       const sessions = await storage.getSessionsForAthlete(userId);
-      res.json(sessions);
+
+      // Enrich each session with the coach's display name
+      const coachNameCache = new Map<string, string>();
+      const enriched = await Promise.all(
+        sessions.map(async (s) => {
+          let coachDisplayName = coachNameCache.get(s.coachUserId);
+          if (!coachDisplayName) {
+            try {
+              const cp = await storage.getCoachProfile(s.coachUserId);
+              if (cp?.businessName) {
+                coachDisplayName = cp.businessName;
+              } else {
+                const u = await authStorage.getUser(s.coachUserId);
+                coachDisplayName = u?.firstName
+                  ? `${u.firstName} ${u.lastName || ""}`.trim()
+                  : "Coach";
+              }
+            } catch {
+              coachDisplayName = "Coach";
+            }
+            coachNameCache.set(s.coachUserId, coachDisplayName!);
+          }
+          return { ...s, coachDisplayName };
+        })
+      );
+      res.json(enriched);
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }
   });
 
-  // GET /api/coach/sessions — coach fetches all session requests for their athletes
+  // GET /api/coach/sessions — coach fetches all session requests enriched with athlete display name
   app.get("/api/coach/sessions", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
@@ -4303,7 +4346,19 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
 
       const sessions = await storage.getSessionsForCoach(userId);
-      res.json(sessions);
+
+      // Enrich with athlete display name
+      const enriched = await Promise.all(
+        sessions.map(async (s) => {
+          let athleteDisplayName = "Athlete";
+          try {
+            const u = await authStorage.getUser(s.athleteUserId);
+            if (u?.firstName) athleteDisplayName = `${u.firstName} ${u.lastName || ""}`.trim();
+          } catch { /* skip */ }
+          return { ...s, athleteDisplayName };
+        })
+      );
+      res.json(enriched);
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }
@@ -4334,6 +4389,32 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         ...(meetingUrl !== undefined ? { meetingUrl } : {}),
         ...(note !== undefined ? { note } : {}),
       });
+
+      // Notify athlete of status change
+      if (status && status !== existing.status) {
+        try {
+          const coachProfile = await storage.getCoachProfile(userId);
+          const coachUser = await authStorage.getUser(userId);
+          const coachName = coachProfile?.businessName ||
+            (coachUser?.firstName ? `${coachUser.firstName} ${coachUser.lastName || ""}`.trim() : "Your coach");
+          const msgMap: Record<string, string> = {
+            confirmed: `${coachName} confirmed your session request.`,
+            declined: `${coachName} declined your session request.`,
+            completed: `${coachName} marked your session as completed.`,
+          };
+          const msg = msgMap[status];
+          if (msg) {
+            await storage.createClientNotification({
+              userId: existing.athleteUserId,
+              type: "session_update",
+              message: msg,
+              link: "/sessions",
+              payload: { sessionId: id, status },
+            });
+          }
+        } catch { /* non-blocking */ }
+      }
+
       res.json(updated);
     } catch (e: any) {
       res.status(500).json({ message: e.message });

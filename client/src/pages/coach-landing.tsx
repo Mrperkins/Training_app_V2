@@ -37,6 +37,12 @@ export default function CoachLanding() {
   const [joined, setJoined] = useState(false);
   const [showBookModal, setShowBookModal] = useState(false);
 
+  // Check if athlete already has an active session request with this coach
+  const { data: mySessions } = useQuery<Array<{ coachUserId: string; status: string }>>({
+    queryKey: ["/api/sessions"],
+    enabled: !!user,
+  });
+
   const { branding: providerBranding } = useBranding();
 
   const { data, isLoading, error } = useQuery<CoachLandingData>({
@@ -86,6 +92,10 @@ export default function CoachLanding() {
   };
 
   const accent = data?.brandColorHex || C.volt;
+
+  const hasActiveSession = !!(data && mySessions?.some(
+    (s) => s.coachUserId === data.coachUserId && (s.status === "requested" || s.status === "confirmed")
+  ));
 
   const ghostBtn: React.CSSProperties = {
     background: "transparent",
@@ -327,14 +337,17 @@ export default function CoachLanding() {
           {!user && (
             <p style={{ fontSize: 10, color: C.t5, marginTop: 8 }}>You'll be prompted to sign in first</p>
           )}
-          {user && joined && data.sessionRateCents && (
+          {user && data.sessionRateCents && (
             <button
-              style={{ ...ghostBtn, width: "100%", marginTop: 8 }}
+              style={{
+                ...ghostBtn, width: "100%", marginTop: 8,
+                opacity: hasActiveSession ? 0.6 : 1,
+              }}
               onClick={() => setShowBookModal(true)}
               data-testid="button-book-session-landing"
             >
-              <Ic n="calendar" sz={15} col={C.t2} />
-              Book a Session
+              <Ic n="calendar" sz={15} col={hasActiveSession ? C.amber : C.t2} />
+              {hasActiveSession ? "Request Pending" : "Book a Session"}
             </button>
           )}
         </div>
@@ -375,6 +388,8 @@ export default function CoachLanding() {
           coachName={data.displayName}
           rateCents={data.sessionRateCents}
           accent={accent}
+          disabled={hasActiveSession}
+          disabledReason={hasActiveSession ? "You already have a pending or confirmed session with this coach." : undefined}
           onClose={() => setShowBookModal(false)}
           onSuccess={() => setShowBookModal(false)}
         />

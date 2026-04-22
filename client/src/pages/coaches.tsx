@@ -77,10 +77,12 @@ function CoachCardComponent({
   coach,
   onToggleSave,
   isSavePending,
+  hasActiveSession,
 }: {
   coach: CoachCard;
   onToggleSave: (coachUserId: string, isSaved: boolean) => void;
   isSavePending: boolean;
+  hasActiveSession?: boolean;
 }) {
   const [, setLocation] = useLocation();
   const [showBook, setShowBook] = useState(false);
@@ -241,9 +243,9 @@ function CoachCardComponent({
             onClick={(e) => { e.stopPropagation(); setShowBook(true); }}
             style={{
               padding: "7px 12px", borderRadius: 8,
-              border: `1px solid ${C.seam}`,
-              background: tint(C.volt, 10),
-              color: C.volt,
+              border: `1px solid ${hasActiveSession ? C.amber : C.seam}`,
+              background: hasActiveSession ? tint(C.amber, 10) : tint(C.volt, 10),
+              color: hasActiveSession ? C.amber : C.volt,
               fontFamily: "'Rajdhani',sans-serif",
               fontWeight: 700,
               fontSize: 12,
@@ -257,8 +259,8 @@ function CoachCardComponent({
             }}
             data-testid={`button-book-coach-${coach.coachUserId}`}
           >
-            <Ic n="calendar" sz={12} col={C.volt} />
-            Book
+            <Ic n="calendar" sz={12} col={hasActiveSession ? C.amber : C.volt} />
+            {hasActiveSession ? "Pending" : "Book"}
           </button>
         )}
       </div>
@@ -268,6 +270,8 @@ function CoachCardComponent({
           coachUserId={coach.coachUserId}
           coachName={coach.displayName}
           rateCents={coach.sessionRateCents}
+          disabled={hasActiveSession}
+          disabledReason={hasActiveSession ? "You already have a pending or confirmed session with this coach." : undefined}
           onClose={() => setShowBook(false)}
         />
       )}
@@ -360,6 +364,16 @@ export default function CoachesPage() {
       setPendingSaves((prev) => { const s = new Set(prev); s.delete(coachUserId); return s; });
     },
   });
+
+  // Detect which coaches already have an active session request from this athlete
+  const { data: mySessions } = useQuery<Array<{ coachUserId: string; status: string }>>({
+    queryKey: ["/api/sessions"],
+  });
+  const activeCoachIds = new Set(
+    (mySessions ?? [])
+      .filter((s) => s.status === "requested" || s.status === "confirmed")
+      .map((s) => s.coachUserId)
+  );
 
   const handleToggleSave = (coachUserId: string, isSaved: boolean) => {
     if (pendingSaves.has(coachUserId)) return;
@@ -584,6 +598,7 @@ export default function CoachesPage() {
                 coach={coach}
                 onToggleSave={handleToggleSave}
                 isSavePending={pendingSaves.has(coach.coachUserId)}
+                hasActiveSession={activeCoachIds.has(coach.coachUserId)}
               />
             ))}
           </div>
