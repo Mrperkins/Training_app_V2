@@ -261,7 +261,16 @@ function Step2Brand({ onBack, onNext }: { onBack: () => void; onNext: () => void
 
   const saveMutation = useMutation({
     mutationFn: async (data: BrandForm) => {
-      const res = await apiRequest("PATCH", "/api/coach/profile", data);
+      // Normalize empty strings to null so unique columns (slug) don't
+      // collide on the database unique constraint when multiple coaches
+      // leave optional fields blank.
+      const payload = {
+        ...data,
+        slug: data.slug?.trim() || null,
+        tagline: data.tagline?.trim() || null,
+        bio: data.bio?.trim() || null,
+      };
+      const res = await apiRequest("PATCH", "/api/coach/profile", payload);
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         throw new Error((err as { message?: string }).message || "Failed to save");
@@ -744,6 +753,18 @@ export default function CoachOnboarding() {
   const [step, setStep] = useState(1);
   const [, setLocation] = useLocation();
   const { toast } = useToast();
+
+  // Guard: completed coaches should never see the wizard again.
+  // If onboardingComplete is true, immediately redirect to the command center.
+  const { data: guardProfile } = useQuery<{ onboardingComplete?: boolean } | null>({
+    queryKey: ["/api/coach/profile"],
+    staleTime: 0,
+  });
+  useEffect(() => {
+    if (guardProfile?.onboardingComplete === true) {
+      setLocation("/coach");
+    }
+  }, [guardProfile]);
 
   const finishMutation = useMutation({
     mutationFn: async () => {

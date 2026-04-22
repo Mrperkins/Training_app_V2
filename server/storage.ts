@@ -188,7 +188,7 @@ export interface IStorage {
   getCoachProfileBySlug(slug: string): Promise<CoachProfile | undefined>;
   getCoachForClient(clientUserId: string): Promise<CoachProfile | undefined>;
   upsertCoachProfile(data: InsertCoachProfile): Promise<CoachProfile>;
-  backfillCoachOnboarding(cutoff: Date): Promise<void>;
+  backfillCoachOnboarding(): Promise<void>;
   getCoachClients(coachUserId: string): Promise<CoachClient[]>;
   getCoachClient(coachUserId: string, clientUserId: string): Promise<CoachClient | undefined>;
   addCoachClient(data: InsertCoachClient): Promise<CoachClient>;
@@ -918,17 +918,13 @@ export class DatabaseStorage implements IStorage {
     return created;
   }
 
-  async backfillCoachOnboarding(cutoff: Date): Promise<void> {
-    // Set onboardingComplete=true for coaches created before the column was
-    // introduced. Coaches created after cutoff correctly start at false.
+  async backfillCoachOnboarding(): Promise<void> {
+    // Set onboardingComplete=true for all coaches that still have false.
+    // Used as a one-time migration helper for environments where the rollout
+    // SQL was not run. Safe to call multiple times (idempotent).
     await db.update(coachProfiles)
       .set({ onboardingComplete: true })
-      .where(
-        and(
-          eq(coachProfiles.onboardingComplete, false),
-          sql`${coachProfiles.createdAt} < ${cutoff.toISOString()}`
-        )
-      );
+      .where(eq(coachProfiles.onboardingComplete, false));
   }
 
   async getCoachClients(coachUserId: string): Promise<CoachClient[]> {
