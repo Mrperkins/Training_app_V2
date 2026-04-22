@@ -14,11 +14,13 @@ interface CoachSession {
   type: string;
   status: string;
   note: string | null;
+  coachNote: string | null;
   scheduledAt: string | null;
   durationMinutes: number;
   meetingUrl: string | null;
   rateCents: number | null;
   paymentStatus: string | null;
+  recapSentAt: string | null;
   createdAt: string | null;
   coachDisplayName?: string;
 }
@@ -170,11 +172,47 @@ function SessionCard({ session }: { session: CoachSession }) {
         )}
       </div>
 
-      {/* Note */}
+      {/* Athlete booking note */}
       {session.note && (
         <p style={{ fontSize: 12, color: C.t3, fontStyle: "italic", lineHeight: 1.45 }} data-testid={`text-note-${session.id}`}>
           "{session.note}"
         </p>
+      )}
+
+      {/* Coach post-session recap */}
+      {session.coachNote && session.status === "completed" && (
+        <div
+          data-testid={`card-recap-${session.id}`}
+          style={{
+            background: tint(C.sapphire, 8),
+            border: `1px solid ${tint(C.sapphire, 25)}`,
+            borderRadius: 8,
+            padding: "10px 12px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+            <Ic n="pencil" sz={10} col={C.sapphire} />
+            <span style={{
+              fontSize: 9, fontWeight: 700, letterSpacing: "0.14em",
+              color: C.sapphire, textTransform: "uppercase",
+              fontFamily: "'DM Sans',sans-serif",
+            }}>
+              Coach Recap
+            </span>
+          </div>
+          <p
+            data-testid={`text-coach-note-${session.id}`}
+            style={{
+              fontSize: 12, color: C.t2, lineHeight: 1.5,
+              fontFamily: "'DM Sans',sans-serif",
+            }}
+          >
+            {session.coachNote}
+          </p>
+        </div>
       )}
 
       {/* Pay Now button for unpaid sessions */}
