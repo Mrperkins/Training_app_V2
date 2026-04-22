@@ -272,7 +272,7 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
             // sub.status as "active" while pause_collection is set, so we
             // must derive paused-ness explicitly to avoid overwriting our
             // local "paused" status with "active" on the next webhook).
-            const pauseCollection = (sub as any).pause_collection;
+            const pauseCollection = sub.pause_collection;
             const isPaused = !!pauseCollection;
             const resumesAt = pauseCollection?.resumes_at ? new Date(pauseCollection.resumes_at * 1000) : null;
             const effectiveStatus = isPaused ? "paused" : sub.status;
@@ -643,6 +643,23 @@ export async function createAthleteCheckoutSession(
 
   try {
     const profile = await storage.getUserProfile(userId);
+    // Existing subscription? Don't open a second checkout — that would create
+    // a duplicate subscription and double-bill. Send the user through the
+    // billing portal where they can swap plans (Stripe handles proration).
+    // Lifetime is exempt because it's a one-time purchase that can be added
+    // on top of an active subscription (it'll permanently grandfather them).
+    if (
+      !isLifetime
+      && profile?.stripeSubscriptionId
+      && profile.subscriptionStatus
+      && ["active", "trialing", "past_due", "paused"].includes(profile.subscriptionStatus)
+    ) {
+      const portal = await stripe.billingPortal.sessions.create({
+        customer: profile.stripeCustomerId!,
+        return_url: `${origin}/profile`,
+      });
+      return { configured: true, url: portal.url };
+    }
     let customerId = profile?.stripeCustomerId || undefined;
     if (!customerId) {
       const customer = await stripe.customers.create({ metadata: { athleteUserId: userId } });
