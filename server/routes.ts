@@ -156,17 +156,18 @@ export async function registerRoutes(
 
   // One-time startup migration: mark all pre-existing coaches as onboarding-complete
   // so they bypass the wizard. Runs exactly once per environment, tracked via the
-  // system_migrations table (migration marker pattern). Safe to call on every boot —
-  // hasRanMigration returns true on the second and all subsequent boots.
-  storage.hasRanMigration("coach_onboarding_backfill_v1").then(async (done) => {
-    if (!done) {
+  // system_migrations table (migration marker pattern). Awaited before accepting
+  // requests to eliminate any first-boot race condition.
+  try {
+    const backfillDone = await storage.hasRanMigration("coach_onboarding_backfill_v1");
+    if (!backfillDone) {
       await storage.backfillCoachOnboarding();
       await storage.markMigrationRan("coach_onboarding_backfill_v1");
       console.log("[migration] coach_onboarding_backfill_v1: marked all existing coaches onboardingComplete=true");
     }
-  }).catch((e: unknown) => {
+  } catch (e: unknown) {
     console.error("[migration] coach_onboarding_backfill_v1 failed:", e instanceof Error ? e.message : e);
-  });
+  }
 
   // Role toggle endpoint — available in all environments while auth is bypassed.
   app.post("/api/dev/toggle-role", async (_req, res) => {
