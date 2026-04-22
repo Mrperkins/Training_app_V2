@@ -12,6 +12,7 @@ import { Dumbbell, X } from "lucide-react";
 import { useLocation } from "wouter";
 import { applyBrandColor } from "@/lib/branding";
 import { C, Ic, Label, Dots, tint } from "@/lib/volt";
+import type { CoachAvailability } from "@shared/schema";
 
 interface CoachProfile {
   businessName: string | null;
@@ -134,15 +135,33 @@ const FieldLabel = ({ children }: { children: React.ReactNode }) => (
   </div>
 );
 
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const HOURS = Array.from({ length: 24 }, (_, i) => i);
+
+function fmtHour(h: number) {
+  if (h === 0) return "12 AM";
+  if (h === 12) return "12 PM";
+  return h < 12 ? `${h} AM` : `${h - 12} PM`;
+}
+
+interface DaySlot {
+  enabled: boolean;
+  startHour: number;
+  endHour: number;
+}
+
 export default function CoachSettings() {
   const { toast } = useToast();
   const [, setLocation] = useLocation();
-  const [tab, setTab] = useState<"brand" | "marketplace">(() => {
+  const [tab, setTab] = useState<"brand" | "marketplace" | "availability">(() => {
     if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("tab") === "marketplace") {
       return "marketplace";
     }
     return "brand";
   });
+  const [daySlots, setDaySlots] = useState<DaySlot[]>(
+    Array.from({ length: 7 }, () => ({ enabled: false, startHour: 9, endHour: 17 }))
+  );
   const [previewColor, setPreviewColor] = useState<string | null>(null);
   const [copiedSlug, setCopiedSlug] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
@@ -153,6 +172,39 @@ export default function CoachSettings() {
 
   const { data: profile, isLoading } = useQuery<CoachProfile | null>({
     queryKey: ["/api/coach/profile"],
+  });
+
+  const { data: availabilityData } = useQuery<CoachAvailability[]>({
+    queryKey: ["/api/coach/availability"],
+  });
+
+  useEffect(() => {
+    if (availabilityData) {
+      const slots: DaySlot[] = Array.from({ length: 7 }, (_, i) => {
+        const match = availabilityData.find((a) => a.dayOfWeek === i);
+        return match
+          ? { enabled: true, startHour: match.startHour, endHour: match.endHour }
+          : { enabled: false, startHour: 9, endHour: 17 };
+      });
+      setDaySlots(slots);
+    }
+  }, [availabilityData]);
+
+  const availabilityMutation = useMutation({
+    mutationFn: async () => {
+      const slots = daySlots
+        .map((s, i) => ({ ...s, dayOfWeek: i }))
+        .filter((s) => s.enabled)
+        .map(({ dayOfWeek, startHour, endHour }) => ({ dayOfWeek, startHour, endHour }));
+      return apiRequest("POST", "/api/coach/availability", { slots });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/availability"] });
+      toast({ title: "Availability saved", description: "Athletes can now see your open time slots." });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Save failed", description: err.message, variant: "destructive" });
+    },
   });
 
   const brandForm = useForm<BrandValues>({
@@ -353,7 +405,7 @@ export default function CoachSettings() {
         {/* Tab navigation */}
         <div className="px-4 mb-4">
           <div style={{ display: "flex", background: C.ink2, borderRadius: 10, padding: 3, gap: 2, border: `1px solid ${C.seam}` }}>
-            {(["brand", "marketplace"] as const).map((t) => (
+            {(["brand", "marketplace", "availability"] as const).map((t) => (
               <button
                 key={t}
                 type="button"
@@ -364,7 +416,7 @@ export default function CoachSettings() {
                   borderRadius: 8,
                   fontFamily: "'Rajdhani',sans-serif",
                   fontWeight: 700,
-                  fontSize: 13,
+                  fontSize: 12,
                   letterSpacing: "0.06em",
                   textTransform: "uppercase",
                   border: "none",
@@ -375,7 +427,7 @@ export default function CoachSettings() {
                 }}
                 data-testid={`tab-${t}`}
               >
-                {t === "brand" ? "Brand" : "Marketplace"}
+                {t === "brand" ? "Brand" : t === "marketplace" ? "Marketplace" : "Schedule"}
               </button>
             ))}
           </div>
@@ -834,6 +886,143 @@ export default function CoachSettings() {
               </button>
             </form>
           </Form>
+        )}
+
+        {/* ── AVAILABILITY TAB ─────────────────────────────────────────── */}
+        {tab === "availability" && (
+          <div className="space-y-4 px-4">
+            <div style={sectionStyle}>
+              <SectionHeader icon="calendar" title="Weekly Availability" />
+              <p style={{ fontSize: 12, color: C.t4, marginBottom: 16 }}>
+                Set the days and hours you're available each week. Athletes will see these when booking a session.
+              </p>
+              <div className="space-y-3">
+                {DAYS.map((day, i) => {
+                  const slot = daySlots[i];
+                  return (
+                    <div key={day} data-testid={`availability-row-${i}`}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = [...daySlots];
+                            next[i] = { ...next[i], enabled: !next[i].enabled };
+                            setDaySlots(next);
+                          }}
+                          data-testid={`toggle-day-${i}`}
+                          style={{
+                            width: 44,
+                            height: 24,
+                            borderRadius: 12,
+                            border: "none",
+                            cursor: "pointer",
+                            background: slot.enabled ? C.volt : C.ink4,
+                            position: "relative",
+                            flexShrink: 0,
+                            transition: "background 0.15s",
+                          }}
+                        >
+                          <div style={{
+                            position: "absolute",
+                            top: 3,
+                            left: slot.enabled ? 23 : 3,
+                            width: 18,
+                            height: 18,
+                            borderRadius: "50%",
+                            background: slot.enabled ? C.ink : C.t4,
+                            transition: "left 0.15s",
+                          }} />
+                        </button>
+                        <span style={{
+                          fontFamily: "'Rajdhani',sans-serif",
+                          fontWeight: 700,
+                          fontSize: 14,
+                          letterSpacing: "0.05em",
+                          color: slot.enabled ? C.t1 : C.t4,
+                          width: 36,
+                          flexShrink: 0,
+                        }}>
+                          {day}
+                        </span>
+                        {slot.enabled && (
+                          <div style={{ display: "flex", alignItems: "center", gap: 8, flex: 1 }}>
+                            <select
+                              value={slot.startHour}
+                              onChange={(e) => {
+                                const next = [...daySlots];
+                                const newStart = parseInt(e.target.value, 10);
+                                next[i] = {
+                                  ...next[i],
+                                  startHour: newStart,
+                                  endHour: Math.max(next[i].endHour, newStart + 1),
+                                };
+                                setDaySlots(next);
+                              }}
+                              data-testid={`select-start-hour-${i}`}
+                              style={{
+                                background: C.ink3,
+                                border: `1px solid ${C.seam}`,
+                                borderRadius: 6,
+                                color: C.t1,
+                                padding: "5px 8px",
+                                fontSize: 12,
+                                fontFamily: "'DM Sans',sans-serif",
+                                flex: 1,
+                                minWidth: 0,
+                              }}
+                            >
+                              {HOURS.map((h) => (
+                                <option key={h} value={h}>{fmtHour(h)}</option>
+                              ))}
+                            </select>
+                            <span style={{ color: C.t4, fontSize: 12, flexShrink: 0 }}>to</span>
+                            <select
+                              value={slot.endHour}
+                              onChange={(e) => {
+                                const next = [...daySlots];
+                                next[i] = { ...next[i], endHour: parseInt(e.target.value, 10) };
+                                setDaySlots(next);
+                              }}
+                              data-testid={`select-end-hour-${i}`}
+                              style={{
+                                background: C.ink3,
+                                border: `1px solid ${C.seam}`,
+                                borderRadius: 6,
+                                color: C.t1,
+                                padding: "5px 8px",
+                                fontSize: 12,
+                                fontFamily: "'DM Sans',sans-serif",
+                                flex: 1,
+                                minWidth: 0,
+                              }}
+                            >
+                              {HOURS.filter((h) => h > slot.startHour).concat([24]).map((h) => (
+                                <option key={h} value={h}>{h === 24 ? "12 AM (+1)" : fmtHour(h)}</option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+                        {!slot.enabled && (
+                          <span style={{ fontSize: 12, color: C.t5, fontStyle: "italic" }}>Unavailable</span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => availabilityMutation.mutate()}
+              disabled={availabilityMutation.isPending}
+              style={{ ...ctaStyle, opacity: availabilityMutation.isPending ? 0.7 : 1 }}
+              data-testid="button-save-availability"
+            >
+              {availabilityMutation.isPending ? <Dots color={C.ink} /> : <Ic n="check" sz={16} col={C.ink} />}
+              Save Availability
+            </button>
+          </div>
         )}
       </div>
     </div>

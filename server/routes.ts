@@ -4252,7 +4252,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       const userProfile = await storage.getUserProfile(userId);
       if (userProfile?.role !== "athlete") return res.status(403).json({ message: "Athlete account required" });
 
-      const { coachUserId, type, note } = req.body;
+      const { coachUserId, type, note, scheduledAt } = req.body;
       if (!coachUserId) return res.status(400).json({ message: "coachUserId is required" });
 
       // Rate-limit: don't allow a new request if one is already pending/confirmed
@@ -4267,6 +4267,30 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       if (!coachProfile) return res.status(400).json({ message: "Coach not found" });
       const rateCents = coachProfile?.sessionRateCents ?? null;
 
+      // Validate scheduledAt against coach availability if provided
+      let resolvedScheduledAt: Date | undefined;
+      if (scheduledAt) {
+        const requestedDate = new Date(scheduledAt);
+        if (!isNaN(requestedDate.getTime())) {
+          const coachSlots = await storage.getCoachAvailability(coachUserId);
+          if (coachSlots.length === 0) {
+            // Coach has no availability set — accept the provided time as-is
+            resolvedScheduledAt = requestedDate;
+          } else {
+            // Verify the requested time falls within a valid availability window
+            const dayOfWeek = requestedDate.getDay();
+            const hour = requestedDate.getHours();
+            const validWindow = coachSlots.find(
+              (s) => s.dayOfWeek === dayOfWeek && hour >= s.startHour && hour < s.endHour
+            );
+            if (validWindow) {
+              resolvedScheduledAt = requestedDate;
+            }
+            // If time doesn't match availability, omit it — coach will set a time on confirmation
+          }
+        }
+      }
+
       const session = await storage.createCoachSession({
         coachUserId,
         athleteUserId: userId,
@@ -4275,6 +4299,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         note: note?.trim() || null,
         rateCents,
         durationMinutes: 60,
+        scheduledAt: resolvedScheduledAt,
       });
 
       // Notify coach of new session request
@@ -4417,6 +4442,57 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       }
 
       res.json(updated);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // GET /api/coach/availability — coach fetches their own weekly availability
+  app.get("/api/coach/availability", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const userProfile = await storage.getUserProfile(userId);
+      if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const slots = await storage.getCoachAvailability(userId);
+      res.json(slots);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // POST /api/coach/availability — coach replaces their weekly availability
+  app.post("/api/coach/availability", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const userProfile = await storage.getUserProfile(userId);
+      if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+
+      const { slots } = req.body;
+      if (!Array.isArray(slots)) return res.status(400).json({ message: "slots must be an array" });
+
+      const validated = slots.map((s: any) => {
+        const day = parseInt(s.dayOfWeek, 10);
+        const start = parseInt(s.startHour, 10);
+        const end = parseInt(s.endHour, 10);
+        if (isNaN(day) || day < 0 || day > 6) throw new Error("dayOfWeek must be 0-6");
+        if (isNaN(start) || start < 0 || start > 23) throw new Error("startHour must be 0-23");
+        if (isNaN(end) || end < 1 || end > 24) throw new Error("endHour must be 1-24");
+        if (end <= start) throw new Error("endHour must be after startHour");
+        return { coachUserId: userId, dayOfWeek: day, startHour: start, endHour: end };
+      });
+
+      const result = await storage.setCoachAvailability(userId, validated);
+      res.json(result);
+    } catch (e: any) {
+      res.status(e.message.includes("must be") ? 400 : 500).json({ message: e.message });
+    }
+  });
+
+  // GET /api/availability/:coachUserId — public endpoint for athletes to fetch a coach's availability
+  app.get("/api/availability/:coachUserId", isAuthenticated, async (req, res) => {
+    try {
+      const slots = await storage.getCoachAvailability(req.params.coachUserId);
+      res.json(slots);
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }

@@ -1,9 +1,10 @@
-import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useState, useMemo } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Textarea } from "@/components/ui/textarea";
 import { C, Ic, Label, Dots, tint } from "@/lib/volt";
+import type { CoachAvailability } from "@shared/schema";
 
 interface BookSessionModalProps {
   coachUserId: string;
@@ -36,12 +37,56 @@ const SHEET: React.CSSProperties = {
   flexDirection: "column",
   gap: 16,
   borderTop: `1px solid ${C.seam}`,
+  maxHeight: "90vh",
+  overflowY: "auto",
 };
 
 const RADIO_ROW: React.CSSProperties = {
   display: "flex",
   gap: 8,
 };
+
+const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function fmtHour(h: number) {
+  if (h === 0) return "12:00 AM";
+  if (h === 12) return "12:00 PM";
+  return h < 12 ? `${h}:00 AM` : `${h - 12}:00 PM`;
+}
+
+interface TimeSlot {
+  date: Date;
+  label: string;
+  isoString: string;
+}
+
+function generateUpcomingSlots(availability: CoachAvailability[], daysAhead = 21): TimeSlot[] {
+  const slots: TimeSlot[] = [];
+  const now = new Date();
+  now.setSeconds(0, 0);
+
+  for (let d = 0; d < daysAhead; d++) {
+    const date = new Date(now);
+    date.setDate(now.getDate() + d);
+    const dow = date.getDay();
+    const windowsForDay = availability.filter((a) => a.dayOfWeek === dow);
+    for (const window of windowsForDay) {
+      for (let h = window.startHour; h < window.endHour; h++) {
+        const slotDate = new Date(date);
+        slotDate.setHours(h, 0, 0, 0);
+        if (slotDate <= now) continue;
+        const dayLabel = d === 0 ? "Today" : d === 1 ? "Tomorrow" : `${DAY_NAMES[dow]}, ${MONTH_NAMES[slotDate.getMonth()]} ${slotDate.getDate()}`;
+        slots.push({
+          date: slotDate,
+          label: `${dayLabel} · ${fmtHour(h)}`,
+          isoString: slotDate.toISOString(),
+        });
+      }
+    }
+  }
+  return slots;
+}
 
 export function BookSessionModal({
   coachUserId,
@@ -56,14 +101,26 @@ export function BookSessionModal({
   const { toast } = useToast();
   const [sessionType, setSessionType] = useState<"online" | "inperson">("online");
   const [note, setNote] = useState("");
+  const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
+
+  const { data: availabilityData, isLoading: availLoading } = useQuery<CoachAvailability[]>({
+    queryKey: ["/api/availability", coachUserId],
+  });
+
+  const upcomingSlots = useMemo(
+    () => (availabilityData ? generateUpcomingSlots(availabilityData) : []),
+    [availabilityData]
+  );
+
+  const hasAvailability = availabilityData && availabilityData.length > 0;
 
   const bookMutation = useMutation({
     mutationFn: async () => {
-      // apiRequest throws on non-ok responses
       const res = await apiRequest("POST", "/api/sessions", {
         coachUserId,
         type: sessionType,
         note: note.trim() || undefined,
+        scheduledAt: selectedSlot || undefined,
       });
       return res.json();
     },
@@ -109,6 +166,9 @@ export function BookSessionModal({
       </button>
     );
   }
+
+  // Allow submission if: not disabled, AND (no availability set OR no upcoming slots exist OR a slot is chosen)
+  const canSubmit = !disabled && (!hasAvailability || upcomingSlots.length === 0 || selectedSlot !== null);
 
   return (
     <div style={OVERLAY} onClick={onClose} data-testid="modal-book-session">
@@ -161,6 +221,88 @@ export function BookSessionModal({
           </div>
         </div>
 
+        {/* Time slot picker */}
+        <div>
+          <Label style={{ marginBottom: 8 }}>
+            {hasAvailability ? "Pick a time slot" : "Available times"}
+          </Label>
+          {availLoading ? (
+            <div style={{ display: "flex", justifyContent: "center", padding: 12 }}>
+              <Dots color={C.t4} />
+            </div>
+          ) : !hasAvailability ? (
+            <div
+              style={{
+                padding: "10px 14px",
+                borderRadius: 8,
+                background: C.ink3,
+                border: `1px solid ${C.seam}`,
+                fontSize: 12,
+                color: C.t4,
+              }}
+              data-testid="text-no-availability"
+            >
+              This coach hasn't set their schedule yet. They'll confirm a time when they accept your request.
+            </div>
+          ) : upcomingSlots.length === 0 ? (
+            <div
+              style={{
+                padding: "10px 14px",
+                borderRadius: 8,
+                background: C.ink3,
+                border: `1px solid ${C.seam}`,
+                fontSize: 12,
+                color: C.t4,
+              }}
+              data-testid="text-no-slots"
+            >
+              No available slots in the next 3 weeks. The coach can still confirm a custom time.
+            </div>
+          ) : (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+                maxHeight: 200,
+                overflowY: "auto",
+                paddingRight: 4,
+              }}
+              data-testid="list-time-slots"
+            >
+              {upcomingSlots.map((slot) => {
+                const active = selectedSlot === slot.isoString;
+                return (
+                  <button
+                    key={slot.isoString}
+                    type="button"
+                    onClick={() => setSelectedSlot(active ? null : slot.isoString)}
+                    data-testid={`slot-option-${slot.isoString}`}
+                    style={{
+                      padding: "9px 14px",
+                      borderRadius: 8,
+                      border: `1.5px solid ${active ? accent : C.seam}`,
+                      background: active ? tint(accent, 12) : C.ink3,
+                      color: active ? accent : C.t2,
+                      fontFamily: "'DM Sans',sans-serif",
+                      fontSize: 13,
+                      fontWeight: active ? 600 : 400,
+                      cursor: "pointer",
+                      textAlign: "left",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                    }}
+                  >
+                    <Ic n="calendar" sz={12} col={active ? accent : C.t4} />
+                    {slot.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
         {/* Note */}
         <div>
           <Label style={{ marginBottom: 8 }}>Note to coach (optional)</Label>
@@ -178,22 +320,22 @@ export function BookSessionModal({
         {/* Submit */}
         <button
           type="button"
-          onClick={() => !disabled && bookMutation.mutate()}
-          disabled={disabled || bookMutation.isPending}
+          onClick={() => canSubmit && bookMutation.mutate()}
+          disabled={!canSubmit || bookMutation.isPending}
           data-testid="button-submit-book-session"
           style={{
             width: "100%",
             padding: "13px 0",
             borderRadius: 8,
             border: "none",
-            background: disabled || bookMutation.isPending ? C.ink4 : accent,
-            color: disabled || bookMutation.isPending ? C.t4 : C.ink,
+            background: !canSubmit || bookMutation.isPending ? C.ink4 : accent,
+            color: !canSubmit || bookMutation.isPending ? C.t4 : C.ink,
             fontFamily: "'Rajdhani',sans-serif",
             fontWeight: 700,
             fontSize: 14,
             letterSpacing: "0.06em",
             textTransform: "uppercase",
-            cursor: (disabled || bookMutation.isPending) ? "not-allowed" : "pointer",
+            cursor: (!canSubmit || bookMutation.isPending) ? "not-allowed" : "pointer",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -204,14 +346,16 @@ export function BookSessionModal({
             <Dots color={C.t3} />
           ) : (
             <>
-              <Ic n="calendar" sz={15} col={C.ink} />
-              Request Session
+              <Ic n="calendar" sz={15} col={!canSubmit ? C.t4 : C.ink} />
+              {hasAvailability && upcomingSlots.length > 0 && !selectedSlot ? "Select a Time Slot" : "Request Session"}
             </>
           )}
         </button>
 
         <p style={{ fontSize: 10, color: C.t5, textAlign: "center" }}>
-          {coachName} will confirm your request with a time and details.
+          {selectedSlot
+            ? `Requesting ${upcomingSlots.find((s) => s.isoString === selectedSlot)?.label ?? "selected slot"} — ${coachName} will confirm.`
+            : `${coachName} will confirm your request with a time and details.`}
         </p>
       </div>
     </div>

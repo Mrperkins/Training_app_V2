@@ -1274,6 +1274,20 @@ export const insertCoachSessionSchema = createInsertSchema(coachSessions).omit({
 export type CoachSession = typeof coachSessions.$inferSelect;
 export type InsertCoachSession = z.infer<typeof insertCoachSessionSchema>;
 
+// Coach availability: weekly recurring time windows when a coach is open for sessions.
+// dayOfWeek: 0=Sun, 1=Mon, ..., 6=Sat. Times are stored as integers (0-23 for hours).
+export const coachAvailability = pgTable("coach_availability", {
+  id: serial("id").primaryKey(),
+  coachUserId: text("coach_user_id").notNull(),
+  dayOfWeek: integer("day_of_week").notNull(), // 0-6
+  startHour: integer("start_hour").notNull(),  // 0-23
+  endHour: integer("end_hour").notNull(),      // 1-24 (exclusive)
+});
+
+export const insertCoachAvailabilitySchema = createInsertSchema(coachAvailability).omit({ id: true });
+export type CoachAvailability = typeof coachAvailability.$inferSelect;
+export type InsertCoachAvailability = z.infer<typeof insertCoachAvailabilitySchema>;
+
 // One-time application-level migrations tracker.
 // Each row represents a named migration that has been run exactly once.
 export const systemMigrations = pgTable("system_migrations", {

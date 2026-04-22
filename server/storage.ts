@@ -10,6 +10,8 @@ import {
   type SavedCoach, type InsertSavedCoach,
   coachSessions,
   type CoachSession, type InsertCoachSession,
+  coachAvailability,
+  type CoachAvailability, type InsertCoachAvailability,
   systemMigrations,
   clientImports, clientImportRows, magicLinkTokens,
   type ClientImport, type InsertClientImport,
@@ -422,6 +424,10 @@ export interface IStorage {
   getSessionsForAthlete(athleteUserId: string): Promise<CoachSession[]>;
   getSessionsForCoach(coachUserId: string): Promise<CoachSession[]>;
   updateCoachSession(id: number, data: Partial<CoachSession>): Promise<CoachSession>;
+
+  // Coach Availability
+  getCoachAvailability(coachUserId: string): Promise<CoachAvailability[]>;
+  setCoachAvailability(coachUserId: string, slots: InsertCoachAvailability[]): Promise<CoachAvailability[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -2162,6 +2168,24 @@ export class DatabaseStorage implements IStorage {
       .returning();
     if (!row) throw new Error("Session not found");
     return row;
+  }
+
+  async getCoachAvailability(coachUserId: string): Promise<CoachAvailability[]> {
+    return db
+      .select()
+      .from(coachAvailability)
+      .where(eq(coachAvailability.coachUserId, coachUserId))
+      .orderBy(coachAvailability.dayOfWeek, coachAvailability.startHour);
+  }
+
+  async setCoachAvailability(coachUserId: string, slots: InsertCoachAvailability[]): Promise<CoachAvailability[]> {
+    await db.delete(coachAvailability).where(eq(coachAvailability.coachUserId, coachUserId));
+    if (slots.length === 0) return [];
+    const rows = await db
+      .insert(coachAvailability)
+      .values(slots.map((s) => ({ ...s, coachUserId })))
+      .returning();
+    return rows;
   }
 
   async createLead(data: InsertLead): Promise<Lead> {
