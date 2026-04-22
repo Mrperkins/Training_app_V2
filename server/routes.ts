@@ -3522,29 +3522,41 @@ Use evidence-based exercise selection. Include compound movements first, then is
       let overageCharged = false;
       let coachPoolUsed = false;
       let coachPoolOverageCents = 0;
+      // Quota response surfaced to the client. The semantics depend on the
+      // path that served the analysis:
+      //   • Athlete daily-cap path: `limit/used/remaining` describe the
+      //     athlete's per-day counter (athletes see "3/5 today").
+      //   • Coach-pool path: we re-point them at the coach's monthly pool
+      //     so the athlete UI can show "12/300 of coach plan" instead of
+      //     a meaningless saturated daily counter.
+      let limitOut: number = limit;
       let remainingAfter: number = Math.max(0, limit);
-      // Per-branch authoritative `used` count surfaced to the client. For
-      // coach-pool paths we report the saturated `limit` since the athlete's
-      // own daily counter is irrelevant (the analysis was billed to the coach).
-      let usedAfter: number = limit;
+      let usedAfter: number = 0;
 
       if (useCoachPool && coach && coachTier) {
         // Pool-first: try atomic pool decrement.
         const poolResult = await storage.incrementCoachAiPoolIfUnderCap(coach.coachUserId, coachTier.pooledAiCap);
         if (poolResult) {
           coachPoolUsed = true;
+          limitOut = coachTier.pooledAiCap;
+          usedAfter = poolResult.used;
+          remainingAfter = Math.max(0, coachTier.pooledAiCap - poolResult.used);
         } else {
           try {
             const { recordCoachAiOverage } = await import("./stripe-service");
             const charge = await recordCoachAiOverage(coach.coachUserId, coach.stripeCustomerId!, coachTier.id);
-            await storage.incrementCoachAiOverage(coach.coachUserId);
+            const ov = await storage.incrementCoachAiOverage(coach.coachUserId);
             coachPoolUsed = true;
             coachPoolOverageCents = charge.amountCents;
             overageCharged = true;
+            // Pool is saturated; report cap=cap, used=cap+overage, remaining=0.
+            limitOut = coachTier.pooledAiCap;
+            usedAfter = coachTier.pooledAiCap + ov.overage;
+            remainingAfter = 0;
           } catch (e: any) {
             return res.status(429).json({
               message: `Coach pool exhausted and overage billing failed: ${e.message}`,
-              dailyLimitReached: true, limit, used: limit, remaining: 0, resetsAt, tier,
+              dailyLimitReached: true, limit: coachTier.pooledAiCap, used: coachTier.pooledAiCap, remaining: 0, resetsAt, tier,
             });
           }
         }
@@ -3623,11 +3635,10 @@ Return ONLY valid JSON, no markdown.`;
       feedback.goodPoints = Array.isArray(feedback.goodPoints) ? feedback.goodPoints.slice(0, 3) : [];
       feedback.tips = Array.isArray(feedback.tips) ? feedback.tips.slice(0, 3) : [];
       feedback.quota = {
-        limit,
-        // `usedAfter` is set per-branch above: athlete cap branches return
-        // the post-increment counter (or saturated `limit` on overage), and
-        // coach-pool branches return the saturated `limit` since the analysis
-        // was billed to the coach rather than the athlete's daily counter.
+        // `limitOut` is the cap that applied to this analysis: the athlete's
+        // daily limit when served from the per-athlete counter, or the
+        // coach's monthly pool cap when served from the coach pool.
+        limit: limitOut,
         used: usedAfter,
         remaining: remainingAfter,
         resetsAt,
