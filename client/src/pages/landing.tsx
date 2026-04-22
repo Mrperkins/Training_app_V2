@@ -519,8 +519,39 @@ export default function Landing() {
   const [activeTab, setActiveTab] = useState("athlete");
   const [emailCTA, setEmailCTA]   = useState("");
   const [emailDone, setEmailDone] = useState(false);
+  const [emailError, setEmailError] = useState("");
+  const [emailLoading, setEmailLoading] = useState(false);
   const [, setLocation] = useLocation();
   const goAuth = () => setLocation("/login-choice");
+
+  const handleJoin = async () => {
+    const trimmed = emailCTA.trim();
+    if (!trimmed) { setEmailError("Please enter your email."); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) { setEmailError("Please enter a valid email address."); return; }
+    setEmailError("");
+    setEmailLoading(true);
+    try {
+      const res = await fetch("/api/leads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: trimmed, source: "landing_cta" }),
+      });
+      if (res.status === 429) {
+        setEmailError("Too many attempts — please try again in a moment.");
+        return;
+      }
+      if (!res.ok) {
+        setEmailError("Something went wrong. Please try again.");
+        return;
+      }
+      setEmailDone(true);
+      setTimeout(goAuth, 1800);
+    } catch (_) {
+      setEmailError("Unable to connect. Please check your connection and try again.");
+    } finally {
+      setEmailLoading(false);
+    }
+  };
 
   useEffect(() => {
     document.title = "VOLT — Train With Intelligence.";
@@ -878,9 +909,29 @@ export default function Landing() {
               <Ic d={CHK} w={14} h={14} col="#00E87A" sw={2.5} /><span style={{ color: "#00E87A", fontWeight: 600 }}>You're on the list.</span>
             </div>
           ) : (
-            <div style={{ display: "flex", gap: 7, justifyContent: "center", maxWidth: 360, margin: "0 auto" }}>
-              <input data-testid="input-cta-email" value={emailCTA} onChange={e => setEmailCTA(e.target.value)} placeholder="Enter your email" style={{ flex: 1, background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 7, padding: "12px 13px", color: "#fff", fontSize: 13, outline: "none" }} />
-              <button data-testid="button-cta-join" className="vb" onClick={() => { if (emailCTA) { setEmailDone(true); goAuth(); } }} style={{ background: "#C8FF00", border: "none", borderRadius: 7, padding: "12px 16px", color: "#000", fontFamily: "'Rajdhani',sans-serif", fontSize: 12, fontWeight: 700, letterSpacing: 1, flexShrink: 0 }}>JOIN</button>
+            <div style={{ maxWidth: 360, margin: "0 auto" }}>
+              <div style={{ display: "flex", gap: 7 }}>
+                <input
+                  data-testid="input-cta-email"
+                  value={emailCTA}
+                  onChange={e => { setEmailCTA(e.target.value); if (emailError) setEmailError(""); }}
+                  onKeyDown={e => { if (e.key === "Enter") handleJoin(); }}
+                  placeholder="Enter your email"
+                  style={{ flex: 1, background: "rgba(255,255,255,0.05)", border: `1px solid ${emailError ? "rgba(255,80,80,0.5)" : "rgba(255,255,255,0.08)"}`, borderRadius: 7, padding: "12px 13px", color: "#fff", fontSize: 13, outline: "none" }}
+                />
+                <button
+                  data-testid="button-cta-join"
+                  className="vb"
+                  onClick={handleJoin}
+                  disabled={emailLoading}
+                  style={{ background: "#C8FF00", border: "none", borderRadius: 7, padding: "12px 16px", color: "#000", fontFamily: "'Rajdhani',sans-serif", fontSize: 12, fontWeight: 700, letterSpacing: 1, flexShrink: 0, opacity: emailLoading ? 0.7 : 1 }}
+                >
+                  {emailLoading ? "…" : "JOIN"}
+                </button>
+              </div>
+              {emailError && (
+                <div data-testid="text-cta-email-error" style={{ color: "rgba(255,100,100,0.85)", fontSize: 12, marginTop: 7, textAlign: "left" }}>{emailError}</div>
+              )}
             </div>
           )}
         </Reveal>
