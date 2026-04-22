@@ -4,7 +4,7 @@ import { type Server } from "http";
 import { storage } from "./storage";
 import { seedDatabase } from "./seed";
 import { seedDummyClients, seedDevPayments } from "./seed-dev-clients";
-import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, type ProgressionSuggestion } from "@shared/schema";
+import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, type ProgressionSuggestion, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT } from "@shared/schema";
 import { openai } from "./replit_integrations/image/client";
 import Anthropic from "@anthropic-ai/sdk";
 
@@ -36,6 +36,27 @@ const updateWorkoutLogSchema = z.object({
 });
 
 const videoCoachLastAnalyzeAt = new Map<string, number>();
+
+function getUtcDateString(d: Date = new Date()): string {
+  return d.toISOString().slice(0, 10);
+}
+
+function msUntilNextUtcMidnight(now: Date = new Date()): number {
+  const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0, 0));
+  return next.getTime() - now.getTime();
+}
+
+async function getVideoCoachQuota(userId: string) {
+  const profile = await storage.getUserProfile(userId);
+  const tier = profile?.subscriptionTier || "free";
+  const limit = VIDEO_COACH_DAILY_LIMITS[tier] ?? VIDEO_COACH_DEFAULT_DAILY_LIMIT;
+  const date = getUtcDateString();
+  const used = await storage.getVideoCoachUsageCount(userId, date);
+  const remaining = Math.max(0, limit - used);
+  const now = new Date();
+  const resetsAt = new Date(now.getTime() + msUntilNextUtcMidnight(now)).toISOString();
+  return { tier, limit, used, remaining, resetsAt, date };
+}
 
 const updateSetLogSchema = z.object({
   weight: z.number().min(0).optional(),
@@ -3280,13 +3301,31 @@ Use evidence-based exercise selection. Include compound movements first, then is
     }
   });
 
+  app.get("/api/video-coach/usage", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const quota = await getVideoCoachQuota(userId);
+      res.json({
+        tier: quota.tier,
+        limit: quota.limit,
+        used: quota.used,
+        remaining: quota.remaining,
+        resetsAt: quota.resetsAt,
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
   app.post("/api/video-coach/analyze", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
 
       // Light per-user rate limit: at most one analyze call every 10s.
       // The previous Elite-tier gate and 7-day cooldown have been removed —
-      // form analysis is available to any signed-in athlete.
+      // form analysis is available to any signed-in athlete. We set the
+      // timestamp BEFORE awaiting any I/O so concurrent bursts from the same
+      // account can't all slip past the check before the map is updated.
       const now = Date.now();
       const last = videoCoachLastAnalyzeAt.get(userId) || 0;
       if (now - last < 10_000) {
@@ -3298,6 +3337,8 @@ Use evidence-based exercise selection. Include compound movements first, then is
       }
       videoCoachLastAnalyzeAt.set(userId, now);
 
+      // Validate request payload BEFORE touching the daily counter so a
+      // malformed client request can't burn through the user's quota.
       const { exercise, reps, frameData } = req.body;
       if (!exercise || typeof exercise !== "string" || reps === undefined || typeof reps !== "number") {
         return res.status(400).json({ message: "Exercise name (string) and reps (number) required" });
@@ -3306,6 +3347,29 @@ Use evidence-based exercise selection. Include compound movements first, then is
       if (frameData && (typeof frameData !== "string" || frameData.length > MAX_FRAME_SIZE)) {
         return res.status(400).json({ message: "Frame data too large or invalid" });
       }
+
+      // Daily per-user cap so a single account can't run up the OpenAI bill.
+      // Resolve the tier first, then atomically check-and-increment in one SQL
+      // statement so concurrent requests can't exceed the limit.
+      const profile = await storage.getUserProfile(userId);
+      const tier = profile?.subscriptionTier || "free";
+      const limit = VIDEO_COACH_DAILY_LIMITS[tier] ?? VIDEO_COACH_DEFAULT_DAILY_LIMIT;
+      const usageDate = getUtcDateString();
+      const resetsAt = new Date(Date.now() + msUntilNextUtcMidnight()).toISOString();
+
+      const newCount = await storage.incrementVideoCoachUsageIfUnderLimit(userId, usageDate, limit);
+      if (newCount === null) {
+        return res.status(429).json({
+          message: `Daily form-check limit reached (${limit}/day). Resets at midnight UTC.`,
+          dailyLimitReached: true,
+          limit,
+          used: limit,
+          remaining: 0,
+          resetsAt,
+          tier,
+        });
+      }
+      const remainingAfter = Math.max(0, limit - newCount);
 
       const prompt = `You are an expert strength coach analyzing a ${exercise} set of ${reps} reps from a video frame. Provide form feedback in JSON format with exactly these fields:
 - "analysis": A 2-3 sentence overall assessment of the lift technique
@@ -3351,6 +3415,12 @@ Return ONLY valid JSON, no markdown.`;
       feedback.score = Math.max(1, Math.min(10, Math.round(feedback.score || 7)));
       feedback.goodPoints = Array.isArray(feedback.goodPoints) ? feedback.goodPoints.slice(0, 3) : [];
       feedback.tips = Array.isArray(feedback.tips) ? feedback.tips.slice(0, 3) : [];
+      feedback.quota = {
+        limit,
+        used: newCount,
+        remaining: remainingAfter,
+        resetsAt,
+      };
 
       res.json(feedback);
     } catch (e: any) {

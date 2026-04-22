@@ -637,6 +637,15 @@ export default function VideoCoach() {
 
   const { data: exercises } = useQuery<Exercise[]>({ queryKey: ["/api/exercises"] });
 
+  const { data: videoCoachUsage } = useQuery<{
+    tier: string;
+    limit: number;
+    used: number;
+    remaining: number;
+    resetsAt: string;
+  }>({ queryKey: ["/api/video-coach/usage"] });
+  const dailyLimitReached = !!videoCoachUsage && videoCoachUsage.remaining <= 0;
+
   // ----- Guided mode bootstrap ------------------------------------------------------------------
 
   const { data: guidedProgramExercises } = useQuery<ProgramExercise[]>({
@@ -733,13 +742,31 @@ export default function VideoCoach() {
       setFormFeedback(data);
       setAnalyzingForm(false);
       setShowResults(true);
+      queryClient.invalidateQueries({ queryKey: ["/api/video-coach/usage"] });
       if (data.tips && data.tips[0]) {
         // Speak the top tip once.
         voiceRef.current.speak(data.tips[0], "high");
       }
     },
-    onError: () => {
+    onError: async (err: any) => {
       setAnalyzingForm(false);
+      // apiRequest rejects with `${status}: ${body}`. Parse the body so we can
+      // detect the structured `dailyLimitReached` payload and surface a
+      // friendly message instead of message-sniffing.
+      const raw = String(err?.message || "");
+      const colonIdx = raw.indexOf(":");
+      const bodyStr = colonIdx >= 0 ? raw.slice(colonIdx + 1).trim() : raw;
+      let parsed: any = null;
+      try { parsed = JSON.parse(bodyStr); } catch {}
+      if (parsed?.dailyLimitReached) {
+        queryClient.invalidateQueries({ queryKey: ["/api/video-coach/usage"] });
+        toast({
+          title: "Daily limit reached",
+          description: parsed.message || "You've used all your AI form checks for today. Resets at midnight UTC.",
+          variant: "destructive",
+        });
+        return;
+      }
       toast({ title: "Analysis failed", description: "Could not analyze form. Try again.", variant: "destructive" });
     },
   });
@@ -1073,6 +1100,18 @@ export default function VideoCoach() {
     setSetCount(prev => prev + 1);
     voiceRef.current.speak("Good job", "high");
 
+    // Skip AI analysis if the user has already burned through today's quota —
+    // the server would 429 anyway and we want a friendly, immediate message.
+    if (dailyLimitReached) {
+      toast({
+        title: "Daily AI limit reached",
+        description: `You've used all ${videoCoachUsage?.limit} AI form checks for today. Resets at midnight UTC.`,
+        variant: "destructive",
+      });
+      finishingRef.current = false;
+      return;
+    }
+
     // Capture frame for AI analysis.
     setAnalyzingForm(true);
     let frameData = "";
@@ -1290,6 +1329,22 @@ export default function VideoCoach() {
                 </>
               )}
             </Button>
+            {videoCoachUsage && (
+              <p
+                className="mt-4 text-xs text-white/70"
+                data-testid="text-video-coach-quota"
+              >
+                {dailyLimitReached ? (
+                  <span className="text-red-300 font-semibold">
+                    Daily AI form-check limit reached ({videoCoachUsage.limit}/day) — resets at midnight UTC.
+                  </span>
+                ) : (
+                  <>
+                    AI form checks today: <span className="font-semibold text-white">{videoCoachUsage.used}/{videoCoachUsage.limit}</span> · {videoCoachUsage.remaining} left
+                  </>
+                )}
+              </p>
+            )}
           </div>
         </Card>
 

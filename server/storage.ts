@@ -54,6 +54,7 @@ import {
   type ClinicalAssessment, type InsertClinicalAssessment,
   videoAudits,
   type VideoAudit, type InsertVideoAudit,
+  videoCoachUsage,
   wearableConnections, biometrics, billingDunningEvents,
   type WearableConnection, type InsertWearableConnection,
   type Biometric, type InsertBiometric,
@@ -140,6 +141,9 @@ export interface IStorage {
 
   updateUserSubscriptionTier(userId: string, tier: string): Promise<UserProfile>;
   recordFormCheck(userId: string): Promise<UserProfile>;
+
+  getVideoCoachUsageCount(userId: string, usageDate: string): Promise<number>;
+  incrementVideoCoachUsageIfUnderLimit(userId: string, usageDate: string, limit: number): Promise<number | null>;
 
   getExerciseSwaps(userProgramId: number, userId: string): Promise<ExerciseSwap[]>;
   createExerciseSwap(data: InsertExerciseSwap): Promise<ExerciseSwap>;
@@ -670,6 +674,30 @@ export class DatabaseStorage implements IStorage {
       .values({ userId, lastFormCheckDate: new Date(), formCheckCredits: 0 })
       .returning();
     return created;
+  }
+
+  async getVideoCoachUsageCount(userId: string, usageDate: string): Promise<number> {
+    const [row] = await db.select().from(videoCoachUsage)
+      .where(and(eq(videoCoachUsage.userId, userId), eq(videoCoachUsage.usageDate, usageDate)))
+      .limit(1);
+    return row?.count ?? 0;
+  }
+
+  async incrementVideoCoachUsageIfUnderLimit(userId: string, usageDate: string, limit: number): Promise<number | null> {
+    // Atomic check-and-increment so concurrent /api/video-coach/analyze calls
+    // can't all read "remaining > 0" before any of them commits. The ON CONFLICT
+    // UPDATE only fires (and only RETURNING-emits a row) when the existing
+    // count is still below the per-tier daily limit. If the WHERE filter
+    // rejects no row is returned and we know the cap is exhausted.
+    const rows = await db.insert(videoCoachUsage)
+      .values({ userId, usageDate, count: 1 })
+      .onConflictDoUpdate({
+        target: [videoCoachUsage.userId, videoCoachUsage.usageDate],
+        set: { count: sql`${videoCoachUsage.count} + 1`, updatedAt: new Date() },
+        setWhere: sql`${videoCoachUsage.count} < ${limit}`,
+      })
+      .returning({ count: videoCoachUsage.count });
+    return rows[0]?.count ?? null;
   }
 
   async getExerciseSwaps(userProgramId: number, userId: string): Promise<ExerciseSwap[]> {

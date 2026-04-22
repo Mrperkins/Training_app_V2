@@ -235,6 +235,26 @@ export const insertCreatineLogSchema = createInsertSchema(creatineLogs).omit({ i
 export type CreatineLog = typeof creatineLogs.$inferSelect;
 export type InsertCreatineLog = z.infer<typeof insertCreatineLogSchema>;
 
+export const videoCoachUsage = pgTable("video_coach_usage", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  usageDate: text("usage_date").notNull(),
+  count: integer("count").notNull().default(0),
+  updatedAt: timestamp("updated_at").defaultNow(),
+}, (t) => ({
+  userDateUnique: unique("video_coach_usage_user_date_unique").on(t.userId, t.usageDate),
+}));
+
+export type VideoCoachUsage = typeof videoCoachUsage.$inferSelect;
+
+export const VIDEO_COACH_DAILY_LIMITS: Record<string, number> = {
+  free: 30,
+  pro: 60,
+  elite: 200,
+  lifetime: 200,
+};
+export const VIDEO_COACH_DEFAULT_DAILY_LIMIT = 30;
+
 export const progressPhotos = pgTable("progress_photos", {
   id: serial("id").primaryKey(),
   userId: text("user_id"),
