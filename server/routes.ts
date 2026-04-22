@@ -4443,6 +4443,28 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
     }
   });
 
+  // DELETE /api/sessions/:id — athlete cancels their own pending (requested) session
+  app.delete("/api/sessions/:id", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const userProfile = await storage.getUserProfile(userId);
+      if (userProfile?.role !== "athlete") return res.status(403).json({ message: "Athlete account required" });
+
+      const id = parseInt(req.params.id, 10);
+      if (isNaN(id)) return res.status(400).json({ message: "Invalid session id" });
+
+      const existing = await storage.getCoachSessionById(id);
+      if (!existing) return res.status(404).json({ message: "Session not found" });
+      if (existing.athleteUserId !== userId) return res.status(403).json({ message: "Not your session" });
+      if (existing.status !== "requested") return res.status(409).json({ message: "Only pending (requested) sessions can be cancelled" });
+
+      await storage.updateCoachSession(id, { status: "cancelled" });
+      res.json({ ok: true });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
   // GET /api/coach/sessions — coach fetches all session requests enriched with athlete display name
   app.get("/api/coach/sessions", isAuthenticated, async (req, res) => {
     try {

@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Calendar, Video, MapPin } from "lucide-react";
+import { Calendar, Video, MapPin, X } from "lucide-react";
 import { C, Ic, Label, tint, Dots } from "@/lib/volt";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -30,6 +30,7 @@ const STATUS_LABELS: Record<string, string> = {
   confirmed: "Confirmed",
   declined: "Declined",
   completed: "Completed",
+  cancelled: "Cancelled",
 };
 
 const STATUS_COLORS: Record<string, string> = {
@@ -37,6 +38,7 @@ const STATUS_COLORS: Record<string, string> = {
   confirmed: C.emerald,
   declined: C.crimson,
   completed: C.t4,
+  cancelled: C.t4,
 };
 
 function timeAgo(date: string | null): string {
@@ -55,7 +57,7 @@ function fmtDate(date: string | null): string {
   return new Date(date).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
-function SessionCard({ session }: { session: CoachSession }) {
+function SessionCard({ session, onCancel, isCancelling }: { session: CoachSession; onCancel?: () => void; isCancelling?: boolean }) {
   const { toast } = useToast();
   const [recapExpanded, setRecapExpanded] = useState(false);
   const statusColor = STATUS_COLORS[session.status] ?? C.t4;
@@ -296,9 +298,39 @@ function SessionCard({ session }: { session: CoachSession }) {
         </a>
       )}
 
-      <p style={{ fontSize: 9, color: C.t5, marginTop: -4 }}>
-        Requested {timeAgo(session.createdAt)}
-      </p>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: -4 }}>
+        <p style={{ fontSize: 9, color: C.t5 }}>
+          Requested {timeAgo(session.createdAt)}
+        </p>
+        {session.status === "requested" && onCancel && (
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={isCancelling}
+            data-testid={`button-cancel-session-${session.id}`}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              padding: "4px 10px",
+              borderRadius: 6,
+              border: `1px solid ${tint(C.crimson, 30)}`,
+              background: tint(C.crimson, 10),
+              color: C.crimson,
+              fontSize: 10,
+              fontWeight: 700,
+              fontFamily: "'DM Sans',sans-serif",
+              letterSpacing: "0.08em",
+              textTransform: "uppercase",
+              cursor: isCancelling ? "not-allowed" : "pointer",
+              opacity: isCancelling ? 0.6 : 1,
+            }}
+          >
+            <X style={{ width: 10, height: 10, strokeWidth: 2 }} />
+            {isCancelling ? "Cancelling…" : "Cancel"}
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -323,6 +355,17 @@ export default function SessionsPage() {
   }, []);
 
   const sessionsQ = useQuery<CoachSession[]>({ queryKey: ["/api/sessions"] });
+
+  const cancelMutation = useMutation({
+    mutationFn: (id: number) => apiRequest("DELETE", `/api/sessions/${id}`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
+      toast({ title: "Session cancelled", description: "Your request has been withdrawn." });
+    },
+    onError: (e: Error) => {
+      toast({ title: "Could not cancel", description: e.message, variant: "destructive" });
+    },
+  });
 
   const sessions = sessionsQ.data ?? [];
   const upcoming = sessions.filter((s) => s.status === "requested" || s.status === "confirmed");
@@ -492,7 +535,14 @@ export default function SessionsPage() {
             )}
           </div>
         ) : (
-          displayed.map((s) => <SessionCard key={s.id} session={s} />)
+          displayed.map((s) => (
+            <SessionCard
+              key={s.id}
+              session={s}
+              onCancel={() => cancelMutation.mutate(s.id)}
+              isCancelling={cancelMutation.isPending && cancelMutation.variables === s.id}
+            />
+          ))
         )}
       </div>
 

@@ -1261,7 +1261,7 @@ export const coachSessions = pgTable("coach_sessions", {
   coachUserId: text("coach_user_id").notNull(),
   athleteUserId: text("athlete_user_id").notNull(),
   type: text("type").notNull().default("online"), // online | inperson
-  status: text("status").notNull().default("requested"), // requested | confirmed | declined | completed
+  status: text("status").notNull().default("requested"), // requested | confirmed | declined | completed | cancelled
   note: text("note"),
   scheduledAt: timestamp("scheduled_at"),
   durationMinutes: integer("duration_minutes").notNull().default(60),
