@@ -29,6 +29,8 @@ interface JointAngles {
   rightElbow: number;
   leftShoulder: number;
   rightShoulder: number;
+  leftAnkle: number;
+  rightAnkle: number;
   torsoAngle: number;
 }
 
@@ -48,12 +50,14 @@ const LM = {
   L_HIP: 23, R_HIP: 24,
   L_KNEE: 25, R_KNEE: 26,
   L_ANKLE: 27, R_ANKLE: 28,
+  L_HEEL: 29, R_HEEL: 30,
+  L_FOOT_INDEX: 31, R_FOOT_INDEX: 32,
 };
 
 const VIS_THRESHOLD = 0.55;
 
 interface ExerciseConfig {
-  primaryJoint: "knee" | "elbow" | "hip" | "shoulder";
+  primaryJoint: "knee" | "elbow" | "hip" | "shoulder" | "ankle";
   // Both ends — going below downThreshold = "down" candidate, above upThreshold = "up" candidate.
   downThreshold: number;
   upThreshold: number;
@@ -100,6 +104,21 @@ function fullBodyVisible(lm: Landmark[]): string | null {
 function upperBodyVisible(lm: Landmark[]): string | null {
   const need = [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_WRIST, LM.R_WRIST];
   if (!allVisible(lm, need)) return "Frame your upper body so arms are visible";
+  return null;
+}
+
+// Side-on framing for supine hip-extension lifts (hip thrust, glute bridge).
+// We don't require standing posture — the athlete is on the floor / on a bench.
+function lyingHingeFraming(lm: Landmark[]): string | null {
+  const need = [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE];
+  if (!allVisible(lm, need)) return "Set up side-on so we can see your shoulder, hip, and knee";
+  return null;
+}
+
+// Calf raise needs the foot itself in frame so we can read ankle plantarflexion.
+function calfRaiseFraming(lm: Landmark[]): string | null {
+  const need = [LM.L_KNEE, LM.R_KNEE, LM.L_ANKLE, LM.R_ANKLE, LM.L_FOOT_INDEX, LM.R_FOOT_INDEX];
+  if (!allVisible(lm, need)) return "Frame from the side so we can see your knees and feet";
   return null;
 }
 
@@ -280,6 +299,58 @@ const EXERCISE_CONFIGS: Record<string, ExerciseConfig> = {
     },
     formChecks: ["Lead with elbows", "Stop at shoulder height", "Avoid shrugging"],
   },
+  // Hip thrust — supine, shoulders on bench, knees bent ~90°, hips drive up to lockout.
+  // Hip angle (shoulder-hip-knee) is small at the bottom (~90°) and ~170° at the top.
+  // Knees stay bent throughout, which is what distinguishes this from a deadlift/squat.
+  "hip thrust": {
+    primaryJoint: "hip",
+    downThreshold: 120, upThreshold: 160, dwellMs: 250,
+    requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE],
+    framingHint: lyingHingeFraming,
+    // Knees must stay flexed throughout — rejects squats/deadlifts where knees lock out.
+    corroborate: (a, phase) => {
+      if (Math.min(a.leftKnee, a.rightKnee) > 130) return false;
+      return phase === "down"
+        ? Math.min(a.leftHip, a.rightHip) < 130
+        : Math.min(a.leftHip, a.rightHip) > 150;
+    },
+    formChecks: ["Full hip lockout", "Ribs down at top", "Chin tucked"],
+  },
+  // Glute bridge — same pattern as hip thrust but on the floor (smaller ROM at the top).
+  "glute bridge": {
+    primaryJoint: "hip",
+    downThreshold: 120, upThreshold: 155, dwellMs: 250,
+    requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE],
+    framingHint: lyingHingeFraming,
+    corroborate: (a, phase) => {
+      if (Math.min(a.leftKnee, a.rightKnee) > 130) return false;
+      return phase === "down"
+        ? Math.min(a.leftHip, a.rightHip) < 130
+        : Math.min(a.leftHip, a.rightHip) > 145;
+    },
+    formChecks: ["Squeeze glutes at top", "Avoid arching low back", "Heels planted"],
+  },
+  // Calf raise — standing, ankle plantarflexes as the athlete rises onto the toes.
+  // Ankle angle (knee-ankle-foot_index) is ~90° flat-footed and OPENS toward ~160°+ at
+  // the top of the rep, when the foot lines up with the shin's extension.
+  // Convention here matches the rest of the configs: "down" = small angle (flat foot,
+  // bottom/reset of rep), "up" = large angle (on toes, contracted top of rep).
+  "calf raise": {
+    primaryJoint: "ankle",
+    downThreshold: 100, upThreshold: 140, dwellMs: 200,
+    requiredLandmarks: [LM.L_KNEE, LM.R_KNEE, LM.L_ANKLE, LM.R_ANKLE, LM.L_FOOT_INDEX, LM.R_FOOT_INDEX],
+    framingHint: calfRaiseFraming,
+    // Knees must stay extended — rejects squats where knee bend dominates the motion.
+    // Both ankles should plantarflex roughly together — rejects single-leg shifting.
+    corroborate: (a, phase) => {
+      if (Math.min(a.leftKnee, a.rightKnee) < 150) return false;
+      if (Math.abs(a.leftAnkle - a.rightAnkle) > 25) return false;
+      return phase === "up"
+        ? Math.min(a.leftAnkle, a.rightAnkle) > 130
+        : Math.max(a.leftAnkle, a.rightAnkle) < 110;
+    },
+    formChecks: ["Full ankle extension", "Pause at the top", "Controlled descent"],
+  },
   curl: {
     primaryJoint: "elbow",
     downThreshold: 60, upThreshold: 155, dwellMs: 150,
@@ -325,6 +396,7 @@ function getJointAngles(landmarks: Landmark[]): JointAngles {
   const lShoulder = landmarks[11], rShoulder = landmarks[12];
   const lElbow = landmarks[13], rElbow = landmarks[14];
   const lWrist = landmarks[15], rWrist = landmarks[16];
+  const lFoot = landmarks[31], rFoot = landmarks[32];
   const nose = landmarks[0];
 
   return {
@@ -336,6 +408,10 @@ function getJointAngles(landmarks: Landmark[]): JointAngles {
     rightElbow: calculateAngle(rShoulder, rElbow, rWrist),
     leftShoulder: calculateAngle(lElbow, lShoulder, lHip),
     rightShoulder: calculateAngle(rElbow, rShoulder, rHip),
+    // Ankle angle (knee-ankle-foot_index): ~90° flat-footed, opens toward 180° on tiptoes
+    // because the foot lines up with the shin's extension during plantarflexion.
+    leftAnkle: lFoot ? calculateAngle(lKnee, lAnkle, lFoot) : 90,
+    rightAnkle: rFoot ? calculateAngle(rKnee, rAnkle, rFoot) : 90,
     torsoAngle: calculateAngle(nose, { x: (lHip.x + rHip.x) / 2, y: (lHip.y + rHip.y) / 2 }, { x: (lHip.x + rHip.x) / 2, y: 1 }),
   };
 }
@@ -346,6 +422,7 @@ function getPrimaryAngle(angles: JointAngles, joint: ExerciseConfig["primaryJoin
     case "elbow": return Math.min(angles.leftElbow, angles.rightElbow);
     case "hip": return Math.min(angles.leftHip, angles.rightHip);
     case "shoulder": return Math.min(angles.leftShoulder, angles.rightShoulder);
+    case "ankle": return Math.min(angles.leftAnkle, angles.rightAnkle);
   }
 }
 
@@ -403,6 +480,12 @@ function LiveFormCue({ angles, config }: { angles: JointAngles | null; config: E
     // For lateral raise: "locked" = arms reached horizontal, "deep" = arms back at sides.
     if (isLocked) cues.push({ text: "Shoulder height", type: "good" });
     else if (primaryAngle > config.upThreshold - 15) cues.push({ text: "Almost there", type: "info" });
+    if (isDeep) cues.push({ text: "Reset", type: "info" });
+  } else if (config.primaryJoint === "ankle") {
+    // Calf raise: ankle angle OPENS as the athlete rises, so "locked" (large angle) is
+    // the contracted top of the rep and "deep" (small angle) is the flat-foot reset.
+    if (isLocked) cues.push({ text: "Top of the rep", type: "good" });
+    else if (primaryAngle > config.upThreshold - 10) cues.push({ text: "Push higher", type: "warn" });
     if (isDeep) cues.push({ text: "Reset", type: "info" });
   }
 
