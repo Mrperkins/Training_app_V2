@@ -6336,9 +6336,22 @@ async function registerWearableAndBillingRoutes(
       if (sessionId && click.affiliate) {
         await aff.setPendingAttribution(sessionId, code);
       }
-      // Pass the code through to checkout via querystring so the client can
-      // also persist it locally (defense in depth — not all browsers send our
-      // session cookie back during the OAuth dance).
+      // First-party 60-day attribution cookie. The Express session cookie
+      // is too short-lived (~7d) to satisfy the 60-day spec window, so we
+      // write a dedicated `volt_ref` cookie on this top-level navigation.
+      // httpOnly + sameSite=lax keeps it out of XSS reach while still
+      // letting it ride along on the OAuth round-trip / checkout.
+      if (click.affiliate) {
+        res.cookie("volt_ref", code, {
+          maxAge: 60 * 24 * 60 * 60 * 1000, // 60 days
+          httpOnly: true,
+          sameSite: "lax",
+          secure: process.env.NODE_ENV === "production",
+          path: "/",
+        });
+      }
+      // Pass the code through via querystring so the client can also surface
+      // it in the pricing-page input (defense in depth).
       res.redirect(`/?ref=${encodeURIComponent(code)}`);
     } catch (e: any) {
       res.redirect("/");
@@ -6372,10 +6385,26 @@ async function registerWearableAndBillingRoutes(
     try {
       const userId = getUserId(req);
       const sessionId = (req as any).sessionID as string | null;
-      const code = (req.body?.code as string | undefined)?.trim();
       const aff = await import("./affiliate-service");
+      // Priority: explicit body code (user typed) > 60-day cookie >
+      // pending session attribution. Cookie wins over the short-lived
+      // session because it survives the OAuth round-trip and matches the
+      // 60-day spec window. Cookie shape is regex-validated so a tampered
+      // value can't slip past attributeUserToCode.
+      const bodyCode = (req.body?.code as string | undefined)?.trim();
+      // Parse the volt_ref cookie inline — we don't carry cookie-parser in
+      // the middleware stack, but the header is trivial to walk.
+      const rawCookie = req.headers.cookie || "";
+      const match = rawCookie.split(/;\s*/).find(p => p.startsWith("volt_ref="));
+      const cookieCode = match ? decodeURIComponent(match.slice("volt_ref=".length)).toUpperCase() : "";
+      const safeCookie = /^[A-Z0-9-]{3,32}$/.test(cookieCode) ? cookieCode : "";
+      const code = bodyCode || safeCookie;
       if (code) await aff.attributeUserToCode({ userId, code });
       await aff.resolvePendingAttribution({ userId, sessionId });
+      // Once attribution is locked into attributed_signups, the cookie's
+      // job is done — clear it so it can't accidentally re-attribute on a
+      // different account on the same browser.
+      if (safeCookie) res.clearCookie("volt_ref", { path: "/" });
       res.json({ ok: true });
     } catch (e: any) {
       res.status(500).json({ error: e.message });

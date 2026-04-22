@@ -414,38 +414,67 @@ export async function recordSubscriptionCommission(ev: SubscriptionPaymentEvent)
     .returning();
   if (inserted.length === 0) return false;
 
-  // Sub-affiliate override: 5% of the new commission to the affiliate's
-  // recruiter. Same invoice id but a separate (kind=override) ledger row.
-  if (affiliate.referredByAffiliateId) {
-    const [parent] = await db.select().from(affiliates).where(eq(affiliates.id, affiliate.referredByAffiliateId)).limit(1);
-    if (parent && parent.status === "active") {
-      const overrideCents = Math.floor((amountCents * AFFILIATE_SUBAFFILIATE_PCT) / 100);
-      if (overrideCents > 0) {
-        await db
-          .insert(commissionEvents)
-          .values({
-            affiliateId: parent.id,
-            attributedSignupId: signup.id,
-            kind: "override",
-            amountCents: overrideCents,
-            basisCents: amountCents,
-            ratePct: AFFILIATE_SUBAFFILIATE_PCT,
-            monthIndex,
-            sourceInvoiceId: ev.invoiceId,
-            sourceCustomerId: ev.customerId,
-            parentCommissionId: inserted[0].id,
-            payableAt,
-            status: "pending",
-            note: "sub-affiliate override",
-          })
-          .onConflictDoNothing({ target: [commissionEvents.sourceInvoiceId, commissionEvents.kind] });
-        await refreshAffiliateAggregates(parent.id);
-      }
-    }
-  }
+  await writeSubAffiliateOverride({
+    childAffiliate: affiliate,
+    signupId: signup.id,
+    parentCommissionId: inserted[0].id,
+    basisCents: amountCents,
+    sourceInvoiceId: ev.invoiceId,
+    sourceCustomerId: ev.customerId,
+    monthIndex,
+    payableAt,
+  });
 
   await refreshAffiliateAggregates(affiliate.id);
   return true;
+}
+
+/**
+ * Write a 5% sub-affiliate override row when the commission earner was
+ * themselves recruited by another affiliate. Idempotent on
+ * (sourceInvoiceId, kind=override). Used by recurring commissions, the
+ * one-time lifetime bonus, and the trial-conversion bonus so all three
+ * kinds correctly cascade up the recruiter chain.
+ */
+async function writeSubAffiliateOverride(opts: {
+  childAffiliate: Affiliate;
+  signupId: number;
+  parentCommissionId: number;
+  basisCents: number;
+  sourceInvoiceId: string;
+  sourceCustomerId: string | null;
+  monthIndex?: number | null;
+  payableAt: Date;
+}): Promise<void> {
+  const { childAffiliate } = opts;
+  if (!childAffiliate.referredByAffiliateId) return;
+  const [parent] = await db
+    .select()
+    .from(affiliates)
+    .where(eq(affiliates.id, childAffiliate.referredByAffiliateId))
+    .limit(1);
+  if (!parent || parent.status !== "active") return;
+  const overrideCents = Math.floor((opts.basisCents * AFFILIATE_SUBAFFILIATE_PCT) / 100);
+  if (overrideCents <= 0) return;
+  await db
+    .insert(commissionEvents)
+    .values({
+      affiliateId: parent.id,
+      attributedSignupId: opts.signupId,
+      kind: "override",
+      amountCents: overrideCents,
+      basisCents: opts.basisCents,
+      ratePct: AFFILIATE_SUBAFFILIATE_PCT,
+      monthIndex: opts.monthIndex ?? null,
+      sourceInvoiceId: opts.sourceInvoiceId,
+      sourceCustomerId: opts.sourceCustomerId,
+      parentCommissionId: opts.parentCommissionId,
+      payableAt: opts.payableAt,
+      status: "pending",
+      note: "sub-affiliate override",
+    })
+    .onConflictDoNothing({ target: [commissionEvents.sourceInvoiceId, commissionEvents.kind] });
+  await refreshAffiliateAggregates(parent.id);
 }
 
 /**
@@ -481,6 +510,15 @@ export async function recordLifetimeBonus(opts: {
     .returning();
   if (inserted.length === 0) return;
   if (!signup.firstPaidAt) await storage.markAttributedSignupFirstPaid(signup.id, new Date());
+  await writeSubAffiliateOverride({
+    childAffiliate: affiliate,
+    signupId: signup.id,
+    parentCommissionId: inserted[0].id,
+    basisCents: AFFILIATE_LIFETIME_BONUS_CENTS,
+    sourceInvoiceId: opts.sessionId,
+    sourceCustomerId: opts.customerId,
+    payableAt,
+  });
   await refreshAffiliateAggregates(affiliate.id);
 }
 
@@ -514,6 +552,15 @@ export async function recordTrialConversionBonus(referredUserId: string, invoice
   await db.update(attributedSignups)
     .set({ trialBonusPaidAt: new Date() })
     .where(eq(attributedSignups.id, signup.id));
+  await writeSubAffiliateOverride({
+    childAffiliate: affiliate,
+    signupId: signup.id,
+    parentCommissionId: inserted[0].id,
+    basisCents: AFFILIATE_TRIAL_BONUS_CENTS,
+    sourceInvoiceId: `trial:${signup.id}:${invoiceId}`,
+    sourceCustomerId: null,
+    payableAt,
+  });
   await refreshAffiliateAggregates(affiliate.id);
 }
 
