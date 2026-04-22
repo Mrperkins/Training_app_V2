@@ -1268,6 +1268,7 @@ export const coachSessions = pgTable("coach_sessions", {
   meetingUrl: text("meeting_url"),
   rateCents: integer("rate_cents"),
   paymentStatus: text("payment_status").default("unpaid"), // "unpaid" | "paid" | "refunded"
+  stripeCheckoutSessionId: text("stripe_checkout_session_id"),
   stripePaymentIntentId: text("stripe_payment_intent_id"),
   createdAt: timestamp("created_at").defaultNow(),
 });

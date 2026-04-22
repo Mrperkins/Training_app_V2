@@ -124,14 +124,22 @@ export function BookSessionModal({
       });
       const session = await res.json();
 
-      // If this coach has a rate and Stripe is configured, go straight to checkout
+      // If this coach has a rate, redirect athlete to Stripe checkout.
+      // Only skip the payment step if Stripe is explicitly unconfigured (502).
+      // Any other error (auth, network, etc.) re-throws so the outer onError
+      // handler surfaces it and prevents a silently-unpaid booking.
       if (session.rateCents && session.rateCents > 0) {
+        let checkoutErr: Error | null = null;
         try {
           const checkoutRes = await apiRequest("POST", `/api/sessions/${session.id}/checkout`, {});
           const { url } = await checkoutRes.json();
           if (url) return { checkoutUrl: url };
-        } catch {
-          // Stripe not configured — fall through to normal booking success
+        } catch (e: unknown) {
+          checkoutErr = e instanceof Error ? e : new Error(String(e));
+        }
+        // 502 means Stripe is not yet configured — silently fall through
+        if (checkoutErr && !checkoutErr.message.startsWith("502:")) {
+          throw checkoutErr;
         }
       }
       return { checkoutUrl: null };

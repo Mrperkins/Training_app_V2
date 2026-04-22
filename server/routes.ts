@@ -4371,6 +4371,12 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         return res.status(502).json({ message: result.message || "Payment not configured" });
       }
 
+      // Persist the Stripe checkout session ID so the webhook can reconcile
+      // using a stable Stripe identifier rather than trusting only metadata.
+      if (result.checkoutSessionId) {
+        await storage.updateCoachSession(id, { stripeCheckoutSessionId: result.checkoutSessionId });
+      }
+
       res.json({ url: result.url });
     } catch (e: any) {
       res.status(500).json({ message: e.message });

@@ -83,6 +83,7 @@ export function priceIdFor(tier: CoachTierId): string | undefined {
 export interface CheckoutResult {
   configured: boolean;
   url?: string;
+  checkoutSessionId?: string;
   message?: string;
 }
 
@@ -283,7 +284,7 @@ export async function createSessionPaymentCheckout(opts: {
       },
     });
 
-    return { configured: true, url: session.url || undefined };
+    return { configured: true, url: session.url || undefined, checkoutSessionId: session.id };
   } catch (e: any) {
     log(`stripe: session payment checkout error: ${e.message}`, "stripe");
     return { configured: false, message: e.message };
@@ -538,15 +539,29 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
 
           // ── Branch A: 1:1 coaching session payment ──────────────────────
           if (session.metadata?.kind === "coach_session") {
-            const coachSessionId = session.metadata.coachSessionId ? parseInt(session.metadata.coachSessionId, 10) : null;
-            if (!coachSessionId || isNaN(coachSessionId)) break;
             // payment_intent on a Checkout session is string | Stripe.PaymentIntent | null
             const pi = session.payment_intent;
             const paymentIntentId = !pi ? null : typeof pi === "string" ? pi : pi.id;
+
+            // Primary reconciliation: look up booking by the checkout session ID
+            // persisted at checkout creation — authoritative Stripe identifier.
+            // Fall back to metadata.coachSessionId for resilience if the DB write
+            // failed before the user was redirected.
+            const [coachSessionByCheckout] = await tx
+              .select()
+              .from(coachSessions)
+              .where(eq(coachSessions.stripeCheckoutSessionId, session.id))
+              .limit(1);
+
+            const coachSessionId = coachSessionByCheckout?.id
+              ?? (session.metadata.coachSessionId ? parseInt(session.metadata.coachSessionId, 10) : null);
+
+            if (!coachSessionId || isNaN(Number(coachSessionId))) break;
+
             await tx
               .update(coachSessions)
               .set({ paymentStatus: "paid", stripePaymentIntentId: paymentIntentId })
-              .where(eq(coachSessions.id, coachSessionId));
+              .where(eq(coachSessions.id, Number(coachSessionId)));
             break;
           }
 
