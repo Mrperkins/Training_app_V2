@@ -10,6 +10,7 @@ import {
   Video, Camera, Play, Square, RotateCcw, Check, X,
   Eye, AlertTriangle, TrendingUp, Target, Sparkles,
   CircleCheck, CircleAlert, Loader2, Upload, MessageSquare,
+  ShieldAlert,
 } from "lucide-react";
 import { Link } from "wouter";
 import type { Exercise } from "@shared/schema";
@@ -176,6 +177,67 @@ function LiveFormCue({ angles, config }: { angles: JointAngles | null; config: t
   );
 }
 
+interface CameraError {
+  title: string;
+  message: string;
+  hint?: string;
+}
+
+function describeMediaError(err: unknown): CameraError {
+  if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+    return {
+      title: "Camera not available in this browser",
+      message:
+        "This browser doesn't expose camera access. This usually happens inside in-app browsers like Instagram, TikTok, or Facebook.",
+      hint: "Open the menu (•••) and choose 'Open in Safari' or 'Open in Chrome', then try again.",
+    };
+  }
+  if (typeof window !== "undefined" && window.isSecureContext === false) {
+    return {
+      title: "Camera blocked on insecure pages",
+      message: "Browsers only allow camera access on https:// pages.",
+      hint: "Open the published https:// URL of the app to use the camera.",
+    };
+  }
+  const e = err as DOMException | null;
+  switch (e?.name) {
+    case "NotAllowedError":
+    case "PermissionDeniedError":
+    case "SecurityError":
+      return {
+        title: "Camera permission denied",
+        message: "You blocked camera access for this site.",
+        hint: "Allow camera in your browser's site settings, then tap Open Camera again.",
+      };
+    case "NotFoundError":
+    case "DevicesNotFoundError":
+    case "OverconstrainedError":
+    case "ConstraintNotSatisfiedError":
+      return {
+        title: "No usable camera found",
+        message: "We couldn't find a front-facing camera on this device.",
+      };
+    case "NotReadableError":
+    case "TrackStartError":
+      return {
+        title: "Camera is busy",
+        message: "Another app is already using the camera.",
+        hint: "Close other camera apps (FaceTime, Zoom, etc.) and try again.",
+      };
+    case "AbortError":
+      return {
+        title: "Camera start was interrupted",
+        message: "The browser cancelled the camera before it started.",
+        hint: "Tap Open Camera to try again.",
+      };
+    default:
+      return {
+        title: "Camera failed to start",
+        message: e?.message || "Unknown error opening the camera.",
+      };
+  }
+}
+
 export default function VideoCoach() {
   const { toast } = useToast();
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -183,12 +245,20 @@ export default function VideoCoach() {
   const poseLandmarkerRef = useRef<any>(null);
   const animFrameRef = useRef<number>(0);
   const lastFrameTimeRef = useRef<number>(0);
+  const pendingStreamRef = useRef<MediaStream | null>(null);
 
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
+  const [cameraStarting, setCameraStarting] = useState(false);
+  const [cameraError, setCameraError] = useState<CameraError | null>(null);
   const [poseReady, setPoseReady] = useState(false);
   const [loadingPose, setLoadingPose] = useState(false);
-  const [selectedExercise, setSelectedExercise] = useState<string>("Barbell Squat");
+  const initialExercise = (() => {
+    if (typeof window === "undefined") return "Barbell Squat";
+    const params = new URLSearchParams(window.location.search);
+    return params.get("exercise") || "Barbell Squat";
+  })();
+  const [selectedExercise, setSelectedExercise] = useState<string>(initialExercise);
   const [isTracking, setIsTracking] = useState(false);
   const [repCount, setRepCount] = useState(0);
   const [setCount, setSetCount] = useState(0);
@@ -263,38 +333,27 @@ export default function VideoCoach() {
   }, [toast]);
 
   const startCamera = useCallback(async () => {
+    setCameraError(null);
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      setCameraError(describeMediaError(null));
+      return;
+    }
+    setCameraStarting(true);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
         audio: false,
       });
-      const video = videoRef.current;
-      if (video) {
-        video.srcObject = stream;
-        video.muted = true;
-        video.playsInline = true;
-        (video as any).webkitPlaysInline = true;
-        const playVideo = async () => {
-          try {
-            await video.play();
-          } catch {
-          }
-          setCameraReady(true);
-        };
-        if (video.readyState >= 2) {
-          await playVideo();
-        } else {
-          video.onloadeddata = playVideo;
-        }
-      }
+      pendingStreamRef.current = stream;
       setCameraActive(true);
       if (!poseLandmarkerRef.current) {
         initPoseLandmarker();
       }
     } catch (err) {
-      toast({ title: "Camera access denied", description: "Please allow camera access to use Video Coach.", variant: "destructive" });
+      setCameraStarting(false);
+      setCameraError(describeMediaError(err));
     }
-  }, [initPoseLandmarker, toast]);
+  }, [initPoseLandmarker]);
 
   const stopCamera = useCallback(() => {
     if (videoRef.current?.srcObject) {
@@ -302,11 +361,68 @@ export default function VideoCoach() {
       stream.getTracks().forEach(t => t.stop());
       videoRef.current.srcObject = null;
     }
+    if (pendingStreamRef.current) {
+      pendingStreamRef.current.getTracks().forEach(t => t.stop());
+      pendingStreamRef.current = null;
+    }
     if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
     setCameraActive(false);
     setCameraReady(false);
+    setCameraStarting(false);
     setIsTracking(false);
   }, []);
+
+  useEffect(() => {
+    if (!cameraActive) return;
+    const stream = pendingStreamRef.current;
+    const video = videoRef.current;
+    if (!stream || !video) return;
+
+    video.srcObject = stream;
+    video.muted = true;
+    video.playsInline = true;
+    (video as any).webkitPlaysInline = true;
+    pendingStreamRef.current = null;
+
+    let cancelled = false;
+    const attemptPlay = async () => {
+      try {
+        await video.play();
+        if (!cancelled) {
+          setCameraReady(true);
+          setCameraStarting(false);
+        }
+      } catch (err: any) {
+        if (cancelled) return;
+        setCameraStarting(false);
+        setCameraError({
+          title: "Video preview failed to start",
+          message: err?.message || "The browser refused to play the camera preview.",
+          hint: "Tap Open Camera again. On iOS, make sure 'Camera' is allowed in Settings → Safari.",
+        });
+        if (videoRef.current?.srcObject) {
+          (videoRef.current.srcObject as MediaStream).getTracks().forEach(t => t.stop());
+          videoRef.current.srcObject = null;
+        }
+        pendingStreamRef.current = null;
+        setCameraActive(false);
+      }
+    };
+
+    if (video.readyState >= 2) {
+      attemptPlay();
+    } else {
+      const handler = () => attemptPlay();
+      video.addEventListener("loadeddata", handler, { once: true });
+      return () => {
+        cancelled = true;
+        video.removeEventListener("loadeddata", handler);
+      };
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [cameraActive]);
 
   const detectPose = useCallback(() => {
     if (!poseLandmarkerRef.current || !videoRef.current) return;
@@ -446,13 +562,40 @@ export default function VideoCoach() {
               size="lg"
               className="h-12 px-8 rounded-xl font-bold glow-primary"
               onClick={startCamera}
+              disabled={cameraStarting}
               data-testid="button-start-camera"
             >
-              <Camera className="mr-2 h-5 w-5" />
-              Open Camera
+              {cameraStarting ? (
+                <>
+                  <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                  Starting camera...
+                </>
+              ) : (
+                <>
+                  <Camera className="mr-2 h-5 w-5" />
+                  Open Camera
+                </>
+              )}
             </Button>
           </div>
         </Card>
+
+        {cameraError && (
+          <Card className="mb-6 border-red-500/40 bg-red-500/5" data-testid="panel-camera-error">
+            <CardContent className="p-4 flex items-start gap-3">
+              <div className="w-9 h-9 rounded-none bg-red-500/15 border border-red-500/40 flex items-center justify-center shrink-0">
+                <ShieldAlert className="h-4 w-4 text-red-400" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-bold text-red-300" data-testid="text-camera-error-title">{cameraError.title}</p>
+                <p className="text-xs text-muted-foreground mt-1" data-testid="text-camera-error-message">{cameraError.message}</p>
+                {cameraError.hint && (
+                  <p className="text-xs text-foreground/80 mt-2" data-testid="text-camera-error-hint">{cameraError.hint}</p>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
         <div className="grid grid-cols-2 gap-3 mb-6">
           <Link href="/form-audit">
@@ -551,7 +694,16 @@ export default function VideoCoach() {
           />
         )}
 
-        {loadingPose && (
+        {!cameraReady && (
+          <div className="absolute inset-0 flex items-center justify-center bg-black z-30" data-testid="overlay-camera-starting">
+            <div className="text-center">
+              <Loader2 className="h-8 w-8 animate-spin text-primary mx-auto mb-2" />
+              <p className="text-sm text-white font-medium">Starting camera...</p>
+            </div>
+          </div>
+        )}
+
+        {cameraReady && loadingPose && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/60 z-30">
             <div className="text-center">
               <Loader2 className="h-8 w-8 animate-spin text-primary mx-auto mb-2" />
