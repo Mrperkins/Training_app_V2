@@ -112,6 +112,38 @@ const EXERCISE_CONFIGS: Record<string, ExerciseConfig> = {
       : Math.min(a.leftHip, a.rightHip) > 150,
     formChecks: ["Knee tracking over toes", "Back angle", "Depth below parallel"],
   },
+  // Must be matched BEFORE "deadlift" since "romanian deadlift" also includes "deadlift".
+  "romanian deadlift": {
+    primaryJoint: "hip",
+    downThreshold: 115, upThreshold: 170, dwellMs: 250,
+    requiredLandmarks: [LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE, LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ANKLE, LM.R_ANKLE],
+    framingHint: fullBodyVisible,
+    // RDL = hip hinge with mostly straight legs. Knees stay relatively extended throughout
+    // (distinguishes it from a conventional deadlift / squat). Reject reps where knees
+    // collapse below ~140° at the bottom.
+    corroborate: (a, phase) => {
+      const minKnee = Math.min(a.leftKnee, a.rightKnee);
+      if (minKnee < 140) return false;
+      return phase === "down"
+        ? Math.min(a.leftHip, a.rightHip) < 125
+        : Math.min(a.leftHip, a.rightHip) > 160;
+    },
+    formChecks: ["Soft knee bend only", "Hip hinge pattern", "Neutral spine"],
+  },
+  rdl: {
+    primaryJoint: "hip",
+    downThreshold: 115, upThreshold: 170, dwellMs: 250,
+    requiredLandmarks: [LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE, LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ANKLE, LM.R_ANKLE],
+    framingHint: fullBodyVisible,
+    corroborate: (a, phase) => {
+      const minKnee = Math.min(a.leftKnee, a.rightKnee);
+      if (minKnee < 140) return false;
+      return phase === "down"
+        ? Math.min(a.leftHip, a.rightHip) < 125
+        : Math.min(a.leftHip, a.rightHip) > 160;
+    },
+    formChecks: ["Soft knee bend only", "Hip hinge pattern", "Neutral spine"],
+  },
   deadlift: {
     primaryJoint: "hip",
     downThreshold: 110, upThreshold: 170, dwellMs: 250,
@@ -153,21 +185,97 @@ const EXERCISE_CONFIGS: Record<string, ExerciseConfig> = {
         : Math.min(a.leftShoulder, a.rightShoulder) < 130),
     formChecks: ["Bar path overhead", "Core bracing", "Elbow position"],
   },
-  "barbell row": {
+  // Acronym alias so labels like "OHP" or "DB OHP" still match the overhead press config.
+  ohp: {
     primaryJoint: "elbow",
-    downThreshold: 100, upThreshold: 160, dwellMs: 200,
-    requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_HIP, LM.R_HIP],
+    downThreshold: 80, upThreshold: 160, dwellMs: 200,
+    requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_WRIST, LM.R_WRIST],
     framingHint: upperBodyVisible,
-    corroborate: (a) => Math.abs(a.leftElbow - a.rightElbow) < 35,
+    corroborate: (a, phase) => Math.abs(a.leftElbow - a.rightElbow) < 35
+      && (phase === "up"
+        ? Math.min(a.leftShoulder, a.rightShoulder) > 140
+        : Math.min(a.leftShoulder, a.rightShoulder) < 130),
+    formChecks: ["Bar path overhead", "Core bracing", "Elbow position"],
+  },
+  // Catches barbell row, bent-over row, dumbbell row, seated row, etc.
+  row: {
+    primaryJoint: "elbow",
+    downThreshold: 80, upThreshold: 160, dwellMs: 200,
+    requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_WRIST, LM.R_WRIST, LM.L_HIP, LM.R_HIP],
+    framingHint: upperBodyVisible,
+    // Both elbows must flex roughly together AND the wrists should travel toward the
+    // torso (wrist ends up near or behind the shoulder line at the top of the row).
+    // This rejects bicep curls (wrists go up to shoulder, not back to hip).
+    corroborate: (a, phase) => {
+      if (Math.abs(a.leftElbow - a.rightElbow) > 40) return false;
+      // At the top of a row, shoulder angle (elbow-shoulder-hip) opens up as the elbow
+      // travels behind the body. Require some shoulder extension to corroborate.
+      return phase === "up"
+        ? Math.max(a.leftShoulder, a.rightShoulder) > 30
+        : true;
+    },
     formChecks: ["Back angle consistency", "Pulling to hip/chest", "Elbow drive"],
   },
   "pull-up": {
     primaryJoint: "elbow",
-    downThreshold: 70, upThreshold: 160, dwellMs: 200,
-    requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_WRIST, LM.R_WRIST],
+    downThreshold: 70, upThreshold: 160, dwellMs: 250,
+    requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_WRIST, LM.R_WRIST, LM.L_HIP, LM.R_HIP],
     framingHint: upperBodyVisible,
-    corroborate: (a) => Math.abs(a.leftElbow - a.rightElbow) < 30,
+    // Both elbows must flex together. At the top, the shoulder angle (elbow-shoulder-hip)
+    // is large because the arms are overhead — distinguishes from a curl/row where the
+    // upper arms hang at the sides.
+    corroborate: (a, phase) => {
+      if (Math.abs(a.leftElbow - a.rightElbow) > 30) return false;
+      return Math.min(a.leftShoulder, a.rightShoulder) > 110
+        && (phase === "down"
+          ? Math.min(a.leftElbow, a.rightElbow) < 80
+          : Math.max(a.leftElbow, a.rightElbow) > 150);
+    },
     formChecks: ["Full range of motion", "Shoulder engagement", "Body sway"],
+  },
+  pullup: {
+    primaryJoint: "elbow",
+    downThreshold: 70, upThreshold: 160, dwellMs: 250,
+    requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_WRIST, LM.R_WRIST, LM.L_HIP, LM.R_HIP],
+    framingHint: upperBodyVisible,
+    corroborate: (a, phase) => {
+      if (Math.abs(a.leftElbow - a.rightElbow) > 30) return false;
+      return Math.min(a.leftShoulder, a.rightShoulder) > 110
+        && (phase === "down"
+          ? Math.min(a.leftElbow, a.rightElbow) < 80
+          : Math.max(a.leftElbow, a.rightElbow) > 150);
+    },
+    formChecks: ["Full range of motion", "Shoulder engagement", "Body sway"],
+  },
+  // Space-separated alias ("pull up") — substring of "pull-up" does NOT include this.
+  "pull up": {
+    primaryJoint: "elbow",
+    downThreshold: 70, upThreshold: 160, dwellMs: 250,
+    requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_WRIST, LM.R_WRIST, LM.L_HIP, LM.R_HIP],
+    framingHint: upperBodyVisible,
+    corroborate: (a, phase) => {
+      if (Math.abs(a.leftElbow - a.rightElbow) > 30) return false;
+      return Math.min(a.leftShoulder, a.rightShoulder) > 110
+        && (phase === "down"
+          ? Math.min(a.leftElbow, a.rightElbow) < 80
+          : Math.max(a.leftElbow, a.rightElbow) > 150);
+    },
+    formChecks: ["Full range of motion", "Shoulder engagement", "Body sway"],
+  },
+  "lateral raise": {
+    primaryJoint: "shoulder",
+    // Shoulder angle (elbow-shoulder-hip): arms at sides ≈ 10–20°, arms horizontal ≈ 85–95°.
+    // "Down" here means arms-at-sides (small angle), "up" means arms raised to ~horizontal.
+    downThreshold: 30, upThreshold: 75, dwellMs: 200,
+    requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_HIP, LM.R_HIP],
+    framingHint: upperBodyVisible,
+    // Both shoulders must abduct together AND elbows stay relatively extended
+    // (rejects an overhead press where elbows are deeply bent).
+    corroborate: (a) => {
+      if (Math.abs(a.leftShoulder - a.rightShoulder) > 25) return false;
+      return Math.min(a.leftElbow, a.rightElbow) > 130;
+    },
+    formChecks: ["Lead with elbows", "Stop at shoulder height", "Avoid shrugging"],
   },
   curl: {
     primaryJoint: "elbow",
@@ -288,6 +396,11 @@ function LiveFormCue({ angles, config }: { angles: JointAngles | null; config: E
   } else if (config.primaryJoint === "hip") {
     if (isDeep) cues.push({ text: "Good hinge", type: "good" });
     if (Math.abs(angles.torsoAngle) > 45) cues.push({ text: "Keep back neutral", type: "warn" });
+  } else if (config.primaryJoint === "shoulder") {
+    // For lateral raise: "locked" = arms reached horizontal, "deep" = arms back at sides.
+    if (isLocked) cues.push({ text: "Shoulder height", type: "good" });
+    else if (primaryAngle > config.upThreshold - 15) cues.push({ text: "Almost there", type: "info" });
+    if (isDeep) cues.push({ text: "Reset", type: "info" });
   }
 
   if (cues.length === 0) cues.push({ text: "Keep going", type: "info" });
