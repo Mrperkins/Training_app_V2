@@ -777,7 +777,7 @@ export default function CoachOnboarding() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/coach/profile"] });
-      setLocation("/coach");
+      setLocation("/coach/settings?tab=marketplace");
     },
     onError: (e: unknown) => {
       toast({ title: e instanceof Error ? e.message : "Could not save progress — please try again", variant: "destructive" });

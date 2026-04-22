@@ -226,11 +226,14 @@ export default function CoachLanding() {
             </div>
           )}
 
-          {/* Specialties chips */}
+          {/* Specialties chips — horizontal scrollable row */}
           {data.specialties && data.specialties.length > 0 && (
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, justifyContent: "center", marginBottom: 8 }} data-testid="div-specialties">
+            <div
+              style={{ display: "flex", overflowX: "auto", gap: 6, marginBottom: 8, paddingBottom: 2, WebkitOverflowScrolling: "touch", scrollbarWidth: "none" }}
+              data-testid="div-specialties"
+            >
               {data.specialties.map((s) => (
-                <span key={s} style={{ padding: "3px 10px", borderRadius: 20, fontSize: 11, background: C.ink2, color: C.t3, border: `1px solid ${C.seam}` }}>
+                <span key={s} style={{ padding: "3px 10px", borderRadius: 20, fontSize: 11, background: C.ink2, color: C.t3, border: `1px solid ${C.seam}`, flexShrink: 0 }}>
                   {s}
                 </span>
               ))}

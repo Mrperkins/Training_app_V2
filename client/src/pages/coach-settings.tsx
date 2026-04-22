@@ -137,13 +137,19 @@ const FieldLabel = ({ children }: { children: React.ReactNode }) => (
 export default function CoachSettings() {
   const { toast } = useToast();
   const [, setLocation] = useLocation();
-  const [tab, setTab] = useState<"brand" | "marketplace">("brand");
+  const [tab, setTab] = useState<"brand" | "marketplace">(() => {
+    if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("tab") === "marketplace") {
+      return "marketplace";
+    }
+    return "brand";
+  });
   const [previewColor, setPreviewColor] = useState<string | null>(null);
   const [copiedSlug, setCopiedSlug] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
   const [certInput, setCertInput] = useState("");
+  const [pronounsPreset, setPronounsPreset] = useState<string>("");
 
   const { data: profile, isLoading } = useQuery<CoachProfile | null>({
     queryKey: ["/api/coach/profile"],
@@ -184,6 +190,9 @@ export default function CoachSettings() {
         accentColorHex: profile.accentColorHex || "",
         philosophy: profile.philosophy || "",
       });
+      const savedPronouns = profile.pronouns || "";
+      const isPreset = PRONOUNS_OPTIONS.slice(0, 3).includes(savedPronouns);
+      setPronounsPreset(savedPronouns ? (isPreset ? savedPronouns : "Other") : "");
       marketplaceForm.reset({
         isPubliclyListed: profile.isPubliclyListed ?? false,
         coachingStyle: (profile.coachingStyle as "online" | "inperson" | "hybrid" | null) ?? null,
@@ -191,7 +200,7 @@ export default function CoachSettings() {
         specialties: profile.specialties ?? [],
         certifications: profile.certifications ?? [],
         location: profile.location || "",
-        pronouns: profile.pronouns || "",
+        pronouns: savedPronouns,
         yearsExperience: profile.yearsExperience != null ? String(profile.yearsExperience) : "",
       });
       if (profile.brandColorHex) setPreviewColor(profile.brandColorHex);
@@ -773,21 +782,26 @@ export default function CoachSettings() {
                   )} />
                   <div>
                     <FieldLabel>Pronouns</FieldLabel>
-                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: pronounsPreset === "Other" ? 8 : 0 }}>
                       {PRONOUNS_OPTIONS.map((p) => (
                         <button
                           key={p}
                           type="button"
                           onClick={() => {
-                            const curr = marketplaceForm.getValues("pronouns");
-                            marketplaceForm.setValue("pronouns", curr === p ? "" : p);
+                            if (pronounsPreset === p) {
+                              setPronounsPreset("");
+                              marketplaceForm.setValue("pronouns", "");
+                            } else {
+                              setPronounsPreset(p);
+                              if (p !== "Other") marketplaceForm.setValue("pronouns", p);
+                            }
                           }}
                           style={{
                             padding: "5px 12px", borderRadius: 20, border: "none", cursor: "pointer",
                             fontFamily: "'DM Sans',sans-serif", fontSize: 12,
-                            background: marketplaceForm.watch("pronouns") === p ? C.volt : C.ink3,
-                            color: marketplaceForm.watch("pronouns") === p ? C.ink : C.t2,
-                            outline: marketplaceForm.watch("pronouns") === p ? "none" : `1px solid ${C.seam}`,
+                            background: pronounsPreset === p ? C.volt : C.ink3,
+                            color: pronounsPreset === p ? C.ink : C.t2,
+                            outline: pronounsPreset === p ? "none" : `1px solid ${C.seam}`,
                           }}
                           data-testid={`chip-pronoun-${p.replace("/", "-").toLowerCase()}`}
                         >
@@ -795,9 +809,9 @@ export default function CoachSettings() {
                         </button>
                       ))}
                     </div>
-                    {marketplaceForm.watch("pronouns") === "Other" && (
+                    {pronounsPreset === "Other" && (
                       <FormField control={marketplaceForm.control} name="pronouns" render={({ field }) => (
-                        <FormItem style={{ marginTop: 8 }}>
+                        <FormItem>
                           <FormControl>
                             <Input {...field} placeholder="e.g. Ze/Zir" data-testid="input-pronouns-custom" style={inputPanelStyle} />
                           </FormControl>
