@@ -6343,23 +6343,17 @@ async function checkCoachSlotAvailability(coachUserId: string): Promise<{ ok: bo
     }
     return { ok: true, count, limit };
   }
-  // New-tier coaches: enforce the **active-client** cap (workouts in the
-  // trailing window) rather than total roster, so inactive invites never
-  // block new ones. Agency tier ($599) gets +extraSeats added on top of
-  // its base activeClientCap.
+  // New-tier coaches: the cap is on **active** clients (workouts in the
+  // trailing window). Invites are never blocked — inactive clients add no
+  // billing pressure and going over the active cap surfaces as informational
+  // pressure to upgrade in the billing dashboard. Agency tier ($599) gets
+  // +extraSeats added on top of its base activeClientCap. Returning the
+  // current counts here lets callers display "8/10 active" badges.
   const tierId = profile?.billingTier || "solo";
   const tier = COACH_TIERS.find(t => t.id === tierId) || COACH_TIERS[0];
   const extras = profile?.extraSeats ?? 0;
   const activeLimit = tier.activeClientCap + extras;
   const activeCount = await storage.getCoachActiveClientCount(coachUserId, COACH_ACTIVE_CLIENT_WINDOW_DAYS);
-  if (activeCount >= activeLimit) {
-    return {
-      ok: false,
-      count: activeCount,
-      limit: activeLimit,
-      message: `Active client cap reached (${activeCount}/${activeLimit} in last ${COACH_ACTIVE_CLIENT_WINDOW_DAYS}d). Upgrade your plan or wait for inactive clients to roll off.`,
-    };
-  }
   return { ok: true, count: activeCount, limit: activeLimit };
 }
 

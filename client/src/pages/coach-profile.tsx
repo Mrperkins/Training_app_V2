@@ -168,10 +168,11 @@ export default function CoachProfilePage() {
     enabled: role?.role === "coach",
   });
 
-  const { data: payments, isLoading: paymentsLoading } = useQuery<Payment[]>({
+  const { data: revenue, isLoading: paymentsLoading } = useQuery<{ payments: Payment[]; aiOverage?: unknown }>({
     queryKey: ["/api/coach/revenue"],
     enabled: role?.role === "coach",
   });
+  const payments = revenue?.payments;
 
   const { data: billing } = useQuery<BillingStatus>({
     queryKey: ["/api/coach/billing/status"],
