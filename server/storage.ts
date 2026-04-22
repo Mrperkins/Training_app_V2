@@ -63,6 +63,7 @@ import {
   affiliates, attributedSignups, commissionEvents, affiliatePayouts,
   type Affiliate, type InsertAffiliate,
   type AttributedSignup, type CommissionEvent, type AffiliatePayout,
+  leads, type Lead, type InsertLead,
 } from "@shared/schema";
 
 // First-of-month UTC anchor (YYYY-MM-DD) used by coach pooled-AI billing
@@ -364,6 +365,11 @@ export interface IStorage {
   markAttributedSignupFirstPaid(id: number, at: Date): Promise<void>;
   listAffiliatePayouts(affiliateId: number): Promise<AffiliatePayout[]>;
   listCommissionEvents(affiliateId: number, limit?: number): Promise<CommissionEvent[]>;
+
+  // ── Marketing leads (public landing email capture) ──
+  createLead(data: InsertLead): Promise<Lead>;
+  getLeadByEmail(email: string): Promise<Lead | undefined>;
+  listLeads(opts?: { limit?: number }): Promise<Lead[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -1922,6 +1928,26 @@ export class DatabaseStorage implements IStorage {
   }
   async listCommissionEvents(affiliateId: number, limit = 50): Promise<CommissionEvent[]> {
     return db.select().from(commissionEvents).where(eq(commissionEvents.affiliateId, affiliateId)).orderBy(desc(commissionEvents.createdAt)).limit(limit);
+  }
+
+  async createLead(data: InsertLead): Promise<Lead> {
+    const email = data.email.trim().toLowerCase();
+    const [row] = await db
+      .insert(leads)
+      .values({ ...data, email, source: data.source ?? "landing" })
+      .onConflictDoNothing({ target: leads.email })
+      .returning();
+    if (row) return row;
+    const existing = await this.getLeadByEmail(email);
+    if (!existing) throw new Error("Failed to create lead");
+    return existing;
+  }
+  async getLeadByEmail(email: string): Promise<Lead | undefined> {
+    const [row] = await db.select().from(leads).where(eq(leads.email, email.trim().toLowerCase()));
+    return row;
+  }
+  async listLeads(opts: { limit?: number } = {}): Promise<Lead[]> {
+    return db.select().from(leads).orderBy(desc(leads.capturedAt)).limit(opts.limit ?? 1000);
   }
 }
 

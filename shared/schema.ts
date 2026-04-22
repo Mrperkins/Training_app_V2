@@ -1200,4 +1200,20 @@ export const insertAffiliatePayoutSchema = createInsertSchema(affiliatePayouts).
 export type AffiliatePayout = typeof affiliatePayouts.$inferSelect;
 export type InsertAffiliatePayout = z.infer<typeof insertAffiliatePayoutSchema>;
 
+// Marketing leads — emails captured from the public landing page (and other
+// public capture surfaces). Deduplicated on lowercased email.
+export const leads = pgTable("leads", {
+  id: serial("id").primaryKey(),
+  email: text("email").notNull().unique(),
+  source: text("source").notNull().default("landing"), // landing | affiliate | pricing | other
+  meta: jsonb("meta"),
+  capturedAt: timestamp("captured_at").defaultNow().notNull(),
+});
+export const insertLeadSchema = createInsertSchema(leads).omit({ id: true, capturedAt: true }).extend({
+  email: z.string().email().max(254),
+  source: z.string().max(40).optional(),
+});
+export type Lead = typeof leads.$inferSelect;
+export type InsertLead = z.infer<typeof insertLeadSchema>;
+
 

@@ -5533,6 +5533,79 @@ Return ONLY valid JSON with this exact structure:
   // ============================================================================
   await registerWearableAndBillingRoutes(app, getUserId);
 
+  // ============================================================================
+  // Marketing leads (public landing email capture) — Task #69
+  // ============================================================================
+  const leadRateLimit = new Map<string, { count: number; windowStart: number }>();
+  const LEAD_WINDOW_MS = 60_000;
+  const LEAD_MAX_PER_WINDOW = 5;
+  function leadIp(req: any): string {
+    const fwd = (req.headers["x-forwarded-for"] || "").toString().split(",")[0].trim();
+    return fwd || req.ip || req.socket?.remoteAddress || "unknown";
+  }
+  function leadRateOk(ip: string): boolean {
+    const now = Date.now();
+    const cur = leadRateLimit.get(ip);
+    if (!cur || now - cur.windowStart > LEAD_WINDOW_MS) {
+      leadRateLimit.set(ip, { count: 1, windowStart: now });
+      return true;
+    }
+    cur.count += 1;
+    return cur.count <= LEAD_MAX_PER_WINDOW;
+  }
+
+  app.post("/api/leads", async (req, res) => {
+    try {
+      const ip = leadIp(req);
+      if (!leadRateOk(ip)) return res.status(429).json({ message: "Too many requests" });
+      const { insertLeadSchema } = await import("@shared/schema");
+      const parsed = insertLeadSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      const existing = await storage.getLeadByEmail(parsed.data.email);
+      if (existing) return res.status(200).json({ ok: true, duplicate: true });
+      const created = await storage.createLead(parsed.data);
+      res.status(201).json({ ok: true, lead: { id: created.id, email: created.email } });
+    } catch (e) {
+      console.error("POST /api/leads error", e);
+      res.status(500).json({ message: "Failed to capture lead" });
+    }
+  });
+
+  // Admin gating reuses the affiliate admin allowlist (env AFFILIATE_ADMIN_USERS)
+  // since the platform has no separate isPlatformAdmin flag yet.
+  async function requireAdmin(req: any, res: any): Promise<string | null> {
+    if (!req.user?.claims?.sub) {
+      res.status(401).json({ message: "Not authenticated" });
+      return null;
+    }
+    const userId = req.user.claims.sub as string;
+    const { isAffiliateAdmin } = await import("./affiliate-service");
+    if (!isAffiliateAdmin(userId)) {
+      res.status(403).json({ message: "Admin only" });
+      return null;
+    }
+    return userId;
+  }
+
+  app.get("/api/admin/leads", isAuthenticated, async (req, res) => {
+    if (!(await requireAdmin(req, res))) return;
+    const all = await storage.listLeads({ limit: 5000 });
+    res.json(all);
+  });
+
+  app.get("/api/admin/leads.csv", isAuthenticated, async (req, res) => {
+    if (!(await requireAdmin(req, res))) return;
+    const all = await storage.listLeads({ limit: 5000 });
+    const csvEscape = (s: string) => `"${(s ?? "").replace(/"/g, '""')}"`;
+    const lines = ["id,email,source,captured_at"];
+    for (const l of all) {
+      lines.push(`${l.id},${csvEscape(l.email)},${csvEscape(l.source)},${l.capturedAt instanceof Date ? l.capturedAt.toISOString() : l.capturedAt}`);
+    }
+    res.setHeader("Content-Type", "text/csv");
+    res.setHeader("Content-Disposition", `attachment; filename="volt-leads-${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.send(lines.join("\n"));
+  });
+
   return httpServer;
 }
 
@@ -6552,9 +6625,29 @@ async function registerWearableAndBillingRoutes(
       const a = await storage.getAffiliateByUserId(userId);
       if (!a) return res.status(400).json({ error: "Affiliate row not initialized" });
       const user = await storage.getUser(userId);
+      // Optional landing-page application fields. Persisted as a lead row so
+      // the team has the applicant's name + pitch alongside the Stripe
+      // onboarding flow. Errors here never block onboarding.
+      const body = (req.body ?? {}) as { name?: unknown; email?: unknown; pitch?: unknown };
+      const application = {
+        name: typeof body.name === "string" ? body.name.trim().slice(0, 200) : "",
+        email: typeof body.email === "string" ? body.email.trim().slice(0, 320) : (user?.email ?? ""),
+        pitch: typeof body.pitch === "string" ? body.pitch.trim().slice(0, 2000) : "",
+      };
+      if (application.email && (application.name || application.pitch)) {
+        try {
+          await storage.createLead({
+            email: application.email,
+            source: "affiliate",
+            meta: { name: application.name, pitch: application.pitch, userId },
+          });
+        } catch (e) {
+          console.warn("affiliate connect: failed to capture application lead", e);
+        }
+      }
       const origin = `${req.protocol}://${req.get("host")}`;
       const link = await aff.createConnectOnboardingLink({
-        userId, affiliateId: a.id, email: user?.email || null, origin,
+        userId, affiliateId: a.id, email: user?.email || application.email || null, origin,
       });
       if (!link.url) return res.status(503).json({ error: link.message || "Stripe Connect unavailable" });
       res.json({ url: link.url });

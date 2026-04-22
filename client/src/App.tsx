@@ -22,6 +22,7 @@ import CreatinePage from "@/pages/creatine";
 import ProfilePage from "@/pages/profile";
 import AffiliatePage from "@/pages/affiliate";
 import AffiliateAdminPage from "@/pages/affiliate-admin";
+import AdminLeadsPage from "@/pages/admin-leads";
 import RecompQuest from "@/pages/recomp";
 import AIProgramBuilder from "@/pages/ai-program";
 import Analytics from "@/pages/analytics";
@@ -119,6 +120,7 @@ function Router() {
       <Route path="/profile" component={ProfilePage} />
       <Route path="/affiliate" component={AffiliatePage} />
       <Route path="/affiliate/admin" component={AffiliateAdminPage} />
+      <Route path="/admin/leads" component={AdminLeadsPage} />
       <Route path="/assessments" component={AssessmentsPage} />
       <Route path="/messages" component={MessagesPage} />
       <Route path="/messages/broadcast/:broadcastId" component={MessagesPage} />
@@ -481,6 +483,73 @@ function AppLayout() {
       credentials: "include",
       body: JSON.stringify(ref ? { code: ref } : {}),
     }).then(() => localStorage.removeItem("volt_ref")).catch(() => {});
+  }, [user]);
+
+  // Resume Stripe checkout & affiliate enrollment for visitors who picked a
+  // paid plan or applied to the affiliate program from the landing page
+  // before authenticating. Each pending intent is persisted to localStorage
+  // and consumed exactly once on the next post-auth render.
+  useEffect(() => {
+    if (!user) return;
+    type PendingCheckout =
+      | { kind: "athlete"; tier: string; interval?: "month" | "year" }
+      | { kind: "coach"; tierId: string; interval?: "month" | "year" };
+    type PendingResponse = { url?: string };
+
+    const readJson = <T,>(key: string): T | null => {
+      let raw: string | null = null;
+      try {
+        raw = localStorage.getItem(key);
+      } catch {
+        return null;
+      }
+      if (!raw) return null;
+      try {
+        localStorage.removeItem(key);
+      } catch {}
+      try {
+        return JSON.parse(raw) as T;
+      } catch {
+        return null;
+      }
+    };
+
+    const post = async (url: string, body: unknown): Promise<PendingResponse | null> => {
+      try {
+        const r = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify(body),
+        });
+        return (await r.json().catch(() => null)) as PendingResponse | null;
+      } catch {
+        return null;
+      }
+    };
+
+    const pending = readJson<PendingCheckout>("volt_pending_checkout");
+    if (pending) {
+      if (pending.kind === "athlete" && pending.tier && pending.tier !== "free") {
+        post("/api/subscription/checkout", {
+          tier: pending.tier,
+          interval: pending.interval ?? "month",
+        }).then((d) => d?.url && (window.location.href = d.url));
+        return;
+      }
+      if (pending.kind === "coach" && pending.tierId) {
+        post("/api/coach/billing/checkout", {
+          tierId: pending.tierId,
+          interval: pending.interval ?? "month",
+        }).then((d) => d?.url && (window.location.href = d.url));
+        return;
+      }
+    }
+
+    const aff = readJson<{ name: string; email: string; pitch: string }>("volt_pending_affiliate");
+    if (aff) {
+      post("/api/affiliate/connect", {}).then((d) => d?.url && (window.location.href = d.url));
+    }
   }, [user]);
 
   const { data: roleData, isLoading: roleLoading } = useQuery<{ role: string }>({
