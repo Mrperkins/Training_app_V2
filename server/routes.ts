@@ -131,11 +131,15 @@ export async function registerRoutes(
   // may already exist (added manually or from a prior boot); IF NOT EXISTS makes
   // this safe to run on every startup. Must run before any auth seeding that
   // calls authStorage.upsertUser, which writes to the users table.
+  // Failure is re-thrown so startup halts immediately rather than crashing later
+  // inside an auth write with a confusing column-not-found error.
   try {
     await db.execute(sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash varchar`);
     console.log("[migration] users.password_hash: column ensured");
   } catch (e: unknown) {
-    console.error("[migration] users.password_hash failed:", e instanceof Error ? e.message : e);
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] users.password_hash FAILED — cannot start:", msg);
+    throw new Error(`Startup migration failed (users.password_hash): ${msg}`);
   }
 
   if (process.env.NODE_ENV === "development") {
