@@ -608,6 +608,11 @@ function AppLayout() {
 
   if (roleLoading) return <LoadingScreen />;
 
+  // Authenticated user who just signed in with Google and hasn't chosen a role yet
+  if (location === "/login-choice" && new URLSearchParams(window.location.search).get("pick") === "role") {
+    return <LoginChoice />;
+  }
+
   const isCoach = roleData?.role === "coach";
 
   return isCoach ? (

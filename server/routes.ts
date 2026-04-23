@@ -5069,15 +5069,25 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
   app.get("/api/post-login", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const intent: string = (req.session as any).loginIntent || "athlete";
+      const intent: string | undefined = (req.session as any).loginIntent;
       delete (req.session as any).loginIntent;
 
       const existingProfile = await storage.getUserProfile(userId);
       if (!existingProfile) {
-        // Brand new user — apply the role they chose at login. Athletes are
-        // auto-enrolled in a 14-day no-card Pro trial so the first session
-        // already has full Pro features unlocked. Trial expiry is enforced by
-        // `reconcileAthleteTier` in GET /api/subscription.
+        // Brand new user — if no role intent was captured (e.g. Google sign-in
+        // from the generic button), send them to the role-selection screen
+        // instead of silently defaulting to "athlete".
+        if (!intent) {
+          // Set a session flag so /api/auth/pick-role only accepts the choice
+          // during this specific first-login window.
+          (req.session as any).pendingRolePick = true;
+          return res.redirect("/login-choice?pick=role");
+        }
+
+        // Apply the role they chose at login. Athletes are auto-enrolled in a
+        // 14-day no-card Pro trial so the first session already has full Pro
+        // features unlocked. Trial expiry is enforced by `reconcileAthleteTier`
+        // in GET /api/subscription.
         const role = intent === "coach" ? "coach" : "athlete";
         if (role === "athlete") {
           const trialEndsAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
@@ -5103,6 +5113,55 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       return res.redirect("/");
     } catch (e: any) {
       return res.redirect("/");
+    }
+  });
+
+  // Role picker used after Google sign-in when no intent was captured.
+  // The user is already authenticated at this point; we just need to create
+  // their profile with the selected role and redirect them to their dashboard.
+  app.get("/api/auth/pick-role", isAuthenticated, async (req, res) => {
+    try {
+      // Only honour the pick if the user arrived here from the first-login
+      // redirect (flagged by /api/post-login). This prevents any authenticated
+      // user from arbitrarily overwriting their established role.
+      if (!(req.session as any).pendingRolePick) {
+        // Not a first-login context — ignore and send them to their dashboard
+        const userId = getUserId(req);
+        const profile = await storage.getUserProfile(userId);
+        return res.redirect(profile?.role === "coach" ? "/coach" : "/");
+      }
+      delete (req.session as any).pendingRolePick;
+
+      const userId = getUserId(req);
+      const rawRole = req.query.role as string | undefined;
+      const role = rawRole === "coach" ? "coach" : "athlete";
+
+      // Always write the chosen role — /api/me/role may have auto-created an
+      // "athlete" profile as a fallback, so we must overwrite it with the
+      // user's actual selection.
+      if (role === "athlete") {
+        const existingProfile = await storage.getUserProfile(userId);
+        if (!existingProfile || !existingProfile.subscriptionTier) {
+          const trialEndsAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+          await storage.upsertUserProfile({
+            userId, role,
+            subscriptionTier: "pro",
+            subscriptionStatus: "trialing",
+            trialEndsAt,
+          } as Parameters<typeof storage.upsertUserProfile>[0]);
+        } else {
+          await storage.upsertUserProfile({ userId, role });
+        }
+      } else {
+        await storage.upsertUserProfile({ userId, role });
+      }
+
+      if (role === "coach") {
+        return res.redirect("/coach");
+      }
+      return res.redirect("/");
+    } catch (e: any) {
+      return res.redirect("/login-choice?pick=role");
     }
   });
 

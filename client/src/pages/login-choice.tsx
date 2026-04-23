@@ -339,7 +339,96 @@ function AuthForm({
 }
 
 export default function LoginChoice() {
+  const params = new URLSearchParams(window.location.search);
+  const pickRole = params.get("pick") === "role";
+
   const [mode, setMode] = useState<Mode>("choose");
+
+  if (pickRole) {
+    return (
+      <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "'DM Sans',sans-serif", display: "flex", flexDirection: "column" }}>
+        <nav style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 20px", borderBottom: `1px solid ${C.seam}` }}>
+          <VoltLogo />
+        </nav>
+
+        <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "48px 16px" }}>
+          <div style={{ width: "100%", maxWidth: 480 }}>
+            <div style={{ textAlign: "center", marginBottom: 40 }}>
+              <h1 style={{
+                fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+                fontSize: 32, letterSpacing: "-0.01em", color: C.t1, marginBottom: 8,
+                textTransform: "uppercase",
+              }}>
+                How will you use VOLT?
+              </h1>
+              <p style={{ color: C.t3, fontSize: 14 }}>
+                Choose your role to get the right experience.
+              </p>
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              {[
+                {
+                  href: "/api/auth/pick-role?role=athlete",
+                  testid: "link-pick-athlete",
+                  icon: Dumbbell,
+                  title: "I'm an Athlete",
+                  description: "Track workouts, follow programs, get AI coaching.",
+                  accent: C.volt,
+                },
+                {
+                  href: "/api/auth/pick-role?role=coach",
+                  testid: "link-pick-coach",
+                  icon: Briefcase,
+                  title: "I'm a Coach",
+                  description: "Manage clients, assign programs, view AI reports.",
+                  accent: C.orchid,
+                },
+              ].map((opt) => (
+                <a
+                  key={opt.testid}
+                  href={opt.href}
+                  data-testid={opt.testid}
+                  style={{
+                    display: "flex", alignItems: "center", gap: 16,
+                    background: C.ink2, border: `1px solid ${C.seam}`,
+                    borderLeft: `3px solid ${opt.accent}`,
+                    borderRadius: 14, padding: "20px 22px",
+                    textDecoration: "none", color: C.t1,
+                    transition: "border-color 0.15s",
+                  }}
+                  className="hover-elevate"
+                >
+                  <div style={{
+                    width: 46, height: 46, borderRadius: 12, flexShrink: 0,
+                    background: tint(opt.accent, 12),
+                    border: `1px solid ${tint(opt.accent, 28)}`,
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                  }}>
+                    <opt.icon style={{ width: 20, height: 20, strokeWidth: 1.6, color: opt.accent }} />
+                  </div>
+                  <div>
+                    <div style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 18, textTransform: "uppercase", letterSpacing: "0.01em" }}>{opt.title}</div>
+                    <div style={{ fontSize: 13, color: C.t3, marginTop: 3 }}>{opt.description}</div>
+                  </div>
+                  <div style={{ marginLeft: "auto", color: C.t4 }}>›</div>
+                </a>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <footer style={{ borderTop: `1px solid ${C.seam}`, padding: "20px 16px", textAlign: "center" }}>
+          <p style={{ fontSize: 12, color: C.t5 }}>
+            &copy; {new Date().getFullYear()} VOLT. All rights reserved.{" "}
+            <a href="/privacy" style={{ color: C.t4 }}>Privacy</a>
+            {" · "}
+            <a href="/terms" style={{ color: C.t4 }}>Terms</a>
+          </p>
+        </footer>
+      </div>
+    );
+  }
 
   if (mode === "login" || mode === "register") {
     return (
