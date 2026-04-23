@@ -20,6 +20,8 @@ function extractAnthropicText(message: { content: Array<{ type: string; text?: s
 }
 import { setupAuth, registerAuthRoutes, isAuthenticated, DEV_USER_ID, DEV_USER } from "./replit_integrations/auth";
 import { authStorage } from "./replit_integrations/auth/storage";
+import { db } from "./db";
+import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { listModalities, listTests, runTest, buildZones, generateVo2Program } from "./cardio-engine";
 import { simulateCreatineSaturation, buildDailyDosesFromLogs, makeLoadingPlan, getCreatineStatus } from "./creatine-engine";
@@ -150,6 +152,17 @@ export async function registerRoutes(
 
     // Seed payment history for dummy clients (idempotent — skips if already seeded)
     seedDevPayments(DEV_USER_ID).catch((e) => console.error("[dev] Payment seed failed:", e.message));
+  }
+
+  // Idempotent schema migration: add password_hash column to users table.
+  // Required by the email/password auth system added in task #118. The column
+  // may already exist (added manually or from a prior boot); IF NOT EXISTS makes
+  // this safe to run on every startup.
+  try {
+    await db.execute(sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash varchar`);
+    console.log("[migration] users.password_hash: column ensured");
+  } catch (e: unknown) {
+    console.error("[migration] users.password_hash failed:", e instanceof Error ? e.message : e);
   }
 
   // One-time startup migration: mark all pre-existing coaches as onboarding-complete
