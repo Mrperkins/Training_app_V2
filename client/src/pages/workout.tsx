@@ -1822,8 +1822,15 @@ function PreviousPerformance({ exerciseId }: { exerciseId: number }) {
 }
 
 function ExerciseGuideDialog({ exercise }: { exercise: Exercise }) {
+  const [open, setOpen] = useState(false);
+
+  const { data: gifData, isLoading: gifLoading } = useQuery<{ gifUrl: string | null }>({
+    queryKey: ["/api/exercises", exercise.id, "gif"],
+    enabled: open,
+  });
+
   return (
-    <Dialog>
+    <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button variant="ghost" size="icon" data-testid={`button-guide-${exercise.id}`}>
           <Ic n="activity" sz={16} />
@@ -1834,6 +1841,21 @@ function ExerciseGuideDialog({ exercise }: { exercise: Exercise }) {
           <DialogTitle>{exercise.name}</DialogTitle>
         </DialogHeader>
         <div className="space-y-3">
+          {open && (
+            gifLoading ? (
+              <Skeleton className="w-full rounded" style={{ height: 200 }} />
+            ) : gifData?.gifUrl ? (
+              <div style={{ borderRadius: 4, overflow: "hidden", background: "#111", textAlign: "center" }}>
+                <img
+                  src={gifData.gifUrl}
+                  alt={`${exercise.name} form demonstration`}
+                  data-testid={`img-gif-${exercise.id}`}
+                  style={{ width: "100%", maxHeight: 280, objectFit: "contain" }}
+                  loading="lazy"
+                />
+              </div>
+            ) : null
+          )}
           {exercise.description && (
             <p style={{ color: C.t3, fontSize: 13 }}>{exercise.description}</p>
           )}

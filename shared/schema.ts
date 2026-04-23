@@ -15,6 +15,7 @@ export const exercises = pgTable("exercises", {
   videoUrl: text("video_url"),
   notes: text("notes"),
   alternatives: text("alternatives").array(),
+  gifUrl: text("gif_url"),
 });
 
 export const programs = pgTable("programs", {

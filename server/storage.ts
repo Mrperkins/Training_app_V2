@@ -90,6 +90,8 @@ export interface IStorage {
   createExercise(exercise: InsertExercise): Promise<Exercise>;
   updateExercise(id: number, data: Partial<Exercise>): Promise<Exercise>;
   getExerciseByName(name: string): Promise<Exercise | undefined>;
+  getExerciseGifUrl(id: number): Promise<string | null>;
+  updateExerciseGifUrl(id: number, gifUrl: string | null): Promise<void>;
 
   getPrograms(): Promise<Program[]>;
   getProgram(id: number): Promise<Program | undefined>;
@@ -465,6 +467,15 @@ export class DatabaseStorage implements IStorage {
   async getExerciseByName(name: string): Promise<Exercise | undefined> {
     const [exercise] = await db.select().from(exercises).where(eq(exercises.name, name));
     return exercise;
+  }
+
+  async getExerciseGifUrl(id: number): Promise<string | null> {
+    const [row] = await db.select({ gifUrl: exercises.gifUrl }).from(exercises).where(eq(exercises.id, id));
+    return row?.gifUrl ?? null;
+  }
+
+  async updateExerciseGifUrl(id: number, gifUrl: string | null): Promise<void> {
+    await db.update(exercises).set({ gifUrl }).where(eq(exercises.id, id));
   }
 
   async getPrograms(): Promise<Program[]> {

@@ -278,6 +278,28 @@ export async function registerRoutes(
     res.json(exercise);
   });
 
+  app.get("/api/exercises/:id/gif", async (req, res) => {
+    const id = Number(req.params.id);
+    if (isNaN(id)) return res.status(400).json({ gifUrl: null });
+
+    const exercise = await storage.getExercise(id);
+    if (!exercise) return res.status(404).json({ gifUrl: null });
+
+    if (exercise.gifUrl) {
+      return res.json({ gifUrl: exercise.gifUrl });
+    }
+
+    try {
+      const { fetchExerciseGif } = await import("./exercisedb");
+      const gifUrl = await fetchExerciseGif(exercise.name);
+      await storage.updateExerciseGifUrl(id, gifUrl);
+      return res.json({ gifUrl });
+    } catch (err) {
+      console.error("[exercisedb] GIF endpoint error:", err instanceof Error ? err.message : err);
+      return res.json({ gifUrl: null });
+    }
+  });
+
   app.get("/api/programs", async (_req, res) => {
     const data = await storage.getPrograms();
     res.json(data);

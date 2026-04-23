@@ -4,6 +4,32 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { Exercise, SetLog } from "@shared/schema";
 import { C, Ic, Label, tint } from "@/lib/volt";
 
+function ExerciseGif({ exerciseId, exerciseName }: { exerciseId: number; exerciseName: string }) {
+  const { data, isLoading } = useQuery<{ gifUrl: string | null }>({
+    queryKey: ["/api/exercises", exerciseId, "gif"],
+  });
+
+  if (isLoading) {
+    return <Skeleton className="w-full rounded" style={{ height: 200 }} data-testid={`gif-loading-${exerciseId}`} />;
+  }
+  if (!data?.gifUrl) return null;
+
+  return (
+    <div
+      data-testid={`gif-container-${exerciseId}`}
+      style={{ background: "#0a0a0a", borderRadius: 4, overflow: "hidden", textAlign: "center", border: `1px solid ${C.seam}` }}
+    >
+      <img
+        src={data.gifUrl}
+        alt={`${exerciseName} form demonstration`}
+        data-testid={`img-gif-${exerciseId}`}
+        style={{ width: "100%", maxHeight: 260, objectFit: "contain" }}
+        loading="lazy"
+      />
+    </div>
+  );
+}
+
 import imgChest from "@/assets/images/exercise-chest.webp";
 import imgBack from "@/assets/images/exercise-back.webp";
 import imgShoulders from "@/assets/images/exercise-shoulders.webp";
@@ -403,6 +429,8 @@ export default function ExercisesPage() {
                   </div>
 
                   <MuscleGroupIndicator muscleGroup={exercise.muscleGroup} />
+
+                  <ExerciseGif exerciseId={exercise.id} exerciseName={exercise.name} />
 
                   {exercise.description && (
                     <div
