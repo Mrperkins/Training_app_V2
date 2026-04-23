@@ -271,13 +271,6 @@ export function HeroSection() {
                 <ArrowRight style={{ width: 16, height: 16 }} />
               </button>
             </Link>
-            <button
-              style={{ ...ctaGhostStyle, padding: "14px 22px", fontSize: 15 }}
-              onClick={scrollToFeatures}
-              data-testid="button-hero-watch-demo"
-            >
-              Watch demo
-            </button>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 14, marginTop: 22, fontSize: 11, color: C.t4 }}>
             <span style={{ letterSpacing: "0.08em", textTransform: "uppercase", fontWeight: 700 }}>No credit card</span>

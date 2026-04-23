@@ -639,7 +639,7 @@ export default function Landing() {
       </nav>
 
       {/* HERO */}
-      <section style={{ position: "relative", minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", paddingTop: 76, paddingBottom: 20, overflow: "hidden" }}>
+      <section style={{ position: "relative", minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-start", paddingTop: 96, paddingBottom: 60, overflow: "hidden" }}>
         <div style={{ position: "absolute", inset: 0, zIndex: 0 }}>
           <img src="https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=1800&h=1000&fit=crop&crop=center" alt="" style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "center 30%", opacity: 0.12 }} />
           <div style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg,rgba(0,0,0,0.6) 0%,rgba(0,0,0,0.7) 50%,#000 90%)" }} />
@@ -652,10 +652,6 @@ export default function Landing() {
           <div style={{ position: "absolute", top: "28%", left: "50%", transform: "translateX(-50%)", width: 600, height: 240, background: "radial-gradient(ellipse,rgba(200,255,0,0.06),transparent 70%)" }} />
         </div>
         <div style={{ position: "relative", zIndex: 1, textAlign: "center", maxWidth: 780, padding: "0 24px", marginBottom: 44, animation: "fadeUp .7s cubic-bezier(.4,0,.2,1)" }}>
-          <div style={{ display: "inline-flex", alignItems: "center", gap: 8, marginBottom: 20, background: "rgba(200,255,0,0.07)", border: "1px solid rgba(200,255,0,0.17)", borderRadius: 999, padding: "4px 13px" }}>
-            <div style={{ width: 5, height: 5, borderRadius: 3, background: "#C8FF00", animation: "pulse 2s infinite" }} />
-            <span style={{ color: "#C8FF00", fontSize: 10, fontWeight: 700, letterSpacing: 2.5, textTransform: "uppercase" }}>Elite AI Fitness · Live Now</span>
-          </div>
           <h1 style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: "clamp(46px,9vw,96px)", fontWeight: 700, letterSpacing: -2, lineHeight: 0.88, color: "#fff", marginBottom: 20 }}>
             TRAIN WITH<br /><span className="vt">INTELLIGENCE.</span>
           </h1>
@@ -666,10 +662,9 @@ export default function Landing() {
             <button data-testid="button-hero-start-free-trial" onClick={goAuth} className="vb" style={{ background: "#C8FF00", border: "none", borderRadius: 8, padding: "13px 26px", color: "#000", fontFamily: "'Rajdhani',sans-serif", fontSize: 14, fontWeight: 700, letterSpacing: 1.5, display: "flex", alignItems: "center", gap: 8 }}>
               <Ic d={BOLT} w={13} h={13} col="#000" fill="#000" sw={0} />START FREE TRIAL
             </button>
-            <button className="gb" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 8, padding: "13px 20px", color: "rgba(255,255,255,0.55)", fontSize: 14, fontWeight: 500 }}>Watch demo</button>
           </div>
         </div>
-        <div style={{ position: "relative", zIndex: 1, width: "100%", padding: "0 16px" }}>
+        <div style={{ position: "relative", zIndex: 1, width: "100%", padding: "0 16px 40px" }}>
           <PhoneShow screens={ALL_SCREENS} />
         </div>
         <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: 60, background: "linear-gradient(transparent,#000)", pointerEvents: "none", zIndex: 2 }} />
