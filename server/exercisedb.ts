@@ -5,6 +5,7 @@ function normalize(name: string): string {
   return name
     .toLowerCase()
     .replace(/\s*\(.*?\)\s*/g, "")
+    .replace(/\s*[-–,].*$/, "")
     .replace(/[^a-z0-9\s]/g, "")
     .trim();
 }
@@ -32,7 +33,7 @@ export async function fetchExerciseGif(name: string): Promise<string | null> {
 
   try {
     const encoded = encodeURIComponent(normalize(name));
-    const url = `${BASE_URL}/exercises/name/${encoded}?limit=5&offset=0`;
+    const url = `${BASE_URL}/exercises/name/${encoded}?limit=3&offset=0`;
 
     const res = await fetch(url, {
       headers: {
