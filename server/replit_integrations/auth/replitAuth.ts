@@ -8,9 +8,7 @@ import memoize from "memoizee";
 import connectPg from "connect-pg-simple";
 import { authStorage } from "./storage";
 
-// TEMP: auth disabled — bypass enabled in all environments so the app can be entered freely.
-// Original: const IS_DEV = process.env.NODE_ENV === "development";
-const IS_DEV = true;
+const IS_DEV = process.env.NODE_ENV === "development";
 export const DEV_USER_ID = "dev-test-user";
 
 export const DEV_USER = {

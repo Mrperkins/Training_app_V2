@@ -124,9 +124,7 @@ export async function registerRoutes(
   registerAuthRoutes(app);
   await seedDatabase(storage);
 
-  // TEMP: auth disabled — seed the bypass user in all environments so the app can be entered freely.
-  // Original guard: if (process.env.NODE_ENV === "development") { ... }
-  if (true) {
+  if (process.env.NODE_ENV === "development") {
     await authStorage.upsertUser({ id: DEV_USER_ID, email: DEV_USER.email, firstName: DEV_USER.firstName, lastName: DEV_USER.lastName, profileImageUrl: null });
     const existingProfile = await storage.getUserProfile(DEV_USER_ID);
     if (!existingProfile) {
@@ -169,19 +167,20 @@ export async function registerRoutes(
     console.error("[migration] coach_onboarding_backfill_v1 failed:", e instanceof Error ? e.message : e);
   }
 
-  // Role toggle endpoint — available in all environments while auth is bypassed.
-  app.post("/api/dev/toggle-role", async (_req, res) => {
-    const profile = await storage.getUserProfile(DEV_USER_ID);
-    const next = profile?.role === "coach" ? "athlete" : "coach";
-    await storage.upsertUserProfile({ userId: DEV_USER_ID, role: next });
-    res.json({ role: next });
-  });
-  app.post("/api/dev/set-role", async (req, res) => {
-    const desired = (req.body?.role ?? "").toString().toLowerCase();
-    const next = desired === "coach" ? "coach" : "athlete";
-    await storage.upsertUserProfile({ userId: DEV_USER_ID, role: next });
-    res.json({ role: next });
-  });
+  if (process.env.NODE_ENV === "development") {
+    app.post("/api/dev/toggle-role", async (_req, res) => {
+      const profile = await storage.getUserProfile(DEV_USER_ID);
+      const next = profile?.role === "coach" ? "athlete" : "coach";
+      await storage.upsertUserProfile({ userId: DEV_USER_ID, role: next });
+      res.json({ role: next });
+    });
+    app.post("/api/dev/set-role", async (req, res) => {
+      const desired = (req.body?.role ?? "").toString().toLowerCase();
+      const next = desired === "coach" ? "coach" : "athlete";
+      await storage.upsertUserProfile({ userId: DEV_USER_ID, role: next });
+      res.json({ role: next });
+    });
+  }
 
   function getUserId(req: any): string {
     if (!req.user?.claims?.sub) {
