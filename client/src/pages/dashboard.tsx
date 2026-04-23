@@ -9,7 +9,7 @@ import { C, Ic, Label, Num, Delta, ThinBar, Arc, Rule, Dots, tint } from "@/lib/
 import { VoltSlideMenu } from "@/components/volt-client-shell";
 import { WeeklyCheckinCard } from "@/components/weekly-checkin-card";
 import type { ReactNode } from "react";
-import type { User } from "@shared/models/auth";
+import type { PublicUser } from "@shared/models/auth";
 
 type DashboardResp = {
   activeProgram: { id: number; currentWeek: number; currentDay: number; programId: number } | null;
@@ -86,7 +86,7 @@ type AggregatedData = {
 };
 
 function aggregate(args: {
-  user: User | null | undefined;
+  user: PublicUser | null | undefined;
   profile: ProfileResp | undefined;
   dashboard: DashboardResp | undefined;
   adherence: AdherenceResp | undefined;
@@ -700,7 +700,7 @@ function saveOrder(userId: string | undefined, order: WidgetId[]) {
 }
 
 export default function Dashboard() {
-  const { user } = useAuth() as { user: User | null | undefined };
+  const { user } = useAuth() as { user: PublicUser | null | undefined };
   const userId = user?.id;
 
   const { data: dashboard } = useQuery<DashboardResp>({ queryKey: ["/api/dashboard"] });

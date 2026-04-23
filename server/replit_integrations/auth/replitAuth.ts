@@ -1,5 +1,6 @@
 import * as client from "openid-client";
 import { Strategy, type VerifyFunction } from "openid-client/passport";
+import { Strategy as LocalStrategy } from "passport-local";
 
 import passport from "passport";
 import session from "express-session";
@@ -77,6 +78,35 @@ export async function setupAuth(app: Express) {
   app.set("trust proxy", 1);
   app.use(getSession());
 
+  app.use(passport.initialize());
+  app.use(passport.session());
+
+  // Local email/password strategy — always registered
+  passport.use(
+    new LocalStrategy(
+      { usernameField: "email", passwordField: "password" },
+      async (email, password, done) => {
+        try {
+          const bcrypt = await import("bcryptjs");
+          const user = await authStorage.getUserByEmail(email.toLowerCase().trim());
+          if (!user || !user.passwordHash) {
+            return done(null, false, { message: "Invalid email or password" });
+          }
+          const valid = await bcrypt.compare(password, user.passwordHash);
+          if (!valid) {
+            return done(null, false, { message: "Invalid email or password" });
+          }
+          return done(null, { claims: { sub: user.id }, authMethod: "local" });
+        } catch (err) {
+          return done(err);
+        }
+      }
+    )
+  );
+
+  passport.serializeUser((user: any, cb) => cb(null, user));
+  passport.deserializeUser((user: any, cb) => cb(null, user));
+
   if (IS_DEV) {
     console.log("[dev] Auth bypass enabled — all requests authenticated as dev-test-user");
     app.get("/api/login", (_req, res) => res.redirect("/"));
@@ -84,9 +114,6 @@ export async function setupAuth(app: Express) {
     app.get("/api/callback", (_req, res) => res.redirect("/"));
     return;
   }
-
-  app.use(passport.initialize());
-  app.use(passport.session());
 
   const config = await getOidcConfig();
 
@@ -118,9 +145,6 @@ export async function setupAuth(app: Express) {
       registeredStrategies.add(strategyName);
     }
   };
-
-  passport.serializeUser((user: Express.User, cb) => cb(null, user));
-  passport.deserializeUser((user: Express.User, cb) => cb(null, user));
 
   app.get("/api/login", (req, res, next) => {
     ensureStrategy(req.hostname);
@@ -172,7 +196,17 @@ export const isAuthenticated: RequestHandler = async (req, res, next) => {
 
   const user = req.user as any;
 
-  if (!req.isAuthenticated() || !user.expires_at) {
+  if (!req.isAuthenticated() || !user?.claims?.sub) {
+    return res.status(401).json({ message: "Unauthorized" });
+  }
+
+  // Local auth users have no token expiry — pass through directly
+  if (user.authMethod === "local") {
+    return next();
+  }
+
+  // OIDC users: check token expiry and refresh if needed
+  if (!user.expires_at) {
     return res.status(401).json({ message: "Unauthorized" });
   }
 
