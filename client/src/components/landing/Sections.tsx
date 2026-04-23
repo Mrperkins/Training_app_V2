@@ -201,9 +201,6 @@ export function LandingNav() {
 
 // ── HERO ─────────────────────────────────────────────────────────────
 export function HeroSection() {
-  const scrollToFeatures = () => {
-    document.getElementById("features")?.scrollIntoView({ behavior: "smooth" });
-  };
   return (
     <section
       style={{

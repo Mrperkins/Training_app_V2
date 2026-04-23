@@ -126,6 +126,18 @@ export async function registerRoutes(
   registerAuthRoutes(app);
   await seedDatabase(storage);
 
+  // Idempotent schema migration: add password_hash column to users table.
+  // Required by the email/password auth system added in task #118. The column
+  // may already exist (added manually or from a prior boot); IF NOT EXISTS makes
+  // this safe to run on every startup. Must run before any auth seeding that
+  // calls authStorage.upsertUser, which writes to the users table.
+  try {
+    await db.execute(sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash varchar`);
+    console.log("[migration] users.password_hash: column ensured");
+  } catch (e: unknown) {
+    console.error("[migration] users.password_hash failed:", e instanceof Error ? e.message : e);
+  }
+
   if (process.env.NODE_ENV === "development") {
     await authStorage.upsertUser({ id: DEV_USER_ID, email: DEV_USER.email, firstName: DEV_USER.firstName, lastName: DEV_USER.lastName, profileImageUrl: null });
     const existingProfile = await storage.getUserProfile(DEV_USER_ID);
@@ -152,17 +164,6 @@ export async function registerRoutes(
 
     // Seed payment history for dummy clients (idempotent — skips if already seeded)
     seedDevPayments(DEV_USER_ID).catch((e) => console.error("[dev] Payment seed failed:", e.message));
-  }
-
-  // Idempotent schema migration: add password_hash column to users table.
-  // Required by the email/password auth system added in task #118. The column
-  // may already exist (added manually or from a prior boot); IF NOT EXISTS makes
-  // this safe to run on every startup.
-  try {
-    await db.execute(sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash varchar`);
-    console.log("[migration] users.password_hash: column ensured");
-  } catch (e: unknown) {
-    console.error("[migration] users.password_hash failed:", e instanceof Error ? e.message : e);
   }
 
   // One-time startup migration: mark all pre-existing coaches as onboarding-complete
