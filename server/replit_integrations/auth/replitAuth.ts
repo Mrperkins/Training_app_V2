@@ -1,6 +1,7 @@
 import * as client from "openid-client";
 import { Strategy, type VerifyFunction } from "openid-client/passport";
 import { Strategy as LocalStrategy } from "passport-local";
+import { Strategy as GoogleStrategy } from "passport-google-oauth20";
 
 import passport from "passport";
 import session from "express-session";
@@ -107,6 +108,36 @@ export async function setupAuth(app: Express) {
   passport.serializeUser((user: any, cb) => cb(null, user));
   passport.deserializeUser((user: any, cb) => cb(null, user));
 
+  // Google OAuth strategy — registered if credentials are present
+  if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
+    passport.use(
+      new GoogleStrategy(
+        {
+          clientID: process.env.GOOGLE_CLIENT_ID,
+          clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+          callbackURL: "/api/auth/google/callback",
+          scope: ["profile", "email"],
+        },
+        async (_accessToken, _refreshToken, profile, done) => {
+          try {
+            const email = profile.emails?.[0]?.value ?? null;
+            const photo = profile.photos?.[0]?.value ?? null;
+            const user = await authStorage.upsertUser({
+              id: profile.id,
+              email,
+              firstName: profile.name?.givenName ?? null,
+              lastName: profile.name?.familyName ?? null,
+              profileImageUrl: photo,
+            });
+            done(null, { claims: { sub: user.id }, authMethod: "google" });
+          } catch (err) {
+            done(err as Error);
+          }
+        }
+      )
+    );
+  }
+
   if (IS_DEV) {
     console.log("[dev] Auth bypass enabled — all requests authenticated as dev-test-user");
     app.get("/api/login", (_req, res) => res.redirect("/"));
@@ -200,8 +231,8 @@ export const isAuthenticated: RequestHandler = async (req, res, next) => {
     return res.status(401).json({ message: "Unauthorized" });
   }
 
-  // Local auth users have no token expiry — pass through directly
-  if (user.authMethod === "local") {
+  // Local and Google auth users have no token expiry — pass through directly
+  if (user.authMethod === "local" || user.authMethod === "google") {
     return next();
   }
 

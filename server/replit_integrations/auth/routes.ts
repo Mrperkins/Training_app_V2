@@ -102,4 +102,32 @@ export function registerAuthRoutes(app: Express): void {
       res.json({ ok: true });
     });
   });
+
+  // Google OAuth — only register routes if credentials are configured
+  if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
+    // Initiate Google OAuth flow
+    app.get("/api/auth/google", (req, res, next) => {
+      // Clear stale loginIntent from any previous interrupted session
+      delete (req.session as any).loginIntent;
+      const intent = req.query.intent;
+      if (intent === "coach" || intent === "athlete") {
+        (req.session as any).loginIntent = intent;
+      }
+      passport.authenticate("google", { scope: ["profile", "email"], state: true })(req, res, next);
+    });
+
+    // Google OAuth callback
+    app.get(
+      "/api/auth/google/callback",
+      passport.authenticate("google", { failureRedirect: "/login-choice" }),
+      (_req, res) => {
+        res.redirect("/api/post-login");
+      }
+    );
+  } else {
+    // Credentials not configured — return a clear error
+    app.get("/api/auth/google", (_req, res) => {
+      res.status(503).json({ message: "Google sign-in is not configured on this server." });
+    });
+  }
 }
