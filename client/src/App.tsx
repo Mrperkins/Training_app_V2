@@ -458,6 +458,8 @@ function ClientAppShell({
   // VOLT home (/) and the workout screen own their own topbars. Skip the
   // default header on those routes so we don't double-stack.
   const hideHeader = location === "/" || location === "/workout";
+  // Workout owns the full viewport — no nav bar so VOLT's chat panel is unobstructed.
+  const hideNav = location === "/workout";
 
   return (
     <BrandingProvider>
@@ -474,12 +476,12 @@ function ClientAppShell({
             <VoltClientHeader user={user} onMenu={() => setMenuOpen(true)} />
           </header>
         )}
-        <main className="pb-20">
+        <main className={hideNav ? "" : "pb-20"}>
           <ErrorBoundary>
             <Router />
           </ErrorBoundary>
         </main>
-        <ClientBottomNav />
+        {!hideNav && <ClientBottomNav />}
         <VoltSlideMenu open={menuOpen} onClose={() => setMenuOpen(false)} />
         <PWAInstallPrompt />
       </div>
