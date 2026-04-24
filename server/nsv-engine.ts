@@ -125,12 +125,14 @@ export async function scanWorkoutCompletion(userId: string, workoutLogId: number
       isBestVolumeWeek = priorVolumes.length > 0 && weeklyVolumeLb > 0 && weeklyVolumeLb > Math.max(...priorVolumes);
     }
 
-    // ── Emit all qualifying milestones via goal milestone engine ──
-    // isFirstWeightPR / isFirstFiveRepPR are passed as "true when eligible" —
-    // the dedupeKey ("first_pr_ever", "first_five_rep_pr_ever") ensures
-    // each milestone fires at most once across the athlete's lifetime.
-    const isFirstWeightPR = !!newWeightPR;
-    const isFirstFiveRepPR = !!(newRepsPR && newRepsPR.reps >= 5);
+    // ── First-PR flags: explicit history check so logic is self-documenting ──
+    // We query existing NSV records to determine whether the athlete has ever
+    // had a weight PR or a 5-rep PR stored.  The DB unique constraint acts as
+    // a secondary guard, but the explicit check makes intent clear.
+    const existingNSVs = await storage.getNonScaleVictories(userId);
+    const existingDedupeKeys = new Set(existingNSVs.map(v => v.dedupeKey));
+    const isFirstWeightPR = !!newWeightPR && !existingDedupeKeys.has("first_pr_ever");
+    const isFirstFiveRepPR = !!(newRepsPR && newRepsPR.reps >= 5) && !existingDedupeKeys.has("first_five_rep_pr_ever");
 
     const milestones = goalMilestoneEngine({
       currentStreakDays,

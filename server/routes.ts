@@ -28,12 +28,13 @@ import { simulateCreatineSaturation, buildDailyDosesFromLogs, makeLoadingPlan, g
 import { computeAdaptation, type PathwayKey, PATHWAY_KEYS, PATHWAYS } from "@shared/pathways";
 import {
   ensemble1RM,
+  rpeToLoad,
+  tempoTutCalculator,
   calculateTDEE,
   macroPartitioning,
   cumulativeFatigueIndex,
   painDecisionTree,
   scoreExerciseSwaps,
-  goalMilestoneEngine,
   type MesocycleGoal,
   type SwapCandidate,
 } from "./algorithms";
@@ -468,11 +469,15 @@ export async function registerRoutes(
 
     // Load athlete profile + latest check-in for richer AI context (best-effort)
     let athleteContext = "";
+    let profileEquipment: string[] = [];
     try {
       const [profile, checkIns] = await Promise.all([
         storage.getUserProfile(userId),
         storage.getDailyCheckIns(userId),
       ]);
+      if (profile?.equipment?.length) {
+        profileEquipment = profile.equipment;
+      }
       if (profile) {
         const goalParts: string[] = [];
         if (profile.goalSubType) goalParts.push(profile.goalSubType.replace(/_/g, " "));
@@ -548,7 +553,11 @@ export async function registerRoutes(
                 equipment: fullEx?.equipment ?? e.equipment ?? "barbell",
               };
             });
-            const scored = scoreExerciseSwaps(targetCandidate, candidates);
+            const scored = scoreExerciseSwaps(
+              targetCandidate,
+              candidates,
+              profileEquipment.length > 0 ? profileEquipment : undefined
+            );
             if (scored.length > 0) {
               scoredAltList = scored
                 .slice(0, 10)
@@ -1073,7 +1082,20 @@ export async function registerRoutes(
     const parsed = updateSetLogSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
     const updated = await storage.updateSetLog(Number(req.params.id), parsed.data);
-    res.json(updated);
+
+    // Wire tempoTutCalculator: when a set is completed, compute target TUT
+    // for the logged rep count using a default hypertrophy tempo (3-1-1-0).
+    // actualDurationSec is not stored on the set log, so we return targetTUTSec
+    // and the tempo recommendation for coach/athlete visibility.
+    let tutAnalysis: { targetTUTSec: number; tempoString: string; recommendation: string } | null = null;
+    if (updated.completed && updated.reps && updated.reps > 0) {
+      try {
+        const tut = tempoTutCalculator({ eccentric: 3, pause: 1, concentric: 1, reps: updated.reps });
+        tutAnalysis = { targetTUTSec: tut.targetTUTSec, tempoString: tut.tempoString, recommendation: tut.recommendation };
+      } catch (_) {}
+    }
+
+    res.json({ ...updated, tutAnalysis });
   });
 
   app.get("/api/exercises/:id/last-sets", isAuthenticated, async (req, res) => {
@@ -1176,6 +1198,14 @@ export async function registerRoutes(
       }
     }
 
+    // Wire rpeToLoad: compute an RPE-based prescribed load from the athlete's
+    // estimated 1RM and the target RPE + rep count for this exercise.
+    let rpeBasedSuggestedWeight: number | null = null;
+    const e1RMResult = ensemble1RM(lastBestSet.weight || 0, lastBestSet.reps || 1);
+    if (e1RMResult) {
+      rpeBasedSuggestedWeight = rpeToLoad(e1RMResult.estimated1RM, effectiveTargetRpe, Math.round(effectiveTargetReps));
+    }
+
     res.json({
       suggestedWeight,
       suggestedAction,
@@ -1187,6 +1217,7 @@ export async function registerRoutes(
         date: null,
       },
       progressionReason,
+      rpeBasedSuggestedWeight,
     });
   });
 
