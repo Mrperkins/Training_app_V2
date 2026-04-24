@@ -1,0 +1,545 @@
+import { useState } from “react”;
+
+const algorithms = [
+{
+engine: “Progressive Overload”,
+icon: “📈”,
+color: “#00E5FF”,
+algorithms: [
+{
+name: “Double Progression Model”,
+tag: “CORE”,
+science: “Increase reps first, then weight. When user hits the top of the rep range across all sets, add weight next session and reset to bottom of range.”,
+logic: `if (allSets.every(s => s.reps >= repMax)) { weight += weightIncrement; // 2.5kg upper, 5kg lower targetReps = repMin; } else { weight = unchanged; targetReps += 1; }`,
+inputs: [“sets[]”, “reps[]”, “repRange[min,max]”, “weightIncrement”],
+outputs: [“nextSessionWeight”, “nextSessionReps”],
+tier: “MVP”
+},
+{
+name: “Velocity-Based Load Autoregulation (VBT)”,
+tag: “ADVANCED”,
+science: “Mean concentric velocity (MCV) is the most objective indicator of readiness. A target velocity zone is assigned per lift. If velocity drops >20% from rep 1, the set is terminated — regardless of user RPE.”,
+logic: `const velocityDrop = (rep1Velocity - currentVelocity) / rep1Velocity; if (velocityDrop > 0.20) { terminateSet(); recommendLoad = currentLoad * 0.90; }`,
+inputs: [“frameVelocity[]”, “rep1Velocity”, “targetVelocityZone”],
+outputs: [“setTerminationFlag”, “recommendedLoadAdjustment”],
+tier: “Phase 2”
+},
+{
+name: “1RM Estimator (Epley + Brzycki Ensemble)”,
+tag: “CORE”,
+science: “Epley formula (weight × (1 + reps/30)) averaged with Brzycki (weight × 36/(37-reps)). Ensemble reduces single-formula error by ~4%.”,
+logic: `const epley = weight * (1 + reps / 30); const brzycki = weight * (36 / (37 - reps)); const oneRM = (epley + brzycki) / 2; const trainingMax = oneRM * 0.90; // 90% for programming`,
+inputs: [“weight”, “reps”, “rpe”],
+outputs: [“estimated1RM”, “trainingMax”, “percentageZones”],
+tier: “MVP”
+},
+{
+name: “RPE-Adjusted Load Calculator”,
+tag: “CORE”,
+science: “Maps RPE (1–10 Borg scale) to % of 1RM using validated RPE charts. Allows load prescription without true 1RM testing.”,
+logic: `const rpeTable = { 10: 1.00, 9.5: 0.978, 9: 0.955, 8.5: 0.939, 8: 0.917, 7.5: 0.901, 7: 0.885, 6.5: 0.869, 6: 0.853 }; const impliedLoad = estimated1RM * rpeTable[reportedRPE]; const rirBuffer = (10 - reportedRPE) * 0.022 * estimated1RM;`,
+inputs: [“reportedRPE”, “estimated1RM”, “targetRPE”],
+outputs: [“prescribedLoad”, “rirBuffer”],
+tier: “MVP”
+},
+{
+name: “Deload Trigger Algorithm”,
+tag: “ADVANCED”,
+science: “Monitors performance slope across a 3-week window. If average rep performance drops >8% on key lifts OR soreness is still present at session start for 2+ consecutive days, a deload week is auto-triggered.”,
+logic: `const perfSlope = linearRegression(lastThreeWeeksReps); const sorenessPersisting = preworkoutSoreness.filter(d => d > 3).length >= 2; if (perfSlope < -0.08 || sorenessPersisting) { triggerDeload(); // reduce volume 40–50%, keep intensity }`,
+inputs: [“weeklyRepHistory[]”, “preworkoutSoreness[]”, “rpeHistory[]”],
+outputs: [“deloadFlag”, “deloadProtocol”],
+tier: “Phase 2”
+}
+]
+},
+{
+engine: “Periodization”,
+icon: “🗓”,
+color: “#B388FF”,
+algorithms: [
+{
+name: “Linear Periodization (LP) Block Builder”,
+tag: “CORE”,
+science: “Classic novice–intermediate model. 3–4 week blocks progress through Accumulation (high vol, low int) → Intensification (low vol, high int) → Realization (peak/test week).”,
+logic: `const blocks = { accumulation: { sets: 4, reps: [10,12], intensity: 0.65 }, intensification: { sets: 4, reps: [5,6], intensity: 0.80 }, realization: { sets: 2, reps: [1,3], intensity: 0.90 } }; currentBlock = getBlockByWeek(mesocycleWeek);`,
+inputs: [“trainingAge”, “goal”, “mesocycleWeekNumber”],
+outputs: [“blockType”, “setsRepsIntensity”],
+tier: “MVP”
+},
+{
+name: “Undulating Periodization (DUP) Scheduler”,
+tag: “ADVANCED”,
+science: “Daily undulating periodization varies rep ranges across sessions in the same week (Hypertrophy Mon / Strength Wed / Power Fri). Shown to outperform LP in trained individuals by ~28% over 12 weeks.”,
+logic: `const dupSchedule = { monday:    { reps: [8,12], intent: 'hypertrophy', intensity: 0.70 }, wednesday: { reps: [3,5],  intent: 'strength',    intensity: 0.85 }, friday:    { reps: [1,3],  intent: 'power',       intensity: 0.90 } };`,
+inputs: [“daysPerWeek”, “trainingAge”, “primaryGoal”],
+outputs: [“sessionIntent[]”, “loadScheme[]”],
+tier: “Phase 2”
+},
+{
+name: “Volume Landmark Tracker (MEV → MRV)”,
+tag: “ADVANCED”,
+science: “Based on Renaissance Periodization (Dr. Mike Israetel). Tracks Minimum Effective Volume (MEV), Maximum Adaptive Volume (MAV), and Maximum Recoverable Volume (MRV) per muscle group.”,
+logic: `// Start at MEV, progress weekly if (repTargetsMet && sorenessClear) { weeklyVolume[muscleGroup] += 2; // sets } if (weeklyVolume[muscleGroup] >= MRV[muscleGroup] || perfStalled) { resetToMEV(); startNewMesocycle(); } // Reference defaults: Chest MEV=8, MAV=12-18, MRV=22`,
+inputs: [“muscleGroupVolume”, “perfData”, “sorenessByMuscle”],
+outputs: [“weeklySetTarget”, “mesocycleResetFlag”],
+tier: “Phase 2”
+},
+{
+name: “Conjugate Block Rotator”,
+tag: “PRO”,
+science: “Westside-inspired approach. Rotates Max Effort (ME) and Dynamic Effort (DE) days. ME uses 90–100% 1RM for primary compound. DE uses 50–60% at maximum compensatory acceleration with accommodating resistance.”,
+logic: `const conjugate = { maxEffort:     { intensity: 0.95, velocity: 'maximal', exercise: 'rotate_weekly' }, dynamicEffort: { intensity: 0.55, velocity: 'explosive', bands: true } }; // Rotate ME exercise every 1–3 weeks to prevent accommodation`,
+inputs: [“dayType”, “currentMEExercise”, “rotationWeek”],
+outputs: [“exerciseSelection”, “loadScheme”, “accommodatingResistance”],
+tier: “Phase 3”
+}
+]
+},
+{
+engine: “Macro & Nutrition”,
+icon: “🥩”,
+color: “#69F0AE”,
+algorithms: [
+{
+name: “TDEE Calculator (Mifflin–St Jeor + Activity Multiplier)”,
+tag: “CORE”,
+science: “Most validated BMR formula for non-athletic populations. Multiply by PAL (Physical Activity Level) factor. Adjust for training days vs. rest days (carb cycling foundation).”,
+logic: `// Male: BMR = (10 × kg) + (6.25 × cm) − (5 × age) + 5 // Female: BMR = (10 × kg) + (6.25 × cm) − (5 × age) − 161 const pal = { sedentary:1.2, light:1.375, moderate:1.55, active:1.725, veryActive:1.9 }; const TDEE = BMR * pal[activityLevel]; const trainingTDEE = TDEE + (sessionDurationMin * 6); // ~6 kcal/min resistance`,
+inputs: [“weight_kg”, “height_cm”, “age”, “sex”, “activityLevel”],
+outputs: [“BMR”, “TDEE”, “trainingDayTDEE”],
+tier: “MVP”
+},
+{
+name: “Adaptive Calorie Adjuster (Metabolic Adaptation)”,
+tag: “ADVANCED”,
+science: “Metabolic adaptation (adaptive thermogenesis) reduces TDEE by 10–15% after 4+ weeks of deficit. Algorithm detects plateau (weight unchanged ±0.2kg for 2 weeks) and adjusts strategy: diet break, refeed, or deficit reduction.”,
+logic: `const weightDelta = rollingAvg(weightLog, 14); // 14-day avg if (Math.abs(weightDelta) < 0.2 && weeksSinceStart >= 4) { // Plateau detected if (weeksSinceStart >= 8) { triggerDietBreak(7); } // TDEE for 7 days else { triggerRefeed(2); } // +200kcal carb-focus for 2 days recalibrateTDEE(currentWeight); }`,
+inputs: [“dailyWeightLog[]”, “currentCalories”, “weeksSinceStart”],
+outputs: [“plateauFlag”, “refeedProtocol”, “recalibratedTDEE”],
+tier: “Phase 2”
+},
+{
+name: “Macro Partitioning Engine”,
+tag: “CORE”,
+science: “Protein set first (1.6–2.2g/kg for muscle retention in deficit, up to 2.5g/kg during aggressive cut). Fat minimum (0.8g/kg for hormonal function). Remaining calories to carbs.”,
+logic: `const protein_g = weight_kg * proteinMultiplier; // 2.0g/kg default const fat_g = weight_kg * 0.8; // hormonal floor const proteinCals = protein_g * 4; const fatCals = fat_g * 9; const carbCals = TDEE - deficit - proteinCals - fatCals; const carbs_g = carbCals / 4;`,
+inputs: [“weight_kg”, “TDEE”, “calorieDeficit”, “goal”],
+outputs: [“protein_g”, “fat_g”, “carbs_g”, “totalCalories”],
+tier: “MVP”
+},
+{
+name: “Carb Cycling Scheduler”,
+tag: “ADVANCED”,
+science: “High carb on training days (replenish glycogen), low carb on rest days (favor fat oxidation). Keeps weekly calorie target identical while improving body composition vs. static macros.”,
+logic: `const carbCycle = { trainingDay: { carbs: baseCarbs * 1.40, fat: baseFat * 0.70 }, restDay:     { carbs: baseCarbs * 0.60, fat: baseFat * 1.30 } }; // Protein stays constant both days`,
+inputs: [“trainingSchedule[]”, “baseCarbs”, “baseFat”, “weeklyCalTarget”],
+outputs: [“dailyMacros[]”],
+tier: “Phase 2”
+},
+{
+name: “Luteal Phase Metabolic Adjuster (Cycle Sync)”,
+tag: “PRO”,
+science: “BMR increases 100–300 kcal during luteal phase. Insulin sensitivity decreases. Cortisol spikes easier. Algorithm adjusts macros and training intensity accordingly.”,
+logic: `if (cyclePhase === 'luteal') { TDEE += 150; // midpoint estimate carbs_g *= 1.12; // improved tolerance hiitSessions = Math.max(0, hiitSessions - 1); addMobilitySession(); // Suppress crash-binge pattern }`,
+inputs: [“cycleDay”, “lastPeriodDate”, “currentMacros”],
+outputs: [“adjustedMacros”, “sessionTypeOverride”],
+tier: “Phase 3”
+}
+]
+},
+{
+engine: “Fatigue & Recovery”,
+icon: “⚡”,
+color: “#FF6E40”,
+algorithms: [
+{
+name: “Banister Fitness–Fatigue Model (Two-Factor)”,
+tag: “ADVANCED”,
+science: “Performance = Fitness − Fatigue. Fitness decays with τ₁ ~45 days. Fatigue decays with τ₂ ~15 days. TRIMP (Training Impulse) is the daily input. Critical for avoiding overtraining.”,
+logic: `// TRIMP = duration × HR_ratio × 0.64e^(1.92 × HR_ratio) const TRIMP = duration * hrRatio * (0.64 * Math.exp(1.92 * hrRatio)); fitness  = fitness  * Math.exp(-1/45) + TRIMP; fatigue  = fatigue  * Math.exp(-1/15) + TRIMP; performance = fitness - fatigue; if (fatigue > fitness * 1.2) { alertOverreaching(); }`,
+inputs: [“heartRateData[]”, “sessionDuration”, “fitnessBaseline”],
+outputs: [“fitnessScore”, “fatigueScore”, “performanceReadiness”],
+tier: “Phase 2”
+},
+{
+name: “HRV-Based Readiness Score (ANS Monitor)”,
+tag: “ADVANCED”,
+science: “If 7-day rolling HRV drops >1.5 standard deviations below personal baseline, the ANS is overtaxed. Auto-downgrades session from high-intensity to Zone 2 / mobility.”,
+logic: `const hrv7dayAvg = rollingAvg(hrvLog, 7); const sdBaseline = stdDev(hrvLog.slice(-30)); // 30-day baseline const zScore = (todayHRV - hrv7dayAvg) / sdBaseline; if (zScore < -1.5) { session.intensity = 'zone2'; session.type = 'recovery'; pushNotification('Low readiness — recovery session today'); }`,
+inputs: [“hrvLog[]”, “rhrLog[]”, “plannedSessionType”],
+outputs: [“readinessScore”, “sessionTypeOverride”, “alert”],
+tier: “Phase 2”
+},
+{
+name: “Cumulative Fatigue Index (CFI)”,
+tag: “CORE”,
+science: “Weekly ACWR (Acute:Chronic Workload Ratio). Acute = 7-day rolling load. Chronic = 28-day rolling load. Sweet spot is 0.8–1.3. Above 1.5 = injury risk zone.”,
+logic: `const acuteLoad  = rollingAvg(dailyLoad, 7)  * 7; const chronicLoad = rollingAvg(dailyLoad, 28) * 28; const ACWR = acuteLoad / chronicLoad; // 0.8–1.3 = green | 1.3–1.5 = yellow | >1.5 = red`,
+inputs: [“dailyTrainingLoad[]”],
+outputs: [“ACWR”, “riskZone”, “loadRecommendation”],
+tier: “MVP”
+},
+{
+name: “Sleep Debt Adjuster”,
+tag: “ADVANCED”,
+science: “Cognitive and physical performance degrades significantly below 7 hrs/night. Cumulative sleep debt compounds. Algorithm scales session intensity based on rolling sleep debt.”,
+logic: `const sleepDebt = targetSleep * 7 - actualSleepLog.slice(-7).reduce((a,b) => a+b); const intensityScale = Math.max(0.6, 1 - (sleepDebt / 10) * 0.08); // 10hr debt = 80% intensity. 20hr debt = 60% intensity cap`,
+inputs: [“sleepLog[]”, “targetSleep”],
+outputs: [“sleepDebt_hrs”, “intensityMultiplier”, “recoveryPriority”],
+tier: “Phase 2”
+}
+]
+},
+{
+engine: “Biomechanics & Form”,
+icon: “🦴”,
+color: “#FFD740”,
+algorithms: [
+{
+name: “Joint Angle ROM Validator”,
+tag: “ADVANCED”,
+science: “Calculates angles between 3 keypoints (Hip–Knee–Ankle). Flags reps outside safe ROM ranges. Knee valgus >10° during squat concentric = failed rep + load reduction cue.”,
+logic: `function jointAngle(A, B, C) { const AB = { x: B.x-A.x, y: B.y-A.y }; const CB = { x: B.x-C.x, y: B.y-C.y }; const dot = AB.x*CB.x + AB.y*CB.y; const mag = Math.sqrt(AB.x**2+AB.y**2) * Math.sqrt(CB.x**2+CB.y**2); return Math.acos(dot/mag) * (180/Math.PI); } if (kneeValgus > 10) { failRep(); reduceLoad(0.10); cue('Push knees out'); }`,
+inputs: [“keypointCoordinates[]”, “exerciseType”, “phase”],
+outputs: [“jointAngles[]”, “repQuality”, “formCue”],
+tier: “Phase 3”
+},
+{
+name: “Tempo & TUT Calculator”,
+tag: “CORE”,
+science: “Time Under Tension (TUT) drives hypertrophy stimulus quality. Prescribed tempo (e.g., 3–1–2) controls eccentric/pause/concentric. Algorithm flags rushed reps where TUT < threshold.”,
+logic: `// Tempo: [eccentric, pause, concentric, rest] in seconds const targetTUT = (eccentric + pause + concentric) * targetReps; const actualTUT = repTimestamps.reduce((acc, rep) => acc + rep.duration, 0); if (actualTUT < targetTUT * 0.80) { flag('Rep speed too fast — reduce load 10%'); }`,
+inputs: [“repTimestamps[]”, “prescribedTempo”, “targetReps”],
+outputs: [“TUT_actual”, “TUT_target”, “tempoFlag”],
+tier: “MVP”
+},
+{
+name: “Bar Path Deviation Tracker”,
+tag: “PRO”,
+science: “Optimal bar path for squat/deadlift is near-vertical over mid-foot. Horizontal deviation >3cm signals compensation pattern (forward lean, hip shift). Uses wrist keypoint tracking across frames.”,
+logic: `const barPath = wristPositions.map(f => ({ x: f.x, y: f.y })); const horizontalDev = Math.max(...barPath.map(p => Math.abs(p.x - barPath[0].x))); if (horizontalDev > 3) { // cm flag('Bar drifting forward — cue: shoulders and hips rise at same rate'); }`,
+inputs: [“wristKeypoints[]”, “frameRate”, “exerciseType”],
+outputs: [“barPath[]”, “deviationCm”, “compensationPattern”],
+tier: “Phase 3”
+}
+]
+},
+{
+engine: “Safety & Triage”,
+icon: “🚨”,
+color: “#FF5252”,
+algorithms: [
+{
+name: “Pain Decision Tree (Clinical Triage)”,
+tag: “CORE”,
+science: “Sharp/radiating = nerve or joint — immediate session halt, isometric regression, trainer red flag. Dull/aching = DOMS or muscle — warm-up set first, then deload if persistent.”,
+logic: `if (painReport) { const type = await promptUser('Sharp/radiating or dull/aching?'); if (type === 'sharp') { haltSession(); flagTrainer('RED'); switchToIsometric(affectedJoint); } else { addWarmupSet(0.50); if (painPersists) { switchToIsolation(affectedMuscle); } } }`,
+inputs: [“painReport”, “painLocation”, “painType”],
+outputs: [“sessionAction”, “trainerAlert”, “exerciseReplacement”],
+tier: “MVP”
+},
+{
+name: “Injury Risk Stratifier”,
+tag: “ADVANCED”,
+science: “Multi-factor risk score. Combines ACWR, sleep debt, HRV z-score, and consecutive training days. Score >7/10 triggers mandatory rest or active recovery only.”,
+logic: `const riskScore =  (ACWR > 1.3 ? 3 : ACWR > 1.1 ? 1 : 0) + (sleepDebt > 10 ? 2 : sleepDebt > 5 ? 1 : 0) + (hrvZScore < -1.5 ? 3 : hrvZScore < -1.0 ? 1 : 0) + (consecutiveTrainingDays > 5 ? 2 : 0); if (riskScore >= 7) { enforceRest(); }`,
+inputs: [“ACWR”, “sleepDebt”, “hrvZScore”, “consecutiveTrainingDays”],
+outputs: [“riskScore”, “riskLevel”, “sessionOverride”],
+tier: “Phase 2”
+},
+{
+name: “Postpartum / Diastasis Recti Progression Filter”,
+tag: “PRO”,
+science: “Filters high-IAP (intra-abdominal pressure) exercises (crunches, heavy deadlifts, valsalva lifts) from postpartum users. Replaces with pelvic floor–safe regressions until DR clearance is confirmed.”,
+logic: `if (user.postpartum && !user.drCleared) { const unsafe = exercises.filter(e => e.iapRating === 'high'); return unsafe.map(e => ({ original: e, replacement: getRegression(e, 'pelvicFloorSafe') })); }`,
+inputs: [“userFlag_postpartum”, “drClearedFlag”, “programmedExercises[]”],
+outputs: [“filteredProgram[]”, “regressionMap[]”],
+tier: “Phase 3”
+}
+]
+},
+{
+engine: “Exercise Intelligence”,
+icon: “🔄”,
+color: “#40C4FF”,
+algorithms: [
+{
+name: “Equipment-Aware Swap Engine”,
+tag: “CORE”,
+science: “Every exercise tagged with: prime mover, resistance profile (lengthened/mid-range/shortened), equipment, and movement pattern. If equipment unavailable, finds closest match preserving stimulus.”,
+logic: `const swapExercise = (exercise, availableEquipment) => { return exerciseDB.find(e =>  e.primeMover === exercise.primeMover && e.resistanceProfile === exercise.resistanceProfile && availableEquipment.includes(e.equipment) ); }; // Barbell Squat → no barbell → Goblet Squat (dumbbell, lengthened, quad dominant)`,
+inputs: [“programmedExercise”, “availableEquipment[]”, “userGoal”],
+outputs: [“swappedExercise”, “stimulusMatchScore”],
+tier: “MVP”
+},
+{
+name: “Muscle Balance Analyzer”,
+tag: “ADVANCED”,
+science: “Tracks anterior/posterior volume ratio per week. Common imbalance: too much pressing (anterior dominance) → shoulder impingement. Flags when push:pull ratio drifts past 1:1.5.”,
+logic: `const pushVolume = weeklyVolume.filter(e => e.pattern === 'push').reduce((a,e) => a+e.sets, 0); const pullVolume = weeklyVolume.filter(e => e.pattern === 'pull').reduce((a,e) => a+e.sets, 0); const ratio = pushVolume / pullVolume; if (ratio > 1.0) { suggestExtraRow(); warnImbalance('anterior dominance'); }`,
+inputs: [“weeklyExerciseLog[]”],
+outputs: [“pushPullRatio”, “imbalanceFlag”, “correctionSuggestion”],
+tier: “Phase 2”
+},
+{
+name: “Weak Point Identifier”,
+tag: “ADVANCED”,
+science: “Compares progress rate across all tracked lifts. Lifts with <50% of average strength gain rate are flagged as lagging. Accessory work is auto-added to address the limiting muscle.”,
+logic: `const avgGainRate = lifts.reduce((a,l) => a + l.weeklyGain, 0) / lifts.length; const laggingLifts = lifts.filter(l => l.weeklyGain < avgGainRate * 0.50); laggingLifts.forEach(l => { addAccessory(l.limitingMuscle, 2); // 2 sets added });`,
+inputs: [“liftProgressHistory[]”],
+outputs: [“laggingLift[]”, “limitingMuscle[]”, “accessoryPrescription[]”],
+tier: “Phase 2”
+}
+]
+},
+{
+engine: “Retention & Business”,
+icon: “📊”,
+color: “#EA80FC”,
+algorithms: [
+{
+name: “Churn Prediction Model (Random Forest Proxy)”,
+tag: “PRO”,
+science: “Monitors 3 signals: app open frequency, workout completion rate, and log text length. If a typically active user drops engagement across 2+ signals for 5+ days, churn risk is flagged.”,
+logic: `const churnScore =  (openFreqDrop > 0.50 ? 35 : 0) + (completionDropBelow60 ? 35 : 0) + (avgLogLengthDrop > 0.60 ? 30 : 0); if (churnScore >= 70) { triggerTrainerAlert(); draftPersonalizedSMS(user, 're-engagement'); }`,
+inputs: [“openFrequency[]”, “completionRate[]”, “logLength[]”],
+outputs: [“churnScore”, “riskFlag”, “draftedOutreach”],
+tier: “Phase 3”
+},
+{
+name: “Goal Milestone & Streak Engine”,
+tag: “CORE”,
+science: “Variable reward schedules (Skinner) outperform fixed ones for habit formation. Algorithm issues surprise milestone rewards at non-obvious intervals (7, 14, 31, 50, 75 days) rather than just round numbers.”,
+logic: `const milestones = [3, 7, 14, 21, 31, 50, 75, 100, 150, 200]; if (milestones.includes(currentStreak)) { issueReward(currentStreak); } // Also reward: first PR, first 5-rep PR, best week ever`,
+inputs: [“streakDays”, “prHistory[]”, “weeklyVolume[]”],
+outputs: [“milestoneTriggered”, “rewardType”, “pushNotificationContent”],
+tier: “MVP”
+},
+{
+name: “Trainer Dashboard Load Balancer”,
+tag: “PRO”,
+science: “If a trainer has >30 active clients, algorithm prioritizes which client profiles surface at top of dashboard: red-triage pain flags, churn risk >70%, missed 2+ consecutive sessions.”,
+logic: `clients.sort((a, b) => { const scoreA = (a.redTriageFlag ? 100 : 0) + (a.churnScore) + (a.missedSessions * 15); const scoreB = (b.redTriageFlag ? 100 : 0) + (b.churnScore) + (b.missedSessions * 15); return scoreB - scoreA; });`,
+inputs: [“clientProfiles[]”, “trainerClientCount”],
+outputs: [“prioritizedClientList[]”, “urgencyFlags[]”],
+tier: “Phase 3”
+}
+]
+}
+];
+
+const tierColors = {
+“MVP”: “#69F0AE”,
+“Phase 2”: “#00E5FF”,
+“Phase 3”: “#B388FF”,
+“PRO”: “#FFD740”
+};
+
+export default function LiftIQAlgorithms() {
+const [activeEngine, setActiveEngine] = useState(0);
+const [expandedAlgo, setExpandedAlgo] = useState(null);
+const [filterTier, setFilterTier] = useState(“ALL”);
+
+const engine = algorithms[activeEngine];
+const filteredAlgos = engine.algorithms.filter(a => filterTier === “ALL” || a.tier === filterTier);
+
+return (
+<div style={{
+fontFamily: “‘Space Mono’, ‘Courier New’, monospace”,
+background: “#0A0A0F”,
+minHeight: “100vh”,
+color: “#E0E0E0”,
+padding: “0”
+}}>
+{/* Header */}
+<div style={{
+borderBottom: “1px solid #1E1E2E”,
+padding: “24px 32px”,
+background: “linear-gradient(135deg, #0A0A0F 0%, #0F0F1A 100%)”
+}}>
+<div style={{ display: “flex”, alignItems: “baseline”, gap: “16px”, flexWrap: “wrap” }}>
+<div>
+<div style={{ fontSize: “11px”, color: “#555”, letterSpacing: “3px”, marginBottom: “4px” }}>LIFTIQ — ALGORITHM REFERENCE</div>
+<h1 style={{ margin: 0, fontSize: “28px”, fontWeight: “700”, color: “#FFF”, letterSpacing: “-0.5px” }}>
+Science Engine Docs
+</h1>
+</div>
+<div style={{ display: “flex”, gap: “8px”, marginLeft: “auto”, flexWrap: “wrap” }}>
+{[“ALL”, “MVP”, “Phase 2”, “Phase 3”, “PRO”].map(t => (
+<button key={t} onClick={() => setFilterTier(t)} style={{
+padding: “5px 14px”,
+borderRadius: “4px”,
+border: `1px solid ${filterTier === t ? (tierColors[t] || "#444") : "#222"}`,
+background: filterTier === t ? (tierColors[t] || “#333”) + “22” : “transparent”,
+color: filterTier === t ? (tierColors[t] || “#FFF”) : “#666”,
+cursor: “pointer”,
+fontSize: “11px”,
+letterSpacing: “1px”
+}}>{t}</button>
+))}
+</div>
+</div>
+</div>
+
+```
+  <div style={{ display: "flex", minHeight: "calc(100vh - 100px)" }}>
+    {/* Engine Sidebar */}
+    <div style={{
+      width: "200px",
+      flexShrink: 0,
+      borderRight: "1px solid #1E1E2E",
+      padding: "16px 0"
+    }}>
+      {algorithms.map((eng, i) => (
+        <button key={i} onClick={() => { setActiveEngine(i); setExpandedAlgo(null); }} style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "10px",
+          width: "100%",
+          padding: "12px 20px",
+          background: activeEngine === i ? eng.color + "14" : "transparent",
+          border: "none",
+          borderLeft: `3px solid ${activeEngine === i ? eng.color : "transparent"}`,
+          color: activeEngine === i ? eng.color : "#555",
+          cursor: "pointer",
+          textAlign: "left",
+          fontSize: "11px",
+          letterSpacing: "0.5px",
+          transition: "all 0.15s"
+        }}>
+          <span style={{ fontSize: "16px" }}>{eng.icon}</span>
+          <span style={{ lineHeight: 1.3 }}>{eng.engine}</span>
+        </button>
+      ))}
+    </div>
+
+    {/* Main Content */}
+    <div style={{ flex: 1, padding: "24px 32px", overflowY: "auto" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "24px" }}>
+        <span style={{ fontSize: "24px" }}>{engine.icon}</span>
+        <h2 style={{ margin: 0, fontSize: "20px", color: engine.color }}>{engine.engine} Engine</h2>
+        <span style={{ fontSize: "12px", color: "#444", marginLeft: "auto" }}>{filteredAlgos.length} algorithms</span>
+      </div>
+
+      <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+        {filteredAlgos.map((algo, i) => (
+          <div key={i} style={{
+            border: `1px solid ${expandedAlgo === i ? engine.color + "44" : "#1E1E2E"}`,
+            borderRadius: "8px",
+            background: expandedAlgo === i ? "#0F0F1A" : "#0C0C14",
+            overflow: "hidden",
+            transition: "all 0.2s"
+          }}>
+            {/* Algo Header */}
+            <button onClick={() => setExpandedAlgo(expandedAlgo === i ? null : i)} style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "12px",
+              width: "100%",
+              padding: "16px 20px",
+              background: "transparent",
+              border: "none",
+              cursor: "pointer",
+              textAlign: "left",
+              color: "#E0E0E0"
+            }}>
+              <div style={{ flex: 1 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+                  <span style={{ fontSize: "14px", fontWeight: "700", color: "#FFF" }}>{algo.name}</span>
+                  <span style={{
+                    padding: "2px 8px",
+                    borderRadius: "3px",
+                    fontSize: "10px",
+                    background: (tierColors[algo.tier] || "#444") + "22",
+                    color: tierColors[algo.tier] || "#888",
+                    border: `1px solid ${(tierColors[algo.tier] || "#444")}44`,
+                    letterSpacing: "0.5px"
+                  }}>{algo.tier}</span>
+                  <span style={{
+                    padding: "2px 8px",
+                    borderRadius: "3px",
+                    fontSize: "10px",
+                    background: engine.color + "11",
+                    color: engine.color + "99",
+                    border: `1px solid ${engine.color}22`
+                  }}>{algo.tag}</span>
+                </div>
+              </div>
+              <span style={{ color: "#444", fontSize: "16px", transform: expandedAlgo === i ? "rotate(90deg)" : "none", transition: "0.2s" }}>▶</span>
+            </button>
+
+            {/* Expanded Content */}
+            {expandedAlgo === i && (
+              <div style={{ padding: "0 20px 20px", borderTop: `1px solid ${engine.color}22` }}>
+                {/* Science */}
+                <div style={{ marginTop: "16px" }}>
+                  <div style={{ fontSize: "10px", color: "#444", letterSpacing: "2px", marginBottom: "6px" }}>THE SCIENCE</div>
+                  <p style={{ margin: 0, fontSize: "13px", color: "#AAA", lineHeight: 1.7 }}>{algo.science}</p>
+                </div>
+
+                {/* Logic */}
+                <div style={{ marginTop: "16px" }}>
+                  <div style={{ fontSize: "10px", color: "#444", letterSpacing: "2px", marginBottom: "6px" }}>PSEUDOCODE / LOGIC</div>
+                  <pre style={{
+                    margin: 0,
+                    padding: "16px",
+                    background: "#06060C",
+                    borderRadius: "6px",
+                    border: "1px solid #1A1A28",
+                    fontSize: "11px",
+                    color: engine.color,
+                    overflowX: "auto",
+                    lineHeight: 1.8,
+                    whiteSpace: "pre-wrap",
+                    wordBreak: "break-word"
+                  }}>{algo.logic}</pre>
+                </div>
+
+                {/* I/O */}
+                <div style={{ display: "flex", gap: "16px", marginTop: "16px", flexWrap: "wrap" }}>
+                  <div style={{ flex: 1, minWidth: "200px" }}>
+                    <div style={{ fontSize: "10px", color: "#444", letterSpacing: "2px", marginBottom: "6px" }}>INPUTS</div>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                      {algo.inputs.map((inp, j) => (
+                        <span key={j} style={{
+                          padding: "3px 10px",
+                          background: "#111118",
+                          border: "1px solid #222",
+                          borderRadius: "4px",
+                          fontSize: "11px",
+                          color: "#888",
+                          fontFamily: "monospace"
+                        }}>{inp}</span>
+                      ))}
+                    </div>
+                  </div>
+                  <div style={{ flex: 1, minWidth: "200px" }}>
+                    <div style={{ fontSize: "10px", color: "#444", letterSpacing: "2px", marginBottom: "6px" }}>OUTPUTS</div>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                      {algo.outputs.map((out, j) => (
+                        <span key={j} style={{
+                          padding: "3px 10px",
+                          background: engine.color + "0A",
+                          border: `1px solid ${engine.color}33`,
+                          borderRadius: "4px",
+                          fontSize: "11px",
+                          color: engine.color + "CC",
+                          fontFamily: "monospace"
+                        }}>{out}</span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  </div>
+</div>
+```
+
+);
+}
