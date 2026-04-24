@@ -1990,9 +1990,8 @@ export async function registerRoutes(
     };
     const tdee = Math.round(bmr * (activityMultipliers[activityLevel] || 1.55));
 
-    // Aggressiveness 1-5 maps to caloric offsets.
-    // Level 3 = default moderate = same as original hardcoded values.
-    const fatLossOffsets = [-200, -350, -500, -750, -1000];
+    // Aggressiveness 1-5 maps to caloric offsets (matches client goal-projection.ts).
+    const fatLossOffsets = [-250, -500, -750, -1000, -1250];
     const muscleGainOffsets = [100, 200, 300, 400, 500];
     const level = Math.max(1, Math.min(5, aggressiveness ?? 3)) - 1; // 0-indexed
 

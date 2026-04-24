@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetFooter } from "@/components/ui/sheet";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useLocation } from "wouter";
@@ -13,7 +14,7 @@ import { useSubscription, getTierLabel, getTierColor } from "@/hooks/use-subscri
 import { C, Ic, Label as VLabel, Num, ThinBar, Dots, tint } from "@/lib/volt";
 import GoalSliders, { type GoalSlidersValue } from "@/components/onboarding/GoalSliders";
 import { computeProjection, GOAL_SUB_TYPE_META, AGGRESSIVENESS_LABELS, type GoalSubType } from "@/lib/goal-projection";
-import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
+import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from "recharts";
 
 interface UserProfile {
   id: number;
@@ -212,18 +213,26 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
 
   const handleNext = () => {
     if (step === 4) {
-      // Sync goalType from slider selection before calc
       const activeGoalType = goalSliders.goalType || GOAL_SUB_TYPE_META[goalSliders.goalSubType].baseGoalType;
       setGoalType(activeGoalType);
+      const wt = parseFloat(weight);
+      // Convert amount-based goalTargetValue to an absolute targetWeightLb for macro calc
+      let computedTargetWeightLb: number | undefined;
+      const tv = goalSliders.goalTargetValue;
+      if (tv != null) {
+        if (goalSliders.goalSubType === "lose_weight") computedTargetWeightLb = wt - tv;
+        else if (goalSliders.goalSubType === "gain_muscle") computedTargetWeightLb = wt + tv;
+      }
+      computedTargetWeightLb = computedTargetWeightLb ?? (targetWeight ? parseFloat(targetWeight) : undefined);
       calcMutation.mutate({
         sex,
         age: parseInt(age),
         heightInches,
-        currentWeightLb: parseFloat(weight),
+        currentWeightLb: wt,
         bodyFatPercent: bodyFat ? parseFloat(bodyFat) : undefined,
         activityLevel,
         goalType: activeGoalType,
-        targetWeightLb: goalSliders.goalTargetValue ?? (targetWeight ? parseFloat(targetWeight) : undefined),
+        targetWeightLb: computedTargetWeightLb,
         aggressiveness: goalSliders.goalAggressiveness,
       });
     } else {
@@ -236,6 +245,13 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
     const wt = parseFloat(weight);
     const bf = bodyFat ? parseFloat(bodyFat) : undefined;
     const leanMass = (wt && bf) ? +(wt * (1 - bf / 100)).toFixed(1) : undefined;
+    const tv = goalSliders.goalTargetValue;
+    let computedTargetWeightLb: number | undefined;
+    if (tv != null) {
+      if (goalSliders.goalSubType === "lose_weight") computedTargetWeightLb = wt - tv;
+      else if (goalSliders.goalSubType === "gain_muscle") computedTargetWeightLb = wt + tv;
+    }
+    computedTargetWeightLb = computedTargetWeightLb ?? (targetWeight ? parseFloat(targetWeight) : undefined);
     saveMutation.mutate({
       name: name.trim(),
       age: parseInt(age),
@@ -246,7 +262,7 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
       activityLevel,
       pathway: pathway || null,
       goalType: goalSliders.goalType || goalType,
-      targetWeightLb: goalSliders.goalTargetValue ?? (targetWeight ? parseFloat(targetWeight) : undefined),
+      targetWeightLb: computedTargetWeightLb,
       recommendedCalories: macroResult.calories,
       recommendedProteinG: macroResult.proteinG,
       recommendedCarbsG: macroResult.carbsG,
@@ -1149,29 +1165,44 @@ function GoalCard({ profile, latestBody }: { profile: UserProfile; latestBody: a
 
   const meta = GOAL_SUB_TYPE_META[goalSubType];
 
+  // startingWeightLb is Day 0 snapshot; fall back to profile.currentWeightLb then live weight
+  const startW = profile.startingWeightLb ?? profile.currentWeightLb ?? currentWeightLb;
+
   const projection = useMemo(() => {
-    if (!profile.goalTargetValue && !profile.targetWeightLb) return null;
+    if (!profile.goalTargetValue) return null;
     return computeProjection({
       goalSubType,
       aggressiveness: profile.goalAggressiveness ?? 3,
-      currentWeightLb,
-      targetValue: profile.goalTargetValue ?? profile.targetWeightLb ?? currentWeightLb,
+      startingWeightLb: startW,
+      startingBodyFatPercent: profile.startingBodyFatPercent ?? bodyFatPercent,
+      targetValue: profile.goalTargetValue,
       targetDate: profile.goalTargetDate ? new Date(profile.goalTargetDate) : null,
-      bodyFatPercent,
     });
-  }, [profile, currentWeightLb, bodyFatPercent, goalSubType]);
+  }, [profile, startW, bodyFatPercent, goalSubType]);
 
-  // Progress toward target based on starting weight
-  const startW = profile.startingWeightLb || profile.currentWeightLb || currentWeightLb;
-  const targetV = profile.goalTargetValue ?? profile.targetWeightLb;
+  // Chart data: map projection points → named series
+  const chartPts = useMemo(() => projection?.points.map(p => ({
+    name: p.week === 0 ? "Now" : `W${p.week}`,
+    weight: p.weightLb,
+    lean: p.leanMassLb,
+    fat: p.fatMassLb,
+  })) ?? [], [projection]);
+
+  // Progress: uses goalTargetValue as amount (lbs to lose/gain)
+  const targetV = profile.goalTargetValue;
   const progress = useMemo(() => {
     if (!targetV) return null;
-    const totalDiff = Math.abs(targetV - startW);
-    if (totalDiff === 0) return 100;
-    const moved = Math.abs(currentWeightLb - startW);
-    const dir = (targetV < startW) ? (currentWeightLb <= startW ? moved : 0) : (currentWeightLb >= startW ? moved : 0);
-    return Math.min(100, Math.round((dir / totalDiff) * 100));
-  }, [startW, targetV, currentWeightLb]);
+    // For lose_weight: measure movement toward startW - targetV (i.e. lbs lost)
+    if (goalSubType === "lose_weight") {
+      const lostSoFar = Math.max(0, startW - currentWeightLb);
+      return Math.min(100, Math.round((lostSoFar / targetV) * 100));
+    }
+    if (goalSubType === "gain_muscle") {
+      const gainedSoFar = Math.max(0, currentWeightLb - startW);
+      return Math.min(100, Math.round((gainedSoFar / targetV) * 100));
+    }
+    return null;
+  }, [startW, targetV, currentWeightLb, goalSubType]);
 
   const aggrLabel = profile.goalAggressiveness ? AGGRESSIVENESS_LABELS[profile.goalAggressiveness - 1] : null;
   const AGGR_COLORS = [C.emerald, C.emerald, C.amber, C.amber, C.crimson];
@@ -1220,17 +1251,32 @@ function GoalCard({ profile, latestBody }: { profile: UserProfile; latestBody: a
             <div style={{ color: C.t4, fontSize: 9, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif", marginBottom: 4 }}>Current</div>
             <div data-testid="text-goal-current-weight" style={{ color: C.t1, fontSize: 15, fontWeight: 700, fontFamily: "'DM Sans',sans-serif", fontVariantNumeric: "tabular-nums" }}>{currentWeightLb} lb</div>
           </div>
-          {targetV && (
-            <div style={{ background: C.ink2, padding: 10, textAlign: "center" }}>
+          {targetV != null && (
+            <div style={{ background: tint(C.volt, 6), padding: 10, textAlign: "center" }}>
               <div style={{ color: C.t4, fontSize: 9, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif", marginBottom: 4 }}>Target</div>
               <div data-testid="text-goal-target" style={{ color: C.volt, fontSize: 15, fontWeight: 700, fontFamily: "'DM Sans',sans-serif", fontVariantNumeric: "tabular-nums" }}>{targetV} {meta.unit}</div>
             </div>
           )}
-          {aggrLabel && (
-            <div style={{ background: C.ink2, padding: 10, textAlign: "center" }}>
-              <div style={{ color: C.t4, fontSize: 9, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif", marginBottom: 4 }}>Pace</div>
-              <div data-testid="text-goal-aggressiveness" style={{ color: aggrColor, fontSize: 12, fontWeight: 700, fontFamily: "'DM Sans',sans-serif" }}>{aggrLabel}</div>
+          <div style={{ background: C.ink2, padding: 10, textAlign: "center" }}>
+            <div style={{ color: C.t4, fontSize: 9, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif", marginBottom: 4 }}>ETA</div>
+            <div data-testid="text-goal-eta" style={{ color: C.t2, fontSize: 12, fontWeight: 700, fontFamily: "'DM Sans',sans-serif" }}>
+              {projection ? `${projection.weeksNeeded}w` : "—"}
             </div>
+          </div>
+        </div>
+
+        {/* Countdown + pace */}
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 10, color: C.t4, fontFamily: "'DM Sans',sans-serif", marginBottom: 10 }}>
+          {projection?.weeksNeeded != null && (
+            <span data-testid="text-goal-countdown" style={{ color: C.t3 }}>
+              {projection.weeksNeeded} week{projection.weeksNeeded !== 1 ? "s" : ""} remaining
+            </span>
+          )}
+          {aggrLabel && (
+            <span data-testid="text-goal-aggressiveness" style={{ color: aggrColor, fontWeight: 700 }}>{aggrLabel}</span>
+          )}
+          {projection && !projection.isAchievable && (
+            <span style={{ color: C.amber }}>⚠ Pace mismatch</span>
           )}
         </div>
 
@@ -1240,7 +1286,7 @@ function GoalCard({ profile, latestBody }: { profile: UserProfile; latestBody: a
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: C.t4, fontFamily: "'DM Sans',sans-serif", marginBottom: 6 }}>
               <span>Start: {startW} lb</span>
               <span data-testid="text-goal-progress">{progress}% to goal</span>
-              <span>Target: {targetV} {meta.unit}</span>
+              {targetV != null && <span>Goal: {targetV} {meta.unit}</span>}
             </div>
             <div data-testid="progress-goal">
               <ThinBar pct={progress / 100} color={C.volt} h={4} />
@@ -1248,73 +1294,39 @@ function GoalCard({ profile, latestBody }: { profile: UserProfile; latestBody: a
           </div>
         )}
 
-        {/* Target date + ETA */}
-        {(profile.goalTargetDate || projection?.estimatedArrivalDate) && (
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: C.t4, fontFamily: "'DM Sans',sans-serif", marginBottom: 10 }}>
-            {profile.goalTargetDate && (
-              <span>📅 Target: {new Date(profile.goalTargetDate).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</span>
-            )}
-            {!profile.goalTargetDate && projection?.estimatedArrivalDate && (
-              <span>~{projection.weeksNeeded}w to goal ({new Date(projection.estimatedArrivalDate).toLocaleDateString(undefined, { month: "short", year: "numeric" })})</span>
-            )}
-            {projection && !projection.isAchievable && (
-              <span style={{ color: C.amber }}>⚠ Pace mismatch</span>
-            )}
-          </div>
-        )}
-
-        {/* Mini projection chart */}
-        {projection && projection.points.length > 2 && (
-          <ResponsiveContainer width="100%" height={72}>
-            <AreaChart data={projection.points} margin={{ top: 2, right: 2, left: -32, bottom: 0 }}>
-              <defs>
-                <linearGradient id="gcw" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="var(--volt)" stopOpacity={0.2} />
-                  <stop offset="95%" stopColor="var(--volt)" stopOpacity={0} />
-                </linearGradient>
-              </defs>
-              <XAxis dataKey="weekLabel" tick={{ fill: "var(--t4)", fontSize: 8 }} tickLine={false} axisLine={false} />
+        {/* Mini projection chart (weight, lean, fat curves) */}
+        {chartPts.length > 2 && (
+          <ResponsiveContainer width="100%" height={80}>
+            <LineChart data={chartPts} margin={{ top: 2, right: 4, left: -28, bottom: 0 }}>
+              <XAxis dataKey="name" tick={{ fill: "var(--t4)", fontSize: 8 }} tickLine={false} axisLine={false} interval="preserveStartEnd" />
               <YAxis domain={["auto", "auto"]} tick={{ fill: "var(--t4)", fontSize: 8 }} tickLine={false} axisLine={false} />
               <Tooltip
-                contentStyle={{ background: "var(--ink-2)", border: "1px solid var(--seam)", fontSize: 10, fontFamily: "'DM Sans',sans-serif" }}
+                contentStyle={{ background: "var(--ink-2)", border: "1px solid var(--seam)", fontSize: 9, fontFamily: "'DM Sans',sans-serif" }}
                 itemStyle={{ color: "var(--t1)" }}
-                formatter={(v: number) => [`${v} lb`, ""]}
               />
-              <Area type="monotone" dataKey="weight" stroke="var(--volt)" strokeWidth={1.5} fill="url(#gcw)" dot={false} />
-            </AreaChart>
+              <Line type="monotone" dataKey="weight" stroke="var(--sapphire)" strokeWidth={1.5} dot={false} name="Weight (lb)" />
+              <Line type="monotone" dataKey="lean" stroke="var(--volt)" strokeWidth={1.5} dot={false} name="Lean (lb)" />
+              <Line type="monotone" dataKey="fat" stroke="var(--amber)" strokeWidth={1} dot={false} name="Fat (lb)" />
+            </LineChart>
           </ResponsiveContainer>
         )}
       </div>
 
-      {/* Edit Sheet */}
-      {editOpen && (
-        <div style={{
-          position: "fixed", inset: 0, zIndex: 100, display: "flex", flexDirection: "column",
-          background: "rgba(0,0,0,0.7)",
-        }} onClick={() => setEditOpen(false)}>
-          <div
-            style={{
-              marginTop: "auto", background: C.ink, borderTop: `2px solid ${C.volt}`,
-              padding: "20px 20px 48px", maxHeight: "85vh", overflowY: "auto",
-            }}
-            onClick={e => e.stopPropagation()}
-          >
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
-              <span style={{ color: C.t1, fontSize: 16, fontWeight: 700, fontFamily: "'Rajdhani',sans-serif", letterSpacing: 0.5 }}>Edit Goal</span>
-              <button
-                onClick={() => setEditOpen(false)}
-                data-testid="button-close-goal-edit"
-                style={{ background: "transparent", border: "none", cursor: "pointer" }}
-              >
-                <Ic n="close" sz={18} col={C.t4} />
-              </button>
-            </div>
+      {/* Edit Goal — Shadcn Sheet */}
+      <Sheet open={editOpen} onOpenChange={setEditOpen}>
+        <SheetContent side="bottom" className="max-h-[88vh] overflow-y-auto" style={{ background: "var(--ink)", borderTop: `2px solid var(--volt)` }}>
+          <SheetHeader>
+            <SheetTitle style={{ color: "var(--t1)", fontFamily: "'Rajdhani',sans-serif", fontSize: 16, letterSpacing: 0.5 }}>Edit Goal</SheetTitle>
+          </SheetHeader>
+          <div style={{ paddingTop: 16, paddingBottom: 8 }}>
             <GoalSliders
               currentWeightLb={currentWeightLb}
               bodyFatPercent={bodyFatPercent}
               value={editGoal}
               onChange={setEditGoal}
             />
+          </div>
+          <SheetFooter>
             <button
               onClick={() => saveMutation.mutate({
                 ...profile,
@@ -1333,11 +1345,11 @@ function GoalCard({ profile, latestBody }: { profile: UserProfile; latestBody: a
                 fontFamily: "'DM Sans',sans-serif", opacity: saveMutation.isPending ? 0.7 : 1,
               }}
             >
-              {saveMutation.isPending ? "Saving..." : "Save Goal"}
+                {saveMutation.isPending ? "Saving..." : "Save Goal"}
             </button>
-          </div>
-        </div>
-      )}
+          </SheetFooter>
+        </SheetContent>
+      </Sheet>
     </>
   );
 }

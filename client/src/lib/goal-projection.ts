@@ -1,5 +1,5 @@
 // VOLT Goal-projection engine (pure utility — no side effects).
-// Used by GoalSliders.tsx and the dashboard Goals widget.
+// Used by GoalSliders.tsx (onboarding) and dashboard Goals widget.
 
 export type GoalSubType =
   | "lose_weight"
@@ -8,145 +8,169 @@ export type GoalSubType =
   | "recomp"
   | "maintain";
 
-// Weekly caloric offsets for each aggressiveness level 1-5.
-const FAT_LOSS_OFFSETS = [-200, -350, -500, -750, -1000] as const;
-const MUSCLE_GAIN_OFFSETS = [100, 200, 300, 400, 500] as const;
+// ─── Caloric offsets per aggressiveness level (1-5) ───────────────────────────
+// Fat loss offsets (kcal/day below TDEE), muscle gain surpluses
+export const FAT_LOSS_OFFSETS = [-250, -500, -750, -1000, -1250] as const;
+export const MUSCLE_GAIN_OFFSETS = [100, 200, 300, 400, 500] as const;
 
-// lbs per week expected at each caloric offset (3500 kcal ≈ 1 lb fat).
-function weeklyLbsChange(caloricOffset: number): number {
-  return caloricOffset / 3500;
+// Lean-mass monthly gain ceiling by aggressiveness (lbs/month, realistic natty)
+const LEAN_CEILING_MONTHLY = [0.25, 0.5, 0.75, 1.0, 1.25] as const;
+
+// Aggressiveness human labels + caloric offset description
+export const AGGRESSIVENESS_META: { label: string; description: string }[] = [
+  { label: "Gradual",     description: "−250 kcal/day deficit · slowest, easiest to maintain" },
+  { label: "Sustainable", description: "−500 kcal/day deficit · recommended for most people" },
+  { label: "Moderate",    description: "−750 kcal/day deficit · faster results, some hunger" },
+  { label: "Challenging", description: "−1000 kcal/day deficit · aggressive, monitor energy" },
+  { label: "Aggressive",  description: "−1250 kcal/day deficit · fastest, hardest to sustain" },
+];
+export const AGGRESSIVENESS_LABELS = AGGRESSIVENESS_META.map(m => m.label);
+
+export function describeAggressiveness(level: number): { label: string; description: string } {
+  const idx = Math.max(0, Math.min(4, level - 1));
+  return AGGRESSIVENESS_META[idx];
 }
 
+// ─── Projection point ─────────────────────────────────────────────────────────
 export interface ProjectionPoint {
-  weekLabel: string;
-  weight: number;
-  bodyFatPct: number | null;
-  leanMassLb: number | null;
+  week: number;
+  date: Date;
+  weightLb: number;
+  leanMassLb: number;
+  fatMassLb: number;
 }
 
 export interface ProjectionInput {
   goalSubType: GoalSubType;
-  aggressiveness: number; // 1-5
-  currentWeightLb: number;
-  targetValue: number;       // lbs OR body-fat % depending on goalSubType
-  targetDate: Date | null;
-  bodyFatPercent?: number | null;
+  aggressiveness: number;         // 1–5
+  startingWeightLb: number;
+  startingBodyFatPercent?: number | null; // used for BF% goal and lean mass derivation
+  targetValue: number;            // lbs to lose/gain, or target BF%; ignored for recomp/maintain
+  targetDate?: Date | null;
+  tdee?: number | null;           // used when available; otherwise estimated from weight
+  weeksOverride?: number;         // for display when targetDate not set
 }
 
 export interface ProjectionResult {
-  weeksNeeded: number;
-  weeklyChange: number; // lbs / week (negative for loss)
-  estimatedArrivalDate: Date | null;
   points: ProjectionPoint[];
+  weeksNeeded: number;
+  estimatedArrivalDate: Date | null;
+  weeklyWeightChange: number;
+  weeklyLeanChange: number;
   isAchievable: boolean;
   warningMsg: string | null;
 }
 
 export function computeProjection(input: ProjectionInput): ProjectionResult {
-  const { goalSubType, aggressiveness, currentWeightLb, targetValue, targetDate, bodyFatPercent } = input;
+  const {
+    goalSubType, aggressiveness,
+    startingWeightLb, startingBodyFatPercent,
+    targetValue, targetDate, weeksOverride,
+  } = input;
+
   const lvl = Math.max(1, Math.min(5, aggressiveness)) - 1; // 0-indexed
 
-  let weeklyWeightChange = 0;
+  // Derive starting body composition
+  const startBfPct = startingBodyFatPercent ?? 20;
+  const startLeanLb = startingWeightLb * (1 - startBfPct / 100);
+  const startFatLb  = startingWeightLb - startLeanLb;
+
+  // Weekly kcal offset → weekly weight change (fat only, 3500 kcal/lb)
+  const fatOffsetKcal = FAT_LOSS_OFFSETS[lvl];    // negative (deficit)
+  const muscleOffsetKcal = MUSCLE_GAIN_OFFSETS[lvl]; // positive (surplus)
+  const weeklyFatLoss = -fatOffsetKcal / 3500;     // lbs/wk (positive = fat lost)
+  const weeklyFatGain = muscleOffsetKcal / 3500 * 0.3; // ~30% of surplus → fat on bulk
+
+  // Lean mass weekly gain ceiling (based on aggressiveness)
+  const leanCeilingMonthly = LEAN_CEILING_MONTHLY[lvl];
+  const leanCeilingWeekly  = leanCeilingMonthly / 4.33;
+
   let weeksNeeded = 0;
+  let isAchievable = true;
   let warningMsg: string | null = null;
 
+  // Compute target and weeks needed
   if (goalSubType === "lose_weight") {
-    const offset = FAT_LOSS_OFFSETS[lvl];
-    weeklyWeightChange = weeklyLbsChange(offset);
-    const lbsToLose = currentWeightLb - targetValue;
-    if (lbsToLose <= 0) {
-      return nullProjection(currentWeightLb, bodyFatPercent);
-    }
-    weeksNeeded = Math.ceil(Math.abs(lbsToLose / weeklyWeightChange));
-    if (weeksNeeded > 104) {
-      warningMsg = "This timeline exceeds 2 years. Consider adjusting your target.";
-      weeksNeeded = 104;
-    }
-
+    weeksNeeded = Math.ceil(targetValue / weeklyFatLoss);
+    if (weeksNeeded > 104) { warningMsg = "This would take over 2 years. Raise aggressiveness or lower your target."; weeksNeeded = 104; }
   } else if (goalSubType === "lose_fat_percent") {
-    const offset = FAT_LOSS_OFFSETS[lvl];
-    weeklyWeightChange = weeklyLbsChange(offset);
-    if (!bodyFatPercent || targetValue <= 0) {
-      return nullProjection(currentWeightLb, bodyFatPercent);
-    }
-    const bfDiff = bodyFatPercent - targetValue;
-    const lbsToLose = currentWeightLb * (bfDiff / 100);
-    if (lbsToLose <= 0) {
-      return nullProjection(currentWeightLb, bodyFatPercent);
-    }
-    weeksNeeded = Math.ceil(Math.abs(lbsToLose / weeklyWeightChange));
-    if (weeksNeeded > 104) {
-      warningMsg = "This timeline exceeds 2 years. Consider adjusting your target.";
-      weeksNeeded = 104;
-    }
-
+    // Target lbs of fat to lose to reach target BF%
+    // leanLb stays constant; fatLb must drop so fat/(fat+lean) = targetBfPct/100
+    const targetBfPct = targetValue;
+    const targetFatLb = (targetBfPct / (100 - targetBfPct)) * startLeanLb;
+    const fatToLose = Math.max(0, startFatLb - targetFatLb);
+    weeksNeeded = Math.ceil(fatToLose / weeklyFatLoss);
+    if (weeksNeeded > 104) { warningMsg = "This would take over 2 years. Raise aggressiveness or lower your target."; weeksNeeded = 104; }
   } else if (goalSubType === "gain_muscle") {
-    const offset = MUSCLE_GAIN_OFFSETS[lvl];
-    weeklyWeightChange = weeklyLbsChange(offset);
-    const lbsToGain = targetValue - currentWeightLb;
-    if (lbsToGain <= 0) {
-      return nullProjection(currentWeightLb, bodyFatPercent);
-    }
-    weeksNeeded = Math.ceil(Math.abs(lbsToGain / weeklyWeightChange));
-    if (weeksNeeded > 156) {
-      warningMsg = "This timeline exceeds 3 years. Consider adjusting your target.";
-      weeksNeeded = 156;
-    }
-
+    weeksNeeded = Math.ceil(targetValue / leanCeilingWeekly);
+    if (weeksNeeded > 156) { warningMsg = "This would take over 3 years. Raise aggressiveness or lower your target."; weeksNeeded = 156; }
   } else {
-    // recomp / maintain — flat line
-    weeksNeeded = targetDate
-      ? Math.max(4, Math.ceil((targetDate.getTime() - Date.now()) / (7 * 24 * 3600 * 1000)))
-      : 12;
-    weeklyWeightChange = 0;
+    // recomp / maintain — 12-week default or until target date
+    weeksNeeded = weeksOverride ?? 12;
   }
 
-  // If there's a deadline, override weeksNeeded and warn if unachievable.
-  let isAchievable = true;
+  // If there's a deadline override
   if (targetDate) {
     const weeksUntilDate = Math.max(1, Math.ceil((targetDate.getTime() - Date.now()) / (7 * 24 * 3600 * 1000)));
     if (weeksUntilDate < weeksNeeded) {
-      warningMsg = `At this pace you'll need ~${weeksNeeded}w — your date is ${weeksUntilDate}w away. Raise aggressiveness or adjust target.`;
+      warningMsg = `At this pace you'll need ~${weeksNeeded} weeks — your deadline is only ${weeksUntilDate} weeks away. Raise aggressiveness or adjust your target.`;
       isAchievable = false;
     }
     weeksNeeded = weeksUntilDate;
   }
 
-  // Cap display at 52 weeks max.
+  // Cap at 52 weeks for display, build points
   const displayWeeks = Math.min(weeksNeeded, 52);
-  const step = Math.max(1, Math.floor(displayWeeks / 12));
+  const now = new Date();
   const points: ProjectionPoint[] = [];
+
+  let wt = startingWeightLb;
+  let lean = startLeanLb;
+  let fat  = startFatLb;
+
+  const step = Math.max(1, Math.floor(displayWeeks / 16));
   for (let w = 0; w <= displayWeeks; w += step) {
-    const wt = +(currentWeightLb + weeklyWeightChange * w).toFixed(1);
-    const bf = bodyFatPercent != null
-      ? +Math.max(4, bodyFatPercent - (Math.abs(weeklyWeightChange) * w) / currentWeightLb * 100).toFixed(1)
-      : null;
-    const lean = (wt != null && bf != null) ? +(wt * (1 - bf / 100)).toFixed(1) : null;
-    points.push({ weekLabel: w === 0 ? "Now" : `W${w}`, weight: wt, bodyFatPct: bf, leanMassLb: lean });
+    if (w === 0) {
+      points.push({ week: 0, date: now, weightLb: +wt.toFixed(1), leanMassLb: +lean.toFixed(1), fatMassLb: +fat.toFixed(1) });
+      continue;
+    }
+    // Advance by `step` weeks at a time
+    for (let s = 0; s < step; s++) {
+      if (goalSubType === "lose_weight" || goalSubType === "lose_fat_percent") {
+        fat  = Math.max(0, fat - weeklyFatLoss);
+        wt   = lean + fat;
+      } else if (goalSubType === "gain_muscle") {
+        lean = lean + leanCeilingWeekly;
+        fat  = fat + weeklyFatGain;
+        wt   = lean + fat;
+      } else {
+        // recomp: very slight fat↓ lean↑ at moderate rate
+        fat  = Math.max(0, fat - 0.05);
+        lean = lean + 0.05;
+      }
+    }
+    const d = new Date(now.getTime() + w * 7 * 24 * 3600 * 1000);
+    points.push({ week: w, date: d, weightLb: +wt.toFixed(1), leanMassLb: +lean.toFixed(1), fatMassLb: +fat.toFixed(1) });
   }
 
   const estimatedArrivalDate = new Date(Date.now() + weeksNeeded * 7 * 24 * 3600 * 1000);
 
-  return { weeksNeeded, weeklyChange: weeklyWeightChange, estimatedArrivalDate, points, isAchievable, warningMsg };
-}
-
-function nullProjection(weight: number, bf?: number | null): ProjectionResult {
   return {
-    weeksNeeded: 0,
-    weeklyChange: 0,
-    estimatedArrivalDate: null,
-    points: [{ weekLabel: "Now", weight, bodyFatPct: bf ?? null, leanMassLb: null }],
-    isAchievable: true,
-    warningMsg: null,
+    points,
+    weeksNeeded,
+    estimatedArrivalDate,
+    weeklyWeightChange: goalSubType === "gain_muscle" ? leanCeilingWeekly : -weeklyFatLoss,
+    weeklyLeanChange: leanCeilingWeekly,
+    isAchievable,
+    warningMsg,
   };
 }
 
-export const GOAL_SUB_TYPE_META: Record<GoalSubType, { label: string; baseGoalType: string; unit: string; icon: string }> = {
-  lose_weight:      { label: "Lose Weight",    baseGoalType: "lose_fat",     unit: "lb",  icon: "drop" },
-  lose_fat_percent: { label: "Lower Body Fat", baseGoalType: "lose_fat",     unit: "% BF", icon: "activity" },
-  gain_muscle:      { label: "Gain Muscle",    baseGoalType: "gain_muscle",  unit: "lb",  icon: "bolt" },
-  recomp:           { label: "Body Recomp",    baseGoalType: "recomp",       unit: "",    icon: "trend" },
-  maintain:         { label: "Maintain",       baseGoalType: "maintain",     unit: "",    icon: "bar" },
+// ─── Goal sub-type metadata ────────────────────────────────────────────────────
+export const GOAL_SUB_TYPE_META: Record<GoalSubType, { label: string; baseGoalType: string; unit: string; icon: string; amountLabel: string }> = {
+  lose_weight:      { label: "Lose Weight",    baseGoalType: "lose_fat",    unit: "lbs to lose",   icon: "drop",     amountLabel: "Pounds to lose" },
+  lose_fat_percent: { label: "Lower Body Fat", baseGoalType: "lose_fat",    unit: "% target BF",   icon: "activity", amountLabel: "Target body fat %" },
+  gain_muscle:      { label: "Gain Lean Muscle", baseGoalType: "gain_muscle", unit: "lbs to gain",  icon: "bolt",     amountLabel: "Lbs of lean mass to gain" },
+  recomp:           { label: "Body Recomp",    baseGoalType: "recomp",      unit: "",              icon: "trend",    amountLabel: "" },
+  maintain:         { label: "Maintain",       baseGoalType: "maintain",    unit: "",              icon: "bar",      amountLabel: "" },
 };
-
-export const AGGRESSIVENESS_LABELS = ["Gradual", "Sustainable", "Moderate", "Challenging", "Aggressive"];

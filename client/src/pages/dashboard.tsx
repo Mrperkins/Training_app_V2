@@ -10,7 +10,7 @@ import { VoltSlideMenu } from "@/components/volt-client-shell";
 import { WeeklyCheckinCard } from "@/components/weekly-checkin-card";
 import type { ReactNode } from "react";
 import type { PublicUser } from "@shared/models/auth";
-import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
+import { AreaChart, Area, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from "recharts";
 import { computeProjection, GOAL_SUB_TYPE_META, AGGRESSIVENESS_LABELS, type GoalSubType } from "@/lib/goal-projection";
 
 type DashboardResp = {
@@ -52,7 +52,7 @@ type NutritionLog = { calories: number; proteinG: number | null; carbsG: number 
 type DailyReadResp = { text: string; source: string };
 
 type WidgetId = "streak" | "volume" | "bio" | "body" | "nutrition" | "readiness" | "goals";
-const DEFAULT_ORDER: WidgetId[] = ["goals", "streak", "volume", "bio", "body", "nutrition", "readiness"];
+const DEFAULT_ORDER: WidgetId[] = ["streak", "goals", "volume", "bio", "body", "nutrition", "readiness"];
 
 const WIDGET_META: Record<WidgetId, { label: string; icon: string; color: string }> = {
   goals: { label: "Goal", icon: "trophy", color: C.volt },
@@ -107,6 +107,8 @@ type AggregatedData = {
     targetWeightLb: number | null;
     progress: number | null;
   };
+  rawBodyEntries: { weight: number | null; bodyFatPercent: number | null; recordedAt: string | null }[];
+  rawPRs: { exerciseId: number; name: string; weight: number; reps: number; e1rm: number; date: string | null }[];
 };
 
 function aggregate(args: {
@@ -253,6 +255,8 @@ function aggregate(args: {
         progress,
       };
     })(),
+    rawBodyEntries: (dashboard?.bodyEntries || []).slice().reverse(),
+    rawPRs: dashboard?.personalRecords || [],
   };
 }
 
@@ -611,9 +615,104 @@ function EmptyMetric({ label, cta, href }: { label: string; cta: string; href: s
   );
 }
 
+type GoalsMetric = "weight" | "bf" | "lean" | "strength";
+
 function W_Goals({ D }: { D: AggregatedData }) {
-  const { goal } = D;
+  const { goal, rawBodyEntries, rawPRs } = D;
   const [, setLocation] = useLocation();
+  const [activeMetric, setActiveMetric] = useState<GoalsMetric>("weight");
+
+  const meta = GOAL_SUB_TYPE_META[goal.goalSubType];
+  const AGGR_COLORS = [C.emerald, C.emerald, C.amber, C.amber, C.crimson];
+  const aggrColor = AGGR_COLORS[(goal.goalAggressiveness ?? 3) - 1] ?? C.volt;
+  const aggrLabel = AGGRESSIVENESS_LABELS[(goal.goalAggressiveness ?? 3) - 1] ?? "Moderate";
+
+  // Available metrics — only show if data exists
+  const hasBfData = rawBodyEntries.some(e => e.bodyFatPercent != null);
+  const hasLeanData = rawBodyEntries.some(e => e.weight != null && e.bodyFatPercent != null);
+  const hasStrength = rawPRs.length > 0;
+  const hasBodyEntries = rawBodyEntries.some(e => e.weight != null);
+
+  const availableMetrics: { id: GoalsMetric; label: string }[] = [
+    { id: "weight", label: "Weight" },
+    ...(hasBfData ? [{ id: "bf" as GoalsMetric, label: "Body Fat %" }] : []),
+    ...(hasLeanData ? [{ id: "lean" as GoalsMetric, label: "Lean Mass" }] : []),
+    ...(hasStrength ? [{ id: "strength" as GoalsMetric, label: "Strength" }] : []),
+  ];
+
+  // Ensure activeMetric is valid
+  const effectiveMetric = availableMetrics.find(m => m.id === activeMetric)
+    ? activeMetric
+    : "weight";
+
+  // Build projection points (for overlay)
+  const targetV = goal.goalTargetValue;
+  const projection = useMemo(() => {
+    if (!targetV || !goal.startingWeightLb) return null;
+    return computeProjection({
+      goalSubType: goal.goalSubType,
+      aggressiveness: goal.goalAggressiveness ?? 3,
+      startingWeightLb: goal.startingWeightLb,
+      startingBodyFatPercent: goal.bodyFatPct,
+      targetValue: targetV,
+      targetDate: goal.goalTargetDate ? new Date(goal.goalTargetDate) : null,
+    });
+  }, [goal, targetV]);
+
+  // Deadline chip
+  const weeksLeft = goal.goalTargetDate
+    ? Math.ceil((new Date(goal.goalTargetDate).getTime() - Date.now()) / (7 * 24 * 3600 * 1000))
+    : projection?.weeksNeeded ?? null;
+
+  // Build chart data by metric
+  const chartData = useMemo(() => {
+    if (effectiveMetric === "strength") {
+      // e1rm trend from top PR (most recent lift with date)
+      const prsWithDates = rawPRs.filter(p => p.date).sort((a, b) => new Date(a.date!).getTime() - new Date(b.date!).getTime());
+      return prsWithDates.map(p => ({
+        name: new Date(p.date!).toLocaleDateString(undefined, { month: "short", day: "numeric" }),
+        actual: p.e1rm,
+        projected: null as number | null,
+      }));
+    }
+    // Body metrics — combine actual entries + projected overlay
+    const projMap = new Map<number, { weightLb: number; leanMassLb: number; fatMassLb: number }>();
+    if (projection) {
+      projection.points.forEach(pt => projMap.set(pt.week, pt));
+    }
+    // Actual entries sorted oldest→newest
+    const sorted = rawBodyEntries
+      .filter(e => e.recordedAt && (effectiveMetric === "weight" ? e.weight != null : effectiveMetric === "bf" ? e.bodyFatPercent != null : e.weight != null && e.bodyFatPercent != null))
+      .slice()
+      .sort((a, b) => new Date(a.recordedAt!).getTime() - new Date(b.recordedAt!).getTime());
+
+    const actualPts = sorted.map(e => {
+      const date = new Date(e.recordedAt!);
+      const wt = e.weight ?? 0;
+      const bf = e.bodyFatPercent ?? 0;
+      const lean = wt * (1 - bf / 100);
+      const name = date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+      const actual =
+        effectiveMetric === "weight" ? (e.weight ?? null)
+        : effectiveMetric === "bf" ? (e.bodyFatPercent ?? null)
+        : lean;
+      return { name, actual, projected: null as number | null };
+    });
+
+    // Append projection points (weeks from today)
+    const projPts = (projection?.points ?? []).map(pt => {
+      const name = pt.week === 0 ? "Now" : `+${pt.week}w`;
+      const projected =
+        effectiveMetric === "weight" ? pt.weightLb
+        : effectiveMetric === "bf" ? +(pt.fatMassLb / pt.weightLb * 100).toFixed(1)
+        : pt.leanMassLb;
+      return { name, actual: null as number | null, projected };
+    });
+
+    return [...actualPts, ...projPts];
+  }, [effectiveMetric, rawBodyEntries, rawPRs, projection]);
+
+  const metricColor = effectiveMetric === "bf" ? C.amber : effectiveMetric === "lean" ? C.emerald : effectiveMetric === "strength" ? C.sapphire : C.volt;
 
   if (!goal.hasGoal) {
     return (
@@ -638,35 +737,48 @@ function W_Goals({ D }: { D: AggregatedData }) {
     );
   }
 
-  const meta = GOAL_SUB_TYPE_META[goal.goalSubType];
-  const aggrLabel = AGGRESSIVENESS_LABELS[goal.goalAggressiveness - 1];
-  const AGGR_COLORS = [C.emerald, C.emerald, C.amber, C.amber, C.crimson];
-  const aggrColor = AGGR_COLORS[goal.goalAggressiveness - 1] ?? C.volt;
-
-  const targetV = goal.goalTargetValue ?? goal.targetWeightLb;
-
-  const projection = (() => {
-    if (!targetV || !goal.currentWeightLb) return null;
-    return computeProjection({
-      goalSubType: goal.goalSubType,
-      aggressiveness: goal.goalAggressiveness,
-      currentWeightLb: goal.currentWeightLb,
-      targetValue: targetV,
-      targetDate: goal.goalTargetDate ? new Date(goal.goalTargetDate) : null,
-      bodyFatPercent: goal.bodyFatPct,
-    });
-  })();
-
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      {/* Header row */}
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      {/* Header: goal type + deadline chip + progress ring */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <Ic n={meta.icon} sz={16} col={C.volt} />
           <span style={{ color: C.t1, fontSize: 15, fontWeight: 700, fontFamily: "'Rajdhani',sans-serif", letterSpacing: 0.5 }}>
             {meta.label}
           </span>
+          {/* Deadline chip */}
+          {weeksLeft != null && (
+            <span data-testid="text-goal-deadline-chip" style={{
+              color: weeksLeft <= 4 ? C.crimson : weeksLeft <= 8 ? C.amber : C.t4,
+              fontSize: 10, fontWeight: 700, letterSpacing: 0.8,
+              fontFamily: "'DM Sans',sans-serif", padding: "2px 7px",
+              background: tint(weeksLeft <= 4 ? C.crimson : C.seam, 8),
+              border: `1px solid ${tint(weeksLeft <= 4 ? C.crimson : C.seam, 16)}`,
+            }}>
+              {weeksLeft > 0 ? `−${weeksLeft}w` : "Due"}
+            </span>
+          )}
         </div>
+        {/* Circular progress ring */}
+        <div style={{ position: "relative", width: 44, height: 44, display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <Arc
+            pct={(goal.progress ?? 0) / 100}
+            color={C.volt}
+            trackColor={tint(C.volt, 10)}
+            size={44}
+            stroke={4}
+          />
+          <span data-testid="text-widget-goal-progress" style={{
+            position: "absolute", fontSize: 9, fontWeight: 700, color: C.volt,
+            fontFamily: "'DM Sans',sans-serif", fontVariantNumeric: "tabular-nums",
+          }}>
+            {goal.progress ?? 0}%
+          </span>
+        </div>
+      </div>
+
+      {/* Aggressiveness badge */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <span style={{
           color: aggrColor, fontSize: 10, fontWeight: 700, letterSpacing: 1.2, textTransform: "uppercase",
           fontFamily: "'DM Sans',sans-serif", padding: "2px 8px",
@@ -674,68 +786,74 @@ function W_Goals({ D }: { D: AggregatedData }) {
         }}>
           {aggrLabel}
         </span>
-      </div>
-
-      {/* Stats grid */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 1, background: "var(--seam)" }}>
-        <div style={{ background: "var(--ink-2)", padding: "10px 8px", textAlign: "center" }}>
-          <div style={{ color: "var(--t4)", fontSize: 8, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif", marginBottom: 3 }}>Current</div>
-          <div data-testid="text-widget-goal-current" style={{ color: "var(--t1)", fontSize: 16, fontWeight: 700, fontFamily: "'DM Sans',sans-serif", fontVariantNumeric: "tabular-nums" }}>
-            {goal.currentWeightLb != null ? `${goal.currentWeightLb}` : "—"}
-            <span style={{ fontSize: 9, color: "var(--t4)", marginLeft: 2 }}>lb</span>
-          </div>
-        </div>
-        {targetV && (
-          <div style={{ background: tint(C.volt, 6), padding: "10px 8px", textAlign: "center" }}>
-            <div style={{ color: "var(--t4)", fontSize: 8, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif", marginBottom: 3 }}>Target</div>
-            <div data-testid="text-widget-goal-target" style={{ color: "var(--volt)", fontSize: 16, fontWeight: 700, fontFamily: "'DM Sans',sans-serif", fontVariantNumeric: "tabular-nums" }}>
-              {targetV}
-              <span style={{ fontSize: 9, color: "var(--t4)", marginLeft: 2 }}>{meta.unit}</span>
-            </div>
-          </div>
+        {targetV != null && (
+          <span style={{ color: C.t4, fontSize: 10, fontFamily: "'DM Sans',sans-serif" }}>
+            Target: <span style={{ color: C.volt, fontWeight: 700 }}>{targetV} {meta.unit}</span>
+          </span>
         )}
-        <div style={{ background: "var(--ink-2)", padding: "10px 8px", textAlign: "center" }}>
-          <div style={{ color: "var(--t4)", fontSize: 8, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif", marginBottom: 3 }}>ETA</div>
-          <div data-testid="text-widget-goal-eta" style={{ color: "var(--t2)", fontSize: 12, fontWeight: 700, fontFamily: "'DM Sans',sans-serif" }}>
-            {projection ? `${projection.weeksNeeded}w` : "—"}
-          </div>
-        </div>
       </div>
 
-      {/* Progress bar */}
-      {goal.progress !== null && (
-        <div>
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--t4)", fontFamily: "'DM Sans',sans-serif", marginBottom: 5 }}>
-            <span>Progress</span>
-            <span data-testid="text-widget-goal-progress" style={{ color: goal.progress >= 100 ? "var(--volt)" : "var(--t2)", fontWeight: 700 }}>
-              {goal.progress}%
-            </span>
-          </div>
-          <ThinBar pct={goal.progress / 100} color={C.volt} h={3} />
+      {/* Metric toggle pills */}
+      {availableMetrics.length > 1 && (
+        <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+          {availableMetrics.map(m => {
+            const active = effectiveMetric === m.id;
+            const mc = m.id === "bf" ? C.amber : m.id === "lean" ? C.emerald : m.id === "strength" ? C.sapphire : C.volt;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                data-testid={`button-metric-${m.id}`}
+                onClick={() => setActiveMetric(m.id)}
+                style={{
+                  padding: "4px 10px", fontSize: 10, fontWeight: 700, letterSpacing: 0.8,
+                  textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+                  background: active ? tint(mc, 14) : "transparent",
+                  color: active ? mc : C.t4,
+                  border: `1px solid ${active ? tint(mc, 28) : C.seam}`,
+                  cursor: "pointer",
+                }}
+              >
+                {m.label}
+              </button>
+            );
+          })}
         </div>
       )}
 
-      {/* Mini chart */}
-      {projection && projection.points.length > 3 && (
-        <ResponsiveContainer width="100%" height={60}>
-          <AreaChart data={projection.points} margin={{ top: 2, right: 2, left: -32, bottom: 0 }}>
+      {/* Chart — actual vs projected (or strength e1rm) */}
+      {effectiveMetric !== "strength" && !hasBodyEntries ? (
+        <div style={{
+          padding: "16px 8px", textAlign: "center", border: `1px solid ${C.seam}`,
+          color: C.t4, fontSize: 11, fontFamily: "'DM Sans',sans-serif",
+        }}>
+          <Ic n="bar" sz={20} col={C.t5} sx={{ display: "block", margin: "0 auto 6px" }} />
+          No data yet — log your first body measurement
+        </div>
+      ) : chartData.length > 0 ? (
+        <ResponsiveContainer width="100%" height={90}>
+          <AreaChart data={chartData} margin={{ top: 2, right: 4, left: -28, bottom: 0 }}>
             <defs>
-              <linearGradient id="gwid" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="var(--volt)" stopOpacity={0.2} />
-                <stop offset="95%" stopColor="var(--volt)" stopOpacity={0} />
+              <linearGradient id="gact" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="5%" stopColor={metricColor} stopOpacity={0.3} />
+                <stop offset="95%" stopColor={metricColor} stopOpacity={0} />
               </linearGradient>
             </defs>
-            <XAxis dataKey="weekLabel" tick={{ fill: "var(--t4)", fontSize: 7 }} tickLine={false} axisLine={false} />
+            <XAxis dataKey="name" tick={{ fill: "var(--t4)", fontSize: 7 }} tickLine={false} axisLine={false} interval="preserveStartEnd" />
             <YAxis domain={["auto", "auto"]} hide />
             <Tooltip
               contentStyle={{ background: "var(--ink-2)", border: "1px solid var(--seam)", fontSize: 9 }}
               itemStyle={{ color: "var(--t1)" }}
-              formatter={(v: number) => [`${v} lb`, ""]}
             />
-            <Area type="monotone" dataKey="weight" stroke="var(--volt)" strokeWidth={1.5} fill="url(#gwid)" dot={false} />
+            {/* Actual (area fill) */}
+            <Area type="monotone" dataKey="actual" stroke={metricColor} strokeWidth={1.5} fill="url(#gact)" dot={false} name="Actual" connectNulls={false} />
+            {/* Projected (dashed line, no fill) */}
+            {effectiveMetric !== "strength" && (
+              <Area type="monotone" dataKey="projected" stroke={metricColor} strokeWidth={1} strokeDasharray="4 3" fill="none" dot={false} name="Projected" connectNulls={false} />
+            )}
           </AreaChart>
         </ResponsiveContainer>
-      )}
+      ) : null}
 
       <button
         data-testid="button-edit-goal-widget"
