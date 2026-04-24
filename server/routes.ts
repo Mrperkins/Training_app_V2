@@ -475,6 +475,8 @@ export async function registerRoutes(
         const macroParts: string[] = [];
         if (profile.recommendedCalories) macroParts.push(`${profile.recommendedCalories} kcal`);
         if (profile.recommendedProteinG) macroParts.push(`${profile.recommendedProteinG}g protein`);
+        if (profile.recommendedCarbsG) macroParts.push(`${profile.recommendedCarbsG}g carbs`);
+        if (profile.recommendedFatG) macroParts.push(`${profile.recommendedFatG}g fat`);
         if (goalParts.length) athleteContext += `Goal: ${goalParts.join(", ")}.`;
         if (bodyParts.length) athleteContext += ` Body: ${bodyParts.join(", ")}.`;
         if (macroParts.length) athleteContext += ` Daily targets: ${macroParts.join(", ")}.`;
@@ -484,8 +486,9 @@ export async function registerRoutes(
           new Date(b.recordedAt ?? 0).getTime() - new Date(a.recordedAt ?? 0).getTime()
         )[0];
         if (latest.sleepHours) athleteContext += ` Last sleep: ${latest.sleepHours}h.`;
-        if (latest.recoveryScore) athleteContext += ` Recovery score: ${latest.recoveryScore}/10.`;
-        if (latest.stressLevel) athleteContext += ` Stress: ${latest.stressLevel}/10.`;
+        if (latest.stressLevel != null) athleteContext += ` Stress: ${latest.stressLevel}/10.`;
+        if (latest.sorenessLevel != null) athleteContext += ` Soreness: ${latest.sorenessLevel}/10.`;
+        if (latest.energy != null) athleteContext += ` Energy: ${latest.energy}/10.`;
       }
     } catch (err) {
       console.error("Failed to load athlete profile for chat context:", err);

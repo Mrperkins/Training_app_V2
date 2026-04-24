@@ -1650,6 +1650,9 @@ export default function Workout() {
             />
           )}
 
+          {/* Spacer: keeps content above the fixed "Ask VOLT anything" pill */}
+          <div style={{ height: 80 }} aria-hidden="true" />
+
           {allDone && sorted.length > 0 && (
             <>
               {!showCooldown ? (
@@ -1998,6 +2001,23 @@ interface ChatSessionContext {
   pathway?: string;
 }
 interface AvailableExercise { id: number; name: string; equipment?: string; }
+// Web Speech API — minimal typed interface since it may not be in the project's DOM lib version.
+interface SpeechRecognitionResultEvent {
+  readonly results: { readonly [index: number]: { readonly [index: number]: { readonly transcript: string } } };
+}
+interface SpeechRecognitionInstance {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onstart: (() => void) | null;
+  onend: (() => void) | null;
+  onerror: (() => void) | null;
+  onresult: ((event: SpeechRecognitionResultEvent) => void) | null;
+  start(): void;
+  abort(): void;
+}
+type SpeechRecognitionConstructor = new () => SpeechRecognitionInstance;
+
 interface SwapEventPayload {
   originalExerciseId: number;
   replacementExerciseId: number;
@@ -2030,13 +2050,15 @@ function WorkoutChatBar({
   const [isListening, setIsListening] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const recognitionRef = useRef<any>(null);
+  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const { toast } = useToast();
 
   // Detect Web Speech API support once (cross-browser, vendor-prefixed)
-  const SpeechRecognitionAPI: (new () => any) | null =
+  const SpeechRecognitionAPI: SpeechRecognitionConstructor | null =
     typeof window !== "undefined"
-      ? ((window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition ?? null)
+      ? ((window as unknown as Record<string, SpeechRecognitionConstructor>).SpeechRecognition
+          ?? (window as unknown as Record<string, SpeechRecognitionConstructor>).webkitSpeechRecognition
+          ?? null)
       : null;
   const hasSpeech = SpeechRecognitionAPI !== null;
 
@@ -2076,9 +2098,12 @@ function WorkoutChatBar({
     recognition.onstart = () => setIsListening(true);
     recognition.onend = () => { setIsListening(false); recognitionRef.current = null; };
     recognition.onerror = () => { setIsListening(false); recognitionRef.current = null; };
-    recognition.onresult = (e: any) => {
+    recognition.onresult = (e: SpeechRecognitionResultEvent) => {
       const transcript = e.results[0]?.[0]?.transcript?.trim();
-      if (transcript) send(transcript);
+      if (transcript) {
+        setInput(transcript);
+        send(transcript);
+      }
     };
     recognition.start();
   };
