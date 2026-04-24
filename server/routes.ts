@@ -26,6 +26,17 @@ import { z } from "zod";
 import { listModalities, listTests, runTest, buildZones, generateVo2Program } from "./cardio-engine";
 import { simulateCreatineSaturation, buildDailyDosesFromLogs, makeLoadingPlan, getCreatineStatus } from "./creatine-engine";
 import { computeAdaptation, type PathwayKey, PATHWAY_KEYS, PATHWAYS } from "@shared/pathways";
+import {
+  ensemble1RM,
+  calculateTDEE,
+  macroPartitioning,
+  cumulativeFatigueIndex,
+  painDecisionTree,
+  scoreExerciseSwaps,
+  goalMilestoneEngine,
+  type MesocycleGoal,
+  type SwapCandidate,
+} from "./algorithms";
 
 const updateUserProgramSchema = z.object({
   currentWeek: z.number().int().min(1).optional(),
@@ -506,8 +517,47 @@ export async function registerRoutes(
     };
 
     try {
-      const altList = availableExercises.map(e => `• ${e.name}${e.equipment ? ` (${e.equipment})` : ""}`).join("\n") || "(none provided)";
-      const system = `You are VOLT AI, an elite personal trainer assistant embedded in a live workout session. You are direct, precise, and energizing — like a knowledgeable coach standing next to the athlete. Keep responses under 3 sentences.\n\nIf the athlete asks to swap, says equipment is unavailable, or you recommend a substitute, suggest ONE specific replacement from the candidate alternatives below and append exactly the marker [[SWAP:<Exact Exercise Name>]] at the very end of your reply (must match an alternative verbatim). The marker is stripped from the displayed text and surfaced as a tap-to-apply chip.\n\nCandidate alternatives (same muscle group):\n${altList}`;
+      // Score and rank swap candidates by stimulus match if we know the current exercise
+      let scoredAltList = "(none provided)";
+      if (availableExercises.length > 0) {
+        let targetEquipment = "";
+        let targetMuscleGroup = exercise.muscle ?? "";
+        if (exercise.currentExerciseId) {
+          try {
+            const currentEx = await storage.getExercise(exercise.currentExerciseId);
+            if (currentEx) {
+              targetEquipment = currentEx.equipment;
+              targetMuscleGroup = currentEx.muscleGroup;
+            }
+          } catch (_) {}
+        }
+        if (targetMuscleGroup) {
+          const targetCandidate: SwapCandidate = {
+            exerciseId: exercise.currentExerciseId ?? 0,
+            name: exercise.name,
+            muscleGroup: targetMuscleGroup,
+            equipment: targetEquipment || "barbell",
+          };
+          const candidates: SwapCandidate[] = availableExercises.map(e => ({
+            exerciseId: e.id,
+            name: e.name,
+            muscleGroup: targetMuscleGroup,
+            equipment: e.equipment || "barbell",
+          }));
+          const scored = scoreExerciseSwaps(targetCandidate, candidates);
+          if (scored.length > 0) {
+            scoredAltList = scored
+              .slice(0, 10)
+              .map(s => `• ${s.name} (match: ${s.stimulusMatchScore}%)`)
+              .join("\n");
+          } else {
+            scoredAltList = availableExercises.map(e => `• ${e.name}${e.equipment ? ` (${e.equipment})` : ""}`).join("\n") || "(none provided)";
+          }
+        } else {
+          scoredAltList = availableExercises.map(e => `• ${e.name}${e.equipment ? ` (${e.equipment})` : ""}`).join("\n");
+        }
+      }
+      const system = `You are VOLT AI, an elite personal trainer assistant embedded in a live workout session. You are direct, precise, and energizing — like a knowledgeable coach standing next to the athlete. Keep responses under 3 sentences.\n\nIf the athlete asks to swap, says equipment is unavailable, or you recommend a substitute, suggest ONE specific replacement from the candidate alternatives below and append exactly the marker [[SWAP:<Exact Exercise Name>]] at the very end of your reply (must match an alternative verbatim). The marker is stripped from the displayed text and surfaced as a tap-to-apply chip.\n\nCandidate alternatives ranked by stimulus match score:\n${scoredAltList}`;
       const sessionPreamble = `Session: ${sessionContext.sessionLabel ?? "Today's workout"} · Pathway: ${sessionContext.pathway ?? "general"}.\nExercise ${sessionContext.exerciseIndex + 1}/${sessionContext.totalExercises}: ${exercise.name}${exercise.muscle ? ` (${exercise.muscle})` : ""}.\nTarget: ${exercise.target ?? "n/a"}. Prior performance (recent sets): ${lastPerformance ?? "no prior data"}.\nSets completed this session: ${sessionContext.setsCompleted}. Elapsed: ${sessionContext.elapsed}.${athleteContext ? `\nAthlete profile: ${athleteContext}` : ""}`;
 
       const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
@@ -1234,6 +1284,9 @@ export async function registerRoutes(
       }
     }
 
+    const painText = parsed.data.painLocation?.trim() || null;
+    const painDecision = painDecisionTree(painText);
+
     const created = await storage.createDailyCheckIn({
       userId,
       sleepHours: parsed.data.sleepHours ?? null,
@@ -1241,12 +1294,37 @@ export async function registerRoutes(
       sorenessLevel: parsed.data.sorenessLevel ?? null,
       stressLevel: parsed.data.stressLevel ?? null,
       mood: parsed.data.mood ?? null,
-      painLocation: parsed.data.painLocation?.trim() || null,
+      painLocation: painText,
       notes: parsed.data.notes ?? null,
       adaptedSessionType: adaptation.adaptedSessionType,
       adaptationReason: adaptation.adaptationReason,
     });
-    res.json({ checkIn: created, adaptation, pathway });
+
+    // Pain Decision Tree — alert coach on sharp/radiating pain
+    if (painDecision.alertCoach) {
+      try {
+        const coachRel = await storage.getClientCoach(userId);
+        if (coachRel) {
+          await storage.createCoachAlert({
+            coachUserId: coachRel.coachUserId,
+            clientUserId: userId,
+            type: "pain_reported",
+            severity: "high",
+            workoutLogId: null,
+            payload: {
+              painLocation: painText,
+              painDecision: painDecision.action,
+              source: "check_in",
+              message: painDecision.message,
+            },
+          });
+        }
+      } catch (alertErr) {
+        console.error("[pain-tree] coach alert failed:", alertErr);
+      }
+    }
+
+    res.json({ checkIn: created, adaptation, pathway, painDecision });
   });
 
   app.get("/api/recovery-status", isAuthenticated, async (req, res) => {
@@ -1335,6 +1413,37 @@ export async function registerRoutes(
       latestCheckIn: latest,
       trend: trendWithScores,
     });
+  });
+
+  // ── ACWR — Acute:Chronic Workload Ratio ──────────────────────────────────
+  app.get("/api/athlete/acwr", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const allLogs = await storage.getAllWorkoutLogs(userId);
+      const allSets = await storage.getAllSetLogs(userId);
+
+      const volumeByDay = new Map<string, number>();
+      const logVolume = new Map<number, number>();
+
+      for (const s of allSets) {
+        if (!s.completed || !s.weight || !s.reps) continue;
+        logVolume.set(s.workoutLogId, (logVolume.get(s.workoutLogId) ?? 0) + s.weight * s.reps);
+      }
+
+      for (const log of allLogs) {
+        if (!log.completedAt) continue;
+        const day = new Date(log.completedAt).toISOString().slice(0, 10);
+        const vol = logVolume.get(log.id) ?? 0;
+        volumeByDay.set(day, (volumeByDay.get(day) ?? 0) + vol);
+      }
+
+      const dailyLoads = Array.from(volumeByDay.entries()).map(([date, load]) => ({ date, load }));
+      const result = cumulativeFatigueIndex(dailyLoads);
+      res.json(result);
+    } catch (e: any) {
+      console.error("ACWR error:", e);
+      res.status(500).json({ message: e.message || "Failed to compute ACWR" });
+    }
   });
 
   app.get("/api/volume-analytics", isAuthenticated, async (req, res) => {
@@ -1438,7 +1547,8 @@ export async function registerRoutes(
 
           if (set.weight && set.weight > 0 && set.reps && set.reps > 0) {
             if (!exerciseStrength[set.exerciseId]) exerciseStrength[set.exerciseId] = [];
-            const e1rm = Math.round(set.weight * (1 + set.reps / 30) * 10) / 10;
+            const e1rmResult = ensemble1RM(set.weight, set.reps);
+            const e1rm = e1rmResult ? e1rmResult.estimated1RM : Math.round(set.weight * (1 + set.reps / 30) * 10) / 10;
             exerciseStrength[set.exerciseId].push({
               date: logDate.toISOString().slice(0, 10),
               weight: set.weight,
@@ -1778,7 +1888,8 @@ export async function registerRoutes(
     for (const s of allSets) {
       const w = s.weight ?? 0, r = s.reps ?? 0;
       if (w <= 0 || r <= 0 || r > 30) continue;
-      const e1rm = w * (36 / Math.max(1, 37 - r));
+      const e1rmResult = ensemble1RM(w, r);
+      const e1rm = e1rmResult ? e1rmResult.estimated1RM : w * (36 / Math.max(1, 37 - r));
       const cur = bestByExercise.get(s.exerciseId);
       if (!cur || e1rm > cur.e1rm) {
         bestByExercise.set(s.exerciseId, { weight: w, reps: r, e1rm, date: s.completedAt ?? null });
@@ -1806,7 +1917,8 @@ export async function registerRoutes(
         if (s.exerciseId !== topLiftId) continue;
         const w = s.weight ?? 0, r = s.reps ?? 0;
         if (w <= 0 || r <= 0 || r > 30) continue;
-        const e1rm = w * (36 / Math.max(1, 37 - r));
+        const e1rmCalc = ensemble1RM(w, r);
+        const e1rm = e1rmCalc ? e1rmCalc.estimated1RM : w * (36 / Math.max(1, 37 - r));
         const day = s.completedAt ? new Date(s.completedAt).toISOString().split("T")[0] : null;
         if (!day) continue;
         if (!dayBest.has(day) || e1rm > dayBest.get(day)!) dayBest.set(day, e1rm);
@@ -2044,21 +2156,18 @@ export async function registerRoutes(
     const weightKg = currentWeightLb * 0.453592;
     const heightCm = heightInches * 2.54;
 
-    let bmr: number;
-    if (sex === "male") {
-      bmr = 10 * weightKg + 6.25 * heightCm - 5 * age + 5;
-    } else {
-      bmr = 10 * weightKg + 6.25 * heightCm - 5 * age - 161;
-    }
-
-    const activityMultipliers: Record<string, number> = {
-      sedentary: 1.2,
-      lightly_active: 1.375,
-      moderately_active: 1.55,
-      very_active: 1.725,
-      extremely_active: 1.9,
-    };
-    const tdee = Math.round(bmr * (activityMultipliers[activityLevel] || 1.55));
+    const tdeeResult = calculateTDEE({
+      weightKg,
+      heightCm,
+      age,
+      sex: sex as "male" | "female",
+      activityLevel: activityLevel as "sedentary" | "lightly_active" | "moderately_active" | "very_active" | "extremely_active",
+      sessionDurationMin: 60,
+    });
+    const bmr = tdeeResult.bmr;
+    const tdee = tdeeResult.tdee;
+    const trainingDayTDEE = tdeeResult.trainingDayTDEE;
+    const restDayTDEE = tdeeResult.restDayTDEE;
 
     // Aggressiveness 1-5 maps to caloric offsets (matches client goal-projection.ts).
     const fatLossOffsets = [-250, -500, -750, -1000, -1250];
@@ -2083,9 +2192,8 @@ export async function registerRoutes(
     }
     calories = Math.max(1200, Math.round(calories));
 
-    const proteinG = Math.round(currentWeightLb * (goalType === "lose_fat" ? 1.2 : goalType === "gain_muscle" ? 1.0 : 1.0));
-    const fatG = Math.round((calories * 0.25) / 9);
-    const carbsG = Math.round((calories - proteinG * 4 - fatG * 9) / 4);
+    const macros = macroPartitioning(calories, weightKg, goalType as MesocycleGoal);
+    const { proteinG, fatG, carbsG } = macros;
 
     const programs = await storage.getPrograms();
     let recommendedProgramId: number | null = null;
@@ -2106,12 +2214,17 @@ export async function registerRoutes(
     const leanMassLb = bodyFatPercent ? currentWeightLb * (1 - bodyFatPercent / 100) : null;
 
     res.json({
-      bmr: Math.round(bmr),
+      bmr,
       tdee,
+      trainingDayTDEE,
+      restDayTDEE,
       calories,
       proteinG,
       carbsG,
       fatG,
+      proteinPct: macros.proteinPct,
+      fatPct: macros.fatPct,
+      carbsPct: macros.carbsPct,
       recommendedProgramId,
       leanMassLb: leanMassLb ? Math.round(leanMassLb * 10) / 10 : null,
     });
@@ -3207,7 +3320,8 @@ Use evidence-based exercise selection. Include compound movements first, then is
         const pr = exercisePRs[set.exerciseId];
         const wl = wlMap.get(set.workoutLogId);
         const date = wl?.completedAt ? new Date(wl.completedAt).toISOString().slice(0, 10) : null;
-        const e1rm = Math.round(set.weight * (1 + set.reps / 30) * 10) / 10;
+        const e1rmResult = ensemble1RM(set.weight, set.reps);
+        const e1rm = e1rmResult ? e1rmResult.estimated1RM : Math.round(set.weight * (1 + set.reps / 30) * 10) / 10;
         const volume = set.weight * set.reps;
 
         if (!pr.best1RM || e1rm > pr.best1RM.e1rm) {

@@ -1,24 +1,15 @@
 import { storage } from "./storage";
 import type { WorkoutLog, SetLog, BodyComposition, DailyCheckIn } from "@shared/schema";
+import { goalMilestoneEngine } from "./algorithms";
 
-const STREAK_MILESTONES = [3, 5, 10, 25, 50, 100];
-
-export interface NsvCandidate {
-  type: string;
-  title: string;
-  description: string;
-  payload?: Record<string, unknown>;
-  dedupeKey: string;
-}
-
-async function emit(userId: string, c: NsvCandidate) {
+async function emit(userId: string, type: string, title: string, description: string, payload: Record<string, unknown>, dedupeKey: string) {
   await storage.createNonScaleVictory({
     userId,
-    type: c.type,
-    title: c.title,
-    description: c.description,
-    payload: c.payload ?? null,
-    dedupeKey: c.dedupeKey,
+    type,
+    title,
+    description,
+    payload: payload ?? null,
+    dedupeKey,
     shared: false,
   });
 }
@@ -28,44 +19,128 @@ export async function scanWorkoutCompletion(userId: string, workoutLogId: number
   try {
     const allLogs = await storage.getAllWorkoutLogs(userId);
     const completed = allLogs.filter(l => l.completedAt !== null);
-    const total = completed.length;
-    if (STREAK_MILESTONES.includes(total)) {
-      await emit(userId, {
-        type: "session_milestone",
-        title: `${total} sessions logged`,
-        description: `You've completed ${total} workouts. Consistency compounds — keep showing up.`,
-        payload: { total },
-        dedupeKey: `session_milestone:${total}`,
-      });
+    const totalCompletedSessions = completed.length;
+
+    // ── Current streak (consecutive calendar days with at least one completed workout) ──
+    const today = new Date();
+    today.setHours(23, 59, 59, 999);
+    const daySet = new Set(
+      completed
+        .map(l => l.completedAt ? new Date(l.completedAt).toISOString().slice(0, 10) : null)
+        .filter((d): d is string => d !== null)
+    );
+
+    let currentStreakDays = 0;
+    for (let i = 0; i < 365; i++) {
+      const d = new Date(today);
+      d.setDate(d.getDate() - i);
+      const key = d.toISOString().slice(0, 10);
+      if (daySet.has(key)) {
+        currentStreakDays++;
+      } else if (i > 0) {
+        break;
+      }
     }
 
-    // PR detection on this log's set logs
+    // ── PR detection on this log's set logs ──
     const sets = await storage.getSetLogs(workoutLogId);
     const completedSets = sets.filter(s => s.completed && s.weight && s.reps);
     const seenExercises = new Set<number>();
+
+    let newWeightPR: { exerciseName: string; weightLb: number; previousBestLb: number } | null = null;
+    let newRepsPR: { exerciseName: string; reps: number; previousBestReps: number; weightLb: number } | null = null;
+
     for (const set of completedSets) {
       if (seenExercises.has(set.exerciseId)) continue;
       seenExercises.add(set.exerciseId);
+
       const heaviestThisSet = completedSets
         .filter(s => s.exerciseId === set.exerciseId)
         .reduce((max, s) => Math.max(max, s.weight ?? 0), 0);
 
-      const history = await storage.getExerciseSetHistory(set.exerciseId, userId);
-      const priorMax = history
-        .filter(s => s.workoutLogId !== workoutLogId)
-        .reduce((max, s) => Math.max(max, s.weight ?? 0), 0);
+      const mostRepsThisSet = completedSets
+        .filter(s => s.exerciseId === set.exerciseId)
+        .reduce((max, s) => Math.max(max, s.reps ?? 0), 0);
 
-      if (priorMax > 0 && heaviestThisSet > priorMax) {
+      const history = await storage.getExerciseSetHistory(set.exerciseId, userId);
+      const priorSets = history.filter(s => s.workoutLogId !== workoutLogId);
+      const priorMaxWeight = priorSets.reduce((max, s) => Math.max(max, s.weight ?? 0), 0);
+      const priorMaxReps = priorSets.reduce((max, s) => Math.max(max, s.reps ?? 0), 0);
+
+      if (priorMaxWeight > 0 && heaviestThisSet > priorMaxWeight) {
         const exercise = await storage.getExercise(set.exerciseId);
-        if (exercise) {
-          await emit(userId, {
-            type: "weight_pr",
-            title: `New PR: ${exercise.name}`,
-            description: `${heaviestThisSet} lb beats your previous best of ${priorMax} lb.`,
-            payload: { exerciseId: set.exerciseId, exerciseName: exercise.name, weight: heaviestThisSet, priorMax },
-            dedupeKey: `weight_pr:${set.exerciseId}:${heaviestThisSet}`,
-          });
+        if (exercise && !newWeightPR) {
+          newWeightPR = { exerciseName: exercise.name, weightLb: heaviestThisSet, previousBestLb: priorMaxWeight };
         }
+      }
+
+      if (priorMaxReps > 0 && mostRepsThisSet > priorMaxReps) {
+        const exercise = await storage.getExercise(set.exerciseId);
+        if (exercise && !newRepsPR) {
+          newRepsPR = {
+            exerciseName: exercise.name,
+            reps: mostRepsThisSet,
+            previousBestReps: priorMaxReps,
+            weightLb: heaviestThisSet,
+          };
+        }
+      }
+    }
+
+    // ── Best volume week detection ──
+    const allSets = await storage.getAllSetLogs(userId);
+    const setsByLog = new Map<number, typeof allSets>();
+    for (const s of allSets) {
+      const bucket = setsByLog.get(s.workoutLogId) ?? [];
+      bucket.push(s);
+      setsByLog.set(s.workoutLogId, bucket);
+    }
+
+    const volumeByWeek = new Map<string, number>();
+    for (const log of completed) {
+      if (!log.completedAt) continue;
+      const logDate = new Date(log.completedAt);
+      const weekStart = new Date(logDate);
+      weekStart.setDate(weekStart.getDate() - weekStart.getDay());
+      const weekKey = weekStart.toISOString().slice(0, 10);
+      const logSets = setsByLog.get(log.id) ?? [];
+      const vol = logSets
+        .filter(s => s.completed && s.weight && s.reps)
+        .reduce((sum, s) => sum + (s.weight ?? 0) * (s.reps ?? 0), 0);
+      volumeByWeek.set(weekKey, (volumeByWeek.get(weekKey) ?? 0) + vol);
+    }
+
+    const logEntry = completed.find(l => l.id === workoutLogId);
+    let isBestVolumeWeek = false;
+    let weeklyVolumeLb = 0;
+    if (logEntry?.completedAt) {
+      const d = new Date(logEntry.completedAt);
+      const ws = new Date(d);
+      ws.setDate(ws.getDate() - ws.getDay());
+      const thisWeekKey = ws.toISOString().slice(0, 10);
+      weeklyVolumeLb = volumeByWeek.get(thisWeekKey) ?? 0;
+      const priorVolumes = Array.from(volumeByWeek.entries())
+        .filter(([k]) => k !== thisWeekKey)
+        .map(([, v]) => v);
+      isBestVolumeWeek = priorVolumes.length > 0 && weeklyVolumeLb > 0 && weeklyVolumeLb > Math.max(...priorVolumes);
+    }
+
+    // ── Emit all qualifying milestones via goal milestone engine ──
+    const milestones = goalMilestoneEngine({
+      currentStreakDays,
+      totalCompletedSessions,
+      newWeightPR,
+      newRepsPR,
+      isBestVolumeWeek,
+      weeklyVolumeLb,
+    });
+
+    for (const m of milestones) {
+      try {
+        await emit(userId, m.type, m.title, m.description, {}, m.dedupeKey);
+      } catch (e: any) {
+        if (String(e?.code).startsWith("23")) continue;
+        console.error("nsv emit error:", e);
       }
     }
   } catch (e) {
@@ -78,18 +153,18 @@ export async function scanDailyCheckIn(userId: string): Promise<void> {
   try {
     const checkIns = await storage.getDailyCheckIns(userId);
     if (checkIns.length < 5) return;
-    // Sort newest first → take last 5 by recordedAt
     const recent = checkIns.slice(0, 5);
     const allGood = recent.every(c => (c.sleepHours ?? 0) >= 7);
     if (allGood) {
       const dateKey = recent[0].recordedAt?.toISOString().slice(0, 10) ?? "unknown";
-      await emit(userId, {
-        type: "sleep_streak",
-        title: "5-day sleep streak",
-        description: "Five nights in a row at 7+ hours. Recovery debt cleared.",
-        payload: { window: 5 },
-        dedupeKey: `sleep_streak:5:${dateKey}`,
-      });
+      await emit(
+        userId,
+        "sleep_streak",
+        "5-day sleep streak",
+        "Five nights in a row at 7+ hours. Recovery debt cleared.",
+        { window: 5 },
+        `sleep_streak:5:${dateKey}`
+      );
     }
   } catch (e) {
     console.error("scanDailyCheckIn failed:", e);
@@ -109,13 +184,14 @@ export async function scanBodyComposition(userId: string): Promise<void> {
     const milestone = Math.floor(absDelta / 5) * 5;
     if (milestone < 5) return;
     const direction = delta < 0 ? "lost" : "gained";
-    await emit(userId, {
-      type: "weight_milestone",
-      title: `${milestone} lb ${direction}`,
-      description: `From ${first.weight} lb to ${latest.weight} lb. The scale is one signal — your work is the cause.`,
-      payload: { milestone, direction, start: first.weight, current: latest.weight },
-      dedupeKey: `weight_milestone:${direction}:${milestone}`,
-    });
+    await emit(
+      userId,
+      "weight_milestone",
+      `${milestone} lb ${direction}`,
+      `From ${first.weight} lb to ${latest.weight} lb. The scale is one signal — your work is the cause.`,
+      { milestone, direction, start: first.weight, current: latest.weight },
+      `weight_milestone:${direction}:${milestone}`
+    );
   } catch (e) {
     console.error("scanBodyComposition failed:", e);
   }
