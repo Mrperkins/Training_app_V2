@@ -22,6 +22,7 @@ type DashboardResp = {
   latestBody: { weight: number | null; bodyFatPercent: number | null; recordedAt: string | null } | null;
   bodyEntries: { weight: number | null; bodyFatPercent: number | null; recordedAt: string | null }[];
   personalRecords: { exerciseId: number; name: string; weight: number; reps: number; e1rm: number; date: string | null }[];
+  topLiftTrend: { date: string; e1rm: number }[];
 };
 type Biometric = { recordedDate: string; hrvMs: number | null; restingHrBpm: number | null; sleepHours: number | null; recoveryScore: number | null; source: string };
 type AdherenceResp = { currentStreak: number; longestStreak: number; totalWorkouts: number; completionRate: number };
@@ -109,6 +110,7 @@ type AggregatedData = {
   };
   rawBodyEntries: { weight: number | null; bodyFatPercent: number | null; recordedAt: string | null }[];
   rawPRs: { exerciseId: number; name: string; weight: number; reps: number; e1rm: number; date: string | null }[];
+  topLiftTrend: { date: string; e1rm: number }[];
 };
 
 function aggregate(args: {
@@ -271,6 +273,7 @@ function aggregate(args: {
     })(),
     rawBodyEntries: (dashboard?.bodyEntries || []).slice().reverse(),
     rawPRs: dashboard?.personalRecords || [],
+    topLiftTrend: dashboard?.topLiftTrend || [],
   };
 }
 
@@ -632,7 +635,7 @@ function EmptyMetric({ label, cta, href }: { label: string; cta: string; href: s
 type GoalsMetric = "weight" | "bf" | "lean" | "strength";
 
 function W_Goals({ D }: { D: AggregatedData }) {
-  const { goal, rawBodyEntries, rawPRs } = D;
+  const { goal, rawBodyEntries, rawPRs, topLiftTrend } = D;
   const [, setLocation] = useLocation();
   const [activeMetric, setActiveMetric] = useState<GoalsMetric>("weight");
 
@@ -681,22 +684,18 @@ function W_Goals({ D }: { D: AggregatedData }) {
   // Build chart data by metric
   const chartData = useMemo(() => {
     if (effectiveMetric === "strength") {
-      // Top lift = exercise with the highest e1rm
+      // Use the server-built time-series (best e1rm per day for the top lift).
+      // Fall back to the single PR snapshot only when no trend data exists.
+      if (topLiftTrend.length > 0) {
+        return topLiftTrend.map(pt => ({
+          name: new Date(pt.date).toLocaleDateString(undefined, { month: "short", day: "numeric" }),
+          actual: pt.e1rm,
+          projected: null as number | null,
+        }));
+      }
       if (rawPRs.length === 0) return [];
       const topLift = rawPRs.reduce((best, p) => p.e1rm > best.e1rm ? p : best, rawPRs[0]);
-      // Filter to that exercise's entries (same exerciseId), sorted by date
-      const entries = rawPRs
-        .filter(p => p.exerciseId === topLift.exerciseId && p.date)
-        .sort((a, b) => new Date(a.date!).getTime() - new Date(b.date!).getTime());
-      // If there's only one dated entry for this exercise, show it as a single point
-      const series = entries.length > 0 ? entries : [topLift];
-      return series.map(p => ({
-        name: p.date
-          ? new Date(p.date).toLocaleDateString(undefined, { month: "short", day: "numeric" })
-          : topLift.name,
-        actual: p.e1rm,
-        projected: null as number | null,
-      }));
+      return [{ name: topLift.name, actual: topLift.e1rm, projected: null as number | null }];
     }
     // Body metrics — combine actual entries + projected overlay
     const projMap = new Map<number, { weightLb: number; leanMassLb: number; fatMassLb: number }>();

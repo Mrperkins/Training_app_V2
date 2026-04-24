@@ -1757,6 +1757,26 @@ export async function registerRoutes(
       .sort((a, b) => b.e1rm - a.e1rm)
       .slice(0, 3);
 
+    // Build best-per-day e1rm time-series for the top lift so the strength
+    // trend chart gets temporal data instead of a single snapshot point.
+    const topLiftId = personalRecords[0]?.exerciseId;
+    const topLiftTrend: { date: string; e1rm: number }[] = [];
+    if (topLiftId !== undefined) {
+      const dayBest = new Map<string, number>();
+      for (const s of allSets) {
+        if (s.exerciseId !== topLiftId) continue;
+        const w = s.weight ?? 0, r = s.reps ?? 0;
+        if (w <= 0 || r <= 0 || r > 30) continue;
+        const e1rm = w * (36 / Math.max(1, 37 - r));
+        const day = s.completedAt ? new Date(s.completedAt).toISOString().split("T")[0] : null;
+        if (!day) continue;
+        if (!dayBest.has(day) || e1rm > dayBest.get(day)!) dayBest.set(day, e1rm);
+      }
+      Array.from(dayBest.entries())
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .forEach(([date, e1rm]) => topLiftTrend.push({ date, e1rm: Math.round(e1rm) }));
+    }
+
     res.json({
       activeProgram,
       program,
@@ -1766,6 +1786,7 @@ export async function registerRoutes(
       latestBody: bodyEntries[0] || null,
       bodyEntries: bodyEntries.slice(0, 10),
       personalRecords,
+      topLiftTrend,
     });
   });
 
@@ -1953,10 +1974,14 @@ export async function registerRoutes(
     const existingProfile = await storage.getUserProfile(userId);
     // Protect Day-0 snapshot: only write starting* fields when they are not yet set.
     // This prevents re-running onboarding from overwriting the baseline measurements.
-    const snapshotProtected = { ...parsed.data };
-    if (existingProfile?.startingWeightLb != null) delete (snapshotProtected as any).startingWeightLb;
-    if (existingProfile?.startingBodyFatPercent != null) delete (snapshotProtected as any).startingBodyFatPercent;
-    if (existingProfile?.startingLeanMassLb != null) delete (snapshotProtected as any).startingLeanMassLb;
+    // Destructure then conditionally re-include — avoids 'any' casts.
+    const { startingWeightLb, startingBodyFatPercent, startingLeanMassLb, ...restData } = parsed.data;
+    const snapshotProtected = {
+      ...restData,
+      ...(existingProfile?.startingWeightLb == null ? { startingWeightLb } : {}),
+      ...(existingProfile?.startingBodyFatPercent == null ? { startingBodyFatPercent } : {}),
+      ...(existingProfile?.startingLeanMassLb == null ? { startingLeanMassLb } : {}),
+    };
     const profile = await storage.upsertUserProfile({ ...snapshotProtected, userId, role: existingProfile?.role || "athlete" });
     res.json(profile);
   });
