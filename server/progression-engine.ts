@@ -3,6 +3,7 @@ import { db } from "./db";
 import { programExercises } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import type { SetLog, ProgressionSuggestion, InsertProgressionSuggestion } from "@shared/schema";
+import { doubleProgressionDecision } from "./algorithms";
 
 const UPPER_BODY_GROUPS = new Set(["chest", "back", "shoulders", "arms", "biceps", "triceps"]);
 const MIN_SESSIONS_REQUIRED = 3;
@@ -58,6 +59,13 @@ function parseTargetReps(repsField: string | null | undefined): number {
   return parseInt(m[2] ?? m[1], 10);
 }
 
+function parseRepFloor(repsField: string | null | undefined): number {
+  if (!repsField) return 6;
+  const m = repsField.match(/(\d+)\s*[-–]?\s*(\d+)?/);
+  if (!m) return 6;
+  return parseInt(m[1], 10);
+}
+
 type Decision = {
   type: "load_increase" | "rep_pr" | "maintain";
   proposedWeight: number | null;
@@ -67,44 +75,28 @@ type Decision = {
   confidence: number;
 };
 
-function decide(aggs: SessionAggregate[], targetReps: number, targetSets: number, isUpper: boolean): Decision | null {
+function decide(
+  aggs: SessionAggregate[],
+  targetReps: number,
+  targetSets: number,
+  isUpper: boolean,
+  repFloor: number
+): Decision | null {
   if (aggs.length < MIN_SESSIONS_REQUIRED) return null;
   const recent = aggs.slice(0, 3);
   const last = recent[0];
-  const allHit = recent.every(a => a.hitAllReps);
+
+  // ── RPE safety signals from recent sessions ──
   const rpes = recent.map(a => a.avgRpe).filter((r): r is number => r != null);
   const avgRpe = rpes.length ? rpes.reduce((a, b) => a + b, 0) / rpes.length : null;
-  const sameWeight = recent.every(a => a.topWeight === last.topWeight);
 
-  // RULE 1: Load increase — last 2-3 sessions all hit reps and avg RPE ≤ 7.5
-  if (allHit && avgRpe !== null && avgRpe <= 7.5) {
-    const slack = 8 - avgRpe;
-    const conf = Math.min(95, Math.round(80 + slack * 8));
-    return {
-      type: "load_increase",
-      proposedWeight: increment(last.topWeight, isUpper),
-      proposedReps: targetReps,
-      proposedSets: targetSets,
-      reasoning: `All ${recent.length} sessions hit ${targetReps} reps with avg RPE ${avgRpe.toFixed(1)} — ready for the next ${isUpper ? 5 : 10} lbs`,
-      confidence: conf,
-    };
-  }
+  // Build input for double-progression algorithm (most recent session's sets)
+  const recentSessionsInput = recent.map(a => ({
+    weightLb: a.topWeight,
+    repsPerSet: a.sets.map(s => s.reps ?? 0).filter(r => r > 0),
+  }));
 
-  // RULE 2: Rep PR — plateau on weight, but RPE leaves room → push +1 rep before adding load
-  if (sameWeight && recent.length >= 3 && avgRpe !== null && avgRpe < 9 && last.topReps >= targetReps) {
-    return {
-      type: "rep_pr",
-      proposedWeight: last.topWeight,
-      proposedReps: targetReps + 1,
-      proposedSets: targetSets,
-      reasoning: `Same load for ${recent.length} sessions at RPE ${avgRpe.toFixed(1)} — go for a rep PR before adding weight`,
-      confidence: 75,
-    };
-  }
-
-  // RULE 3: Maintain (recovery flag) — last session was very hard AND
-  // missed reps. We surface this as a "no change" suggestion so the coach
-  // sees the warning, but do not auto-deload.
+  // ── Safety override: high RPE + missed reps → always maintain ──
   if (last.avgRpe !== null && last.avgRpe >= 9.5 && !last.hitAllReps) {
     return {
       type: "maintain",
@@ -116,15 +108,50 @@ function decide(aggs: SessionAggregate[], targetReps: number, targetSets: number
     };
   }
 
-  // RULE 4: Maintain — RPE high but reps were hit
-  if (avgRpe !== null && avgRpe >= 8.5 && allHit) {
+  // ── Safety override: consistently high RPE even hitting reps → maintain ──
+  if (avgRpe !== null && avgRpe >= 8.5) {
     return {
       type: "maintain",
       proposedWeight: last.topWeight,
       proposedReps: targetReps,
       proposedSets: targetSets,
-      reasoning: `Hitting target reps but at high RPE (${avgRpe.toFixed(1)}) — hold the load and consolidate`,
+      reasoning: `Hitting reps but at sustained high RPE (${avgRpe.toFixed(1)}) — hold the load and consolidate before progressing`,
       confidence: 85,
+    };
+  }
+
+  // ── Primary: Double Progression Model ──
+  const dpd = doubleProgressionDecision(recentSessionsInput, repFloor, targetReps, isUpper);
+  if (dpd) {
+    // Map DPD action → internal Decision type
+    if (dpd.action === "add_weight") {
+      const conf = avgRpe !== null ? Math.min(95, Math.round(80 + (8 - Math.min(avgRpe, 8)) * 8)) : 82;
+      return {
+        type: "load_increase",
+        proposedWeight: dpd.proposedWeight,
+        proposedReps: dpd.proposedReps,
+        proposedSets: targetSets,
+        reasoning: dpd.reasoning + (avgRpe !== null ? ` Avg RPE: ${avgRpe.toFixed(1)}.` : ""),
+        confidence: conf,
+      };
+    }
+    if (dpd.action === "add_reps") {
+      return {
+        type: "rep_pr",
+        proposedWeight: dpd.proposedWeight,
+        proposedReps: dpd.proposedReps,
+        proposedSets: targetSets,
+        reasoning: dpd.reasoning + (avgRpe !== null ? ` Avg RPE: ${avgRpe.toFixed(1)}.` : ""),
+        confidence: 75,
+      };
+    }
+    return {
+      type: "maintain",
+      proposedWeight: dpd.proposedWeight,
+      proposedReps: dpd.proposedReps,
+      proposedSets: targetSets,
+      reasoning: dpd.reasoning,
+      confidence: 78,
     };
   }
 
@@ -169,13 +196,17 @@ export async function evaluateClient(coachUserId: string, clientUserId: string):
     if (!exercise) continue;
 
     let targetReps = 8;
+    let repFloor = 6;
     let targetSets = 3;
+    let repsField: string | null = null;
     if (programExerciseId) {
       try {
         const [pe] = await db.select().from(programExercises).where(eq(programExercises.id, programExerciseId)).limit(1);
         if (pe) {
           targetSets = pe.sets ?? 3;
-          targetReps = parseTargetReps(pe.reps);
+          repsField = pe.reps;
+          targetReps = parseTargetReps(repsField);
+          repFloor = parseRepFloor(repsField);
         }
       } catch {
         // fall through with defaults
@@ -183,7 +214,7 @@ export async function evaluateClient(coachUserId: string, clientUserId: string):
     }
 
     const aggs = aggregateSessions(setsByWorkout, completedAtByLog, targetReps);
-    const decision = decide(aggs, targetReps, targetSets, UPPER_BODY_GROUPS.has(exercise.muscleGroup.toLowerCase()));
+    const decision = decide(aggs, targetReps, targetSets, UPPER_BODY_GROUPS.has(exercise.muscleGroup.toLowerCase()), repFloor);
     if (!decision) continue;
     // "maintain" decisions are persisted as informational suggestions (the
     // coach can still see "no change recommended" entries); they carry the

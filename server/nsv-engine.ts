@@ -126,6 +126,12 @@ export async function scanWorkoutCompletion(userId: string, workoutLogId: number
     }
 
     // ── Emit all qualifying milestones via goal milestone engine ──
+    // isFirstWeightPR / isFirstFiveRepPR are passed as "true when eligible" —
+    // the dedupeKey ("first_pr_ever", "first_five_rep_pr_ever") ensures
+    // each milestone fires at most once across the athlete's lifetime.
+    const isFirstWeightPR = !!newWeightPR;
+    const isFirstFiveRepPR = !!(newRepsPR && newRepsPR.reps >= 5);
+
     const milestones = goalMilestoneEngine({
       currentStreakDays,
       totalCompletedSessions,
@@ -133,6 +139,8 @@ export async function scanWorkoutCompletion(userId: string, workoutLogId: number
       newRepsPR,
       isBestVolumeWeek,
       weeklyVolumeLb,
+      isFirstWeightPR,
+      isFirstFiveRepPR,
     });
 
     for (const m of milestones) {

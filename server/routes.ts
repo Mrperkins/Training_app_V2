@@ -517,43 +517,50 @@ export async function registerRoutes(
     };
 
     try {
-      // Score and rank swap candidates by stimulus match if we know the current exercise
+      // Score and rank swap candidates by stimulus match using real exercise data
       let scoredAltList = "(none provided)";
       if (availableExercises.length > 0) {
-        let targetEquipment = "";
-        let targetMuscleGroup = exercise.muscle ?? "";
-        if (exercise.currentExerciseId) {
-          try {
-            const currentEx = await storage.getExercise(exercise.currentExerciseId);
+        try {
+          const allExercises = await storage.getExercises();
+          const exMap = new Map(allExercises.map(e => [e.id, e]));
+          let targetEquipment = "";
+          let targetMuscleGroup = exercise.muscle ?? "";
+          if (exercise.currentExerciseId) {
+            const currentEx = exMap.get(exercise.currentExerciseId);
             if (currentEx) {
               targetEquipment = currentEx.equipment;
               targetMuscleGroup = currentEx.muscleGroup;
             }
-          } catch (_) {}
-        }
-        if (targetMuscleGroup) {
-          const targetCandidate: SwapCandidate = {
-            exerciseId: exercise.currentExerciseId ?? 0,
-            name: exercise.name,
-            muscleGroup: targetMuscleGroup,
-            equipment: targetEquipment || "barbell",
-          };
-          const candidates: SwapCandidate[] = availableExercises.map(e => ({
-            exerciseId: e.id,
-            name: e.name,
-            muscleGroup: targetMuscleGroup,
-            equipment: e.equipment || "barbell",
-          }));
-          const scored = scoreExerciseSwaps(targetCandidate, candidates);
-          if (scored.length > 0) {
-            scoredAltList = scored
-              .slice(0, 10)
-              .map(s => `• ${s.name} (match: ${s.stimulusMatchScore}%)`)
-              .join("\n");
-          } else {
-            scoredAltList = availableExercises.map(e => `• ${e.name}${e.equipment ? ` (${e.equipment})` : ""}`).join("\n") || "(none provided)";
           }
-        } else {
+          if (targetMuscleGroup) {
+            const targetCandidate: SwapCandidate = {
+              exerciseId: exercise.currentExerciseId ?? 0,
+              name: exercise.name,
+              muscleGroup: targetMuscleGroup,
+              equipment: targetEquipment || "barbell",
+            };
+            const candidates: SwapCandidate[] = availableExercises.map(e => {
+              const fullEx = exMap.get(e.id);
+              return {
+                exerciseId: e.id,
+                name: e.name,
+                muscleGroup: fullEx?.muscleGroup ?? targetMuscleGroup,
+                equipment: fullEx?.equipment ?? e.equipment ?? "barbell",
+              };
+            });
+            const scored = scoreExerciseSwaps(targetCandidate, candidates);
+            if (scored.length > 0) {
+              scoredAltList = scored
+                .slice(0, 10)
+                .map(s => `• ${s.name} (stimulus match: ${s.stimulusMatchScore}%)`)
+                .join("\n");
+            } else {
+              scoredAltList = availableExercises.map(e => `• ${e.name}${e.equipment ? ` (${e.equipment})` : ""}`).join("\n") || "(none provided)";
+            }
+          } else {
+            scoredAltList = availableExercises.map(e => `• ${e.name}${e.equipment ? ` (${e.equipment})` : ""}`).join("\n");
+          }
+        } catch (_) {
           scoredAltList = availableExercises.map(e => `• ${e.name}${e.equipment ? ` (${e.equipment})` : ""}`).join("\n");
         }
       }

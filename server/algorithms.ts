@@ -638,7 +638,7 @@ export function tempoTutCalculator(input: TempoInput): TUTResult {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export interface MilestoneEvent {
-  type: "streak_day" | "session_count" | "pr_weight" | "pr_reps" | "best_volume_week" | "consistency";
+  type: "streak_day" | "session_count" | "pr_weight" | "pr_reps" | "first_pr" | "first_five_rep_pr" | "best_volume_week" | "consistency";
   title: string;
   description: string;
   dedupeKey: string;
@@ -653,6 +653,10 @@ export interface GoalMilestoneInput {
   newRepsPR?: { exerciseName: string; reps: number; previousBestReps: number; weightLb: number } | null;
   isBestVolumeWeek?: boolean;
   weeklyVolumeLb?: number;
+  /** true when this workout produced the athlete's very first weight PR ever */
+  isFirstWeightPR?: boolean;
+  /** true when this workout produced the athlete's very first 5+ rep PR ever */
+  isFirstFiveRepPR?: boolean;
 }
 
 /**
@@ -668,6 +672,8 @@ export function goalMilestoneEngine(input: GoalMilestoneInput): MilestoneEvent[]
     newRepsPR,
     isBestVolumeWeek,
     weeklyVolumeLb,
+    isFirstWeightPR,
+    isFirstFiveRepPR,
   } = input;
 
   for (const milestone of STREAK_MILESTONES) {
@@ -707,12 +713,30 @@ export function goalMilestoneEngine(input: GoalMilestoneInput): MilestoneEvent[]
     });
   }
 
+  if (isFirstWeightPR && newWeightPR) {
+    events.push({
+      type: "first_pr",
+      title: "Your First Personal Record",
+      description: `You just beat your previous best on ${newWeightPR.exerciseName} — ${newWeightPR.weightLb} lb. Every PR from here is built on this moment.`,
+      dedupeKey: "first_pr_ever",
+    });
+  }
+
   if (newRepsPR) {
     events.push({
       type: "pr_reps",
       title: `Rep PR — ${newRepsPR.exerciseName}`,
       description: `${newRepsPR.reps} reps at ${newRepsPR.weightLb} lb — a new personal best.`,
       dedupeKey: `pr_reps:${newRepsPR.exerciseName.toLowerCase().replace(/\s+/g, "_")}:${newRepsPR.reps}:${newRepsPR.weightLb}`,
+    });
+  }
+
+  if (isFirstFiveRepPR && newRepsPR && newRepsPR.reps >= 5) {
+    events.push({
+      type: "first_five_rep_pr",
+      title: "First 5-Rep PR",
+      description: `${newRepsPR.reps} reps at ${newRepsPR.weightLb} lb on ${newRepsPR.exerciseName} — your first 5-rep personal record. Strength is building.`,
+      dedupeKey: "first_five_rep_pr_ever",
     });
   }
 
