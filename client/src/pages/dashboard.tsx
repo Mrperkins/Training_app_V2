@@ -10,6 +10,8 @@ import { VoltSlideMenu } from "@/components/volt-client-shell";
 import { WeeklyCheckinCard } from "@/components/weekly-checkin-card";
 import type { ReactNode } from "react";
 import type { PublicUser } from "@shared/models/auth";
+import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
+import { computeProjection, GOAL_SUB_TYPE_META, AGGRESSIVENESS_LABELS, type GoalSubType } from "@/lib/goal-projection";
 
 type DashboardResp = {
   activeProgram: { id: number; currentWeek: number; currentDay: number; programId: number } | null;
@@ -36,14 +38,24 @@ type ProfileResp = {
   recommendedProteinG: number | null;
   recommendedCarbsG: number | null;
   recommendedFatG: number | null;
+  goalType: string | null;
+  goalSubType: string | null;
+  goalTargetValue: number | null;
+  goalTargetDate: string | null;
+  goalAggressiveness: number | null;
+  currentWeightLb: number | null;
+  bodyFatPercent: number | null;
+  startingWeightLb: number | null;
+  targetWeightLb: number | null;
 } | null;
 type NutritionLog = { calories: number; proteinG: number | null; carbsG: number | null; fatG: number | null };
 type DailyReadResp = { text: string; source: string };
 
-type WidgetId = "streak" | "volume" | "bio" | "body" | "nutrition" | "readiness";
-const DEFAULT_ORDER: WidgetId[] = ["streak", "volume", "bio", "body", "nutrition", "readiness"];
+type WidgetId = "streak" | "volume" | "bio" | "body" | "nutrition" | "readiness" | "goals";
+const DEFAULT_ORDER: WidgetId[] = ["goals", "streak", "volume", "bio", "body", "nutrition", "readiness"];
 
 const WIDGET_META: Record<WidgetId, { label: string; icon: string; color: string }> = {
+  goals: { label: "Goal", icon: "trophy", color: C.volt },
   streak: { label: "Streak", icon: "fire", color: C.amber },
   volume: { label: "Volume & PRs", icon: "trophy", color: C.volt },
   bio: { label: "Biometrics", icon: "heart", color: C.crimson },
@@ -83,6 +95,18 @@ type AggregatedData = {
   nut: { pro: number; proT: number; carb: number; carbT: number; fat: number; fatT: number; cal: number; calT: number };
   nextSession: string;
   hasProgram: boolean;
+  goal: {
+    hasGoal: boolean;
+    goalSubType: GoalSubType;
+    goalTargetValue: number | null;
+    goalTargetDate: string | null;
+    goalAggressiveness: number;
+    currentWeightLb: number | null;
+    bodyFatPct: number | null;
+    startingWeightLb: number | null;
+    targetWeightLb: number | null;
+    progress: number | null;
+  };
 };
 
 function aggregate(args: {
@@ -195,6 +219,40 @@ function aggregate(args: {
     },
     nextSession,
     hasProgram: !!dashboard?.activeProgram,
+    goal: (() => {
+      const hasGoal = !!profile?.goalType;
+      const goalSubType = (profile?.goalSubType as GoalSubType) ?? (
+        profile?.goalType === "lose_fat" ? "lose_weight" :
+        profile?.goalType === "gain_muscle" ? "gain_muscle" :
+        profile?.goalType === "recomp" ? "recomp" : "maintain"
+      );
+      const curW = dashboard?.latestBody?.weight ?? profile?.currentWeightLb ?? null;
+      const startW = profile?.startingWeightLb ?? curW;
+      const targetV = profile?.goalTargetValue ?? profile?.targetWeightLb ?? null;
+      let progress: number | null = null;
+      if (startW && targetV) {
+        const totalDiff = Math.abs(targetV - startW);
+        if (totalDiff > 0 && curW !== null) {
+          const moved = Math.abs(curW - startW);
+          const dir = (targetV < startW)
+            ? (curW <= startW ? moved : 0)
+            : (curW >= startW ? moved : 0);
+          progress = Math.min(100, Math.round((dir / totalDiff) * 100));
+        }
+      }
+      return {
+        hasGoal,
+        goalSubType,
+        goalTargetValue: profile?.goalTargetValue ?? null,
+        goalTargetDate: profile?.goalTargetDate ?? null,
+        goalAggressiveness: profile?.goalAggressiveness ?? 3,
+        currentWeightLb: curW,
+        bodyFatPct: dashboard?.latestBody?.bodyFatPercent ?? profile?.bodyFatPercent ?? null,
+        startingWeightLb: startW ?? null,
+        targetWeightLb: profile?.targetWeightLb ?? null,
+        progress,
+      };
+    })(),
   };
 }
 
@@ -553,7 +611,150 @@ function EmptyMetric({ label, cta, href }: { label: string; cta: string; href: s
   );
 }
 
+function W_Goals({ D }: { D: AggregatedData }) {
+  const { goal } = D;
+  const [, setLocation] = useLocation();
+
+  if (!goal.hasGoal) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12, padding: "16px 0" }}>
+        <Ic n="trophy" sz={32} col={C.t5} />
+        <div style={{ color: C.t4, fontSize: 13, textAlign: "center", fontFamily: "'DM Sans',sans-serif" }}>
+          No goal set yet
+        </div>
+        <button
+          data-testid="button-set-goal"
+          onClick={() => setLocation("/profile")}
+          style={{
+            background: tint(C.volt, 12), border: `1px solid ${tint(C.volt, 24)}`,
+            color: C.volt, padding: "8px 16px", fontSize: 11, fontWeight: 700,
+            letterSpacing: 0.8, textTransform: "uppercase", cursor: "pointer",
+            fontFamily: "'DM Sans',sans-serif",
+          }}
+        >
+          Set Goal →
+        </button>
+      </div>
+    );
+  }
+
+  const meta = GOAL_SUB_TYPE_META[goal.goalSubType];
+  const aggrLabel = AGGRESSIVENESS_LABELS[goal.goalAggressiveness - 1];
+  const AGGR_COLORS = [C.emerald, C.emerald, C.amber, C.amber, C.crimson];
+  const aggrColor = AGGR_COLORS[goal.goalAggressiveness - 1] ?? C.volt;
+
+  const targetV = goal.goalTargetValue ?? goal.targetWeightLb;
+
+  const projection = (() => {
+    if (!targetV || !goal.currentWeightLb) return null;
+    return computeProjection({
+      goalSubType: goal.goalSubType,
+      aggressiveness: goal.goalAggressiveness,
+      currentWeightLb: goal.currentWeightLb,
+      targetValue: targetV,
+      targetDate: goal.goalTargetDate ? new Date(goal.goalTargetDate) : null,
+      bodyFatPercent: goal.bodyFatPct,
+    });
+  })();
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      {/* Header row */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <Ic n={meta.icon} sz={16} col={C.volt} />
+          <span style={{ color: C.t1, fontSize: 15, fontWeight: 700, fontFamily: "'Rajdhani',sans-serif", letterSpacing: 0.5 }}>
+            {meta.label}
+          </span>
+        </div>
+        <span style={{
+          color: aggrColor, fontSize: 10, fontWeight: 700, letterSpacing: 1.2, textTransform: "uppercase",
+          fontFamily: "'DM Sans',sans-serif", padding: "2px 8px",
+          background: tint(aggrColor, 10), border: `1px solid ${tint(aggrColor, 20)}`,
+        }}>
+          {aggrLabel}
+        </span>
+      </div>
+
+      {/* Stats grid */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 1, background: "var(--seam)" }}>
+        <div style={{ background: "var(--ink-2)", padding: "10px 8px", textAlign: "center" }}>
+          <div style={{ color: "var(--t4)", fontSize: 8, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif", marginBottom: 3 }}>Current</div>
+          <div data-testid="text-widget-goal-current" style={{ color: "var(--t1)", fontSize: 16, fontWeight: 700, fontFamily: "'DM Sans',sans-serif", fontVariantNumeric: "tabular-nums" }}>
+            {goal.currentWeightLb != null ? `${goal.currentWeightLb}` : "—"}
+            <span style={{ fontSize: 9, color: "var(--t4)", marginLeft: 2 }}>lb</span>
+          </div>
+        </div>
+        {targetV && (
+          <div style={{ background: tint(C.volt, 6), padding: "10px 8px", textAlign: "center" }}>
+            <div style={{ color: "var(--t4)", fontSize: 8, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif", marginBottom: 3 }}>Target</div>
+            <div data-testid="text-widget-goal-target" style={{ color: "var(--volt)", fontSize: 16, fontWeight: 700, fontFamily: "'DM Sans',sans-serif", fontVariantNumeric: "tabular-nums" }}>
+              {targetV}
+              <span style={{ fontSize: 9, color: "var(--t4)", marginLeft: 2 }}>{meta.unit}</span>
+            </div>
+          </div>
+        )}
+        <div style={{ background: "var(--ink-2)", padding: "10px 8px", textAlign: "center" }}>
+          <div style={{ color: "var(--t4)", fontSize: 8, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif", marginBottom: 3 }}>ETA</div>
+          <div data-testid="text-widget-goal-eta" style={{ color: "var(--t2)", fontSize: 12, fontWeight: 700, fontFamily: "'DM Sans',sans-serif" }}>
+            {projection ? `${projection.weeksNeeded}w` : "—"}
+          </div>
+        </div>
+      </div>
+
+      {/* Progress bar */}
+      {goal.progress !== null && (
+        <div>
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--t4)", fontFamily: "'DM Sans',sans-serif", marginBottom: 5 }}>
+            <span>Progress</span>
+            <span data-testid="text-widget-goal-progress" style={{ color: goal.progress >= 100 ? "var(--volt)" : "var(--t2)", fontWeight: 700 }}>
+              {goal.progress}%
+            </span>
+          </div>
+          <ThinBar pct={goal.progress / 100} color={C.volt} h={3} />
+        </div>
+      )}
+
+      {/* Mini chart */}
+      {projection && projection.points.length > 3 && (
+        <ResponsiveContainer width="100%" height={60}>
+          <AreaChart data={projection.points} margin={{ top: 2, right: 2, left: -32, bottom: 0 }}>
+            <defs>
+              <linearGradient id="gwid" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="5%" stopColor="var(--volt)" stopOpacity={0.2} />
+                <stop offset="95%" stopColor="var(--volt)" stopOpacity={0} />
+              </linearGradient>
+            </defs>
+            <XAxis dataKey="weekLabel" tick={{ fill: "var(--t4)", fontSize: 7 }} tickLine={false} axisLine={false} />
+            <YAxis domain={["auto", "auto"]} hide />
+            <Tooltip
+              contentStyle={{ background: "var(--ink-2)", border: "1px solid var(--seam)", fontSize: 9 }}
+              itemStyle={{ color: "var(--t1)" }}
+              formatter={(v: number) => [`${v} lb`, ""]}
+            />
+            <Area type="monotone" dataKey="weight" stroke="var(--volt)" strokeWidth={1.5} fill="url(#gwid)" dot={false} />
+          </AreaChart>
+        </ResponsiveContainer>
+      )}
+
+      <button
+        data-testid="button-edit-goal-widget"
+        onClick={() => setLocation("/profile")}
+        style={{
+          background: "transparent", border: `1px solid var(--seam)`,
+          color: "var(--t4)", padding: "6px 12px", fontSize: 10, fontWeight: 700,
+          letterSpacing: 0.8, textTransform: "uppercase", cursor: "pointer",
+          fontFamily: "'DM Sans',sans-serif", width: "100%",
+        }}
+      >
+        Edit Goal
+      </button>
+    </div>
+  );
+}
+
 const RENDERERS: Record<WidgetId, (p: { D: AggregatedData }) => ReactNode> = {
+  goals: W_Goals,
   streak: W_Streak,
   volume: W_Volume,
   bio: W_Bio,
@@ -564,6 +765,13 @@ const RENDERERS: Record<WidgetId, (p: { D: AggregatedData }) => ReactNode> = {
 
 function peek(id: WidgetId, D: AggregatedData): { val: string; unit: string; color: string } {
   switch (id) {
+    case "goals": {
+      const g = D.goal;
+      if (!g.hasGoal) return { val: "—", unit: "", color: C.volt };
+      if (g.progress !== null) return { val: String(g.progress), unit: "%", color: C.volt };
+      const tv = g.goalTargetValue ?? g.targetWeightLb;
+      return { val: tv != null ? String(tv) : "—", unit: "lb", color: C.volt };
+    }
     case "streak": return { val: String(D.streak), unit: "d", color: C.amber };
     case "volume": return { val: D.volThisWk >= 1000 ? (D.volThisWk / 1000).toFixed(1) + "K" : String(Math.round(D.volThisWk)), unit: "lbs", color: C.volt };
     case "bio": return { val: D.bio.readiness != null ? String(D.bio.readiness) : (D.bio.hrv != null ? String(Math.round(D.bio.hrv)) : "—"), unit: D.bio.readiness != null ? "/100" : "ms", color: C.emerald };

@@ -142,6 +142,24 @@ export async function registerRoutes(
     throw new Error(`Startup migration failed (users.password_hash): ${msg}`);
   }
 
+  // Task #127: Enhanced goal-setting columns on user_profiles.
+  try {
+    await db.execute(sql`
+      ALTER TABLE user_profiles
+        ADD COLUMN IF NOT EXISTS goal_sub_type varchar,
+        ADD COLUMN IF NOT EXISTS goal_target_value real,
+        ADD COLUMN IF NOT EXISTS goal_target_date timestamptz,
+        ADD COLUMN IF NOT EXISTS goal_aggressiveness integer,
+        ADD COLUMN IF NOT EXISTS starting_weight_lb real,
+        ADD COLUMN IF NOT EXISTS starting_body_fat_percent real,
+        ADD COLUMN IF NOT EXISTS starting_lean_mass_lb real
+    `);
+    console.log("[migration] user_profiles.goal_fields: columns ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] user_profiles.goal_fields FAILED:", msg);
+  }
+
   if (process.env.NODE_ENV === "development") {
     await authStorage.upsertUser({ id: DEV_USER_ID, email: DEV_USER.email, firstName: DEV_USER.firstName, lastName: DEV_USER.lastName, profileImageUrl: null });
     const existingProfile = await storage.getUserProfile(DEV_USER_ID);
@@ -1947,11 +1965,12 @@ export async function registerRoutes(
       activityLevel: z.enum(["sedentary", "lightly_active", "moderately_active", "very_active", "extremely_active"]),
       goalType: z.enum(["lose_fat", "gain_muscle", "recomp", "maintain"]),
       targetWeightLb: z.number().min(50).max(500).optional(),
+      aggressiveness: z.number().int().min(1).max(5).optional(),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
 
-    const { sex, age, heightInches, currentWeightLb, activityLevel, goalType, bodyFatPercent } = parsed.data;
+    const { sex, age, heightInches, currentWeightLb, activityLevel, goalType, bodyFatPercent, aggressiveness } = parsed.data;
     const weightKg = currentWeightLb * 0.453592;
     const heightCm = heightInches * 2.54;
 
@@ -1971,13 +1990,19 @@ export async function registerRoutes(
     };
     const tdee = Math.round(bmr * (activityMultipliers[activityLevel] || 1.55));
 
+    // Aggressiveness 1-5 maps to caloric offsets.
+    // Level 3 = default moderate = same as original hardcoded values.
+    const fatLossOffsets = [-200, -350, -500, -750, -1000];
+    const muscleGainOffsets = [100, 200, 300, 400, 500];
+    const level = Math.max(1, Math.min(5, aggressiveness ?? 3)) - 1; // 0-indexed
+
     let calories: number;
     switch (goalType) {
       case "lose_fat":
-        calories = tdee - 500;
+        calories = tdee + fatLossOffsets[level];
         break;
       case "gain_muscle":
-        calories = tdee + 300;
+        calories = tdee + muscleGainOffsets[level];
         break;
       case "recomp":
         calories = tdee;

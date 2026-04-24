@@ -205,6 +205,14 @@ export const userProfiles = pgTable("user_profiles", {
   pathway: text("pathway"),
   targetWeightLb: real("target_weight_lb"),
   targetTimelineWeeks: integer("target_timeline_weeks"),
+  // Enhanced goal-setting fields (added task #127)
+  goalSubType: text("goal_sub_type"),           // lose_weight | lose_fat_percent | gain_muscle | recomp | maintain
+  goalTargetValue: real("goal_target_value"),    // numeric target: lbs to lose/gain or target BF%
+  goalTargetDate: timestamp("goal_target_date"), // deadline
+  goalAggressiveness: integer("goal_aggressiveness"), // 1–5 scale
+  startingWeightLb: real("starting_weight_lb"),       // Day-0 snapshot (never overwritten)
+  startingBodyFatPercent: real("starting_body_fat_percent"),
+  startingLeanMassLb: real("starting_lean_mass_lb"),
   recommendedCalories: integer("recommended_calories"),
   recommendedProteinG: integer("recommended_protein_g"),
   recommendedCarbsG: integer("recommended_carbs_g"),
