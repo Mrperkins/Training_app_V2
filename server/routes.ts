@@ -455,6 +455,42 @@ export async function registerRoutes(
       }
     }
 
+    // Load athlete profile + latest check-in for richer AI context (best-effort)
+    let athleteContext = "";
+    try {
+      const [profile, checkIns] = await Promise.all([
+        storage.getUserProfile(userId),
+        storage.getDailyCheckIns(userId),
+      ]);
+      if (profile) {
+        const goalParts: string[] = [];
+        if (profile.goalSubType) goalParts.push(profile.goalSubType.replace(/_/g, " "));
+        if (profile.goalAggressiveness) {
+          const agLabels = ["very easy", "easy", "moderate", "aggressive", "very aggressive"];
+          goalParts.push(agLabels[(profile.goalAggressiveness - 1)] ?? "moderate");
+        }
+        const bodyParts: string[] = [];
+        if (profile.currentWeightLb) bodyParts.push(`${profile.currentWeightLb}lb`);
+        if (profile.bodyFatPercent) bodyParts.push(`${profile.bodyFatPercent}% BF`);
+        const macroParts: string[] = [];
+        if (profile.recommendedCalories) macroParts.push(`${profile.recommendedCalories} kcal`);
+        if (profile.recommendedProteinG) macroParts.push(`${profile.recommendedProteinG}g protein`);
+        if (goalParts.length) athleteContext += `Goal: ${goalParts.join(", ")}.`;
+        if (bodyParts.length) athleteContext += ` Body: ${bodyParts.join(", ")}.`;
+        if (macroParts.length) athleteContext += ` Daily targets: ${macroParts.join(", ")}.`;
+      }
+      if (checkIns && checkIns.length > 0) {
+        const latest = checkIns.sort((a, b) =>
+          new Date(b.recordedAt ?? 0).getTime() - new Date(a.recordedAt ?? 0).getTime()
+        )[0];
+        if (latest.sleepHours) athleteContext += ` Last sleep: ${latest.sleepHours}h.`;
+        if (latest.recoveryScore) athleteContext += ` Recovery score: ${latest.recoveryScore}/10.`;
+        if (latest.stressLevel) athleteContext += ` Stress: ${latest.stressLevel}/10.`;
+      }
+    } catch (err) {
+      console.error("Failed to load athlete profile for chat context:", err);
+    }
+
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache, no-transform");
     res.setHeader("Connection", "keep-alive");
@@ -469,7 +505,7 @@ export async function registerRoutes(
     try {
       const altList = availableExercises.map(e => `• ${e.name}${e.equipment ? ` (${e.equipment})` : ""}`).join("\n") || "(none provided)";
       const system = `You are VOLT AI, an elite personal trainer assistant embedded in a live workout session. You are direct, precise, and energizing — like a knowledgeable coach standing next to the athlete. Keep responses under 3 sentences.\n\nIf the athlete asks to swap, says equipment is unavailable, or you recommend a substitute, suggest ONE specific replacement from the candidate alternatives below and append exactly the marker [[SWAP:<Exact Exercise Name>]] at the very end of your reply (must match an alternative verbatim). The marker is stripped from the displayed text and surfaced as a tap-to-apply chip.\n\nCandidate alternatives (same muscle group):\n${altList}`;
-      const sessionPreamble = `Session: ${sessionContext.sessionLabel ?? "Today's workout"} · Pathway: ${sessionContext.pathway ?? "general"}.\nExercise ${sessionContext.exerciseIndex + 1}/${sessionContext.totalExercises}: ${exercise.name}${exercise.muscle ? ` (${exercise.muscle})` : ""}.\nTarget: ${exercise.target ?? "n/a"}. Prior performance (recent sets): ${lastPerformance ?? "no prior data"}.\nSets completed this session: ${sessionContext.setsCompleted}. Elapsed: ${sessionContext.elapsed}.`;
+      const sessionPreamble = `Session: ${sessionContext.sessionLabel ?? "Today's workout"} · Pathway: ${sessionContext.pathway ?? "general"}.\nExercise ${sessionContext.exerciseIndex + 1}/${sessionContext.totalExercises}: ${exercise.name}${exercise.muscle ? ` (${exercise.muscle})` : ""}.\nTarget: ${exercise.target ?? "n/a"}. Prior performance (recent sets): ${lastPerformance ?? "no prior data"}.\nSets completed this session: ${sessionContext.setsCompleted}. Elapsed: ${sessionContext.elapsed}.${athleteContext ? `\nAthlete profile: ${athleteContext}` : ""}`;
 
       const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
         { role: "system", content: system },

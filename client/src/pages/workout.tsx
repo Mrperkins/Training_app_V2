@@ -1309,7 +1309,7 @@ export default function Workout() {
       </div>
 
       {currentPE && currentExercise && (
-        <div className="flex-1 overflow-y-auto pb-24">
+        <div className="flex-1 overflow-y-auto pb-40">
           {!focusMode && showWarmup && currentExerciseIndex === 0 && (
             <WarmupCooldown
               type="warmup"
@@ -2027,18 +2027,61 @@ function WorkoutChatBar({
   ]);
   const [input, setInput] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
+  const [isListening, setIsListening] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const recognitionRef = useRef<any>(null);
   const { toast } = useToast();
+
+  // Detect Web Speech API support once (cross-browser, vendor-prefixed)
+  const SpeechRecognitionAPI: (new () => any) | null =
+    typeof window !== "undefined"
+      ? ((window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition ?? null)
+      : null;
+  const hasSpeech = SpeechRecognitionAPI !== null;
 
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
   }, [messages, isStreaming]);
 
-  // Cleanup any active stream on unmount or when chat collapses
+  // Cleanup any active stream and speech recognition on unmount or when chat collapses
   useEffect(() => {
-    return () => { abortRef.current?.abort(); };
+    return () => {
+      abortRef.current?.abort();
+      recognitionRef.current?.abort();
+    };
   }, []);
+
+  // Stop listening when chat panel closes
+  useEffect(() => {
+    if (!open && isListening) {
+      recognitionRef.current?.abort();
+      setIsListening(false);
+    }
+  }, [open, isListening]);
+
+  const toggleVoice = () => {
+    if (!SpeechRecognitionAPI) return;
+    if (isListening) {
+      recognitionRef.current?.abort();
+      setIsListening(false);
+      return;
+    }
+    const recognition = new SpeechRecognitionAPI();
+    recognition.lang = "en-US";
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    recognitionRef.current = recognition;
+
+    recognition.onstart = () => setIsListening(true);
+    recognition.onend = () => { setIsListening(false); recognitionRef.current = null; };
+    recognition.onerror = () => { setIsListening(false); recognitionRef.current = null; };
+    recognition.onresult = (e: any) => {
+      const transcript = e.results[0]?.[0]?.transcript?.trim();
+      if (transcript) send(transcript);
+    };
+    recognition.start();
+  };
 
   const send = async (textArg?: string) => {
     const q = (textArg ?? input).trim();
@@ -2258,9 +2301,29 @@ function WorkoutChatBar({
         onSubmit={(e) => { e.preventDefault(); send(); }}
         className="px-3 py-2 border-t border-border/50 flex items-center gap-2 shrink-0"
       >
-        <Button type="button" variant="ghost" size="icon" className="h-9 w-9" disabled data-testid="button-mic-stub" title="Voice input (coming soon)">
-          <Ic n="activity" sz={16} col={C.t4} />
-        </Button>
+        {hasSpeech && (
+          <button
+            type="button"
+            onClick={toggleVoice}
+            disabled={isStreaming}
+            data-testid="button-mic"
+            title={isListening ? "Stop listening" : "Speak your question"}
+            style={{
+              width: 36, height: 36, flexShrink: 0, display: "flex", alignItems: "center",
+              justifyContent: "center", borderRadius: "50%",
+              background: isListening ? "rgba(239,68,68,0.15)" : "transparent",
+              border: isListening ? "1px solid rgba(239,68,68,0.5)" : "1px solid transparent",
+              cursor: isStreaming ? "not-allowed" : "pointer", opacity: isStreaming ? 0.4 : 1,
+            }}
+          >
+            <Ic
+              n="activity"
+              sz={16}
+              col={isListening ? "#ef4444" : C.t4}
+              sx={isListening ? { animation: "volt-pulse 1s ease-in-out infinite" } : undefined}
+            />
+          </button>
+        )}
         <Input
           value={input}
           onChange={(e) => setInput(e.target.value)}
