@@ -47,7 +47,10 @@ export interface ProjectionInput {
   startingBodyFatPercent?: number | null; // used for BF% goal and lean mass derivation
   targetValue: number;            // lbs to lose/gain, or target BF%; ignored for recomp/maintain
   targetDate?: Date | null;
-  tdee?: number | null;           // used when available; otherwise estimated from weight
+  // tdee is accepted for future use (e.g. showing "eating X kcal/day" labels).
+  // Projection weekly-change math uses only the aggressiveness-mapped offsets since those
+  // already encode the kcal delta from TDEE; TDEE alone does not change rate of loss/gain.
+  tdee?: number | null;
   weeksOverride?: number;         // for display when targetDate not set
 }
 

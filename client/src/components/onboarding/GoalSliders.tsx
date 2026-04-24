@@ -109,12 +109,22 @@ export default function GoalSliders({ currentWeightLb, bodyFatPercent, tdee, val
   const midPt   = projection.points[midIdx];
   const endPt   = projection.points[projection.points.length - 1];
 
-  // Goal line value for chart
-  const goalLineValue = needsTarget
-    ? (goalSubType === "lose_weight" ? endPt?.weightLb
-      : goalSubType === "gain_muscle" ? endPt?.leanMassLb
-      : endPt?.fatMassLb)
-    : undefined;
+  // Goal line = EXPLICIT target value in chart units (not projected endpoint)
+  // For lose_weight: target weight = startWeight - amountToLose
+  // For gain_muscle: target lean = startLean + amountToGain
+  // For lose_fat_percent: target BF% converted to fat mass for fat series
+  const startBfPct = startPt ? (1 - startPt.leanMassLb / startPt.weightLb) * 100 : 0;
+  const startLeanLb = startPt?.leanMassLb ?? (currentWeightLb * 0.8);
+  const goalLineValue = needsTarget ? (() => {
+    if (goalSubType === "lose_weight") return currentWeightLb - effectiveTarget;
+    if (goalSubType === "gain_muscle") return startLeanLb + effectiveTarget;
+    if (goalSubType === "lose_fat_percent") {
+      // Target lean mass stays constant; fat mass shrinks to target%
+      const targetFatLb = (effectiveTarget / (100 - effectiveTarget)) * startLeanLb;
+      return +targetFatLb.toFixed(1);
+    }
+    return undefined;
+  })() : undefined;
 
   const changeSubType = (st: GoalSubType) => {
     const m = GOAL_SUB_TYPE_META[st];
@@ -333,7 +343,7 @@ export default function GoalSliders({ currentWeightLb, bodyFatPercent, tdee, val
               <Line type="monotone" dataKey="fat" stroke="var(--amber)" strokeWidth={1.5} dot={false} name="Fat Mass (lb)" />
               {/* Markers */}
               {startPt && <ReferenceDot x={chartData[0]?.name} y={startPt.weightLb} r={3} fill="var(--sapphire)" label={{ value: "Start", position: "top", fill: "var(--t4)", fontSize: 8 }} />}
-              {midPt && midIdx > 0 && <ReferenceDot x={chartData[midIdx]?.name} y={midPt.weightLb} r={3} fill="var(--t3)" />}
+              {midPt && midIdx > 0 && <ReferenceDot x={chartData[midIdx]?.name} y={midPt.weightLb} r={3} fill="var(--t3)" label={{ value: "Mid", position: "top", fill: "var(--t4)", fontSize: 8 }} />}
               {endPt && chartData.length > 1 && <ReferenceDot x={chartData[chartData.length - 1]?.name} y={endPt.weightLb} r={3} fill="var(--volt)" label={{ value: "Target", position: "top", fill: "var(--volt)", fontSize: 8 }} />}
             </LineChart>
           </ResponsiveContainer>

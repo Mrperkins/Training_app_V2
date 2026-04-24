@@ -230,13 +230,27 @@ function aggregate(args: {
       );
       const curW = dashboard?.latestBody?.weight ?? profile?.currentWeightLb ?? null;
       const startW = profile?.startingWeightLb ?? curW;
-      const targetV = profile?.goalTargetValue ?? profile?.targetWeightLb ?? null;
+      const targetV = profile?.goalTargetValue ?? null;             // amount to lose/gain
+      const curBfPct = dashboard?.latestBody?.bodyFatPercent ?? profile?.bodyFatPercent ?? null;
       let progress: number | null = null;
-      if (startW && targetV) {
-        const totalDiff = Math.abs(targetV - startW);
-        if (totalDiff > 0 && curW !== null) {
+      if (goalSubType === "lose_weight" && targetV != null && startW != null && curW != null) {
+        const lostSoFar = Math.max(0, startW - curW);
+        progress = Math.min(100, Math.round((lostSoFar / targetV) * 100));
+      } else if (goalSubType === "gain_muscle" && targetV != null && startW != null && curW != null) {
+        const gainedSoFar = Math.max(0, curW - startW);
+        progress = Math.min(100, Math.round((gainedSoFar / targetV) * 100));
+      } else if (goalSubType === "lose_fat_percent" && targetV != null && curBfPct != null) {
+        // targetV = target BF%; progress = how much of the BF% reduction achieved
+        const startBfPct = profile?.bodyFatPercent ?? curBfPct;
+        const totalReduce = Math.max(0.1, startBfPct - targetV);
+        const reducedSoFar = Math.max(0, startBfPct - curBfPct);
+        progress = Math.min(100, Math.round((reducedSoFar / totalReduce) * 100));
+      } else if (profile?.targetWeightLb != null && curW != null && startW != null) {
+        // Legacy: absolute targetWeightLb fallback
+        const totalDiff = Math.abs(profile.targetWeightLb - startW);
+        if (totalDiff > 0) {
           const moved = Math.abs(curW - startW);
-          const dir = (targetV < startW)
+          const dir = (profile.targetWeightLb < startW)
             ? (curW <= startW ? moved : 0)
             : (curW >= startW ? moved : 0);
           progress = Math.min(100, Math.round((dir / totalDiff) * 100));
@@ -667,10 +681,19 @@ function W_Goals({ D }: { D: AggregatedData }) {
   // Build chart data by metric
   const chartData = useMemo(() => {
     if (effectiveMetric === "strength") {
-      // e1rm trend from top PR (most recent lift with date)
-      const prsWithDates = rawPRs.filter(p => p.date).sort((a, b) => new Date(a.date!).getTime() - new Date(b.date!).getTime());
-      return prsWithDates.map(p => ({
-        name: new Date(p.date!).toLocaleDateString(undefined, { month: "short", day: "numeric" }),
+      // Top lift = exercise with the highest e1rm
+      if (rawPRs.length === 0) return [];
+      const topLift = rawPRs.reduce((best, p) => p.e1rm > best.e1rm ? p : best, rawPRs[0]);
+      // Filter to that exercise's entries (same exerciseId), sorted by date
+      const entries = rawPRs
+        .filter(p => p.exerciseId === topLift.exerciseId && p.date)
+        .sort((a, b) => new Date(a.date!).getTime() - new Date(b.date!).getTime());
+      // If there's only one dated entry for this exercise, show it as a single point
+      const series = entries.length > 0 ? entries : [topLift];
+      return series.map(p => ({
+        name: p.date
+          ? new Date(p.date).toLocaleDateString(undefined, { month: "short", day: "numeric" })
+          : topLift.name,
         actual: p.e1rm,
         projected: null as number | null,
       }));
