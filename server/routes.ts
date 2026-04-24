@@ -1951,7 +1951,13 @@ export async function registerRoutes(
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
     const userId = getUserId(req);
     const existingProfile = await storage.getUserProfile(userId);
-    const profile = await storage.upsertUserProfile({ ...parsed.data, userId, role: existingProfile?.role || "athlete" });
+    // Protect Day-0 snapshot: only write starting* fields when they are not yet set.
+    // This prevents re-running onboarding from overwriting the baseline measurements.
+    const snapshotProtected = { ...parsed.data };
+    if (existingProfile?.startingWeightLb != null) delete (snapshotProtected as any).startingWeightLb;
+    if (existingProfile?.startingBodyFatPercent != null) delete (snapshotProtected as any).startingBodyFatPercent;
+    if (existingProfile?.startingLeanMassLb != null) delete (snapshotProtected as any).startingLeanMassLb;
+    const profile = await storage.upsertUserProfile({ ...snapshotProtected, userId, role: existingProfile?.role || "athlete" });
     res.json(profile);
   });
 

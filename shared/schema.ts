@@ -236,7 +236,12 @@ export const userProfiles = pgTable("user_profiles", {
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
-export const insertUserProfileSchema = createInsertSchema(userProfiles).omit({ id: true, createdAt: true, updatedAt: true });
+export const insertUserProfileSchema = createInsertSchema(userProfiles)
+  .omit({ id: true, createdAt: true, updatedAt: true })
+  .extend({
+    // goalTargetDate comes over JSON as an ISO string — coerce to Date for DB insert.
+    goalTargetDate: z.coerce.date().nullable().optional(),
+  });
 export type UserProfile = typeof userProfiles.$inferSelect;
 export type InsertUserProfile = z.infer<typeof insertUserProfileSchema>;
 

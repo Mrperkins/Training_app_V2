@@ -1040,7 +1040,11 @@ function loadOrder(userId: string | undefined): WidgetId[] {
     if (!raw) return DEFAULT_ORDER;
     const parsed = JSON.parse(raw) as string[];
     const valid = parsed.filter((x): x is WidgetId => x in WIDGET_META);
-    return valid.length ? valid : DEFAULT_ORDER;
+    if (!valid.length) return DEFAULT_ORDER;
+    // Merge any new default widgets that the user's stored order doesn't yet contain,
+    // appending them at the end so the user's custom order is preserved.
+    const missing = DEFAULT_ORDER.filter(w => !valid.includes(w));
+    return [...valid, ...missing];
   } catch { return DEFAULT_ORDER; }
 }
 function saveOrder(userId: string | undefined, order: WidgetId[]) {
