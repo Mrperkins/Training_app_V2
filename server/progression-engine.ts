@@ -3,7 +3,7 @@ import { db } from "./db";
 import { programExercises } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import type { SetLog, ProgressionSuggestion, InsertProgressionSuggestion } from "@shared/schema";
-import { doubleProgressionDecision } from "./algorithms";
+import { doubleProgressionDecision, deloadTrigger, type DeloadWeekSnapshot } from "./algorithms";
 
 const UPPER_BODY_GROUPS = new Set(["chest", "back", "shoulders", "arms", "biceps", "triceps"]);
 const MIN_SESSIONS_REQUIRED = 3;
@@ -271,6 +271,73 @@ export async function scanRoster(coachUserId: string): Promise<number> {
   return emitted;
 }
 
+/**
+ * Scans a client for deload triggers and posts a coach alert if one fires.
+ * Returns true if a new alert was emitted.
+ */
+async function scanDeloadsForClient(coachUserId: string, clientUserId: string): Promise<boolean> {
+  const [allLogs, checkIns] = await Promise.all([
+    storage.getAllWorkoutLogs(clientUserId),
+    storage.getDailyCheckIns(clientUserId),
+  ]);
+
+  // Build weekly average-reps snapshots from the last 6 completed sessions
+  const completedLogs = allLogs.filter(l => l.completedAt).slice(0, 18);
+  const weekReps = new Map<string, { total: number; count: number }>();
+
+  for (const log of completedLogs) {
+    const d = new Date(log.completedAt!);
+    const yr = d.getUTCFullYear();
+    const wk = Math.ceil(((d.getTime() - new Date(yr, 0, 1).getTime()) / 86400000 + 1) / 7);
+    const weekKey = `${yr}-W${String(wk).padStart(2, "0")}`;
+    const sets = await storage.getSetLogs(log.id);
+    const completedReps = sets.filter(s => s.completed && s.reps).map(s => s.reps!);
+    if (completedReps.length === 0) continue;
+    const avgReps = completedReps.reduce((a, b) => a + b, 0) / completedReps.length;
+    const cur = weekReps.get(weekKey) ?? { total: 0, count: 0 };
+    weekReps.set(weekKey, { total: cur.total + avgReps, count: cur.count + 1 });
+  }
+
+  const weeklySnapshots: DeloadWeekSnapshot[] = Array.from(weekReps.entries()).map(([weekKey, v]) => ({
+    weekKey,
+    avgReps: v.total / v.count,
+  }));
+
+  const recentSoreness = checkIns.slice(0, 7).map(c => c.sorenessLevel ?? 0);
+  const result = deloadTrigger({ weeklySnapshots, recentSoreness });
+
+  if (!result.shouldDeload) return false;
+
+  const existing = await storage.findOpenAlertByTypeClient(coachUserId, clientUserId, "hrv");
+  if (existing) return false;
+
+  await storage.createCoachAlert({
+    coachUserId,
+    clientUserId,
+    type: "hrv",
+    severity: "medium",
+    message: `Deload recommended: ${result.reason}`,
+    suggestedAction: `Reduce training volume by ${result.volumeReductionPct}% for 5–7 days`,
+    payload: { deloadTrigger: result },
+    resolved: false,
+  });
+  return true;
+}
+
+export async function scanDeloadsForCoach(coachUserId: string): Promise<number> {
+  const clients = await storage.getCoachClients(coachUserId);
+  let emitted = 0;
+  for (const c of clients) {
+    try {
+      const fired = await scanDeloadsForClient(coachUserId, c.clientUserId);
+      if (fired) emitted += 1;
+    } catch (err) {
+      console.error(`[progression/deload] Failed for client ${c.clientUserId}:`, (err as Error).message);
+    }
+  }
+  return emitted;
+}
+
 export async function scanAllCoaches(): Promise<void> {
   const { db } = await import("./db");
   const { coachProfiles } = await import("@shared/schema");
@@ -281,6 +348,12 @@ export async function scanAllCoaches(): Promise<void> {
       if (n > 0) console.log(`[progression] Coach ${c.coachUserId}: emitted ${n} suggestions`);
     } catch (err) {
       console.error(`[progression] Coach scan failed:`, (err as Error).message);
+    }
+    try {
+      const d = await scanDeloadsForCoach(c.coachUserId);
+      if (d > 0) console.log(`[progression/deload] Coach ${c.coachUserId}: emitted ${d} deload alerts`);
+    } catch (err) {
+      console.error(`[progression/deload] Deload scan failed for coach ${c.coachUserId}:`, (err as Error).message);
     }
   }
 }

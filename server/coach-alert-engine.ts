@@ -1,6 +1,7 @@
 import { storage } from "./storage";
 import { log } from "./index";
 import type { InsertCoachAlert } from "@shared/schema";
+import { muscleBalanceAnalyzer, weakPointIdentifier, inferPattern, type MusclePatternSets } from "./algorithms";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -186,6 +187,100 @@ async function ruleBilling(coachUserId: string, clientUserId: string): Promise<R
   };
 }
 
+async function ruleMuscleImbalance(clientUserId: string): Promise<RuleResult | null> {
+  const allLogs = await storage.getAllWorkoutLogs(clientUserId);
+  const recentLogs = allLogs.filter(l => l.completedAt && Date.now() - new Date(l.completedAt).getTime() < 7 * DAY_MS);
+  if (recentLogs.length === 0) return null;
+
+  const { db } = await import("./db");
+  const { exercises } = await import("@shared/schema");
+  const exRows = await db.select({ id: exercises.id, muscleGroup: exercises.muscleGroup }).from(exercises);
+  const exMap = new Map(exRows.map(e => [e.id, e.muscleGroup]));
+
+  const patterns: MusclePatternSets = { push: 0, pull: 0, legs: 0, core: 0 };
+  for (const log of recentLogs) {
+    const sets = await storage.getSetLogs(log.id);
+    for (const s of sets) {
+      if (!s.completed) continue;
+      const mg = exMap.get(s.exerciseId);
+      if (!mg) continue;
+      const pattern = inferPattern(mg);
+      patterns[pattern] += 1;
+    }
+  }
+
+  const result = muscleBalanceAnalyzer(patterns);
+  if (result.isBalanced) return null;
+
+  return {
+    type: "hrv",
+    severity: "medium",
+    message: `Muscle imbalance: ${result.dominantPattern} (push:pull = ${result.pushPullRatio.toFixed(2)})`,
+    suggestedAction: result.correctionSuggestion,
+    payload: { ...result, patterns },
+    resolved: false,
+  };
+}
+
+async function ruleWeakPoints(clientUserId: string): Promise<RuleResult | null> {
+  const allLogs = await storage.getAllWorkoutLogs(clientUserId);
+  if (allLogs.length < 4) return null;
+
+  const { db } = await import("./db");
+  const { exercises } = await import("@shared/schema");
+  const exRows = await db.select({ id: exercises.id, name: exercises.name, muscleGroup: exercises.muscleGroup }).from(exercises);
+  const exMap = new Map(exRows.map(e => [e.id, e]));
+
+  const twoWeeksAgo = new Date(Date.now() - 14 * DAY_MS);
+  const fourWeeksAgo = new Date(Date.now() - 28 * DAY_MS);
+
+  const e1rmByExByWindow = new Map<number, { recent: number[]; older: number[] }>();
+
+  for (const log of allLogs) {
+    if (!log.completedAt) continue;
+    const logDate = new Date(log.completedAt);
+    const isRecent = logDate >= twoWeeksAgo;
+    const isOlder = logDate >= fourWeeksAgo && logDate < twoWeeksAgo;
+    if (!isRecent && !isOlder) continue;
+
+    const sets = await storage.getSetLogs(log.id);
+    for (const s of sets) {
+      if (!s.completed || !s.weight || !s.reps || s.reps < 1) continue;
+      const e1rm = s.weight * (1 + s.reps / 30);
+      let entry = e1rmByExByWindow.get(s.exerciseId);
+      if (!entry) { entry = { recent: [], older: [] }; e1rmByExByWindow.set(s.exerciseId, entry); }
+      if (isRecent) entry.recent.push(e1rm);
+      else entry.older.push(e1rm);
+    }
+  }
+
+  const progressions = [];
+  for (const [exId, { recent, older }] of e1rmByExByWindow.entries()) {
+    if (recent.length === 0 || older.length === 0) continue;
+    const ex = exMap.get(exId);
+    if (!ex) continue;
+    const recentMax = Math.max(...recent);
+    const olderMax = Math.max(...older);
+    if (olderMax <= 0) continue;
+    const weeklyGainPct = ((recentMax - olderMax) / olderMax) * 100 / 2;
+    progressions.push({ exerciseName: ex.name, muscleGroup: ex.muscleGroup, weeklyGainPct });
+  }
+
+  if (progressions.length < 3) return null;
+  const result = weakPointIdentifier(progressions);
+  if (result.laggingLifts.length === 0) return null;
+
+  const names = result.laggingLifts.map(l => l.exerciseName).slice(0, 3).join(", ");
+  return {
+    type: "nutrition",
+    severity: "medium",
+    message: `Weak points detected: ${names} gaining at <50% of average rate`,
+    suggestedAction: result.laggingLifts[0]?.recommendation ?? "Add 2 accessory sets per lagging lift and review form",
+    payload: { laggingLifts: result.laggingLifts, avgGainPct: result.avgGainPct },
+    resolved: false,
+  };
+}
+
 async function emitIfNew(coachUserId: string, clientUserId: string, rule: RuleResult): Promise<boolean> {
   const existing = await storage.findOpenAlertByTypeClient(coachUserId, clientUserId, rule.type);
   if (existing) return false;
@@ -206,6 +301,8 @@ export async function scanCoachRoster(coachUserId: string): Promise<{ scanned: n
       ruleNutritionGap(cid),
       ruleBilling(coachUserId, cid),
       rulePersonalRecord(cid),
+      ruleMuscleImbalance(cid),
+      ruleWeakPoints(cid),
     ];
     const results = await Promise.all(rules);
     for (const r of results) {

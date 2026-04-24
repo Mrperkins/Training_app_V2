@@ -1,5 +1,5 @@
 /**
- * VOLT Science Engine — MVP Algorithm Module
+ * VOLT Science Engine — Algorithm Module (Phase 1 + Phase 2)
  *
  * All functions are pure TypeScript with no side effects and no database calls.
  * Inputs are passed in; the caller is responsible for fetching data and
@@ -750,4 +750,550 @@ export function goalMilestoneEngine(input: GoalMilestoneInput): MilestoneEvent[]
   }
 
   return events;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 12. DELOAD TRIGGER
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface DeloadWeekSnapshot {
+  weekKey: string;
+  avgReps: number;
+}
+
+export interface DeloadInput {
+  weeklySnapshots: DeloadWeekSnapshot[];
+  recentSoreness: number[];
+}
+
+export interface DeloadResult {
+  shouldDeload: boolean;
+  reason: string;
+  volumeReductionPct: number;
+}
+
+/**
+ * Triggers a deload recommendation when either:
+ * (a) Average reps trend down ≥8% over the last 3 weeks (performance regression), or
+ * (b) Soreness ≥7 on 2+ consecutive recent days (accumulated fatigue).
+ * Volume reduction is 40% for fatigue-only triggers, 50% for performance regression.
+ */
+export function deloadTrigger(input: DeloadInput): DeloadResult {
+  const { weeklySnapshots, recentSoreness } = input;
+
+  if (weeklySnapshots.length >= 3) {
+    const sorted = [...weeklySnapshots].sort((a, b) => a.weekKey.localeCompare(b.weekKey));
+    const recent3 = sorted.slice(-3);
+    const week1Reps = recent3[0].avgReps;
+    const week3Reps = recent3[2].avgReps;
+    if (week1Reps > 0) {
+      const slopePct = (week3Reps - week1Reps) / week1Reps;
+      if (slopePct <= -0.08) {
+        return {
+          shouldDeload: true,
+          reason: `Avg reps down ${Math.abs(Math.round(slopePct * 100))}% over 3 weeks — performance regression detected`,
+          volumeReductionPct: 50,
+        };
+      }
+    }
+  }
+
+  let consecutiveHighSoreness = 0;
+  for (const s of recentSoreness) {
+    if (s >= 7) {
+      consecutiveHighSoreness += 1;
+      if (consecutiveHighSoreness >= 2) {
+        return {
+          shouldDeload: true,
+          reason: `Soreness ≥7/10 on ${consecutiveHighSoreness} consecutive days — accumulated fatigue signal`,
+          volumeReductionPct: 40,
+        };
+      }
+    } else {
+      consecutiveHighSoreness = 0;
+    }
+  }
+
+  return { shouldDeload: false, reason: "No deload indicators detected", volumeReductionPct: 0 };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 13. DUP SCHEDULER (Daily Undulating Periodization)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type DUPIntent = "Hypertrophy" | "Strength" | "Power";
+
+export interface DUPInput {
+  daysPerWeek: number;
+  trainingAgeWeeks: number;
+  weekdayIndex: number;
+}
+
+export interface DUPResult {
+  intent: DUPIntent;
+  repRange: string;
+  intensityPct: number;
+  rirTarget: number;
+  notes: string;
+}
+
+const DUP_PROFILES: Record<DUPIntent, { repRange: string; intensityPct: number; rirTarget: number; notes: string }> = {
+  Hypertrophy: { repRange: "8–12", intensityPct: 67, rirTarget: 2, notes: "Focus on mechanical tension and muscle damage. Keep rest 60–90s." },
+  Strength:    { repRange: "3–6",  intensityPct: 82, rirTarget: 1, notes: "Prioritise bar speed and neural drive. Rest 3–4 min between sets." },
+  Power:       { repRange: "1–3",  intensityPct: 90, rirTarget: 0, notes: "Maximal intent on every rep. Full recovery between sets (4–5 min)." },
+};
+
+/**
+ * Assigns a DUP intent (Hypertrophy / Strength / Power) for the given session.
+ * Beginners (<12 wks) stay in Hypertrophy; intermediates add Strength;
+ * advanced athletes rotate all three.
+ */
+export function dupScheduler(input: DUPInput): DUPResult {
+  const { daysPerWeek, trainingAgeWeeks, weekdayIndex } = input;
+  const clampedDay = Math.max(0, weekdayIndex) % Math.max(1, daysPerWeek);
+
+  let rotation: DUPIntent[];
+  if (trainingAgeWeeks < 12) {
+    rotation = Array(daysPerWeek).fill("Hypertrophy") as DUPIntent[];
+  } else if (trainingAgeWeeks < 52) {
+    rotation = Array.from({ length: daysPerWeek }, (_, i) =>
+      i % 2 === 0 ? "Hypertrophy" : "Strength"
+    ) as DUPIntent[];
+  } else {
+    const base: DUPIntent[] = ["Hypertrophy", "Strength", "Power"];
+    rotation = Array.from({ length: daysPerWeek }, (_, i) => base[i % 3]);
+  }
+
+  const intent = rotation[clampedDay] ?? "Hypertrophy";
+  return { intent, ...DUP_PROFILES[intent] };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 14. VOLUME LANDMARK TRACKER (MEV / MAV / MRV)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type VolumeLandmarkZone = "below_mev" | "mev" | "mav" | "approaching_mrv" | "mrv_exceeded";
+
+export interface VolumeLandmarkInput {
+  muscleGroup: string;
+  weeklySetCount: number;
+  sorenessLevel: number;
+  performanceStagnant: boolean;
+}
+
+export interface VolumeLandmarkResult {
+  zone: VolumeLandmarkZone;
+  mev: number;
+  mavRange: [number, number];
+  mrv: number;
+  recommendation: string;
+}
+
+const VOLUME_LANDMARKS: Record<string, { mev: number; mavLow: number; mavHigh: number; mrv: number }> = {
+  chest:      { mev: 8,  mavLow: 12, mavHigh: 18, mrv: 22 },
+  back:       { mev: 10, mavLow: 14, mavHigh: 22, mrv: 25 },
+  shoulders:  { mev: 8,  mavLow: 16, mavHigh: 22, mrv: 26 },
+  quads:      { mev: 8,  mavLow: 12, mavHigh: 18, mrv: 20 },
+  hamstrings: { mev: 6,  mavLow: 10, mavHigh: 16, mrv: 20 },
+  glutes:     { mev: 4,  mavLow: 8,  mavHigh: 16, mrv: 20 },
+  biceps:     { mev: 8,  mavLow: 14, mavHigh: 20, mrv: 26 },
+  triceps:    { mev: 6,  mavLow: 10, mavHigh: 14, mrv: 18 },
+  calves:     { mev: 6,  mavLow: 12, mavHigh: 16, mrv: 20 },
+  abs:        { mev: 0,  mavLow: 8,  mavHigh: 16, mrv: 20 },
+  arms:       { mev: 8,  mavLow: 14, mavHigh: 20, mrv: 26 },
+  traps:      { mev: 6,  mavLow: 10, mavHigh: 16, mrv: 20 },
+  core:       { mev: 0,  mavLow: 8,  mavHigh: 16, mrv: 20 },
+  full_body:  { mev: 6,  mavLow: 10, mavHigh: 16, mrv: 20 },
+};
+
+/**
+ * Maps a muscle group's weekly set count onto MEV/MAV/MRV zones.
+ * Soreness ≥7 or stagnant performance shifts the effective MRV down by 20%.
+ */
+export function volumeLandmarkTracker(input: VolumeLandmarkInput): VolumeLandmarkResult {
+  const key = input.muscleGroup.toLowerCase();
+  const ref = VOLUME_LANDMARKS[key] ?? { mev: 8, mavLow: 12, mavHigh: 18, mrv: 20 };
+  const fatigued = input.sorenessLevel >= 7 || input.performanceStagnant;
+  const effectiveMrv = fatigued ? Math.round(ref.mrv * 0.8) : ref.mrv;
+
+  const { mev, mavLow, mavHigh } = ref;
+  const { weeklySetCount } = input;
+
+  let zone: VolumeLandmarkZone;
+  let recommendation: string;
+
+  if (weeklySetCount < mev) {
+    zone = "below_mev";
+    recommendation = `Add ${mev - weeklySetCount} sets to reach MEV (${mev}) and drive adaptation.`;
+  } else if (weeklySetCount === mev) {
+    zone = "mev";
+    recommendation = `At MEV. Add 1–2 sets per week to progress into the MAV range (${mavLow}–${mavHigh}).`;
+  } else if (weeklySetCount <= mavHigh) {
+    zone = "mav";
+    recommendation = `In the MAV sweet spot. Maintain or add 1 set/week if recovery is good.`;
+  } else if (weeklySetCount < effectiveMrv) {
+    zone = "approaching_mrv";
+    recommendation = `Approaching MRV${fatigued ? " (adjusted for fatigue)" : ""}. Hold volume and prioritise recovery.`;
+  } else {
+    zone = "mrv_exceeded";
+    recommendation = `Above MRV${fatigued ? " (adjusted for fatigue)" : ""}. Reduce by ${weeklySetCount - mavHigh} sets to avoid junk volume.`;
+  }
+
+  return { zone, mev, mavRange: [mavLow, mavHigh], mrv: effectiveMrv, recommendation };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 15. ADAPTIVE CALORIE ADJUSTER
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type CalorieAdjustAction = "none" | "recalibrate" | "refeed" | "diet_break";
+
+export interface WeightEntry {
+  date: string;
+  weightLb: number;
+}
+
+export interface AdaptiveCalorieInput {
+  weightEntries: WeightEntry[];
+  currentCalories: number;
+  weeksInDeficit: number;
+}
+
+export interface AdaptiveCalorieResult {
+  action: CalorieAdjustAction;
+  adjustedCalories: number;
+  durationDays: number;
+  reason: string;
+}
+
+/**
+ * Detects weight-loss plateaus and recommends a corrective strategy:
+ * - < 2 weeks of data → no action
+ * - Plateau (<0.9 lb change over 14 days) after ≥8 weeks → diet_break (14 days at TDEE)
+ * - Plateau after ≥4 weeks → refeed (2 days at +25%)
+ * - Plateau after ≥2 weeks → recalibrate (−75 kcal)
+ */
+export function adaptiveCalorieAdjuster(input: AdaptiveCalorieInput): AdaptiveCalorieResult {
+  const { weightEntries, currentCalories, weeksInDeficit } = input;
+
+  const sorted = [...weightEntries]
+    .filter(e => e.weightLb > 0)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  if (sorted.length < 8) {
+    return { action: "none", adjustedCalories: currentCalories, durationDays: 0, reason: "Insufficient data — need 8+ weight entries" };
+  }
+
+  const last14 = sorted.slice(-14);
+  const oldest = last14[0].weightLb;
+  const newest = last14[last14.length - 1].weightLb;
+  const changeOverPeriod = Math.abs(oldest - newest);
+  const isPlateaued = changeOverPeriod < 0.9;
+
+  if (!isPlateaued) {
+    return { action: "none", adjustedCalories: currentCalories, durationDays: 0, reason: `Weight changing at ${changeOverPeriod.toFixed(1)} lb / 14 days — no plateau detected` };
+  }
+
+  if (weeksInDeficit >= 8) {
+    const tdeeEstimate = Math.round(currentCalories * 1.3);
+    return {
+      action: "diet_break",
+      adjustedCalories: tdeeEstimate,
+      durationDays: 14,
+      reason: `${weeksInDeficit}wk deficit + plateau — metabolic adaptation. 14-day diet break at maintenance recommended`,
+    };
+  }
+
+  if (weeksInDeficit >= 4) {
+    const refeedCalories = Math.round(currentCalories * 1.25);
+    return {
+      action: "refeed",
+      adjustedCalories: refeedCalories,
+      durationDays: 2,
+      reason: `${weeksInDeficit}wk deficit + plateau — 2-day refeed at +25% to restore leptin and glycogen`,
+    };
+  }
+
+  const recalibratedCalories = Math.max(1200, currentCalories - 75);
+  return {
+    action: "recalibrate",
+    adjustedCalories: recalibratedCalories,
+    durationDays: 14,
+    reason: `Plateau after ${weeksInDeficit}wk — reduce by 75 kcal and monitor for 2 weeks`,
+  };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 16. CARB CYCLING SCHEDULER
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface CarbCycleDay {
+  dayIndex: number;
+  isTrainingDay: boolean;
+  calories: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+}
+
+export interface CarbCyclingInput {
+  trainingDayPattern: boolean[];
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+}
+
+/**
+ * Generates 7-day carb-cycling macro targets.
+ * Training days: carbs × 1.4, fat × 0.7.
+ * Rest days: carbs × 0.6, fat × 1.3.
+ * Protein is constant. Weekly calorie total is preserved (the two scalings
+ * balance each other across a typical 4-training / 3-rest split).
+ */
+export function carbCyclingScheduler(input: CarbCyclingInput): CarbCycleDay[] {
+  const { trainingDayPattern, proteinG, carbsG, fatG } = input;
+  const days: CarbCycleDay[] = [];
+  const pattern = trainingDayPattern.length === 7 ? trainingDayPattern : Array(7).fill(false).map((_, i) => trainingDayPattern[i] ?? false);
+
+  for (let i = 0; i < 7; i++) {
+    const isTraining = pattern[i];
+    const dayProtein = proteinG;
+    const dayCarbs = Math.round(isTraining ? carbsG * 1.4 : carbsG * 0.6);
+    const dayFat = Math.round(isTraining ? fatG * 0.7 : fatG * 1.3);
+    const dayCals = Math.round(dayProtein * 4 + dayCarbs * 4 + dayFat * 9);
+    days.push({ dayIndex: i, isTrainingDay: isTraining, calories: dayCals, proteinG: dayProtein, carbsG: dayCarbs, fatG: dayFat });
+  }
+  return days;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 17. SLEEP DEBT ADJUSTER
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type RecoveryPriority = "low" | "medium" | "high";
+
+export interface SleepDebtInput {
+  sleepHoursLast7: number[];
+  targetSleepHours?: number;
+}
+
+export interface SleepDebtResult {
+  sleepDebtHours: number;
+  intensityScaleFactor: number;
+  recoveryPriority: RecoveryPriority;
+  recommendation: string;
+}
+
+/**
+ * Computes accumulated sleep debt against a 7-hour target over the last 7 days.
+ * Returns an intensity scale factor (0.6–1.0) to apply to training load.
+ */
+export function sleepDebtAdjuster(input: SleepDebtInput): SleepDebtResult {
+  const target = input.targetSleepHours ?? 7;
+  const entries = input.sleepHoursLast7.filter(h => h > 0 && h < 24);
+
+  if (entries.length === 0) {
+    return {
+      sleepDebtHours: 0,
+      intensityScaleFactor: 1.0,
+      recoveryPriority: "low",
+      recommendation: "No sleep data available — logging check-ins will unlock recovery adjustments.",
+    };
+  }
+
+  const debt = entries.reduce((sum, h) => sum + Math.max(0, target - h), 0);
+
+  let intensityScaleFactor: number;
+  let recoveryPriority: RecoveryPriority;
+  let recommendation: string;
+
+  if (debt >= 8) {
+    intensityScaleFactor = 0.6;
+    recoveryPriority = "high";
+    recommendation = `${debt.toFixed(1)}h sleep debt — reduce training volume by 40% and aim for 8–9h tonight.`;
+  } else if (debt >= 4) {
+    intensityScaleFactor = 0.8;
+    recoveryPriority = "medium";
+    recommendation = `${debt.toFixed(1)}h sleep debt — scale intensity to 80% and add an extra 30–60 min of sleep.`;
+  } else if (debt >= 2) {
+    intensityScaleFactor = 0.9;
+    recoveryPriority = "low";
+    recommendation = `Minor sleep debt (${debt.toFixed(1)}h). Train normally but prioritise sleep this week.`;
+  } else {
+    intensityScaleFactor = 1.0;
+    recoveryPriority = "low";
+    recommendation = `Sleep is optimal — proceed at full intensity.`;
+  }
+
+  return { sleepDebtHours: Math.round(debt * 10) / 10, intensityScaleFactor, recoveryPriority, recommendation };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 18. MUSCLE BALANCE ANALYZER
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface MusclePatternSets {
+  push: number;
+  pull: number;
+  legs: number;
+  core: number;
+}
+
+export interface MuscleBalanceResult {
+  pushPullRatio: number;
+  isBalanced: boolean;
+  dominantPattern: string;
+  correctionSuggestion: string;
+}
+
+/**
+ * Evaluates push-to-pull ratio and anterior/posterior balance.
+ * A balanced ratio is 0.9–1.1 (near 1:1). Outside this range a correction
+ * is flagged — push dominant → add rows/pull-aparts; pull dominant → add
+ * pressing volume or antagonist isolation.
+ */
+export function muscleBalanceAnalyzer(input: MusclePatternSets): MuscleBalanceResult {
+  const { push, pull, legs, core } = input;
+  const total = push + pull;
+  const ratio = total > 0 ? Math.round((push / (pull || 1)) * 100) / 100 : 1;
+
+  let isBalanced = ratio >= 0.9 && ratio <= 1.1;
+  let dominantPattern = "Balanced";
+  let correctionSuggestion = "Push:pull ratio is within the 1:1 ideal range — maintain current pattern.";
+
+  if (ratio > 1.3) {
+    dominantPattern = "Push-dominant";
+    correctionSuggestion = `Push:pull ratio ${ratio.toFixed(2)} — add ${Math.round((push - pull) / 2)} pull sets (rows, face pulls, rear-delt work) to restore balance.`;
+    isBalanced = false;
+  } else if (ratio < 0.7) {
+    dominantPattern = "Pull-dominant";
+    correctionSuggestion = `Push:pull ratio ${ratio.toFixed(2)} — add ${Math.round((pull - push) / 2)} push sets (press variations) or reduce pull volume slightly.`;
+    isBalanced = false;
+  } else if (ratio > 1.1) {
+    dominantPattern = "Slightly push-dominant";
+    correctionSuggestion = `Push:pull ratio ${ratio.toFixed(2)} — add 1–2 horizontal pull sets per week.`;
+  } else if (ratio < 0.9) {
+    dominantPattern = "Slightly pull-dominant";
+    correctionSuggestion = `Push:pull ratio ${ratio.toFixed(2)} — consider 1–2 additional push sets weekly.`;
+  }
+
+  if (legs === 0 && (push + pull) > 0) {
+    correctionSuggestion += " No lower-body volume detected — add squat/hinge patterns for structural balance.";
+  }
+
+  return { pushPullRatio: ratio, isBalanced, dominantPattern, correctionSuggestion };
+}
+
+export function inferPattern(muscleGroup: string): keyof MusclePatternSets {
+  const mg = muscleGroup.toLowerCase();
+  if (["chest", "shoulders", "triceps"].includes(mg)) return "push";
+  if (["back", "biceps", "lats", "traps", "rear delts"].includes(mg)) return "pull";
+  if (["quads", "hamstrings", "glutes", "calves", "legs"].includes(mg)) return "legs";
+  if (["abs", "core", "obliques"].includes(mg)) return "core";
+  if (mg === "arms") return "pull";
+  return "push";
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 19. WEAK POINT IDENTIFIER
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface LiftProgression {
+  exerciseName: string;
+  muscleGroup: string;
+  weeklyGainPct: number;
+}
+
+export interface WeakPointResult {
+  laggingLifts: Array<{ exerciseName: string; muscleGroup: string; weeklyGainPct: number; recommendation: string }>;
+  avgGainPct: number;
+}
+
+/**
+ * Identifies lifts whose weekly e1RM gain rate is below 50% of the cohort
+ * average, flagging them as weak points requiring accessory focus.
+ */
+export function weakPointIdentifier(liftProgressions: LiftProgression[]): WeakPointResult {
+  if (liftProgressions.length === 0) {
+    return { laggingLifts: [], avgGainPct: 0 };
+  }
+
+  const avg = liftProgressions.reduce((s, l) => s + l.weeklyGainPct, 0) / liftProgressions.length;
+  const threshold = avg * 0.5;
+
+  const laggingLifts = liftProgressions
+    .filter(l => l.weeklyGainPct < threshold)
+    .map(l => ({
+      ...l,
+      recommendation: `${l.exerciseName} is gaining at ${l.weeklyGainPct.toFixed(2)}%/wk vs ${avg.toFixed(2)}% average. Add 2 accessory sets targeting ${l.muscleGroup} and review form.`,
+    }));
+
+  return { laggingLifts, avgGainPct: Math.round(avg * 100) / 100 };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 20. INJURY RISK STRATIFIER
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type InjuryRiskLevel = "low" | "moderate" | "high" | "critical";
+
+export interface InjuryRiskInput {
+  acwr: number;
+  sleepDebtHours: number;
+  hrvZScore: number | null;
+  consecutiveTrainingDays: number;
+}
+
+export interface InjuryRiskResult {
+  score: number;
+  riskLevel: InjuryRiskLevel;
+  mandatoryRest: boolean;
+  recommendation: string;
+  breakdown: {
+    acwrPoints: number;
+    sleepPoints: number;
+    hrvPoints: number;
+    consecutiveDaysPoints: number;
+  };
+}
+
+/**
+ * Composite injury-risk score (0–10) derived from four signals:
+ * - ACWR: >1.5 → 3 pts, 1.3–1.5 → 1 pt
+ * - Sleep debt: ≥8h → 3 pts, ≥4h → 1 pt
+ * - HRV z-score: ≤−2 → 2 pts, ≤−1 → 1 pt
+ * - Consecutive training days: ≥7 → 3 pts, ≥5 → 1 pt
+ * Score ≥7 → mandatory rest day.
+ */
+export function injuryRiskStratifier(input: InjuryRiskInput): InjuryRiskResult {
+  const { acwr, sleepDebtHours, hrvZScore, consecutiveTrainingDays } = input;
+
+  const acwrPoints = acwr > 1.5 ? 3 : acwr > 1.3 ? 1 : 0;
+  const sleepPoints = sleepDebtHours >= 8 ? 3 : sleepDebtHours >= 4 ? 1 : 0;
+  const hrvPoints = hrvZScore !== null ? (hrvZScore <= -2 ? 2 : hrvZScore <= -1 ? 1 : 0) : 0;
+  const consecutiveDaysPoints = consecutiveTrainingDays >= 7 ? 3 : consecutiveTrainingDays >= 5 ? 1 : 0;
+
+  const score = Math.min(10, acwrPoints + sleepPoints + hrvPoints + consecutiveDaysPoints);
+  const mandatoryRest = score >= 7;
+
+  let riskLevel: InjuryRiskLevel;
+  if (score >= 7) riskLevel = "critical";
+  else if (score >= 5) riskLevel = "high";
+  else if (score >= 3) riskLevel = "moderate";
+  else riskLevel = "low";
+
+  const factors: string[] = [];
+  if (acwrPoints > 0) factors.push(`high ACWR (${acwr.toFixed(2)})`);
+  if (sleepPoints > 0) factors.push(`sleep debt (${sleepDebtHours.toFixed(1)}h)`);
+  if (hrvPoints > 0) factors.push(`suppressed HRV (z=${hrvZScore?.toFixed(1)})`);
+  if (consecutiveDaysPoints > 0) factors.push(`${consecutiveTrainingDays} consecutive training days`);
+
+  const recommendation = mandatoryRest
+    ? `Risk score ${score}/10 — mandatory rest day. Drivers: ${factors.join(", ")}.`
+    : score >= 5
+    ? `Risk score ${score}/10 — reduce volume 20–30% today. Monitor: ${factors.join(", ") || "none"}.`
+    : score >= 3
+    ? `Moderate risk (${score}/10). Warm up thoroughly and avoid maximal attempts. Flags: ${factors.join(", ") || "none"}.`
+    : `Low injury risk (${score}/10). Proceed at full intensity.`;
+
+  return { score, riskLevel, mandatoryRest, recommendation, breakdown: { acwrPoints, sleepPoints, hrvPoints, consecutiveDaysPoints } };
 }

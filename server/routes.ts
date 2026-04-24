@@ -35,6 +35,12 @@ import {
   cumulativeFatigueIndex,
   painDecisionTree,
   scoreExerciseSwaps,
+  volumeLandmarkTracker,
+  carbCyclingScheduler,
+  adaptiveCalorieAdjuster,
+  sleepDebtAdjuster,
+  injuryRiskStratifier,
+  inferPattern,
   type MesocycleGoal,
   type SwapCandidate,
 } from "./algorithms";
@@ -1484,6 +1490,135 @@ export async function registerRoutes(
     }
   });
 
+  // ── Volume Landmark Tracker (MEV / MAV / MRV) ─────────────────────────────
+  app.get("/api/athlete/volume-landmarks", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const sinceDate = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+
+      const [allLogs, allExercises, checkIns] = await Promise.all([
+        storage.getAllWorkoutLogs(userId),
+        storage.getExercises(),
+        storage.getDailyCheckIns(userId),
+      ]);
+
+      const exMap = new Map(allExercises.map(e => [e.id, e]));
+      const recentLogs = allLogs.filter(l => l.completedAt && new Date(l.completedAt) >= sinceDate);
+
+      const setCountByMuscle: Record<string, number> = {};
+      for (const log of recentLogs) {
+        const sets = await storage.getSetLogs(log.id);
+        for (const s of sets) {
+          if (!s.completed) continue;
+          const ex = exMap.get(s.exerciseId);
+          if (!ex) continue;
+          const mg = ex.muscleGroup.toLowerCase();
+          setCountByMuscle[mg] = (setCountByMuscle[mg] ?? 0) + 1;
+        }
+      }
+
+      const latestSoreness = checkIns[0]?.sorenessLevel ?? 0;
+      const results: Record<string, ReturnType<typeof volumeLandmarkTracker>> = {};
+
+      for (const [mg, count] of Object.entries(setCountByMuscle)) {
+        results[mg] = volumeLandmarkTracker({
+          muscleGroup: mg,
+          weeklySetCount: count,
+          sorenessLevel: latestSoreness,
+          performanceStagnant: false,
+        });
+      }
+
+      res.json({ landmarks: results, sorenessLevel: latestSoreness });
+    } catch (e: any) {
+      console.error("volume-landmarks error:", e);
+      res.status(500).json({ message: e.message || "Failed to compute volume landmarks" });
+    }
+  });
+
+  // ── Injury Risk Stratifier ─────────────────────────────────────────────────
+  app.get("/api/athlete/injury-risk", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const DAY_MS = 24 * 60 * 60 * 1000;
+
+      const [allLogs, allSets, checkIns] = await Promise.all([
+        storage.getAllWorkoutLogs(userId),
+        storage.getAllSetLogs(userId),
+        storage.getDailyCheckIns(userId),
+      ]);
+
+      // ACWR
+      const volumeByDay = new Map<string, number>();
+      const logVolume = new Map<number, number>();
+      for (const s of allSets) {
+        if (!s.completed || !s.weight || !s.reps) continue;
+        logVolume.set(s.workoutLogId, (logVolume.get(s.workoutLogId) ?? 0) + s.weight * s.reps);
+      }
+      for (const log of allLogs) {
+        if (!log.completedAt) continue;
+        const day = new Date(log.completedAt).toISOString().slice(0, 10);
+        volumeByDay.set(day, (volumeByDay.get(day) ?? 0) + (logVolume.get(log.id) ?? 0));
+      }
+      const dailyLoads = Array.from(volumeByDay.entries()).map(([date, load]) => ({ date, load }));
+      const acwrResult = cumulativeFatigueIndex(dailyLoads);
+
+      // Sleep debt (last 7 days from check-ins)
+      const last7Checkins = checkIns.slice(0, 7);
+      const sleepHoursLast7 = last7Checkins.map(c => c.sleepHours ?? 0).filter(h => h > 0);
+      const sleepResult = sleepDebtAdjuster({ sleepHoursLast7 });
+
+      // HRV z-score (biometrics last 14 days)
+      const since14 = new Date(Date.now() - 14 * DAY_MS).toISOString().slice(0, 10);
+      const biometrics = await storage.getBiometricsForUser(userId, since14);
+      const hrvValues = biometrics.filter(b => b.hrvMs && b.hrvMs > 0).map(b => b.hrvMs!);
+      let hrvZScore: number | null = null;
+      if (hrvValues.length >= 3) {
+        const mean = hrvValues.reduce((a, b) => a + b, 0) / hrvValues.length;
+        const std = Math.sqrt(hrvValues.reduce((a, b) => a + (b - mean) ** 2, 0) / hrvValues.length);
+        if (std > 0) {
+          const latest = hrvValues[hrvValues.length - 1];
+          hrvZScore = Math.round(((latest - mean) / std) * 100) / 100;
+        }
+      }
+
+      // Consecutive training days
+      const sortedLogs = [...allLogs]
+        .filter(l => l.completedAt)
+        .sort((a, b) => new Date(b.completedAt!).getTime() - new Date(a.completedAt!).getTime());
+      let consecutiveTrainingDays = 0;
+      const seenDays = new Set<string>();
+      const yesterday = new Date(Date.now() - DAY_MS);
+      for (const log of sortedLogs) {
+        const d = new Date(log.completedAt!).toISOString().slice(0, 10);
+        if (seenDays.has(d)) continue;
+        const dayAge = (Date.now() - new Date(d).getTime()) / DAY_MS;
+        if (dayAge > consecutiveTrainingDays + 1.5) break;
+        seenDays.add(d);
+        consecutiveTrainingDays += 1;
+      }
+
+      const riskResult = injuryRiskStratifier({
+        acwr: acwrResult.acwr,
+        sleepDebtHours: sleepResult.sleepDebtHours,
+        hrvZScore,
+        consecutiveTrainingDays,
+      });
+
+      res.json({
+        ...riskResult,
+        acwr: acwrResult.acwr,
+        acwrZone: acwrResult.riskZone,
+        sleepDebt: sleepResult,
+        hrvZScore,
+        consecutiveTrainingDays,
+      });
+    } catch (e: any) {
+      console.error("injury-risk error:", e);
+      res.status(500).json({ message: e.message || "Failed to compute injury risk" });
+    }
+  });
+
   app.get("/api/volume-analytics", isAuthenticated, async (req, res) => {
     const userId = getUserId(req);
     const targets: Record<string, { min: number; max: number; label: string }> = {
@@ -2233,6 +2368,12 @@ export async function registerRoutes(
     const macros = macroPartitioning(calories, weightKg, goalType as MesocycleGoal);
     const { proteinG, fatG, carbsG } = macros;
 
+    // Carb cycling: generate training vs rest day macro splits
+    const defaultTrainingPattern = [true, true, true, true, false, false, false];
+    const carbCycleDays = carbCyclingScheduler({ trainingDayPattern: defaultTrainingPattern, proteinG, carbsG, fatG });
+    const trainingDayMacros = carbCycleDays.find(d => d.isTrainingDay);
+    const restDayMacros = carbCycleDays.find(d => !d.isTrainingDay);
+
     const programs = await storage.getPrograms();
     let recommendedProgramId: number | null = null;
 
@@ -2265,6 +2406,8 @@ export async function registerRoutes(
       carbsPct: macros.carbsPct,
       recommendedProgramId,
       leanMassLb: leanMassLb ? Math.round(leanMassLb * 10) / 10 : null,
+      trainingDayMacros: trainingDayMacros ?? null,
+      restDayMacros: restDayMacros ?? null,
     });
   });
 
