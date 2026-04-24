@@ -86,6 +86,21 @@ function formatHeight(inches: number): string {
   return `${ft}'${remaining}"`;
 }
 
+// Returns the default numeric target for target-based goal sub-types.
+// Called when the user has not moved the slider (goalTargetValue is null) to ensure
+// a valid amount is always persisted.
+function defaultGoalTarget(subType: GoalSubType, bodyFatPct?: number | null): number | null {
+  if (subType === "lose_weight") return 20;
+  if (subType === "lose_fat_percent") return Math.max(8, (bodyFatPct ?? 20) - 5);
+  if (subType === "gain_muscle") return 10;
+  return null; // recomp / maintain — no numeric target
+}
+
+// Resolve the goalTargetValue to save: use explicit value if set, else default for subtype.
+function resolveGoalTargetValue(subType: GoalSubType, rawValue: number | null, bodyFatPct?: number | null): number | null {
+  return rawValue !== null ? rawValue : defaultGoalTarget(subType, bodyFatPct);
+}
+
 export default function ProfilePage() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
@@ -216,12 +231,18 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
       const activeGoalType = goalSliders.goalType || GOAL_SUB_TYPE_META[goalSliders.goalSubType].baseGoalType;
       setGoalType(activeGoalType);
       const wt = parseFloat(weight);
-      // Convert amount-based goalTargetValue to an absolute targetWeightLb for macro calc
+      const bfNum = bodyFat ? parseFloat(bodyFat) : undefined;
+      // Normalize goalTargetValue — use default if user never moved the slider
+      const resolvedTV = resolveGoalTargetValue(goalSliders.goalSubType, goalSliders.goalTargetValue, bfNum);
+      // Sync resolved value into slider state so handleFinish uses it too
+      if (resolvedTV !== goalSliders.goalTargetValue) {
+        setGoalSliders(prev => ({ ...prev, goalTargetValue: resolvedTV }));
+      }
+      // Convert amount-based target to absolute targetWeightLb for macro calc
       let computedTargetWeightLb: number | undefined;
-      const tv = goalSliders.goalTargetValue;
-      if (tv != null) {
-        if (goalSliders.goalSubType === "lose_weight") computedTargetWeightLb = wt - tv;
-        else if (goalSliders.goalSubType === "gain_muscle") computedTargetWeightLb = wt + tv;
+      if (resolvedTV != null) {
+        if (goalSliders.goalSubType === "lose_weight") computedTargetWeightLb = wt - resolvedTV;
+        else if (goalSliders.goalSubType === "gain_muscle") computedTargetWeightLb = wt + resolvedTV;
       }
       computedTargetWeightLb = computedTargetWeightLb ?? (targetWeight ? parseFloat(targetWeight) : undefined);
       calcMutation.mutate({
@@ -245,11 +266,12 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
     const wt = parseFloat(weight);
     const bf = bodyFat ? parseFloat(bodyFat) : undefined;
     const leanMass = (wt && bf) ? +(wt * (1 - bf / 100)).toFixed(1) : undefined;
-    const tv = goalSliders.goalTargetValue;
+    // Normalize: ensure goalTargetValue is never null for target-based subtypes
+    const resolvedTV = resolveGoalTargetValue(goalSliders.goalSubType, goalSliders.goalTargetValue, bf);
     let computedTargetWeightLb: number | undefined;
-    if (tv != null) {
-      if (goalSliders.goalSubType === "lose_weight") computedTargetWeightLb = wt - tv;
-      else if (goalSliders.goalSubType === "gain_muscle") computedTargetWeightLb = wt + tv;
+    if (resolvedTV != null) {
+      if (goalSliders.goalSubType === "lose_weight") computedTargetWeightLb = wt - resolvedTV;
+      else if (goalSliders.goalSubType === "gain_muscle") computedTargetWeightLb = wt + resolvedTV;
     }
     computedTargetWeightLb = computedTargetWeightLb ?? (targetWeight ? parseFloat(targetWeight) : undefined);
     saveMutation.mutate({
@@ -271,7 +293,7 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
       onboardingCompleted: true,
       // Enhanced goal fields
       goalSubType: goalSliders.goalSubType,
-      goalTargetValue: goalSliders.goalTargetValue,
+      goalTargetValue: resolvedTV,
       goalTargetDate: goalSliders.goalTargetDate?.toISOString() ?? null,
       goalAggressiveness: goalSliders.goalAggressiveness,
       startingWeightLb: wt,
@@ -1331,7 +1353,7 @@ function GoalCard({ profile, latestBody }: { profile: UserProfile; latestBody: a
               onClick={() => saveMutation.mutate({
                 ...profile,
                 goalSubType: editGoal.goalSubType,
-                goalTargetValue: editGoal.goalTargetValue,
+                goalTargetValue: resolveGoalTargetValue(editGoal.goalSubType, editGoal.goalTargetValue, bodyFatPercent),
                 goalTargetDate: editGoal.goalTargetDate?.toISOString() ?? null,
                 goalAggressiveness: editGoal.goalAggressiveness,
                 goalType: editGoal.goalType,
