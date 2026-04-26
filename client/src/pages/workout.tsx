@@ -582,6 +582,7 @@ export default function Workout() {
   const [showRating, setShowRating] = useState(false);
   const [endedEarly, setEndedEarly] = useState(false);
   const [showEndEarlyDialog, setShowEndEarlyDialog] = useState(false);
+  const [adaptationCardCollapsed, setAdaptationCardCollapsed] = useState(false);
   const endedEarlyRef = useRef(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [latestInsight, setLatestInsight] = useState<string>("");
@@ -1263,21 +1264,36 @@ export default function Workout() {
         </div>
       )}
 
-      {adaptation && (adaptation.type === "lighter" || adaptation.type === "reduce_volume") && (
+      {adaptation && (adaptation.type === "lighter" || adaptation.type === "reduce_volume") && adaptation.reason && !adaptationCardCollapsed && (
         <div
-          style={{ background: tint(C.amber, 8), borderBottom: `1px solid ${tint(C.amber, 25)}`, padding: "10px 16px", display: "flex", alignItems: "flex-start", gap: 8 }}
-          data-testid={`banner-adaptation-${adaptation.type}`}
+          style={{ background: tint(C.amber, 8), borderBottom: `1px solid ${tint(C.amber, 25)}`, padding: "12px 16px" }}
+          data-testid={`card-adaptation-summary-${adaptation.type}`}
         >
-          <Ic n="activity" sz={14} col={C.amber} sx={{ marginTop: 2, flexShrink: 0 }} />
-          <div style={{ fontSize: 12 }}>
-            <p style={{ color: C.amber, fontWeight: 600 }} data-testid="text-adaptation-label">
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <Ic n="activity" sz={14} col={C.amber} sx={{ flexShrink: 0 }} />
+              <p style={{ color: C.amber, fontWeight: 700, fontSize: 12, letterSpacing: 0.4 }} data-testid="text-adaptation-label">
+                {adaptation.type === "lighter" ? "Why is today lighter?" : "Why is today's volume reduced?"}
+              </p>
+            </div>
+            <button
+              onClick={() => setAdaptationCardCollapsed(true)}
+              data-testid="button-dismiss-adaptation-card"
+              style={{ background: "transparent", border: "none", cursor: "pointer", padding: "2px 4px", color: C.t4, flexShrink: 0 }}
+              aria-label="Dismiss"
+            >
+              <Ic n="x" sz={12} col={C.t4} />
+            </button>
+          </div>
+          <div style={{ marginTop: 8, paddingLeft: 22 }}>
+            <p style={{ color: C.t2, fontSize: 12, lineHeight: 1.55 }} data-testid="text-adaptation-summary">
               {adaptation.type === "lighter"
-                ? "Lighter session — one set dropped per exercise."
-                : "Volume reduced — working sets cut roughly in half."}
+                ? "One set has been dropped from each exercise to keep today's effort manageable."
+                : "Working sets have been cut roughly in half to reduce total volume."}
             </p>
-            {adaptation.reason && (
-              <p style={{ color: C.t3, marginTop: 2 }} data-testid="text-adaptation-reason">{adaptation.reason}</p>
-            )}
+            <p style={{ color: C.t3, fontSize: 11, marginTop: 6, lineHeight: 1.5, fontStyle: "italic" }} data-testid="text-adaptation-reason">
+              {adaptation.reason}
+            </p>
           </div>
         </div>
       )}
