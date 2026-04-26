@@ -137,12 +137,11 @@ const Phone = ({ children, style: sx = {} }: { children: React.ReactNode; style?
 );
 
 const BotNav = ({ items, active }: { items: { id: string; icon: string; label: string }[]; active: string }) => (
-  <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, background: "rgba(6,6,6,0.97)", backdropFilter: "blur(10px)", borderTop: "1px solid #191919", display: "flex", padding: "6px 0 8px", zIndex: 20 }}>
+  <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, background: "rgba(6,6,6,0.97)", backdropFilter: "blur(10px)", borderTop: "1px solid #191919", display: "flex", padding: "5px 0 7px", zIndex: 20 }}>
     {items.map(({ id, icon, label }) => (
-      <div key={id} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
-        <svg viewBox="0 0 24 24" width={15} height={15} fill="none" stroke={active === id ? "#C8FF00" : "#303030"} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round"><path d={icon} /></svg>
-        {active === id && <div style={{ width: 14, height: 1.5, borderRadius: 1, background: "#C8FF00" }} />}
-        <span style={{ fontSize: 6.5, letterSpacing: .8, color: active === id ? "#C8FF00" : "#303030", fontFamily: "'DM Sans',sans-serif", textTransform: "uppercase", fontWeight: active === id ? 700 : 400 }}>{label}</span>
+      <div key={id} style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center", gap: 1.5, padding: "0 1px", overflow: "hidden" }}>
+        <svg viewBox="0 0 24 24" width={17} height={17} fill="none" stroke={active === id ? "#C8FF00" : "#3a3a3a"} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round"><path d={icon} /></svg>
+        <span style={{ fontSize: 4.8, letterSpacing: .15, lineHeight: 1, color: active === id ? "#C8FF00" : "#3a3a3a", fontFamily: "'DM Sans',sans-serif", textTransform: "uppercase", fontWeight: active === id ? 700 : 500, whiteSpace: "nowrap", maxWidth: "100%", overflow: "hidden", textOverflow: "clip" }}>{label}</span>
       </div>
     ))}
   </div>
