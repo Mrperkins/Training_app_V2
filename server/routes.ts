@@ -2262,12 +2262,14 @@ export async function registerRoutes(
       const volume = sets.reduce((sum, s) => sum + ((s.weight || 0) * (s.reps || 0)), 0);
       if (log.duration) totalMinutes += log.duration;
 
+      const isFreeform = log.userProgramId == null;
       enriched.push({
         id: log.id,
         completedAt: log.completedAt,
         duration: log.duration,
-        dayLabel: workout?.dayLabel || "Workout",
-        programName: program?.name || "Unknown Program",
+        dayLabel: workout?.dayLabel || (isFreeform ? "Freeform Workout" : "Workout"),
+        programName: isFreeform ? null : (program?.name || null),
+        isFreeform,
         volume,
         totalSets: sets.length,
       });

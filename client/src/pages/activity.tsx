@@ -3,8 +3,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
-import { Dumbbell, Clock, Shield, Award, TrendingUp, Flame, Target, Activity as ActivityIcon, Trophy, ChevronLeft, ChevronRight, Snowflake } from "lucide-react";
+import { Dumbbell, Clock, Shield, Award, TrendingUp, Flame, Target, Activity as ActivityIcon, Trophy, ChevronLeft, ChevronRight, Snowflake, ChevronDown, ChevronUp } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 
 interface ActivityWorkout {
@@ -12,9 +13,107 @@ interface ActivityWorkout {
   completedAt: string;
   duration: number | null;
   dayLabel: string;
-  programName: string;
+  programName: string | null;
+  isFreeform: boolean;
   volume: number;
   totalSets: number;
+}
+
+interface ExerciseSummaryItem {
+  exerciseId: number;
+  exerciseName: string;
+  muscleGroup: string;
+  setsCompleted: number;
+  setsTotal: number;
+  bestWeight: number;
+  bestReps: number;
+  isSessionPR: boolean;
+  volume: number;
+}
+
+interface WorkoutSummaryData {
+  exercises: ExerciseSummaryItem[];
+  setsCompleted: number;
+  setsTotal: number;
+  volumeByMuscleGroup: { muscleGroup: string; volumeLbs: number; percent: number }[];
+  prExercises: string[];
+}
+
+function WorkoutSummaryBreakdown({ workoutId }: { workoutId: number }) {
+  const { data, isLoading, isError } = useQuery<WorkoutSummaryData>({
+    queryKey: ["/api/workout-logs", workoutId, "summary"],
+  });
+
+  if (isLoading) {
+    return (
+      <div className="pt-2 space-y-2" data-testid={`skeleton-summary-${workoutId}`}>
+        <Skeleton className="h-4 w-full" />
+        <Skeleton className="h-4 w-3/4" />
+        <Skeleton className="h-4 w-2/3" />
+      </div>
+    );
+  }
+
+  if (isError || !data) {
+    return (
+      <p className="text-xs text-muted-foreground pt-2" data-testid={`text-summary-error-${workoutId}`}>
+        Could not load breakdown.
+      </p>
+    );
+  }
+
+  const exercises = data.exercises.filter(e => e.setsCompleted > 0 || e.setsTotal > 0);
+
+  if (exercises.length === 0) {
+    return (
+      <p className="text-xs text-muted-foreground pt-2" data-testid={`text-summary-empty-${workoutId}`}>
+        No exercises logged.
+      </p>
+    );
+  }
+
+  return (
+    <div className="pt-3 space-y-2" data-testid={`breakdown-${workoutId}`}>
+      {exercises.map(ex => (
+        <div
+          key={ex.exerciseId}
+          className="flex items-center justify-between gap-2"
+          data-testid={`row-exercise-${workoutId}-${ex.exerciseId}`}
+        >
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-xs font-medium truncate" data-testid={`text-exercise-name-${workoutId}-${ex.exerciseId}`}>
+                {ex.exerciseName}
+              </span>
+              {ex.isSessionPR && (
+                <Badge variant="secondary" className="text-[9px] px-1 py-0 h-4 bg-amber-500/20 text-amber-600 border-0" data-testid={`badge-pr-${workoutId}-${ex.exerciseId}`}>
+                  PR
+                </Badge>
+              )}
+            </div>
+            <p className="text-[10px] text-muted-foreground capitalize">
+              {ex.muscleGroup.replace(/_/g, " ")}
+            </p>
+          </div>
+          <div className="text-right shrink-0 space-y-0.5">
+            <p className="text-xs tabular-nums font-medium" data-testid={`text-sets-${workoutId}-${ex.exerciseId}`}>
+              {ex.setsCompleted}/{ex.setsTotal} sets
+            </p>
+            {ex.bestWeight > 0 && (
+              <p className="text-[10px] text-muted-foreground tabular-nums" data-testid={`text-best-${workoutId}-${ex.exerciseId}`}>
+                {ex.bestWeight} lb × {ex.bestReps}
+              </p>
+            )}
+          </div>
+        </div>
+      ))}
+      {data.prExercises.length > 0 && (
+        <p className="text-[10px] text-amber-600 font-medium pt-1" data-testid={`text-prs-${workoutId}`}>
+          New PRs: {data.prExercises.join(", ")}
+        </p>
+      )}
+    </div>
+  );
 }
 
 interface ActivityData {
@@ -297,6 +396,8 @@ function StreakFreezeCard() {
 }
 
 export default function Activity() {
+  const [expandedWorkoutId, setExpandedWorkoutId] = useState<number | null>(null);
+
   const { data, isLoading } = useQuery<ActivityData>({
     queryKey: ["/api/activity"],
   });
@@ -469,35 +570,65 @@ export default function Activity() {
           </div>
 
           <div className="px-4 space-y-1">
-            {group.workouts.map((w) => (
-              <div
-                key={w.id}
-                className="flex items-center gap-3 flex-wrap py-3 border-b border-border last:border-0"
-                data-testid={`row-workout-${w.id}`}
-              >
-                <div className="w-12 h-12 rounded-md bg-card border border-border flex items-center justify-center shrink-0">
-                  <Dumbbell className="h-5 w-5 text-primary" />
+            {group.workouts.map((w) => {
+              const isExpanded = expandedWorkoutId === w.id;
+              return (
+                <div
+                  key={w.id}
+                  className="py-3 border-b border-border last:border-0"
+                  data-testid={`row-workout-${w.id}`}
+                >
+                  <button
+                    className="w-full flex items-center gap-3 text-left"
+                    onClick={() => setExpandedWorkoutId(isExpanded ? null : w.id)}
+                    data-testid={`button-expand-workout-${w.id}`}
+                  >
+                    <div className="w-12 h-12 rounded-md bg-card border border-border flex items-center justify-center shrink-0">
+                      <Dumbbell className="h-5 w-5 text-primary" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <p className="text-sm font-medium truncate" data-testid={`text-workout-label-${w.id}`}>{w.dayLabel}</p>
+                        {w.isFreeform && (
+                          <Badge variant="secondary" className="text-[9px] px-1 py-0 h-4 shrink-0" data-testid={`badge-freeform-${w.id}`}>
+                            Freeform
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs text-muted-foreground" data-testid={`text-workout-date-${w.id}`}>{formatWorkoutDate(w.completedAt)}</span>
+                        {w.duration && (
+                          <span className="text-xs text-muted-foreground flex items-center gap-1">
+                            <Clock className="h-3 w-3" />
+                            {formatDuration(w.duration)}
+                          </span>
+                        )}
+                        {w.programName && (
+                          <span className="text-xs text-muted-foreground truncate">{w.programName}</span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {w.volume > 0 && (
+                        <div className="text-right">
+                          <p className="text-xs font-medium tabular-nums" data-testid={`text-workout-volume-${w.id}`}>{w.volume.toLocaleString()}</p>
+                          <p className="text-[9px] text-muted-foreground">vol (lb)</p>
+                        </div>
+                      )}
+                      {isExpanded
+                        ? <ChevronUp className="h-4 w-4 text-muted-foreground" />
+                        : <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                      }
+                    </div>
+                  </button>
+                  {isExpanded && (
+                    <div className="mt-2 pl-12 border-t border-border/50 pt-2" data-testid={`section-breakdown-${w.id}`}>
+                      <WorkoutSummaryBreakdown workoutId={w.id} />
+                    </div>
+                  )}
                 </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium truncate" data-testid={`text-workout-label-${w.id}`}>{w.dayLabel}</p>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-xs text-muted-foreground" data-testid={`text-workout-date-${w.id}`}>{formatWorkoutDate(w.completedAt)}</span>
-                    {w.duration && (
-                      <span className="text-xs text-muted-foreground flex items-center gap-1">
-                        <Clock className="h-3 w-3" />
-                        {formatDuration(w.duration)}
-                      </span>
-                    )}
-                  </div>
-                </div>
-                {w.volume > 0 && (
-                  <div className="text-right shrink-0">
-                    <p className="text-xs font-medium tabular-nums" data-testid={`text-workout-volume-${w.id}`}>{w.volume.toLocaleString()}</p>
-                    <p className="text-[9px] text-muted-foreground">vol (lb)</p>
-                  </div>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       ))}
