@@ -73,6 +73,11 @@ export const workoutLogs = pgTable("workout_logs", {
   ratingNote: text("rating_note"),
   aiInsight: text("ai_insight"),
   sessionType: text("session_type").notNull().default("standard"),
+  ratingScore: integer("rating_score"),
+  ratingFeedbackText: text("rating_feedback_text"),
+  endedEarly: boolean("ended_early").default(false),
+  exercisesCompleted: integer("exercises_completed"),
+  exercisesTotal: integer("exercises_total"),
 });
 
 export const setLogs = pgTable("set_logs", {

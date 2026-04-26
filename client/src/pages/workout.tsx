@@ -580,6 +580,9 @@ export default function Workout() {
   const [showCooldown, setShowCooldown] = useState(false);
   const [showShareCard, setShowShareCard] = useState(false);
   const [showRating, setShowRating] = useState(false);
+  const [endedEarly, setEndedEarly] = useState(false);
+  const [showEndEarlyDialog, setShowEndEarlyDialog] = useState(false);
+  const endedEarlyRef = useRef(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [latestInsight, setLatestInsight] = useState<string>("");
   const voiceCoachRef = useRef(false);
@@ -769,7 +772,14 @@ export default function Workout() {
         .filter(([, note]) => note.trim())
         .map(([peId, note]) => `Exercise ${peId}: ${note.trim()}`);
       const notesString = notesArray.length > 0 ? notesArray.join("\n") : undefined;
-      await apiRequest("PATCH", `/api/workout-logs/${workoutLogId}`, { duration, notes: notesString });
+      const exercisesCompleted = sorted.filter(pe => sets[pe.id]?.some(s => s.completed)).length;
+      await apiRequest("PATCH", `/api/workout-logs/${workoutLogId}`, {
+        duration,
+        notes: notesString,
+        endedEarly: endedEarlyRef.current,
+        exercisesCompleted,
+        exercisesTotal: sorted.length,
+      });
       const program = await (await fetch(`/api/programs/${programId}`)).json();
       let nextDay = currentDay + 1;
       let nextWeek = currentWeek;
@@ -873,8 +883,12 @@ export default function Workout() {
     }
   };
 
-  const handleFinish = () => {
-    setShowRating(true);
+  const handleFinish = (early = false) => {
+    if (early) {
+      endedEarlyRef.current = true;
+      setEndedEarly(true);
+    }
+    finishWorkoutMutation.mutate();
   };
 
   const handleRatingComplete = (insight?: string) => {
@@ -1025,75 +1039,26 @@ export default function Workout() {
     );
   }
 
-  if (showShareCard) {
-    const handleShareSummary = async () => {
-      const text = `Just crushed my workout! ${durationMin} min | ${totalVolume.toLocaleString()} lbs | ${totalReps} reps #VOLT`;
-      try {
-        await navigator.clipboard.writeText(text);
-        toast({ title: "Workout summary copied to clipboard!" });
-      } catch {
-        toast({ title: "Could not copy to clipboard", variant: "destructive" });
-      }
-    };
-
+  if (showShareCard && workoutLogId) {
     return (
-      <div className="max-w-lg mx-auto min-h-screen flex flex-col bg-background">
-        {showConfetti && <ConfettiEffect />}
-        <div className="flex-1 flex items-center justify-center p-4">
-          <div
-            style={{
-              width: "100%", position: "relative", overflow: "hidden",
-              background: C.ink2, border: `1px solid ${C.seam}`,
-              borderLeft: `2px solid ${C.emerald}`, padding: 24, display: "flex",
-              flexDirection: "column", gap: 16, textAlign: "center",
-            }}
-            className="volt-pr-glow"
-            data-testid="card-share-workout"
-          >
-            <CelebrateBurst size={220} particles={14} testId="burst-share-workout" />
-            <h2 style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 24, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", position: "relative", zIndex: 1 }}>
-              Great workout!
-            </h2>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12, position: "relative", zIndex: 1 }}>
-              {[
-                { label: "min", value: String(durationMin), color: C.volt },
-                { label: "lbs", value: totalVolume.toLocaleString(), color: C.sapphire },
-                { label: "reps", value: String(totalReps), color: C.amber },
-              ].map(s => (
-                <div key={s.label} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
-                  <span className="volt-count-pop" style={{ color: s.color, fontFamily: "'Rajdhani',sans-serif", fontSize: 26, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{s.value}</span>
-                  <Label>{s.label}</Label>
-                </div>
-              ))}
-            </div>
-            {latestInsight && (
-              <div
-                style={{
-                  background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.volt}`,
-                  padding: 14, display: "flex", flexDirection: "column", gap: 8, textAlign: "left",
-                  position: "relative", zIndex: 1,
-                }}
-                data-testid="card-share-insight"
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <Ic n="cpu" sz={14} col={C.volt} />
-                  <Label color={C.volt} style={{ fontSize: 10, letterSpacing: 2 }}>VOLT AI Insights</Label>
-                </div>
-                <p style={{ color: C.t2, fontSize: 13, lineHeight: 1.5, whiteSpace: "pre-line" }} data-testid="text-share-insight">{latestInsight}</p>
-              </div>
-            )}
-            <div className="flex flex-col gap-2 pt-2">
-              <Button onClick={handleShareSummary} data-testid="button-share-summary">
-                <Ic n="menu" sz={16} sx={{ marginRight: 8 }} />
-                Share Summary
-              </Button>
-              <Button variant="outline" onClick={() => setLocation("/")} data-testid="button-done-workout">
-                Done
-              </Button>
-            </div>
-          </div>
-        </div>
-      </div>
+      <ComprehensiveWorkoutSummary
+        workoutLogId={workoutLogId}
+        endedEarly={endedEarly}
+        sessionStats={{
+          setsCompleted: Object.values(sets).flat().filter(s => s.completed).length,
+          elapsed: formatElapsed(elapsed),
+          volumeTotal: totalVolume,
+          prs: 0,
+          sessionLabel: todayWorkout?.dayLabel,
+          pathway: activeProgram?.pathway || undefined,
+        }}
+        durationMin={durationMin}
+        totalVolume={totalVolume}
+        totalReps={totalReps}
+        showConfetti={showConfetti}
+        onDone={() => setLocation("/")}
+        toast={toast}
+      />
     );
   }
 
@@ -1223,6 +1188,64 @@ export default function Workout() {
   return (
     <div className="max-w-lg mx-auto min-h-screen flex flex-col bg-background">
       {showConfetti && <ConfettiEffect />}
+
+      {showEndEarlyDialog && (
+        <div
+          className="fixed inset-0 z-[200] flex items-center justify-center"
+          style={{ background: "rgba(0,0,0,0.75)", backdropFilter: "blur(4px)" }}
+          data-testid="overlay-end-early"
+        >
+          <div
+            style={{
+              width: "min(90vw, 360px)", background: C.ink2,
+              border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.crimson}`,
+              padding: 24, display: "flex", flexDirection: "column", gap: 16,
+            }}
+            data-testid="dialog-end-early"
+          >
+            <div>
+              <p style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 20, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", color: C.t1 }}>
+                End workout early?
+              </p>
+              <p style={{ color: C.t4, fontSize: 12, marginTop: 6, lineHeight: 1.5 }}>
+                Your completed sets are already saved. You'll still get your post-workout summary and can leave feedback.
+              </p>
+              {(() => {
+                const done = sorted.filter(pe => sets[pe.id]?.some(s => s.completed)).length;
+                return done > 0 ? (
+                  <p style={{ color: C.amber, fontSize: 11, marginTop: 8, fontWeight: 600 }} data-testid="text-end-early-progress">
+                    {done}/{sorted.length} exercises started
+                  </p>
+                ) : null;
+              })()}
+            </div>
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                className="flex-1"
+                onClick={() => setShowEndEarlyDialog(false)}
+                data-testid="button-cancel-end-early"
+              >
+                Keep Going
+              </Button>
+              <button
+                className="flex-1"
+                onClick={() => { setShowEndEarlyDialog(false); handleFinish(true); }}
+                data-testid="button-confirm-end-early"
+                style={{
+                  padding: "10px 16px", background: C.crimson, color: "#fff",
+                  border: "none", cursor: "pointer",
+                  fontSize: 12, fontWeight: 700, letterSpacing: 0.8,
+                  textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+                }}
+              >
+                End Now
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {adaptation && (adaptation.type === "lighter" || adaptation.type === "reduce_volume") && (
         <div
           style={{ background: tint(C.amber, 8), borderBottom: `1px solid ${tint(C.amber, 25)}`, padding: "10px 16px", display: "flex", alignItems: "flex-start", gap: 8 }}
@@ -1245,9 +1268,23 @@ export default function Workout() {
         className="sticky top-0 z-40"
         style={{ background: C.ink2, borderBottom: `1px solid ${C.seam}`, padding: "8px 16px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}
       >
-        <Button variant="ghost" size="sm" className="text-xs font-semibold" onClick={() => setLocation("/")} data-testid="button-exit-workout">
-          Exit
-        </Button>
+        <div className="flex items-center gap-1">
+          <Button variant="ghost" size="sm" className="text-xs font-semibold" onClick={() => setLocation("/")} data-testid="button-exit-workout">
+            Exit
+          </Button>
+          <button
+            onClick={() => setShowEndEarlyDialog(true)}
+            data-testid="button-end-early"
+            style={{
+              fontSize: 10, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase",
+              color: C.crimson, padding: "4px 8px",
+              background: "transparent", border: `1px solid ${C.crimson}`,
+              cursor: "pointer", fontFamily: "'DM Sans',sans-serif",
+            }}
+          >
+            End Early
+          </button>
+        </div>
         <div className="flex items-center gap-1.5">
           <Label color={C.t3} style={{ fontSize: 11, letterSpacing: 1.5 }}>
             <span data-testid="text-exercise-counter">{currentExerciseIndex + 1}/{sorted.length}</span>
@@ -2657,6 +2694,423 @@ function PostWorkoutRating({
           </Button>
         </div>
       )}
+    </div>
+  );
+}
+
+const FEEDBACK_PILLS = [
+  "Felt amazing", "Hit a PR!", "Low energy", "Joints felt tight",
+  "Weights felt light", "Good pump", "Cardio was tough", "Skipped a set",
+  "Great recovery", "Needs more rest",
+];
+
+interface WorkoutSummaryData {
+  exercises: { exerciseId: number; name: string; muscleGroup: string; sets: { setNumber: number; weight: number; reps: number; rpe: number }[] }[];
+  muscleVolume: Record<string, number>;
+  prExercises: string[];
+  prevSummary: { totalVolume: number; setsCompleted: number; duration: number | null } | null;
+}
+
+function ComprehensiveWorkoutSummary({
+  workoutLogId, endedEarly, sessionStats, durationMin, totalVolume, totalReps, showConfetti, onDone, toast,
+}: {
+  workoutLogId: number;
+  endedEarly: boolean;
+  sessionStats: PostWorkoutSessionStats;
+  durationMin: number;
+  totalVolume: number;
+  totalReps: number;
+  showConfetti: boolean;
+  onDone: () => void;
+  toast: ReturnType<typeof useToast>["toast"];
+}) {
+  const [feedbackScore, setFeedbackScore] = useState<number | null>(null);
+  const [feedbackText, setFeedbackText] = useState("");
+  const [feedbackSubmitted, setFeedbackSubmitted] = useState(false);
+  const [aiInsight, setAiInsight] = useState("");
+  const [isListening, setIsListening] = useState(false);
+  const recognitionRef = useRef<any>(null);
+
+  const hasSpeech = typeof window !== "undefined" && !!(window.SpeechRecognition || (window as any).webkitSpeechRecognition);
+
+  const toggleVoice = () => {
+    if (!hasSpeech) return;
+    const SR = window.SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (isListening) {
+      recognitionRef.current?.stop();
+      setIsListening(false);
+      return;
+    }
+    const rec = new SR();
+    rec.lang = "en-US";
+    rec.continuous = false;
+    rec.interimResults = false;
+    rec.onresult = (e: any) => {
+      const transcript = e.results[0]?.[0]?.transcript || "";
+      if (transcript) setFeedbackText(prev => (prev ? prev + " " + transcript : transcript));
+    };
+    rec.onend = () => setIsListening(false);
+    rec.onerror = () => setIsListening(false);
+    rec.start();
+    recognitionRef.current = rec;
+    setIsListening(true);
+  };
+
+  const { data: summary, isLoading: summaryLoading } = useQuery<WorkoutSummaryData>({
+    queryKey: ["/api/workout-logs", workoutLogId, "summary"],
+    queryFn: async () => {
+      const res = await fetch(`/api/workout-logs/${workoutLogId}/summary`);
+      if (!res.ok) throw new Error("failed to load summary");
+      return res.json();
+    },
+    retry: 1,
+  });
+
+  const submitMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", `/api/workout-logs/${workoutLogId}/rating`, {
+        ratingScore: feedbackScore,
+        ratingFeedbackText: feedbackText,
+        ratingTags: [],
+        sessionStats,
+      });
+      return res.json() as Promise<{ workoutLog: { aiInsight?: string }; alertEmitted: boolean }>;
+    },
+    onSuccess: (data) => {
+      const text = data.workoutLog?.aiInsight || "Session logged. Rest up and come back strong.";
+      setAiInsight(text);
+      setFeedbackSubmitted(true);
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
+    },
+    onError: (e: Error) => {
+      toast({ title: "Save failed", description: e.message || "Try again", variant: "destructive" });
+    },
+  });
+
+  const handleShare = async () => {
+    const prText = (summary?.prExercises?.length ?? 0) > 0 ? ` 🏆 ${summary!.prExercises.length} PR${summary!.prExercises.length > 1 ? "s" : ""}!` : "";
+    const text = `${endedEarly ? "Ended early" : "Crushed it"} — ${durationMin} min | ${totalVolume.toLocaleString()} lbs | ${totalReps} reps${prText} #VOLT`;
+    try {
+      await navigator.clipboard.writeText(text);
+      toast({ title: "Workout summary copied to clipboard!" });
+    } catch {
+      toast({ title: "Could not copy to clipboard", variant: "destructive" });
+    }
+  };
+
+  const prCount = summary?.prExercises?.length ?? 0;
+  const topMuscle = summary?.muscleVolume
+    ? Object.entries(summary.muscleVolume).sort(([, a], [, b]) => b - a)[0]?.[0]
+    : null;
+  const volDelta = summary?.prevSummary
+    ? totalVolume - summary.prevSummary.totalVolume
+    : null;
+
+  return (
+    <div className="max-w-lg mx-auto min-h-screen flex flex-col bg-background overflow-y-auto" data-testid="screen-comprehensive-summary">
+      {showConfetti && <ConfettiEffect />}
+
+      {/* Hero */}
+      <div
+        style={{
+          position: "relative", overflow: "hidden", padding: "32px 20px 24px",
+          background: C.ink2, borderBottom: `1px solid ${C.seam}`,
+          borderLeft: endedEarly ? `3px solid ${C.amber}` : `3px solid ${C.emerald}`,
+          textAlign: "center",
+        }}
+        data-testid="card-summary-hero"
+      >
+        <CelebrateBurst size={220} particles={endedEarly ? 6 : 14} testId="burst-summary-hero" />
+        <div style={{
+          margin: "0 auto 12px", width: 60, height: 60,
+          background: tint(endedEarly ? C.amber : C.emerald, 14),
+          border: `2px solid ${tint(endedEarly ? C.amber : C.emerald, 35)}`,
+          display: "flex", alignItems: "center", justifyContent: "center",
+          position: "relative", zIndex: 1,
+        }}>
+          <Ic n={endedEarly ? "activity" : "trophy"} sz={26} col={endedEarly ? C.amber : C.emerald} />
+        </div>
+        <p style={{
+          fontFamily: "'Rajdhani',sans-serif", fontSize: 28, letterSpacing: 3,
+          textTransform: "uppercase", color: endedEarly ? C.amber : C.emerald,
+          lineHeight: 1, fontWeight: 700, position: "relative", zIndex: 1,
+        }} data-testid="text-summary-title">
+          {endedEarly ? "Session Ended Early" : "Session Complete"}
+        </p>
+        <p style={{ color: C.t4, fontSize: 12, marginTop: 6, position: "relative", zIndex: 1 }}>
+          {sessionStats.sessionLabel || "Today's session"} · {sessionStats.elapsed}
+        </p>
+
+        {/* Key stats */}
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginTop: 20, position: "relative", zIndex: 1 }}>
+          {[
+            { label: "min", value: String(durationMin), color: C.volt },
+            { label: "lbs vol", value: totalVolume.toLocaleString(), color: C.sapphire },
+            { label: "reps", value: String(totalReps), color: C.amber },
+          ].map(s => (
+            <div key={s.label} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
+              <span className="volt-count-pop" style={{ color: s.color, fontFamily: "'Rajdhani',sans-serif", fontSize: 26, fontWeight: 700, fontVariantNumeric: "tabular-nums" }} data-testid={`stat-${s.label.replace(/\s+/g, "-")}`}>{s.value}</span>
+              <Label>{s.label}</Label>
+            </div>
+          ))}
+        </div>
+
+        {/* PRs + comparison badges */}
+        {!summaryLoading && (prCount > 0 || volDelta !== null || topMuscle) && (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, justifyContent: "center", marginTop: 14, position: "relative", zIndex: 1 }}>
+            {prCount > 0 && (
+              <span style={{ padding: "3px 10px", background: tint(C.volt, 16), border: `1px solid ${tint(C.volt, 35)}`, color: C.volt, fontSize: 11, fontWeight: 700 }} data-testid="badge-prs">
+                🏆 {prCount} PR{prCount > 1 ? "s" : ""} today
+              </span>
+            )}
+            {volDelta !== null && (
+              <span style={{ padding: "3px 10px", background: tint(volDelta >= 0 ? C.emerald : C.crimson, 12), border: `1px solid ${tint(volDelta >= 0 ? C.emerald : C.crimson, 30)}`, color: volDelta >= 0 ? C.emerald : C.crimson, fontSize: 11, fontWeight: 700 }} data-testid="badge-vol-delta">
+                {volDelta >= 0 ? "+" : ""}{Math.round(volDelta).toLocaleString()} lbs vs last
+              </span>
+            )}
+            {topMuscle && (
+              <span style={{ padding: "3px 10px", background: tint(C.sapphire, 12), border: `1px solid ${tint(C.sapphire, 30)}`, color: C.sapphire, fontSize: 11, fontWeight: 700 }} data-testid="badge-top-muscle">
+                Top: {topMuscle.replace(/_/g, " ")}
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="flex-1 px-4 py-4 space-y-4 pb-8">
+
+        {/* Per-exercise breakdown */}
+        {summaryLoading ? (
+          <div className="space-y-2">
+            <Skeleton className="h-16 w-full" />
+            <Skeleton className="h-16 w-full" />
+            <Skeleton className="h-16 w-full" />
+          </div>
+        ) : summary?.exercises && summary.exercises.length > 0 && (
+          <div data-testid="section-exercises">
+            <p style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 14, letterSpacing: 2, textTransform: "uppercase", color: C.t3, fontWeight: 700, marginBottom: 8 }}>Exercises</p>
+            <div className="space-y-2">
+              {summary.exercises.map(ex => {
+                const maxWeight = Math.max(...ex.sets.map(s => s.weight), 0);
+                const vol = ex.sets.reduce((sum, s) => sum + s.weight * s.reps, 0);
+                const isPR = summary.prExercises.includes(ex.name);
+                return (
+                  <div
+                    key={ex.exerciseId}
+                    style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${isPR ? C.volt : C.t5}`, padding: "10px 14px" }}
+                    data-testid={`row-exercise-${ex.exerciseId}`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div className="flex items-center gap-2">
+                          <p style={{ color: C.t1, fontSize: 13, fontWeight: 700 }}>{ex.name}</p>
+                          {isPR && <span style={{ fontSize: 9, padding: "1px 6px", background: tint(C.volt, 18), color: C.volt, fontWeight: 700, letterSpacing: 1 }}>PR</span>}
+                        </div>
+                        <p style={{ color: C.t4, fontSize: 11, marginTop: 2 }}>{ex.muscleGroup.replace(/_/g, " ")}</p>
+                      </div>
+                      <div style={{ textAlign: "right", flexShrink: 0 }}>
+                        <span style={{ color: C.sapphire, fontFamily: "'Rajdhani',sans-serif", fontSize: 15, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
+                          {vol.toLocaleString()} lbs
+                        </span>
+                        <p style={{ color: C.t4, fontSize: 10 }}>{ex.sets.length} sets · {maxWeight > 0 ? `max ${maxWeight} lb` : "bw"}</p>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Muscle volume breakdown */}
+        {!summaryLoading && summary?.muscleVolume && Object.keys(summary.muscleVolume).length > 0 && (
+          <div data-testid="section-muscle-volume">
+            <p style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 14, letterSpacing: 2, textTransform: "uppercase", color: C.t3, fontWeight: 700, marginBottom: 8 }}>Volume by Muscle</p>
+            <div className="space-y-1.5">
+              {(() => {
+                const entries = Object.entries(summary.muscleVolume).sort(([, a], [, b]) => b - a);
+                const maxVol = entries[0]?.[1] ?? 1;
+                return entries.map(([muscle, vol]) => (
+                  <div key={muscle} style={{ display: "flex", alignItems: "center", gap: 8 }} data-testid={`row-muscle-${muscle}`}>
+                    <p style={{ color: C.t3, fontSize: 11, width: 88, flexShrink: 0, textTransform: "capitalize" }}>{muscle.replace(/_/g, " ")}</p>
+                    <div style={{ flex: 1, height: 6, background: C.seam }}>
+                      <div style={{ height: "100%", width: `${(vol / maxVol) * 100}%`, background: C.sapphire, minWidth: 4 }} />
+                    </div>
+                    <p style={{ color: C.t4, fontSize: 11, width: 60, textAlign: "right", fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>{Math.round(vol).toLocaleString()}</p>
+                  </div>
+                ));
+              })()}
+            </div>
+          </div>
+        )}
+
+        {/* Previous session comparison */}
+        {!summaryLoading && summary?.prevSummary && (
+          <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.t5}`, padding: 14 }} data-testid="card-prev-comparison">
+            <p style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 14, letterSpacing: 2, textTransform: "uppercase", color: C.t3, fontWeight: 700, marginBottom: 10 }}>vs Last Session</p>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
+              {[
+                { label: "Volume", prev: Math.round(summary.prevSummary.totalVolume).toLocaleString(), curr: totalVolume.toLocaleString(), unit: "lbs", delta: totalVolume - summary.prevSummary.totalVolume },
+                { label: "Sets", prev: String(summary.prevSummary.setsCompleted), curr: String(sessionStats.setsCompleted), unit: "sets", delta: sessionStats.setsCompleted - summary.prevSummary.setsCompleted },
+                { label: "Duration", prev: summary.prevSummary.duration ? `${summary.prevSummary.duration}m` : "—", curr: `${durationMin}m`, unit: "", delta: summary.prevSummary.duration ? durationMin - summary.prevSummary.duration : null },
+              ].map(s => (
+                <div key={s.label} style={{ textAlign: "center" }}>
+                  <Label style={{ fontSize: 9 }}>{s.label}</Label>
+                  <p style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 18, fontWeight: 700, marginTop: 2 }}>{s.curr}</p>
+                  {s.delta !== null && (
+                    <p style={{ fontSize: 10, color: s.delta > 0 ? C.emerald : s.delta < 0 ? C.crimson : C.t4, marginTop: 1 }}>
+                      {s.delta > 0 ? "+" : ""}{typeof s.delta === "number" && s.label === "Volume" ? Math.round(s.delta).toLocaleString() : s.delta}{s.unit}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Integrated feedback section */}
+        <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.volt}`, padding: 16 }} data-testid="section-feedback">
+          <p style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 16, letterSpacing: 1, textTransform: "uppercase", color: C.t1, fontWeight: 700, marginBottom: 4 }}>
+            How was that session?
+          </p>
+          <p style={{ color: C.t4, fontSize: 11, marginBottom: 14 }}>Rate 0–10 and leave a note. Your feedback trains VOLT to optimize your next session.</p>
+
+          {feedbackSubmitted ? (
+            <div className="space-y-3" data-testid="section-feedback-submitted">
+              {feedbackScore !== null && (
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span style={{ color: feedbackScore >= 7 ? C.emerald : feedbackScore >= 5 ? C.amber : C.crimson, fontFamily: "'Rajdhani',sans-serif", fontSize: 28, fontWeight: 700 }}>
+                    {feedbackScore}/10
+                  </span>
+                  <span style={{ color: C.t3, fontSize: 12 }}>
+                    {feedbackScore >= 9 ? "Exceptional" : feedbackScore >= 7 ? "Great session" : feedbackScore >= 5 ? "Solid effort" : feedbackScore >= 3 ? "Tough day" : "Rough session"}
+                  </span>
+                </div>
+              )}
+              {aiInsight && (
+                <div style={{ background: "transparent", borderTop: `1px solid ${C.seam}`, paddingTop: 12 }} data-testid="card-ai-insight">
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
+                    <Ic n="cpu" sz={13} col={C.volt} />
+                    <Label color={C.volt} style={{ fontSize: 9, letterSpacing: 2 }}>VOLT AI Coach</Label>
+                  </div>
+                  <p style={{ color: C.t2, fontSize: 12, lineHeight: 1.55, whiteSpace: "pre-line" }} data-testid="text-ai-insight">{aiInsight}</p>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {/* 0-10 star row */}
+              <div>
+                <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }} data-testid="row-score-buttons">
+                  {Array.from({ length: 11 }, (_, i) => {
+                    const active = feedbackScore === i;
+                    const col = i >= 7 ? C.emerald : i >= 5 ? C.amber : C.crimson;
+                    return (
+                      <button
+                        key={i}
+                        onClick={() => setFeedbackScore(i)}
+                        data-testid={`button-score-${i}`}
+                        style={{
+                          width: 34, height: 34, fontSize: 12, fontWeight: 700,
+                          background: active ? tint(col, 20) : C.ink2,
+                          border: `1px solid ${active ? col : C.seam}`,
+                          color: active ? col : C.t4,
+                          cursor: "pointer", fontFamily: "'Rajdhani',sans-serif",
+                          transition: "all 0.1s",
+                        }}
+                      >
+                        {i}
+                      </button>
+                    );
+                  })}
+                </div>
+                {feedbackScore !== null && (
+                  <p style={{ color: C.t4, fontSize: 11, marginTop: 6 }} data-testid="text-score-label">
+                    {feedbackScore >= 9 ? "Exceptional session" : feedbackScore >= 7 ? "Great session" : feedbackScore >= 5 ? "Solid effort" : feedbackScore >= 3 ? "Tough day" : "Rough session"}
+                    {" · "}score {feedbackScore}/10
+                  </p>
+                )}
+              </div>
+
+              {/* Quick-add pills */}
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }} data-testid="row-feedback-pills">
+                {FEEDBACK_PILLS.map(pill => (
+                  <button
+                    key={pill}
+                    onClick={() => setFeedbackText(prev => prev ? `${prev} ${pill.toLowerCase()}.` : `${pill}.`)}
+                    data-testid={`button-pill-${pill.replace(/\s+/g, "-").toLowerCase()}`}
+                    style={{
+                      fontSize: 11, padding: "4px 10px",
+                      color: C.t3, background: "transparent",
+                      border: `1px solid ${C.seam}`,
+                      cursor: "pointer", fontFamily: "'DM Sans',sans-serif",
+                    }}
+                  >
+                    {pill}
+                  </button>
+                ))}
+              </div>
+
+              {/* Text + voice input */}
+              <div style={{ position: "relative" }}>
+                <textarea
+                  rows={2}
+                  value={feedbackText}
+                  onChange={e => setFeedbackText(e.target.value)}
+                  placeholder="Anything else? (optional)"
+                  className="w-full px-3 py-2 text-sm focus:outline-none resize-none"
+                  style={{ background: "transparent", border: `1px solid ${C.seam}`, color: C.t1, paddingRight: hasSpeech ? 40 : 12 }}
+                  data-testid="textarea-feedback"
+                />
+                {hasSpeech && (
+                  <button
+                    type="button"
+                    onClick={toggleVoice}
+                    data-testid="button-voice-feedback"
+                    style={{
+                      position: "absolute", right: 8, top: 8, width: 28, height: 28,
+                      background: isListening ? "rgba(239,68,68,0.15)" : "transparent",
+                      border: isListening ? "1px solid rgba(239,68,68,0.4)" : "1px solid transparent",
+                      borderRadius: "50%", cursor: "pointer",
+                      display: "flex", alignItems: "center", justifyContent: "center",
+                    }}
+                  >
+                    <Ic n="activity" sz={14} col={isListening ? "#ef4444" : C.t4}
+                      sx={isListening ? { animation: "volt-pulse 1s ease-in-out infinite" } : undefined} />
+                  </button>
+                )}
+              </div>
+
+              <Button
+                className="w-full"
+                onClick={() => submitMutation.mutate()}
+                disabled={submitMutation.isPending || feedbackScore === null}
+                data-testid="button-submit-feedback"
+              >
+                {submitMutation.isPending ? (
+                  <><Dots /><span style={{ marginLeft: 6 }}>Getting insights…</span></>
+                ) : (
+                  <><Ic n="cpu" sz={16} sx={{ marginRight: 6 }} />Submit & Get AI Insights</>
+                )}
+              </Button>
+              {feedbackScore === null && (
+                <p style={{ color: C.t5, fontSize: 10, textAlign: "center" }}>Select a score above to submit</p>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Share + Done */}
+        <div className="flex flex-col gap-2 pt-2 pb-8">
+          <Button variant="outline" onClick={handleShare} data-testid="button-share-summary">
+            <Ic n="menu" sz={16} sx={{ marginRight: 8 }} />
+            Share Summary
+          </Button>
+          <Button onClick={onDone} data-testid="button-done-workout">
+            Done
+          </Button>
+        </div>
+      </div>
     </div>
   );
 }

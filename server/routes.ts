@@ -55,6 +55,9 @@ const updateUserProgramSchema = z.object({
 const updateWorkoutLogSchema = z.object({
   duration: z.number().int().min(0).optional(),
   notes: z.string().optional(),
+  endedEarly: z.boolean().optional(),
+  exercisesCompleted: z.number().int().min(0).optional(),
+  exercisesTotal: z.number().int().min(0).optional(),
 });
 
 const videoCoachLastAnalyzeAt = new Map<string, number>();
@@ -422,6 +425,109 @@ export async function registerRoutes(
     res.json(updated);
   });
 
+  // ── Workout summary: per-exercise breakdown, volume by muscle, prev compare
+  app.get("/api/workout-logs/:id/summary", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const id = Number(req.params.id);
+      const log = await storage.getWorkoutLog(id);
+      if (!log) return res.status(404).json({ message: "Workout log not found" });
+      if (log.userProgramId == null) return res.status(400).json({ message: "No program" });
+      const up = await storage.getUserProgram(log.userProgramId);
+      if (!up || up.userId !== userId) return res.status(403).json({ message: "Forbidden" });
+
+      const setLogs = await storage.getSetLogs(id);
+      const exercises = await storage.getExercises();
+      const exMap = new Map(exercises.map(e => [e.id, e]));
+
+      // Aggregate by exerciseId
+      const byExercise = new Map<number, { exerciseId: number; name: string; muscleGroup: string; sets: { setNumber: number; weight: number; reps: number; rpe: number }[] }>();
+      for (const s of setLogs) {
+        if (!s.completed) continue;
+        const ex = exMap.get(s.exerciseId);
+        if (!ex) continue;
+        if (!byExercise.has(s.exerciseId)) {
+          byExercise.set(s.exerciseId, { exerciseId: s.exerciseId, name: ex.name, muscleGroup: ex.muscleGroup, sets: [] });
+        }
+        byExercise.get(s.exerciseId)!.sets.push({ setNumber: s.setNumber, weight: s.weight ?? 0, reps: s.reps ?? 0, rpe: s.rpe ?? 0 });
+      }
+
+      // Volume by muscle group
+      const muscleVolume: Record<string, number> = {};
+      for (const e of byExercise.values()) {
+        const vol = e.sets.reduce((sum, s) => sum + s.weight * s.reps, 0);
+        muscleVolume[e.muscleGroup] = (muscleVolume[e.muscleGroup] || 0) + vol;
+      }
+
+      // PR detection: compare max weight per exercise vs previous logs
+      const allLogs = await storage.getAllWorkoutLogs(userId);
+      const prevLogs = allLogs.filter(l => l.id !== id && l.completedAt);
+      const prExercises: string[] = [];
+      for (const e of byExercise.values()) {
+        const currentMax = Math.max(...e.sets.map(s => s.weight), 0);
+        // Find max weight in previous logs for this exercise
+        let histMax = 0;
+        for (const pl of prevLogs) {
+          const pSets = await storage.getSetLogs(pl.id);
+          for (const ps of pSets) {
+            if (ps.exerciseId === e.exerciseId && (ps.weight ?? 0) > histMax) {
+              histMax = ps.weight ?? 0;
+            }
+          }
+        }
+        if (currentMax > histMax && currentMax > 0) prExercises.push(e.name);
+      }
+
+      // Previous session comparison (most recent prior log with same programWorkoutId)
+      const prevSameWorkout = allLogs
+        .filter(l => l.id !== id && l.programWorkoutId === log.programWorkoutId && l.completedAt)
+        .sort((a, b) => new Date(b.completedAt!).getTime() - new Date(a.completedAt!).getTime())[0];
+
+      let prevSummary: { totalVolume: number; setsCompleted: number; duration: number | null } | null = null;
+      if (prevSameWorkout) {
+        const prevSets = await storage.getSetLogs(prevSameWorkout.id);
+        const prevCompleted = prevSets.filter(s => s.completed);
+        prevSummary = {
+          totalVolume: prevCompleted.reduce((sum, s) => sum + (s.weight ?? 0) * (s.reps ?? 0), 0),
+          setsCompleted: prevCompleted.length,
+          duration: prevSameWorkout.duration ?? null,
+        };
+      }
+
+      res.json({
+        exercises: Array.from(byExercise.values()),
+        muscleVolume,
+        prExercises,
+        prevSummary,
+      });
+    } catch (e: any) {
+      console.error("workout summary error:", e);
+      res.status(500).json({ message: e.message || "Failed to load summary" });
+    }
+  });
+
+  // ── Next-session adaptation based on last rating score ────────────────────
+  app.get("/api/athlete/next-session-adaptation", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const allLogs = await storage.getAllWorkoutLogs(userId);
+      const sorted = allLogs
+        .filter(l => l.ratingScore !== null && l.ratingScore !== undefined)
+        .sort((a, b) => new Date(b.completedAt!).getTime() - new Date(a.completedAt!).getTime());
+      const last = sorted[0];
+      if (!last || last.ratingScore == null) return res.json({ adaptation: null });
+      const score = last.ratingScore;
+      let adaptation: string | null = null;
+      if (score <= 4) adaptation = "reduce_volume";
+      else if (score <= 6) adaptation = "lighter";
+      // 7-10 → null (proceed as planned)
+      res.json({ adaptation, lastScore: score });
+    } catch (e: any) {
+      console.error("next-session-adaptation error:", e);
+      res.status(500).json({ message: e.message || "Failed to load adaptation" });
+    }
+  });
+
   // ── VOLT AI: Live workout chat — Server-Sent Events streaming with
   // optional structured equipment-swap suggestion at end of stream.
   // (OpenAI gpt-5.1 used in lieu of Anthropic per environment availability.)
@@ -652,8 +758,14 @@ export async function registerRoutes(
       const id = Number(req.params.id);
       const RATING_VALUES = ["great", "good", "okay", "tough", "poor"] as const;
       const PAIN_TAGS = ["Pain or discomfort", "Joints felt stiff"];
+      const SCORE_TO_RATING: Record<number, typeof RATING_VALUES[number]> = {
+        9: "great", 10: "great", 7: "good", 8: "good",
+        5: "okay", 6: "okay", 3: "tough", 4: "tough", 0: "poor", 1: "poor", 2: "poor",
+      };
       const schema = z.object({
-        rating: z.enum(RATING_VALUES),
+        rating: z.enum(RATING_VALUES).optional(),
+        ratingScore: z.number().int().min(0).max(10).optional(),
+        ratingFeedbackText: z.string().max(2000).optional().default(""),
         ratingTags: z.array(z.string()).max(20).default([]),
         ratingNote: z.string().max(2000).optional().default(""),
         sessionStats: z.object({
@@ -667,7 +779,9 @@ export async function registerRoutes(
       });
       const parsed = schema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
-      const { rating, ratingTags, ratingNote, sessionStats } = parsed.data;
+      const { ratingScore, ratingFeedbackText, ratingTags, ratingNote, sessionStats } = parsed.data;
+      // Derive enum rating from score for backward compat, or use explicit rating
+      const rating: typeof RATING_VALUES[number] = parsed.data.rating ?? SCORE_TO_RATING[ratingScore ?? 7] ?? "okay";
 
       const log = await storage.getWorkoutLog(id);
       if (!log) return res.status(404).json({ message: "Workout log not found" });
@@ -687,7 +801,9 @@ export async function registerRoutes(
       let insight = "";
       try {
         const sys = `You are VOLT AI post-workout analysis. Given a workout rating and details, generate 2–3 specific, actionable insights. Address: what this data means for next session, any recovery adjustments, and one encouraging observation. Be direct and precise — no generic motivational filler. Format as short labeled paragraphs.`;
-        const usr = `Workout: ${sessionStats.sessionLabel ?? "Session"}. Rating: "${rating}". Tags: ${ratingTags.join(", ") || "none"}. Free notes: "${ratingNote || "none"}". Stats: ${sessionStats.setsCompleted} sets completed, ${sessionStats.elapsed} elapsed, ${Math.round(sessionStats.volumeTotal)} lbs total volume, ${sessionStats.prs} PRs. Pathway: ${sessionStats.pathway ?? "general"}.`;
+        const feedbackText = ratingFeedbackText || ratingNote || "none";
+        const scoreLabel = ratingScore !== undefined ? ` (score: ${ratingScore}/10)` : "";
+        const usr = `Workout: ${sessionStats.sessionLabel ?? "Session"}. Rating: "${rating}"${scoreLabel}. Tags: ${ratingTags.join(", ") || "none"}. Feedback: "${feedbackText}". Stats: ${sessionStats.setsCompleted} sets completed, ${sessionStats.elapsed} elapsed, ${Math.round(sessionStats.volumeTotal)} lbs total volume, ${sessionStats.prs} PRs. Pathway: ${sessionStats.pathway ?? "general"}.`;
         const c = await openai.chat.completions.create({
           model: "gpt-5.1",
           messages: [{ role: "system", content: sys }, { role: "user", content: usr }],
@@ -705,6 +821,8 @@ export async function registerRoutes(
         ratingTags,
         ratingNote: ratingNoteValue,
         aiInsight: insight,
+        ...(ratingScore !== undefined ? { ratingScore } : {}),
+        ...(ratingFeedbackText ? { ratingFeedbackText } : {}),
       });
 
       // Emit coach alert for rough sessions or pain reports
