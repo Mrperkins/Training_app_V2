@@ -432,10 +432,19 @@ export async function registerRoutes(
       const id = Number(req.params.id);
       const log = await storage.getWorkoutLog(id);
       if (!log) return res.status(404).json({ message: "Workout log not found" });
-      if (log.userProgramId == null) return res.status(400).json({ message: "No program" });
-      const up = await storage.getUserProgram(log.userProgramId);
-      if (!up) return res.status(403).json({ message: "Forbidden" });
-      const athleteUserId = up.userId;
+
+      // Determine the athlete — program-linked sessions use the user program owner;
+      // freeform sessions (no userProgramId) fall back to the log's own userId.
+      let athleteUserId: string;
+      if (log.userProgramId != null) {
+        const up = await storage.getUserProgram(log.userProgramId);
+        if (!up) return res.status(403).json({ message: "Forbidden" });
+        athleteUserId = up.userId;
+      } else {
+        if (!log.userId) return res.status(403).json({ message: "Forbidden" });
+        athleteUserId = log.userId;
+      }
+
       if (athleteUserId !== userId) {
         const callerProfile = await storage.getUserProfile(userId);
         if (callerProfile?.role !== "coach") return res.status(403).json({ message: "Forbidden" });
@@ -485,8 +494,14 @@ export async function registerRoutes(
             entry.bestWeight = w; entry.bestReps = r;
           }
         }
-        // If exercise appeared in set_logs but was not in the plan, count actual rows as setsTotal
-        if (entry.setsTotal === 0) entry.setsTotal = setLogs.filter(sl => sl.exerciseId === s.exerciseId).length;
+      }
+
+      // For exercises with no planned prescription, setsTotal should mirror setsCompleted
+      // so the breakdown column reads "3/3 sets" rather than a meaningless ratio.
+      for (const entry of byExercise.values()) {
+        if (!plannedSets.has(entry.exerciseId)) {
+          entry.setsTotal = entry.setsCompleted;
+        }
       }
 
       // Also include planned exercises that were never started (0 sets completed)
