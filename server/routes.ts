@@ -440,63 +440,98 @@ export async function registerRoutes(
       const exercises = await storage.getExercises();
       const exMap = new Map(exercises.map(e => [e.id, e]));
 
-      // Aggregate by exerciseId
-      const byExercise = new Map<number, { exerciseId: number; name: string; muscleGroup: string; sets: { setNumber: number; weight: number; reps: number; rpe: number }[] }>();
+      // Aggregate by exerciseId — track setsCompleted/Total, bestWeight, bestReps, isSessionPR
+      type ExerciseSummaryItem = {
+        exerciseId: number; name: string; muscleGroup: string;
+        setsCompleted: number; setsTotal: number;
+        bestWeight: number; bestReps: number; isSessionPR: boolean;
+        volume: number;
+        sets: { setNumber: number; weight: number; reps: number; rpe: number }[];
+      };
+      const byExercise = new Map<number, ExerciseSummaryItem>();
       for (const s of setLogs) {
-        if (!s.completed) continue;
         const ex = exMap.get(s.exerciseId);
         if (!ex) continue;
         if (!byExercise.has(s.exerciseId)) {
-          byExercise.set(s.exerciseId, { exerciseId: s.exerciseId, name: ex.name, muscleGroup: ex.muscleGroup, sets: [] });
+          byExercise.set(s.exerciseId, {
+            exerciseId: s.exerciseId, name: ex.name, muscleGroup: ex.muscleGroup,
+            setsCompleted: 0, setsTotal: 0, bestWeight: 0, bestReps: 0,
+            isSessionPR: false, volume: 0, sets: [],
+          });
         }
-        byExercise.get(s.exerciseId)!.sets.push({ setNumber: s.setNumber, weight: s.weight ?? 0, reps: s.reps ?? 0, rpe: s.rpe ?? 0 });
+        const entry = byExercise.get(s.exerciseId)!;
+        entry.setsTotal += 1;
+        if (s.completed) {
+          const w = s.weight ?? 0; const r = s.reps ?? 0;
+          entry.setsCompleted += 1;
+          entry.volume += w * r;
+          if (w > entry.bestWeight || (w === entry.bestWeight && r > entry.bestReps)) {
+            entry.bestWeight = w; entry.bestReps = r;
+          }
+          entry.sets.push({ setNumber: s.setNumber, weight: w, reps: r, rpe: s.rpe ?? 0 });
+        }
       }
 
-      // Volume by muscle group
-      const muscleVolume: Record<string, number> = {};
+      // Volume by muscle group — include % of session total
+      const muscleVolumeRaw: Record<string, number> = {};
       for (const e of byExercise.values()) {
-        const vol = e.sets.reduce((sum, s) => sum + s.weight * s.reps, 0);
-        muscleVolume[e.muscleGroup] = (muscleVolume[e.muscleGroup] || 0) + vol;
+        muscleVolumeRaw[e.muscleGroup] = (muscleVolumeRaw[e.muscleGroup] || 0) + e.volume;
+      }
+      const sessionVolumeTotal = Object.values(muscleVolumeRaw).reduce((s, v) => s + v, 0);
+      const volumeByMuscleGroup: Record<string, { volume: number; pct: number }> = {};
+      for (const [m, v] of Object.entries(muscleVolumeRaw)) {
+        volumeByMuscleGroup[m] = {
+          volume: Math.round(v),
+          pct: sessionVolumeTotal > 0 ? Math.round((v / sessionVolumeTotal) * 100) : 0,
+        };
       }
 
-      // PR detection: compare max weight per exercise vs previous logs
+      // PR detection vs all prior logs
       const allLogs = await storage.getAllWorkoutLogs(userId);
       const prevLogs = allLogs.filter(l => l.id !== id && l.completedAt);
       const prExercises: string[] = [];
       for (const e of byExercise.values()) {
-        const currentMax = Math.max(...e.sets.map(s => s.weight), 0);
-        // Find max weight in previous logs for this exercise
+        if (e.bestWeight <= 0) continue;
         let histMax = 0;
         for (const pl of prevLogs) {
           const pSets = await storage.getSetLogs(pl.id);
           for (const ps of pSets) {
-            if (ps.exerciseId === e.exerciseId && (ps.weight ?? 0) > histMax) {
-              histMax = ps.weight ?? 0;
-            }
+            if (ps.exerciseId === e.exerciseId && (ps.weight ?? 0) > histMax) histMax = ps.weight ?? 0;
           }
         }
-        if (currentMax > histMax && currentMax > 0) prExercises.push(e.name);
+        if (e.bestWeight > histMax) { e.isSessionPR = true; prExercises.push(e.name); }
       }
 
-      // Previous session comparison (most recent prior log with same programWorkoutId)
+      // Session-wide sets count
+      const setsCompleted = setLogs.filter(s => s.completed).length;
+      const setsTotal = setLogs.length;
+
+      // Previous session (same programWorkoutId)
       const prevSameWorkout = allLogs
         .filter(l => l.id !== id && l.programWorkoutId === log.programWorkoutId && l.completedAt)
         .sort((a, b) => new Date(b.completedAt!).getTime() - new Date(a.completedAt!).getTime())[0];
 
-      let prevSummary: { totalVolume: number; setsCompleted: number; duration: number | null } | null = null;
+      let prevSummary: {
+        totalVolume: number; setsCompleted: number; duration: number | null; completedAt: string;
+      } | null = null;
       if (prevSameWorkout) {
         const prevSets = await storage.getSetLogs(prevSameWorkout.id);
         const prevCompleted = prevSets.filter(s => s.completed);
         prevSummary = {
-          totalVolume: prevCompleted.reduce((sum, s) => sum + (s.weight ?? 0) * (s.reps ?? 0), 0),
+          totalVolume: Math.round(prevCompleted.reduce((sum, s) => sum + (s.weight ?? 0) * (s.reps ?? 0), 0)),
           setsCompleted: prevCompleted.length,
           duration: prevSameWorkout.duration ?? null,
+          completedAt: prevSameWorkout.completedAt!.toString(),
         };
       }
 
       res.json({
+        workoutLog: log,
         exercises: Array.from(byExercise.values()),
-        muscleVolume,
+        setsCompleted,
+        setsTotal,
+        volumeByMuscleGroup,
+        muscleVolume: muscleVolumeRaw,
         prExercises,
         prevSummary,
       });
@@ -506,22 +541,50 @@ export async function registerRoutes(
     }
   });
 
-  // ── Next-session adaptation based on last rating score ────────────────────
+  // ── Next-session adaptation based on last rating score (48h window) ────────
   app.get("/api/athlete/next-session-adaptation", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
       const allLogs = await storage.getAllWorkoutLogs(userId);
-      const sorted = allLogs
-        .filter(l => l.ratingScore !== null && l.ratingScore !== undefined)
+      const cutoff = Date.now() - 48 * 60 * 60 * 1000;
+      // Find the most recent log within the 48h window that has feedback
+      const recentWithFeedback = allLogs
+        .filter(l => {
+          if (!l.completedAt) return false;
+          if (new Date(l.completedAt).getTime() < cutoff) return false;
+          return l.ratingScore !== null || l.rating !== null;
+        })
         .sort((a, b) => new Date(b.completedAt!).getTime() - new Date(a.completedAt!).getTime());
-      const last = sorted[0];
-      if (!last || last.ratingScore == null) return res.json({ adaptation: null });
-      const score = last.ratingScore;
-      let adaptation: string | null = null;
-      if (score <= 4) adaptation = "reduce_volume";
-      else if (score <= 6) adaptation = "lighter";
-      // 7-10 → null (proceed as planned)
-      res.json({ adaptation, lastScore: score });
+      const last = recentWithFeedback[0];
+      if (!last) return res.json(null);
+
+      // Determine effective numeric score: use ratingScore, else derive from enum rating
+      const ENUM_TO_SCORE: Record<string, number> = { great: 9, good: 7, okay: 5, tough: 3, poor: 1 };
+      let effectiveScore = last.ratingScore !== null && last.ratingScore !== undefined
+        ? last.ratingScore
+        : (last.rating ? (ENUM_TO_SCORE[last.rating] ?? 5) : 5);
+
+      // endedEarly severity bump: treat as 2 points lower
+      if (last.endedEarly) effectiveScore = Math.max(0, effectiveScore - 2);
+
+      let adaptedSessionType: string | null = null;
+      let adaptationReason: string | null = null;
+
+      if (effectiveScore <= 4) {
+        adaptedSessionType = "reduce_volume";
+        adaptationReason = last.endedEarly
+          ? `Last session ended early (score ${last.ratingScore ?? "—"}/10). Volume cut to aid recovery.`
+          : `Difficult last session (score ${last.ratingScore ?? "—"}/10). Volume cut to aid recovery.`;
+      } else if (effectiveScore <= 6) {
+        adaptedSessionType = "lighter";
+        adaptationReason = last.endedEarly
+          ? `Last session ended early (score ${last.ratingScore ?? "—"}/10). One set dropped per exercise.`
+          : `Sub-optimal recovery after last session (score ${last.ratingScore ?? "—"}/10). One set dropped.`;
+      }
+      // 7-10 → proceed as planned (return null)
+
+      if (!adaptedSessionType) return res.json(null);
+      res.json({ adaptedSessionType, adaptationReason });
     } catch (e: any) {
       console.error("next-session-adaptation error:", e);
       res.status(500).json({ message: e.message || "Failed to load adaptation" });
@@ -759,8 +822,11 @@ export async function registerRoutes(
       const RATING_VALUES = ["great", "good", "okay", "tough", "poor"] as const;
       const PAIN_TAGS = ["Pain or discomfort", "Joints felt stiff"];
       const SCORE_TO_RATING: Record<number, typeof RATING_VALUES[number]> = {
-        9: "great", 10: "great", 7: "good", 8: "good",
-        5: "okay", 6: "okay", 3: "tough", 4: "tough", 0: "poor", 1: "poor", 2: "poor",
+        10: "great", 9: "great", 8: "great", 7: "great",
+        6: "good", 5: "good",
+        4: "okay",
+        3: "tough",
+        2: "poor", 1: "poor", 0: "poor",
       };
       const schema = z.object({
         rating: z.enum(RATING_VALUES).optional(),
@@ -834,13 +900,20 @@ export async function registerRoutes(
         if (coachRel) {
           const severity = hasPain ? "high" : (rating === "poor" ? "high" : "medium");
           const type = hasPain ? "pain_reported" : "rough_session";
+          const latestLog = await storage.getWorkoutLog(id);
           const alertPayload: Record<string, unknown> = {
             rating,
+            ratingScore: ratingScore ?? null,
             tags: ratingTags,
             note: ratingNoteValue,
+            feedbackText: ratingFeedbackText || null,
             sessionLabel: sessionStats.sessionLabel ?? null,
             elapsed: sessionStats.elapsed,
             setsCompleted: sessionStats.setsCompleted,
+            endedEarly: latestLog?.endedEarly ?? false,
+            completionPct: latestLog?.exercisesTotal
+              ? Math.round(((latestLog.exercisesCompleted ?? 0) / latestLog.exercisesTotal) * 100)
+              : null,
           };
           await storage.createCoachAlert({
             coachUserId: coachRel.coachUserId,

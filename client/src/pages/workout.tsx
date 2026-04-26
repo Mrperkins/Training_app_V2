@@ -680,9 +680,23 @@ export default function Workout() {
   const { data: todayCheckIn, isLoading: loadingCheckIn, isFetched: checkInFetched } = useQuery<TodayCheckInResponse | null>({
     queryKey: ["/api/check-in/today"],
   });
-  const adaptation = todayCheckIn?.adaptedSessionType && todayCheckIn.adaptedSessionType !== "proceed"
-    ? { type: todayCheckIn.adaptedSessionType, reason: todayCheckIn.adaptationReason }
-    : null;
+
+  const { data: feedbackAdaptation } = useQuery<{ adaptedSessionType: string; adaptationReason: string } | null>({
+    queryKey: ["/api/athlete/next-session-adaptation"],
+    retry: 1,
+  });
+
+  // Merge check-in adaptation and feedback-driven adaptation.
+  // Check-in wins if it recommends rest/mobility (medical/clinical path).
+  // Otherwise, feedback-driven adaptation layers on top when check-in says "proceed".
+  const adaptation = (() => {
+    const ci = todayCheckIn?.adaptedSessionType;
+    if (ci && ci !== "proceed") return { type: ci, reason: todayCheckIn?.adaptationReason ?? null };
+    if (feedbackAdaptation?.adaptedSessionType) {
+      return { type: feedbackAdaptation.adaptedSessionType, reason: feedbackAdaptation.adaptationReason ?? null };
+    }
+    return null;
+  })();
 
   const sortedRaw = programExercises?.sort((a, b) => a.orderIndex - b.orderIndex) || [];
   const sorted = useMemo(() => {
@@ -2704,11 +2718,28 @@ const FEEDBACK_PILLS = [
   "Great recovery", "Needs more rest",
 ];
 
+interface ExerciseSummaryItem {
+  exerciseId: number;
+  name: string;
+  muscleGroup: string;
+  setsCompleted: number;
+  setsTotal: number;
+  bestWeight: number;
+  bestReps: number;
+  isSessionPR: boolean;
+  volume: number;
+  sets: { setNumber: number; weight: number; reps: number; rpe: number }[];
+}
+
 interface WorkoutSummaryData {
-  exercises: { exerciseId: number; name: string; muscleGroup: string; sets: { setNumber: number; weight: number; reps: number; rpe: number }[] }[];
+  workoutLog: any;
+  exercises: ExerciseSummaryItem[];
+  setsCompleted: number;
+  setsTotal: number;
+  volumeByMuscleGroup: Record<string, { volume: number; pct: number }>;
   muscleVolume: Record<string, number>;
   prExercises: string[];
-  prevSummary: { totalVolume: number; setsCompleted: number; duration: number | null } | null;
+  prevSummary: { totalVolume: number; setsCompleted: number; duration: number | null; completedAt: string } | null;
 }
 
 function ComprehensiveWorkoutSummary({
@@ -2799,12 +2830,14 @@ function ComprehensiveWorkoutSummary({
   };
 
   const prCount = summary?.prExercises?.length ?? 0;
-  const topMuscle = summary?.muscleVolume
-    ? Object.entries(summary.muscleVolume).sort(([, a], [, b]) => b - a)[0]?.[0]
+  const topMuscle = summary?.volumeByMuscleGroup
+    ? Object.entries(summary.volumeByMuscleGroup).sort(([, a], [, b]) => b.volume - a.volume)[0]?.[0]
     : null;
   const volDelta = summary?.prevSummary
     ? totalVolume - summary.prevSummary.totalVolume
     : null;
+  const serverSetsCompleted = summary?.setsCompleted ?? sessionStats.setsCompleted;
+  const serverSetsTotal = summary?.setsTotal ?? sessionStats.setsCompleted;
 
   return (
     <div className="max-w-lg mx-auto min-h-screen flex flex-col bg-background overflow-y-auto" data-testid="screen-comprehensive-summary">
@@ -2842,14 +2875,15 @@ function ComprehensiveWorkoutSummary({
         </p>
 
         {/* Key stats */}
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginTop: 20, position: "relative", zIndex: 1 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: 6, marginTop: 20, position: "relative", zIndex: 1 }}>
           {[
             { label: "min", value: String(durationMin), color: C.volt },
             { label: "lbs vol", value: totalVolume.toLocaleString(), color: C.sapphire },
-            { label: "reps", value: String(totalReps), color: C.amber },
+            { label: "sets", value: `${serverSetsCompleted}/${serverSetsTotal}`, color: C.amber },
+            { label: "reps", value: String(totalReps), color: C.orchid },
           ].map(s => (
             <div key={s.label} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
-              <span className="volt-count-pop" style={{ color: s.color, fontFamily: "'Rajdhani',sans-serif", fontSize: 26, fontWeight: 700, fontVariantNumeric: "tabular-nums" }} data-testid={`stat-${s.label.replace(/\s+/g, "-")}`}>{s.value}</span>
+              <span className="volt-count-pop" style={{ color: s.color, fontFamily: "'Rajdhani',sans-serif", fontSize: 20, fontWeight: 700, fontVariantNumeric: "tabular-nums" }} data-testid={`stat-${s.label.replace(/\s+/g, "-")}`}>{s.value}</span>
               <Label>{s.label}</Label>
             </div>
           ))}
@@ -2890,56 +2924,55 @@ function ComprehensiveWorkoutSummary({
           <div data-testid="section-exercises">
             <p style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 14, letterSpacing: 2, textTransform: "uppercase", color: C.t3, fontWeight: 700, marginBottom: 8 }}>Exercises</p>
             <div className="space-y-2">
-              {summary.exercises.map(ex => {
-                const maxWeight = Math.max(...ex.sets.map(s => s.weight), 0);
-                const vol = ex.sets.reduce((sum, s) => sum + s.weight * s.reps, 0);
-                const isPR = summary.prExercises.includes(ex.name);
-                return (
+              {summary.exercises.map(ex => (
                   <div
                     key={ex.exerciseId}
-                    style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${isPR ? C.volt : C.t5}`, padding: "10px 14px" }}
+                    style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${ex.isSessionPR ? C.volt : C.t5}`, padding: "10px 14px" }}
                     data-testid={`row-exercise-${ex.exerciseId}`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <p style={{ color: C.t1, fontSize: 13, fontWeight: 700 }}>{ex.name}</p>
-                          {isPR && <span style={{ fontSize: 9, padding: "1px 6px", background: tint(C.volt, 18), color: C.volt, fontWeight: 700, letterSpacing: 1 }}>PR</span>}
+                          {ex.isSessionPR && <span style={{ fontSize: 9, padding: "1px 6px", background: tint(C.volt, 18), color: C.volt, fontWeight: 700, letterSpacing: 1 }}>PR</span>}
                         </div>
-                        <p style={{ color: C.t4, fontSize: 11, marginTop: 2 }}>{ex.muscleGroup.replace(/_/g, " ")}</p>
+                        <p style={{ color: C.t4, fontSize: 11, marginTop: 2 }}>
+                          {ex.muscleGroup.replace(/_/g, " ")} · {ex.setsCompleted}/{ex.setsTotal} sets
+                        </p>
                       </div>
                       <div style={{ textAlign: "right", flexShrink: 0 }}>
                         <span style={{ color: C.sapphire, fontFamily: "'Rajdhani',sans-serif", fontSize: 15, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
-                          {vol.toLocaleString()} lbs
+                          {ex.volume.toLocaleString()} lbs
                         </span>
-                        <p style={{ color: C.t4, fontSize: 10 }}>{ex.sets.length} sets · {maxWeight > 0 ? `max ${maxWeight} lb` : "bw"}</p>
+                        <p style={{ color: C.t4, fontSize: 10, marginTop: 2 }}>
+                          {ex.bestWeight > 0 ? `best: ${ex.bestWeight} lb × ${ex.bestReps}` : "bodyweight"}
+                        </p>
                       </div>
                     </div>
                   </div>
-                );
-              })}
+                ))}
             </div>
           </div>
         )}
 
-        {/* Muscle volume breakdown */}
-        {!summaryLoading && summary?.muscleVolume && Object.keys(summary.muscleVolume).length > 0 && (
+        {/* Muscle volume breakdown with % bars */}
+        {!summaryLoading && summary?.volumeByMuscleGroup && Object.keys(summary.volumeByMuscleGroup).length > 0 && (
           <div data-testid="section-muscle-volume">
             <p style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 14, letterSpacing: 2, textTransform: "uppercase", color: C.t3, fontWeight: 700, marginBottom: 8 }}>Volume by Muscle</p>
             <div className="space-y-1.5">
-              {(() => {
-                const entries = Object.entries(summary.muscleVolume).sort(([, a], [, b]) => b - a);
-                const maxVol = entries[0]?.[1] ?? 1;
-                return entries.map(([muscle, vol]) => (
+              {Object.entries(summary.volumeByMuscleGroup)
+                .sort(([, a], [, b]) => b.volume - a.volume)
+                .map(([muscle, { volume, pct }]) => (
                   <div key={muscle} style={{ display: "flex", alignItems: "center", gap: 8 }} data-testid={`row-muscle-${muscle}`}>
                     <p style={{ color: C.t3, fontSize: 11, width: 88, flexShrink: 0, textTransform: "capitalize" }}>{muscle.replace(/_/g, " ")}</p>
                     <div style={{ flex: 1, height: 6, background: C.seam }}>
-                      <div style={{ height: "100%", width: `${(vol / maxVol) * 100}%`, background: C.sapphire, minWidth: 4 }} />
+                      <div style={{ height: "100%", width: `${pct}%`, background: C.sapphire, minWidth: 2 }} />
                     </div>
-                    <p style={{ color: C.t4, fontSize: 11, width: 60, textAlign: "right", fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>{Math.round(vol).toLocaleString()}</p>
+                    <p style={{ color: C.t4, fontSize: 10, width: 70, textAlign: "right", fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>
+                      {volume.toLocaleString()} <span style={{ color: C.t5 }}>({pct}%)</span>
+                    </p>
                   </div>
-                ));
-              })()}
+                ))}
             </div>
           </div>
         )}
@@ -2947,7 +2980,12 @@ function ComprehensiveWorkoutSummary({
         {/* Previous session comparison */}
         {!summaryLoading && summary?.prevSummary && (
           <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.t5}`, padding: 14 }} data-testid="card-prev-comparison">
-            <p style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 14, letterSpacing: 2, textTransform: "uppercase", color: C.t3, fontWeight: 700, marginBottom: 10 }}>vs Last Session</p>
+            <div className="flex items-center justify-between" style={{ marginBottom: 10 }}>
+              <p style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 14, letterSpacing: 2, textTransform: "uppercase", color: C.t3, fontWeight: 700 }}>vs Last Session</p>
+              <p style={{ color: C.t5, fontSize: 10 }} data-testid="text-prev-date">
+                {new Date(summary.prevSummary.completedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+              </p>
+            </div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
               {[
                 { label: "Volume", prev: Math.round(summary.prevSummary.totalVolume).toLocaleString(), curr: totalVolume.toLocaleString(), unit: "lbs", delta: totalVolume - summary.prevSummary.totalVolume },
@@ -2999,35 +3037,38 @@ function ComprehensiveWorkoutSummary({
             </div>
           ) : (
             <div className="space-y-4">
-              {/* 0-10 star row */}
+              {/* 0-10 tappable star row */}
               <div>
-                <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }} data-testid="row-score-buttons">
+                <p style={{ color: C.t4, fontSize: 11, marginBottom: 8 }}>Tap a star to rate (0 = worst, 10 = best)</p>
+                <div style={{ display: "flex", gap: 2, alignItems: "center", flexWrap: "nowrap", overflowX: "auto", paddingBottom: 4 }} data-testid="row-score-stars">
                   {Array.from({ length: 11 }, (_, i) => {
-                    const active = feedbackScore === i;
+                    const isSelected = feedbackScore !== null && i <= feedbackScore;
                     const col = i >= 7 ? C.emerald : i >= 5 ? C.amber : C.crimson;
                     return (
                       <button
                         key={i}
                         onClick={() => setFeedbackScore(i)}
                         data-testid={`button-score-${i}`}
+                        title={`Score ${i}/10`}
                         style={{
-                          width: 34, height: 34, fontSize: 12, fontWeight: 700,
-                          background: active ? tint(col, 20) : C.ink2,
-                          border: `1px solid ${active ? col : C.seam}`,
-                          color: active ? col : C.t4,
-                          cursor: "pointer", fontFamily: "'Rajdhani',sans-serif",
-                          transition: "all 0.1s",
+                          flexShrink: 0, width: 32, height: 32, fontSize: 18, lineHeight: 1,
+                          background: "transparent", border: "none",
+                          cursor: "pointer", color: isSelected ? col : C.t5,
+                          transition: "color 0.1s, transform 0.1s",
+                          transform: feedbackScore === i ? "scale(1.3)" : "scale(1)",
+                          padding: 0,
                         }}
                       >
-                        {i}
+                        {i === 0 ? "○" : "★"}
                       </button>
                     );
                   })}
                 </div>
                 {feedbackScore !== null && (
                   <p style={{ color: C.t4, fontSize: 11, marginTop: 6 }} data-testid="text-score-label">
+                    <span style={{ color: feedbackScore >= 7 ? C.emerald : feedbackScore >= 5 ? C.amber : C.crimson, fontWeight: 700 }}>{feedbackScore}/10</span>
+                    {" — "}
                     {feedbackScore >= 9 ? "Exceptional session" : feedbackScore >= 7 ? "Great session" : feedbackScore >= 5 ? "Solid effort" : feedbackScore >= 3 ? "Tough day" : "Rough session"}
-                    {" · "}score {feedbackScore}/10
                   </p>
                 )}
               </div>
