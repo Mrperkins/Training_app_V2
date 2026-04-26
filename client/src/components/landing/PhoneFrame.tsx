@@ -27,6 +27,7 @@ export function PhoneFrame({ children, label }: { children: ReactNode; label?: s
           overflow: "hidden",
           display: "flex",
           flexDirection: "column",
+          boxShadow: "inset 0 0 0 1px #000, inset 0 0 0 2px rgba(255,255,255,0.04), inset 0 2px 6px rgba(0,0,0,0.65), inset 0 -1px 2px rgba(0,0,0,0.5), inset 0 0 18px rgba(0,0,0,0.55)",
         }}
       >
         <div
