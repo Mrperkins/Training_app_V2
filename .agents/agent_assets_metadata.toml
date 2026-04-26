@@ -1,0 +1,8 @@
+uploads = []
+outputs = []
+
+[[generated]]
+id = "DzFv3T8t3Y7-QXfBVMmzG"
+uri = "file://attached_assets/iphone_mockup_real.png"
+type = "image"
+title = "iphone front mockup"

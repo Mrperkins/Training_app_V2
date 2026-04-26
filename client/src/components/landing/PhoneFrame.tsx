@@ -1,5 +1,15 @@
 import { type ReactNode } from "react";
 import { C } from "@/lib/volt";
+import iphoneMockupSrc from "@assets/iphone_mockup.png";
+
+// Screen rectangle, measured from the source PNG (768 x 1408), as % of container.
+// A small safety margin is baked in so the content rect sits cleanly inside the
+// physical bezel curve. Content is wrapped in `overflow:hidden` with a matching
+// border-radius so no corner can ever poke past the screen.
+const SCREEN_INSET_L = 16.6;
+const SCREEN_INSET_R = 17.6;
+const SCREEN_INSET_T = 11.2;
+const SCREEN_INSET_B = 8.6;
 
 export function PhoneFrame({ children, label }: { children: ReactNode; label?: string }) {
   return (
@@ -7,120 +17,76 @@ export function PhoneFrame({ children, label }: { children: ReactNode; label?: s
       style={{
         width: "100%",
         maxWidth: 280,
-        aspectRatio: "9 / 19",
-        background: C.ink2,
-        border: `1px solid ${C.seam}`,
-        borderRadius: 36,
-        padding: 8,
-        boxShadow: "0 30px 60px rgba(0,0,0,0.45), 0 1px 0 rgba(255,255,255,0.04) inset",
+        aspectRatio: "768 / 1408",
         position: "relative",
-        overflow: "hidden",
+        filter: "drop-shadow(0 30px 40px rgba(0,0,0,0.45))",
       }}
       data-testid={`phone-frame-${(label ?? "screen").toLowerCase()}`}
     >
-      <div
+      {/* Layer 1: photorealistic iPhone chrome */}
+      <img
+        src={iphoneMockupSrc}
+        alt=""
+        draggable={false}
         style={{
-          position: "relative",
+          position: "absolute",
+          inset: 0,
           width: "100%",
           height: "100%",
-          background: C.void,
-          borderRadius: 28,
+          display: "block",
+          pointerEvents: "none",
+          userSelect: "none",
+          zIndex: 1,
+        }}
+      />
+      {/* Layer 2: screen content, clipped to the rounded screen shape */}
+      <div
+        style={{
+          position: "absolute",
+          left:   `${SCREEN_INSET_L}%`,
+          right:  `${SCREEN_INSET_R}%`,
+          top:    `${SCREEN_INSET_T}%`,
+          bottom: `${SCREEN_INSET_B}%`,
+          borderRadius: "5.5%",
           overflow: "hidden",
+          background: C.void,
+          color: C.t1,
+          zIndex: 2,
           display: "flex",
           flexDirection: "column",
         }}
       >
-        <div
-          style={{
-            position: "relative",
-            height: 28,
-            display: "flex",
-            justifyContent: "center",
-            alignItems: "flex-end",
-            paddingBottom: 4,
-          }}
-        >
-          <div
-            style={{
-              position: "relative",
-              width: 88,
-              height: 22,
-              background: "#000",
-              borderRadius: 11,
-              boxShadow:
-                "inset 0 0 0 0.5px rgba(35,35,38,0.9), inset 0 1px 1.5px rgba(255,255,255,0.04), 0 1px 1px rgba(0,0,0,0.6)",
-            }}
-          >
-            <div
-              style={{
-                position: "absolute",
-                top: "50%",
-                right: 9,
-                transform: "translateY(-50%)",
-                width: 6,
-                height: 6,
-                borderRadius: "50%",
-                background: "radial-gradient(circle at 35% 30%, #1a1a1d 0%, #050506 70%)",
-                boxShadow: "inset 0 0 0 0.5px rgba(255,255,255,0.04)",
-              }}
-            />
-          </div>
-        </div>
-        <div style={{ flex: 1, padding: 14, overflow: "hidden", color: C.t1 }}>{children}</div>
-        <div
-          style={{
-            position: "absolute",
-            inset: 0,
-            borderRadius: 28,
-            pointerEvents: "none",
-            zIndex: 50,
-            boxShadow: "inset 0 0 0 2px #000, inset 0 0 0 3px rgba(60,60,62,0.9), inset 0 0 0 4px rgba(255,255,255,0.06), inset 0 4px 14px rgba(0,0,0,0.95), inset 0 -3px 10px rgba(0,0,0,0.8), inset 0 0 36px rgba(0,0,0,0.85)",
-          }}
-        />
+        {/* Status bar gradient strip */}
         <div
           style={{
             position: "absolute",
             top: 0,
             left: 0,
             right: 0,
-            height: "34%",
-            borderRadius: "28px 28px 50% 50%",
-            background:
-              "linear-gradient(180deg, rgba(255,255,255,0.055) 0%, rgba(255,255,255,0.018) 38%, transparent 100%)",
+            height: 22,
+            zIndex: 5,
+            background: "linear-gradient(to bottom, rgba(8,8,8,0.92) 50%, transparent)",
             pointerEvents: "none",
-            zIndex: 51,
-            mixBlendMode: "screen",
           }}
         />
-        <div
-          style={{
-            position: "absolute",
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: 36,
-            borderRadius: "0 0 28px 28px",
-            background: "linear-gradient(0deg, rgba(255,255,255,0.04) 0%, transparent 100%)",
-            pointerEvents: "none",
-            zIndex: 51,
-            mixBlendMode: "screen",
-          }}
-        />
-        <div
-          style={{
-            position: "absolute",
-            top: 14,
-            left: "12%",
-            width: "28%",
-            height: 2,
-            borderRadius: 2,
-            background: "linear-gradient(90deg, transparent, rgba(255,255,255,0.18), transparent)",
-            pointerEvents: "none",
-            zIndex: 52,
-            filter: "blur(0.5px)",
-          }}
-        />
+        <div style={{ flex: 1, padding: 14, paddingTop: 26, overflow: "hidden" }}>{children}</div>
       </div>
+      {/* Layer 3: dynamic island */}
+      <div
+        style={{
+          position: "absolute",
+          top: "3.2%",
+          left: "50%",
+          transform: "translateX(-50%)",
+          width: "30%",
+          maxWidth: 78,
+          aspectRatio: "78 / 22",
+          background: "#000",
+          borderRadius: 999,
+          zIndex: 40,
+          boxShadow: "inset 0 0 0 0.5px rgba(35,35,38,0.9), 0 1px 1px rgba(0,0,0,0.6)",
+        }}
+      />
     </div>
   );
 }

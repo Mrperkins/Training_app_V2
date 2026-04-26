@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { useLocation } from "wouter";
+import iphoneMockupSrc from "@assets/iphone_mockup.png";
 
 const useScrollY = () => {
   const [y, setY] = useState(0);
@@ -48,45 +49,90 @@ const CHEVD = "M6 9l6 6 6-6";
 const CHEVR = "M9 18l6-6-6-6";
 const CHEVL = "M15 18l-6-6 6-6";
 
+// Phone dimensions match the iPhone mockup PNG aspect ratio (768 x 1408 source)
 const PHONE_W = 240;
-const PHONE_H = 490;
-const FRAME   = 8;
-const BEVEL   = 38;
-const SCREEN_R = BEVEL - FRAME;
+const PHONE_H = Math.round((PHONE_W * 1408) / 768); // 440
+
+// Screen rectangle, measured from the source PNG, expressed as % of container.
+// A small safety margin is baked in so the content rect sits cleanly inside the
+// physical bezel curve. Since the content is wrapped in `overflow:hidden` with a
+// matching border-radius, no content corner can ever poke past the screen.
+const SCREEN_INSET_L = 16.6;  // measured 16.02
+const SCREEN_INSET_R = 17.6;  // measured 17.06
+const SCREEN_INSET_T = 11.2;  // measured 10.72
+const SCREEN_INSET_B = 8.6;   // measured 8.03
+const SCREEN_RADIUS  = 14;    // px in 240-wide phone (~6% of width)
 
 const Phone = ({ children, style: sx = {} }: { children: React.ReactNode; style?: React.CSSProperties }) => (
   <div style={{ width: PHONE_W, height: PHONE_H, flexShrink: 0, position: "relative", ...sx }}>
-    <div style={{ position: "absolute", inset: 0, borderRadius: BEVEL, background: "linear-gradient(155deg,#4a4a4c 0%,#1c1c1e 40%,#2e2e30 100%)", boxShadow: "0 0 0 1px rgba(255,255,255,0.07), 0 28px 56px rgba(0,0,0,0.8), 0 8px 16px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.09), inset 0 0 0 6px transparent, inset 0 0 8px 6px rgba(0,0,0,0.55)" }} />
-    <div style={{ position: "absolute", left: -2, top: 88,  width: 2, height: 24, background: "#2a2a2c", borderRadius: "2px 0 0 2px" }} />
-    <div style={{ position: "absolute", left: -2, top: 124, width: 2, height: 44, background: "#2a2a2c", borderRadius: "2px 0 0 2px" }} />
-    <div style={{ position: "absolute", left: -2, top: 178, width: 2, height: 44, background: "#2a2a2c", borderRadius: "2px 0 0 2px" }} />
-    <div style={{ position: "absolute", right: -2, top: 138, width: 2, height: 62, background: "#2a2a2c", borderRadius: "0 2px 2px 0" }} />
-    <div style={{ position: "absolute", top: FRAME, left: FRAME, right: FRAME, bottom: FRAME, borderRadius: SCREEN_R, background: "#080808", overflow: "hidden" }}>
-      <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 42, zIndex: 30, display: "flex", alignItems: "flex-end", justifyContent: "space-between", padding: "0 16px 7px", background: "linear-gradient(to bottom, rgba(8,8,8,0.97) 55%, transparent)" }}>
-        <span style={{ color: "#fff", fontSize: 11, fontWeight: 700, fontFamily: "-apple-system,sans-serif" }}>9:41</span>
+    {/* Layer 1: photorealistic iPhone chrome (bezel + body), transparent outside the device */}
+    <img
+      src={iphoneMockupSrc}
+      alt=""
+      draggable={false}
+      style={{
+        position: "absolute",
+        inset: 0,
+        width: "100%",
+        height: "100%",
+        display: "block",
+        pointerEvents: "none",
+        userSelect: "none",
+        zIndex: 1,
+      }}
+    />
+    {/* Layer 2: screen content, clipped to the rounded screen shape */}
+    <div
+      style={{
+        position: "absolute",
+        left:   `${SCREEN_INSET_L}%`,
+        right:  `${SCREEN_INSET_R}%`,
+        top:    `${SCREEN_INSET_T}%`,
+        bottom: `${SCREEN_INSET_B}%`,
+        borderRadius: SCREEN_RADIUS,
+        overflow: "hidden",
+        background: "#080808",
+        zIndex: 2,
+      }}
+    >
+      {/* Status bar overlay */}
+      <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 30, zIndex: 30, display: "flex", alignItems: "flex-end", justifyContent: "space-between", padding: "0 14px 5px", background: "linear-gradient(to bottom, rgba(8,8,8,0.97) 55%, transparent)" }}>
+        <span style={{ color: "#fff", fontSize: 10, fontWeight: 700, fontFamily: "-apple-system,sans-serif" }}>9:41</span>
         <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
-          <svg width={14} height={10} viewBox="0 0 14 10">
+          <svg width={13} height={9} viewBox="0 0 14 10">
             {[0, 1, 2, 3].map(i => <rect key={i} x={i * 3.6} y={10 - (i + 1) * 2.2} width={2.8} height={(i + 1) * 2.2} rx={0.7} fill={i < 3 ? "#fff" : "#555"} />)}
           </svg>
-          <svg width={12} height={9} viewBox="0 0 12 9" fill="none">
+          <svg width={11} height={8} viewBox="0 0 12 9" fill="none">
             <path d="M6 7.5l.9-.9" stroke="#fff" strokeWidth={1.3} strokeLinecap="round" />
             <path d="M3.9 5.5a3 3 0 014.2 0" stroke="#fff" strokeWidth={1.3} strokeLinecap="round" opacity={.7} />
             <path d="M2 3.5A5.4 5.4 0 0110 3.5" stroke="#fff" strokeWidth={1.3} strokeLinecap="round" opacity={.4} />
           </svg>
-          <div style={{ width: 18, height: 9, borderRadius: 2, border: "1.5px solid rgba(255,255,255,0.26)", position: "relative", overflow: "hidden" }}>
+          <div style={{ width: 16, height: 8, borderRadius: 2, border: "1.5px solid rgba(255,255,255,0.26)", position: "relative", overflow: "hidden" }}>
             <div style={{ position: "absolute", left: 1, top: 1, bottom: 1, width: "70%", background: "#C8FF00", borderRadius: 1 }} />
           </div>
         </div>
       </div>
-      <div style={{ position: "absolute", top: 9, left: "50%", transform: "translateX(-50%)", width: 80, height: 24, background: "#000", borderRadius: 12, zIndex: 40, boxShadow: "inset 0 0 0 0.5px rgba(35,35,38,0.9), inset 0 1px 1.5px rgba(255,255,255,0.04), 0 1px 1px rgba(0,0,0,0.6)" }}>
-        <div style={{ position: "absolute", top: "50%", right: 8, transform: "translateY(-50%)", width: 6, height: 6, borderRadius: "50%", background: "radial-gradient(circle at 35% 30%, #1a1a1d 0%, #050506 70%)", boxShadow: "inset 0 0 0 0.5px rgba(255,255,255,0.04)" }} />
-      </div>
+      {/* Dashboard content fills the screen */}
       <div style={{ position: "absolute", inset: 0 }}>{children}</div>
-      <div style={{ position: "absolute", inset: 0, borderRadius: SCREEN_R, pointerEvents: "none", zIndex: 50, boxShadow: "inset 0 0 0 2px #000, inset 0 0 0 3px rgba(60,60,62,0.9), inset 0 0 0 4px rgba(255,255,255,0.06), inset 0 4px 14px rgba(0,0,0,0.95), inset 0 -3px 10px rgba(0,0,0,0.8), inset 0 0 36px rgba(0,0,0,0.85)" }} />
     </div>
-    <div style={{ position: "absolute", top: FRAME, left: FRAME, right: FRAME, height: "34%", borderRadius: `${SCREEN_R}px ${SCREEN_R}px 50% 50%`, background: "linear-gradient(180deg,rgba(255,255,255,0.055) 0%,rgba(255,255,255,0.018) 38%,transparent 100%)", pointerEvents: "none", zIndex: 51, mixBlendMode: "screen" }} />
-    <div style={{ position: "absolute", left: FRAME, right: FRAME, bottom: FRAME, height: 36, borderRadius: `0 0 ${SCREEN_R}px ${SCREEN_R}px`, background: "linear-gradient(0deg,rgba(255,255,255,0.04) 0%,transparent 100%)", pointerEvents: "none", zIndex: 51, mixBlendMode: "screen" }} />
-    <div style={{ position: "absolute", top: 14, left: "12%", width: "28%", height: 2, borderRadius: 2, background: "linear-gradient(90deg,transparent,rgba(255,255,255,0.18),transparent)", pointerEvents: "none", zIndex: 52, filter: "blur(0.5px)" }} />
+    {/* Layer 3: dynamic island drawn on top of everything for the modern look.
+        Sits *inside* the screen area, just below the screen top edge. */}
+    <div
+      style={{
+        position: "absolute",
+        top: "13%",
+        left: "50%",
+        transform: "translateX(-50%)",
+        width: 64,
+        height: 18,
+        background: "#000",
+        borderRadius: 9,
+        zIndex: 40,
+        boxShadow: "inset 0 0 0 0.5px rgba(35,35,38,0.9), 0 1px 1px rgba(0,0,0,0.6)",
+      }}
+    >
+      <div style={{ position: "absolute", top: "50%", right: 6, transform: "translateY(-50%)", width: 5, height: 5, borderRadius: "50%", background: "radial-gradient(circle at 35% 30%, #1a1a1d 0%, #050506 70%)" }} />
+    </div>
   </div>
 );
 

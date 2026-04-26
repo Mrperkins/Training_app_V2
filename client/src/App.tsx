@@ -632,8 +632,6 @@ function DevRoleSwitcher() {
   const role = roleData?.role ?? "athlete";
   const onLanding = location === "/landing";
 
-  if (onLanding) return null;
-
   async function setRole(next: "coach" | "athlete") {
     if (onLanding) {
       navigate("/");
