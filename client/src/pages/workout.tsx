@@ -1291,12 +1291,17 @@ export default function Workout() {
           </Button>
           <button
             onClick={() => setShowEndEarlyDialog(true)}
+            disabled={!workoutLogId}
             data-testid="button-end-early"
             style={{
               fontSize: 10, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase",
-              color: C.crimson, padding: "4px 8px",
-              background: "transparent", border: `1px solid ${C.crimson}`,
-              cursor: "pointer", fontFamily: "'DM Sans',sans-serif",
+              color: workoutLogId ? C.crimson : C.t5,
+              padding: "4px 8px",
+              background: "transparent",
+              border: `1px solid ${workoutLogId ? C.crimson : C.t5}`,
+              cursor: workoutLogId ? "pointer" : "not-allowed",
+              fontFamily: "'DM Sans',sans-serif",
+              opacity: workoutLogId ? 1 : 0.45,
             }}
           >
             End Early
@@ -1733,7 +1738,7 @@ export default function Workout() {
                   className="w-full"
                   size="lg"
                   onClick={handleFinish}
-                  disabled={finishWorkoutMutation.isPending}
+                  disabled={finishWorkoutMutation.isPending || !workoutLogId}
                   data-testid="button-finish-workout"
                 >
                   <Ic n="check" sz={20} sx={{ marginRight: 8 }} />
