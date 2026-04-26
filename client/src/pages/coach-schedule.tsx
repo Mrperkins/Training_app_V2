@@ -3,7 +3,8 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Calendar, Video, MapPin, X, ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { Link } from "wouter";
+import { Calendar, Video, MapPin, X, ChevronLeft, ChevronRight, Plus, User, Pencil } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
@@ -851,6 +852,20 @@ function SessionDetailModal({
     onError: (e: Error) => toast({ title: "Could not reschedule", description: e.message, variant: "destructive" }),
   });
 
+  const [editingNotes, setEditingNotes] = useState(false);
+  const [notesDraft, setNotesDraft] = useState(session.coachNotes ?? "");
+
+  const notesMutation = useMutation({
+    mutationFn: (val: string) =>
+      apiRequest("PATCH", `/api/coach/sessions/${session.id}`, { coachNotes: val }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/sessions"] });
+      toast({ title: "Notes saved" });
+      setEditingNotes(false);
+    },
+    onError: (e: Error) => toast({ title: "Could not save notes", description: e.message, variant: "destructive" }),
+  });
+
   const mapsUrl = session.location && meta.needsLocation
     ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(session.location)}`
     : null;
@@ -951,13 +966,48 @@ function SessionDetailModal({
           </button>
         </div>
 
-        {/* Client name */}
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <Ic n="person" sz={13} col={C.t4} />
-          <span style={{ color: C.t2, fontSize: 13, fontWeight: 600 }} data-testid="text-detail-athlete">
+        {/* Client name — links to client profile */}
+        <Link
+          href={`/coach/client/${session.athleteUserId}`}
+          data-testid="link-detail-client-profile"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            background: C.ink3,
+            border: `1px solid ${C.seam}`,
+            borderRadius: 8,
+            padding: "8px 12px",
+            textDecoration: "none",
+            color: "inherit",
+          }}
+        >
+          <User style={{ width: 14, height: 14, color: C.sapphire, strokeWidth: 1.8 }} />
+          <span
+            style={{
+              color: C.t1,
+              fontSize: 13,
+              fontWeight: 600,
+              fontFamily: "'DM Sans',sans-serif",
+              flex: 1,
+            }}
+            data-testid="text-detail-athlete"
+          >
             {session.athleteDisplayName ?? "Athlete"}
           </span>
-        </div>
+          <span
+            style={{
+              fontSize: 10,
+              color: C.sapphire,
+              fontFamily: "'Rajdhani',sans-serif",
+              fontWeight: 700,
+              letterSpacing: "0.08em",
+              textTransform: "uppercase",
+            }}
+          >
+            View Profile
+          </span>
+        </Link>
 
         {/* Date / duration */}
         <div
@@ -1019,15 +1069,91 @@ function SessionDetailModal({
           </div>
         )}
 
-        {/* Coach private notes */}
-        {session.coachNotes && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        {/* Coach private notes (editable) */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
             <Label color={C.t5}>Private Notes</Label>
+            {!editingNotes && (
+              <button
+                type="button"
+                onClick={() => {
+                  setNotesDraft(session.coachNotes ?? "");
+                  setEditingNotes(true);
+                }}
+                data-testid="button-edit-notes"
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  color: C.sapphire,
+                  fontSize: 11,
+                  fontFamily: "'Rajdhani',sans-serif",
+                  fontWeight: 700,
+                  letterSpacing: "0.08em",
+                  textTransform: "uppercase",
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 4,
+                  padding: 0,
+                }}
+              >
+                <Pencil style={{ width: 11, height: 11, strokeWidth: 2 }} />
+                {session.coachNotes ? "Edit" : "Add"}
+              </button>
+            )}
+          </div>
+          {editingNotes ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <textarea
+                value={notesDraft}
+                onChange={(e) => setNotesDraft(e.target.value)}
+                rows={4}
+                placeholder="Visible only to you"
+                data-testid="input-edit-notes"
+                style={{
+                  background: C.ink3,
+                  border: `1px solid ${C.seam}`,
+                  borderRadius: 8,
+                  color: C.t1,
+                  padding: "10px 12px",
+                  fontSize: 13,
+                  fontFamily: "'DM Sans',sans-serif",
+                  resize: "vertical",
+                  lineHeight: 1.45,
+                  outline: "none",
+                  width: "100%",
+                }}
+              />
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  type="button"
+                  onClick={() => setEditingNotes(false)}
+                  data-testid="button-edit-notes-cancel"
+                  style={secondaryBtnStyle(C.t4)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => notesMutation.mutate(notesDraft.trim())}
+                  disabled={notesMutation.isPending}
+                  data-testid="button-edit-notes-save"
+                  style={{ ...secondaryBtnStyle(C.sapphire), flex: 1 }}
+                >
+                  {notesMutation.isPending ? <Dots size={5} color={C.sapphire} /> : "Save"}
+                </button>
+              </div>
+            </div>
+          ) : session.coachNotes ? (
             <p style={{ fontSize: 13, color: C.t2, lineHeight: 1.5 }} data-testid="text-detail-coach-notes">
               {session.coachNotes}
             </p>
-          </div>
-        )}
+          ) : (
+            <p style={{ fontSize: 12, color: C.t5, fontStyle: "italic" }} data-testid="text-detail-coach-notes-empty">
+              No private notes yet.
+            </p>
+          )}
+        </div>
 
         {/* Quick action links */}
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
