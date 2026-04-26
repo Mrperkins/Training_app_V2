@@ -440,8 +440,16 @@ export async function registerRoutes(
       const exercises = await storage.getExercises();
       const exMap = new Map(exercises.map(e => [e.id, e]));
 
+      // Fetch planned set counts from program exercises — this is the source of truth for
+      // setsTotal (especially important for early-ended sessions where not all sets were logged).
+      const plannedExercises = log.programWorkoutId
+        ? await storage.getProgramExercises(log.programWorkoutId)
+        : [];
+      // plannedSets[exerciseId] = prescribed number of sets (may be adapted by override)
+      const plannedSets = new Map(plannedExercises.map(pe => [pe.exerciseId, pe.sets]));
+
       // Aggregate by exerciseId — spec-mandated field names: exerciseName, muscleGroup,
-      // setsCompleted, setsTotal, bestWeight, bestReps, isSessionPR
+      // setsCompleted, setsTotal (planned), bestWeight, bestReps, isSessionPR
       type ExerciseSummaryItem = {
         exerciseId: number; exerciseName: string; muscleGroup: string;
         setsCompleted: number; setsTotal: number;
@@ -453,14 +461,15 @@ export async function registerRoutes(
         const ex = exMap.get(s.exerciseId);
         if (!ex) continue;
         if (!byExercise.has(s.exerciseId)) {
+          // setsTotal = planned prescription; fall back to actual logged count if not in plan
+          const planned = plannedSets.get(s.exerciseId) ?? 0;
           byExercise.set(s.exerciseId, {
             exerciseId: s.exerciseId, exerciseName: ex.name, muscleGroup: ex.muscleGroup,
-            setsCompleted: 0, setsTotal: 0, bestWeight: 0, bestReps: 0,
+            setsCompleted: 0, setsTotal: planned, bestWeight: 0, bestReps: 0,
             isSessionPR: false, volume: 0,
           });
         }
         const entry = byExercise.get(s.exerciseId)!;
-        entry.setsTotal += 1;
         if (s.completed) {
           const w = s.weight ?? 0; const r = s.reps ?? 0;
           entry.setsCompleted += 1;
@@ -468,6 +477,21 @@ export async function registerRoutes(
           if (w > entry.bestWeight || (w === entry.bestWeight && r > entry.bestReps)) {
             entry.bestWeight = w; entry.bestReps = r;
           }
+        }
+        // If exercise appeared in set_logs but was not in the plan, count actual rows as setsTotal
+        if (entry.setsTotal === 0) entry.setsTotal = setLogs.filter(sl => sl.exerciseId === s.exerciseId).length;
+      }
+
+      // Also include planned exercises that were never started (0 sets completed)
+      for (const pe of plannedExercises) {
+        if (!byExercise.has(pe.exerciseId)) {
+          const ex = exMap.get(pe.exerciseId);
+          if (!ex) continue;
+          byExercise.set(pe.exerciseId, {
+            exerciseId: pe.exerciseId, exerciseName: ex.name, muscleGroup: ex.muscleGroup,
+            setsCompleted: 0, setsTotal: pe.sets, bestWeight: 0, bestReps: 0,
+            isSessionPR: false, volume: 0,
+          });
         }
       }
 

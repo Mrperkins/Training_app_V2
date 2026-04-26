@@ -746,7 +746,7 @@ export default function Workout() {
       });
       setSets(initial);
     }
-  }, [sorted, activeOverrides]);
+  }, [sorted, activeOverrides, overridesFetched, feedbackAdaptationFetched]);
 
   const createWorkoutLogMutation = useMutation({
     mutationFn: async () => {
