@@ -5292,6 +5292,17 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       const rel = await storage.getCoachClient(userId, athleteUserId);
       if (!rel) return res.status(403).json({ message: "Athlete is not on your roster" });
 
+      // Type-specific required fields
+      const trimmedLocation = typeof location === "string" ? location.trim() : "";
+      const safeUrl = safeMeetingUrl(meetingUrl);
+      const VIRTUAL_TYPES = new Set(["virtual_training", "onboarding", "consultation"]);
+      if (type === "inperson_training" && !trimmedLocation) {
+        return res.status(400).json({ message: "Location is required for in-person training" });
+      }
+      if (VIRTUAL_TYPES.has(type) && !safeUrl) {
+        return res.status(400).json({ message: "A valid http(s) meeting link is required for this event type" });
+      }
+
       const duration = typeof durationMinutes === "number" && durationMinutes > 0
         ? Math.round(durationMinutes)
         : 60;
@@ -5376,6 +5387,27 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         parsedScheduledAt = d;
       }
 
+      // Type-aware required-field check, using the resulting (possibly updated) type
+      // and the resulting field values (incoming wins, otherwise existing).
+      const effectiveType = type ?? existing.type;
+      const incomingTrimmedLocation = typeof location === "string" ? location.trim() : undefined;
+      const effectiveLocation = incomingTrimmedLocation !== undefined
+        ? incomingTrimmedLocation
+        : (existing.location ?? "");
+      const incomingSafeUrl = meetingUrl !== undefined ? safeMeetingUrl(meetingUrl) : undefined;
+      const effectiveUrl = incomingSafeUrl !== undefined ? incomingSafeUrl : existing.meetingUrl;
+      const VIRTUAL_TYPES_PATCH = new Set(["virtual_training", "onboarding", "consultation"]);
+      // Don't block cancellations / completions / declines from clearing fields
+      const blockingStatus = !status || status === "confirmed";
+      if (blockingStatus && effectiveType === "inperson_training" && !effectiveLocation) {
+        return res.status(400).json({ message: "Location is required for in-person training" });
+      }
+      if (blockingStatus && VIRTUAL_TYPES_PATCH.has(effectiveType) && !effectiveUrl) {
+        return res.status(400).json({ message: "A valid http(s) meeting link is required for this event type" });
+      }
+
+      const trimmedNote = typeof note === "string" ? note.trim() : undefined;
+
       const updated = await storage.updateCoachSession(id, {
         ...(status ? { status } : {}),
         ...(type ? { type } : {}),
@@ -5383,9 +5415,9 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         ...(typeof durationMinutes === "number" && durationMinutes > 0
           ? { durationMinutes: Math.round(durationMinutes) }
           : {}),
-        ...(meetingUrl !== undefined ? { meetingUrl: safeMeetingUrl(meetingUrl) } : {}),
-        ...(location !== undefined ? { location } : {}),
-        ...(note !== undefined ? { note } : {}),
+        ...(incomingSafeUrl !== undefined ? { meetingUrl: incomingSafeUrl } : {}),
+        ...(incomingTrimmedLocation !== undefined ? { location: incomingTrimmedLocation || null } : {}),
+        ...(trimmedNote !== undefined ? { note: trimmedNote || null } : {}),
         ...(trimmedCoachNotes !== undefined ? { coachNotes: trimmedCoachNotes || null } : {}),
         ...(trimmedAthleteRecap !== undefined ? { athleteRecap: trimmedAthleteRecap || null } : {}),
         ...(sendingRecap ? { recapSentAt: new Date() } : {}),
