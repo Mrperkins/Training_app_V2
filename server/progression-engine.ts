@@ -321,6 +321,58 @@ async function scanDeloadsForClient(coachUserId: string, clientUserId: string): 
     payload: { deloadTrigger: result },
     resolved: false,
   });
+
+  // ── Deload program adjustment ─────────────────────────────────────────────
+  // Create reduced-volume progression suggestions for every exercise the
+  // client trained in their last 6 sessions (proposedSets = current × (1 − reduction)).
+  try {
+    const allExercises = await storage.getExercises();
+    const exMap = new Map(allExercises.map(e => [e.id, e]));
+    // Aggregate current-sets-per-exercise from the last 6 sessions
+    const exerciseSets = new Map<number, { count: number; name: string }>();
+    for (const log of completedLogs.slice(0, 6)) {
+      const sets = await storage.getSetLogs(log.id);
+      for (const s of sets) {
+        if (!s.completed) continue;
+        const ex = exMap.get(s.exerciseId);
+        if (!ex) continue;
+        const cur = exerciseSets.get(s.exerciseId) ?? { count: 0, name: ex.name };
+        exerciseSets.set(s.exerciseId, { count: cur.count + 1, name: cur.name });
+      }
+    }
+    const deloadReasoning = `Deload week (auto): ${result.reason}. Sets reduced by ${result.volumeReductionPct}% — keep all weights identical.`;
+    for (const [exerciseId, { count, name }] of exerciseSets.entries()) {
+      const avgSetsPerSession = Math.round(count / Math.min(6, completedLogs.length) || 1);
+      const proposedSets = Math.max(1, Math.round(avgSetsPerSession * (1 - result.volumeReductionPct / 100)));
+      try {
+        await storage.createProgressionSuggestion({
+          coachUserId,
+          clientUserId,
+          programExerciseId: null,
+          exerciseId,
+          liftLabel: name,
+          suggestionType: "deload",
+          currentWeight: null,
+          currentReps: null,
+          currentSets: avgSetsPerSession,
+          proposedWeight: null,
+          proposedReps: null,
+          proposedSets,
+          reasoning: deloadReasoning,
+          confidence: 90,
+          status: "pending",
+          edited: false,
+          reEvaluateAfter: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        });
+      } catch (err: any) {
+        if (!String(err?.code).startsWith("23")) throw err;
+        // Unique-constraint race or existing open suggestion → safe to skip
+      }
+    }
+  } catch (err) {
+    console.error("[progression/deload] Failed to create deload suggestions:", (err as Error).message);
+  }
+
   return true;
 }
 

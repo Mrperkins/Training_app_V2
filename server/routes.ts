@@ -40,6 +40,7 @@ import {
   adaptiveCalorieAdjuster,
   sleepDebtAdjuster,
   injuryRiskStratifier,
+  dupScheduler,
   inferPattern,
   type MesocycleGoal,
   type SwapCandidate,
@@ -1518,6 +1519,39 @@ export async function registerRoutes(
       }
 
       const latestSoreness = checkIns[0]?.sorenessLevel ?? 0;
+
+      // Detect performance stagnation: compare avg reps per muscle group
+      // between current week (0–7 days) vs prior week (7–14 days ago).
+      const prevWeekStart = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000);
+      const prevWeekEnd = sinceDate;
+      const prevLogs = allLogs.filter(l => l.completedAt && new Date(l.completedAt) >= prevWeekStart && new Date(l.completedAt) < prevWeekEnd);
+
+      const avgRepsByMuscle: Record<string, { cur: number[]; prev: number[] }> = {};
+      const processLogSets = async (logs: typeof allLogs, period: "cur" | "prev") => {
+        for (const log of logs) {
+          const sets = await storage.getSetLogs(log.id);
+          for (const s of sets) {
+            if (!s.completed || !s.reps) continue;
+            const ex = exMap.get(s.exerciseId);
+            if (!ex) continue;
+            const mg = ex.muscleGroup.toLowerCase();
+            if (!avgRepsByMuscle[mg]) avgRepsByMuscle[mg] = { cur: [], prev: [] };
+            avgRepsByMuscle[mg][period].push(s.reps);
+          }
+        }
+      };
+      await processLogSets(recentLogs, "cur");
+      await processLogSets(prevLogs, "prev");
+
+      const stagnantMuscles = new Set<string>();
+      for (const [mg, { cur, prev }] of Object.entries(avgRepsByMuscle)) {
+        if (cur.length > 0 && prev.length > 0) {
+          const curAvg = cur.reduce((a, b) => a + b, 0) / cur.length;
+          const prevAvg = prev.reduce((a, b) => a + b, 0) / prev.length;
+          if (curAvg <= prevAvg) stagnantMuscles.add(mg);
+        }
+      }
+
       const results: Record<string, ReturnType<typeof volumeLandmarkTracker>> = {};
 
       for (const [mg, count] of Object.entries(setCountByMuscle)) {
@@ -1525,11 +1559,11 @@ export async function registerRoutes(
           muscleGroup: mg,
           weeklySetCount: count,
           sorenessLevel: latestSoreness,
-          performanceStagnant: false,
+          performanceStagnant: stagnantMuscles.has(mg),
         });
       }
 
-      res.json({ landmarks: results, sorenessLevel: latestSoreness });
+      res.json({ landmarks: results, sorenessLevel: latestSoreness, stagnantMuscles: [...stagnantMuscles] });
     } catch (e: any) {
       console.error("volume-landmarks error:", e);
       res.status(500).json({ message: e.message || "Failed to compute volume landmarks" });
@@ -1616,6 +1650,21 @@ export async function registerRoutes(
     } catch (e: any) {
       console.error("injury-risk error:", e);
       res.status(500).json({ message: e.message || "Failed to compute injury risk" });
+    }
+  });
+
+  // ── DUP Schedule (alternative program generation mode) ────────────────────
+  app.get("/api/athlete/dup-schedule", isAuthenticated, async (req, res) => {
+    try {
+      const daysPerWeek = Math.min(7, Math.max(1, Number(req.query.daysPerWeek) || 4));
+      const trainingAgeWeeks = Math.max(0, Number(req.query.trainingAgeWeeks) || 0);
+      const schedule = Array.from({ length: daysPerWeek }, (_, i) =>
+        dupScheduler({ daysPerWeek, trainingAgeWeeks, weekdayIndex: i })
+      );
+      res.json({ daysPerWeek, trainingAgeWeeks, schedule });
+    } catch (e: any) {
+      console.error("dup-schedule error:", e);
+      res.status(500).json({ message: e.message || "Failed to generate DUP schedule" });
     }
   });
 
@@ -2392,6 +2441,22 @@ export async function registerRoutes(
 
     const leanMassLb = bodyFatPercent ? currentWeightLb * (1 - bodyFatPercent / 100) : null;
 
+    // Adaptive calorie adjustment: detect plateau using stored weight history
+    const userId = getUserId(req);
+    const bodyEntries = await storage.getBodyCompositionEntries(userId);
+    const weightEntriesForAdj = bodyEntries
+      .filter(e => e.weightLb && e.weightLb > 0)
+      .map(e => ({ date: new Date(e.recordedAt!).toISOString().slice(0, 10), weightLb: e.weightLb! }));
+    const oldestEntry = bodyEntries.length > 0 ? new Date(bodyEntries[bodyEntries.length - 1].recordedAt!) : null;
+    const weeksInDeficit = goalType === "lose_fat" && oldestEntry
+      ? Math.floor((Date.now() - oldestEntry.getTime()) / (7 * 24 * 60 * 60 * 1000))
+      : 0;
+    const calorieAdjustment = adaptiveCalorieAdjuster({
+      weightEntries: weightEntriesForAdj,
+      currentCalories: calories,
+      weeksInDeficit,
+    });
+
     res.json({
       bmr,
       tdee,
@@ -2408,6 +2473,7 @@ export async function registerRoutes(
       leanMassLb: leanMassLb ? Math.round(leanMassLb * 10) / 10 : null,
       trainingDayMacros: trainingDayMacros ?? null,
       restDayMacros: restDayMacros ?? null,
+      calorieAdjustment,
     });
   });
 

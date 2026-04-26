@@ -774,38 +774,42 @@ export interface DeloadResult {
 
 /**
  * Triggers a deload recommendation when either:
- * (a) Average reps trend down ≥8% over the last 3 weeks (performance regression), or
- * (b) Soreness ≥7 on 2+ consecutive recent days (accumulated fatigue).
- * Volume reduction is 40% for fatigue-only triggers, 50% for performance regression.
+ * (a) Linear-regression slope of avg reps over ≥3 weeks is <−8% per week, or
+ * (b) Pre-workout soreness has been >3/10 for 2+ consecutive days.
+ * Volume reduction: 50% for performance regression, 40% for fatigue trigger.
  */
 export function deloadTrigger(input: DeloadInput): DeloadResult {
   const { weeklySnapshots, recentSoreness } = input;
 
   if (weeklySnapshots.length >= 3) {
     const sorted = [...weeklySnapshots].sort((a, b) => a.weekKey.localeCompare(b.weekKey));
-    const recent3 = sorted.slice(-3);
-    const week1Reps = recent3[0].avgReps;
-    const week3Reps = recent3[2].avgReps;
-    if (week1Reps > 0) {
-      const slopePct = (week3Reps - week1Reps) / week1Reps;
-      if (slopePct <= -0.08) {
-        return {
-          shouldDeload: true,
-          reason: `Avg reps down ${Math.abs(Math.round(slopePct * 100))}% over 3 weeks — performance regression detected`,
-          volumeReductionPct: 50,
-        };
-      }
+    const n = sorted.length;
+    // Ordinary least-squares regression: x = week index (0..n-1), y = avgReps
+    const xs = sorted.map((_, i) => i);
+    const ys = sorted.map(s => s.avgReps);
+    const meanX = xs.reduce((a, b) => a + b, 0) / n;
+    const meanY = ys.reduce((a, b) => a + b, 0) / n;
+    const ssXX = xs.reduce((a, x) => a + (x - meanX) ** 2, 0);
+    const ssXY = xs.reduce((a, x, i) => a + (x - meanX) * (ys[i] - meanY), 0);
+    const slopePerWeek = ssXX > 0 ? ssXY / ssXX : 0;
+    const slopePct = meanY > 0 ? slopePerWeek / meanY : 0;
+    if (slopePct < -0.08) {
+      return {
+        shouldDeload: true,
+        reason: `Rep trend slope ${(slopePct * 100).toFixed(1)}%/wk over ${n} weeks — performance regression (linear regression)`,
+        volumeReductionPct: 50,
+      };
     }
   }
 
   let consecutiveHighSoreness = 0;
   for (const s of recentSoreness) {
-    if (s >= 7) {
+    if (s > 3) {
       consecutiveHighSoreness += 1;
       if (consecutiveHighSoreness >= 2) {
         return {
           shouldDeload: true,
-          reason: `Soreness ≥7/10 on ${consecutiveHighSoreness} consecutive days — accumulated fatigue signal`,
+          reason: `Soreness >3/10 for ${consecutiveHighSoreness} consecutive days — accumulated fatigue signal`,
           volumeReductionPct: 40,
         };
       }
@@ -967,11 +971,11 @@ export interface AdaptiveCalorieResult {
 }
 
 /**
- * Detects weight-loss plateaus and recommends a corrective strategy:
- * - < 2 weeks of data → no action
- * - Plateau (<0.9 lb change over 14 days) after ≥8 weeks → diet_break (14 days at TDEE)
- * - Plateau after ≥4 weeks → refeed (2 days at +25%)
- * - Plateau after ≥2 weeks → recalibrate (−75 kcal)
+ * Detects weight-loss plateaus and recommends a corrective strategy.
+ * Plateau = 14-day rolling average change ≤ ±0.2 kg after ≥4 weeks.
+ * - ≥8 weeks: 7-day diet break at estimated TDEE (+30% above current)
+ * - ≥4 weeks: 2-day refeed (+200 kcal carb-focused)
+ * - Otherwise: recalibrate TDEE (−75 kcal, reassess in 2 weeks)
  */
 export function adaptiveCalorieAdjuster(input: AdaptiveCalorieInput): AdaptiveCalorieResult {
   const { weightEntries, currentCalories, weeksInDeficit } = input;
@@ -986,11 +990,19 @@ export function adaptiveCalorieAdjuster(input: AdaptiveCalorieInput): AdaptiveCa
   const last14 = sorted.slice(-14);
   const oldest = last14[0].weightLb;
   const newest = last14[last14.length - 1].weightLb;
-  const changeOverPeriod = Math.abs(oldest - newest);
-  const isPlateaued = changeOverPeriod < 0.9;
+  // Convert lb → kg to apply the ±0.2 kg plateau threshold
+  const changeKg = Math.abs((newest - oldest) * 0.453592);
+  const isPlateaued = changeKg <= 0.2 && weeksInDeficit >= 4;
 
   if (!isPlateaued) {
-    return { action: "none", adjustedCalories: currentCalories, durationDays: 0, reason: `Weight changing at ${changeOverPeriod.toFixed(1)} lb / 14 days — no plateau detected` };
+    return {
+      action: "none",
+      adjustedCalories: currentCalories,
+      durationDays: 0,
+      reason: weeksInDeficit < 4
+        ? `Under 4 weeks in deficit — too early to adjust`
+        : `Weight changing at ${changeKg.toFixed(2)} kg / 14 days — no plateau detected`,
+    };
   }
 
   if (weeksInDeficit >= 8) {
@@ -998,27 +1010,17 @@ export function adaptiveCalorieAdjuster(input: AdaptiveCalorieInput): AdaptiveCa
     return {
       action: "diet_break",
       adjustedCalories: tdeeEstimate,
-      durationDays: 14,
-      reason: `${weeksInDeficit}wk deficit + plateau — metabolic adaptation. 14-day diet break at maintenance recommended`,
+      durationDays: 7,
+      reason: `${weeksInDeficit}wk deficit + ≤0.2 kg change — metabolic adaptation. 7-day diet break at TDEE (~${tdeeEstimate} kcal) then recalibrate`,
     };
   }
 
-  if (weeksInDeficit >= 4) {
-    const refeedCalories = Math.round(currentCalories * 1.25);
-    return {
-      action: "refeed",
-      adjustedCalories: refeedCalories,
-      durationDays: 2,
-      reason: `${weeksInDeficit}wk deficit + plateau — 2-day refeed at +25% to restore leptin and glycogen`,
-    };
-  }
-
-  const recalibratedCalories = Math.max(1200, currentCalories - 75);
+  const refeedCalories = currentCalories + 200;
   return {
-    action: "recalibrate",
-    adjustedCalories: recalibratedCalories,
-    durationDays: 14,
-    reason: `Plateau after ${weeksInDeficit}wk — reduce by 75 kcal and monitor for 2 weeks`,
+    action: "refeed",
+    adjustedCalories: refeedCalories,
+    durationDays: 2,
+    reason: `${weeksInDeficit}wk deficit + plateau — 2-day carb-focused refeed at +200 kcal (${refeedCalories} kcal) to restore leptin and glycogen`,
   };
 }
 
@@ -1085,7 +1087,8 @@ export interface SleepDebtResult {
 
 /**
  * Computes accumulated sleep debt against a 7-hour target over the last 7 days.
- * Returns an intensity scale factor (0.6–1.0) to apply to training load.
+ * Intensity scale: Math.max(0.6, 1 − (debt / 10) × 0.08)  [spec formula]
+ * Recovery priority flag surfaces when debt > 5 hours.
  */
 export function sleepDebtAdjuster(input: SleepDebtInput): SleepDebtResult {
   const target = input.targetSleepHours ?? 7;
@@ -1101,30 +1104,19 @@ export function sleepDebtAdjuster(input: SleepDebtInput): SleepDebtResult {
   }
 
   const debt = entries.reduce((sum, h) => sum + Math.max(0, target - h), 0);
+  // Spec formula: 10hr debt → 80% intensity, 20hr debt → 60% floor
+  const intensityScaleFactor = Math.max(0.6, 1 - (debt / 10) * 0.08);
+  const recoveryPriority: RecoveryPriority = debt > 5 ? "high" : debt > 2 ? "medium" : "low";
 
-  let intensityScaleFactor: number;
-  let recoveryPriority: RecoveryPriority;
-  let recommendation: string;
+  const recommendation = debt > 10
+    ? `${debt.toFixed(1)}h sleep debt — intensity capped at ${Math.round(intensityScaleFactor * 100)}%. Prioritise 9h sleep and reduce session volume by 40%.`
+    : debt > 5
+    ? `${debt.toFixed(1)}h sleep debt — scale intensity to ${Math.round(intensityScaleFactor * 100)}%. Recovery priority flag active.`
+    : debt > 2
+    ? `Minor sleep debt (${debt.toFixed(1)}h). Train at ${Math.round(intensityScaleFactor * 100)}% and add 30–60 min extra sleep.`
+    : `Sleep is optimal — proceed at full intensity.`;
 
-  if (debt >= 8) {
-    intensityScaleFactor = 0.6;
-    recoveryPriority = "high";
-    recommendation = `${debt.toFixed(1)}h sleep debt — reduce training volume by 40% and aim for 8–9h tonight.`;
-  } else if (debt >= 4) {
-    intensityScaleFactor = 0.8;
-    recoveryPriority = "medium";
-    recommendation = `${debt.toFixed(1)}h sleep debt — scale intensity to 80% and add an extra 30–60 min of sleep.`;
-  } else if (debt >= 2) {
-    intensityScaleFactor = 0.9;
-    recoveryPriority = "low";
-    recommendation = `Minor sleep debt (${debt.toFixed(1)}h). Train normally but prioritise sleep this week.`;
-  } else {
-    intensityScaleFactor = 1.0;
-    recoveryPriority = "low";
-    recommendation = `Sleep is optimal — proceed at full intensity.`;
-  }
-
-  return { sleepDebtHours: Math.round(debt * 10) / 10, intensityScaleFactor, recoveryPriority, recommendation };
+  return { sleepDebtHours: Math.round(debt * 10) / 10, intensityScaleFactor: Math.round(intensityScaleFactor * 100) / 100, recoveryPriority, recommendation };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1147,33 +1139,30 @@ export interface MuscleBalanceResult {
 
 /**
  * Evaluates push-to-pull ratio and anterior/posterior balance.
- * A balanced ratio is 0.9–1.1 (near 1:1). Outside this range a correction
- * is flagged — push dominant → add rows/pull-aparts; pull dominant → add
- * pressing volume or antagonist isolation.
+ * Spec: flags anterior dominance when push:pull ratio > 1.0.
+ * Suggests extra rows/pull-aparts to restore balance when flagged.
  */
 export function muscleBalanceAnalyzer(input: MusclePatternSets): MuscleBalanceResult {
   const { push, pull, legs, core } = input;
-  const total = push + pull;
-  const ratio = total > 0 ? Math.round((push / (pull || 1)) * 100) / 100 : 1;
+  const ratio = Math.round((push / (pull || 1)) * 100) / 100;
 
-  let isBalanced = ratio >= 0.9 && ratio <= 1.1;
-  let dominantPattern = "Balanced";
-  let correctionSuggestion = "Push:pull ratio is within the 1:1 ideal range — maintain current pattern.";
+  let isBalanced: boolean;
+  let dominantPattern: string;
+  let correctionSuggestion: string;
 
-  if (ratio > 1.3) {
-    dominantPattern = "Push-dominant";
-    correctionSuggestion = `Push:pull ratio ${ratio.toFixed(2)} — add ${Math.round((push - pull) / 2)} pull sets (rows, face pulls, rear-delt work) to restore balance.`;
+  if (ratio > 1.0) {
     isBalanced = false;
+    dominantPattern = "Anterior dominance";
+    const extraPullSets = Math.max(1, Math.round((push - pull) / 2));
+    correctionSuggestion = `Push:pull ratio ${ratio.toFixed(2)} — anterior dominance detected. Add ${extraPullSets} horizontal pull sets (rows, face pulls, rear-delt work) per week to restore 1:1 balance.`;
   } else if (ratio < 0.7) {
-    dominantPattern = "Pull-dominant";
-    correctionSuggestion = `Push:pull ratio ${ratio.toFixed(2)} — add ${Math.round((pull - push) / 2)} push sets (press variations) or reduce pull volume slightly.`;
     isBalanced = false;
-  } else if (ratio > 1.1) {
-    dominantPattern = "Slightly push-dominant";
-    correctionSuggestion = `Push:pull ratio ${ratio.toFixed(2)} — add 1–2 horizontal pull sets per week.`;
-  } else if (ratio < 0.9) {
-    dominantPattern = "Slightly pull-dominant";
-    correctionSuggestion = `Push:pull ratio ${ratio.toFixed(2)} — consider 1–2 additional push sets weekly.`;
+    dominantPattern = "Pull-dominant";
+    correctionSuggestion = `Push:pull ratio ${ratio.toFixed(2)} — add ${Math.round((pull - push) / 2)} push sets or reduce pull volume slightly.`;
+  } else {
+    isBalanced = true;
+    dominantPattern = "Balanced";
+    correctionSuggestion = `Push:pull ratio ${ratio.toFixed(2)} — within ideal range. Maintain current pattern.`;
   }
 
   if (legs === 0 && (push + pull) > 0) {
@@ -1257,20 +1246,20 @@ export interface InjuryRiskResult {
 }
 
 /**
- * Composite injury-risk score (0–10) derived from four signals:
- * - ACWR: >1.5 → 3 pts, 1.3–1.5 → 1 pt
- * - Sleep debt: ≥8h → 3 pts, ≥4h → 1 pt
- * - HRV z-score: ≤−2 → 2 pts, ≤−1 → 1 pt
- * - Consecutive training days: ≥7 → 3 pts, ≥5 → 1 pt
- * Score ≥7 → mandatory rest day.
+ * Composite injury-risk score from four signals (spec thresholds):
+ * - ACWR:  >1.3 → 3 pts, >1.1 → 1 pt
+ * - Sleep debt: >10h → 2 pts, >5h → 1 pt
+ * - HRV z-score: <−1.5 → 3 pts, <−1.0 → 1 pt
+ * - Consecutive training days: >5 → 2 pts
+ * Score ≥7 → mandatory rest / active-recovery-only override.
  */
 export function injuryRiskStratifier(input: InjuryRiskInput): InjuryRiskResult {
   const { acwr, sleepDebtHours, hrvZScore, consecutiveTrainingDays } = input;
 
-  const acwrPoints = acwr > 1.5 ? 3 : acwr > 1.3 ? 1 : 0;
-  const sleepPoints = sleepDebtHours >= 8 ? 3 : sleepDebtHours >= 4 ? 1 : 0;
-  const hrvPoints = hrvZScore !== null ? (hrvZScore <= -2 ? 2 : hrvZScore <= -1 ? 1 : 0) : 0;
-  const consecutiveDaysPoints = consecutiveTrainingDays >= 7 ? 3 : consecutiveTrainingDays >= 5 ? 1 : 0;
+  const acwrPoints = acwr > 1.3 ? 3 : acwr > 1.1 ? 1 : 0;
+  const sleepPoints = sleepDebtHours > 10 ? 2 : sleepDebtHours > 5 ? 1 : 0;
+  const hrvPoints = hrvZScore !== null ? (hrvZScore < -1.5 ? 3 : hrvZScore < -1.0 ? 1 : 0) : 0;
+  const consecutiveDaysPoints = consecutiveTrainingDays > 5 ? 2 : 0;
 
   const score = Math.min(10, acwrPoints + sleepPoints + hrvPoints + consecutiveDaysPoints);
   const mandatoryRest = score >= 7;

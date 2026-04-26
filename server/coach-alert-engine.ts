@@ -222,7 +222,7 @@ async function ruleMuscleImbalance(clientUserId: string): Promise<RuleResult | n
   };
 }
 
-async function ruleWeakPoints(clientUserId: string): Promise<RuleResult | null> {
+async function ruleWeakPoints(coachUserId: string, clientUserId: string): Promise<RuleResult | null> {
   const allLogs = await storage.getAllWorkoutLogs(clientUserId);
   if (allLogs.length < 4) return null;
 
@@ -234,7 +234,7 @@ async function ruleWeakPoints(clientUserId: string): Promise<RuleResult | null> 
   const twoWeeksAgo = new Date(Date.now() - 14 * DAY_MS);
   const fourWeeksAgo = new Date(Date.now() - 28 * DAY_MS);
 
-  const e1rmByExByWindow = new Map<number, { recent: number[]; older: number[] }>();
+  const e1rmByExByWindow = new Map<number, { recent: number[]; older: number[]; name: string; muscleGroup: string }>();
 
   for (const log of allLogs) {
     if (!log.completedAt) continue;
@@ -247,28 +247,57 @@ async function ruleWeakPoints(clientUserId: string): Promise<RuleResult | null> 
     for (const s of sets) {
       if (!s.completed || !s.weight || !s.reps || s.reps < 1) continue;
       const e1rm = s.weight * (1 + s.reps / 30);
+      const ex = exMap.get(s.exerciseId);
+      if (!ex) continue;
       let entry = e1rmByExByWindow.get(s.exerciseId);
-      if (!entry) { entry = { recent: [], older: [] }; e1rmByExByWindow.set(s.exerciseId, entry); }
+      if (!entry) { entry = { recent: [], older: [], name: ex.name, muscleGroup: ex.muscleGroup }; e1rmByExByWindow.set(s.exerciseId, entry); }
       if (isRecent) entry.recent.push(e1rm);
       else entry.older.push(e1rm);
     }
   }
 
-  const progressions = [];
-  for (const [exId, { recent, older }] of e1rmByExByWindow.entries()) {
+  const progressionsWithId: Array<{ exerciseId: number; exerciseName: string; muscleGroup: string; weeklyGainPct: number }> = [];
+  for (const [exId, { recent, older, name, muscleGroup }] of e1rmByExByWindow.entries()) {
     if (recent.length === 0 || older.length === 0) continue;
-    const ex = exMap.get(exId);
-    if (!ex) continue;
     const recentMax = Math.max(...recent);
     const olderMax = Math.max(...older);
     if (olderMax <= 0) continue;
     const weeklyGainPct = ((recentMax - olderMax) / olderMax) * 100 / 2;
-    progressions.push({ exerciseName: ex.name, muscleGroup: ex.muscleGroup, weeklyGainPct });
+    progressionsWithId.push({ exerciseId: exId, exerciseName: name, muscleGroup, weeklyGainPct });
   }
 
-  if (progressions.length < 3) return null;
-  const result = weakPointIdentifier(progressions);
+  if (progressionsWithId.length < 3) return null;
+  const result = weakPointIdentifier(progressionsWithId.map(p => ({ exerciseName: p.exerciseName, muscleGroup: p.muscleGroup, weeklyGainPct: p.weeklyGainPct })));
   if (result.laggingLifts.length === 0) return null;
+
+  // Auto-append 2 accessory sets for each lagging muscle into next week's program
+  const laggingIds = new Set(result.laggingLifts.map(l => l.exerciseName));
+  for (const p of progressionsWithId) {
+    if (!laggingIds.has(p.exerciseName)) continue;
+    try {
+      await storage.createProgressionSuggestion({
+        coachUserId,
+        clientUserId,
+        programExerciseId: null,
+        exerciseId: p.exerciseId,
+        liftLabel: p.exerciseName,
+        suggestionType: "accessory",
+        currentWeight: null,
+        currentReps: null,
+        currentSets: null,
+        proposedWeight: null,
+        proposedReps: null,
+        proposedSets: 2,
+        reasoning: `Weak point auto-prescription: ${p.exerciseName} (${p.muscleGroup}) gaining at ${p.weeklyGainPct.toFixed(1)}%/wk vs ${result.avgGainPct.toFixed(1)}% average. Add 2 accessory sets targeting ${p.muscleGroup} next week.`,
+        confidence: 80,
+        status: "pending",
+        edited: false,
+        reEvaluateAfter: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      });
+    } catch (err: any) {
+      if (!String(err?.code).startsWith("23")) throw err;
+    }
+  }
 
   const names = result.laggingLifts.map(l => l.exerciseName).slice(0, 3).join(", ");
   return {
@@ -302,7 +331,7 @@ export async function scanCoachRoster(coachUserId: string): Promise<{ scanned: n
       ruleBilling(coachUserId, cid),
       rulePersonalRecord(cid),
       ruleMuscleImbalance(cid),
-      ruleWeakPoints(cid),
+      ruleWeakPoints(coachUserId, cid),
     ];
     const results = await Promise.all(rules);
     for (const r of results) {
