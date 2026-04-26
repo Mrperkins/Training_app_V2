@@ -2445,8 +2445,8 @@ export async function registerRoutes(
     const userId = getUserId(req);
     const bodyEntries = await storage.getBodyCompositionEntries(userId);
     const weightEntriesForAdj = bodyEntries
-      .filter(e => e.weightLb && e.weightLb > 0)
-      .map(e => ({ date: new Date(e.recordedAt!).toISOString().slice(0, 10), weightLb: e.weightLb! }));
+      .filter(e => e.weight && e.weight > 0)
+      .map(e => ({ date: new Date(e.recordedAt!).toISOString().slice(0, 10), weightLb: e.weight! }));
     const oldestEntry = bodyEntries.length > 0 ? new Date(bodyEntries[bodyEntries.length - 1].recordedAt!) : null;
     const weeksInDeficit = goalType === "lose_fat" && oldestEntry
       ? Math.floor((Date.now() - oldestEntry.getTime()) / (7 * 24 * 60 * 60 * 1000))

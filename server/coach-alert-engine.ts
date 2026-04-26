@@ -213,7 +213,7 @@ async function ruleMuscleImbalance(clientUserId: string): Promise<RuleResult | n
   if (result.isBalanced) return null;
 
   return {
-    type: "hrv",
+    type: "muscle_imbalance",
     severity: "medium",
     message: `Muscle imbalance: ${result.dominantPattern} (push:pull = ${result.pushPullRatio.toFixed(2)})`,
     suggestedAction: result.correctionSuggestion,
@@ -301,7 +301,7 @@ async function ruleWeakPoints(coachUserId: string, clientUserId: string): Promis
 
   const names = result.laggingLifts.map(l => l.exerciseName).slice(0, 3).join(", ");
   return {
-    type: "nutrition",
+    type: "weak_point",
     severity: "medium",
     message: `Weak points detected: ${names} gaining at <50% of average rate`,
     suggestedAction: result.laggingLifts[0]?.recommendation ?? "Add 2 accessory sets per lagging lift and review form",

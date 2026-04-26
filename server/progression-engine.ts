@@ -281,40 +281,55 @@ async function scanDeloadsForClient(coachUserId: string, clientUserId: string): 
     storage.getDailyCheckIns(clientUserId),
   ]);
 
-  // Build weekly average-reps snapshots from the last 6 completed sessions
   const completedLogs = allLogs.filter(l => l.completedAt).slice(0, 18);
-  const weekReps = new Map<string, { total: number; count: number }>();
 
-  for (const log of completedLogs) {
-    const d = new Date(log.completedAt!);
+  function toWeekKey(d: Date): string {
     const yr = d.getUTCFullYear();
     const wk = Math.ceil(((d.getTime() - new Date(yr, 0, 1).getTime()) / 86400000 + 1) / 7);
-    const weekKey = `${yr}-W${String(wk).padStart(2, "0")}`;
-    const sets = await storage.getSetLogs(log.id);
-    const completedReps = sets.filter(s => s.completed && s.reps).map(s => s.reps!);
-    if (completedReps.length === 0) continue;
-    const avgReps = completedReps.reduce((a, b) => a + b, 0) / completedReps.length;
-    const cur = weekReps.get(weekKey) ?? { total: 0, count: 0 };
-    weekReps.set(weekKey, { total: cur.total + avgReps, count: cur.count + 1 });
+    return `${yr}-W${String(wk).padStart(2, "0")}`;
   }
 
-  const weeklySnapshots: DeloadWeekSnapshot[] = Array.from(weekReps.entries()).map(([weekKey, v]) => ({
-    weekKey,
-    avgReps: v.total / v.count,
-  }));
+  // Build per-lift (per-exercise) weekly average-reps maps for linear regression
+  // Map<exerciseId, Map<weekKey, {total, count}>>
+  const perLiftWeekReps = new Map<number, Map<string, { total: number; count: number }>>();
+
+  for (const log of completedLogs) {
+    const weekKey = toWeekKey(new Date(log.completedAt!));
+    const sets = await storage.getSetLogs(log.id);
+    for (const s of sets) {
+      if (!s.completed || !s.reps) continue;
+      let liftMap = perLiftWeekReps.get(s.exerciseId);
+      if (!liftMap) { liftMap = new Map(); perLiftWeekReps.set(s.exerciseId, liftMap); }
+      const cur = liftMap.get(weekKey) ?? { total: 0, count: 0 };
+      liftMap.set(weekKey, { total: cur.total + s.reps, count: cur.count + 1 });
+    }
+  }
 
   const recentSoreness = checkIns.slice(0, 7).map(c => c.sorenessLevel ?? 0);
-  const result = deloadTrigger({ weeklySnapshots, recentSoreness });
+
+  // Evaluate deload trigger for each lift individually; fire if any key lift regresses
+  let result = deloadTrigger({ weeklySnapshots: [], recentSoreness }); // soreness-only pass first
+  for (const liftMap of perLiftWeekReps.values()) {
+    if (liftMap.size < 3) continue;
+    const weeklySnapshots: DeloadWeekSnapshot[] = Array.from(liftMap.entries()).map(([weekKey, v]) => ({
+      weekKey,
+      avgReps: v.total / v.count,
+    }));
+    const liftResult = deloadTrigger({ weeklySnapshots, recentSoreness: [] }); // slope-only per lift
+    if (liftResult.shouldDeload) { result = liftResult; break; }
+  }
+  // Soreness-only result is used if no per-lift regression fired
+
 
   if (!result.shouldDeload) return false;
 
-  const existing = await storage.findOpenAlertByTypeClient(coachUserId, clientUserId, "hrv");
+  const existing = await storage.findOpenAlertByTypeClient(coachUserId, clientUserId, "deload");
   if (existing) return false;
 
   await storage.createCoachAlert({
     coachUserId,
     clientUserId,
-    type: "hrv",
+    type: "deload",
     severity: "medium",
     message: `Deload recommended: ${result.reason}`,
     suggestedAction: `Reduce training volume by ${result.volumeReductionPct}% for 5–7 days`,
