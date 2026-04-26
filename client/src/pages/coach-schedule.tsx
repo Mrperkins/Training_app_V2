@@ -108,6 +108,7 @@ function toLocalInputValue(d: Date) {
 }
 
 // ─── Form schema ────────────────────────────────────────────────────────────
+const VIRTUAL_TYPES_FORM = ["virtual_training", "onboarding", "consultation"] as const;
 const eventFormSchema = z.object({
   athleteUserId: z.string().min(1, "Pick a client"),
   type: z.enum(["checkin", "virtual_training", "inperson_training", "onboarding", "consultation"]),
@@ -116,6 +117,41 @@ const eventFormSchema = z.object({
   meetingUrl: z.string().url("Must be a valid URL").optional().or(z.literal("")),
   location: z.string().optional(),
   note: z.string().optional(),
+}).superRefine((val, ctx) => {
+  if (val.type === "inperson_training" && !val.location?.trim()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["location"],
+      message: "Location is required for in-person training",
+    });
+  }
+  if ((VIRTUAL_TYPES_FORM as readonly string[]).includes(val.type)) {
+    const url = val.meetingUrl?.trim() ?? "";
+    if (!url) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["meetingUrl"],
+        message: "A meeting link is required for this event type",
+      });
+      return;
+    }
+    try {
+      const u = new URL(url);
+      if (u.protocol !== "http:" && u.protocol !== "https:") {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["meetingUrl"],
+          message: "Link must start with http:// or https://",
+        });
+      }
+    } catch {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["meetingUrl"],
+        message: "Must be a valid URL",
+      });
+    }
+  }
 });
 type EventFormValues = z.infer<typeof eventFormSchema>;
 
