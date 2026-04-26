@@ -11,6 +11,7 @@ const COACH_GROUPS: Group[] = [
     items: [
       { label: "Command Center", href: "/coach", icon: "bolt", color: C.volt },
       { label: "Roster", href: "/coach/roster", icon: "person", color: C.t2 },
+      { label: "Schedule", href: "/coach/schedule", icon: "calendar", color: C.sapphire },
       { label: "Triage", href: "/coach/triage", icon: "activity", color: C.crimson },
       { label: "Approvals", href: "/coach/approvals", icon: "check", color: C.emerald },
       { label: "Broadcast", href: "/coach/broadcast", icon: "fire", color: C.orchid },

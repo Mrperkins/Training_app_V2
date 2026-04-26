@@ -1,5 +1,5 @@
 import { db } from "./db";
-import { eq, and, desc, inArray, sql, or, gte } from "drizzle-orm";
+import { eq, and, desc, inArray, sql, or, gte, lte } from "drizzle-orm";
 import {
   exercises, programs, programWorkouts, programExercises,
   userPrograms, workoutLogs, setLogs, bodyComposition, dailyCheckIns,
@@ -437,6 +437,7 @@ export interface IStorage {
   getCoachSessionById(id: number): Promise<CoachSession | undefined>;
   getSessionsForAthlete(athleteUserId: string): Promise<CoachSession[]>;
   getSessionsForCoach(coachUserId: string): Promise<CoachSession[]>;
+  getSessionsForCoachInRange(coachUserId: string, from: Date, to: Date): Promise<CoachSession[]>;
   updateCoachSession(id: number, data: Partial<CoachSession>): Promise<CoachSession>;
 
   // Coach Availability
@@ -2190,6 +2191,24 @@ export class DatabaseStorage implements IStorage {
       .from(coachSessions)
       .where(eq(coachSessions.coachUserId, coachUserId))
       .orderBy(desc(coachSessions.createdAt));
+  }
+
+  async getSessionsForCoachInRange(
+    coachUserId: string,
+    from: Date,
+    to: Date,
+  ): Promise<CoachSession[]> {
+    return db
+      .select()
+      .from(coachSessions)
+      .where(
+        and(
+          eq(coachSessions.coachUserId, coachUserId),
+          gte(coachSessions.scheduledAt, from),
+          lte(coachSessions.scheduledAt, to),
+        ),
+      )
+      .orderBy(coachSessions.scheduledAt);
   }
 
   async updateCoachSession(id: number, data: Partial<CoachSession>): Promise<CoachSession> {

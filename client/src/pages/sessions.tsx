@@ -18,6 +18,7 @@ interface CoachSession {
   scheduledAt: string | null;
   durationMinutes: number;
   meetingUrl: string | null;
+  location: string | null;
   rateCents: number | null;
   paymentStatus: string | null;
   recapSentAt: string | null;
@@ -41,6 +42,21 @@ const STATUS_COLORS: Record<string, string> = {
   cancelled: C.t4,
 };
 
+// Display metadata for every supported session/event type. Legacy "online" /
+// "inperson" map to the new training equivalents.
+const TYPE_META: Record<string, { label: string; isInPerson: boolean; color: string }> = {
+  online:             { label: "Online Session",       isInPerson: false, color: C.sapphire },
+  inperson:           { label: "In-Person Session",    isInPerson: true,  color: C.orchid   },
+  virtual_training:   { label: "Virtual Training",     isInPerson: false, color: C.sapphire },
+  inperson_training:  { label: "In-Person Training",   isInPerson: true,  color: C.orchid   },
+  checkin:            { label: "Check-In",             isInPerson: false, color: C.emerald  },
+  onboarding:         { label: "Onboarding",           isInPerson: false, color: C.volt     },
+  consultation:       { label: "Consultation",         isInPerson: false, color: C.amber    },
+};
+function typeMeta(t: string) {
+  return TYPE_META[t] ?? TYPE_META.online;
+}
+
 function timeAgo(date: string | null): string {
   if (!date) return "—";
   const diff = Date.now() - new Date(date).getTime();
@@ -58,6 +74,7 @@ function fmtDate(date: string | null): string {
 }
 
 function SessionCard({ session, onCancel, isCancelling }: { session: CoachSession; onCancel?: () => void; isCancelling?: boolean }) {
+  const meta = typeMeta(session.type);
   const { toast } = useToast();
   const [recapExpanded, setRecapExpanded] = useState(false);
   const statusColor = STATUS_COLORS[session.status] ?? C.t4;
@@ -99,23 +116,27 @@ function SessionCard({ session, onCancel, isCancelling }: { session: CoachSessio
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-            {session.type === "online" ? (
-              <Video style={{ width: 13, height: 13, color: C.sapphire, strokeWidth: 1.6 }} />
-            ) : (
-              <MapPin style={{ width: 13, height: 13, color: C.orchid, strokeWidth: 1.6 }} />
-            )}
-            <span
-              style={{
-                fontFamily: "'Rajdhani',sans-serif",
-                fontWeight: 700,
-                fontSize: 14,
-                color: C.t1,
-                textTransform: "uppercase",
-                letterSpacing: "0.04em",
-              }}
-            >
-              {session.type === "online" ? "Online" : "In-Person"} Session
-            </span>
+            {(() => {
+              const meta = typeMeta(session.type);
+              const Icon = meta.isInPerson ? MapPin : Video;
+              return (
+                <>
+                  <Icon style={{ width: 13, height: 13, color: meta.color, strokeWidth: 1.6 }} />
+                  <span
+                    style={{
+                      fontFamily: "'Rajdhani',sans-serif",
+                      fontWeight: 700,
+                      fontSize: 14,
+                      color: C.t1,
+                      textTransform: "uppercase",
+                      letterSpacing: "0.04em",
+                    }}
+                  >
+                    {meta.label}
+                  </span>
+                </>
+              );
+            })()}
           </div>
           {session.coachDisplayName && (
             <span style={{ fontSize: 11, color: C.t4 }} data-testid={`text-coach-name-${session.id}`}>
@@ -295,6 +316,34 @@ function SessionCard({ session, onCancel, isCancelling }: { session: CoachSessio
         >
           <Video style={{ width: 13, height: 13, strokeWidth: 1.6 }} />
           Join Meeting
+        </a>
+      )}
+
+      {/* Maps link (confirmed in-person events with a location) */}
+      {session.status === "confirmed" && session.location && meta.isInPerson && (
+        <a
+          href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(session.location)}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-testid={`link-maps-${session.id}`}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 6,
+            padding: "8px 12px",
+            borderRadius: 8,
+            background: tint(C.orchid, 13),
+            color: C.orchid,
+            border: `1px solid ${tint(C.orchid, 30)}`,
+            fontSize: 12,
+            fontWeight: 600,
+            fontFamily: "'DM Sans',sans-serif",
+            textDecoration: "none",
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <MapPin style={{ width: 13, height: 13, strokeWidth: 1.6 }} />
+          Open in Maps
         </a>
       )}
 

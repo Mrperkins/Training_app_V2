@@ -501,6 +501,7 @@ interface CoachSessionRow {
   paymentStatus: string | null;
   recapSentAt: string | null;
   createdAt: string | null;
+  coachInitiated: boolean | null;
   athleteDisplayName?: string;
 }
 
@@ -535,8 +536,10 @@ function CoachSessionsSection() {
   const [addNotesCoachNotes, setAddNotesCoachNotes] = useState("");
   const [addNotesAthleteRecap, setAddNotesAthleteRecap] = useState("");
 
-  const requested = (sessionsQuery.data ?? []).filter((s) => s.status === "requested").slice(0, 5);
-  const confirmed = (sessionsQuery.data ?? []).filter((s) => s.status === "confirmed").slice(0, 5);
+  // Exclude coach-initiated calendar events (created from /coach/schedule) — those
+  // are not "requests" the coach needs to triage; they belong on the schedule page.
+  const requested = (sessionsQuery.data ?? []).filter((s) => s.status === "requested" && !s.coachInitiated).slice(0, 5);
+  const confirmed = (sessionsQuery.data ?? []).filter((s) => s.status === "confirmed" && !s.coachInitiated).slice(0, 5);
   const hasAny = requested.length > 0 || confirmed.length > 0;
 
   function fmtDate(date: string | null) {
@@ -656,7 +659,15 @@ function SessionCard({
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
         <div>
           <span style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 13, color: C.t1, textTransform: "uppercase", letterSpacing: "0.04em" }}>
-            {s.type === "online" ? "Online" : "In-Person"} Session
+            {(({
+              online: "Online Session",
+              inperson: "In-Person Session",
+              virtual_training: "Virtual Training",
+              inperson_training: "In-Person Training",
+              checkin: "Check-In",
+              onboarding: "Onboarding",
+              consultation: "Consultation",
+            } as Record<string, string>)[s.type] ?? "Session")}
           </span>
           <p style={{ fontSize: 11, color: C.t3, marginTop: 1 }} data-testid={`text-athlete-name-${s.id}`}>
             from {s.athleteDisplayName ?? "Athlete"}

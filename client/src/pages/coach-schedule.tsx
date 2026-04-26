@@ -1,0 +1,1528 @@
+import { useMemo, useState } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { Calendar, Video, MapPin, X, ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { C, Ic, Label, tint, Dots } from "@/lib/volt";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+
+interface CoachSession {
+  id: number;
+  coachUserId: string;
+  athleteUserId: string;
+  athleteDisplayName?: string;
+  type: string;
+  status: string;
+  scheduledAt: string | null;
+  durationMinutes: number;
+  meetingUrl: string | null;
+  location: string | null;
+  note: string | null;
+  coachNotes: string | null;
+  coachInitiated: boolean;
+  createdAt: string | null;
+}
+
+interface CoachClientRow {
+  id: number;
+  clientUserId: string;
+  displayName?: string;
+  firstName?: string | null;
+  lastName?: string | null;
+  joinedAt?: string | null;
+}
+
+// ─── Type metadata ──────────────────────────────────────────────────────────
+type EventTypeKey = "checkin" | "virtual_training" | "inperson_training" | "onboarding" | "consultation";
+
+const EVENT_TYPES: Record<EventTypeKey, {
+  label: string;
+  short: string;
+  color: string;
+  needsLocation: boolean;
+  needsMeetingUrl: boolean;
+}> = {
+  checkin:            { label: "Check-In",            short: "Check-In",   color: C.emerald,  needsLocation: false, needsMeetingUrl: false },
+  virtual_training:   { label: "Virtual Training",    short: "Virtual",    color: C.sapphire, needsLocation: false, needsMeetingUrl: true  },
+  inperson_training:  { label: "In-Person Training",  short: "In-Person",  color: C.orchid,   needsLocation: true,  needsMeetingUrl: false },
+  onboarding:         { label: "Onboarding",          short: "Onboarding", color: C.volt,     needsLocation: false, needsMeetingUrl: true  },
+  consultation:       { label: "Consultation",        short: "Consult",    color: C.amber,    needsLocation: false, needsMeetingUrl: true  },
+};
+
+// Map legacy types to one of the new keys for display.
+function normalizeType(raw: string): EventTypeKey {
+  if (raw === "online") return "virtual_training";
+  if (raw === "inperson") return "inperson_training";
+  if ((Object.keys(EVENT_TYPES) as EventTypeKey[]).includes(raw as EventTypeKey)) {
+    return raw as EventTypeKey;
+  }
+  return "checkin";
+}
+
+const STATUS_LABELS: Record<string, string> = {
+  requested: "Pending",
+  confirmed: "Confirmed",
+  declined: "Declined",
+  completed: "Completed",
+  cancelled: "Cancelled",
+};
+const STATUS_COLORS: Record<string, string> = {
+  requested: C.amber,
+  confirmed: C.emerald,
+  declined: C.crimson,
+  completed: C.t4,
+  cancelled: C.t4,
+};
+
+// ─── Helpers ────────────────────────────────────────────────────────────────
+function startOfMonth(d: Date) {
+  return new Date(d.getFullYear(), d.getMonth(), 1, 0, 0, 0, 0);
+}
+function endOfMonth(d: Date) {
+  return new Date(d.getFullYear(), d.getMonth() + 1, 0, 23, 59, 59, 999);
+}
+function addMonths(d: Date, n: number) {
+  return new Date(d.getFullYear(), d.getMonth() + n, 1);
+}
+function sameDay(a: Date, b: Date) {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+function fmtTime(d: Date) {
+  return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+}
+function fmtDayLong(d: Date) {
+  return d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+}
+function toLocalInputValue(d: Date) {
+  // For <input type="datetime-local">: yyyy-MM-ddTHH:mm in local time
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+// ─── Form schema ────────────────────────────────────────────────────────────
+const eventFormSchema = z.object({
+  athleteUserId: z.string().min(1, "Pick a client"),
+  type: z.enum(["checkin", "virtual_training", "inperson_training", "onboarding", "consultation"]),
+  scheduledAt: z.string().min(1, "Pick a date and time"),
+  durationMinutes: z.coerce.number().int().min(5).max(480),
+  meetingUrl: z.string().url("Must be a valid URL").optional().or(z.literal("")),
+  location: z.string().optional(),
+  note: z.string().optional(),
+});
+type EventFormValues = z.infer<typeof eventFormSchema>;
+
+// ─── Page ───────────────────────────────────────────────────────────────────
+export default function CoachSchedulePage() {
+  const [view, setView] = useState<"calendar" | "agenda">("calendar");
+  const [cursor, setCursor] = useState(() => new Date());
+  const [selectedDay, setSelectedDay] = useState<Date | null>(null);
+  const [selectedSessionId, setSelectedSessionId] = useState<number | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createPrefillDate, setCreatePrefillDate] = useState<Date | null>(null);
+
+  const monthStart = startOfMonth(cursor);
+  const monthEnd = endOfMonth(cursor);
+  // Pad the calendar to align Sunday-start grid + show overflow days
+  const gridStart = new Date(monthStart);
+  gridStart.setDate(monthStart.getDate() - monthStart.getDay());
+  const gridEnd = new Date(monthEnd);
+  gridEnd.setDate(monthEnd.getDate() + (6 - monthEnd.getDay()));
+
+  const sessionsQ = useQuery<CoachSession[]>({
+    queryKey: ["/api/coach/sessions", { from: gridStart.toISOString(), to: gridEnd.toISOString() }],
+    queryFn: async () => {
+      const url = `/api/coach/sessions?from=${encodeURIComponent(gridStart.toISOString())}&to=${encodeURIComponent(gridEnd.toISOString())}`;
+      const res = await fetch(url, { credentials: "include" });
+      if (!res.ok) throw new Error(`${res.status}`);
+      return res.json();
+    },
+  });
+
+  const sessions = sessionsQ.data ?? [];
+
+  const sessionsByDay = useMemo(() => {
+    const map = new Map<string, CoachSession[]>();
+    for (const s of sessions) {
+      if (!s.scheduledAt) continue;
+      if (s.status === "declined") continue; // hide declined from calendar visualization
+      const d = new Date(s.scheduledAt);
+      const k = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+      if (!map.has(k)) map.set(k, []);
+      map.get(k)!.push(s);
+    }
+    // Sort each day chronologically
+    map.forEach((arr) => {
+      arr.sort((a: CoachSession, b: CoachSession) =>
+        new Date(a.scheduledAt!).getTime() - new Date(b.scheduledAt!).getTime(),
+      );
+    });
+    return map;
+  }, [sessions]);
+
+  function dayKey(d: Date) {
+    return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+  }
+  function eventsForDay(d: Date) {
+    return sessionsByDay.get(dayKey(d)) ?? [];
+  }
+
+  const today = new Date();
+  const selected = selectedDay ?? today;
+  const selectedDayEvents = eventsForDay(selected);
+  const selectedSession = selectedSessionId
+    ? sessions.find((s) => s.id === selectedSessionId) ?? null
+    : null;
+
+  // Build days array for calendar grid
+  const calendarDays: Date[] = [];
+  for (let d = new Date(gridStart); d <= gridEnd; d.setDate(d.getDate() + 1)) {
+    calendarDays.push(new Date(d));
+  }
+
+  function handlePrevMonth() {
+    setCursor(addMonths(cursor, -1));
+    setSelectedDay(null);
+    setSelectedSessionId(null);
+  }
+  function handleNextMonth() {
+    setCursor(addMonths(cursor, 1));
+    setSelectedDay(null);
+    setSelectedSessionId(null);
+  }
+  function handleToday() {
+    const t = new Date();
+    setCursor(startOfMonth(t));
+    setSelectedDay(t);
+    setSelectedSessionId(null);
+  }
+  function openCreateForDay(d: Date) {
+    setCreatePrefillDate(d);
+    setCreateOpen(true);
+  }
+
+  const monthLabel = cursor.toLocaleDateString("en-US", { month: "long", year: "numeric" }).toUpperCase();
+
+  return (
+    <div
+      style={{ background: C.ink, minHeight: "100vh", color: C.t1, fontFamily: "'DM Sans',sans-serif" }}
+      data-testid="page-coach-schedule"
+    >
+      <div className="max-w-lg mx-auto px-4 pt-6 pb-24" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        {/* Header */}
+        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
+          <div>
+            <Label>SCHEDULE</Label>
+            <h1
+              style={{
+                fontFamily: "'Rajdhani',sans-serif",
+                fontWeight: 700,
+                fontSize: 36,
+                lineHeight: 0.95,
+                letterSpacing: "-0.01em",
+                color: C.t1,
+                marginTop: 6,
+              }}
+              data-testid="text-page-title"
+            >
+              CALENDAR
+            </h1>
+          </div>
+          <button
+            type="button"
+            onClick={() => { setCreatePrefillDate(selected); setCreateOpen(true); }}
+            data-testid="button-new-event"
+            style={{
+              background: C.volt,
+              color: C.ink,
+              border: "none",
+              borderRadius: 8,
+              padding: "10px 14px",
+              fontFamily: "'Rajdhani',sans-serif",
+              fontWeight: 700,
+              fontSize: 12,
+              letterSpacing: "0.06em",
+              textTransform: "uppercase",
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              marginTop: 4,
+            }}
+          >
+            <Plus style={{ width: 14, height: 14, strokeWidth: 2.4 }} />
+            New Event
+          </button>
+        </div>
+
+        {/* View toggle */}
+        <div
+          style={{
+            display: "flex",
+            background: C.ink3,
+            borderRadius: 10,
+            padding: 3,
+            border: `1px solid ${C.seam}`,
+          }}
+        >
+          {(["calendar", "agenda"] as const).map((v) => {
+            const active = view === v;
+            return (
+              <button
+                key={v}
+                type="button"
+                onClick={() => setView(v)}
+                data-testid={`tab-view-${v}`}
+                style={{
+                  flex: 1,
+                  padding: "8px 0",
+                  borderRadius: 8,
+                  border: "none",
+                  background: active ? C.volt : "transparent",
+                  color: active ? C.ink : C.t3,
+                  fontFamily: "'Rajdhani',sans-serif",
+                  fontWeight: 700,
+                  fontSize: 12,
+                  letterSpacing: "0.1em",
+                  textTransform: "uppercase",
+                  cursor: "pointer",
+                }}
+              >
+                {v === "calendar" ? "Calendar" : "Agenda"}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Month nav */}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <button
+            type="button"
+            onClick={handlePrevMonth}
+            data-testid="button-prev-month"
+            style={navBtnStyle()}
+          >
+            <ChevronLeft style={{ width: 14, height: 14, color: C.t2 }} />
+          </button>
+          <button
+            type="button"
+            onClick={handleToday}
+            data-testid="button-today"
+            style={{
+              ...navBtnStyle(),
+              padding: "8px 14px",
+              fontFamily: "'Rajdhani',sans-serif",
+              fontWeight: 700,
+              fontSize: 13,
+              letterSpacing: "0.1em",
+              color: C.t1,
+              flex: 1,
+              maxWidth: 240,
+            }}
+          >
+            {monthLabel}
+          </button>
+          <button
+            type="button"
+            onClick={handleNextMonth}
+            data-testid="button-next-month"
+            style={navBtnStyle()}
+          >
+            <ChevronRight style={{ width: 14, height: 14, color: C.t2 }} />
+          </button>
+        </div>
+
+        {/* Loading */}
+        {sessionsQ.isLoading ? (
+          <Skeleton className="h-72 w-full rounded-xl" />
+        ) : view === "calendar" ? (
+          <CalendarGrid
+            cursor={cursor}
+            calendarDays={calendarDays}
+            today={today}
+            selected={selected}
+            eventsForDay={eventsForDay}
+            onSelectDay={(d) => { setSelectedDay(d); setSelectedSessionId(null); }}
+          />
+        ) : (
+          <AgendaList
+            sessions={sessions}
+            onSelect={(s) => { setSelectedSessionId(s.id); setSelectedDay(s.scheduledAt ? new Date(s.scheduledAt) : null); }}
+          />
+        )}
+
+        {/* Day detail panel (calendar mode) */}
+        {view === "calendar" && (
+          <DayPanel
+            day={selected}
+            events={selectedDayEvents}
+            onSelect={(s) => setSelectedSessionId(s.id)}
+            onAdd={() => openCreateForDay(selected)}
+          />
+        )}
+
+        {/* Empty state for total month */}
+        {!sessionsQ.isLoading && sessions.length === 0 && view === "agenda" && (
+          <EmptyState onCreate={() => { setCreatePrefillDate(new Date()); setCreateOpen(true); }} />
+        )}
+      </div>
+
+      {/* Detail modal */}
+      {selectedSession && (
+        <SessionDetailModal
+          session={selectedSession}
+          onClose={() => setSelectedSessionId(null)}
+        />
+      )}
+
+      {/* Create modal */}
+      {createOpen && (
+        <CreateEventModal
+          prefillDate={createPrefillDate}
+          onClose={() => setCreateOpen(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+// ─── Sub-components ─────────────────────────────────────────────────────────
+function navBtnStyle() {
+  return {
+    background: C.ink2,
+    border: `1px solid ${C.seam}`,
+    borderRadius: 8,
+    width: 36,
+    height: 36,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    cursor: "pointer",
+  } as const;
+}
+
+function CalendarGrid({
+  cursor,
+  calendarDays,
+  today,
+  selected,
+  eventsForDay,
+  onSelectDay,
+}: {
+  cursor: Date;
+  calendarDays: Date[];
+  today: Date;
+  selected: Date;
+  eventsForDay: (d: Date) => CoachSession[];
+  onSelectDay: (d: Date) => void;
+}) {
+  const dayLabels = ["S", "M", "T", "W", "T", "F", "S"];
+  return (
+    <div
+      style={{
+        background: C.ink2,
+        border: `1px solid ${C.seam}`,
+        borderRadius: 12,
+        padding: 10,
+      }}
+      data-testid="calendar-grid"
+    >
+      {/* Day-of-week header */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", marginBottom: 6 }}>
+        {dayLabels.map((d, i) => (
+          <div
+            key={i}
+            style={{
+              textAlign: "center",
+              fontSize: 10,
+              fontWeight: 700,
+              letterSpacing: "0.16em",
+              color: C.t5,
+              padding: "4px 0",
+              fontFamily: "'DM Sans',sans-serif",
+            }}
+          >
+            {d}
+          </div>
+        ))}
+      </div>
+      {/* Grid */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 4 }}>
+        {calendarDays.map((d, i) => {
+          const inMonth = d.getMonth() === cursor.getMonth();
+          const isToday = sameDay(d, today);
+          const isSelected = sameDay(d, selected);
+          const events = eventsForDay(d);
+          return (
+            <button
+              key={i}
+              type="button"
+              onClick={() => onSelectDay(d)}
+              data-testid={`calendar-day-${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`}
+              style={{
+                aspectRatio: "1 / 1",
+                minHeight: 44,
+                background: isSelected ? tint(C.volt, 14) : "transparent",
+                border: isSelected
+                  ? `1px solid ${C.volt}`
+                  : isToday
+                    ? `1px solid ${tint(C.volt, 30)}`
+                    : `1px solid transparent`,
+                borderRadius: 8,
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "flex-start",
+                gap: 2,
+                padding: "4px 2px",
+                cursor: "pointer",
+                opacity: inMonth ? 1 : 0.3,
+              }}
+            >
+              <span
+                style={{
+                  fontFamily: "'Rajdhani',sans-serif",
+                  fontWeight: isToday || isSelected ? 700 : 500,
+                  fontSize: 13,
+                  color: isSelected ? C.volt : isToday ? C.t1 : C.t2,
+                }}
+              >
+                {d.getDate()}
+              </span>
+              {/* Event dots */}
+              {events.length > 0 && (
+                <div style={{ display: "flex", gap: 2, marginTop: 1, flexWrap: "wrap", justifyContent: "center", maxWidth: "100%" }}>
+                  {events.slice(0, 3).map((e) => {
+                    const meta = EVENT_TYPES[normalizeType(e.type)];
+                    return (
+                      <span
+                        key={e.id}
+                        style={{
+                          width: 5, height: 5, borderRadius: "50%",
+                          background: meta.color,
+                        }}
+                      />
+                    );
+                  })}
+                  {events.length > 3 && (
+                    <span style={{ fontSize: 8, color: C.t4, lineHeight: 1, marginTop: -1 }}>
+                      +{events.length - 3}
+                    </span>
+                  )}
+                </div>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function DayPanel({
+  day,
+  events,
+  onSelect,
+  onAdd,
+}: {
+  day: Date;
+  events: CoachSession[];
+  onSelect: (s: CoachSession) => void;
+  onAdd: () => void;
+}) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between" }}>
+        <h2
+          style={{
+            fontFamily: "'Rajdhani',sans-serif",
+            fontWeight: 700,
+            fontSize: 18,
+            color: C.t1,
+            letterSpacing: "0.02em",
+          }}
+          data-testid="text-selected-day"
+        >
+          {fmtDayLong(day).toUpperCase()}
+        </h2>
+        <button
+          type="button"
+          onClick={onAdd}
+          data-testid="button-add-day"
+          style={{
+            background: "transparent",
+            border: `1px solid ${tint(C.volt, 30)}`,
+            color: C.volt,
+            borderRadius: 6,
+            padding: "4px 10px",
+            fontSize: 10,
+            fontWeight: 700,
+            letterSpacing: "0.1em",
+            textTransform: "uppercase",
+            cursor: "pointer",
+            fontFamily: "'DM Sans',sans-serif",
+          }}
+        >
+          + Add
+        </button>
+      </div>
+
+      {events.length === 0 ? (
+        <div
+          data-testid="empty-day"
+          style={{
+            background: C.ink2,
+            border: `1px dashed ${C.seam}`,
+            borderRadius: 12,
+            padding: 24,
+            textAlign: "center",
+            color: C.t4,
+            fontSize: 13,
+          }}
+        >
+          Nothing scheduled. Tap "+ Add" to book a session.
+        </div>
+      ) : (
+        events.map((e) => <EventRow key={e.id} session={e} onClick={() => onSelect(e)} />)
+      )}
+    </div>
+  );
+}
+
+function EventRow({ session, onClick }: { session: CoachSession; onClick: () => void }) {
+  const meta = EVENT_TYPES[normalizeType(session.type)];
+  const date = session.scheduledAt ? new Date(session.scheduledAt) : null;
+  const statusColor = STATUS_COLORS[session.status] ?? C.t4;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      data-testid={`event-row-${session.id}`}
+      style={{
+        background: C.ink2,
+        border: `1px solid ${C.seam}`,
+        borderLeft: `3px solid ${meta.color}`,
+        borderRadius: 10,
+        padding: 12,
+        display: "flex",
+        alignItems: "center",
+        gap: 12,
+        cursor: "pointer",
+        textAlign: "left",
+        width: "100%",
+      }}
+    >
+      <div
+        style={{
+          width: 36, height: 36, borderRadius: 8,
+          background: tint(meta.color, 12),
+          border: `1px solid ${tint(meta.color, 28)}`,
+          display: "flex", alignItems: "center", justifyContent: "center",
+          flexShrink: 0,
+        }}
+      >
+        {meta.needsLocation ? (
+          <MapPin style={{ width: 15, height: 15, color: meta.color, strokeWidth: 1.8 }} />
+        ) : meta.needsMeetingUrl ? (
+          <Video style={{ width: 15, height: 15, color: meta.color, strokeWidth: 1.8 }} />
+        ) : (
+          <Ic n="check" sz={15} col={meta.color} />
+        )}
+      </div>
+      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <span
+            style={{
+              fontFamily: "'Rajdhani',sans-serif",
+              fontWeight: 700,
+              fontSize: 13,
+              color: C.t1,
+              textTransform: "uppercase",
+              letterSpacing: "0.04em",
+            }}
+          >
+            {meta.short}
+          </span>
+          <span
+            style={{
+              padding: "1px 6px",
+              borderRadius: 4,
+              background: tint(statusColor, 13),
+              color: statusColor,
+              fontSize: 8,
+              fontWeight: 700,
+              letterSpacing: "0.14em",
+              textTransform: "uppercase",
+              fontFamily: "'DM Sans',sans-serif",
+            }}
+          >
+            {STATUS_LABELS[session.status] ?? session.status}
+          </span>
+        </div>
+        <span style={{ fontSize: 11, color: C.t3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          {session.athleteDisplayName ?? "Athlete"}
+          {date ? ` · ${fmtTime(date)}` : ""}
+          {` · ${session.durationMinutes}m`}
+        </span>
+      </div>
+      <Ic n="chevR" sz={12} col={C.t4} />
+    </button>
+  );
+}
+
+function AgendaList({
+  sessions,
+  onSelect,
+}: {
+  sessions: CoachSession[];
+  onSelect: (s: CoachSession) => void;
+}) {
+  // Group by day, sort chronologically
+  const upcoming = sessions
+    .filter((s) => s.scheduledAt && s.status !== "declined")
+    .sort((a, b) => new Date(a.scheduledAt!).getTime() - new Date(b.scheduledAt!).getTime());
+  const groups = new Map<string, CoachSession[]>();
+  for (const s of upcoming) {
+    const d = new Date(s.scheduledAt!);
+    const k = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k)!.push(s);
+  }
+  if (upcoming.length === 0) {
+    return (
+      <div
+        data-testid="empty-agenda"
+        style={{
+          background: C.ink2,
+          border: `1px solid ${C.seam}`,
+          borderRadius: 12,
+          padding: 24,
+          textAlign: "center",
+          color: C.t4,
+          fontSize: 13,
+        }}
+      >
+        No events scheduled this month.
+      </div>
+    );
+  }
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }} data-testid="agenda-list">
+      {Array.from(groups.entries()).map(([k, list]) => {
+        const d = new Date(list[0].scheduledAt!);
+        return (
+          <div key={k} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <Label color={C.t4}>{fmtDayLong(d).toUpperCase()}</Label>
+            {list.map((s) => <EventRow key={s.id} session={s} onClick={() => onSelect(s)} />)}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function EmptyState({ onCreate }: { onCreate: () => void }) {
+  return (
+    <div
+      data-testid="empty-state"
+      style={{
+        background: C.ink2,
+        border: `1px solid ${C.seam}`,
+        borderRadius: 12,
+        padding: 32,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        gap: 12,
+        textAlign: "center",
+      }}
+    >
+      <div
+        style={{
+          width: 48, height: 48, borderRadius: 12,
+          background: tint(C.volt, 10),
+          display: "flex", alignItems: "center", justifyContent: "center",
+        }}
+      >
+        <Calendar style={{ width: 22, height: 22, color: C.volt, strokeWidth: 1.6 }} />
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        <span
+          style={{
+            fontFamily: "'Rajdhani',sans-serif",
+            fontWeight: 700,
+            fontSize: 16,
+            color: C.t1,
+            letterSpacing: "0.04em",
+            textTransform: "uppercase",
+          }}
+        >
+          Your calendar is clear
+        </span>
+        <span style={{ fontSize: 12, color: C.t4 }}>
+          Schedule your first event to get started.
+        </span>
+      </div>
+      <button
+        type="button"
+        onClick={onCreate}
+        data-testid="button-empty-create"
+        style={{
+          background: C.volt,
+          color: C.ink,
+          border: "none",
+          borderRadius: 8,
+          padding: "10px 18px",
+          fontFamily: "'Rajdhani',sans-serif",
+          fontWeight: 700,
+          fontSize: 12,
+          letterSpacing: "0.08em",
+          textTransform: "uppercase",
+          cursor: "pointer",
+          display: "flex",
+          alignItems: "center",
+          gap: 6,
+        }}
+      >
+        <Plus style={{ width: 13, height: 13, strokeWidth: 2.4 }} />
+        Schedule Event
+      </button>
+    </div>
+  );
+}
+
+// ─── Detail modal ───────────────────────────────────────────────────────────
+function SessionDetailModal({
+  session,
+  onClose,
+}: {
+  session: CoachSession;
+  onClose: () => void;
+}) {
+  const { toast } = useToast();
+  const meta = EVENT_TYPES[normalizeType(session.type)];
+  const date = session.scheduledAt ? new Date(session.scheduledAt) : null;
+  const statusColor = STATUS_COLORS[session.status] ?? C.t4;
+  const isPast = date ? date.getTime() < Date.now() : false;
+  const isTerminal = session.status === "completed" || session.status === "cancelled" || session.status === "declined";
+
+  const cancelMutation = useMutation({
+    mutationFn: () => apiRequest("PATCH", `/api/coach/sessions/${session.id}`, { status: "cancelled" }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/sessions"] });
+      toast({ title: "Event cancelled" });
+      onClose();
+    },
+    onError: (e: Error) => toast({ title: "Could not cancel", description: e.message, variant: "destructive" }),
+  });
+
+  const completeMutation = useMutation({
+    mutationFn: () => apiRequest("PATCH", `/api/coach/sessions/${session.id}`, { status: "completed" }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/sessions"] });
+      toast({ title: "Marked as completed" });
+      onClose();
+    },
+    onError: (e: Error) => toast({ title: "Could not complete", description: e.message, variant: "destructive" }),
+  });
+
+  const [rescheduling, setRescheduling] = useState(false);
+  const [newDate, setNewDate] = useState(() => {
+    if (!date) return "";
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  });
+
+  const rescheduleMutation = useMutation({
+    mutationFn: (iso: string) =>
+      apiRequest("PATCH", `/api/coach/sessions/${session.id}`, { scheduledAt: iso }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/sessions"] });
+      toast({ title: "Event rescheduled" });
+      setRescheduling(false);
+      onClose();
+    },
+    onError: (e: Error) => toast({ title: "Could not reschedule", description: e.message, variant: "destructive" }),
+  });
+
+  const mapsUrl = session.location && meta.needsLocation
+    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(session.location)}`
+    : null;
+
+  return (
+    <div
+      onClick={onClose}
+      data-testid="modal-session-detail"
+      style={{
+        position: "fixed", inset: 0, zIndex: 800,
+        background: "rgba(0,0,0,0.7)",
+        backdropFilter: "blur(8px)",
+        display: "flex", alignItems: "flex-end", justifyContent: "center",
+        animation: "fadeIn 0.18s ease",
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="max-w-lg mx-auto"
+        style={{
+          width: "100%",
+          maxHeight: "92vh",
+          overflowY: "auto",
+          background: C.ink2,
+          borderTop: `1px solid ${C.seam}`,
+          borderTopLeftRadius: 16,
+          borderTopRightRadius: 16,
+          padding: 18,
+          display: "flex",
+          flexDirection: "column",
+          gap: 14,
+          animation: "slideInUp 0.24s cubic-bezier(.4,0,.2,1)",
+        }}
+      >
+        {/* Header */}
+        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <div
+              style={{
+                width: 38, height: 38, borderRadius: 9,
+                background: tint(meta.color, 14),
+                border: `1px solid ${tint(meta.color, 30)}`,
+                display: "flex", alignItems: "center", justifyContent: "center",
+              }}
+            >
+              {meta.needsLocation ? (
+                <MapPin style={{ width: 17, height: 17, color: meta.color, strokeWidth: 1.8 }} />
+              ) : meta.needsMeetingUrl ? (
+                <Video style={{ width: 17, height: 17, color: meta.color, strokeWidth: 1.8 }} />
+              ) : (
+                <Ic n="check" sz={16} col={meta.color} />
+              )}
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+              <span
+                style={{
+                  fontFamily: "'Rajdhani',sans-serif",
+                  fontWeight: 700,
+                  fontSize: 17,
+                  color: C.t1,
+                  textTransform: "uppercase",
+                  letterSpacing: "0.04em",
+                }}
+                data-testid="text-detail-type"
+              >
+                {meta.label}
+              </span>
+              <span
+                style={{
+                  padding: "2px 7px",
+                  borderRadius: 4,
+                  background: tint(statusColor, 13),
+                  color: statusColor,
+                  fontSize: 9,
+                  fontWeight: 700,
+                  letterSpacing: "0.14em",
+                  textTransform: "uppercase",
+                  fontFamily: "'DM Sans',sans-serif",
+                  alignSelf: "flex-start",
+                }}
+                data-testid="text-detail-status"
+              >
+                {STATUS_LABELS[session.status] ?? session.status}
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            data-testid="button-close-detail"
+            style={{
+              background: "none", border: `1px solid ${C.seam}`, borderRadius: "50%",
+              width: 28, height: 28, display: "flex", alignItems: "center", justifyContent: "center",
+              cursor: "pointer", flexShrink: 0,
+            }}
+          >
+            <X style={{ width: 12, height: 12, color: C.t3 }} />
+          </button>
+        </div>
+
+        {/* Client name */}
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <Ic n="person" sz={13} col={C.t4} />
+          <span style={{ color: C.t2, fontSize: 13, fontWeight: 600 }} data-testid="text-detail-athlete">
+            {session.athleteDisplayName ?? "Athlete"}
+          </span>
+        </div>
+
+        {/* Date / duration */}
+        <div
+          style={{
+            background: C.ink3,
+            border: `1px solid ${C.seam}`,
+            borderRadius: 10,
+            padding: "10px 12px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 6,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <Calendar style={{ width: 13, height: 13, color: C.t3 }} />
+            <span style={{ fontSize: 13, color: C.t1, fontWeight: 600 }} data-testid="text-detail-date">
+              {date ? `${fmtDayLong(date)} · ${fmtTime(date)}` : "TBD"}
+            </span>
+          </div>
+          <span style={{ fontSize: 11, color: C.t4, paddingLeft: 19 }}>
+            {session.durationMinutes} minutes
+          </span>
+        </div>
+
+        {/* Location / meeting URL */}
+        {session.location && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <Label color={C.t5}>Location</Label>
+            <span style={{ fontSize: 13, color: C.t2, lineHeight: 1.4 }} data-testid="text-detail-location">
+              {session.location}
+            </span>
+          </div>
+        )}
+        {session.meetingUrl && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <Label color={C.t5}>Meeting Link</Label>
+            <span
+              style={{
+                fontSize: 12,
+                color: C.t3,
+                lineHeight: 1.4,
+                wordBreak: "break-all",
+                fontFamily: "monospace",
+              }}
+              data-testid="text-detail-meeting-url"
+            >
+              {session.meetingUrl}
+            </span>
+          </div>
+        )}
+
+        {/* Athlete note */}
+        {session.note && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <Label color={C.t5}>Note</Label>
+            <p style={{ fontSize: 13, color: C.t2, lineHeight: 1.5, fontStyle: "italic" }} data-testid="text-detail-note">
+              "{session.note}"
+            </p>
+          </div>
+        )}
+
+        {/* Coach private notes */}
+        {session.coachNotes && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <Label color={C.t5}>Private Notes</Label>
+            <p style={{ fontSize: 13, color: C.t2, lineHeight: 1.5 }} data-testid="text-detail-coach-notes">
+              {session.coachNotes}
+            </p>
+          </div>
+        )}
+
+        {/* Quick action links */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {session.meetingUrl && (
+            <a
+              href={session.meetingUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="link-join-meeting"
+              style={primaryLinkStyle(meta.color)}
+            >
+              <Video style={{ width: 14, height: 14 }} />
+              Join Meeting
+            </a>
+          )}
+          {mapsUrl && (
+            <a
+              href={mapsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="link-open-maps"
+              style={primaryLinkStyle(meta.color)}
+            >
+              <MapPin style={{ width: 14, height: 14 }} />
+              Open in Maps
+            </a>
+          )}
+        </div>
+
+        {/* Status actions */}
+        {!isTerminal && !rescheduling && (
+          <div style={{ display: "flex", gap: 8, marginTop: 4, flexWrap: "wrap" }}>
+            {!isPast && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setRescheduling(true)}
+                  data-testid="button-reschedule-event"
+                  style={secondaryBtnStyle(C.sapphire)}
+                >
+                  Reschedule
+                </button>
+                <button
+                  type="button"
+                  onClick={() => cancelMutation.mutate()}
+                  disabled={cancelMutation.isPending}
+                  data-testid="button-cancel-event"
+                  style={secondaryBtnStyle(C.crimson)}
+                >
+                  {cancelMutation.isPending ? <Dots size={5} color={C.crimson} /> : "Cancel"}
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => completeMutation.mutate()}
+              disabled={completeMutation.isPending}
+              data-testid="button-complete-event"
+              style={{ ...secondaryBtnStyle(C.emerald), flex: 1, minWidth: 130 }}
+            >
+              {completeMutation.isPending ? <Dots size={5} color={C.emerald} /> : "Mark Completed"}
+            </button>
+          </div>
+        )}
+
+        {/* Inline reschedule form */}
+        {!isTerminal && rescheduling && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 4 }}>
+            <Label color={C.t5}>New Date &amp; Time</Label>
+            <input
+              type="datetime-local"
+              value={newDate}
+              onChange={(e) => setNewDate(e.target.value)}
+              data-testid="input-reschedule-datetime"
+              style={{
+                background: C.ink3,
+                border: `1px solid ${C.seam}`,
+                borderRadius: 8,
+                color: C.t1,
+                padding: "10px 12px",
+                fontSize: 13,
+                fontFamily: "'DM Sans',sans-serif",
+                width: "100%",
+              }}
+            />
+            <div style={{ display: "flex", gap: 8 }}>
+              <button
+                type="button"
+                onClick={() => setRescheduling(false)}
+                data-testid="button-reschedule-cancel"
+                style={secondaryBtnStyle(C.t4)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const d = new Date(newDate);
+                  if (isNaN(d.getTime())) {
+                    toast({ title: "Invalid date", variant: "destructive" });
+                    return;
+                  }
+                  rescheduleMutation.mutate(d.toISOString());
+                }}
+                disabled={rescheduleMutation.isPending || !newDate}
+                data-testid="button-reschedule-save"
+                style={{ ...secondaryBtnStyle(C.sapphire), flex: 1 }}
+              >
+                {rescheduleMutation.isPending ? <Dots size={5} color={C.sapphire} /> : "Save"}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function primaryLinkStyle(color: string) {
+  return {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    padding: "10px 14px",
+    borderRadius: 8,
+    background: tint(color, 14),
+    color: color,
+    border: `1px solid ${tint(color, 30)}`,
+    fontSize: 13,
+    fontWeight: 600,
+    fontFamily: "'DM Sans',sans-serif",
+    textDecoration: "none",
+  } as const;
+}
+
+function secondaryBtnStyle(color: string) {
+  return {
+    flex: 1,
+    padding: "9px 12px",
+    borderRadius: 8,
+    background: tint(color, 10),
+    color: color,
+    border: `1px solid ${tint(color, 28)}`,
+    fontFamily: "'Rajdhani',sans-serif",
+    fontWeight: 700,
+    fontSize: 12,
+    letterSpacing: "0.08em",
+    textTransform: "uppercase",
+    cursor: "pointer",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+  } as const;
+}
+
+// ─── Create modal ───────────────────────────────────────────────────────────
+function CreateEventModal({
+  prefillDate,
+  onClose,
+}: {
+  prefillDate: Date | null;
+  onClose: () => void;
+}) {
+  const { toast } = useToast();
+  const clientsQ = useQuery<CoachClientRow[]>({ queryKey: ["/api/coach/clients"] });
+
+  const defaultDate = useMemo(() => {
+    const d = prefillDate ? new Date(prefillDate) : new Date();
+    // Default time: next round 30-min slot, but no earlier than 9 AM if prefill is today
+    if (sameDay(d, new Date())) {
+      const now = new Date();
+      d.setHours(now.getHours(), Math.ceil(now.getMinutes() / 30) * 30 % 60, 0, 0);
+      if (now.getMinutes() >= 30) d.setHours(d.getHours() + 1);
+    } else {
+      d.setHours(9, 0, 0, 0);
+    }
+    return d;
+  }, [prefillDate]);
+
+  const form = useForm<EventFormValues>({
+    resolver: zodResolver(eventFormSchema),
+    defaultValues: {
+      athleteUserId: "",
+      type: "checkin",
+      scheduledAt: toLocalInputValue(defaultDate),
+      durationMinutes: 60,
+      meetingUrl: "",
+      location: "",
+      note: "",
+    },
+  });
+
+  const watchedType = form.watch("type") as EventTypeKey;
+  const meta = EVENT_TYPES[watchedType];
+
+  const createMutation = useMutation({
+    mutationFn: async (values: EventFormValues) => {
+      const payload: Record<string, unknown> = {
+        athleteUserId: values.athleteUserId,
+        type: values.type,
+        scheduledAt: new Date(values.scheduledAt).toISOString(),
+        durationMinutes: values.durationMinutes,
+      };
+      if (meta.needsMeetingUrl && values.meetingUrl) payload.meetingUrl = values.meetingUrl;
+      if (meta.needsLocation && values.location) payload.location = values.location;
+      if (values.note) payload.note = values.note;
+      const res = await apiRequest("POST", "/api/coach/sessions", payload);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/sessions"] });
+      toast({ title: "Event scheduled", description: "The athlete has been notified." });
+      onClose();
+    },
+    onError: (e: Error) => {
+      toast({ title: "Could not schedule", description: e.message, variant: "destructive" });
+    },
+  });
+
+  function onSubmit(values: EventFormValues) {
+    createMutation.mutate(values);
+  }
+
+  const clients = clientsQ.data ?? [];
+
+  return (
+    <div
+      onClick={onClose}
+      data-testid="modal-create-event"
+      style={{
+        position: "fixed", inset: 0, zIndex: 800,
+        background: "rgba(0,0,0,0.75)",
+        backdropFilter: "blur(8px)",
+        display: "flex", alignItems: "flex-end", justifyContent: "center",
+        animation: "fadeIn 0.18s ease",
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="max-w-lg mx-auto"
+        style={{
+          width: "100%",
+          maxHeight: "94vh",
+          overflowY: "auto",
+          background: C.ink2,
+          borderTop: `1px solid ${C.seam}`,
+          borderTopLeftRadius: 16,
+          borderTopRightRadius: 16,
+          padding: 18,
+          animation: "slideInUp 0.24s cubic-bezier(.4,0,.2,1)",
+        }}
+      >
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+          <h2
+            style={{
+              fontFamily: "'Rajdhani',sans-serif",
+              fontWeight: 700,
+              fontSize: 20,
+              color: C.t1,
+              letterSpacing: "0.02em",
+              textTransform: "uppercase",
+            }}
+          >
+            New Event
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            data-testid="button-close-create"
+            style={{
+              background: "none", border: `1px solid ${C.seam}`, borderRadius: "50%",
+              width: 28, height: 28, display: "flex", alignItems: "center", justifyContent: "center",
+              cursor: "pointer",
+            }}
+          >
+            <X style={{ width: 12, height: 12, color: C.t3 }} />
+          </button>
+        </div>
+
+        <Form {...form}>
+          <form onSubmit={form.handleSubmit(onSubmit)} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            {/* Type picker */}
+            <FormField
+              control={form.control}
+              name="type"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel style={formLabelStyle()}>Event Type</FormLabel>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 6 }}>
+                    {(Object.entries(EVENT_TYPES) as [EventTypeKey, typeof EVENT_TYPES.checkin][]).map(([k, v]) => {
+                      const active = field.value === k;
+                      return (
+                        <button
+                          key={k}
+                          type="button"
+                          onClick={() => field.onChange(k)}
+                          data-testid={`button-type-${k}`}
+                          style={{
+                            padding: "10px 8px",
+                            borderRadius: 8,
+                            background: active ? tint(v.color, 14) : C.ink3,
+                            border: active ? `1px solid ${v.color}` : `1px solid ${C.seam}`,
+                            color: active ? v.color : C.t2,
+                            fontFamily: "'Rajdhani',sans-serif",
+                            fontWeight: 700,
+                            fontSize: 12,
+                            letterSpacing: "0.04em",
+                            textTransform: "uppercase",
+                            cursor: "pointer",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            gap: 6,
+                          }}
+                        >
+                          <span style={{ width: 6, height: 6, borderRadius: "50%", background: v.color }} />
+                          {v.short}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            {/* Athlete picker */}
+            <FormField
+              control={form.control}
+              name="athleteUserId"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel style={formLabelStyle()}>Client</FormLabel>
+                  <Select onValueChange={field.onChange} value={field.value}>
+                    <FormControl>
+                      <SelectTrigger data-testid="select-athlete">
+                        <SelectValue placeholder={clientsQ.isLoading ? "Loading…" : "Pick a client"} />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      {clients.length === 0 && !clientsQ.isLoading && (
+                        <SelectItem value="__empty__" disabled>No clients on roster</SelectItem>
+                      )}
+                      {clients.map((c) => {
+                        const name = c.displayName
+                          || [c.firstName, c.lastName].filter(Boolean).join(" ")
+                          || c.clientUserId;
+                        return (
+                          <SelectItem
+                            key={c.clientUserId}
+                            value={c.clientUserId}
+                            data-testid={`option-athlete-${c.clientUserId}`}
+                          >
+                            {name}
+                          </SelectItem>
+                        );
+                      })}
+                    </SelectContent>
+                  </Select>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            {/* Date / time */}
+            <FormField
+              control={form.control}
+              name="scheduledAt"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel style={formLabelStyle()}>Date & Time</FormLabel>
+                  <FormControl>
+                    <Input type="datetime-local" {...field} data-testid="input-scheduled-at" />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            {/* Duration */}
+            <FormField
+              control={form.control}
+              name="durationMinutes"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel style={formLabelStyle()}>Duration (minutes)</FormLabel>
+                  <FormControl>
+                    <Input type="number" min={5} max={480} step={5} {...field} data-testid="input-duration" />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            {/* Meeting URL (only for virtual types) */}
+            {meta.needsMeetingUrl && (
+              <FormField
+                control={form.control}
+                name="meetingUrl"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel style={formLabelStyle()}>Meeting Link</FormLabel>
+                    <FormControl>
+                      <Input
+                        type="url"
+                        placeholder="https://meet.google.com/…"
+                        {...field}
+                        data-testid="input-meeting-url"
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            )}
+
+            {/* Location (only for in-person) */}
+            {meta.needsLocation && (
+              <FormField
+                control={form.control}
+                name="location"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel style={formLabelStyle()}>Location</FormLabel>
+                    <FormControl>
+                      <Input placeholder="123 Main St, Studio B" {...field} data-testid="input-location" />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            )}
+
+            {/* Note */}
+            <FormField
+              control={form.control}
+              name="note"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel style={formLabelStyle()}>Note (optional)</FormLabel>
+                  <FormControl>
+                    <Textarea rows={2} placeholder="Anything the client should prep…" {...field} data-testid="input-note" />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            {/* Submit */}
+            <button
+              type="submit"
+              disabled={createMutation.isPending}
+              data-testid="button-submit-event"
+              style={{
+                background: C.volt,
+                color: C.ink,
+                border: "none",
+                borderRadius: 10,
+                padding: "12px 18px",
+                fontFamily: "'Rajdhani',sans-serif",
+                fontWeight: 700,
+                fontSize: 14,
+                letterSpacing: "0.08em",
+                textTransform: "uppercase",
+                cursor: createMutation.isPending ? "not-allowed" : "pointer",
+                opacity: createMutation.isPending ? 0.7 : 1,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 8,
+                marginTop: 4,
+              }}
+            >
+              {createMutation.isPending ? <Dots size={6} color={C.ink} /> : (
+                <>
+                  <Calendar style={{ width: 14, height: 14, strokeWidth: 2.2 }} />
+                  Schedule Event
+                </>
+              )}
+            </button>
+          </form>
+        </Form>
+      </div>
+    </div>
+  );
+}
+
+function formLabelStyle() {
+  return {
+    fontSize: 10,
+    fontWeight: 700,
+    letterSpacing: "0.16em",
+    textTransform: "uppercase" as const,
+    color: C.t4,
+    fontFamily: "'DM Sans',sans-serif",
+  };
+}

@@ -5199,14 +5199,27 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
     }
   });
 
-  // GET /api/coach/sessions — coach fetches all session requests enriched with athlete display name
+  // GET /api/coach/sessions — coach fetches sessions enriched with athlete display name.
+  // Optional query params `from` and `to` (ISO date strings) filter by scheduledAt range
+  // — used by the calendar view at /coach/schedule to fetch a month at a time.
   app.get("/api/coach/sessions", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
       const userProfile = await storage.getUserProfile(userId);
       if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
 
-      const sessions = await storage.getSessionsForCoach(userId);
+      const { from, to } = req.query;
+      let sessions;
+      if (typeof from === "string" && typeof to === "string") {
+        const fromDate = new Date(from);
+        const toDate = new Date(to);
+        if (isNaN(fromDate.getTime()) || isNaN(toDate.getTime())) {
+          return res.status(400).json({ message: "Invalid from/to date" });
+        }
+        sessions = await storage.getSessionsForCoachInRange(userId, fromDate, toDate);
+      } else {
+        sessions = await storage.getSessionsForCoach(userId);
+      }
 
       // Enrich with athlete display name
       const enriched = await Promise.all(
@@ -5220,6 +5233,105 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         })
       );
       res.json(enriched);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Reject anything that isn't an http(s) URL — guards against javascript:, data:, etc.
+  // being persisted and later rendered as a clickable Join Meeting link.
+  function safeMeetingUrl(raw: unknown): string | null {
+    if (typeof raw !== "string") return null;
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    try {
+      const u = new URL(trimmed);
+      if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+      return trimmed;
+    } catch {
+      return null;
+    }
+  }
+
+  // POST /api/coach/sessions — coach proactively schedules an event with an athlete on
+  // their roster. Used by the schedule manager at /coach/schedule. Unlike POST /api/sessions
+  // (athlete-initiated), the result starts as "confirmed" and skips the request flow.
+  app.post("/api/coach/sessions", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const userProfile = await storage.getUserProfile(userId);
+      if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+
+      const {
+        athleteUserId,
+        type,
+        scheduledAt,
+        durationMinutes,
+        meetingUrl,
+        location,
+        note,
+      } = req.body;
+
+      if (!athleteUserId) return res.status(400).json({ message: "athleteUserId is required" });
+      if (!scheduledAt) return res.status(400).json({ message: "scheduledAt is required" });
+      const date = new Date(scheduledAt);
+      if (isNaN(date.getTime())) return res.status(400).json({ message: "Invalid scheduledAt" });
+
+      const ALLOWED_TYPES = [
+        "checkin",
+        "virtual_training",
+        "inperson_training",
+        "onboarding",
+        "consultation",
+      ];
+      if (!type || !ALLOWED_TYPES.includes(type)) {
+        return res.status(400).json({ message: `type must be one of ${ALLOWED_TYPES.join(", ")}` });
+      }
+
+      // Verify the athlete is actually on this coach's roster.
+      const rel = await storage.getCoachClient(userId, athleteUserId);
+      if (!rel) return res.status(403).json({ message: "Athlete is not on your roster" });
+
+      const duration = typeof durationMinutes === "number" && durationMinutes > 0
+        ? Math.round(durationMinutes)
+        : 60;
+
+      const session = await storage.createCoachSession({
+        coachUserId: userId,
+        athleteUserId,
+        type,
+        status: "confirmed",
+        coachInitiated: true,
+        scheduledAt: date,
+        durationMinutes: duration,
+        meetingUrl: safeMeetingUrl(meetingUrl),
+        location: typeof location === "string" && location.trim() ? location.trim() : null,
+        note: typeof note === "string" && note.trim() ? note.trim() : null,
+      });
+
+      // Notify the athlete that their coach scheduled an event
+      try {
+        const coachProfile = await storage.getCoachProfile(userId);
+        const coachUser = await authStorage.getUser(userId);
+        const coachName = coachProfile?.businessName ||
+          (coachUser?.firstName ? `${coachUser.firstName} ${coachUser.lastName || ""}`.trim() : "Your coach");
+        const typeLabel: Record<string, string> = {
+          checkin: "check-in",
+          virtual_training: "virtual training session",
+          inperson_training: "in-person training session",
+          onboarding: "onboarding call",
+          consultation: "consultation",
+        };
+        await storage.createClientNotification({
+          userId: athleteUserId,
+          type: "session_scheduled",
+          message: `${coachName} scheduled a ${typeLabel[type]} with you for ${date.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.`,
+          link: "/sessions",
+          payload: { sessionId: session.id, type },
+        });
+      } catch { /* non-blocking */ }
+
+      res.json(session);
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }
@@ -5239,20 +5351,40 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       if (!existing) return res.status(404).json({ message: "Session not found" });
       if (existing.coachUserId !== userId) return res.status(403).json({ message: "Not your session" });
 
-      const { status, scheduledAt, durationMinutes, meetingUrl, note, coachNotes, athleteRecap } = req.body;
-      const allowed = ["confirmed", "declined", "completed"];
+      const { status, type, scheduledAt, durationMinutes, meetingUrl, location, note, coachNotes, athleteRecap } = req.body;
+      const allowed = ["confirmed", "declined", "completed", "cancelled"];
       if (status && !allowed.includes(status)) return res.status(400).json({ message: `status must be one of ${allowed.join(", ")}` });
+
+      const ALLOWED_TYPES = [
+        "online", "inperson",
+        "checkin", "virtual_training", "inperson_training",
+        "onboarding", "consultation",
+      ];
+      if (type && !ALLOWED_TYPES.includes(type)) {
+        return res.status(400).json({ message: `type must be one of ${ALLOWED_TYPES.join(", ")}` });
+      }
 
       const isCompleting = status === "completed" && existing.status !== "completed";
       const trimmedCoachNotes = typeof coachNotes === "string" ? coachNotes.trim() : undefined;
       const trimmedAthleteRecap = typeof athleteRecap === "string" ? athleteRecap.trim() : undefined;
       const sendingRecap = (isCompleting || !status) && trimmedAthleteRecap != null && trimmedAthleteRecap !== (existing.athleteRecap ?? "");
 
+      let parsedScheduledAt: Date | undefined;
+      if (scheduledAt) {
+        const d = new Date(scheduledAt);
+        if (isNaN(d.getTime())) return res.status(400).json({ message: "Invalid scheduledAt" });
+        parsedScheduledAt = d;
+      }
+
       const updated = await storage.updateCoachSession(id, {
         ...(status ? { status } : {}),
-        ...(scheduledAt ? { scheduledAt: new Date(scheduledAt) } : {}),
-        ...(durationMinutes ? { durationMinutes } : {}),
-        ...(meetingUrl !== undefined ? { meetingUrl } : {}),
+        ...(type ? { type } : {}),
+        ...(parsedScheduledAt ? { scheduledAt: parsedScheduledAt } : {}),
+        ...(typeof durationMinutes === "number" && durationMinutes > 0
+          ? { durationMinutes: Math.round(durationMinutes) }
+          : {}),
+        ...(meetingUrl !== undefined ? { meetingUrl: safeMeetingUrl(meetingUrl) } : {}),
+        ...(location !== undefined ? { location } : {}),
         ...(note !== undefined ? { note } : {}),
         ...(trimmedCoachNotes !== undefined ? { coachNotes: trimmedCoachNotes || null } : {}),
         ...(trimmedAthleteRecap !== undefined ? { athleteRecap: trimmedAthleteRecap || null } : {}),
@@ -5279,6 +5411,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
             confirmed: `${coachName} confirmed your session request.`,
             declined: `${coachName} declined your session request.`,
             completed: `${coachName} marked your session as completed.`,
+            cancelled: `${coachName} cancelled your scheduled session.`,
           };
           const msg = msgMap[status];
           if (msg) {

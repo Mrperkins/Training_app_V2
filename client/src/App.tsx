@@ -76,6 +76,7 @@ import AssessmentsPage from "@/pages/assessments";
 import CoachMigration from "@/pages/coach-migration";
 import MigrateLanding from "@/pages/migrate-landing";
 import CoachOnboarding from "@/pages/coach-onboarding";
+import CoachSchedulePage from "@/pages/coach-schedule";
 import { BrandingProvider } from "@/lib/branding";
 import { useEffect, ElementType, useState } from "react";
 import { CoachSlideMenu } from "@/components/coach-slide-menu";
@@ -137,6 +138,7 @@ function Router() {
       <Route path="/coach/form-audit" component={CoachFormAudits} />
       <Route path="/coach/form-audit/:id" component={CoachFormAudits} />
       <Route path="/coach/roster" component={CoachDashboard} />
+      <Route path="/coach/schedule" component={CoachSchedulePage} />
       <Route path="/coach/revenue" component={RevenuePage} />
       <Route path="/coach/settings" component={CoachSettings} />
       <Route path="/coach/profile" component={CoachProfilePage} />

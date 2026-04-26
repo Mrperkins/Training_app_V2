@@ -1273,21 +1273,30 @@ export const insertSavedCoachSchema = createInsertSchema(savedCoaches).omit({ id
 export type SavedCoach = typeof savedCoaches.$inferSelect;
 export type InsertSavedCoach = z.infer<typeof insertSavedCoachSchema>;
 
-// Session bookings: athletes request a live session with a coach.
-// Coaches confirm (setting date/time and optional meeting URL) or decline.
-// paymentStatus: "unpaid" (default) = not yet paid, "paid" = Stripe confirmed, "refunded" = refunded
+// Session/event bookings between coach and athlete.
+// Athletes can request a session, OR coaches can proactively schedule any of
+// the supported event types from /coach/schedule.
+// type: "online" | "inperson" (legacy, treated as virtual_training/inperson_training)
+//     | "virtual_training" | "inperson_training"
+//     | "checkin" | "onboarding" | "consultation"
+// status: "requested" (athlete-requested, awaiting coach) | "confirmed" | "declined" | "completed" | "cancelled"
+// paymentStatus: "unpaid" (default) | "paid" | "refunded"
+// coachInitiated: true if scheduled by the coach from /coach/schedule (skips
+//   the requested→confirmed dance and starts as "confirmed").
 export const coachSessions = pgTable("coach_sessions", {
   id: serial("id").primaryKey(),
   coachUserId: text("coach_user_id").notNull(),
   athleteUserId: text("athlete_user_id").notNull(),
-  type: text("type").notNull().default("online"), // online | inperson
-  status: text("status").notNull().default("requested"), // requested | confirmed | declined | completed | cancelled
+  type: text("type").notNull().default("online"),
+  status: text("status").notNull().default("requested"),
   note: text("note"),
   scheduledAt: timestamp("scheduled_at"),
   durationMinutes: integer("duration_minutes").notNull().default(60),
   meetingUrl: text("meeting_url"),
+  location: text("location"),
+  coachInitiated: boolean("coach_initiated").notNull().default(false),
   rateCents: integer("rate_cents"),
-  paymentStatus: text("payment_status").default("unpaid"), // "unpaid" | "paid" | "refunded"
+  paymentStatus: text("payment_status").default("unpaid"),
   stripeCheckoutSessionId: text("stripe_checkout_session_id"),
   stripePaymentIntentId: text("stripe_payment_intent_id"),
   coachNotes: text("coach_notes"),
