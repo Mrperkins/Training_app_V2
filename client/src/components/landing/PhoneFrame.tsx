@@ -14,6 +14,7 @@ export function PhoneFrame({ children, label }: { children: ReactNode; label?: s
         padding: 8,
         boxShadow: "0 30px 60px rgba(0,0,0,0.45), 0 1px 0 rgba(255,255,255,0.04) inset",
         position: "relative",
+        overflow: "hidden",
       }}
       data-testid={`phone-frame-${(label ?? "screen").toLowerCase()}`}
     >
