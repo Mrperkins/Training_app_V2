@@ -440,13 +440,13 @@ export async function registerRoutes(
       const exercises = await storage.getExercises();
       const exMap = new Map(exercises.map(e => [e.id, e]));
 
-      // Aggregate by exerciseId — track setsCompleted/Total, bestWeight, bestReps, isSessionPR
+      // Aggregate by exerciseId — spec-mandated field names: exerciseName, muscleGroup,
+      // setsCompleted, setsTotal, bestWeight, bestReps, isSessionPR
       type ExerciseSummaryItem = {
-        exerciseId: number; name: string; muscleGroup: string;
+        exerciseId: number; exerciseName: string; muscleGroup: string;
         setsCompleted: number; setsTotal: number;
         bestWeight: number; bestReps: number; isSessionPR: boolean;
         volume: number;
-        sets: { setNumber: number; weight: number; reps: number; rpe: number }[];
       };
       const byExercise = new Map<number, ExerciseSummaryItem>();
       for (const s of setLogs) {
@@ -454,9 +454,9 @@ export async function registerRoutes(
         if (!ex) continue;
         if (!byExercise.has(s.exerciseId)) {
           byExercise.set(s.exerciseId, {
-            exerciseId: s.exerciseId, name: ex.name, muscleGroup: ex.muscleGroup,
+            exerciseId: s.exerciseId, exerciseName: ex.name, muscleGroup: ex.muscleGroup,
             setsCompleted: 0, setsTotal: 0, bestWeight: 0, bestReps: 0,
-            isSessionPR: false, volume: 0, sets: [],
+            isSessionPR: false, volume: 0,
           });
         }
         const entry = byExercise.get(s.exerciseId)!;
@@ -468,23 +468,22 @@ export async function registerRoutes(
           if (w > entry.bestWeight || (w === entry.bestWeight && r > entry.bestReps)) {
             entry.bestWeight = w; entry.bestReps = r;
           }
-          entry.sets.push({ setNumber: s.setNumber, weight: w, reps: r, rpe: s.rpe ?? 0 });
         }
       }
 
-      // Volume by muscle group — include % of session total
+      // Volume by muscle group — spec requires sorted array of { muscleGroup, volumeLbs, percent }
       const muscleVolumeRaw: Record<string, number> = {};
       for (const e of byExercise.values()) {
         muscleVolumeRaw[e.muscleGroup] = (muscleVolumeRaw[e.muscleGroup] || 0) + e.volume;
       }
       const sessionVolumeTotal = Object.values(muscleVolumeRaw).reduce((s, v) => s + v, 0);
-      const volumeByMuscleGroup: Record<string, { volume: number; pct: number }> = {};
-      for (const [m, v] of Object.entries(muscleVolumeRaw)) {
-        volumeByMuscleGroup[m] = {
-          volume: Math.round(v),
-          pct: sessionVolumeTotal > 0 ? Math.round((v / sessionVolumeTotal) * 100) : 0,
-        };
-      }
+      const volumeByMuscleGroup = Object.entries(muscleVolumeRaw)
+        .map(([muscleGroup, vol]) => ({
+          muscleGroup,
+          volumeLbs: Math.round(vol),
+          percent: sessionVolumeTotal > 0 ? Math.round((vol / sessionVolumeTotal) * 100) : 0,
+        }))
+        .sort((a, b) => b.volumeLbs - a.volumeLbs);
 
       // PR detection vs all prior logs
       const allLogs = await storage.getAllWorkoutLogs(userId);
@@ -499,25 +498,25 @@ export async function registerRoutes(
             if (ps.exerciseId === e.exerciseId && (ps.weight ?? 0) > histMax) histMax = ps.weight ?? 0;
           }
         }
-        if (e.bestWeight > histMax) { e.isSessionPR = true; prExercises.push(e.name); }
+        if (e.bestWeight > histMax) { e.isSessionPR = true; prExercises.push(e.exerciseName); }
       }
 
       // Session-wide sets count
       const setsCompleted = setLogs.filter(s => s.completed).length;
       const setsTotal = setLogs.length;
 
-      // Previous session (same programWorkoutId)
+      // Previous session (same programWorkoutId) — spec field name: previousSession
       const prevSameWorkout = allLogs
         .filter(l => l.id !== id && l.programWorkoutId === log.programWorkoutId && l.completedAt)
         .sort((a, b) => new Date(b.completedAt!).getTime() - new Date(a.completedAt!).getTime())[0];
 
-      let prevSummary: {
+      let previousSession: {
         totalVolume: number; setsCompleted: number; duration: number | null; completedAt: string;
       } | null = null;
       if (prevSameWorkout) {
         const prevSets = await storage.getSetLogs(prevSameWorkout.id);
         const prevCompleted = prevSets.filter(s => s.completed);
-        prevSummary = {
+        previousSession = {
           totalVolume: Math.round(prevCompleted.reduce((sum, s) => sum + (s.weight ?? 0) * (s.reps ?? 0), 0)),
           setsCompleted: prevCompleted.length,
           duration: prevSameWorkout.duration ?? null,
@@ -531,9 +530,8 @@ export async function registerRoutes(
         setsCompleted,
         setsTotal,
         volumeByMuscleGroup,
-        muscleVolume: muscleVolumeRaw,
         prExercises,
-        prevSummary,
+        previousSession,
       });
     } catch (e: any) {
       console.error("workout summary error:", e);
