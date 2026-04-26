@@ -112,10 +112,6 @@ export default function AffiliateProgramPage() {
       <section style={{ position: "relative", padding: "100px 28px 80px", textAlign: "center", overflow: "hidden", background: "linear-gradient(180deg,#000,#030200)" }}>
         <div style={{ position: "absolute", top: "40%", left: "50%", transform: "translateX(-50%)", width: 700, height: 300, background: "radial-gradient(ellipse,rgba(200,255,0,0.06),transparent 70%)", pointerEvents: "none" }} />
         <div style={{ position: "relative", zIndex: 1, maxWidth: 680, margin: "0 auto", animation: "afadeUp .7s cubic-bezier(.4,0,.2,1)" }}>
-          <div style={{ display: "inline-flex", alignItems: "center", gap: 8, marginBottom: 20, background: "rgba(200,255,0,0.07)", border: "1px solid rgba(200,255,0,0.17)", borderRadius: 999, padding: "4px 14px" }}>
-            <div style={{ width: 5, height: 5, borderRadius: 3, background: "#C8FF00" }} />
-            <span style={{ color: "#C8FF00", fontSize: 10, fontWeight: 700, letterSpacing: 2.5, textTransform: "uppercase" }}>Affiliate Program · Open Now</span>
-          </div>
           <h1 style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: "clamp(48px,10vw,88px)", fontWeight: 700, letterSpacing: -2, lineHeight: 0.88, color: "#fff", marginBottom: 18 }}>
             REFER ONCE.<br /><span className="avt">EARN FOREVER.</span>
           </h1>
