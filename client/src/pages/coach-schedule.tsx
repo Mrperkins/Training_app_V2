@@ -532,24 +532,45 @@ function CalendarGrid({
               >
                 {d.getDate()}
               </span>
-              {/* Event dots */}
+              {/* Event chips — color-coded bars per event */}
               {events.length > 0 && (
-                <div style={{ display: "flex", gap: 2, marginTop: 1, flexWrap: "wrap", justifyContent: "center", maxWidth: "100%" }}>
-                  {events.slice(0, 3).map((e) => {
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 1,
+                    marginTop: 2,
+                    width: "100%",
+                    paddingLeft: 2,
+                    paddingRight: 2,
+                  }}
+                >
+                  {events.slice(0, 2).map((e) => {
                     const meta = EVENT_TYPES[normalizeType(e.type)];
                     return (
                       <span
                         key={e.id}
                         style={{
-                          width: 5, height: 5, borderRadius: "50%",
+                          display: "block",
+                          height: 4,
+                          borderRadius: 2,
                           background: meta.color,
+                          width: "100%",
                         }}
                       />
                     );
                   })}
-                  {events.length > 3 && (
-                    <span style={{ fontSize: 8, color: C.t4, lineHeight: 1, marginTop: -1 }}>
-                      +{events.length - 3}
+                  {events.length > 2 && (
+                    <span
+                      style={{
+                        fontSize: 8,
+                        color: C.t4,
+                        lineHeight: 1,
+                        textAlign: "center",
+                        marginTop: 1,
+                      }}
+                    >
+                      +{events.length - 2} more
                     </span>
                   )}
                 </div>
@@ -745,7 +766,7 @@ function AgendaList({
           fontSize: 13,
         }}
       >
-        No events scheduled this month.
+        Nothing scheduled this week — schedule something.
       </div>
     );
   }
