@@ -404,7 +404,139 @@ interface WorkoutSummaryData {
   } | null;
 }
 
-function WorkoutBreakdownPanel({ workoutLogId }: { workoutLogId: number }) {
+interface ExerciseHistorySet {
+  setNumber: number;
+  weight: number;
+  reps: number;
+  rpe: number | null;
+  isPR: boolean;
+}
+
+interface ExerciseHistorySession {
+  workoutLogId: number;
+  date: string | null;
+  sets: ExerciseHistorySet[];
+}
+
+interface ExerciseHistoryData {
+  exerciseName: string;
+  sessions: ExerciseHistorySession[];
+}
+
+function ExerciseHistoryModal({
+  clientId,
+  exerciseId,
+  exerciseName,
+  onClose,
+}: {
+  clientId: string;
+  exerciseId: number;
+  exerciseName: string;
+  onClose: () => void;
+}) {
+  const { data, isLoading, error } = useQuery<ExerciseHistoryData>({
+    queryKey: ["/api/coach/clients", clientId, "exercises", exerciseId, "history"],
+    queryFn: async () => {
+      const res = await fetch(`/api/coach/clients/${clientId}/exercises/${exerciseId}/history`, { credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+  });
+
+  const formatDate = (iso: string | null) => {
+    if (!iso) return "—";
+    return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent
+        style={{ background: C.ink, border: `1px solid ${C.seam}`, maxWidth: 520, maxHeight: "80vh", overflowY: "auto" }}
+        data-testid={`modal-exercise-history-${exerciseId}`}
+      >
+        <DialogHeader>
+          <DialogTitle style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 18, fontWeight: 700, letterSpacing: "0.04em" }}>
+            {exerciseName}
+          </DialogTitle>
+          <p className="text-[11px]" style={{ color: C.t4 }}>Set-by-set history · last 10 sessions</p>
+        </DialogHeader>
+
+        {isLoading && (
+          <div className="space-y-3 pt-2" data-testid={`history-loading-${exerciseId}`}>
+            {[1, 2, 3].map(i => (
+              <div key={i} className="space-y-1.5">
+                <div className="h-3 rounded" style={{ background: C.seam, width: "40%" }} />
+                <div className="h-2.5 rounded" style={{ background: C.seam, width: "80%" }} />
+                <div className="h-2.5 rounded" style={{ background: C.seam, width: "70%" }} />
+              </div>
+            ))}
+          </div>
+        )}
+
+        {error && (
+          <p className="text-[11px] text-center py-4" style={{ color: C.crimson }} data-testid={`history-error-${exerciseId}`}>
+            Could not load history.
+          </p>
+        )}
+
+        {data && data.sessions.length === 0 && (
+          <p className="text-[11px] text-center py-6" style={{ color: C.t4 }} data-testid={`history-empty-${exerciseId}`}>
+            No logged sets found for this exercise.
+          </p>
+        )}
+
+        {data && data.sessions.length > 0 && (
+          <div className="space-y-4 pt-1" data-testid={`history-sessions-${exerciseId}`}>
+            {data.sessions.map((session) => (
+              <div key={session.workoutLogId} data-testid={`history-session-${session.workoutLogId}`}>
+                <p className="text-[10px] font-bold uppercase tracking-widest mb-1.5" style={{ color: C.t4 }}>
+                  {formatDate(session.date)}
+                </p>
+                <div className="space-y-1">
+                  {session.sets.map((s) => (
+                    <div
+                      key={s.setNumber}
+                      className="flex items-center justify-between text-[11px]"
+                      style={{
+                        background: s.isPR ? `color-mix(in srgb, ${C.volt} 8%, transparent)` : "transparent",
+                        borderRadius: 4,
+                        padding: "2px 6px",
+                        border: s.isPR ? `1px solid color-mix(in srgb, ${C.volt} 25%, transparent)` : "1px solid transparent",
+                      }}
+                      data-testid={`history-set-${session.workoutLogId}-${s.setNumber}`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="tabular-nums" style={{ color: C.t4, width: 18 }}>S{s.setNumber}</span>
+                        <span className="tabular-nums font-semibold" style={{ color: C.t1 }}>
+                          {s.weight > 0 ? `${s.weight} lbs` : "BW"} × {s.reps}
+                        </span>
+                        {s.rpe != null && (
+                          <span className="tabular-nums" style={{ color: C.t4 }}>RPE {s.rpe}</span>
+                        )}
+                      </div>
+                      {s.isPR && (
+                        <span
+                          style={{ background: `color-mix(in srgb, ${C.volt} 20%, transparent)`, color: C.volt, borderRadius: 3, padding: "1px 5px", fontSize: 8, fontWeight: 800, letterSpacing: "0.07em", textTransform: "uppercase" }}
+                          data-testid={`badge-pr-set-${session.workoutLogId}-${s.setNumber}`}
+                        >
+                          PR
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function WorkoutBreakdownPanel({ workoutLogId, clientId }: { workoutLogId: number; clientId: string }) {
+  const [historyExercise, setHistoryExercise] = useState<{ id: number; name: string } | null>(null);
+
   const { data, isLoading, error } = useQuery<WorkoutSummaryData>({
     queryKey: ["/api/workout-logs", workoutLogId, "summary"],
     queryFn: async () => {
@@ -472,9 +604,17 @@ function WorkoutBreakdownPanel({ workoutLogId }: { workoutLogId: number }) {
       )}
 
       {completedExercises.length > 0 && (
-        <div className="space-y-1 pl-6" data-testid={`table-exercises-${workoutLogId}`}>
+        <div className="space-y-0.5 pl-6" data-testid={`table-exercises-${workoutLogId}`}>
           {completedExercises.map(ex => (
-            <div key={ex.exerciseId} className="flex items-start justify-between gap-2 text-[11px]" data-testid={`row-exercise-${workoutLogId}-${ex.exerciseId}`}>
+            <button
+              key={ex.exerciseId}
+              onClick={() => setHistoryExercise({ id: ex.exerciseId, name: ex.exerciseName })}
+              className="w-full flex items-start justify-between gap-2 text-[11px] text-left rounded-md px-2 py-1 -mx-2 transition-colors"
+              style={{ background: "transparent", border: "none", cursor: "pointer" }}
+              onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = C.ink3; }}
+              onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = "transparent"; }}
+              data-testid={`row-exercise-${workoutLogId}-${ex.exerciseId}`}
+            >
               <div className="flex items-center gap-1.5 min-w-0 flex-1">
                 <span className="font-medium truncate" style={{ color: C.t2 }}>{ex.exerciseName}</span>
                 {ex.isSessionPR && (
@@ -489,9 +629,18 @@ function WorkoutBreakdownPanel({ workoutLogId }: { workoutLogId: number }) {
                   {ex.bestWeight > 0 ? `${ex.bestWeight} lbs` : "BW"} × {ex.bestReps}
                 </span>
               </div>
-            </div>
+            </button>
           ))}
         </div>
+      )}
+
+      {historyExercise && (
+        <ExerciseHistoryModal
+          clientId={clientId}
+          exerciseId={historyExercise.id}
+          exerciseName={historyExercise.name}
+          onClose={() => setHistoryExercise(null)}
+        />
       )}
 
       {data.volumeByMuscleGroup.length > 0 && (
@@ -1140,7 +1289,7 @@ export default function CoachClientDetail() {
                         )}
                       </div>
                     )}
-                    {isExpanded && <WorkoutBreakdownPanel workoutLogId={w.id} />}
+                    {isExpanded && <WorkoutBreakdownPanel workoutLogId={w.id} clientId={clientId} />}
                     {w.notes && <p className="text-[10px] text-[var(--t4)] pl-6 italic">{w.notes}</p>}
                   </div>
                 </div>

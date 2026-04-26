@@ -5858,6 +5858,87 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
     }
   });
 
+  app.get("/api/coach/clients/:clientId/exercises/:exerciseId/history", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const coachProfile = await storage.getUserProfile(coachId);
+      if (coachProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const rel = await storage.getCoachClient(coachId, req.params.clientId);
+      if (!rel) return res.status(403).json({ message: "Client not in your roster" });
+
+      const clientId = req.params.clientId;
+      const exerciseId = Number(req.params.exerciseId);
+      if (isNaN(exerciseId)) return res.status(400).json({ message: "Invalid exerciseId" });
+
+      const exercise = await storage.getExercise(exerciseId);
+      if (!exercise) return res.status(404).json({ message: "Exercise not found" });
+
+      const allLogs = await storage.getAllWorkoutLogs(clientId);
+      if (allLogs.length === 0) {
+        return res.json({ exerciseName: exercise.name, sessions: [] });
+      }
+
+      const logDateMap = new Map<number, string>(allLogs.map(l => [l.id, l.completedAt ? l.completedAt.toISOString() : ""]));
+      const recentLogIds = allLogs.slice(0, 100).map(l => l.id);
+
+      const allSets = await storage.getSetLogsByWorkoutLogIds(exerciseId, recentLogIds);
+      if (allSets.length === 0) {
+        return res.json({ exerciseName: exercise.name, sessions: [] });
+      }
+
+      const sessionMap = new Map<number, typeof allSets>();
+      for (const s of allSets) {
+        const arr = sessionMap.get(s.workoutLogId) || [];
+        arr.push(s);
+        sessionMap.set(s.workoutLogId, arr);
+      }
+
+      let globalMaxWeight = 0;
+      let globalMaxRepsAtMaxWeight = 0;
+      for (const s of allSets) {
+        const w = s.weight ?? 0;
+        const r = s.reps ?? 0;
+        if (w > globalMaxWeight || (w === globalMaxWeight && r > globalMaxRepsAtMaxWeight)) {
+          globalMaxWeight = w;
+          globalMaxRepsAtMaxWeight = r;
+        }
+      }
+      const globalMaxBW = allSets.filter(s => !s.weight || s.weight === 0).reduce((mx, s) => Math.max(mx, s.reps ?? 0), 0);
+
+      const sessions = Array.from(sessionMap.entries())
+        .sort((a, b) => {
+          const da = logDateMap.get(a[0]) || "";
+          const db2 = logDateMap.get(b[0]) || "";
+          return db2.localeCompare(da);
+        })
+        .slice(0, 10)
+        .map(([workoutLogId, sets]) => {
+          const date = logDateMap.get(workoutLogId) || null;
+          const sortedSets = sets.sort((a, b) => a.setNumber - b.setNumber).map(s => {
+            const w = s.weight ?? 0;
+            const r = s.reps ?? 0;
+            const isBW = w === 0;
+            const isPR = isBW
+              ? r > 0 && r >= globalMaxBW && globalMaxBW > 0
+              : w > 0 && w >= globalMaxWeight && r >= globalMaxRepsAtMaxWeight;
+            return {
+              setNumber: s.setNumber,
+              weight: w,
+              reps: r,
+              rpe: s.rpe ?? null,
+              isPR,
+            };
+          });
+          return { workoutLogId, date, sets: sortedSets };
+        });
+
+      return res.json({ exerciseName: exercise.name, sessions });
+    } catch (e: any) {
+      console.error(e);
+      return res.status(500).json({ message: e.message });
+    }
+  });
+
   app.post("/api/coach/clients/:clientId/assignments", isAuthenticated, async (req, res) => {
     try {
       const coachId = getUserId(req);

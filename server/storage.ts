@@ -122,6 +122,7 @@ export interface IStorage {
   updateSetLog(id: number, data: Partial<SetLog>): Promise<SetLog>;
   getLastSetLogs(exerciseId: number, userId: string): Promise<SetLog[]>;
   getExerciseSetHistory(exerciseId: number, userId: string): Promise<SetLog[]>;
+  getSetLogsByWorkoutLogIds(exerciseId: number, workoutLogIds: number[]): Promise<SetLog[]>;
 
   getBodyCompositionEntries(userId: string): Promise<BodyComposition[]>;
   createBodyComposition(entry: InsertBodyComposition): Promise<BodyComposition>;
@@ -612,6 +613,13 @@ export class DatabaseStorage implements IStorage {
       .where(and(eq(setLogs.exerciseId, exerciseId), eq(setLogs.completed, true), inArray(setLogs.workoutLogId, workoutLogIds)))
       .orderBy(desc(setLogs.id))
       .limit(50);
+  }
+
+  async getSetLogsByWorkoutLogIds(exerciseId: number, workoutLogIds: number[]): Promise<SetLog[]> {
+    if (workoutLogIds.length === 0) return [];
+    return db.select().from(setLogs)
+      .where(and(eq(setLogs.exerciseId, exerciseId), eq(setLogs.completed, true), inArray(setLogs.workoutLogId, workoutLogIds)))
+      .orderBy(desc(setLogs.workoutLogId), setLogs.setNumber);
   }
 
   async getBodyCompositionEntries(userId: string): Promise<BodyComposition[]> {
