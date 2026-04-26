@@ -833,23 +833,30 @@ function SessionDetailModal({
     onError: (e: Error) => toast({ title: "Could not complete", description: e.message, variant: "destructive" }),
   });
 
-  const [rescheduling, setRescheduling] = useState(false);
-  const [newDate, setNewDate] = useState(() => {
+  const [editing, setEditing] = useState(false);
+  const initialDate = useMemo(() => {
     if (!date) return "";
     const pad = (n: number) => String(n).padStart(2, "0");
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  }, [date]);
+  const [editForm, setEditForm] = useState({
+    scheduledAt: initialDate,
+    durationMinutes: String(session.durationMinutes ?? 60),
+    meetingUrl: session.meetingUrl ?? "",
+    location: session.location ?? "",
+    note: session.note ?? "",
   });
 
-  const rescheduleMutation = useMutation({
-    mutationFn: (iso: string) =>
-      apiRequest("PATCH", `/api/coach/sessions/${session.id}`, { scheduledAt: iso }),
+  const editMutation = useMutation({
+    mutationFn: (payload: Record<string, unknown>) =>
+      apiRequest("PATCH", `/api/coach/sessions/${session.id}`, payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/coach/sessions"] });
-      toast({ title: "Event rescheduled" });
-      setRescheduling(false);
+      toast({ title: "Event updated" });
+      setEditing(false);
       onClose();
     },
-    onError: (e: Error) => toast({ title: "Could not reschedule", description: e.message, variant: "destructive" }),
+    onError: (e: Error) => toast({ title: "Could not save", description: e.message, variant: "destructive" }),
   });
 
   const [editingNotes, setEditingNotes] = useState(false);
@@ -1184,17 +1191,26 @@ function SessionDetailModal({
         </div>
 
         {/* Status actions */}
-        {!isTerminal && !rescheduling && (
+        {!isTerminal && !editing && (
           <div style={{ display: "flex", gap: 8, marginTop: 4, flexWrap: "wrap" }}>
             {!isPast && (
               <>
                 <button
                   type="button"
-                  onClick={() => setRescheduling(true)}
-                  data-testid="button-reschedule-event"
+                  onClick={() => {
+                    setEditForm({
+                      scheduledAt: initialDate,
+                      durationMinutes: String(session.durationMinutes ?? 60),
+                      meetingUrl: session.meetingUrl ?? "",
+                      location: session.location ?? "",
+                      note: session.note ?? "",
+                    });
+                    setEditing(true);
+                  }}
+                  data-testid="button-edit-event"
                   style={secondaryBtnStyle(C.sapphire)}
                 >
-                  Reschedule
+                  Edit Event
                 </button>
                 <button
                   type="button"
@@ -1219,31 +1235,72 @@ function SessionDetailModal({
           </div>
         )}
 
-        {/* Inline reschedule form */}
-        {!isTerminal && rescheduling && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 4 }}>
-            <Label color={C.t5}>New Date &amp; Time</Label>
-            <input
-              type="datetime-local"
-              value={newDate}
-              onChange={(e) => setNewDate(e.target.value)}
-              data-testid="input-reschedule-datetime"
-              style={{
-                background: C.ink3,
-                border: `1px solid ${C.seam}`,
-                borderRadius: 8,
-                color: C.t1,
-                padding: "10px 12px",
-                fontSize: 13,
-                fontFamily: "'DM Sans',sans-serif",
-                width: "100%",
-              }}
-            />
+        {/* Inline edit form — date, duration, meeting URL, location, note */}
+        {!isTerminal && editing && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 4 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <Label color={C.t5}>Date &amp; Time</Label>
+              <input
+                type="datetime-local"
+                value={editForm.scheduledAt}
+                onChange={(e) => setEditForm({ ...editForm, scheduledAt: e.target.value })}
+                data-testid="input-edit-datetime"
+                style={editInputStyle()}
+              />
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <Label color={C.t5}>Duration (minutes)</Label>
+              <input
+                type="number"
+                min={5}
+                step={5}
+                value={editForm.durationMinutes}
+                onChange={(e) => setEditForm({ ...editForm, durationMinutes: e.target.value })}
+                data-testid="input-edit-duration"
+                style={editInputStyle()}
+              />
+            </div>
+            {meta.needsMeetingUrl && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <Label color={C.t5}>Meeting Link</Label>
+                <input
+                  type="url"
+                  placeholder="https://…"
+                  value={editForm.meetingUrl}
+                  onChange={(e) => setEditForm({ ...editForm, meetingUrl: e.target.value })}
+                  data-testid="input-edit-meeting-url"
+                  style={editInputStyle()}
+                />
+              </div>
+            )}
+            {meta.needsLocation && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <Label color={C.t5}>Location</Label>
+                <input
+                  type="text"
+                  placeholder="Address or venue"
+                  value={editForm.location}
+                  onChange={(e) => setEditForm({ ...editForm, location: e.target.value })}
+                  data-testid="input-edit-location"
+                  style={editInputStyle()}
+                />
+              </div>
+            )}
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <Label color={C.t5}>Note (visible to athlete)</Label>
+              <textarea
+                value={editForm.note}
+                onChange={(e) => setEditForm({ ...editForm, note: e.target.value })}
+                rows={2}
+                data-testid="input-edit-note"
+                style={{ ...editInputStyle(), resize: "vertical", lineHeight: 1.45 }}
+              />
+            </div>
             <div style={{ display: "flex", gap: 8 }}>
               <button
                 type="button"
-                onClick={() => setRescheduling(false)}
-                data-testid="button-reschedule-cancel"
+                onClick={() => setEditing(false)}
+                data-testid="button-edit-event-cancel"
                 style={secondaryBtnStyle(C.t4)}
               >
                 Cancel
@@ -1251,18 +1308,29 @@ function SessionDetailModal({
               <button
                 type="button"
                 onClick={() => {
-                  const d = new Date(newDate);
+                  const d = new Date(editForm.scheduledAt);
                   if (isNaN(d.getTime())) {
                     toast({ title: "Invalid date", variant: "destructive" });
                     return;
                   }
-                  rescheduleMutation.mutate(d.toISOString());
+                  const dur = parseInt(editForm.durationMinutes, 10);
+                  if (!Number.isFinite(dur) || dur <= 0) {
+                    toast({ title: "Invalid duration", variant: "destructive" });
+                    return;
+                  }
+                  editMutation.mutate({
+                    scheduledAt: d.toISOString(),
+                    durationMinutes: dur,
+                    meetingUrl: editForm.meetingUrl,
+                    location: editForm.location,
+                    note: editForm.note,
+                  });
                 }}
-                disabled={rescheduleMutation.isPending || !newDate}
-                data-testid="button-reschedule-save"
+                disabled={editMutation.isPending}
+                data-testid="button-edit-event-save"
                 style={{ ...secondaryBtnStyle(C.sapphire), flex: 1 }}
               >
-                {rescheduleMutation.isPending ? <Dots size={5} color={C.sapphire} /> : "Save"}
+                {editMutation.isPending ? <Dots size={5} color={C.sapphire} /> : "Save Changes"}
               </button>
             </div>
           </div>
@@ -1288,6 +1356,20 @@ function primaryLinkStyle(color: string) {
     fontFamily: "'DM Sans',sans-serif",
     textDecoration: "none",
   } as const;
+}
+
+function editInputStyle(): React.CSSProperties {
+  return {
+    background: C.ink3,
+    border: `1px solid ${C.seam}`,
+    borderRadius: 8,
+    color: C.t1,
+    padding: "10px 12px",
+    fontSize: 13,
+    fontFamily: "'DM Sans',sans-serif",
+    width: "100%",
+    outline: "none",
+  };
 }
 
 function secondaryBtnStyle(color: string) {
