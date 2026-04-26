@@ -20,6 +20,7 @@ export function PhoneFrame({ children, label }: { children: ReactNode; label?: s
     >
       <div
         style={{
+          position: "relative",
           width: "100%",
           height: "100%",
           background: C.void,
@@ -27,7 +28,6 @@ export function PhoneFrame({ children, label }: { children: ReactNode; label?: s
           overflow: "hidden",
           display: "flex",
           flexDirection: "column",
-          boxShadow: "inset 0 0 0 1px #000, inset 0 0 0 2px rgba(255,255,255,0.04), inset 0 2px 6px rgba(0,0,0,0.65), inset 0 -1px 2px rgba(0,0,0,0.5), inset 0 0 18px rgba(0,0,0,0.55)",
         }}
       >
         <div
@@ -43,6 +43,16 @@ export function PhoneFrame({ children, label }: { children: ReactNode; label?: s
           <div style={{ width: 80, height: 16, background: C.ink, borderRadius: 12 }} />
         </div>
         <div style={{ flex: 1, padding: 14, overflow: "hidden", color: C.t1 }}>{children}</div>
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            borderRadius: 28,
+            pointerEvents: "none",
+            zIndex: 50,
+            boxShadow: "inset 0 0 0 2px #000, inset 0 0 0 3px rgba(60,60,62,0.9), inset 0 0 0 4px rgba(255,255,255,0.06), inset 0 4px 14px rgba(0,0,0,0.95), inset 0 -3px 10px rgba(0,0,0,0.8), inset 0 0 36px rgba(0,0,0,0.85)",
+          }}
+        />
       </div>
     </div>
   );

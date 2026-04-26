@@ -56,12 +56,12 @@ const SCREEN_R = BEVEL - FRAME;
 
 const Phone = ({ children, style: sx = {} }: { children: React.ReactNode; style?: React.CSSProperties }) => (
   <div style={{ width: PHONE_W, height: PHONE_H, flexShrink: 0, position: "relative", ...sx }}>
-    <div style={{ position: "absolute", inset: 0, borderRadius: BEVEL, background: "linear-gradient(155deg,#4a4a4c 0%,#1c1c1e 40%,#2e2e30 100%)", boxShadow: "0 0 0 1px rgba(255,255,255,0.07), 0 28px 56px rgba(0,0,0,0.8), 0 8px 16px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.09)" }} />
+    <div style={{ position: "absolute", inset: 0, borderRadius: BEVEL, background: "linear-gradient(155deg,#4a4a4c 0%,#1c1c1e 40%,#2e2e30 100%)", boxShadow: "0 0 0 1px rgba(255,255,255,0.07), 0 28px 56px rgba(0,0,0,0.8), 0 8px 16px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.09), inset 0 0 0 6px transparent, inset 0 0 8px 6px rgba(0,0,0,0.55)" }} />
     <div style={{ position: "absolute", left: -2, top: 88,  width: 2, height: 24, background: "#2a2a2c", borderRadius: "2px 0 0 2px" }} />
     <div style={{ position: "absolute", left: -2, top: 124, width: 2, height: 44, background: "#2a2a2c", borderRadius: "2px 0 0 2px" }} />
     <div style={{ position: "absolute", left: -2, top: 178, width: 2, height: 44, background: "#2a2a2c", borderRadius: "2px 0 0 2px" }} />
     <div style={{ position: "absolute", right: -2, top: 138, width: 2, height: 62, background: "#2a2a2c", borderRadius: "0 2px 2px 0" }} />
-    <div style={{ position: "absolute", top: FRAME, left: FRAME, right: FRAME, bottom: FRAME, borderRadius: SCREEN_R, background: "#080808", overflow: "hidden", boxShadow: "inset 0 0 0 1px #000, inset 0 0 0 2px rgba(255,255,255,0.04), inset 0 2px 6px rgba(0,0,0,0.65), inset 0 -1px 2px rgba(0,0,0,0.5), inset 0 0 18px rgba(0,0,0,0.55)" }}>
+    <div style={{ position: "absolute", top: FRAME, left: FRAME, right: FRAME, bottom: FRAME, borderRadius: SCREEN_R, background: "#080808", overflow: "hidden" }}>
       <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 42, zIndex: 30, display: "flex", alignItems: "flex-end", justifyContent: "space-between", padding: "0 16px 7px", background: "linear-gradient(to bottom, rgba(8,8,8,0.97) 55%, transparent)" }}>
         <span style={{ color: "#fff", fontSize: 11, fontWeight: 700, fontFamily: "-apple-system,sans-serif" }}>9:41</span>
         <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
@@ -80,6 +80,7 @@ const Phone = ({ children, style: sx = {} }: { children: React.ReactNode; style?
       </div>
       <div style={{ position: "absolute", top: 8, left: "50%", transform: "translateX(-50%)", width: 72, height: 22, background: "#000", borderRadius: 14, zIndex: 40 }} />
       <div style={{ position: "absolute", inset: 0 }}>{children}</div>
+      <div style={{ position: "absolute", inset: 0, borderRadius: SCREEN_R, pointerEvents: "none", zIndex: 50, boxShadow: "inset 0 0 0 2px #000, inset 0 0 0 3px rgba(60,60,62,0.9), inset 0 0 0 4px rgba(255,255,255,0.06), inset 0 4px 14px rgba(0,0,0,0.95), inset 0 -3px 10px rgba(0,0,0,0.8), inset 0 0 36px rgba(0,0,0,0.85)" }} />
     </div>
     <div style={{ position: "absolute", top: FRAME, left: FRAME, right: FRAME, height: "32%", borderRadius: `${SCREEN_R}px ${SCREEN_R}px 50% 50%`, background: "linear-gradient(180deg,rgba(255,255,255,0.028) 0%,transparent 100%)", pointerEvents: "none" }} />
   </div>
