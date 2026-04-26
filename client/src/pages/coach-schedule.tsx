@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -105,6 +105,98 @@ function toLocalInputValue(d: Date) {
   // For <input type="datetime-local">: yyyy-MM-ddTHH:mm in local time
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+// ─── Conflict (double-booking) helpers ──────────────────────────────────────
+interface ConflictingSession {
+  id: number;
+  type: string;
+  status: string;
+  scheduledAt: string | null;
+  durationMinutes: number;
+  athleteUserId: string;
+  athleteDisplayName?: string;
+}
+interface ConflictPayload {
+  message: string;
+  conflictingSessions: ConflictingSession[];
+}
+
+// apiRequest throws errors of the shape `${status}: ${responseText}` — peel off
+// the status prefix and try to parse the body as our 409 conflict envelope.
+function parseConflictError(message: string): ConflictPayload | null {
+  const m = message.match(/^409:\s*([\s\S]*)$/);
+  if (!m) return null;
+  try {
+    const body = JSON.parse(m[1]);
+    if (body && body.conflict && Array.isArray(body.conflictingSessions)) {
+      return { message: body.message ?? "Time conflict", conflictingSessions: body.conflictingSessions };
+    }
+  } catch { /* not JSON */ }
+  return null;
+}
+
+function fmtConflictWhen(s: ConflictingSession): string {
+  if (!s.scheduledAt) return "—";
+  const start = new Date(s.scheduledAt);
+  const end = new Date(start.getTime() + (s.durationMinutes ?? 60) * 60_000);
+  const sameTimeOfDay = (d: Date) => d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  return `${start.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })} · ${sameTimeOfDay(start)}–${sameTimeOfDay(end)}`;
+}
+
+function ConflictBanner({ payload }: { payload: ConflictPayload }) {
+  return (
+    <div
+      data-testid="banner-schedule-conflict"
+      style={{
+        background: tint(C.crimson, 12),
+        border: `1px solid ${tint(C.crimson, 32)}`,
+        borderRadius: 10,
+        padding: "10px 12px",
+        display: "flex",
+        flexDirection: "column",
+        gap: 6,
+      }}
+    >
+      <span
+        style={{
+          fontFamily: "'Rajdhani',sans-serif",
+          fontWeight: 700,
+          fontSize: 12,
+          letterSpacing: "0.12em",
+          textTransform: "uppercase",
+          color: C.crimson,
+        }}
+      >
+        Time Conflict
+      </span>
+      <span style={{ fontSize: 12, color: C.t2, lineHeight: 1.4 }}>
+        {payload.message}
+      </span>
+      {payload.conflictingSessions.map((c) => (
+        <div
+          key={c.id}
+          data-testid={`text-conflict-session-${c.id}`}
+          style={{
+            fontSize: 12,
+            color: C.t1,
+            background: C.ink3,
+            border: `1px solid ${C.seam}`,
+            borderRadius: 6,
+            padding: "6px 8px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 2,
+          }}
+        >
+          <span style={{ fontWeight: 600 }}>
+            {c.athleteDisplayName || "Athlete"} · {EVENT_TYPES[normalizeType(c.type)]?.label ?? c.type}
+          </span>
+          <span style={{ color: C.t3 }}>{fmtConflictWhen(c)}</span>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 // ─── Form schema ────────────────────────────────────────────────────────────
@@ -904,6 +996,14 @@ function SessionDetailModal({
     note: session.note ?? "",
   });
 
+  const [editConflict, setEditConflict] = useState<ConflictPayload | null>(null);
+  // Reset the conflict banner when the time/duration is edited so the
+  // coach knows their next save will retry against the new slot.
+  useEffect(() => {
+    if (editConflict) setEditConflict(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editForm.scheduledAt, editForm.durationMinutes]);
+
   const editMutation = useMutation({
     mutationFn: (payload: Record<string, unknown>) =>
       apiRequest("PATCH", `/api/coach/sessions/${session.id}`, payload),
@@ -913,7 +1013,19 @@ function SessionDetailModal({
       setEditing(false);
       onClose();
     },
-    onError: (e: Error) => toast({ title: "Could not save", description: e.message, variant: "destructive" }),
+    onError: (e: Error) => {
+      const conflictPayload = parseConflictError(e.message);
+      if (conflictPayload) {
+        setEditConflict(conflictPayload);
+        toast({
+          title: "Time conflict",
+          description: conflictPayload.message,
+          variant: "destructive",
+        });
+        return;
+      }
+      toast({ title: "Could not save", description: e.message, variant: "destructive" });
+    },
   });
 
   const [editingNotes, setEditingNotes] = useState(false);
@@ -1353,10 +1465,11 @@ function SessionDetailModal({
                 style={{ ...editInputStyle(), resize: "vertical", lineHeight: 1.45 }}
               />
             </div>
+            {editConflict && <ConflictBanner payload={editConflict} />}
             <div style={{ display: "flex", gap: 8 }}>
               <button
                 type="button"
-                onClick={() => setEditing(false)}
+                onClick={() => { setEditing(false); setEditConflict(null); }}
                 data-testid="button-edit-event-cancel"
                 style={secondaryBtnStyle(C.t4)}
               >
@@ -1375,6 +1488,7 @@ function SessionDetailModal({
                     toast({ title: "Invalid duration", variant: "destructive" });
                     return;
                   }
+                  setEditConflict(null);
                   editMutation.mutate({
                     scheduledAt: d.toISOString(),
                     durationMinutes: dur,
@@ -1489,6 +1603,16 @@ function CreateEventModal({
   const watchedType = form.watch("type") as EventTypeKey;
   const meta = EVENT_TYPES[watchedType];
 
+  const [conflict, setConflict] = useState<ConflictPayload | null>(null);
+  // Clear the conflict banner whenever the time/duration is edited so the
+  // coach knows their next save will retry against the new slot.
+  const watchedScheduledAt = form.watch("scheduledAt");
+  const watchedDuration = form.watch("durationMinutes");
+  useEffect(() => {
+    if (conflict) setConflict(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watchedScheduledAt, watchedDuration]);
+
   const createMutation = useMutation({
     mutationFn: async (values: EventFormValues) => {
       const payload: Record<string, unknown> = {
@@ -1509,11 +1633,22 @@ function CreateEventModal({
       onClose();
     },
     onError: (e: Error) => {
+      const conflictPayload = parseConflictError(e.message);
+      if (conflictPayload) {
+        setConflict(conflictPayload);
+        toast({
+          title: "Time conflict",
+          description: conflictPayload.message,
+          variant: "destructive",
+        });
+        return;
+      }
       toast({ title: "Could not schedule", description: e.message, variant: "destructive" });
     },
   });
 
   function onSubmit(values: EventFormValues) {
+    setConflict(null);
     createMutation.mutate(values);
   }
 
@@ -1741,6 +1876,9 @@ function CreateEventModal({
                 </FormItem>
               )}
             />
+
+            {/* Conflict banner — shown when the backend rejects a double-booking */}
+            {conflict && <ConflictBanner payload={conflict} />}
 
             {/* Submit */}
             <button

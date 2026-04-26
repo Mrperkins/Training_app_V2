@@ -1,5 +1,5 @@
 import { db } from "./db";
-import { eq, and, desc, inArray, sql, or, gte, lte } from "drizzle-orm";
+import { eq, and, desc, inArray, notInArray, isNotNull, sql, or, gte, lte } from "drizzle-orm";
 import {
   exercises, programs, programWorkouts, programExercises,
   userPrograms, workoutLogs, setLogs, bodyComposition, dailyCheckIns,
@@ -438,6 +438,12 @@ export interface IStorage {
   getSessionsForAthlete(athleteUserId: string): Promise<CoachSession[]>;
   getSessionsForCoach(coachUserId: string): Promise<CoachSession[]>;
   getSessionsForCoachInRange(coachUserId: string, from: Date, to: Date): Promise<CoachSession[]>;
+  findCoachSessionConflicts(
+    coachUserId: string,
+    scheduledAt: Date,
+    durationMinutes: number,
+    excludeSessionId?: number,
+  ): Promise<CoachSession[]>;
   updateCoachSession(id: number, data: Partial<CoachSession>): Promise<CoachSession>;
 
   // Coach Availability
@@ -2209,6 +2215,43 @@ export class DatabaseStorage implements IStorage {
         ),
       )
       .orderBy(coachSessions.scheduledAt);
+  }
+
+  async findCoachSessionConflicts(
+    coachUserId: string,
+    scheduledAt: Date,
+    durationMinutes: number,
+    excludeSessionId?: number,
+  ): Promise<CoachSession[]> {
+    const newStart = scheduledAt.getTime();
+    const newEnd = newStart + durationMinutes * 60_000;
+    // Max event duration is 480 minutes (8h). Pre-filter the candidate window
+    // wide enough to capture any session whose interval could possibly overlap.
+    const MAX_DURATION_MS = 480 * 60_000;
+    const windowFrom = new Date(newStart - MAX_DURATION_MS);
+    const windowTo = new Date(newEnd + MAX_DURATION_MS);
+
+    const candidates = await db
+      .select()
+      .from(coachSessions)
+      .where(
+        and(
+          eq(coachSessions.coachUserId, coachUserId),
+          notInArray(coachSessions.status, ["cancelled", "declined"]),
+          isNotNull(coachSessions.scheduledAt),
+          gte(coachSessions.scheduledAt, windowFrom),
+          lte(coachSessions.scheduledAt, windowTo),
+        ),
+      )
+      .orderBy(coachSessions.scheduledAt);
+
+    return candidates.filter((s) => {
+      if (excludeSessionId !== undefined && s.id === excludeSessionId) return false;
+      if (!s.scheduledAt) return false;
+      const start = new Date(s.scheduledAt).getTime();
+      const end = start + (s.durationMinutes ?? 60) * 60_000;
+      return start < newEnd && end > newStart;
+    });
   }
 
   async updateCoachSession(id: number, data: Partial<CoachSession>): Promise<CoachSession> {

@@ -5307,6 +5307,36 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         ? Math.min(480, Math.round(durationMinutes))
         : 60;
 
+      // Block double-booking: reject if this overlaps any existing non-cancelled
+      // session for the same coach. The client can surface conflictingSessions
+      // inline to point at the offending event(s).
+      const conflicts = await storage.findCoachSessionConflicts(userId, date, duration);
+      if (conflicts.length > 0) {
+        const enriched = await Promise.all(
+          conflicts.map(async (c) => {
+            let athleteDisplayName = "Athlete";
+            try {
+              const u = await authStorage.getUser(c.athleteUserId);
+              if (u?.firstName) athleteDisplayName = `${u.firstName} ${u.lastName || ""}`.trim();
+            } catch { /* skip */ }
+            return {
+              id: c.id,
+              type: c.type,
+              status: c.status,
+              scheduledAt: c.scheduledAt,
+              durationMinutes: c.durationMinutes,
+              athleteUserId: c.athleteUserId,
+              athleteDisplayName,
+            };
+          }),
+        );
+        return res.status(409).json({
+          message: "This time overlaps an existing event on your schedule.",
+          conflict: true,
+          conflictingSessions: enriched,
+        });
+      }
+
       const session = await storage.createCoachSession({
         coachUserId: userId,
         athleteUserId,
@@ -5407,6 +5437,58 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       }
 
       const trimmedNote = typeof note === "string" ? note.trim() : undefined;
+
+      // Block double-booking on reschedule: when the time/duration of a live
+      // session changes (or a previously cancelled/declined session is being
+      // reactivated), make sure the new slot doesn't overlap another live
+      // session for this coach. Pure status flips like `confirmed -> completed`
+      // and notes/location/url-only edits skip the check so they always go
+      // through, even if legacy overlaps exist on the calendar.
+      const effectiveStatus = status ?? existing.status;
+      const wasLive = existing.status !== "cancelled" && existing.status !== "declined";
+      const willBeLive = effectiveStatus !== "cancelled" && effectiveStatus !== "declined";
+      const effectiveScheduledAt = parsedScheduledAt ?? existing.scheduledAt;
+      const effectiveDuration = (typeof durationMinutes === "number" && durationMinutes > 0)
+        ? Math.min(480, Math.round(durationMinutes))
+        : (existing.durationMinutes ?? 60);
+      const timeOrDurationChanged =
+        parsedScheduledAt !== undefined ||
+        (typeof durationMinutes === "number" && durationMinutes !== existing.durationMinutes);
+      const reactivating = !wasLive && willBeLive;
+
+      if (willBeLive && effectiveScheduledAt && (timeOrDurationChanged || reactivating)) {
+        const conflicts = await storage.findCoachSessionConflicts(
+          userId,
+          new Date(effectiveScheduledAt),
+          effectiveDuration,
+          id,
+        );
+        if (conflicts.length > 0) {
+          const enriched = await Promise.all(
+            conflicts.map(async (c) => {
+              let athleteDisplayName = "Athlete";
+              try {
+                const u = await authStorage.getUser(c.athleteUserId);
+                if (u?.firstName) athleteDisplayName = `${u.firstName} ${u.lastName || ""}`.trim();
+              } catch { /* skip */ }
+              return {
+                id: c.id,
+                type: c.type,
+                status: c.status,
+                scheduledAt: c.scheduledAt,
+                durationMinutes: c.durationMinutes,
+                athleteUserId: c.athleteUserId,
+                athleteDisplayName,
+              };
+            }),
+          );
+          return res.status(409).json({
+            message: "This time overlaps another event on your schedule.",
+            conflict: true,
+            conflictingSessions: enriched,
+          });
+        }
+      }
 
       const updated = await storage.updateCoachSession(id, {
         ...(status ? { status } : {}),
