@@ -378,6 +378,139 @@ function moodLabel(v: number | null): string {
   return ["", "Low", "Down", "OK", "Good", "Great"][Math.min(5, Math.round(v))] || "—";
 }
 
+interface WorkoutSummaryExercise {
+  exerciseId: number;
+  exerciseName: string;
+  muscleGroup: string;
+  setsCompleted: number;
+  setsTotal: number;
+  bestWeight: number;
+  bestReps: number;
+  isSessionPR: boolean;
+  volume: number;
+}
+
+interface WorkoutSummaryData {
+  exercises: WorkoutSummaryExercise[];
+  setsCompleted: number;
+  setsTotal: number;
+  volumeByMuscleGroup: Array<{ muscleGroup: string; volumeLbs: number; percent: number }>;
+  prExercises: string[];
+  previousSession: {
+    totalVolume: number;
+    setsCompleted: number;
+    duration: number | null;
+    completedAt: string;
+  } | null;
+}
+
+function WorkoutBreakdownPanel({ workoutLogId }: { workoutLogId: number }) {
+  const { data, isLoading, error } = useQuery<WorkoutSummaryData>({
+    queryKey: ["/api/workout-logs", workoutLogId, "summary"],
+    queryFn: async () => {
+      const res = await fetch(`/api/workout-logs/${workoutLogId}/summary`, { credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+  });
+
+  if (isLoading) {
+    return (
+      <div className="pt-2 pl-6 space-y-1.5" data-testid={`breakdown-loading-${workoutLogId}`}>
+        <div className="h-3 rounded" style={{ background: C.seam, width: "60%" }} />
+        <div className="h-3 rounded" style={{ background: C.seam, width: "80%" }} />
+        <div className="h-3 rounded" style={{ background: C.seam, width: "50%" }} />
+      </div>
+    );
+  }
+
+  if (error || !data) {
+    return (
+      <p className="text-[10px] pl-6 pt-2" style={{ color: C.t4 }} data-testid={`breakdown-error-${workoutLogId}`}>
+        Could not load breakdown.
+      </p>
+    );
+  }
+
+  const sessionVolume = data.volumeByMuscleGroup.reduce((s, m) => s + m.volumeLbs, 0);
+  const prevVolume = data.previousSession?.totalVolume ?? null;
+  const volumeDelta = prevVolume != null && sessionVolume > 0
+    ? Math.round(((sessionVolume - prevVolume) / (prevVolume || 1)) * 100)
+    : null;
+
+  const completedExercises = data.exercises.filter(e => e.setsCompleted > 0);
+
+  return (
+    <div className="pt-2 space-y-2" data-testid={`breakdown-panel-${workoutLogId}`}>
+      {data.prExercises.length > 0 && (
+        <div className="flex items-center gap-1.5 flex-wrap pl-6">
+          <Trophy className="h-3 w-3 flex-shrink-0" style={{ color: C.volt }} />
+          {data.prExercises.map(name => (
+            <span
+              key={name}
+              style={{ background: `color-mix(in srgb, ${C.volt} 15%, transparent)`, color: C.volt, borderRadius: 3, padding: "1px 5px", fontSize: 9, fontWeight: 700, letterSpacing: "0.07em", textTransform: "uppercase" }}
+              data-testid={`badge-pr-${workoutLogId}-${name}`}
+            >
+              {name} PR
+            </span>
+          ))}
+        </div>
+      )}
+
+      {volumeDelta != null && (
+        <div className="flex items-center gap-1 pl-6 text-[10px]" style={{ color: volumeDelta >= 0 ? C.emerald : C.crimson }} data-testid={`text-volume-delta-${workoutLogId}`}>
+          {volumeDelta >= 0
+            ? <TrendingUp className="h-3 w-3" />
+            : <TrendingDown className="h-3 w-3" />}
+          <span>{volumeDelta >= 0 ? "+" : ""}{volumeDelta}% vs prev session · {sessionVolume.toLocaleString()} lbs total volume</span>
+        </div>
+      )}
+      {volumeDelta == null && sessionVolume > 0 && (
+        <p className="pl-6 text-[10px]" style={{ color: C.t4 }} data-testid={`text-volume-${workoutLogId}`}>
+          {sessionVolume.toLocaleString()} lbs total volume
+        </p>
+      )}
+
+      {completedExercises.length > 0 && (
+        <div className="space-y-1 pl-6" data-testid={`table-exercises-${workoutLogId}`}>
+          {completedExercises.map(ex => (
+            <div key={ex.exerciseId} className="flex items-start justify-between gap-2 text-[11px]" data-testid={`row-exercise-${workoutLogId}-${ex.exerciseId}`}>
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                <span className="font-medium truncate" style={{ color: C.t2 }}>{ex.exerciseName}</span>
+                {ex.isSessionPR && (
+                  <span style={{ background: `color-mix(in srgb, ${C.volt} 15%, transparent)`, color: C.volt, borderRadius: 3, padding: "1px 4px", fontSize: 8, fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", flexShrink: 0 }}>
+                    PR
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2 text-right flex-shrink-0" style={{ color: C.t3 }}>
+                <span className="tabular-nums">{ex.setsCompleted}/{ex.setsTotal} sets</span>
+                <span className="tabular-nums font-semibold" style={{ color: C.t2 }}>
+                  {ex.bestWeight > 0 ? `${ex.bestWeight} lbs` : "BW"} × {ex.bestReps}
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {data.volumeByMuscleGroup.length > 0 && (
+        <div className="pl-6 flex flex-wrap gap-1 pt-0.5">
+          {data.volumeByMuscleGroup.slice(0, 4).map(m => (
+            <span
+              key={m.muscleGroup}
+              style={{ background: C.ink3, color: C.t4, borderRadius: 3, padding: "1px 5px", fontSize: 9, letterSpacing: "0.04em" }}
+              data-testid={`badge-muscle-${workoutLogId}-${m.muscleGroup}`}
+            >
+              {m.muscleGroup.replace(/_/g, " ")} {m.percent}%
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 const EMPTY_EXERCISE: CustomExercise = { name: "", sets: 3, reps: "8-10", rpe: 7 };
 
 function Sparkline({ values, color, width = 80, height = 24 }: { values: (number | null)[]; color: string; width?: number; height?: number }) {
@@ -430,6 +563,7 @@ export default function CoachClientDetail() {
   const [checkinNote, setCheckinNote] = useState("");
   const [showCheckinHistory, setShowCheckinHistory] = useState(false);
   const [savingTemplate, setSavingTemplate] = useState(false);
+  const [expandedWorkoutId, setExpandedWorkoutId] = useState<number | null>(null);
 
   const { data, isLoading, error } = useQuery<ClientDetail>({
     queryKey: ["/api/coach/clients", clientId],
@@ -957,8 +1091,9 @@ export default function CoachClientDetail() {
             {recentWorkouts.slice(0, 5).map((w) => {
               const setGroup = recentSetLogs.find(sg => sg.workoutLogId === w.id);
               const completedSets = setGroup?.sets.filter(s => s.completed) ?? [];
+              const isExpanded = expandedWorkoutId === w.id;
               return (
-                <div key={w.id} style={{ background: C.ink2, border: `1px solid ${C.seam}` }} data-testid={`card-workout-${w.id}`}>
+                <div key={w.id} style={{ background: C.ink2, border: `1px solid ${isExpanded ? C.volt : C.seam}`, transition: "border-color 0.15s" }} data-testid={`card-workout-${w.id}`}>
                   <div className="p-3.5 space-y-2">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
@@ -968,13 +1103,28 @@ export default function CoachClientDetail() {
                           {w.duration && <p className="text-[10px] text-[var(--t4)]">{Math.round(w.duration / 60)} min</p>}
                         </div>
                       </div>
-                      {completedSets.length > 0 && (
-                        <span className="text-[10px] text-[var(--t4)] tabular-nums" data-testid={`text-sets-${w.id}`}>
-                          {completedSets.length} sets
-                        </span>
-                      )}
+                      <div className="flex items-center gap-2">
+                        {completedSets.length > 0 && (
+                          <span className="text-[10px] text-[var(--t4)] tabular-nums" data-testid={`text-sets-${w.id}`}>
+                            {completedSets.length} sets
+                          </span>
+                        )}
+                        <button
+                          onClick={() => setExpandedWorkoutId(isExpanded ? null : w.id)}
+                          style={{ background: "transparent", border: "none", cursor: "pointer", color: C.t4, display: "flex", alignItems: "center", gap: 3, padding: "2px 4px", borderRadius: 4 }}
+                          data-testid={`button-expand-workout-${w.id}`}
+                          aria-label={isExpanded ? "Collapse breakdown" : "View breakdown"}
+                        >
+                          <span style={{ fontSize: 9, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: isExpanded ? C.volt : C.t4 }}>
+                            {isExpanded ? "Hide" : "Breakdown"}
+                          </span>
+                          {isExpanded
+                            ? <ChevronUp className="h-3 w-3" style={{ color: C.volt }} />
+                            : <ChevronDown className="h-3 w-3" />}
+                        </button>
+                      </div>
                     </div>
-                    {completedSets.length > 0 && (
+                    {!isExpanded && completedSets.length > 0 && (
                       <div className="space-y-1 pl-6">
                         {completedSets.slice(0, 4).map((s, i) => (
                           <div key={s.id} className="flex items-center gap-2 text-[11px]" data-testid={`row-set-${s.id}`}>
@@ -990,6 +1140,7 @@ export default function CoachClientDetail() {
                         )}
                       </div>
                     )}
+                    {isExpanded && <WorkoutBreakdownPanel workoutLogId={w.id} />}
                     {w.notes && <p className="text-[10px] text-[var(--t4)] pl-6 italic">{w.notes}</p>}
                   </div>
                 </div>

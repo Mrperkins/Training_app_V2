@@ -434,7 +434,14 @@ export async function registerRoutes(
       if (!log) return res.status(404).json({ message: "Workout log not found" });
       if (log.userProgramId == null) return res.status(400).json({ message: "No program" });
       const up = await storage.getUserProgram(log.userProgramId);
-      if (!up || up.userId !== userId) return res.status(403).json({ message: "Forbidden" });
+      if (!up) return res.status(403).json({ message: "Forbidden" });
+      const athleteUserId = up.userId;
+      if (athleteUserId !== userId) {
+        const callerProfile = await storage.getUserProfile(userId);
+        if (callerProfile?.role !== "coach") return res.status(403).json({ message: "Forbidden" });
+        const rel = await storage.getCoachClient(userId, athleteUserId);
+        if (!rel) return res.status(403).json({ message: "Forbidden" });
+      }
 
       const setLogs = await storage.getSetLogs(id);
       const exercises = await storage.getExercises();
@@ -510,7 +517,7 @@ export async function registerRoutes(
         .sort((a, b) => b.volumeLbs - a.volumeLbs);
 
       // PR detection vs all prior logs
-      const allLogs = await storage.getAllWorkoutLogs(userId);
+      const allLogs = await storage.getAllWorkoutLogs(athleteUserId);
       const prevLogs = allLogs.filter(l => l.id !== id && l.completedAt);
       const prExercises: string[] = [];
       for (const e of byExercise.values()) {
