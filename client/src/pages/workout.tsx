@@ -583,6 +583,7 @@ export default function Workout() {
   const [endedEarly, setEndedEarly] = useState(false);
   const [showEndEarlyDialog, setShowEndEarlyDialog] = useState(false);
   const [adaptationCardCollapsed, setAdaptationCardCollapsed] = useState(false);
+  const [feedbackAdaptationOverridden, setFeedbackAdaptationOverridden] = useState(false);
   const endedEarlyRef = useRef(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [latestInsight, setLatestInsight] = useState<string>("");
@@ -699,6 +700,16 @@ export default function Workout() {
     return null;
   })();
 
+  // True only when the lighter/reduce_volume adaptation comes from the feedback
+  // pipeline (not from a clinical check-in). Only feedback-driven adaptations
+  // can be overridden by the athlete; check-in driven ones may have medical intent.
+  const isFeedbackDrivenAdaptation = (() => {
+    const ci = todayCheckIn?.adaptedSessionType;
+    if (ci && ci !== "proceed") return false;
+    const fa = feedbackAdaptation?.adaptedSessionType;
+    return fa === "lighter" || fa === "reduce_volume";
+  })();
+
   const sortedRaw = programExercises?.sort((a, b) => a.orderIndex - b.orderIndex) || [];
   const sorted = useMemo(() => {
     if (!adaptation) return sortedRaw;
@@ -706,6 +717,12 @@ export default function Workout() {
       // For rest/mobility we suppress the strength session entirely; the
       // banner/CTA below handles routing the athlete to a recovery flow.
       return [];
+    }
+    // If the athlete has manually overridden a feedback-driven adaptation,
+    // serve the full unmodified exercise list. Check-in driven adaptations
+    // are never overrideable here (isFeedbackDrivenAdaptation guard).
+    if (feedbackAdaptationOverridden && isFeedbackDrivenAdaptation) {
+      return sortedRaw;
     }
     if (adaptation.type === "lighter") {
       // Drop one work set per exercise (min 1) to lighten today's load.
@@ -717,7 +734,7 @@ export default function Workout() {
       return sortedRaw.map(pe => ({ ...pe, sets: Math.max(1, Math.ceil(pe.sets / 2)) }));
     }
     return sortedRaw;
-  }, [sortedRaw, adaptation]);
+  }, [sortedRaw, adaptation, feedbackAdaptationOverridden, isFeedbackDrivenAdaptation]);
 
   const { data: activeOverrides, isFetched: overridesFetched } = useQuery<Record<string, { suggestionId: number | null; weight: number | null; reps: number | null; sets: number | null }>>({
     queryKey: ["/api/active-overrides"],
@@ -749,13 +766,45 @@ export default function Workout() {
     }
   }, [sorted, activeOverrides, overridesFetched, feedbackAdaptationFetched]);
 
+  // Called when the athlete taps "Use full session" in the adaptation banner.
+  // Clears the feedback-driven set reduction from local state and appends any
+  // sets that were removed by the adaptation — without touching existing entries
+  // so in-progress weights, reps, and completion flags are fully preserved.
+  const handleUseFullSession = () => {
+    setFeedbackAdaptationOverridden(true);
+    setAdaptationCardCollapsed(true);
+    setSets(prev => {
+      const updated = { ...prev };
+      sortedRaw.forEach(pe => {
+        const ov = activeOverrides?.[String(pe.id)];
+        const fullSetCount = ov?.sets ?? pe.sets;
+        const existing = prev[pe.id] ?? [];
+        if (existing.length >= fullSetCount) return; // already at or above full count
+        // Append only the sets that the adaptation had removed.
+        const targetReps = ov?.reps != null ? String(ov.reps) : pe.reps;
+        const prefilledWeight = ov?.weight != null ? String(ov.weight) : "";
+        const extraSets = Array.from({ length: fullSetCount - existing.length }, (_, i) => ({
+          setNumber: existing.length + i + 1,
+          weight: prefilledWeight,
+          reps: targetReps,
+          rpe: pe.rpe?.toString() || "",
+          completed: false,
+        }));
+        updated[pe.id] = [...existing, ...extraSets];
+      });
+      return updated;
+    });
+  };
+
   const createWorkoutLogMutation = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("POST", "/api/workout-logs", {
         userProgramId: activeProgram.id,
         programWorkoutId: todayWorkout!.id,
-        adaptedSessionType: adaptation?.type ?? null,
-        adaptationReason: adaptation?.reason ?? null,
+        // When the athlete overrides a feedback-driven adaptation, record the
+        // session as non-adapted so analytics correctly reflect full training.
+        adaptedSessionType: (feedbackAdaptationOverridden && isFeedbackDrivenAdaptation) ? null : (adaptation?.type ?? null),
+        adaptationReason: (feedbackAdaptationOverridden && isFeedbackDrivenAdaptation) ? null : (adaptation?.reason ?? null),
       });
       return res.json();
     },
@@ -1294,6 +1343,29 @@ export default function Workout() {
             <p style={{ color: C.t3, fontSize: 11, marginTop: 6, lineHeight: 1.5, fontStyle: "italic" }} data-testid="text-adaptation-reason">
               {adaptation.reason}
             </p>
+            {isFeedbackDrivenAdaptation && (
+              <button
+                onClick={handleUseFullSession}
+                data-testid="button-use-full-session"
+                style={{
+                  marginTop: 10,
+                  background: "transparent",
+                  border: `1px solid ${tint(C.amber, 50)}`,
+                  borderRadius: 6,
+                  padding: "5px 10px",
+                  cursor: "pointer",
+                  color: C.amber,
+                  fontSize: 11,
+                  fontWeight: 700,
+                  letterSpacing: 0.5,
+                  textTransform: "uppercase" as const,
+                  fontFamily: "'DM Sans',sans-serif",
+                }}
+                aria-label="Use full session"
+              >
+                Use full session
+              </button>
+            )}
           </div>
         </div>
       )}
