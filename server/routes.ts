@@ -890,8 +890,8 @@ export async function registerRoutes(
       const up = await storage.getUserProgram(log.userProgramId);
       if (!up || up.userId !== userId) return res.status(403).json({ message: "Forbidden" });
 
-      // Idempotency: if this log already has a rating, return existing
-      if (log.rating) {
+      // Idempotency: if this log already has a rating or ratingScore, return existing
+      if (log.rating || log.ratingScore != null) {
         return res.json({ workoutLog: log, alertEmitted: false, idempotent: true });
       }
 
