@@ -418,7 +418,7 @@ export default function SessionsPage() {
 
   const sessions = sessionsQ.data ?? [];
   const upcoming = sessions.filter((s) => s.status === "requested" || s.status === "confirmed");
-  const past = sessions.filter((s) => s.status === "declined" || s.status === "completed");
+  const past = sessions.filter((s) => s.status === "declined" || s.status === "completed" || s.status === "cancelled");
 
   const displayed = tab === "upcoming" ? upcoming : past;
 

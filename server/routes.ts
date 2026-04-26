@@ -5304,7 +5304,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       }
 
       const duration = typeof durationMinutes === "number" && durationMinutes > 0
-        ? Math.round(durationMinutes)
+        ? Math.min(480, Math.round(durationMinutes))
         : 60;
 
       const session = await storage.createCoachSession({
@@ -5413,7 +5413,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         ...(type ? { type } : {}),
         ...(parsedScheduledAt ? { scheduledAt: parsedScheduledAt } : {}),
         ...(typeof durationMinutes === "number" && durationMinutes > 0
-          ? { durationMinutes: Math.round(durationMinutes) }
+          ? { durationMinutes: Math.min(480, Math.round(durationMinutes)) }
           : {}),
         ...(incomingSafeUrl !== undefined ? { meetingUrl: incomingSafeUrl } : {}),
         ...(incomingTrimmedLocation !== undefined ? { location: incomingTrimmedLocation || null } : {}),
