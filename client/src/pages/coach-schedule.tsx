@@ -1484,7 +1484,7 @@ function CreateEventModal({
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/coach/sessions"] });
-      toast({ title: "Event scheduled", description: "The athlete has been notified." });
+      toast({ title: "Event scheduled" });
       onClose();
     },
     onError: (e: Error) => {
