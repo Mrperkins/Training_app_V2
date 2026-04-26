@@ -78,11 +78,15 @@ const Phone = ({ children, style: sx = {} }: { children: React.ReactNode; style?
           </div>
         </div>
       </div>
-      <div style={{ position: "absolute", top: 8, left: "50%", transform: "translateX(-50%)", width: 72, height: 22, background: "#000", borderRadius: 14, zIndex: 40 }} />
+      <div style={{ position: "absolute", top: 9, left: "50%", transform: "translateX(-50%)", width: 80, height: 24, background: "#000", borderRadius: 12, zIndex: 40, boxShadow: "inset 0 0 0 0.5px rgba(35,35,38,0.9), inset 0 1px 1.5px rgba(255,255,255,0.04), 0 1px 1px rgba(0,0,0,0.6)" }}>
+        <div style={{ position: "absolute", top: "50%", right: 8, transform: "translateY(-50%)", width: 6, height: 6, borderRadius: "50%", background: "radial-gradient(circle at 35% 30%, #1a1a1d 0%, #050506 70%)", boxShadow: "inset 0 0 0 0.5px rgba(255,255,255,0.04)" }} />
+      </div>
       <div style={{ position: "absolute", inset: 0 }}>{children}</div>
       <div style={{ position: "absolute", inset: 0, borderRadius: SCREEN_R, pointerEvents: "none", zIndex: 50, boxShadow: "inset 0 0 0 2px #000, inset 0 0 0 3px rgba(60,60,62,0.9), inset 0 0 0 4px rgba(255,255,255,0.06), inset 0 4px 14px rgba(0,0,0,0.95), inset 0 -3px 10px rgba(0,0,0,0.8), inset 0 0 36px rgba(0,0,0,0.85)" }} />
     </div>
-    <div style={{ position: "absolute", top: FRAME, left: FRAME, right: FRAME, height: "32%", borderRadius: `${SCREEN_R}px ${SCREEN_R}px 50% 50%`, background: "linear-gradient(180deg,rgba(255,255,255,0.028) 0%,transparent 100%)", pointerEvents: "none" }} />
+    <div style={{ position: "absolute", top: FRAME, left: FRAME, right: FRAME, height: "34%", borderRadius: `${SCREEN_R}px ${SCREEN_R}px 50% 50%`, background: "linear-gradient(180deg,rgba(255,255,255,0.055) 0%,rgba(255,255,255,0.018) 38%,transparent 100%)", pointerEvents: "none", zIndex: 51, mixBlendMode: "screen" }} />
+    <div style={{ position: "absolute", left: FRAME, right: FRAME, bottom: FRAME, height: 36, borderRadius: `0 0 ${SCREEN_R}px ${SCREEN_R}px`, background: "linear-gradient(0deg,rgba(255,255,255,0.04) 0%,transparent 100%)", pointerEvents: "none", zIndex: 51, mixBlendMode: "screen" }} />
+    <div style={{ position: "absolute", top: 14, left: "12%", width: "28%", height: 2, borderRadius: 2, background: "linear-gradient(90deg,transparent,rgba(255,255,255,0.18),transparent)", pointerEvents: "none", zIndex: 52, filter: "blur(0.5px)" }} />
   </div>
 );
 
@@ -461,7 +465,7 @@ const PhoneShow = ({ screens }: { screens: { label: string; el: React.ReactNode 
           startX.current = null;
         }}
       >
-        <div onClick={() => go(-1)} style={{ cursor: "pointer", marginRight: -36, transformOrigin: "top right", transform: "scale(0.72) rotate(-3deg)", opacity: 0.32, filter: "blur(1px)", transition: "all .4s cubic-bezier(.4,0,.2,1)", zIndex: 1 }}>
+        <div onClick={() => go(-1)} style={{ cursor: "pointer", marginRight: -42, transformOrigin: "top right", transform: "scale(0.74) rotate(-4deg)", opacity: 0.55, filter: "drop-shadow(0 24px 38px rgba(0,0,0,0.7)) drop-shadow(0 8px 14px rgba(0,0,0,0.45)) blur(0.4px)", transition: "all .4s cubic-bezier(.4,0,.2,1)", zIndex: 1 }}>
           <Phone><div style={{ position: "absolute", inset: 0 }}>{screens[prev].el}</div></Phone>
         </div>
         <div style={{ zIndex: 5, filter: "drop-shadow(0 32px 60px rgba(0,0,0,0.85)) drop-shadow(0 0 32px rgba(200,255,0,0.07))", transition: "filter .4s" }}>
@@ -469,7 +473,7 @@ const PhoneShow = ({ screens }: { screens: { label: string; el: React.ReactNode 
             <div style={{ position: "absolute", inset: 0, transition: "opacity .3s" }}>{screens[idx].el}</div>
           </Phone>
         </div>
-        <div onClick={() => go(1)} style={{ cursor: "pointer", marginLeft: -36, transformOrigin: "top left", transform: "scale(0.72) rotate(3deg)", opacity: 0.32, filter: "blur(1px)", transition: "all .4s cubic-bezier(.4,0,.2,1)", zIndex: 1 }}>
+        <div onClick={() => go(1)} style={{ cursor: "pointer", marginLeft: -42, transformOrigin: "top left", transform: "scale(0.74) rotate(4deg)", opacity: 0.55, filter: "drop-shadow(0 24px 38px rgba(0,0,0,0.7)) drop-shadow(0 8px 14px rgba(0,0,0,0.45)) blur(0.4px)", transition: "all .4s cubic-bezier(.4,0,.2,1)", zIndex: 1 }}>
           <Phone><div style={{ position: "absolute", inset: 0 }}>{screens[next].el}</div></Phone>
         </div>
       </div>
