@@ -681,7 +681,7 @@ export default function Workout() {
     queryKey: ["/api/check-in/today"],
   });
 
-  const { data: feedbackAdaptation } = useQuery<{ adaptedSessionType: string; adaptationReason: string } | null>({
+  const { data: feedbackAdaptation, isFetched: feedbackAdaptationFetched } = useQuery<{ adaptedSessionType: string; adaptationReason: string } | null>({
     queryKey: ["/api/athlete/next-session-adaptation"],
     retry: 1,
   });
@@ -723,10 +723,10 @@ export default function Workout() {
   });
 
   useEffect(() => {
-    // Wait for the override query to resolve before initializing — otherwise
-    // sets get pre-filled from the program template and the override is
-    // missed for this session.
-    if (sorted.length > 0 && Object.keys(sets).length === 0 && overridesFetched) {
+    // Wait for both the override query AND the feedback-adaptation query to resolve
+    // before initializing sets — ensures adaptation-driven set reductions (lighter/
+    // reduce_volume) are applied before the set map is populated.
+    if (sorted.length > 0 && Object.keys(sets).length === 0 && overridesFetched && feedbackAdaptationFetched) {
       const initial: Record<number, SetEntry[]> = {};
       sorted.forEach(pe => {
         const ov = activeOverrides?.[String(pe.id)];
@@ -825,14 +825,13 @@ export default function Workout() {
   });
 
   useEffect(() => {
-    // Wait until /api/check-in/today has resolved so the created workout
-    // log is deterministically tagged with the correct adaptation (or null).
-    // Even rest/mobility days create a tagged log row so streak/analytics
-    // have a canonical completion record for the adapted session.
-    if (activeProgram && todayWorkout && !workoutLogId && checkInFetched && !loadingCheckIn) {
+    // Wait until both /api/check-in/today and /api/athlete/next-session-adaptation have
+    // resolved so the created workout log and the sorted exercise list both reflect the
+    // correct adaptation (or null) before sets are initialized.
+    if (activeProgram && todayWorkout && !workoutLogId && checkInFetched && !loadingCheckIn && feedbackAdaptationFetched) {
       createWorkoutLogMutation.mutate();
     }
-  }, [activeProgram, todayWorkout, checkInFetched, loadingCheckIn]);
+  }, [activeProgram, todayWorkout, checkInFetched, loadingCheckIn, feedbackAdaptationFetched]);
 
   const handleSetUpdate = (peId: number, setIndex: number, field: keyof SetEntry, value: string | boolean) => {
     setSets(prev => {
@@ -1054,6 +1053,8 @@ export default function Workout() {
   }
 
   if (showShareCard && workoutLogId) {
+    const exCompleted = sorted.filter(pe => sets[pe.id]?.some(s => s.completed)).length;
+    const exTotal = sorted.length;
     return (
       <ComprehensiveWorkoutSummary
         workoutLogId={workoutLogId}
@@ -1065,6 +1066,8 @@ export default function Workout() {
           prs: 0,
           sessionLabel: todayWorkout?.dayLabel,
           pathway: activeProgram?.pathway || undefined,
+          exercisesCompleted: exCompleted,
+          exercisesTotal: exTotal,
         }}
         durationMin={durationMin}
         totalVolume={totalVolume}
@@ -2449,6 +2452,8 @@ interface PostWorkoutSessionStats {
   prs: number;
   sessionLabel?: string;
   pathway?: string;
+  exercisesCompleted?: number;
+  exercisesTotal?: number;
 }
 
 function PostWorkoutRating({
@@ -2874,14 +2879,20 @@ function ComprehensiveWorkoutSummary({
           {sessionStats.sessionLabel || "Today's session"} · {sessionStats.elapsed}
         </p>
 
-        {/* Key stats */}
+        {/* Key stats: duration / volume / exercises / reps */}
+        {/* exercises shows completed/total from workoutLog fields saved at finish */}
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: 6, marginTop: 20, position: "relative", zIndex: 1 }}>
-          {[
-            { label: "min", value: String(durationMin), color: C.volt },
-            { label: "lbs vol", value: totalVolume.toLocaleString(), color: C.sapphire },
-            { label: "sets", value: `${serverSetsCompleted}/${serverSetsTotal}`, color: C.amber },
-            { label: "reps", value: String(totalReps), color: C.orchid },
-          ].map(s => (
+          {(() => {
+            const exCompleted = summary?.workoutLog?.exercisesCompleted ?? sessionStats.exercisesCompleted ?? null;
+            const exTotal = summary?.workoutLog?.exercisesTotal ?? sessionStats.exercisesTotal ?? null;
+            const exLabel = exCompleted !== null && exTotal !== null ? `${exCompleted}/${exTotal}` : exCompleted !== null ? String(exCompleted) : "—";
+            return [
+              { label: "min", value: String(durationMin), color: C.volt },
+              { label: "lbs vol", value: totalVolume.toLocaleString(), color: C.sapphire },
+              { label: "exercises", value: exLabel, color: C.amber },
+              { label: "reps", value: String(totalReps), color: C.orchid },
+            ];
+          })().map(s => (
             <div key={s.label} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
               <span className="volt-count-pop" style={{ color: s.color, fontFamily: "'Rajdhani',sans-serif", fontSize: 20, fontWeight: 700, fontVariantNumeric: "tabular-nums" }} data-testid={`stat-${s.label.replace(/\s+/g, "-")}`}>{s.value}</span>
               <Label>{s.label}</Label>

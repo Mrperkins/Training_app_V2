@@ -558,30 +558,33 @@ export async function registerRoutes(
       const last = recentWithFeedback[0];
       if (!last) return res.json(null);
 
-      // Determine effective numeric score: use ratingScore, else derive from enum rating
-      const ENUM_TO_SCORE: Record<string, number> = { great: 9, good: 7, okay: 5, tough: 3, poor: 1 };
-      let effectiveScore = last.ratingScore !== null && last.ratingScore !== undefined
-        ? last.ratingScore
-        : (last.rating ? (ENUM_TO_SCORE[last.rating] ?? 5) : 5);
-
-      // endedEarly severity bump: treat as 2 points lower
-      if (last.endedEarly) effectiveScore = Math.max(0, effectiveScore - 2);
+      // Explicit branch logic per spec:
+      //   ratingScore <= 4  OR  (endedEarly AND ratingScore <= 6) => reduce_volume
+      //   ratingScore 5-6 (not endedEarly)                        => lighter
+      //   ratingScore >= 7                                         => null (proceed)
+      //   enum fallback when ratingScore is null:  tough/poor      => lighter
+      const score = last.ratingScore;
+      const early = last.endedEarly ?? false;
 
       let adaptedSessionType: string | null = null;
       let adaptationReason: string | null = null;
 
-      if (effectiveScore <= 4) {
-        adaptedSessionType = "reduce_volume";
-        adaptationReason = last.endedEarly
-          ? `Last session ended early (score ${last.ratingScore ?? "—"}/10). Volume cut to aid recovery.`
-          : `Difficult last session (score ${last.ratingScore ?? "—"}/10). Volume cut to aid recovery.`;
-      } else if (effectiveScore <= 6) {
+      if (score !== null && score !== undefined) {
+        if (score <= 4 || (early && score <= 6)) {
+          adaptedSessionType = "reduce_volume";
+          adaptationReason = early
+            ? `Last session ended early (score ${score}/10). Volume cut to support recovery.`
+            : `Tough last session (score ${score}/10). Volume cut to support recovery.`;
+        } else if (score <= 6) {
+          adaptedSessionType = "lighter";
+          adaptationReason = `Sub-optimal last session (score ${score}/10). One set dropped per exercise.`;
+        }
+        // score >= 7 → null
+      } else if (last.rating === "tough" || last.rating === "poor") {
+        // enum fallback: tough/poor → lighter (not reduce_volume per spec)
         adaptedSessionType = "lighter";
-        adaptationReason = last.endedEarly
-          ? `Last session ended early (score ${last.ratingScore ?? "—"}/10). One set dropped per exercise.`
-          : `Sub-optimal recovery after last session (score ${last.ratingScore ?? "—"}/10). One set dropped.`;
+        adaptationReason = `Rated "${last.rating}" last session. One set dropped per exercise today.`;
       }
-      // 7-10 → proceed as planned (return null)
 
       if (!adaptedSessionType) return res.json(null);
       res.json({ adaptedSessionType, adaptationReason });
