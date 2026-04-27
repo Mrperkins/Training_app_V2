@@ -131,12 +131,19 @@ const updateSetLogSchema = z.object({
 async function tryAttributeFromCookie(req: any, userId: string): Promise<void> {
   try {
     const rawCookie = req.headers.cookie || "";
-    const m = rawCookie.split(/;\s*/).find((p: string) => p.startsWith("volt_ref="));
-    if (!m) return;
-    const code = decodeURIComponent(m.slice("volt_ref=".length)).toUpperCase();
+    const parts = rawCookie.split(/;\s*/);
+    const refRaw = parts.find((p: string) => p.startsWith("volt_ref="));
+    if (!refRaw) return;
+    const safeDecode = (s: string): string => { try { return decodeURIComponent(s); } catch { return ""; } };
+    const code = safeDecode(refRaw.slice("volt_ref=".length)).toUpperCase();
     if (!/^[A-Z0-9-]{3,32}$/.test(code)) return;
+    // Recover the campaign sub-ID written alongside the code on /r/:code so
+    // server-side fallback attribution preserves campaign credit when the
+    // client-side resolve path didn't run (cookie-blocked OAuth, e.g.).
+    const sidRaw = parts.find((p: string) => p.startsWith("volt_ref_sid="));
     const aff = await import("./affiliate-service");
-    await aff.attributeUserToCode({ userId, code });
+    const subId = sidRaw ? aff.sanitizeSubId(safeDecode(sidRaw.slice("volt_ref_sid=".length))) : undefined;
+    await aff.attributeUserToCode({ userId, code, subId });
   } catch {
     // Intentionally swallow — affiliate attribution must never break checkout.
   }
@@ -9561,6 +9568,13 @@ async function registerWearableAndBillingRoutes(
   // ── Affiliate program ───────────────────────────────────────────────────────
   // Public referral landing: sets attribution cookie + records click, then
   // redirects to the right onboarding surface.
+  // Allow-list of deep-link destinations. Strict whitelist prevents the
+  // `?to=` parameter from being weaponized as an open redirect or to bounce
+  // users to malicious external URLs / app routes that bypass attribution.
+  // Mirrors DEEP_LINK_PATHS in client/src/pages/affiliate.tsx LinksTab.
+  const ALLOWED_DEEP_LINK_PATHS = new Set<string>([
+    "/", "/pricing", "/programs", "/coaches", "/coach", "/about", "/affiliate-program",
+  ]);
   app.get("/r/:code", async (req, res) => {
     try {
       const code = String(req.params.code || "").trim();
@@ -9573,11 +9587,18 @@ async function registerWearableAndBillingRoutes(
       // Validated centrally so /r/:code, the resolve path, and the cookie
       // restore all enforce the same shape.
       const subId = aff.sanitizeSubId(req.query.sid);
+      // Optional deep-link destination (`?to=/pricing`). Validated against a
+      // strict allow-list to prevent open-redirect abuse. Falls back to "/".
+      const toRaw = String(req.query.to || "").trim();
+      const destination = ALLOWED_DEEP_LINK_PATHS.has(toRaw) ? toRaw : "/";
+      // Persist the NORMALIZED destination as landingPath so per-link click
+      // rollups (LinksTab "Your Links" rows) match exactly. Storing the raw
+      // /r/:code?... URL would never align with the displayed deep-link rows.
       const click = await aff.recordReferralClick({
         code,
         ipHash,
         userAgent: req.get("user-agent") || undefined,
-        landingPath: req.originalUrl,
+        landingPath: destination,
         referer: req.get("referer") || undefined,
         subId,
       });
@@ -9617,13 +9638,15 @@ async function registerWearableAndBillingRoutes(
           res.clearCookie("volt_ref_sid", { path: "/" });
         }
       }
-      // Pass the code (and sub-ID, if any) through via querystring so the
+      // Build the destination URL: send the visitor to the requested
+      // deep-link page (or `/`) with `?ref` (and `?sid` if present) so the
       // SPA can also surface them in the pricing-page input (defense in
       // depth) and restore the sub-ID if the cookie is blocked.
-      const qs = subId
-        ? `/?ref=${encodeURIComponent(code)}&sid=${encodeURIComponent(subId)}`
-        : `/?ref=${encodeURIComponent(code)}`;
-      res.redirect(qs);
+      const qs = new URLSearchParams();
+      qs.set("ref", code);
+      if (subId) qs.set("sid", subId);
+      const target = `${destination}${destination.includes("?") ? "&" : "?"}${qs.toString()}`;
+      res.redirect(target);
     } catch (e: any) {
       res.redirect("/");
     }

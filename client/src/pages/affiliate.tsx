@@ -316,7 +316,7 @@ export default function AffiliatePage() {
           {tab === "overview"    && <OverviewTab data={data} a={a} tm={tm} isPaid={isPaid} />}
           {tab === "links"       && <LinksTab shareUrl={shareUrl} code={a.code} linkClicks={data.linkClicks} />}
           {tab === "creatives"   && <CreativesTab shareUrl={shareUrl} />}
-          {tab === "activity"    && <ActivityTab />}
+          {tab === "activity"    && <ActivityTab onCommissionClick={() => setTab("commissions")} />}
           {tab === "commissions" && <CommissionsTab />}
           {tab === "payouts"     && <PayoutsTab data={data} a={a} />}
           {tab === "subs"        && <SubAffiliatesTab subs={data.subAffiliates} />}
@@ -598,6 +598,26 @@ function TabNav({ active, onChange }: { active: TabId; onChange: (t: TabId) => v
 function OverviewTab({ data, a, tm, isPaid }: { data: DashboardData; a: Affiliate; tm: ReturnType<typeof tierMeta>; isPaid: boolean }) {
   const tsQuery = useQuery<{ rows: TimeseriesRow[] }>({ queryKey: ["/api/affiliate/timeseries"], retry: false });
   const rows = tsQuery.data?.rows || [];
+
+  // Roll up the 30-day window for the funnel strip. Clicks/signups/paid come
+  // from the same daily series the chart uses so the numbers always agree.
+  const funnel = useMemo(() => {
+    let clicks = 0, signups = 0, paid = 0;
+    for (const r of rows) {
+      clicks += Number(r.clicks) || 0;
+      signups += Number(r.signups) || 0;
+      paid += Number(r.paidSignups) || 0;
+    }
+    // Fall back to lifetime metrics if the 30-day series is empty so users with
+    // older traffic still see useful conversion numbers in the strip.
+    if (clicks === 0 && signups === 0 && paid === 0) {
+      clicks = data.metrics.clicks30d ?? 0;
+      signups = data.metrics.activeReferrals ?? 0;
+      paid = data.metrics.activeReferrals ?? 0;
+    }
+    return { clicks, signups, paid };
+  }, [rows, data.metrics.clicks30d, data.metrics.activeReferrals]);
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       {!isPaid && <PaidUpgradeNudge />}
@@ -610,6 +630,8 @@ function OverviewTab({ data, a, tm, isPaid }: { data: DashboardData; a: Affiliat
         <Stat label="PENDING" value={fmt(data.metrics.pendingCents)} testId="metric-pending" />
         <Stat label="PAID OUT" value={fmt(data.metrics.paidCents)} testId="metric-paid" highlight />
       </div>
+
+      <FunnelStrip clicks={funnel.clicks} signups={funnel.signups} paid={funnel.paid} />
 
       <div style={card} data-testid="card-trend">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, flexWrap: "wrap", gap: 8 }}>
@@ -626,6 +648,81 @@ function OverviewTab({ data, a, tm, isPaid }: { data: DashboardData; a: Affiliat
       </div>
 
       <TierLadder a={a} nextTier={data.metrics.nextTier} />
+    </div>
+  );
+}
+
+// Conversion-funnel strip: click → signup → paid with conversion percentages
+// and a plain-language explainer when the drop-off is steep, so the affiliate
+// can immediately see *which step* their traffic is falling out of and what to
+// try next, instead of having to compute it from raw counters above.
+function FunnelStrip({ clicks, signups, paid }: { clicks: number; signups: number; paid: number }) {
+  const pct = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 100) : 0);
+  const clickToSignup = pct(signups, clicks);
+  const signupToPaid = pct(paid, signups);
+  const overall = pct(paid, clicks);
+
+  // Heuristic explainer: surface the weakest link so the affiliate knows
+  // where to focus. Only emit when there's enough volume to be meaningful
+  // (≥10 clicks) so we don't shame a quiet first day.
+  let explainer: { text: string; tone: "ok" | "warn" } | null = null;
+  if (clicks >= 10) {
+    if (signups === 0) {
+      explainer = { text: "Plenty of clicks but no signups — check that your link lands on the right page (use the deep-link builder) and that the offer is clear.", tone: "warn" };
+    } else if (clickToSignup < 5) {
+      explainer = { text: `Only ${clickToSignup}% of clickers sign up. Try a stronger CTA in your post or point to a more relevant page (Pricing converts best).`, tone: "warn" };
+    } else if (signups > 0 && paid === 0) {
+      explainer = { text: "You're getting signups but they're not upgrading. Free users count as Bronze referrals — paid upgrades unlock recurring commissions.", tone: "warn" };
+    } else if (signupToPaid < 10) {
+      explainer = { text: `${signupToPaid}% of signups upgrade. The 7-day free trial helps — emphasize what they unlock (programs, AI coaching) in your message.`, tone: "warn" };
+    } else {
+      explainer = { text: `Healthy funnel: ${overall}% of clicks become paid customers. Keep doing what's working.`, tone: "ok" };
+    }
+  }
+
+  const Step = ({ label, value, color, sub }: { label: string; value: number; color: string; sub?: string }) => (
+    <div style={{ flex: 1, minWidth: 88, textAlign: "center" }}>
+      <div style={{ color: C.t4, fontSize: 9, letterSpacing: "0.14em", textTransform: "uppercase", fontFamily: "'Rajdhani',sans-serif", fontWeight: 600 }}>{label}</div>
+      <div style={{ marginTop: 4 }}>
+        <Num size={22} color={color}>{String(value)}</Num>
+      </div>
+      {sub && <div style={{ marginTop: 2, fontSize: 10, color: C.t4 }}>{sub}</div>}
+    </div>
+  );
+  const Arrow = ({ pctLabel }: { pctLabel: string }) => (
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "0 4px", flexShrink: 0 }}>
+      <div style={{ color: C.t4, fontSize: 9, letterSpacing: "0.1em", fontFamily: "'Rajdhani',sans-serif" }}>{pctLabel}</div>
+      <div style={{ color: C.seam, fontSize: 16, lineHeight: 1 }}>→</div>
+    </div>
+  );
+
+  return (
+    <div style={card} data-testid="card-funnel">
+      <Label>30-DAY FUNNEL</Label>
+      <div style={{ marginTop: 12, display: "flex", alignItems: "center", gap: 4 }}>
+        <Step label="Clicks" value={clicks} color={C.volt} />
+        <Arrow pctLabel={`${clickToSignup}%`} />
+        <Step label="Signups" value={signups} color={C.sapphire} sub={signups > 0 ? `${clickToSignup}% of clicks` : undefined} />
+        <Arrow pctLabel={`${signupToPaid}%`} />
+        <Step label="Paid" value={paid} color={C.emerald} sub={paid > 0 ? `${signupToPaid}% of signups` : undefined} />
+      </div>
+      {explainer && (
+        <div
+          data-testid="text-funnel-explainer"
+          style={{
+            marginTop: 12,
+            padding: "8px 10px",
+            borderRadius: 6,
+            background: explainer.tone === "warn" ? tint(C.amber, 6) : tint(C.emerald, 6),
+            border: `1px solid ${explainer.tone === "warn" ? tint(C.amber, 30) : tint(C.emerald, 30)}`,
+            color: C.t2,
+            fontSize: 12,
+            lineHeight: 1.5,
+          }}
+        >
+          {explainer.text}
+        </div>
+      )}
     </div>
   );
 }
@@ -1052,13 +1149,14 @@ function activityKey(e: ActivityEntry): string {
   const anyE = e as unknown as { id?: number | string };
   return `${e.type}|${e.ts}|${anyE.id ?? ""}`;
 }
-function ActivityTab() {
+function ActivityTab({ onCommissionClick }: { onCommissionClick?: (id: number) => void }) {
   const [entries, setEntries] = useState<ActivityEntry[]>([]);
   const cursorRef = useRef<string | null>(null);
   const inFlightRef = useRef<AbortController | null>(null);
   const [lastTickAt, setLastTickAt] = useState<number | null>(null);
   const [isFetching, setIsFetching] = useState(false);
 
+  const { toast } = useToast();
   const loadIncremental = useCallback(async () => {
     if (inFlightRef.current) return; // skip overlap
     const ac = new AbortController();
@@ -1078,6 +1176,19 @@ function ActivityTab() {
         setEntries(prev => {
           const seen = new Set(prev.map(activityKey));
           const fresh = incoming.filter(e => !seen.has(activityKey(e)));
+          // Real-time toast: surface fresh commissions that arrived during
+          // polling so the affiliate gets the satisfaction hit even when
+          // they're staring at a different tab. Only fires on incremental
+          // updates (cur !== null), so the initial page load doesn't spam
+          // a toast for every historical commission.
+          for (const e of fresh) {
+            if (e.type === "commission" && e.status !== "clawed_back") {
+              toast({
+                title: `New commission · ${fmt(e.amountCents)}`,
+                description: `${kindLabel(e.kind)}${e.note ? ` — ${e.note}` : ""}`,
+              });
+            }
+          }
           return [...fresh, ...prev].slice(0, 200);
         });
       }
@@ -1092,7 +1203,7 @@ function ActivityTab() {
       if (inFlightRef.current === ac) inFlightRef.current = null;
       setIsFetching(false);
     }
-  }, []);
+  }, [toast]);
   const loadIncrementalRef = useRef(loadIncremental);
   useEffect(() => { loadIncrementalRef.current = loadIncremental; }, [loadIncremental]);
 
@@ -1130,21 +1241,39 @@ function ActivityTab() {
       </div>
       <div style={{ marginTop: 12, display: "flex", flexDirection: "column" }}>
         {entries.map((e, i) => (
-          <ActivityRow key={`${e.type}-${e.ts}-${i}`} e={e} last={i === entries.length - 1} />
+          <ActivityRow
+            key={`${e.type}-${e.ts}-${i}`}
+            e={e}
+            last={i === entries.length - 1}
+            onCommissionClick={onCommissionClick}
+          />
         ))}
       </div>
     </div>
   );
 }
 
-function ActivityRow({ e, last }: { e: ActivityEntry; last: boolean }) {
+function ActivityRow({ e, last, onCommissionClick }: { e: ActivityEntry; last: boolean; onCommissionClick?: (id: number) => void }) {
   const meta = activityMeta(e);
+  // Commission rows are interactive: clicking opens the Commissions tab where
+  // the user can see the full payable date / rate / status detail panel.
+  const isClickable = e.type === "commission" && !!onCommissionClick;
+  const handleClick = isClickable ? () => onCommissionClick!((e as { id: number }).id) : undefined;
+  const handleKey = isClickable ? (ev: React.KeyboardEvent) => {
+    if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); handleClick?.(); }
+  } : undefined;
   return (
     <div
       data-testid={`row-activity-${e.type}-${e.ts}`}
+      role={isClickable ? "button" : undefined}
+      tabIndex={isClickable ? 0 : undefined}
+      onClick={handleClick}
+      onKeyDown={handleKey}
+      title={isClickable ? "Open in Commissions" : undefined}
       style={{
         display: "flex", gap: 10, alignItems: "flex-start", padding: "10px 0",
         borderBottom: last ? "none" : `1px solid ${C.seam}`,
+        cursor: isClickable ? "pointer" : "default",
       }}
     >
       <div style={{
@@ -1591,20 +1720,56 @@ function PayoutsTab({ data, a }: { data: DashboardData; a: Affiliate }) {
           <div style={{ color: C.t4, fontSize: 13, marginTop: 10 }}>No payouts yet — first eligible balance triggers a transfer on the 1st of next month.</div>
         ) : (
           <div style={{ marginTop: 12, display: "flex", flexDirection: "column" }}>
-            {data.payouts.map((p, idx) => (
-              <div key={p.id} data-testid={`row-payout-${p.id}`} style={{
-                display: "flex", justifyContent: "space-between", alignItems: "center",
-                padding: "10px 0",
-                borderBottom: idx === data.payouts.length - 1 ? "none" : `1px solid ${C.seam}`,
-                gap: 10, flexWrap: "wrap",
-              }}>
-                <span style={{ color: C.t2, fontSize: 12 }}>
-                  {new Date(p.periodStart).toLocaleDateString()} – {new Date(p.periodEnd).toLocaleDateString()}
-                </span>
-                <span style={{ color: C.t1, fontWeight: 700, fontFamily: "'Rajdhani',sans-serif", fontSize: 16 }}>{fmt(p.amountCents)}</span>
-                <span style={{ color: statusColor(p.status), textTransform: "uppercase", fontSize: 10, letterSpacing: "0.1em", fontWeight: 700, fontFamily: "'Rajdhani',sans-serif" }}>{p.status}</span>
-              </div>
-            ))}
+            {data.payouts.map((p, idx) => {
+              const transferId = (p as unknown as { stripeTransferId?: string | null }).stripeTransferId ?? null;
+              // Stripe transfer IDs (`tr_...`) are stable receipts. We link
+              // direct to the dashboard so a payee can audit the underlying
+              // bank movement without us shipping their access tokens.
+              const transferUrl = transferId ? `https://dashboard.stripe.com/transfers/${transferId}` : null;
+              return (
+                <div key={p.id} data-testid={`row-payout-${p.id}`} style={{
+                  padding: "10px 0",
+                  borderBottom: idx === data.payouts.length - 1 ? "none" : `1px solid ${C.seam}`,
+                }}>
+                  <div style={{
+                    display: "flex", justifyContent: "space-between", alignItems: "center",
+                    gap: 10, flexWrap: "wrap",
+                  }}>
+                    <span style={{ color: C.t2, fontSize: 12 }}>
+                      {new Date(p.periodStart).toLocaleDateString()} – {new Date(p.periodEnd).toLocaleDateString()}
+                    </span>
+                    <span style={{ color: C.t1, fontWeight: 700, fontFamily: "'Rajdhani',sans-serif", fontSize: 16 }}>{fmt(p.amountCents)}</span>
+                    <span style={{ color: statusColor(p.status), textTransform: "uppercase", fontSize: 10, letterSpacing: "0.1em", fontWeight: 700, fontFamily: "'Rajdhani',sans-serif" }}>{p.status}</span>
+                  </div>
+                  {(transferUrl || p.failureReason) && (
+                    <div style={{ marginTop: 6, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                      {transferUrl ? (
+                        <a
+                          href={transferUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          data-testid={`link-stripe-transfer-${p.id}`}
+                          style={{ color: C.t4, fontSize: 11, fontFamily: "monospace", textDecoration: "underline", textUnderlineOffset: 3 }}
+                          title="Open in Stripe Dashboard"
+                        >
+                          {transferId}
+                        </a>
+                      ) : <span />}
+                      {p.failureReason && (
+                        <span
+                          data-testid={`text-payout-failure-${p.id}`}
+                          style={{ color: C.amber, fontSize: 11, lineHeight: 1.4, maxWidth: "70%", textAlign: "right" }}
+                          title={p.failureReason}
+                        >
+                          <Ic n="bell" sz={11} col={C.amber} sx={{ display: "inline-block", verticalAlign: "-1px", marginRight: 4 }} />
+                          {p.failureReason}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

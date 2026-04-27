@@ -1597,6 +1597,40 @@ function brandedSquareSvg(headline: string, sub: string): string {
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
+// 9:16 IG / TikTok story banner — same brand language, vertical layout.
+function brandedStorySvg(headline: string, sub: string): string {
+  const safe = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const svg = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1920">
+  <rect width="1080" height="1920" fill="#0a0a0a"/>
+  <rect x="40" y="40" width="1000" height="1840" fill="none" stroke="#1f1f1f" stroke-width="2"/>
+  <text x="540" y="240" text-anchor="middle" font-family="Rajdhani, sans-serif" font-weight="700" font-size="72" fill="#d6ff3d" letter-spacing="18">VOLT</text>
+  <line x1="360" y1="290" x2="720" y2="290" stroke="#d6ff3d" stroke-width="4"/>
+  <text x="540" y="940" text-anchor="middle" font-family="Rajdhani, sans-serif" font-weight="700" font-size="110" fill="#fafafa">${safe(headline)}</text>
+  <text x="540" y="1060" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="40" fill="#9a9a9a">${safe(sub)}</text>
+  <rect x="340" y="1500" width="400" height="100" fill="#d6ff3d" rx="10"/>
+  <text x="540" y="1568" text-anchor="middle" font-family="Rajdhani, sans-serif" font-weight="700" font-size="42" fill="#0a0a0a" letter-spacing="6">JOIN VOLT</text>
+</svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+// 1200×628 OG / Facebook / LinkedIn landscape banner.
+function brandedLandscapeSvg(headline: string, sub: string): string {
+  const safe = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const svg = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 628">
+  <rect width="1200" height="628" fill="#0a0a0a"/>
+  <rect x="32" y="32" width="1136" height="564" fill="none" stroke="#1f1f1f" stroke-width="2"/>
+  <text x="80" y="120" font-family="Rajdhani, sans-serif" font-weight="700" font-size="44" fill="#d6ff3d" letter-spacing="10">VOLT</text>
+  <line x1="80" y1="148" x2="280" y2="148" stroke="#d6ff3d" stroke-width="3"/>
+  <text x="80" y="320" font-family="Rajdhani, sans-serif" font-weight="700" font-size="68" fill="#fafafa">${safe(headline)}</text>
+  <text x="80" y="380" font-family="DM Sans, sans-serif" font-size="26" fill="#9a9a9a">${safe(sub)}</text>
+  <rect x="80" y="460" width="260" height="68" fill="#d6ff3d" rx="8"/>
+  <text x="210" y="506" text-anchor="middle" font-family="Rajdhani, sans-serif" font-weight="700" font-size="28" fill="#0a0a0a" letter-spacing="4">JOIN VOLT</text>
+</svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
 export const AFFILIATE_CREATIVES: AffiliateCreative[] = [
   {
     id: "graphic-strength-square",
@@ -1624,6 +1658,42 @@ export const AFFILIATE_CREATIVES: AffiliateCreative[] = [
     size: "1080×1080",
     copy: "Run your coaching business in one app — programs, billing, AI form review.",
     asset: brandedSquareSvg("COACH OS", "Programs · billing · form audits"),
+  },
+  {
+    id: "graphic-train-story",
+    category: "graphic",
+    title: "Train Smarter — Story",
+    description: "9:16 IG / TikTok story banner. Tap-through ready.",
+    size: "1080×1920",
+    copy: "Train smarter. Lift heavier. Link in bio.",
+    asset: brandedStorySvg("TRAIN SMARTER", "AI-built programs that adapt"),
+  },
+  {
+    id: "graphic-recovery-story",
+    category: "graphic",
+    title: "Recovery — Story",
+    description: "9:16 vertical banner for recovery / wellness storytellers.",
+    size: "1080×1920",
+    copy: "Recovery is the workout. Track readiness, sleep, load.",
+    asset: brandedStorySvg("RECOVER BETTER", "Readiness · sleep · load"),
+  },
+  {
+    id: "graphic-train-landscape",
+    category: "graphic",
+    title: "Train Smarter — Landscape",
+    description: "1200×628 OG / Facebook / LinkedIn share card.",
+    size: "1200×628",
+    copy: "The AI training app that actually programs for you.",
+    asset: brandedLandscapeSvg("TRAIN SMARTER", "AI-built programs that adapt to you"),
+  },
+  {
+    id: "graphic-coach-landscape",
+    category: "graphic",
+    title: "Coach OS — Landscape",
+    description: "1200×628 share card for coach pitches and blog headers.",
+    size: "1200×628",
+    copy: "Run your coaching business in one app.",
+    asset: brandedLandscapeSvg("COACH OS", "Programs · billing · form audits"),
   },
   {
     id: "email-launch",
