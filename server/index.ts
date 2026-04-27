@@ -105,6 +105,10 @@ app.use((req, res, next) => {
       import("./wearables-service").then(m => m.startWearablePoller()).catch(e => log(`wearables bootstrap failed: ${e.message}`));
       import("./stripe-service").then(m => m.startDunningScheduler()).catch(e => log(`dunning bootstrap failed: ${e.message}`));
       import("./affiliate-service").then(m => m.startAffiliatePayoutScheduler()).catch(e => log(`affiliate bootstrap failed: ${e.message}`));
+      // Boot-time backfill: promote affiliates whose user is currently
+      // paid to vetted=true so they jump to the Platinum tier floor.
+      // Runs once per process, bounded to 2k rows, fully idempotent.
+      import("./affiliate-service").then(m => m.runPaidFloorBackfill()).catch(e => log(`affiliate paid-floor backfill failed: ${e.message}`));
       import("./session-reminder-scheduler").then(m => m.startSessionReminderScheduler()).catch(e => log(`session-reminder bootstrap failed: ${e.message}`));
     },
   );

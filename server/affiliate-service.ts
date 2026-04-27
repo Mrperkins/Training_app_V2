@@ -105,14 +105,29 @@ export async function ensureAffiliate(opts: {
   // referrer, that referrer becomes their `referredByAffiliateId` so 5%
   // overrides flow upstream automatically.
   const signup = await storage.getAttributedSignupByReferred(opts.userId);
-  const created = await storage.createAffiliate({
-    userId: opts.userId,
-    code,
-    tier: "bronze",
-    status: "active",
-    isCoach: !!opts.isCoach,
-    referredByAffiliateId: signup?.affiliateId ?? null,
-  });
+  // Open enrollment + the boot-time backfill mean two concurrent first-load
+  // requests for the same user can race here — both pass the existing-row
+  // check, both call createAffiliate, one hits the user_id/code unique
+  // index and throws. Catch PG unique-violation (23505) and re-read so the
+  // loser of the race still returns a consistent affiliate row instead of
+  // 500ing the user's first dashboard visit.
+  let created: Affiliate;
+  try {
+    created = await storage.createAffiliate({
+      userId: opts.userId,
+      code,
+      tier: "bronze",
+      status: "active",
+      isCoach: !!opts.isCoach,
+      referredByAffiliateId: signup?.affiliateId ?? null,
+    });
+  } catch (e: any) {
+    if (e?.code === "23505" || /duplicate key|unique constraint/i.test(e?.message || "")) {
+      const fallback = await storage.getAffiliateByUserId(opts.userId);
+      if (fallback) return fallback;
+    }
+    throw e;
+  }
   // Welcome email — fire-and-forget so we never block enrollment on mailer.
   sendAffiliateEmail({ kind: "welcome", affiliate: created }).catch(e =>
     log(`affiliate: welcome email failed for ${created.id}: ${(e as Error).message}`, "affiliate"));
@@ -419,6 +434,19 @@ export async function exportPayoutReport(): Promise<Array<{
   }));
 }
 
+// Sub-ID validation — friendly campaign tags only. Conservative shape so we
+// can index/group in the UI without escaping headaches. Returns the cleaned
+// sub-ID or null if invalid/empty. Shared by the public /r/:code route, the
+// attribution path, and the cookie-restore path so all surfaces apply the
+// same rules.
+export function sanitizeSubId(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (!/^[A-Za-z0-9_-]{1,40}$/.test(trimmed)) return null;
+  return trimmed;
+}
+
 // ── Attribution ───────────────────────────────────────────────────────────────
 export async function recordReferralClick(opts: {
   code: string;
@@ -426,6 +454,7 @@ export async function recordReferralClick(opts: {
   userAgent?: string;
   landingPath?: string;
   referer?: string;
+  subId?: string | null;
 }): Promise<{ affiliate: Affiliate | null }> {
   const affiliate = await storage.getAffiliateByCode(opts.code);
   await db.insert(referralClicks).values({
@@ -435,6 +464,7 @@ export async function recordReferralClick(opts: {
     userAgent: opts.userAgent,
     landingPath: opts.landingPath,
     referer: opts.referer,
+    subId: sanitizeSubId(opts.subId) ?? null,
   });
   return { affiliate: affiliate || null };
 }
@@ -460,6 +490,7 @@ export async function setPendingAttribution(sessionId: string, code: string): Pr
 export async function resolvePendingAttribution(opts: {
   userId: string;
   sessionId: string | null;
+  subId?: string | null;
 }): Promise<void> {
   if (!opts.sessionId) return;
   // Already attributed? Done.
@@ -487,6 +518,7 @@ export async function resolvePendingAttribution(opts: {
       affiliateId: pending.affiliateId,
       referredUserId: opts.userId,
       sourceCode: pending.code,
+      subId: sanitizeSubId(opts.subId) ?? null,
       active: true,
     })
     .onConflictDoNothing({ target: attributedSignups.referredUserId });
@@ -496,7 +528,7 @@ export async function resolvePendingAttribution(opts: {
 
 // Direct attribution for the case where the affiliate code is provided
 // explicitly at checkout (no cookie path). Same idempotency rules.
-export async function attributeUserToCode(opts: { userId: string; code: string }): Promise<void> {
+export async function attributeUserToCode(opts: { userId: string; code: string; subId?: string | null }): Promise<void> {
   const existing = await storage.getAttributedSignupByReferred(opts.userId);
   if (existing) return;
   const affiliate = await storage.getAffiliateByCode(opts.code);
@@ -507,6 +539,7 @@ export async function attributeUserToCode(opts: { userId: string; code: string }
       affiliateId: affiliate.id,
       referredUserId: opts.userId,
       sourceCode: affiliate.code,
+      subId: sanitizeSubId(opts.subId) ?? null,
       active: true,
     })
     .onConflictDoNothing({ target: attributedSignups.referredUserId });
@@ -1166,6 +1199,447 @@ export interface AdminInsights {
     clickToSignupPct: number;
     signupToPaidPct: number;
   };
+}
+
+// ── Open enrollment + paid floor ──────────────────────────────────────────────
+// Whether a user is currently a paying VOLT customer (athlete or coach
+// subscription, including trial). Drives the Platinum-on-paid floor: every
+// paid user is treated as "vetted" so their tier never drops below Platinum
+// regardless of referral count. Free / inactive users sit at Bronze and
+// climb the normal tier ladder via referrals.
+export async function userIsPaid(userId: string): Promise<boolean> {
+  const profile = await storage.getUserProfile(userId).catch(() => null);
+  if (profile && (profile.subscriptionStatus === "active" || profile.subscriptionStatus === "trialing")) {
+    return true;
+  }
+  const coach = await storage.getCoachProfile(userId).catch(() => null);
+  if (coach && (coach.billingStatus === "active" || coach.billingStatus === "trialing")) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Open-enrollment wrapper: ensure the user has an affiliate row, then if
+ * they're currently paid, mark them `vetted` so the tier auto-promote
+ * pushes them to Platinum. Idempotent and cheap — safe to call on every
+ * dashboard load.
+ *
+ * Returns the (possibly-updated) affiliate row.
+ */
+export async function ensureAffiliateAndApplyPaidFloor(opts: {
+  userId: string;
+  displayName?: string | null;
+  isCoach?: boolean;
+}): Promise<Affiliate> {
+  const a = await ensureAffiliate(opts);
+  const paid = await userIsPaid(opts.userId);
+  if (paid && !a.vetted) {
+    const [bumped] = await db.update(affiliates)
+      .set({ vetted: true, updatedAt: new Date() })
+      .where(eq(affiliates.id, a.id))
+      .returning();
+    await refreshAffiliateAggregates(bumped.id);
+    return bumped;
+  }
+  return a;
+}
+
+/**
+ * Boot-time backfill: scan every affiliate row, for those whose user is
+ * currently paid and not yet vetted, flip vetted=true and refresh
+ * aggregates so they jump to Platinum. Bounded + idempotent + chunked so a
+ * cold boot never stalls the server. Logs a one-line summary.
+ */
+let paidFloorBackfilled = false;
+export async function runPaidFloorBackfill(): Promise<{ promoted: number; scanned: number }> {
+  if (paidFloorBackfilled) return { promoted: 0, scanned: 0 };
+  paidFloorBackfilled = true;
+  const rows = await db.select({ id: affiliates.id, userId: affiliates.userId, vetted: affiliates.vetted })
+    .from(affiliates)
+    .where(eq(affiliates.vetted, false))
+    .limit(2000);
+  let promoted = 0;
+  for (const r of rows) {
+    try {
+      const paid = await userIsPaid(r.userId);
+      if (!paid) continue;
+      await db.update(affiliates).set({ vetted: true, updatedAt: new Date() }).where(eq(affiliates.id, r.id));
+      await refreshAffiliateAggregates(r.id);
+      promoted += 1;
+    } catch (e) {
+      log(`affiliate: paid-floor backfill failed for ${r.id}: ${(e as Error).message}`, "affiliate");
+    }
+  }
+  log(`affiliate: paid-floor backfill scanned=${rows.length} promoted=${promoted}`, "affiliate");
+  return { promoted, scanned: rows.length };
+}
+
+// ── Activity feed ─────────────────────────────────────────────────────────────
+// Cross-table chronological feed: clicks, signups, commissions, payouts.
+// One row per event with a stable shape so the UI can render a single list.
+export type AffiliateActivityEntry =
+  | { type: "click"; ts: string; subId: string | null; landingPath: string | null; referer: string | null }
+  | { type: "signup"; ts: string; subId: string | null; sourceCode: string }
+  | { type: "first_paid"; ts: string; subId: string | null }
+  | { type: "commission"; ts: string; kind: string; amountCents: number; status: string; note: string | null }
+  | { type: "payout"; ts: string; amountCents: number; status: string };
+
+export async function getAffiliateActivity(affiliateId: number, limit: number = 50): Promise<AffiliateActivityEntry[]> {
+  const cap = Math.max(1, Math.min(200, limit));
+  const [clicks, signups, commissions, payouts] = await Promise.all([
+    db.select({
+      ts: referralClicks.createdAt,
+      subId: referralClicks.subId,
+      landingPath: referralClicks.landingPath,
+      referer: referralClicks.referer,
+    }).from(referralClicks).where(eq(referralClicks.affiliateId, affiliateId)).orderBy(desc(referralClicks.createdAt)).limit(cap),
+    db.select({
+      ts: attributedSignups.attributedAt,
+      firstPaidAt: attributedSignups.firstPaidAt,
+      subId: attributedSignups.subId,
+      sourceCode: attributedSignups.sourceCode,
+    }).from(attributedSignups).where(eq(attributedSignups.affiliateId, affiliateId)).orderBy(desc(attributedSignups.attributedAt)).limit(cap),
+    db.select({
+      ts: commissionEvents.createdAt,
+      kind: commissionEvents.kind,
+      amountCents: commissionEvents.amountCents,
+      status: commissionEvents.status,
+      note: commissionEvents.note,
+    }).from(commissionEvents).where(eq(commissionEvents.affiliateId, affiliateId)).orderBy(desc(commissionEvents.createdAt)).limit(cap),
+    db.select({
+      ts: affiliatePayouts.createdAt,
+      amountCents: affiliatePayouts.amountCents,
+      status: affiliatePayouts.status,
+    }).from(affiliatePayouts).where(eq(affiliatePayouts.affiliateId, affiliateId)).orderBy(desc(affiliatePayouts.createdAt)).limit(cap),
+  ]);
+  const entries: AffiliateActivityEntry[] = [];
+  for (const c of clicks) {
+    if (!c.ts) continue;
+    entries.push({ type: "click", ts: c.ts.toISOString(), subId: c.subId, landingPath: c.landingPath, referer: c.referer });
+  }
+  for (const s of signups) {
+    if (s.ts) entries.push({ type: "signup", ts: s.ts.toISOString(), subId: s.subId, sourceCode: s.sourceCode });
+    if (s.firstPaidAt) entries.push({ type: "first_paid", ts: s.firstPaidAt.toISOString(), subId: s.subId });
+  }
+  for (const ev of commissions) {
+    if (!ev.ts) continue;
+    entries.push({ type: "commission", ts: ev.ts.toISOString(), kind: ev.kind, amountCents: ev.amountCents, status: ev.status, note: ev.note });
+  }
+  for (const p of payouts) {
+    if (!p.ts) continue;
+    entries.push({ type: "payout", ts: p.ts.toISOString(), amountCents: p.amountCents, status: p.status });
+  }
+  entries.sort((a, b) => (a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0));
+  return entries.slice(0, cap);
+}
+
+// ── Time series (daily buckets) ───────────────────────────────────────────────
+// For SVG sparklines / trend charts on the dashboard. Returns N consecutive
+// days ending today (UTC), each with click / signup / paid / commission $
+// counts. Always returns N rows even on days with zero events.
+export interface AffiliateTimeseriesRow {
+  date: string;           // YYYY-MM-DD (UTC)
+  clicks: number;
+  signups: number;
+  paidSignups: number;
+  commissionCents: number;
+}
+export async function getAffiliateTimeseries(affiliateId: number, days: number = 30): Promise<AffiliateTimeseriesRow[]> {
+  const span = Math.max(1, Math.min(365, days));
+  const today = new Date();
+  const startUtc = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
+  const since = new Date(startUtc.getTime() - (span - 1) * 24 * 60 * 60 * 1000);
+  const dayKey = (d: Date) => d.toISOString().slice(0, 10);
+
+  const [clickRows, signupRows, paidRows, commRows] = await Promise.all([
+    db.execute<{ d: string; c: number }>(sql`
+      SELECT to_char(date_trunc('day', created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS d, count(*)::int AS c
+      FROM ${referralClicks}
+      WHERE affiliate_id = ${affiliateId} AND created_at >= ${since}
+      GROUP BY 1
+    `).then((r: any) => r.rows ?? r),
+    db.execute<{ d: string; c: number }>(sql`
+      SELECT to_char(date_trunc('day', attributed_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS d, count(*)::int AS c
+      FROM ${attributedSignups}
+      WHERE affiliate_id = ${affiliateId} AND attributed_at >= ${since}
+      GROUP BY 1
+    `).then((r: any) => r.rows ?? r),
+    db.execute<{ d: string; c: number }>(sql`
+      SELECT to_char(date_trunc('day', first_paid_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS d, count(*)::int AS c
+      FROM ${attributedSignups}
+      WHERE affiliate_id = ${affiliateId} AND first_paid_at IS NOT NULL AND first_paid_at >= ${since}
+      GROUP BY 1
+    `).then((r: any) => r.rows ?? r),
+    db.execute<{ d: string; c: number }>(sql`
+      SELECT to_char(date_trunc('day', created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS d, coalesce(sum(amount_cents), 0)::int AS c
+      FROM ${commissionEvents}
+      WHERE affiliate_id = ${affiliateId} AND created_at >= ${since}
+      GROUP BY 1
+    `).then((r: any) => r.rows ?? r),
+  ]);
+
+  const clickMap = new Map(clickRows.map((r: any) => [r.d, Number(r.c)]));
+  const signupMap = new Map(signupRows.map((r: any) => [r.d, Number(r.c)]));
+  const paidMap = new Map(paidRows.map((r: any) => [r.d, Number(r.c)]));
+  const commMap = new Map(commRows.map((r: any) => [r.d, Number(r.c)]));
+
+  const out: AffiliateTimeseriesRow[] = [];
+  for (let i = 0; i < span; i++) {
+    const d = new Date(since.getTime() + i * 24 * 60 * 60 * 1000);
+    const key = dayKey(d);
+    out.push({
+      date: key,
+      clicks: clickMap.get(key) || 0,
+      signups: signupMap.get(key) || 0,
+      paidSignups: paidMap.get(key) || 0,
+      commissionCents: commMap.get(key) || 0,
+    });
+  }
+  return out;
+}
+
+// ── Campaigns (sub-ID rollup) ─────────────────────────────────────────────────
+// Aggregate clicks + signups + commission $ per sub-ID so the affiliate can
+// see which campaign tag is converting best. Rows with no sub-ID are
+// surfaced under the "(none)" bucket so traffic without a campaign tag is
+// still measurable.
+export interface AffiliateCampaignRow {
+  subId: string;       // "(none)" for the null bucket
+  clicks: number;
+  signups: number;
+  paidSignups: number;
+  commissionCents: number;
+  conversionPct: number;
+}
+export async function getAffiliateCampaigns(affiliateId: number): Promise<AffiliateCampaignRow[]> {
+  const [clicks, signups] = await Promise.all([
+    db.execute<{ s: string | null; c: number }>(sql`
+      SELECT sub_id AS s, count(*)::int AS c
+      FROM ${referralClicks}
+      WHERE affiliate_id = ${affiliateId}
+      GROUP BY 1
+    `).then((r: any) => r.rows ?? r),
+    // IMPORTANT: aggregate signups and commissions in independent subqueries
+    // before joining. A naive LEFT JOIN to commission_events multiplies rows
+    // for any signup with multiple commission entries (the common case for
+    // recurring subscriptions), inflating both `signups` and `paid` counts.
+    db.execute<{ s: string | null; signups: number; paid: number; comm: number }>(sql`
+      WITH sig AS (
+        SELECT sub_id AS s,
+               count(*)::int                        AS signups,
+               count(first_paid_at)::int            AS paid
+        FROM ${attributedSignups}
+        WHERE affiliate_id = ${affiliateId}
+        GROUP BY sub_id
+      ),
+      comm AS (
+        SELECT s.sub_id AS s,
+               coalesce(sum(c.amount_cents), 0)::int AS comm
+        FROM ${attributedSignups} s
+        JOIN ${commissionEvents} c
+          ON c.attributed_signup_id = s.id AND c.status IN ('pending','paid')
+        WHERE s.affiliate_id = ${affiliateId}
+        GROUP BY s.sub_id
+      )
+      SELECT sig.s AS s,
+             sig.signups AS signups,
+             sig.paid AS paid,
+             coalesce(comm.comm, 0)::int AS comm
+      FROM sig
+      LEFT JOIN comm ON comm.s IS NOT DISTINCT FROM sig.s
+    `).then((r: any) => r.rows ?? r),
+  ]);
+
+  const map = new Map<string, AffiliateCampaignRow>();
+  const bucket = (s: string | null) => (s && s.trim() ? s : "(none)");
+  for (const c of clicks as any[]) {
+    const key = bucket(c.s);
+    map.set(key, { subId: key, clicks: Number(c.c), signups: 0, paidSignups: 0, commissionCents: 0, conversionPct: 0 });
+  }
+  for (const s of signups as any[]) {
+    const key = bucket(s.s);
+    const cur = map.get(key) ?? { subId: key, clicks: 0, signups: 0, paidSignups: 0, commissionCents: 0, conversionPct: 0 };
+    cur.signups = Number(s.signups);
+    cur.paidSignups = Number(s.paid);
+    cur.commissionCents = Number(s.comm);
+    map.set(key, cur);
+  }
+  const rows = Array.from(map.values()).map(r => ({
+    ...r,
+    conversionPct: r.clicks > 0 ? Math.round((r.signups / r.clicks) * 1000) / 10 : 0,
+  }));
+  rows.sort((a, b) => b.commissionCents - a.commissionCents || b.clicks - a.clicks);
+  return rows;
+}
+
+// ── Creatives manifest ────────────────────────────────────────────────────────
+// Static catalog of share-ready assets. Kept server-side (vs. inlined in
+// the SPA bundle) so we can swap copy / images centrally without redeploys
+// to the marketing app, and so the same list backs both the dashboard and
+// any future email automation. SVGs are inlined as data URIs so they
+// render anywhere without an extra hop.
+export interface AffiliateCreative {
+  id: string;
+  category: "graphic" | "email" | "social" | "video";
+  title: string;
+  description: string;
+  size?: string;        // "1080×1080", etc — display only
+  copy?: string;        // suggested caption / subject / body
+  asset?: string;       // data URI or download URL
+  asin?: string;        // optional asset identifier
+}
+
+function brandedSquareSvg(headline: string, sub: string): string {
+  // Self-contained SVG: dark canvas, volt-green wordmark, headline.
+  // Encoded as a data URI so the client just renders <img src=...>.
+  const safe = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const svg = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080">
+  <rect width="1080" height="1080" fill="#0a0a0a"/>
+  <rect x="40" y="40" width="1000" height="1000" fill="none" stroke="#1f1f1f" stroke-width="2"/>
+  <text x="540" y="180" text-anchor="middle" font-family="Rajdhani, sans-serif" font-weight="700" font-size="56" fill="#d6ff3d" letter-spacing="14">VOLT</text>
+  <line x1="380" y1="220" x2="700" y2="220" stroke="#d6ff3d" stroke-width="3"/>
+  <text x="540" y="500" text-anchor="middle" font-family="Rajdhani, sans-serif" font-weight="700" font-size="84" fill="#fafafa">${safe(headline)}</text>
+  <text x="540" y="600" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="32" fill="#9a9a9a">${safe(sub)}</text>
+  <rect x="380" y="780" width="320" height="80" fill="#d6ff3d" rx="8"/>
+  <text x="540" y="833" text-anchor="middle" font-family="Rajdhani, sans-serif" font-weight="700" font-size="32" fill="#0a0a0a" letter-spacing="4">JOIN VOLT</text>
+</svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+export const AFFILIATE_CREATIVES: AffiliateCreative[] = [
+  {
+    id: "graphic-strength-square",
+    category: "graphic",
+    title: "Strength Square",
+    description: "1080×1080 IG / FB feed graphic with wordmark + CTA.",
+    size: "1080×1080",
+    copy: "Train smarter. Lift heavier. The AI coach that actually programs for you.",
+    asset: brandedSquareSvg("TRAIN SMARTER", "AI-built programs that adapt to you"),
+  },
+  {
+    id: "graphic-recovery-square",
+    category: "graphic",
+    title: "Recovery Square",
+    description: "Soft-launch creative for recovery / wellness audiences.",
+    size: "1080×1080",
+    copy: "Recovery is the workout. Track readiness, sleep, and load — all in one app.",
+    asset: brandedSquareSvg("RECOVERY FIRST", "Readiness, sleep, load — one app"),
+  },
+  {
+    id: "graphic-coach-square",
+    category: "graphic",
+    title: "Coach Pitch Square",
+    description: "For coach-to-coach pitches in DM groups and forums.",
+    size: "1080×1080",
+    copy: "Run your coaching business in one app — programs, billing, AI form review.",
+    asset: brandedSquareSvg("COACH OS", "Programs · billing · form audits"),
+  },
+  {
+    id: "email-launch",
+    category: "email",
+    title: "Launch Email",
+    description: "First-touch email to your list — explains VOLT in 90 seconds.",
+    copy: [
+      "Subject: The training app I won't shut up about",
+      "",
+      "Hey — quick one. I've been using VOLT for the last few weeks and it's the first AI training app that actually understands progressive overload.",
+      "",
+      "It builds you a program from scratch, adjusts it after every session based on your bar speed and RPE, and the recovery score is freakishly accurate.",
+      "",
+      "Use my link to get 20% off your first 3 months: {{shareUrl}}",
+      "",
+      "Try it for a week. If you don't notice a difference, cancel — no questions.",
+    ].join("\n"),
+  },
+  {
+    id: "email-followup",
+    category: "email",
+    title: "Followup Email",
+    description: "Send 3–5 days after the launch email to non-clickers.",
+    copy: [
+      "Subject: Did you grab your VOLT discount?",
+      "",
+      "Wanted to bump this in case it got buried. The 20%-off-3-months link is still live: {{shareUrl}}",
+      "",
+      "Couple things people have asked me:",
+      "  • Yes, it imports your existing program",
+      "  • Yes, the form audit works on phone-shot videos",
+      "  • Yes, the coach plan handles billing too",
+      "",
+      "Worth 10 minutes to set up.",
+    ].join("\n"),
+  },
+  {
+    id: "social-tweet-pr",
+    category: "social",
+    title: "Twitter / X — PR brag",
+    description: "Short post for the moment you hit a personal record.",
+    copy: "Hit a 5kg PR today. The auto-deload week from VOLT is doing real work. {{shareUrl}}",
+  },
+  {
+    id: "social-tweet-coach",
+    category: "social",
+    title: "Twitter / X — Coach pitch",
+    description: "Short post aimed at fellow coaches.",
+    copy: "Coaches: VOLT runs my whole roster — programming, billing, form audits, RPE intake. Happy to share my affiliate link if you want to try it: {{shareUrl}}",
+  },
+  {
+    id: "social-tiktok-script",
+    category: "social",
+    title: "TikTok / Reels — 30s script",
+    description: "Short-form video script for first-touch awareness.",
+    copy: [
+      "Hook (0–3s): \"This AI just programmed me a 12-week peak in 90 seconds.\"",
+      "Body (3–20s): Walk through your dashboard / a session — call out the auto-deload, the bar-speed feedback, the recovery score.",
+      "CTA (20–30s): \"Link in bio. 20% off your first 3 months.\"",
+    ].join("\n"),
+  },
+];
+
+// ── Commission filtering & export ─────────────────────────────────────────────
+export interface CommissionFilter {
+  status?: "pending" | "paid" | "clawed_back";
+  kind?: "recurring" | "lifetime" | "trial_bonus" | "override" | "adjustment";
+  from?: Date;
+  to?: Date;
+  limit?: number;
+  offset?: number;
+}
+export async function listAffiliateCommissions(affiliateId: number, filter: CommissionFilter = {}): Promise<{ rows: CommissionEvent[]; total: number }> {
+  const conds: any[] = [eq(commissionEvents.affiliateId, affiliateId)];
+  if (filter.status) conds.push(eq(commissionEvents.status, filter.status));
+  if (filter.kind) conds.push(eq(commissionEvents.kind, filter.kind));
+  if (filter.from) conds.push(gte(commissionEvents.createdAt, filter.from));
+  if (filter.to) conds.push(lte(commissionEvents.createdAt, filter.to));
+  const where = and(...conds);
+  const limit = Math.max(1, Math.min(500, filter.limit ?? 100));
+  const offset = Math.max(0, filter.offset ?? 0);
+  const [rows, totalRow] = await Promise.all([
+    db.select().from(commissionEvents).where(where).orderBy(desc(commissionEvents.createdAt)).limit(limit).offset(offset),
+    db.select({ c: sql<number>`count(*)::int` }).from(commissionEvents).where(where),
+  ]);
+  return { rows, total: Number(totalRow[0]?.c ?? 0) };
+}
+
+export function commissionsToCsv(rows: CommissionEvent[]): string {
+  const header = "id,kind,status,amount_cents,basis_cents,rate_pct,month_index,source_invoice_id,payable_at,paid_at,created_at,note\n";
+  const csv = rows.map(r => [
+    r.id,
+    r.kind,
+    r.status,
+    r.amountCents,
+    r.basisCents,
+    r.ratePct,
+    r.monthIndex ?? "",
+    r.sourceInvoiceId ?? "",
+    r.payableAt?.toISOString() ?? "",
+    r.paidAt?.toISOString() ?? "",
+    r.createdAt?.toISOString() ?? "",
+    (r.note ?? "").replace(/[",\n]/g, " "),
+  ].map(v => String(v).replace(/[",\n]/g, " ")).join(",")).join("\n");
+  return header + csv;
 }
 
 export async function getAdminInsights(windowDays: number = 30): Promise<AdminInsights> {

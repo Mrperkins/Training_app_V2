@@ -59,26 +59,16 @@ export function CoachSlideMenu({ open, onClose }: { open: boolean; onClose: () =
     initialLocation.current = location;
   }, [location, open, onClose]);
 
-  // Coaches with an enrolled affiliate row (created on their first paid
-  // referral) get an "Affiliate Program" entry in their Account section.
-  // Gated by the launch flag so the link stays hidden until the
-  // program is live in production.
-  const affQuery = useQuery<{ notEnrolled?: boolean; affiliate?: { id: number } | null }>({
-    queryKey: ["/api/affiliate/me"],
-    enabled: open,
-    retry: false,
-    staleTime: 5 * 60 * 1000,
-  });
+  // "Affiliate Program" is now open enrollment — every coach gets their
+  // referral code on first dashboard visit. The menu entry only depends
+  // on the launch flag so the link stays hidden until the program is
+  // live in production, then appears for everyone.
   const flagQuery = useQuery<{ enabled: boolean }>({
     queryKey: ["/api/affiliate/feature-flag"],
     enabled: open,
     staleTime: 60 * 1000,
   });
-  const showAffiliate =
-    flagQuery.data?.enabled === true &&
-    !!affQuery.data &&
-    !affQuery.data.notEnrolled &&
-    !!affQuery.data.affiliate;
+  const showAffiliate = flagQuery.data?.enabled === true;
 
   const renderedGroups = useMemo<Group[]>(() => {
     if (!showAffiliate) return COACH_GROUPS;

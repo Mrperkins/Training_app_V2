@@ -9569,12 +9569,17 @@ async function registerWearableAndBillingRoutes(
       if (!code || !/^[A-Z0-9-]{3,32}$/.test(code)) return res.redirect("/");
       const aff = await import("./affiliate-service");
       const ipHash = req.ip ? crypto.createHash("sha256").update(req.ip).digest("hex").slice(0, 32) : undefined;
+      // Optional sub-ID for per-campaign tracking (`?sid=spring2026`).
+      // Validated centrally so /r/:code, the resolve path, and the cookie
+      // restore all enforce the same shape.
+      const subId = aff.sanitizeSubId(req.query.sid);
       const click = await aff.recordReferralClick({
         code,
         ipHash,
         userAgent: req.get("user-agent") || undefined,
         landingPath: req.originalUrl,
         referer: req.get("referer") || undefined,
+        subId,
       });
       const sessionId = (req as any).sessionID as string | undefined;
       if (sessionId && click.affiliate) {
@@ -9593,10 +9598,32 @@ async function registerWearableAndBillingRoutes(
           secure: process.env.NODE_ENV === "production",
           path: "/",
         });
+        // Persist the sub-ID alongside the code so it survives the OAuth
+        // round-trip into attribution. Same lifetime + flags as volt_ref.
+        if (subId) {
+          res.cookie("volt_ref_sid", subId, {
+            maxAge: 60 * 24 * 60 * 60 * 1000,
+            httpOnly: true,
+            sameSite: "lax",
+            secure: process.env.NODE_ENV === "production",
+            path: "/",
+          });
+        } else {
+          // No sid on this click — explicitly clear any stale volt_ref_sid
+          // cookie from a prior campaign-tagged click so it can't bleed into
+          // attribution for this fresh visit. Without this, a user who
+          // first hit /r/CODE?sid=spring2026 and later /r/CODE would still
+          // be attributed to the spring2026 campaign.
+          res.clearCookie("volt_ref_sid", { path: "/" });
+        }
       }
-      // Pass the code through via querystring so the client can also surface
-      // it in the pricing-page input (defense in depth).
-      res.redirect(`/?ref=${encodeURIComponent(code)}`);
+      // Pass the code (and sub-ID, if any) through via querystring so the
+      // SPA can also surface them in the pricing-page input (defense in
+      // depth) and restore the sub-ID if the cookie is blocked.
+      const qs = subId
+        ? `/?ref=${encodeURIComponent(code)}&sid=${encodeURIComponent(subId)}`
+        : `/?ref=${encodeURIComponent(code)}`;
+      res.redirect(qs);
     } catch (e: any) {
       res.redirect("/");
     }
@@ -9623,21 +9650,155 @@ async function registerWearableAndBillingRoutes(
         return res.status(404).json({ error: "Not found" });
       }
       const userId = userIdEarly;
-      // Enrollment is paid-only: affiliate rows are created exclusively by
-      // the Stripe webhook paths (invoice.payment_succeeded /
-      // checkout.session.completed) once the user actually pays. Visiting
-      // the dashboard before paying returns a `notEnrolled: true` payload
-      // so the UI can show "subscribe to unlock your referral code".
+      // Open enrollment: every signed-in user gets an affiliate row on
+      // first dashboard visit. Paid users (athlete subscription or coach
+      // billing in active/trialing) get the Platinum floor (vetted=true)
+      // applied automatically by ensureAffiliateAndApplyPaidFloor. The
+      // helper falls back to a code derived from userId when no display
+      // name is supplied, so we don't need to fetch the user record here.
+      const coach = await storage.getCoachProfile(userId).catch(() => null);
+      await aff.ensureAffiliateAndApplyPaidFloor({
+        userId,
+        isCoach: !!coach,
+      });
       const existing = await storage.getAffiliateByUserId(userId);
       if (!existing) {
-        return res.json({ notEnrolled: true });
+        // Defensive — should never trip after the ensure call above.
+        return res.status(500).json({ error: "Affiliate enrollment failed" });
       }
       const data = await aff.getAffiliateDashboard(userId);
       // Surface the tax-form status alongside the dashboard payload so the
       // UI can render the W-9/W-8BEN form section without a second round
       // trip. The full TIN never leaves the server — only last-4.
       const tax = aff.getAffiliateTaxStatus(existing);
-      res.json({ ...data, tax });
+      const isPaid = await aff.userIsPaid(userId);
+      res.json({ ...data, tax, isPaid });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // Explicit self-enroll endpoint. /api/affiliate/me already auto-enrolls
+  // on first visit via ensureAffiliateAndApplyPaidFloor — this route
+  // exists so the marketing surfaces ("Become an affiliate") can post and
+  // get the same effect without loading the dashboard.
+  app.post("/api/affiliate/enroll", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const aff = await import("./affiliate-service");
+      if (!aff.isAffiliateProgramEnabled() && !aff.isAffiliateAdmin(userId)) {
+        return res.status(404).json({ error: "Not found" });
+      }
+      const coach = await storage.getCoachProfile(userId).catch(() => null);
+      const a = await aff.ensureAffiliateAndApplyPaidFloor({
+        userId,
+        isCoach: !!coach,
+      });
+      res.json({ affiliate: a });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // Cross-table activity feed for the dashboard "Activity" tab.
+  app.get("/api/affiliate/activity", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const aff = await import("./affiliate-service");
+      if (!aff.isAffiliateProgramEnabled() && !aff.isAffiliateAdmin(userId)) {
+        return res.status(404).json({ error: "Not found" });
+      }
+      const a = await storage.getAffiliateByUserId(userId);
+      if (!a) return res.json({ entries: [] });
+      const limit = Math.max(1, Math.min(200, Number(req.query.limit) || 50));
+      const entries = await aff.getAffiliateActivity(a.id, limit);
+      res.json({ entries });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // Daily-bucket time series powering the dashboard sparkline charts.
+  app.get("/api/affiliate/timeseries", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const aff = await import("./affiliate-service");
+      if (!aff.isAffiliateProgramEnabled() && !aff.isAffiliateAdmin(userId)) {
+        return res.status(404).json({ error: "Not found" });
+      }
+      const a = await storage.getAffiliateByUserId(userId);
+      if (!a) return res.json({ rows: [] });
+      const days = Math.max(7, Math.min(180, Number(req.query.days) || 30));
+      const rows = await aff.getAffiliateTimeseries(a.id, days);
+      res.json({ rows, days });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // Campaign rollup by sub-ID for the "Links & Campaigns" tab.
+  app.get("/api/affiliate/campaigns", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const aff = await import("./affiliate-service");
+      if (!aff.isAffiliateProgramEnabled() && !aff.isAffiliateAdmin(userId)) {
+        return res.status(404).json({ error: "Not found" });
+      }
+      const a = await storage.getAffiliateByUserId(userId);
+      if (!a) return res.json({ rows: [] });
+      const rows = await aff.getAffiliateCampaigns(a.id);
+      res.json({ rows });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // Static creatives manifest. Same payload for everyone — UI personalises
+  // the {{shareUrl}} placeholder with the affiliate's own link client-side.
+  app.get("/api/affiliate/creatives", isAuthenticated, async (req, res) => {
+    try {
+      const aff = await import("./affiliate-service");
+      if (!aff.isAffiliateProgramEnabled() && !aff.isAffiliateAdmin(getUserId(req))) {
+        return res.status(404).json({ error: "Not found" });
+      }
+      res.json({ creatives: aff.AFFILIATE_CREATIVES });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // Filterable / paginated commission ledger + CSV export. Drives the
+  // "Commissions" tab. CSV mode streams a downloadable file.
+  app.get("/api/affiliate/commissions", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const aff = await import("./affiliate-service");
+      if (!aff.isAffiliateProgramEnabled() && !aff.isAffiliateAdmin(userId)) {
+        return res.status(404).json({ error: "Not found" });
+      }
+      const a = await storage.getAffiliateByUserId(userId);
+      if (!a) return res.json({ rows: [], total: 0 });
+      const allowedStatus = new Set(["pending", "paid", "clawed_back"]);
+      const allowedKind = new Set(["recurring", "lifetime", "trial_bonus", "override", "adjustment"]);
+      const rawStatus = String(req.query.status || "").trim();
+      const rawKind = String(req.query.kind || "").trim();
+      const fromIso = String(req.query.from || "").trim();
+      const toIso = String(req.query.to || "").trim();
+      const filter = {
+        status: allowedStatus.has(rawStatus) ? rawStatus as any : undefined,
+        kind: allowedKind.has(rawKind) ? rawKind as any : undefined,
+        from: fromIso ? new Date(fromIso) : undefined,
+        to: toIso ? new Date(toIso) : undefined,
+        limit: Math.max(1, Math.min(500, Number(req.query.limit) || 100)),
+        offset: Math.max(0, Number(req.query.offset) || 0),
+      };
+      const { rows, total } = await aff.listAffiliateCommissions(a.id, filter);
+      if (req.query.format === "csv") {
+        res.setHeader("Content-Type", "text/csv");
+        res.setHeader("Content-Disposition", `attachment; filename="affiliate-commissions-${new Date().toISOString().slice(0,10)}.csv"`);
+        return res.send(aff.commissionsToCsv(rows));
+      }
+      res.json({ rows, total });
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }
@@ -9690,19 +9851,34 @@ async function registerWearableAndBillingRoutes(
       // 60-day spec window. Cookie shape is regex-validated so a tampered
       // value can't slip past attributeUserToCode.
       const bodyCode = (req.body?.code as string | undefined)?.trim();
-      // Parse the volt_ref cookie inline — we don't carry cookie-parser in
-      // the middleware stack, but the header is trivial to walk.
+      const bodySid = aff.sanitizeSubId(req.body?.sid);
+      // Parse the volt_ref / volt_ref_sid cookies inline — we don't carry
+      // cookie-parser in the middleware stack, but the header is trivial
+      // to walk. decodeURIComponent throws on malformed input (e.g. a lone
+      // `%` from a tampered cookie), which would otherwise 500 this whole
+      // attribution-resolution call. Catch per-cookie and treat unparseable
+      // values as missing so we degrade gracefully.
+      const safeDecode = (raw: string | undefined): string => {
+        if (!raw) return "";
+        try { return decodeURIComponent(raw); } catch { return ""; }
+      };
       const rawCookie = req.headers.cookie || "";
-      const match = rawCookie.split(/;\s*/).find(p => p.startsWith("volt_ref="));
-      const cookieCode = match ? decodeURIComponent(match.slice("volt_ref=".length)).toUpperCase() : "";
+      const parts = rawCookie.split(/;\s*/);
+      const codeMatch = parts.find(p => p.startsWith("volt_ref="));
+      const sidMatch = parts.find(p => p.startsWith("volt_ref_sid="));
+      const cookieCode = safeDecode(codeMatch?.slice("volt_ref=".length)).toUpperCase();
+      const cookieSid = safeDecode(sidMatch?.slice("volt_ref_sid=".length));
       const safeCookie = /^[A-Z0-9-]{3,32}$/.test(cookieCode) ? cookieCode : "";
+      const safeCookieSid = aff.sanitizeSubId(cookieSid);
       const code = bodyCode || safeCookie;
-      if (code) await aff.attributeUserToCode({ userId, code });
-      await aff.resolvePendingAttribution({ userId, sessionId });
-      // Once attribution is locked into attributed_signups, the cookie's
-      // job is done — clear it so it can't accidentally re-attribute on a
-      // different account on the same browser.
+      const subId = bodySid ?? safeCookieSid;
+      if (code) await aff.attributeUserToCode({ userId, code, subId });
+      await aff.resolvePendingAttribution({ userId, sessionId, subId });
+      // Once attribution is locked into attributed_signups, the cookies'
+      // job is done — clear them so they can't accidentally re-attribute
+      // on a different account on the same browser.
       if (safeCookie) res.clearCookie("volt_ref", { path: "/" });
+      if (safeCookieSid) res.clearCookie("volt_ref_sid", { path: "/" });
       res.json({ ok: true });
     } catch (e: any) {
       res.status(500).json({ error: e.message });

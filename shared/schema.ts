@@ -1294,6 +1294,10 @@ export const referralClicks = pgTable("referral_clicks", {
   userAgent: text("user_agent"),
   landingPath: text("landing_path"),
   referer: text("referer"),
+  // Optional sub-ID (e.g. campaign tag from `?sid=spring2026`). Lets one
+  // affiliate split traffic across creatives/channels and aggregate
+  // performance per campaign without burning new codes.
+  subId: text("sub_id"),
   createdAt: timestamp("created_at").defaultNow(),
 });
 export const insertReferralClickSchema = createInsertSchema(referralClicks).omit({ id: true, createdAt: true });
@@ -1322,6 +1326,9 @@ export const attributedSignups = pgTable("attributed_signups", {
   affiliateId: integer("affiliate_id").notNull(),
   referredUserId: text("referred_user_id").notNull().unique(),
   sourceCode: text("source_code").notNull(),
+  // Sub-ID copied off the original click cookie/QS so reporting can roll
+  // signups + paid conversions up by campaign without losing the link.
+  subId: text("sub_id"),
   attributedAt: timestamp("attributed_at").defaultNow().notNull(),
   firstPaidAt: timestamp("first_paid_at"),
   trialBonusPaidAt: timestamp("trial_bonus_paid_at"),

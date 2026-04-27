@@ -90,27 +90,16 @@ export function VoltSlideMenu({
     initialLocation.current = location;
   }, [location, open, onClose]);
 
-  // Surface "Affiliate Program" in the Account section when (a) the
-  // program is launched and (b) the signed-in user already has an
-  // affiliate row (i.e. they paid and were enrolled). We only fetch
-  // while the menu is open to avoid useless background traffic on every
-  // page render.
-  const affQuery = useQuery<{ notEnrolled?: boolean; affiliate?: { id: number } | null }>({
-    queryKey: ["/api/affiliate/me"],
-    enabled: open,
-    retry: false,
-    staleTime: 5 * 60 * 1000,
-  });
+  // Surface "Affiliate Program" in the Account section whenever the
+  // program is launched. Enrollment is now open — every signed-in user
+  // gets their referral code on first dashboard visit — so we only need
+  // to gate on the launch flag, not on a pre-existing affiliate row.
   const flagQuery = useQuery<{ enabled: boolean }>({
     queryKey: ["/api/affiliate/feature-flag"],
     enabled: open,
     staleTime: 60 * 1000,
   });
-  const showAffiliate =
-    flagQuery.data?.enabled === true &&
-    !!affQuery.data &&
-    !affQuery.data.notEnrolled &&
-    !!affQuery.data.affiliate;
+  const showAffiliate = flagQuery.data?.enabled === true;
 
   const renderedGroups = useMemo<NavGroup[]>(() => {
     if (!showAffiliate) return groups;
