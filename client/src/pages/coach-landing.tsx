@@ -9,6 +9,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { C, Ic, Label, Dots, tint } from "@/lib/volt";
 import { BookSessionModal } from "@/components/book-session-modal";
+import type { CoachRate, CoachPromo, CoachAccolade, CoachCertification } from "@shared/schema";
 
 interface CoachLandingData {
   coachUserId: string;
@@ -23,11 +24,23 @@ interface CoachLandingData {
   specialties: string[];
   coachingStyle: string | null;
   sessionRateCents: number | null;
-  certifications: string[];
+  certificationsLegacy: string[];
   location: string | null;
   pronouns: string | null;
   yearsExperience: number | null;
+  // Task #195
+  rates: CoachRate[];
+  promo: CoachPromo | null;
+  accolades: CoachAccolade[];
+  certifications: CoachCertification[];
 }
+
+const CADENCE_LABEL: Record<string, string> = {
+  per_session: "/ session",
+  per_pack: "/ pack",
+  per_month: "/ month",
+  one_time: "one-time",
+};
 
 export default function CoachLanding() {
   const params = useParams<{ slug: string }>();
@@ -92,6 +105,13 @@ export default function CoachLanding() {
   };
 
   const accent = data?.brandColorHex || C.volt;
+
+  // Prefer structured rates for "from $X" — fall back to legacy sessionRateCents.
+  const activeRates = data?.rates?.filter((r) => r.isActive) ?? [];
+  const minRateCents = activeRates.length > 0
+    ? Math.min(...activeRates.map((r) => r.priceCents))
+    : (data?.sessionRateCents ?? null);
+  const bookingRateCents = data?.sessionRateCents ?? minRateCents ?? null;
 
   const hasActiveSession = !!(data && mySessions?.some(
     (s) => s.coachUserId === data.coachUserId && (s.status === "requested" || s.status === "confirmed")
@@ -216,7 +236,7 @@ export default function CoachLanding() {
           </div>
 
           {/* Coaching style + location + rate badges */}
-          {(data.coachingStyle || data.location || data.sessionRateCents) && (
+          {(data.coachingStyle || data.location || (minRateCents != null && minRateCents > 0)) && (
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6, justifyContent: "center", marginBottom: 12 }}>
               {data.coachingStyle && (
                 <span
@@ -231,9 +251,9 @@ export default function CoachLanding() {
                   {data.location}
                 </span>
               )}
-              {data.sessionRateCents && (
+              {minRateCents != null && minRateCents > 0 && (
                 <span style={{ padding: "3px 10px", borderRadius: 20, fontSize: 11, fontWeight: 600, background: C.ink3, color: C.t2, border: `1px solid ${C.seam}` }} data-testid="text-coach-rate">
-                  from ${Math.round(data.sessionRateCents / 100)}/session
+                  from ${Math.round(minRateCents / 100)}/session
                 </span>
               )}
             </div>
@@ -253,17 +273,54 @@ export default function CoachLanding() {
             </div>
           )}
 
-          {/* Certifications */}
+          {/* Certification quick-tags (titles only) */}
           {data.certifications && data.certifications.length > 0 && (
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 4, justifyContent: "center", marginBottom: 10 }} data-testid="div-certifications">
-              {data.certifications.map((c) => (
-                <span key={c} style={{ padding: "2px 8px", borderRadius: 4, fontSize: 10, fontWeight: 700, fontFamily: "'Rajdhani',sans-serif", letterSpacing: "0.06em", background: "transparent", color: C.t4, border: `1px solid ${C.seam}`, textTransform: "uppercase" }}>
-                  {c}
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 4, justifyContent: "center", marginBottom: 10 }} data-testid="div-cert-tags">
+              {data.certifications.slice(0, 6).map((c) => (
+                <span key={c.id} style={{ padding: "2px 8px", borderRadius: 4, fontSize: 10, fontWeight: 700, fontFamily: "'Rajdhani',sans-serif", letterSpacing: "0.06em", background: "transparent", color: C.t4, border: `1px solid ${C.seam}`, textTransform: "uppercase" }}>
+                  {c.title}
                 </span>
               ))}
             </div>
           )}
         </div>
+
+        {/* Promo banner — Task #195 */}
+        {data.promo && (
+          <div
+            data-testid="banner-promo"
+            style={{
+              marginBottom: 20,
+              padding: "14px 16px",
+              borderRadius: 12,
+              border: `1px solid ${tint(accent, 35)}`,
+              background: `linear-gradient(135deg, ${tint(accent, 14)}, ${tint(accent, 6)})`,
+              display: "flex",
+              alignItems: "center",
+              gap: 12,
+            }}
+          >
+            <div style={{
+              flexShrink: 0, width: 36, height: 36, borderRadius: 8,
+              background: tint(accent, 22), display: "flex", alignItems: "center", justifyContent: "center",
+            }}>
+              <Ic n="fire" sz={18} col={accent} />
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{
+                fontSize: 10, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase",
+                color: accent, fontFamily: "'Rajdhani',sans-serif", marginBottom: 2,
+              }}>
+                {data.promo.headline}
+              </div>
+              {data.promo.description && (
+                <div style={{ fontSize: 12, lineHeight: 1.45, color: C.t2 }}>
+                  {data.promo.description}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {data.bio && (
           <div style={{ marginBottom: 24, textAlign: "center" }}>
@@ -295,7 +352,7 @@ export default function CoachLanding() {
           <p style={{ fontSize: 16, fontWeight: 600, color: C.t1, marginBottom: 6 }}>
             {joined ? "You're connected!" : "Ready to transform your training?"}
           </p>
-          <p style={{ fontSize: 12, color: C.t4, marginBottom: data.sessionRateCents && !joined ? 10 : 18 }}>
+          <p style={{ fontSize: 12, color: C.t4, marginBottom: minRateCents && !joined ? 10 : 18 }}>
             {joined
               ? `You've joined ${data.displayName}'s coaching platform.`
               : !user
@@ -303,9 +360,9 @@ export default function CoachLanding() {
               : `Join ${data.displayName}'s coaching platform and get personalized workouts, progress tracking, and AI analytics.`
             }
           </p>
-          {data.sessionRateCents && !joined && (
+          {minRateCents != null && minRateCents > 0 && !joined && (
             <p style={{ fontSize: 13, fontWeight: 700, color: accent, marginBottom: 14, fontFamily: "'Rajdhani',sans-serif", letterSpacing: "0.04em" }} data-testid="text-cta-rate">
-              from ${Math.round(data.sessionRateCents / 100)} / session
+              from ${Math.round(minRateCents / 100)} / session
             </p>
           )}
           {joined ? (
@@ -337,7 +394,7 @@ export default function CoachLanding() {
           {!user && (
             <p style={{ fontSize: 10, color: C.t5, marginTop: 8 }}>You'll be prompted to sign in first</p>
           )}
-          {user && data.sessionRateCents && (
+          {user && bookingRateCents != null && bookingRateCents > 0 && (
             <button
               style={{
                 ...ghostBtn, width: "100%", marginTop: 8,
@@ -351,6 +408,183 @@ export default function CoachLanding() {
             </button>
           )}
         </div>
+
+        {/* Pricing & Packages — Task #195 */}
+        {activeRates.length > 0 && (
+          <div style={{ marginBottom: 24 }} data-testid="section-rates">
+            <Label color={accent} style={{ marginBottom: 10, display: "block", textAlign: "center" }}>
+              Pricing & Packages
+            </Label>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {activeRates.map((r) => (
+                <div
+                  key={r.id}
+                  data-testid={`row-rate-${r.id}`}
+                  style={{
+                    background: C.ink2,
+                    border: `1px solid ${C.seam}`,
+                    borderRadius: 10,
+                    padding: "12px 14px",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 12,
+                  }}
+                >
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: C.t1 }}>{r.title}</div>
+                    {r.description && (
+                      <div style={{ fontSize: 11, color: C.t4, marginTop: 2, lineHeight: 1.4 }}>{r.description}</div>
+                    )}
+                  </div>
+                  <div style={{ textAlign: "right", flexShrink: 0 }}>
+                    <div style={{ fontSize: 15, fontWeight: 700, color: accent, fontFamily: "'Rajdhani',sans-serif", letterSpacing: "0.02em" }}>
+                      ${(r.priceCents / 100).toFixed(0)}
+                    </div>
+                    <div style={{ fontSize: 10, color: C.t5, marginTop: 1 }}>
+                      {CADENCE_LABEL[r.cadence] || r.cadence}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Accolades — Task #195 */}
+        {data.accolades && data.accolades.length > 0 && (
+          <div style={{ marginBottom: 24 }} data-testid="section-accolades">
+            <Label color={accent} style={{ marginBottom: 10, display: "block", textAlign: "center" }}>
+              Accolades
+            </Label>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {data.accolades.map((a) => (
+                <div
+                  key={a.id}
+                  data-testid={`row-accolade-${a.id}`}
+                  style={{
+                    background: C.ink2,
+                    border: `1px solid ${C.seam}`,
+                    borderRadius: 10,
+                    padding: "12px 14px",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 12,
+                  }}
+                >
+                  <div style={{
+                    flexShrink: 0, width: 32, height: 32, borderRadius: 8,
+                    background: tint(accent, 18), display: "flex", alignItems: "center", justifyContent: "center",
+                  }}>
+                    <Ic n="trophy" sz={16} col={accent} />
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: C.t1 }}>{a.title}</div>
+                    {a.year && (
+                      <div style={{ fontSize: 11, color: C.t4, marginTop: 1 }}>{a.year}</div>
+                    )}
+                  </div>
+                  {a.fileUrl && (
+                    <a
+                      href={a.fileUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      data-testid={`link-accolade-file-${a.id}`}
+                      style={{
+                        flexShrink: 0,
+                        padding: "5px 10px",
+                        borderRadius: 6,
+                        border: `1px solid ${C.seam}`,
+                        color: C.t3,
+                        background: C.ink3,
+                        fontSize: 10,
+                        fontWeight: 700,
+                        fontFamily: "'Rajdhani',sans-serif",
+                        letterSpacing: "0.08em",
+                        textTransform: "uppercase",
+                        textDecoration: "none",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
+                      }}
+                    >
+                      <Ic n="ruler" sz={11} col={C.t3} />
+                      View
+                    </a>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Certifications (structured) — Task #195 */}
+        {data.certifications && data.certifications.length > 0 && (
+          <div style={{ marginBottom: 24 }} data-testid="section-certifications">
+            <Label color={accent} style={{ marginBottom: 10, display: "block", textAlign: "center" }}>
+              Certifications
+            </Label>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {data.certifications.map((c) => (
+                <div
+                  key={c.id}
+                  data-testid={`row-certification-${c.id}`}
+                  style={{
+                    background: C.ink2,
+                    border: `1px solid ${C.seam}`,
+                    borderRadius: 10,
+                    padding: "12px 14px",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 12,
+                  }}
+                >
+                  <div style={{
+                    flexShrink: 0, width: 32, height: 32, borderRadius: 8,
+                    background: tint(accent, 18), display: "flex", alignItems: "center", justifyContent: "center",
+                  }}>
+                    <Ic n="check" sz={16} col={accent} />
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: C.t1 }}>{c.title}</div>
+                    {(c.issuer || c.year) && (
+                      <div style={{ fontSize: 11, color: C.t4, marginTop: 1 }}>
+                        {[c.issuer, c.year].filter(Boolean).join(" · ")}
+                      </div>
+                    )}
+                  </div>
+                  {c.fileUrl && (
+                    <a
+                      href={c.fileUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      data-testid={`link-certification-file-${c.id}`}
+                      style={{
+                        flexShrink: 0,
+                        padding: "5px 10px",
+                        borderRadius: 6,
+                        border: `1px solid ${C.seam}`,
+                        color: C.t3,
+                        background: C.ink3,
+                        fontSize: 10,
+                        fontWeight: 700,
+                        fontFamily: "'Rajdhani',sans-serif",
+                        letterSpacing: "0.08em",
+                        textTransform: "uppercase",
+                        textDecoration: "none",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
+                      }}
+                    >
+                      <Ic n="ruler" sz={11} col={C.t3} />
+                      View
+                    </a>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10, marginBottom: 32 }}>
           {[
@@ -386,7 +620,7 @@ export default function CoachLanding() {
         <BookSessionModal
           coachUserId={data.coachUserId}
           coachName={data.displayName}
-          rateCents={data.sessionRateCents}
+          rateCents={bookingRateCents}
           accent={accent}
           disabled={hasActiveSession}
           disabledReason={hasActiveSession ? "You already have a pending or confirmed session with this coach." : undefined}

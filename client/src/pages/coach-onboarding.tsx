@@ -11,12 +11,13 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { C, Ic, tint } from "@/lib/volt";
 import { COACH_TIERS, type CoachTierId } from "@shared/schema";
+import { CoachPricingCredentials } from "@/components/coach-pricing-credentials";
 import {
   Check, Copy, ExternalLink, ChevronRight, ChevronLeft,
   Users, Zap, BarChart3, Megaphone, Brain, Video, AlertTriangle,
 } from "lucide-react";
 
-const TOTAL_STEPS = 5;
+const TOTAL_STEPS = 6;
 
 // Popular tier ids — avoids (t as any) casts
 const POPULAR_TIERS: ReadonlySet<CoachTierId> = new Set<CoachTierId>(["studio"]);
@@ -163,7 +164,7 @@ function Step1Welcome({ onNext }: { onNext: () => void }) {
           WELCOME TO VOLT COACH
         </h1>
         <p style={{ color: C.t3, fontSize: 14, lineHeight: 1.6, maxWidth: 340, margin: "0 auto" }}>
-          You're 5 quick steps away from running your coaching business like a pro. Let's get you set up.
+          You're 6 quick steps away from running your coaching business like a pro. Let's get you set up.
         </p>
       </div>
 
@@ -400,7 +401,29 @@ function Step2Brand({ onBack, onNext }: { onBack: () => void; onNext: () => void
   );
 }
 
-function Step3Plan({ onBack, onNext }: { onBack: () => void; onNext: () => void }) {
+function Step3Pricing({ onBack, onNext }: { onBack: () => void; onNext: () => void }) {
+  return (
+    <div>
+      <StepHeader
+        step={3}
+        title="PRICING & CREDENTIALS"
+        sub="Add your rates, promo banner, discount codes, accolades, and certifications. Athletes will see these on your public page. You can skip and add them later from settings."
+      />
+
+      <CoachPricingCredentials />
+
+      <NavRow
+        onBack={onBack}
+        onNext={onNext}
+        nextLabel="Continue"
+        skipLabel="Skip for now"
+        onSkip={onNext}
+      />
+    </div>
+  );
+}
+
+function Step4Plan({ onBack, onNext }: { onBack: () => void; onNext: () => void }) {
   const { toast } = useToast();
   const [selectedTier, setSelectedTier] = useState<CoachTierId | null>(null);
   const [interval, setInterval] = useState<"month" | "year">("month");
@@ -434,7 +457,7 @@ function Step3Plan({ onBack, onNext }: { onBack: () => void; onNext: () => void 
 
   return (
     <div>
-      <StepHeader step={3} title="Choose Your Plan" sub="Start free with Solo (5 clients). Upgrade any time — or pick a plan now to unlock the full platform." />
+      <StepHeader step={4} title="Choose Your Plan" sub="Start free with Solo (5 clients). Upgrade any time — or pick a plan now to unlock the full platform." />
 
       <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
         {(["month", "year"] as const).map((i) => (
@@ -568,7 +591,7 @@ function Step3Plan({ onBack, onNext }: { onBack: () => void; onNext: () => void 
   );
 }
 
-function Step4Invite({ onBack, onNext }: { onBack: () => void; onNext: () => void }) {
+function Step5Invite({ onBack, onNext }: { onBack: () => void; onNext: () => void }) {
   const { toast } = useToast();
   const [invite, setInvite] = useState<{ token: string } | null>(null);
   const [copied, setCopied] = useState(false);
@@ -598,7 +621,7 @@ function Step4Invite({ onBack, onNext }: { onBack: () => void; onNext: () => voi
 
   return (
     <div>
-      <StepHeader step={4} title="Invite Your First Client" sub="Share a unique invite link. Clients click it, sign up, and land straight on your roster." />
+      <StepHeader step={5} title="Invite Your First Client" sub="Share a unique invite link. Clients click it, sign up, and land straight on your roster." />
 
       {!invite ? (
         <button
@@ -655,7 +678,7 @@ function Step4Invite({ onBack, onNext }: { onBack: () => void; onNext: () => voi
   );
 }
 
-function Step5Live({ onBack, onFinish, finishing }: { onBack: () => void; onFinish: () => void; finishing: boolean }) {
+function Step6Live({ onBack, onFinish, finishing }: { onBack: () => void; onFinish: () => void; finishing: boolean }) {
   const { data: profile } = useQuery<{ slug?: string | null; businessName?: string | null } | null>({
     queryKey: ["/api/coach/profile"],
     staleTime: 0,
@@ -798,10 +821,11 @@ export default function CoachOnboarding() {
       <div style={{ flex: 1, maxWidth: 480, width: "100%", margin: "0 auto", padding: "24px 20px 40px" }}>
         {step === 1 && <Step1Welcome onNext={next} />}
         {step === 2 && <Step2Brand onBack={back} onNext={next} />}
-        {step === 3 && <Step3Plan onBack={back} onNext={next} />}
-        {step === 4 && <Step4Invite onBack={back} onNext={next} />}
-        {step === 5 && (
-          <Step5Live
+        {step === 3 && <Step3Pricing onBack={back} onNext={next} />}
+        {step === 4 && <Step4Plan onBack={back} onNext={next} />}
+        {step === 5 && <Step5Invite onBack={back} onNext={next} />}
+        {step === 6 && (
+          <Step6Live
             onBack={back}
             onFinish={() => finishMutation.mutate()}
             finishing={finishMutation.isPending}

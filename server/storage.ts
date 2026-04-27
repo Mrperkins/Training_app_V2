@@ -13,6 +13,12 @@ import {
   type CoachSession, type InsertCoachSession,
   coachAvailability,
   type CoachAvailability, type InsertCoachAvailability,
+  coachRates, coachPromos, coachDiscountCodes, coachAccolades, coachCertifications,
+  type CoachRate, type InsertCoachRate,
+  type CoachPromo, type InsertCoachPromo,
+  type CoachDiscountCode, type InsertCoachDiscountCode,
+  type CoachAccolade, type InsertCoachAccolade,
+  type CoachCertification, type InsertCoachCertification,
   systemMigrations,
   clientImports, clientImportRows, magicLinkTokens,
   type ClientImport, type InsertClientImport,
@@ -465,6 +471,42 @@ export interface IStorage {
   // Coach Availability
   getCoachAvailability(coachUserId: string): Promise<CoachAvailability[]>;
   setCoachAvailability(coachUserId: string, slots: InsertCoachAvailability[]): Promise<CoachAvailability[]>;
+
+  // ── Task #195: Coach pricing & credentials ─────────────────────────────────
+  // Rates
+  listCoachRates(coachUserId: string): Promise<CoachRate[]>;
+  createCoachRate(data: InsertCoachRate): Promise<CoachRate>;
+  updateCoachRate(id: number, coachUserId: string, data: Partial<InsertCoachRate>): Promise<CoachRate | undefined>;
+  deleteCoachRate(id: number, coachUserId: string): Promise<boolean>;
+  // Promos
+  listCoachPromos(coachUserId: string): Promise<CoachPromo[]>;
+  // Returns the single most recent active promo whose [startsAt..endsAt]
+  // window contains "now". Used by the public landing page.
+  getActiveCoachPromo(coachUserId: string): Promise<CoachPromo | undefined>;
+  createCoachPromo(data: InsertCoachPromo): Promise<CoachPromo>;
+  updateCoachPromo(id: number, coachUserId: string, data: Partial<InsertCoachPromo>): Promise<CoachPromo | undefined>;
+  deleteCoachPromo(id: number, coachUserId: string): Promise<boolean>;
+  // Discount codes
+  listCoachDiscountCodes(coachUserId: string): Promise<CoachDiscountCode[]>;
+  findCoachDiscountCode(coachUserId: string, code: string): Promise<CoachDiscountCode | undefined>;
+  createCoachDiscountCode(data: InsertCoachDiscountCode): Promise<CoachDiscountCode>;
+  updateCoachDiscountCode(id: number, coachUserId: string, data: Partial<InsertCoachDiscountCode>): Promise<CoachDiscountCode | undefined>;
+  deleteCoachDiscountCode(id: number, coachUserId: string): Promise<boolean>;
+  incrementDiscountCodeRedemption(id: number): Promise<void>;
+  // Accolades
+  listCoachAccolades(coachUserId: string): Promise<CoachAccolade[]>;
+  createCoachAccolade(data: InsertCoachAccolade): Promise<CoachAccolade>;
+  updateCoachAccolade(id: number, coachUserId: string, data: Partial<InsertCoachAccolade>): Promise<CoachAccolade | undefined>;
+  deleteCoachAccolade(id: number, coachUserId: string): Promise<boolean>;
+  // Certifications (richer than legacy text[] on coachProfiles)
+  listCoachCertifications(coachUserId: string): Promise<CoachCertification[]>;
+  createCoachCertification(data: InsertCoachCertification): Promise<CoachCertification>;
+  updateCoachCertification(id: number, coachUserId: string, data: Partial<InsertCoachCertification>): Promise<CoachCertification | undefined>;
+  deleteCoachCertification(id: number, coachUserId: string): Promise<boolean>;
+  // One-time backfill of legacy single rate + text[] certifications into the
+  // new normalized tables. Runs once via the `coach_pricing_backfill_v1`
+  // migration marker. Idempotent — skips coaches that already have rows.
+  backfillCoachPricing(): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -2458,6 +2500,200 @@ export class DatabaseStorage implements IStorage {
       .orderBy(desc(coachCheckinResponses.respondedAt))
       .limit(1);
     return row;
+  }
+
+  // ── Task #195: Coach pricing & credentials ─────────────────────────────────
+  async listCoachRates(coachUserId: string): Promise<CoachRate[]> {
+    return db.select().from(coachRates)
+      .where(eq(coachRates.coachUserId, coachUserId))
+      .orderBy(coachRates.sortOrder, coachRates.id);
+  }
+  async createCoachRate(data: InsertCoachRate): Promise<CoachRate> {
+    const [row] = await db.insert(coachRates).values(data).returning();
+    return row;
+  }
+  async updateCoachRate(id: number, coachUserId: string, data: Partial<InsertCoachRate>): Promise<CoachRate | undefined> {
+    const [row] = await db.update(coachRates)
+      .set(data)
+      .where(and(eq(coachRates.id, id), eq(coachRates.coachUserId, coachUserId)))
+      .returning();
+    return row;
+  }
+  async deleteCoachRate(id: number, coachUserId: string): Promise<boolean> {
+    const rows = await db.delete(coachRates)
+      .where(and(eq(coachRates.id, id), eq(coachRates.coachUserId, coachUserId)))
+      .returning({ id: coachRates.id });
+    return rows.length > 0;
+  }
+
+  async listCoachPromos(coachUserId: string): Promise<CoachPromo[]> {
+    return db.select().from(coachPromos)
+      .where(eq(coachPromos.coachUserId, coachUserId))
+      .orderBy(desc(coachPromos.id));
+  }
+  async getActiveCoachPromo(coachUserId: string): Promise<CoachPromo | undefined> {
+    const now = new Date();
+    const all = await db.select().from(coachPromos)
+      .where(and(eq(coachPromos.coachUserId, coachUserId), eq(coachPromos.isActive, true)))
+      .orderBy(desc(coachPromos.id));
+    return all.find((p) => {
+      if (p.startsAt && p.startsAt > now) return false;
+      if (p.endsAt && p.endsAt < now) return false;
+      return true;
+    });
+  }
+  async createCoachPromo(data: InsertCoachPromo): Promise<CoachPromo> {
+    const [row] = await db.insert(coachPromos).values(data).returning();
+    return row;
+  }
+  async updateCoachPromo(id: number, coachUserId: string, data: Partial<InsertCoachPromo>): Promise<CoachPromo | undefined> {
+    const [row] = await db.update(coachPromos)
+      .set(data)
+      .where(and(eq(coachPromos.id, id), eq(coachPromos.coachUserId, coachUserId)))
+      .returning();
+    return row;
+  }
+  async deleteCoachPromo(id: number, coachUserId: string): Promise<boolean> {
+    const rows = await db.delete(coachPromos)
+      .where(and(eq(coachPromos.id, id), eq(coachPromos.coachUserId, coachUserId)))
+      .returning({ id: coachPromos.id });
+    return rows.length > 0;
+  }
+
+  async listCoachDiscountCodes(coachUserId: string): Promise<CoachDiscountCode[]> {
+    return db.select().from(coachDiscountCodes)
+      .where(eq(coachDiscountCodes.coachUserId, coachUserId))
+      .orderBy(desc(coachDiscountCodes.id));
+  }
+  async findCoachDiscountCode(coachUserId: string, code: string): Promise<CoachDiscountCode | undefined> {
+    const normalized = code.trim().toUpperCase();
+    const [row] = await db.select().from(coachDiscountCodes).where(and(
+      eq(coachDiscountCodes.coachUserId, coachUserId),
+      eq(coachDiscountCodes.code, normalized),
+    ));
+    return row;
+  }
+  async createCoachDiscountCode(data: InsertCoachDiscountCode): Promise<CoachDiscountCode> {
+    const [row] = await db.insert(coachDiscountCodes)
+      .values({ ...data, code: data.code.trim().toUpperCase() })
+      .returning();
+    return row;
+  }
+  async updateCoachDiscountCode(id: number, coachUserId: string, data: Partial<InsertCoachDiscountCode>): Promise<CoachDiscountCode | undefined> {
+    const patch: Partial<InsertCoachDiscountCode> = { ...data };
+    if (typeof patch.code === "string") patch.code = patch.code.trim().toUpperCase();
+    const [row] = await db.update(coachDiscountCodes)
+      .set(patch)
+      .where(and(eq(coachDiscountCodes.id, id), eq(coachDiscountCodes.coachUserId, coachUserId)))
+      .returning();
+    return row;
+  }
+  async deleteCoachDiscountCode(id: number, coachUserId: string): Promise<boolean> {
+    const rows = await db.delete(coachDiscountCodes)
+      .where(and(eq(coachDiscountCodes.id, id), eq(coachDiscountCodes.coachUserId, coachUserId)))
+      .returning({ id: coachDiscountCodes.id });
+    return rows.length > 0;
+  }
+  async incrementDiscountCodeRedemption(id: number): Promise<void> {
+    await db.update(coachDiscountCodes)
+      .set({ redemptionCount: sql`${coachDiscountCodes.redemptionCount} + 1` })
+      .where(eq(coachDiscountCodes.id, id));
+  }
+
+  async listCoachAccolades(coachUserId: string): Promise<CoachAccolade[]> {
+    return db.select().from(coachAccolades)
+      .where(eq(coachAccolades.coachUserId, coachUserId))
+      .orderBy(coachAccolades.sortOrder, coachAccolades.id);
+  }
+  async createCoachAccolade(data: InsertCoachAccolade): Promise<CoachAccolade> {
+    const [row] = await db.insert(coachAccolades).values(data).returning();
+    return row;
+  }
+  async updateCoachAccolade(id: number, coachUserId: string, data: Partial<InsertCoachAccolade>): Promise<CoachAccolade | undefined> {
+    const [row] = await db.update(coachAccolades)
+      .set(data)
+      .where(and(eq(coachAccolades.id, id), eq(coachAccolades.coachUserId, coachUserId)))
+      .returning();
+    return row;
+  }
+  async deleteCoachAccolade(id: number, coachUserId: string): Promise<boolean> {
+    const rows = await db.delete(coachAccolades)
+      .where(and(eq(coachAccolades.id, id), eq(coachAccolades.coachUserId, coachUserId)))
+      .returning({ id: coachAccolades.id });
+    return rows.length > 0;
+  }
+
+  async listCoachCertifications(coachUserId: string): Promise<CoachCertification[]> {
+    return db.select().from(coachCertifications)
+      .where(eq(coachCertifications.coachUserId, coachUserId))
+      .orderBy(coachCertifications.sortOrder, coachCertifications.id);
+  }
+  async createCoachCertification(data: InsertCoachCertification): Promise<CoachCertification> {
+    const [row] = await db.insert(coachCertifications).values(data).returning();
+    return row;
+  }
+  async updateCoachCertification(id: number, coachUserId: string, data: Partial<InsertCoachCertification>): Promise<CoachCertification | undefined> {
+    const [row] = await db.update(coachCertifications)
+      .set(data)
+      .where(and(eq(coachCertifications.id, id), eq(coachCertifications.coachUserId, coachUserId)))
+      .returning();
+    return row;
+  }
+  async deleteCoachCertification(id: number, coachUserId: string): Promise<boolean> {
+    const rows = await db.delete(coachCertifications)
+      .where(and(eq(coachCertifications.id, id), eq(coachCertifications.coachUserId, coachUserId)))
+      .returning({ id: coachCertifications.id });
+    return rows.length > 0;
+  }
+
+  async backfillCoachPricing(): Promise<void> {
+    // Snapshot all coach profiles. For each one:
+    //  - If they have a legacy sessionRateCents and zero rows in coach_rates,
+    //    seed a single "Single Session" row.
+    //  - For every entry in their legacy certifications text[] that is not
+    //    already represented in coach_certifications, create a certification.
+    // Idempotent — safe to re-run; the migration marker prevents repeat work
+    // anyway, but defensive checks here mean a manual re-run won't duplicate.
+    const profiles = await db.select().from(coachProfiles);
+    for (const p of profiles) {
+      try {
+        if (p.sessionRateCents && p.sessionRateCents > 0) {
+          const existing = await db.select().from(coachRates)
+            .where(eq(coachRates.coachUserId, p.coachUserId))
+            .limit(1);
+          if (existing.length === 0) {
+            await db.insert(coachRates).values({
+              coachUserId: p.coachUserId,
+              kind: "single",
+              title: "Single Session",
+              description: "1:1 coaching session",
+              priceCents: p.sessionRateCents,
+              cadence: "per_session",
+              sortOrder: 0,
+              isActive: true,
+            });
+          }
+        }
+        const legacyCerts = (p.certifications ?? []).filter((c): c is string => typeof c === "string" && c.trim().length > 0);
+        if (legacyCerts.length > 0) {
+          const existingCerts = await db.select().from(coachCertifications)
+            .where(eq(coachCertifications.coachUserId, p.coachUserId));
+          const existingTitles = new Set(existingCerts.map((c) => c.title.toLowerCase()));
+          for (let i = 0; i < legacyCerts.length; i++) {
+            const title = legacyCerts[i].trim();
+            if (existingTitles.has(title.toLowerCase())) continue;
+            await db.insert(coachCertifications).values({
+              coachUserId: p.coachUserId,
+              title,
+              sortOrder: i,
+            });
+          }
+        }
+      } catch (e) {
+        // Don't let a single bad row block the whole backfill.
+        console.error(`[backfill] coach ${p.coachUserId} failed:`, e instanceof Error ? e.message : e);
+      }
+    }
   }
 }
 

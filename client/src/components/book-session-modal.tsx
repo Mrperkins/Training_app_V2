@@ -88,6 +88,15 @@ function generateUpcomingSlots(availability: CoachAvailability[], daysAhead = 21
   return slots;
 }
 
+interface ValidatedDiscount {
+  id: number;
+  code: string;
+  discountType: "percent" | "fixed";
+  discountValue: number;
+  discountCents: number;
+  finalCents: number;
+}
+
 export function BookSessionModal({
   coachUserId,
   coachName,
@@ -102,6 +111,8 @@ export function BookSessionModal({
   const [sessionType, setSessionType] = useState<"online" | "inperson">("online");
   const [note, setNote] = useState("");
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
+  const [discountInput, setDiscountInput] = useState("");
+  const [appliedDiscount, setAppliedDiscount] = useState<ValidatedDiscount | null>(null);
 
   const { data: availabilityData, isLoading: availLoading } = useQuery<CoachAvailability[]>({
     queryKey: ["/api/availability", coachUserId],
@@ -113,6 +124,30 @@ export function BookSessionModal({
   );
 
   const hasAvailability = availabilityData && availabilityData.length > 0;
+
+  const validateDiscount = useMutation({
+    mutationFn: async (rawCode: string) => {
+      const code = rawCode.trim();
+      if (!code) throw new Error("Enter a discount code");
+      if (!rateCents || rateCents <= 0) throw new Error("This coach hasn't set a paid rate");
+      const res = await apiRequest("POST", `/api/coach/${coachUserId}/discount-codes/validate`, {
+        code,
+        amountCents: rateCents,
+      });
+      return (await res.json()) as ValidatedDiscount;
+    },
+    onSuccess: (d) => {
+      setAppliedDiscount(d);
+      const savings = (d.discountCents / 100).toFixed(2);
+      toast({ title: "Discount applied", description: `You saved $${savings}.` });
+    },
+    onError: (e: Error) => {
+      setAppliedDiscount(null);
+      toast({ title: "Code rejected", description: e.message.replace(/^\d+:\s*/, ""), variant: "destructive" });
+    },
+  });
+
+  const effectiveCents = appliedDiscount ? appliedDiscount.finalCents : (rateCents ?? 0);
 
   const bookMutation = useMutation({
     mutationFn: async () => {
@@ -131,7 +166,9 @@ export function BookSessionModal({
       if (session.rateCents && session.rateCents > 0) {
         let checkoutErr: Error | null = null;
         try {
-          const checkoutRes = await apiRequest("POST", `/api/sessions/${session.id}/checkout`, {});
+          const checkoutBody: { discountCode?: string } = {};
+          if (appliedDiscount) checkoutBody.discountCode = appliedDiscount.code;
+          const checkoutRes = await apiRequest("POST", `/api/sessions/${session.id}/checkout`, checkoutBody);
           const { url } = await checkoutRes.json();
           if (url) return { checkoutUrl: url };
         } catch (e: unknown) {
@@ -341,6 +378,95 @@ export function BookSessionModal({
           />
         </div>
 
+        {/* Discount code — only when coach has a paid rate */}
+        {rateCents && rateCents > 0 && (
+          <div>
+            <Label style={{ marginBottom: 8 }}>Discount code (optional)</Label>
+            {appliedDiscount ? (
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 10,
+                  padding: "10px 12px",
+                  borderRadius: 8,
+                  border: `1.5px solid ${accent}`,
+                  background: tint(accent, 12),
+                }}
+                data-testid="status-discount-applied"
+              >
+                <Ic n="check" sz={14} col={accent} />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{
+                    fontSize: 12, fontWeight: 700, color: accent,
+                    fontFamily: "'Rajdhani',sans-serif", letterSpacing: "0.06em", textTransform: "uppercase",
+                  }}>
+                    {appliedDiscount.code}
+                  </div>
+                  <div style={{ fontSize: 11, color: C.t3, marginTop: 1 }}>
+                    {appliedDiscount.discountType === "percent"
+                      ? `${appliedDiscount.discountValue}% off`
+                      : `$${(appliedDiscount.discountValue / 100).toFixed(2)} off`}
+                    {" · You pay $"}{(appliedDiscount.finalCents / 100).toFixed(2)}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => { setAppliedDiscount(null); setDiscountInput(""); }}
+                  data-testid="button-discount-clear"
+                  style={{ background: "none", border: "none", cursor: "pointer", padding: 4 }}
+                >
+                  <Ic n="close" sz={14} col={C.t3} />
+                </button>
+              </div>
+            ) : (
+              <div style={{ display: "flex", gap: 8 }}>
+                <input
+                  type="text"
+                  value={discountInput}
+                  onChange={(e) => setDiscountInput(e.target.value.toUpperCase())}
+                  placeholder="Enter code"
+                  data-testid="input-discount-code"
+                  style={{
+                    flex: 1,
+                    padding: "10px 12px",
+                    borderRadius: 8,
+                    border: `1px solid ${C.seam}`,
+                    background: C.ink3,
+                    color: C.t1,
+                    fontFamily: "'DM Sans',sans-serif",
+                    fontSize: 13,
+                    letterSpacing: "0.04em",
+                    textTransform: "uppercase",
+                    outline: "none",
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => discountInput.trim() && validateDiscount.mutate(discountInput)}
+                  disabled={!discountInput.trim() || validateDiscount.isPending}
+                  data-testid="button-discount-apply"
+                  style={{
+                    padding: "0 16px",
+                    borderRadius: 8,
+                    border: `1px solid ${C.seam}`,
+                    background: !discountInput.trim() ? C.ink4 : C.ink3,
+                    color: !discountInput.trim() ? C.t5 : C.t2,
+                    fontFamily: "'Rajdhani',sans-serif",
+                    fontSize: 12,
+                    fontWeight: 700,
+                    letterSpacing: "0.06em",
+                    textTransform: "uppercase",
+                    cursor: !discountInput.trim() ? "not-allowed" : "pointer",
+                  }}
+                >
+                  {validateDiscount.isPending ? <Dots color={C.t4} /> : "Apply"}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Submit */}
         <button
           type="button"
@@ -374,7 +500,7 @@ export function BookSessionModal({
               {hasAvailability && upcomingSlots.length > 0 && !selectedSlot
                 ? "Select a Time Slot"
                 : rateCents
-                ? `Pay $${Math.round(rateCents / 100)} & Request`
+                ? `Pay $${(effectiveCents / 100).toFixed(2)} & Request`
                 : "Request Session"}
             </>
           )}
@@ -382,7 +508,7 @@ export function BookSessionModal({
 
         <p style={{ fontSize: 10, color: C.t5, textAlign: "center" }}>
           {rateCents
-            ? `You'll be redirected to secure checkout to pay $${Math.round(rateCents / 100)}. ${coachName} confirms once payment clears.`
+            ? `You'll be redirected to secure checkout to pay $${(effectiveCents / 100).toFixed(2)}${appliedDiscount ? ` (${appliedDiscount.code} applied)` : ""}. ${coachName} confirms once payment clears.`
             : selectedSlot
             ? `Requesting ${upcomingSlots.find((s) => s.isoString === selectedSlot)?.label ?? "selected slot"} — ${coachName} will confirm.`
             : `${coachName} will confirm your request with a time and details.`}

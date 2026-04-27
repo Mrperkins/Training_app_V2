@@ -491,6 +491,100 @@ export const insertCoachAiReportSchema = createInsertSchema(coachAiReports).omit
 export type CoachAiReport = typeof coachAiReports.$inferSelect;
 export type InsertCoachAiReport = z.infer<typeof insertCoachAiReportSchema>;
 
+// ──────────────────────────────────────────────────────────────────────────────
+// Task #195 — Coach rates, promos, discount codes & uploaded credentials
+// ──────────────────────────────────────────────────────────────────────────────
+//
+// Replaces / extends the legacy single sessionRateCents + text[] certifications
+// fields on coachProfiles. Backfill runs at startup (system_migrations marker
+// `coach_pricing_backfill_v1`) so existing coaches keep their data.
+
+export const coachRates = pgTable("coach_rates", {
+  id: serial("id").primaryKey(),
+  coachUserId: text("coach_user_id").notNull(),
+  // single | pack | monthly | custom — drives icon + default cadence label
+  kind: text("kind").notNull().default("single"),
+  title: text("title").notNull(),
+  description: text("description"),
+  priceCents: integer("price_cents").notNull(),
+  // per_session | per_pack | per_month | one_time
+  cadence: text("cadence").notNull().default("per_session"),
+  sortOrder: integer("sort_order").notNull().default(0),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const coachPromos = pgTable("coach_promos", {
+  id: serial("id").primaryKey(),
+  coachUserId: text("coach_user_id").notNull(),
+  headline: text("headline").notNull(),
+  description: text("description"),
+  // 0–100; null for promos without an explicit % off (just a banner)
+  discountPercent: integer("discount_percent"),
+  startsAt: timestamp("starts_at"),
+  endsAt: timestamp("ends_at"),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const coachDiscountCodes = pgTable("coach_discount_codes", {
+  id: serial("id").primaryKey(),
+  coachUserId: text("coach_user_id").notNull(),
+  code: text("code").notNull(), // stored uppercased; unique per coach
+  // percent | fixed
+  discountType: text("discount_type").notNull().default("percent"),
+  // percent: 1–100; fixed: cents
+  discountValue: integer("discount_value").notNull(),
+  maxRedemptions: integer("max_redemptions"), // null = unlimited
+  redemptionCount: integer("redemption_count").notNull().default(0),
+  expiresAt: timestamp("expires_at"),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (t) => [
+  unique("coach_discount_code_unique").on(t.coachUserId, t.code),
+]);
+
+export const coachAccolades = pgTable("coach_accolades", {
+  id: serial("id").primaryKey(),
+  coachUserId: text("coach_user_id").notNull(),
+  title: text("title").notNull(),
+  year: integer("year"),
+  // Optional uploaded proof image/PDF stored as data URI
+  fileUrl: text("file_url"),
+  fileName: text("file_name"),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const coachCertifications = pgTable("coach_certifications", {
+  id: serial("id").primaryKey(),
+  coachUserId: text("coach_user_id").notNull(),
+  title: text("title").notNull(),
+  issuer: text("issuer"),
+  year: integer("year"),
+  fileUrl: text("file_url"),
+  fileName: text("file_name"),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertCoachRateSchema = createInsertSchema(coachRates).omit({ id: true, createdAt: true });
+export const insertCoachPromoSchema = createInsertSchema(coachPromos).omit({ id: true, createdAt: true });
+export const insertCoachDiscountCodeSchema = createInsertSchema(coachDiscountCodes).omit({ id: true, createdAt: true, redemptionCount: true });
+export const insertCoachAccoladeSchema = createInsertSchema(coachAccolades).omit({ id: true, createdAt: true });
+export const insertCoachCertificationSchema = createInsertSchema(coachCertifications).omit({ id: true, createdAt: true });
+
+export type CoachRate = typeof coachRates.$inferSelect;
+export type InsertCoachRate = z.infer<typeof insertCoachRateSchema>;
+export type CoachPromo = typeof coachPromos.$inferSelect;
+export type InsertCoachPromo = z.infer<typeof insertCoachPromoSchema>;
+export type CoachDiscountCode = typeof coachDiscountCodes.$inferSelect;
+export type InsertCoachDiscountCode = z.infer<typeof insertCoachDiscountCodeSchema>;
+export type CoachAccolade = typeof coachAccolades.$inferSelect;
+export type InsertCoachAccolade = z.infer<typeof insertCoachAccoladeSchema>;
+export type CoachCertification = typeof coachCertifications.$inferSelect;
+export type InsertCoachCertification = z.infer<typeof insertCoachCertificationSchema>;
+
 export const coachPayments = pgTable("coach_payments", {
   id: serial("id").primaryKey(),
   coachUserId: text("coach_user_id").notNull(),

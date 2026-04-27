@@ -13,8 +13,9 @@ import {
   stripeProcessedEvents,
   billingDunningEvents,
   coachSessions,
+  coachDiscountCodes,
 } from "@shared/schema";
-import { eq } from "drizzle-orm";
+import { eq, sql, and } from "drizzle-orm";
 import type Stripe from "stripe";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -251,11 +252,14 @@ export async function createSessionPaymentCheckout(opts: {
   rateCents: number;
   sessionLabel: string;
   origin: string;
+  // Task #195: optional discount code id passed through to webhook metadata
+  // so we can increment the redemption counter only when payment clears.
+  discountCodeId?: number | null;
 }): Promise<CheckoutResult> {
   const stripe = await getStripe();
   if (!stripe) return { configured: false, reason: "not_configured", message: "Stripe not configured" };
 
-  const { athleteUserId, coachUserId, sessionId, rateCents, sessionLabel, origin } = opts;
+  const { athleteUserId, coachUserId, sessionId, rateCents, sessionLabel, origin, discountCodeId } = opts;
 
   try {
     // Always create a fresh one-time Stripe customer for this checkout.
@@ -283,6 +287,7 @@ export async function createSessionPaymentCheckout(opts: {
         coachSessionId: String(sessionId),
         athleteUserId,
         coachUserId,
+        ...(discountCodeId ? { discountCodeId: String(discountCodeId) } : {}),
       },
     });
 
@@ -573,10 +578,37 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
 
             if (!coachSessionId || isNaN(Number(coachSessionId))) break;
 
-            await tx
+            // Task #195: only mark "paid" if not already paid, and capture
+            // whether THIS event was the one that flipped the status. Used
+            // below to gate the discount redemption increment so duplicate
+            // webhook deliveries (already de-duped via stripeProcessedEvents,
+            // but defense-in-depth) cannot inflate the counter.
+            const flipped = await tx
               .update(coachSessions)
               .set({ paymentStatus: "paid", stripePaymentIntentId: paymentIntentId })
-              .where(eq(coachSessions.id, Number(coachSessionId)));
+              .where(and(
+                eq(coachSessions.id, Number(coachSessionId)),
+                sql`${coachSessions.paymentStatus} <> 'paid'`,
+              ))
+              .returning({ id: coachSessions.id });
+
+            // Task #195: bump the discount code redemption counter inside
+            // the same transaction so the increment is exactly-once with
+            // the payment-status flip. Conditional max_redemptions guard
+            // ensures concurrent redemptions can never overshoot the cap.
+            if (flipped.length > 0) {
+              const dcIdRaw = session.metadata?.discountCodeId;
+              const dcId = dcIdRaw ? parseInt(dcIdRaw, 10) : NaN;
+              if (!isNaN(dcId)) {
+                await tx
+                  .update(coachDiscountCodes)
+                  .set({ redemptionCount: sql`${coachDiscountCodes.redemptionCount} + 1` })
+                  .where(and(
+                    eq(coachDiscountCodes.id, dcId),
+                    sql`(${coachDiscountCodes.maxRedemptions} IS NULL OR ${coachDiscountCodes.redemptionCount} < ${coachDiscountCodes.maxRedemptions})`,
+                  ));
+              }
+            }
             break;
           }
 

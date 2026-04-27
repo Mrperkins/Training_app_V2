@@ -8,11 +8,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { Form, FormControl, FormField, FormItem, FormMessage } from "@/components/ui/form";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Dumbbell, X } from "lucide-react";
+import { Dumbbell } from "lucide-react";
 import { useLocation } from "wouter";
 import { applyBrandColor } from "@/lib/branding";
 import { C, Ic, Label, Dots, tint } from "@/lib/volt";
 import type { CoachAvailability } from "@shared/schema";
+import { CoachPricingCredentials } from "@/components/coach-pricing-credentials";
 
 interface CoachProfile {
   businessName: string | null;
@@ -167,7 +168,6 @@ export default function CoachSettings() {
   const [showPreview, setShowPreview] = useState(false);
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
-  const [certInput, setCertInput] = useState("");
   const [pronounsPreset, setPronounsPreset] = useState<string>("");
 
   const { data: profile, isLoading } = useQuery<CoachProfile | null>({
@@ -313,7 +313,6 @@ export default function CoachSettings() {
   const watchedBizName = brandForm.watch("businessName");
   const watchedTagline = brandForm.watch("tagline");
   const specialties = marketplaceForm.watch("specialties");
-  const certifications = marketplaceForm.watch("certifications");
   const coachingStyle = marketplaceForm.watch("coachingStyle");
   const isPubliclyListed = marketplaceForm.watch("isPubliclyListed");
 
@@ -358,17 +357,6 @@ export default function CoachSettings() {
     } else if (curr.length < 6) {
       marketplaceForm.setValue("specialties", [...curr, s]);
     }
-  };
-
-  const addCert = () => {
-    const val = certInput.trim();
-    if (!val || certifications.includes(val)) return;
-    marketplaceForm.setValue("certifications", [...certifications, val]);
-    setCertInput("");
-  };
-
-  const removeCert = (cert: string) => {
-    marketplaceForm.setValue("certifications", certifications.filter((c) => c !== cert));
   };
 
   if (isLoading) {
@@ -776,40 +764,6 @@ export default function CoachSettings() {
                 </div>
               </div>
 
-              {/* Certifications */}
-              <div style={sectionStyle}>
-                <SectionHeader icon="check" title="Certifications & Accolades" />
-                <div style={{ display: "flex", gap: 8, marginBottom: certifications.length ? 10 : 0 }}>
-                  <Input
-                    value={certInput}
-                    onChange={(e) => setCertInput(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addCert(); } }}
-                    placeholder="NASM, ACE, CSCS, 10+ Years…"
-                    data-testid="input-cert"
-                    style={{ ...inputPanelStyle, flex: 1 }}
-                  />
-                  <button type="button" onClick={addCert} style={{ ...ghostStyle, padding: "8px 14px", flexShrink: 0 }} data-testid="button-add-cert">
-                    Add
-                  </button>
-                </div>
-                {certifications.length > 0 && (
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                    {certifications.map((cert) => (
-                      <div
-                        key={cert}
-                        style={{ display: "flex", alignItems: "center", gap: 4, padding: "4px 10px", borderRadius: 20, background: C.ink3, border: `1px solid ${C.seam}` }}
-                        data-testid={`chip-cert-${cert}`}
-                      >
-                        <span style={{ fontSize: 12, color: C.t2 }}>{cert}</span>
-                        <button type="button" onClick={() => removeCert(cert)} style={{ background: "none", border: "none", cursor: "pointer", padding: 0, display: "flex" }} data-testid={`button-remove-cert-${cert}`}>
-                          <X style={{ width: 12, height: 12, color: C.t4 }} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
               {/* About me fields */}
               <div style={sectionStyle}>
                 <SectionHeader icon="person" title="About You" />
@@ -886,6 +840,13 @@ export default function CoachSettings() {
               </button>
             </form>
           </Form>
+        )}
+
+        {/* ── PRICING & CREDENTIALS — separate, self-saving sections ─────── */}
+        {tab === "marketplace" && (
+          <div className="px-4" style={{ marginTop: 16 }}>
+            <CoachPricingCredentials />
+          </div>
         )}
 
         {/* ── AVAILABILITY TAB ─────────────────────────────────────────── */}

@@ -5,7 +5,7 @@ import { type Server } from "http";
 import { storage } from "./storage";
 import { seedDatabase } from "./seed";
 import { seedDummyClients, seedDevPayments } from "./seed-dev-clients";
-import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, type ProgressionSuggestion, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS } from "@shared/schema";
+import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, insertCoachRateSchema, type ProgressionSuggestion, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS } from "@shared/schema";
 import { openai } from "./replit_integrations/image/client";
 import Anthropic from "@anthropic-ai/sdk";
 
@@ -236,6 +236,98 @@ export async function registerRoutes(
     }
   } catch (e: unknown) {
     console.error("[migration] coach_onboarding_backfill_v1 failed:", e instanceof Error ? e.message : e);
+  }
+
+  // Task #195: ensure the new coach pricing & credentials tables exist, then
+  // backfill from the legacy single-rate / text[]-certification fields. Done
+  // here (instead of via drizzle-kit push) for the same reason as the other
+  // migrations above — single startup path, no manual ops.
+  try {
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS coach_rates (
+        id SERIAL PRIMARY KEY,
+        coach_user_id TEXT NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'single',
+        title TEXT NOT NULL,
+        description TEXT,
+        price_cents INTEGER NOT NULL,
+        cadence TEXT NOT NULL DEFAULT 'per_session',
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        is_active BOOLEAN NOT NULL DEFAULT true,
+        created_at TIMESTAMP DEFAULT NOW()
+      )
+    `);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS coach_rates_coach_idx ON coach_rates (coach_user_id)`);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS coach_promos (
+        id SERIAL PRIMARY KEY,
+        coach_user_id TEXT NOT NULL,
+        headline TEXT NOT NULL,
+        description TEXT,
+        discount_percent INTEGER,
+        starts_at TIMESTAMP,
+        ends_at TIMESTAMP,
+        is_active BOOLEAN NOT NULL DEFAULT true,
+        created_at TIMESTAMP DEFAULT NOW()
+      )
+    `);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS coach_promos_coach_idx ON coach_promos (coach_user_id)`);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS coach_discount_codes (
+        id SERIAL PRIMARY KEY,
+        coach_user_id TEXT NOT NULL,
+        code TEXT NOT NULL,
+        discount_type TEXT NOT NULL DEFAULT 'percent',
+        discount_value INTEGER NOT NULL,
+        max_redemptions INTEGER,
+        redemption_count INTEGER NOT NULL DEFAULT 0,
+        expires_at TIMESTAMP,
+        is_active BOOLEAN NOT NULL DEFAULT true,
+        created_at TIMESTAMP DEFAULT NOW(),
+        CONSTRAINT coach_discount_code_unique UNIQUE (coach_user_id, code)
+      )
+    `);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS coach_accolades (
+        id SERIAL PRIMARY KEY,
+        coach_user_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        year INTEGER,
+        file_url TEXT,
+        file_name TEXT,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMP DEFAULT NOW()
+      )
+    `);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS coach_accolades_coach_idx ON coach_accolades (coach_user_id)`);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS coach_certifications (
+        id SERIAL PRIMARY KEY,
+        coach_user_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        issuer TEXT,
+        year INTEGER,
+        file_url TEXT,
+        file_name TEXT,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMP DEFAULT NOW()
+      )
+    `);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS coach_certifications_coach_idx ON coach_certifications (coach_user_id)`);
+    console.log("[migration] coach pricing & credentials tables ensured");
+  } catch (e: unknown) {
+    console.error("[migration] coach pricing tables FAILED:", e instanceof Error ? e.message : e);
+    throw e;
+  }
+  try {
+    const pricingBackfillDone = await storage.hasRanMigration("coach_pricing_backfill_v1");
+    if (!pricingBackfillDone) {
+      await storage.backfillCoachPricing();
+      await storage.markMigrationRan("coach_pricing_backfill_v1");
+      console.log("[migration] coach_pricing_backfill_v1: legacy rate + cert text[] migrated to new tables");
+    }
+  } catch (e: unknown) {
+    console.error("[migration] coach_pricing_backfill_v1 failed:", e instanceof Error ? e.message : e);
   }
 
   if (process.env.NODE_ENV === "development") {
@@ -4790,6 +4882,321 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
     }
   });
 
+  // ── Task #195: coach pricing & credentials ────────────────────────────────
+  // All endpoints below require an authenticated coach. Each one validates
+  // the coachUserId on every write so a coach can never modify another's data.
+  async function requireCoach(req: any, res: any): Promise<string | null> {
+    const userId = getUserId(req);
+    const profile = await storage.getUserProfile(userId);
+    if (profile?.role !== "coach") {
+      res.status(403).json({ message: "Not a coach" });
+      return null;
+    }
+    return userId;
+  }
+
+  // -- Rates ----------------------------------------------------------------
+  app.get("/api/coach/rates", isAuthenticated, async (req, res) => {
+    try {
+      const userId = await requireCoach(req, res); if (!userId) return;
+      res.json(await storage.listCoachRates(userId));
+    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+  });
+  app.post("/api/coach/rates", isAuthenticated, async (req, res) => {
+    try {
+      const userId = await requireCoach(req, res); if (!userId) return;
+      const parsed = insertCoachRateSchema.omit({ coachUserId: true }).extend({
+        kind: z.enum(["single", "pack", "monthly", "custom"]).default("single"),
+        cadence: z.enum(["per_session", "per_pack", "per_month", "one_time"]).default("per_session"),
+        title: z.string().trim().min(1).max(80),
+        description: z.string().trim().max(280).nullable().optional(),
+        priceCents: z.number().int().min(0).max(10_000_00),
+      }).safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      const row = await storage.createCoachRate({ ...parsed.data, coachUserId: userId });
+      res.json(row);
+    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+  });
+  app.patch("/api/coach/rates/:id", isAuthenticated, async (req, res) => {
+    try {
+      const userId = await requireCoach(req, res); if (!userId) return;
+      const id = parseInt(req.params.id, 10);
+      if (isNaN(id)) return res.status(400).json({ message: "Invalid id" });
+      const parsed = insertCoachRateSchema.omit({ coachUserId: true }).partial().extend({
+        kind: z.enum(["single", "pack", "monthly", "custom"]).optional(),
+        cadence: z.enum(["per_session", "per_pack", "per_month", "one_time"]).optional(),
+        priceCents: z.number().int().min(0).max(10_000_00).optional(),
+      }).safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      const row = await storage.updateCoachRate(id, userId, parsed.data);
+      if (!row) return res.status(404).json({ message: "Rate not found" });
+      res.json(row);
+    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+  });
+  app.delete("/api/coach/rates/:id", isAuthenticated, async (req, res) => {
+    try {
+      const userId = await requireCoach(req, res); if (!userId) return;
+      const id = parseInt(req.params.id, 10);
+      const ok = await storage.deleteCoachRate(id, userId);
+      if (!ok) return res.status(404).json({ message: "Rate not found" });
+      res.json({ ok: true });
+    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+  });
+
+  // -- Promos ---------------------------------------------------------------
+  // Light coercion for date strings so the JSON-friendly client payload can be
+  // ingested by the timestamp columns. Empty strings → null.
+  const promoBodySchema = z.object({
+    headline: z.string().trim().min(1).max(120),
+    description: z.string().trim().max(400).nullable().optional(),
+    discountPercent: z.number().int().min(0).max(100).nullable().optional(),
+    startsAt: z.union([z.string(), z.null()]).optional(),
+    endsAt: z.union([z.string(), z.null()]).optional(),
+    isActive: z.boolean().optional(),
+  });
+  function normalizeDates<T extends { startsAt?: string | null; endsAt?: string | null }>(b: T) {
+    const out: any = { ...b };
+    if (out.startsAt !== undefined) out.startsAt = out.startsAt ? new Date(out.startsAt) : null;
+    if (out.endsAt !== undefined) out.endsAt = out.endsAt ? new Date(out.endsAt) : null;
+    return out;
+  }
+  app.get("/api/coach/promos", isAuthenticated, async (req, res) => {
+    try {
+      const userId = await requireCoach(req, res); if (!userId) return;
+      res.json(await storage.listCoachPromos(userId));
+    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+  });
+  app.post("/api/coach/promos", isAuthenticated, async (req, res) => {
+    try {
+      const userId = await requireCoach(req, res); if (!userId) return;
+      const parsed = promoBodySchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      const row = await storage.createCoachPromo({ ...normalizeDates(parsed.data), coachUserId: userId });
+      res.json(row);
+    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+  });
+  app.patch("/api/coach/promos/:id", isAuthenticated, async (req, res) => {
+    try {
+      const userId = await requireCoach(req, res); if (!userId) return;
+      const id = parseInt(req.params.id, 10);
+      const parsed = promoBodySchema.partial().safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      const row = await storage.updateCoachPromo(id, userId, normalizeDates(parsed.data));
+      if (!row) return res.status(404).json({ message: "Promo not found" });
+      res.json(row);
+    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+  });
+  app.delete("/api/coach/promos/:id", isAuthenticated, async (req, res) => {
+    try {
+      const userId = await requireCoach(req, res); if (!userId) return;
+      const id = parseInt(req.params.id, 10);
+      const ok = await storage.deleteCoachPromo(id, userId);
+      if (!ok) return res.status(404).json({ message: "Promo not found" });
+      res.json({ ok: true });
+    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+  });
+
+  // -- Discount codes -------------------------------------------------------
+  const discountCodeBodySchema = z.object({
+    code: z.string().trim().min(2).max(32).regex(/^[A-Za-z0-9_-]+$/, "Use letters, numbers, dashes or underscores only"),
+    discountType: z.enum(["percent", "fixed"]).default("percent"),
+    discountValue: z.number().int().min(1).max(1_000_000),
+    maxRedemptions: z.number().int().min(1).nullable().optional(),
+    expiresAt: z.union([z.string(), z.null()]).optional(),
+    isActive: z.boolean().optional(),
+  }).refine((d) => d.discountType !== "percent" || d.discountValue <= 100, {
+    message: "Percent discount must be 1–100",
+    path: ["discountValue"],
+  });
+  app.get("/api/coach/discount-codes", isAuthenticated, async (req, res) => {
+    try {
+      const userId = await requireCoach(req, res); if (!userId) return;
+      res.json(await storage.listCoachDiscountCodes(userId));
+    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+  });
+  app.post("/api/coach/discount-codes", isAuthenticated, async (req, res) => {
+    try {
+      const userId = await requireCoach(req, res); if (!userId) return;
+      const parsed = discountCodeBodySchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      const data = { ...parsed.data, expiresAt: parsed.data.expiresAt ? new Date(parsed.data.expiresAt) : null };
+      const row = await storage.createCoachDiscountCode({ ...data, coachUserId: userId });
+      res.json(row);
+    } catch (e: any) {
+      if (e?.code === "23505") return res.status(409).json({ message: "You already have a code with that name" });
+      res.status(500).json({ message: e?.message || "Failed" });
+    }
+  });
+  app.patch("/api/coach/discount-codes/:id", isAuthenticated, async (req, res) => {
+    try {
+      const userId = await requireCoach(req, res); if (!userId) return;
+      const id = parseInt(req.params.id, 10);
+      const parsed = discountCodeBodySchema.partial().safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      const data: any = { ...parsed.data };
+      if (data.expiresAt !== undefined) data.expiresAt = data.expiresAt ? new Date(data.expiresAt) : null;
+      const row = await storage.updateCoachDiscountCode(id, userId, data);
+      if (!row) return res.status(404).json({ message: "Code not found" });
+      res.json(row);
+    } catch (e: any) {
+      if (e?.code === "23505") return res.status(409).json({ message: "You already have a code with that name" });
+      res.status(500).json({ message: e?.message || "Failed" });
+    }
+  });
+  app.delete("/api/coach/discount-codes/:id", isAuthenticated, async (req, res) => {
+    try {
+      const userId = await requireCoach(req, res); if (!userId) return;
+      const id = parseInt(req.params.id, 10);
+      const ok = await storage.deleteCoachDiscountCode(id, userId);
+      if (!ok) return res.status(404).json({ message: "Code not found" });
+      res.json({ ok: true });
+    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+  });
+
+  // Athlete-facing: validate a discount code against a coach + amount.
+  // Returns the discount preview without consuming the code (consumption
+  // happens at session-checkout time so we don't decrement on cart abandon).
+  app.post("/api/coach/:coachUserId/discount-codes/validate", isAuthenticated, async (req, res) => {
+    try {
+      const code = typeof req.body?.code === "string" ? req.body.code.trim() : "";
+      const amountCents = Number.isFinite(req.body?.amountCents) ? Math.round(req.body.amountCents) : 0;
+      if (!code) return res.status(400).json({ message: "Enter a discount code" });
+      if (amountCents <= 0) return res.status(400).json({ message: "Invalid amount" });
+      const coachUserId = req.params.coachUserId;
+      const dc = await storage.findCoachDiscountCode(coachUserId, code);
+      if (!dc || !dc.isActive) return res.status(404).json({ message: "Code not found" });
+      if (dc.expiresAt && dc.expiresAt < new Date()) return res.status(410).json({ message: "This code has expired" });
+      if (dc.maxRedemptions && dc.redemptionCount >= dc.maxRedemptions) {
+        return res.status(410).json({ message: "This code has reached its limit" });
+      }
+      const discountCents = dc.discountType === "percent"
+        ? Math.round(amountCents * (dc.discountValue / 100))
+        : Math.min(amountCents, dc.discountValue);
+      const finalCents = Math.max(0, amountCents - discountCents);
+      res.json({
+        id: dc.id,
+        code: dc.code,
+        discountType: dc.discountType,
+        discountValue: dc.discountValue,
+        discountCents,
+        finalCents,
+      });
+    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+  });
+
+  // -- Accolades ------------------------------------------------------------
+  const accoladeBodySchema = z.object({
+    title: z.string().trim().min(1).max(120),
+    year: z.number().int().min(1900).max(2100).nullable().optional(),
+    fileUrl: z.string().nullable().optional(),
+    fileName: z.string().max(200).nullable().optional(),
+    sortOrder: z.number().int().min(0).max(999).optional(),
+  });
+  app.get("/api/coach/accolades", isAuthenticated, async (req, res) => {
+    try {
+      const userId = await requireCoach(req, res); if (!userId) return;
+      res.json(await storage.listCoachAccolades(userId));
+    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+  });
+  app.post("/api/coach/accolades", isAuthenticated, async (req, res) => {
+    try {
+      const userId = await requireCoach(req, res); if (!userId) return;
+      const parsed = accoladeBodySchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      res.json(await storage.createCoachAccolade({ ...parsed.data, coachUserId: userId }));
+    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+  });
+  app.patch("/api/coach/accolades/:id", isAuthenticated, async (req, res) => {
+    try {
+      const userId = await requireCoach(req, res); if (!userId) return;
+      const id = parseInt(req.params.id, 10);
+      const parsed = accoladeBodySchema.partial().safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      const row = await storage.updateCoachAccolade(id, userId, parsed.data);
+      if (!row) return res.status(404).json({ message: "Accolade not found" });
+      res.json(row);
+    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+  });
+  app.delete("/api/coach/accolades/:id", isAuthenticated, async (req, res) => {
+    try {
+      const userId = await requireCoach(req, res); if (!userId) return;
+      const id = parseInt(req.params.id, 10);
+      const ok = await storage.deleteCoachAccolade(id, userId);
+      if (!ok) return res.status(404).json({ message: "Accolade not found" });
+      res.json({ ok: true });
+    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+  });
+
+  // -- Certifications (richer replacement for legacy text[] field) ----------
+  const certBodySchema = z.object({
+    title: z.string().trim().min(1).max(120),
+    issuer: z.string().trim().max(120).nullable().optional(),
+    year: z.number().int().min(1900).max(2100).nullable().optional(),
+    fileUrl: z.string().nullable().optional(),
+    fileName: z.string().max(200).nullable().optional(),
+    sortOrder: z.number().int().min(0).max(999).optional(),
+  });
+  app.get("/api/coach/credentials", isAuthenticated, async (req, res) => {
+    try {
+      const userId = await requireCoach(req, res); if (!userId) return;
+      res.json(await storage.listCoachCertifications(userId));
+    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+  });
+  app.post("/api/coach/credentials", isAuthenticated, async (req, res) => {
+    try {
+      const userId = await requireCoach(req, res); if (!userId) return;
+      const parsed = certBodySchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      res.json(await storage.createCoachCertification({ ...parsed.data, coachUserId: userId }));
+    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+  });
+  app.patch("/api/coach/credentials/:id", isAuthenticated, async (req, res) => {
+    try {
+      const userId = await requireCoach(req, res); if (!userId) return;
+      const id = parseInt(req.params.id, 10);
+      const parsed = certBodySchema.partial().safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      const row = await storage.updateCoachCertification(id, userId, parsed.data);
+      if (!row) return res.status(404).json({ message: "Credential not found" });
+      res.json(row);
+    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+  });
+  app.delete("/api/coach/credentials/:id", isAuthenticated, async (req, res) => {
+    try {
+      const userId = await requireCoach(req, res); if (!userId) return;
+      const id = parseInt(req.params.id, 10);
+      const ok = await storage.deleteCoachCertification(id, userId);
+      if (!ok) return res.status(404).json({ message: "Credential not found" });
+      res.json({ ok: true });
+    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+  });
+
+  // Reusable upload endpoint for accolade & certification proof files.
+  // Returns { fileUrl, fileName } so the client can attach it to a row via
+  // the regular create/patch endpoints. Files are returned as data URIs so
+  // we don't need an external object store; the 3 MB cap keeps the row small.
+  const credUploadAllowed = new Set([
+    "image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif", "application/pdf",
+  ]);
+  const credMulterMod = await import("multer");
+  const credMulter = (credMulterMod as unknown as { default: typeof import("multer") }).default;
+  const credUpload = credMulter({
+    storage: credMulter.memoryStorage(),
+    limits: { fileSize: 3 * 1024 * 1024 },
+  });
+  app.post("/api/coach/uploads/credential", isAuthenticated, credUpload.single("file"), async (req, res) => {
+    try {
+      const userId = await requireCoach(req, res); if (!userId) return;
+      const file = (req as unknown as { file?: { originalname: string; buffer: Buffer; mimetype: string } }).file;
+      if (!file) return res.status(400).json({ message: "No file uploaded" });
+      if (!credUploadAllowed.has(file.mimetype)) {
+        return res.status(415).json({ message: "Only images and PDFs are supported" });
+      }
+      const dataUri = `data:${file.mimetype};base64,${file.buffer.toString("base64")}`;
+      res.json({ fileUrl: dataUri, fileName: file.originalname });
+    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Upload failed" }); }
+  });
+
   app.patch("/api/coach/onboarding-complete", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
@@ -4838,6 +5245,16 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       const coachUser = await authStorage.getUser(profile.coachUserId);
       const displayName = profile.businessName ||
         (coachUser?.firstName ? `${coachUser.firstName} ${coachUser.lastName || ""}`.trim() : "Coach");
+
+      // Pull pricing & credentials added in task #195. Fail-soft: if any one
+      // table is empty/missing, we still render the rest of the profile.
+      const [rates, activePromo, accolades, certifications] = await Promise.all([
+        storage.listCoachRates(profile.coachUserId).catch(() => []),
+        storage.getActiveCoachPromo(profile.coachUserId).catch(() => undefined),
+        storage.listCoachAccolades(profile.coachUserId).catch(() => []),
+        storage.listCoachCertifications(profile.coachUserId).catch(() => []),
+      ]);
+
       res.json({
         coachUserId: profile.coachUserId,
         displayName,
@@ -4848,14 +5265,21 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         brandColorHex: profile.brandColorHex,
         accentColorHex: profile.accentColorHex,
         heroImageUrl: profile.heroImageUrl,
-        // Marketplace fields (new) — always included; null when not set
+        // Marketplace fields — always included; null when not set
         specialties: profile.specialties ?? [],
         coachingStyle: profile.coachingStyle ?? null,
         sessionRateCents: profile.sessionRateCents ?? null,
-        certifications: profile.certifications ?? [],
+        // Legacy text[]; kept for backwards compatibility but UI prefers the
+        // structured `certifications` array below.
+        certificationsLegacy: profile.certifications ?? [],
         location: profile.location ?? null,
         pronouns: profile.pronouns ?? null,
         yearsExperience: profile.yearsExperience ?? null,
+        // Task #195
+        rates: rates.filter((r) => r.isActive),
+        promo: activePromo ?? null,
+        accolades,
+        certifications,
       });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
@@ -5050,7 +5474,17 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       // Pull the rate from the coach profile (display-only) — also validates coachUserId is a real coach
       const coachProfile = await storage.getCoachProfile(coachUserId);
       if (!coachProfile) return res.status(400).json({ message: "Coach not found" });
-      const rateCents = coachProfile?.sessionRateCents ?? null;
+      // Task #195: fall back to the cheapest active coach_rates row when the
+      // legacy sessionRateCents is unset, so coaches who only use the new
+      // pricing UI (e.g. onboarding-path) still trigger paid checkout.
+      let rateCents: number | null = coachProfile?.sessionRateCents ?? null;
+      if (!rateCents || rateCents <= 0) {
+        try {
+          const rates = await storage.listCoachRates(coachUserId);
+          const activePrices = rates.filter((r) => r.isActive).map((r) => r.priceCents);
+          if (activePrices.length > 0) rateCents = Math.min(...activePrices);
+        } catch { /* non-blocking */ }
+      }
 
       // Validate scheduledAt against coach availability if provided
       let resolvedScheduledAt: Date | undefined;
@@ -5111,6 +5545,11 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
   });
 
   // POST /api/sessions/:id/checkout — athlete initiates Stripe payment for a paid session
+  // Optional body.discountCode lets the athlete apply one of the coach's promo
+  // codes. The discount is computed against `session.rateCents`, the session
+  // amount is updated in our DB to match what Stripe will charge, and the
+  // discount code id is forwarded in Stripe metadata so the webhook can
+  // increment the redemption counter only after the charge succeeds.
   app.post("/api/sessions/:id/checkout", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
@@ -5126,10 +5565,34 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       if (!session.rateCents || session.rateCents <= 0) return res.status(400).json({ message: "This session has no charge" });
       if (session.paymentStatus === "paid") return res.status(409).json({ message: "Session already paid" });
 
+      // Optional discount code — validate up-front (no DB mutations yet so
+      // we can short-circuit to an existing Stripe session if no code was
+      // applied).
+      const rawCode = typeof req.body?.discountCode === "string" ? req.body.discountCode.trim() : "";
+      let chargeAmount = session.rateCents;
+      let appliedDiscountId: number | null = null;
+      if (rawCode) {
+        const dc = await storage.findCoachDiscountCode(session.coachUserId, rawCode);
+        if (!dc || !dc.isActive) return res.status(400).json({ message: "Invalid discount code" });
+        if (dc.expiresAt && dc.expiresAt < new Date()) return res.status(400).json({ message: "This code has expired" });
+        if (dc.maxRedemptions && dc.redemptionCount >= dc.maxRedemptions) {
+          return res.status(400).json({ message: "This code has reached its limit" });
+        }
+        const off = dc.discountType === "percent"
+          ? Math.round(session.rateCents * (dc.discountValue / 100))
+          : Math.min(session.rateCents, dc.discountValue);
+        chargeAmount = Math.max(50, session.rateCents - off); // 50¢ Stripe minimum
+        appliedDiscountId = dc.id;
+      }
+
       const { createSessionPaymentCheckout } = await import("./stripe-service");
 
-      // Idempotency: if a checkout session was already created, attempt to
-      // reuse it rather than creating a duplicate charge opportunity.
+      // Idempotency: if a checkout session was already created and is still
+      // open, reuse it ONLY when the price (and discount selection) hasn't
+      // changed. If the user has now applied a discount (or removed one), we
+      // must expire the stale session and create a fresh one — otherwise
+      // they'd be redirected to a checkout that charges the wrong amount and
+      // bypasses redemption metadata.
       if (session.stripeCheckoutSessionId) {
         try {
           const { default: StripeCtor } = await import("stripe");
@@ -5137,12 +5600,28 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
             const stripe = new StripeCtor(process.env.STRIPE_SECRET_KEY);
             const existing = await stripe.checkout.sessions.retrieve(session.stripeCheckoutSessionId);
             if (existing.status === "open" && existing.url) {
-              return res.json({ url: existing.url });
+              const sameAmount = (existing.amount_total ?? null) === chargeAmount;
+              const sameDiscount = (existing.metadata?.discountCodeId ?? null) ===
+                (appliedDiscountId != null ? String(appliedDiscountId) : null);
+              if (sameAmount && sameDiscount) {
+                return res.json({ url: existing.url });
+              }
+              // Otherwise expire so the old link cannot be paid at the wrong
+              // amount or without the new discount metadata.
+              try { await stripe.checkout.sessions.expire(existing.id); } catch { /* best-effort */ }
             }
             // Session expired or completed — fall through to create a fresh one
           }
         } catch { /* fall through to create a new checkout */ }
       }
+
+      // NOTE: `session.rateCents` is intentionally NOT mutated to
+      // `chargeAmount`. It stays as the immutable base price the coach
+      // listed. Discount math is always computed from this base, so
+      // reapplying the same code (or retrying /checkout) cannot
+      // compound the discount and ratchet the charge down toward zero.
+      // The actual amount charged lives on the Stripe checkout/payment
+      // intent (and is recoverable from Stripe at any time).
       const origin = `${req.protocol}://${req.get("host")}`;
 
       // Fetch coach name for the line item label
@@ -5163,9 +5642,10 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         athleteUserId: userId,
         coachUserId: session.coachUserId,
         sessionId: id,
-        rateCents: session.rateCents,
+        rateCents: chargeAmount,
         sessionLabel: coachLabel,
         origin,
+        discountCodeId: appliedDiscountId,
       });
 
       if (!result.configured || !result.url) {
