@@ -549,6 +549,8 @@ function DayPanel({
         </button>
       </div>
 
+      <DayBusyStrip events={events} onSelect={onSelect} />
+
       {events.length === 0 ? (
         <div
           data-testid="empty-day"
@@ -574,6 +576,259 @@ function DayPanel({
           />
         ))
       )}
+    </div>
+  );
+}
+
+// ─── Busy-time strip ────────────────────────────────────────────────────────
+// Compact horizontal timeline that shades hours already taken by a
+// non-cancelled / non-declined session so coaches can see conflicts at a
+// glance before opening the create-event modal. Hovering a busy block shows
+// the existing event's athlete + type + time; clicking opens that session's
+// detail modal (via the same `onSelect` handler used by the day's event list).
+function DayBusyStrip({
+  events,
+  onSelect,
+}: {
+  events: CoachSession[];
+  onSelect: (s: CoachSession) => void;
+}) {
+  const busy = events.filter(
+    (e) =>
+      e.scheduledAt &&
+      e.status !== "cancelled" &&
+      e.status !== "declined",
+  );
+
+  if (busy.length === 0) {
+    return (
+      <div
+        data-testid="day-busy-strip-free"
+        style={{
+          background: C.ink2,
+          border: `1px solid ${C.seam}`,
+          borderRadius: 10,
+          padding: "10px 12px",
+          display: "flex",
+          alignItems: "center",
+          gap: 8,
+          fontSize: 11,
+          color: C.t4,
+          fontFamily: "'DM Sans',sans-serif",
+        }}
+      >
+        <span
+          style={{
+            width: 8,
+            height: 8,
+            borderRadius: 2,
+            background: tint(C.emerald, 28),
+            border: `1px solid ${C.emerald}`,
+            flexShrink: 0,
+          }}
+        />
+        Whole day is open.
+      </div>
+    );
+  }
+
+  // Display range — default 6 AM to 10 PM, expand to fully cover any
+  // session that starts earlier or ends later.
+  let startHour = 6;
+  let endHour = 22;
+  for (const e of busy) {
+    const start = new Date(e.scheduledAt!);
+    const startMin = start.getHours() * 60 + start.getMinutes();
+    const endMin = startMin + (e.durationMinutes ?? 60);
+    const sH = Math.floor(startMin / 60);
+    const eH = Math.ceil(endMin / 60);
+    if (sH < startHour) startHour = Math.max(0, sH);
+    if (eH > endHour) endHour = Math.min(24, eH);
+  }
+  const totalMin = (endHour - startHour) * 60;
+
+  // Hour ticks every 3 hours within range
+  const ticks: number[] = [];
+  for (let h = startHour; h <= endHour; h += 3) ticks.push(h);
+  if (ticks[ticks.length - 1] !== endHour) ticks.push(endHour);
+
+  const fmtHour = (h: number) => {
+    const hr = h % 24;
+    const ampm = hr < 12 ? "a" : "p";
+    const display = hr % 12 === 0 ? 12 : hr % 12;
+    return `${display}${ampm}`;
+  };
+
+  return (
+    <div
+      data-testid="day-busy-strip"
+      style={{
+        background: C.ink2,
+        border: `1px solid ${C.seam}`,
+        borderRadius: 10,
+        padding: "10px 12px",
+        display: "flex",
+        flexDirection: "column",
+        gap: 8,
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <span
+          style={{
+            fontSize: 9,
+            fontWeight: 700,
+            letterSpacing: "0.16em",
+            textTransform: "uppercase",
+            color: C.t5,
+            fontFamily: "'DM Sans',sans-serif",
+          }}
+        >
+          Busy Times
+        </span>
+        <span
+          data-testid="text-busy-count"
+          style={{
+            fontSize: 9,
+            fontWeight: 700,
+            letterSpacing: "0.14em",
+            textTransform: "uppercase",
+            color: C.t4,
+            fontFamily: "'DM Sans',sans-serif",
+          }}
+        >
+          {busy.length} booked
+        </span>
+      </div>
+
+      {/* Track + busy blocks */}
+      <div style={{ position: "relative", height: 22, marginTop: 2 }}>
+        {/* Base free track */}
+        <div
+          style={{
+            position: "absolute",
+            top: 6,
+            left: 0,
+            right: 0,
+            height: 10,
+            background: C.ink3,
+            border: `1px solid ${C.seam}`,
+            borderRadius: 4,
+          }}
+        />
+        {/* Busy blocks */}
+        {busy.map((e) => {
+          const start = new Date(e.scheduledAt!);
+          const startMin = start.getHours() * 60 + start.getMinutes();
+          const dur = e.durationMinutes ?? 60;
+          const offsetMin = startMin - startHour * 60;
+          const leftPct = Math.max(0, (offsetMin / totalMin) * 100);
+          const rawWidthPct = (dur / totalMin) * 100;
+          const widthPct = Math.max(2, Math.min(100 - leftPct, rawWidthPct));
+          const meta = EVENT_TYPES[normalizeType(e.type)];
+          const end = new Date(start.getTime() + dur * 60_000);
+          const title = `${e.athleteDisplayName ?? "Athlete"} · ${meta.label} · ${fmtTime(start)}–${fmtTime(end)}`;
+          return (
+            <button
+              key={e.id}
+              type="button"
+              onClick={() => onSelect(e)}
+              data-testid={`busy-block-${e.id}`}
+              title={title}
+              aria-label={title}
+              style={{
+                position: "absolute",
+                top: 2,
+                height: 18,
+                left: `${leftPct}%`,
+                width: `${widthPct}%`,
+                background: tint(meta.color, 36),
+                border: `1px solid ${meta.color}`,
+                borderRadius: 4,
+                cursor: "pointer",
+                padding: 0,
+                boxShadow: `0 0 0 1px ${C.ink2}`,
+              }}
+            />
+          );
+        })}
+      </div>
+
+      {/* Hour ticks */}
+      <div style={{ position: "relative", height: 12 }}>
+        {ticks.map((h) => {
+          const leftPct = ((h - startHour) * 60 / totalMin) * 100;
+          const isEdge = h === startHour || h === endHour;
+          return (
+            <span
+              key={h}
+              style={{
+                position: "absolute",
+                left: `${leftPct}%`,
+                transform: isEdge
+                  ? h === startHour
+                    ? "translateX(0)"
+                    : "translateX(-100%)"
+                  : "translateX(-50%)",
+                top: 0,
+                fontSize: 9,
+                color: C.t5,
+                fontFamily: "'DM Sans',sans-serif",
+                letterSpacing: "0.04em",
+              }}
+            >
+              {fmtHour(h)}
+            </span>
+          );
+        })}
+      </div>
+
+      {/* Compact text list — names + times of booked slots, also clickable */}
+      <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 2 }}>
+        {busy.map((e) => {
+          const start = new Date(e.scheduledAt!);
+          const dur = e.durationMinutes ?? 60;
+          const end = new Date(start.getTime() + dur * 60_000);
+          const meta = EVENT_TYPES[normalizeType(e.type)];
+          return (
+            <button
+              key={e.id}
+              type="button"
+              onClick={() => onSelect(e)}
+              data-testid={`busy-text-${e.id}`}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                background: "transparent",
+                border: "none",
+                padding: "2px 0",
+                cursor: "pointer",
+                textAlign: "left",
+                color: C.t3,
+                fontSize: 11,
+                fontFamily: "'DM Sans',sans-serif",
+              }}
+            >
+              <span
+                style={{
+                  width: 6,
+                  height: 6,
+                  borderRadius: 2,
+                  background: meta.color,
+                  flexShrink: 0,
+                }}
+              />
+              <span style={{ color: C.t2, fontWeight: 600 }}>
+                {fmtTime(start)}–{fmtTime(end)}
+              </span>
+              <span style={{ color: C.t4 }}>·</span>
+              <span style={{ color: C.t3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {e.athleteDisplayName ?? "Athlete"} · {meta.short}
+              </span>
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
