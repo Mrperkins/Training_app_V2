@@ -871,6 +871,7 @@ function SupplementRow({
 
       {active && pickerOpen && (
         <div
+          id={`picker-supplement-backlog-${row.id}`}
           data-testid={`picker-supplement-backlog-${row.id}`}
           style={{
             marginTop: 12,
