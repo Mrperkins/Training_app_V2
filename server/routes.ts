@@ -3230,12 +3230,16 @@ Use evidence-based exercise selection. Include compound movements first, then is
         }
       }
 
+      const userId = getUserId(req);
+      const profile = await storage.getUserProfile(userId);
+
       const createdProgram = await storage.createProgram({
         name: program.programName,
         description: program.description || "",
         daysPerWeek: program.workouts.length,
         totalWeeks: program.totalWeeks || 8,
         type: program.type || "custom",
+        pathway: profile?.pathway || null,
       });
 
       for (const workout of program.workouts) {
@@ -3300,12 +3304,16 @@ Use evidence-based exercise selection. Include compound movements first, then is
         }
       }
 
+      const userId = getUserId(req);
+      const profile = await storage.getUserProfile(userId);
+
       const createdProgram = await storage.createProgram({
         name: body.name,
         description: body.description || "",
         daysPerWeek: body.daysPerWeek || body.workouts.length,
         totalWeeks: body.totalWeeks || 8,
         type: body.type || "custom",
+        pathway: profile?.pathway || null,
       });
 
       for (const workout of body.workouts) {
@@ -4232,12 +4240,15 @@ Use evidence-based exercise selection. Include compound movements first, then is
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
     try {
       const { name, description, daysPerWeek, totalWeeks, days } = parsed.data;
+      const userId = getUserId(req);
+      const profile = await storage.getUserProfile(userId);
       const program = await storage.createProgram({
         name,
         description: description || "Custom program",
         daysPerWeek,
         totalWeeks,
         type: "custom",
+        pathway: profile?.pathway || null,
       });
       for (const day of days) {
         const workout = await storage.createProgramWorkout({
