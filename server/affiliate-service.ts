@@ -2,6 +2,7 @@ import { storage } from "./storage";
 import { db } from "./db";
 import { log } from "./index";
 import { eq, and, lte, isNull, sql, desc, gte, inArray, isNotNull, ne } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import {
   affiliates,
   attributedSignups,
@@ -31,6 +32,17 @@ import {
 } from "@shared/schema";
 import crypto from "crypto";
 import type Stripe from "stripe";
+
+// Drizzle's `db.execute<T>()` returns a driver-specific QueryResult whose
+// shape is `{ rows: T[] }` on neon-serverless / pg, but plain `T[]` on some
+// other drivers. This helper normalises both shapes into a typed `T[]` so
+// callers don't have to launder the result through `any`.
+async function execRows<T>(
+  p: Promise<{ rows: T[] } | T[]>,
+): Promise<T[]> {
+  const r = await p;
+  return Array.isArray(r) ? r : (r.rows ?? []);
+}
 
 // ── Feature flag ──────────────────────────────────────────────────────────────
 // Single env-driven kill switch for the launch. Default OFF in production so
@@ -616,7 +628,7 @@ export async function refreshAffiliateAggregates(affiliateId: number): Promise<v
         up.subscription_status IN ('active', 'trialing')
         OR cp.billing_status IN ('active', 'trialing')
       )
-  `).then((r: any) => (r.rows ?? r));
+  `).then((r) => (Array.isArray(r) ? r : ((r as { rows: { count: number }[] }).rows ?? [])));
   const [{ pending, paid, total }] = await db
     .select({
       pending: sql<number>`coalesce(sum(case when status = 'pending' then amount_cents else 0 end), 0)::int`,
@@ -1352,37 +1364,38 @@ export async function getAffiliateTimeseries(affiliateId: number, days: number =
   const since = new Date(startUtc.getTime() - (span - 1) * 24 * 60 * 60 * 1000);
   const dayKey = (d: Date) => d.toISOString().slice(0, 10);
 
+  type DayCount = { d: string; c: number };
   const [clickRows, signupRows, paidRows, commRows] = await Promise.all([
-    db.execute<{ d: string; c: number }>(sql`
+    execRows<DayCount>(db.execute<DayCount>(sql`
       SELECT to_char(date_trunc('day', created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS d, count(*)::int AS c
       FROM ${referralClicks}
       WHERE affiliate_id = ${affiliateId} AND created_at >= ${since}
       GROUP BY 1
-    `).then((r: any) => r.rows ?? r),
-    db.execute<{ d: string; c: number }>(sql`
+    `)),
+    execRows<DayCount>(db.execute<DayCount>(sql`
       SELECT to_char(date_trunc('day', attributed_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS d, count(*)::int AS c
       FROM ${attributedSignups}
       WHERE affiliate_id = ${affiliateId} AND attributed_at >= ${since}
       GROUP BY 1
-    `).then((r: any) => r.rows ?? r),
-    db.execute<{ d: string; c: number }>(sql`
+    `)),
+    execRows<DayCount>(db.execute<DayCount>(sql`
       SELECT to_char(date_trunc('day', first_paid_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS d, count(*)::int AS c
       FROM ${attributedSignups}
       WHERE affiliate_id = ${affiliateId} AND first_paid_at IS NOT NULL AND first_paid_at >= ${since}
       GROUP BY 1
-    `).then((r: any) => r.rows ?? r),
-    db.execute<{ d: string; c: number }>(sql`
+    `)),
+    execRows<DayCount>(db.execute<DayCount>(sql`
       SELECT to_char(date_trunc('day', created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS d, coalesce(sum(amount_cents), 0)::int AS c
       FROM ${commissionEvents}
       WHERE affiliate_id = ${affiliateId} AND created_at >= ${since}
       GROUP BY 1
-    `).then((r: any) => r.rows ?? r),
+    `)),
   ]);
 
-  const clickMap = new Map(clickRows.map((r: any) => [r.d, Number(r.c)]));
-  const signupMap = new Map(signupRows.map((r: any) => [r.d, Number(r.c)]));
-  const paidMap = new Map(paidRows.map((r: any) => [r.d, Number(r.c)]));
-  const commMap = new Map(commRows.map((r: any) => [r.d, Number(r.c)]));
+  const clickMap = new Map(clickRows.map((r) => [r.d, Number(r.c)] as const));
+  const signupMap = new Map(signupRows.map((r) => [r.d, Number(r.c)] as const));
+  const paidMap = new Map(paidRows.map((r) => [r.d, Number(r.c)] as const));
+  const commMap = new Map(commRows.map((r) => [r.d, Number(r.c)] as const));
 
   const out: AffiliateTimeseriesRow[] = [];
   for (let i = 0; i < span; i++) {
@@ -1413,18 +1426,20 @@ export interface AffiliateCampaignRow {
   conversionPct: number;
 }
 export async function getAffiliateCampaigns(affiliateId: number): Promise<AffiliateCampaignRow[]> {
+  type ClickRow = { s: string | null; c: number };
+  type SignupRow = { s: string | null; signups: number; paid: number; comm: number };
   const [clicks, signups] = await Promise.all([
-    db.execute<{ s: string | null; c: number }>(sql`
+    execRows<ClickRow>(db.execute<ClickRow>(sql`
       SELECT sub_id AS s, count(*)::int AS c
       FROM ${referralClicks}
       WHERE affiliate_id = ${affiliateId}
       GROUP BY 1
-    `).then((r: any) => r.rows ?? r),
+    `)),
     // IMPORTANT: aggregate signups and commissions in independent subqueries
     // before joining. A naive LEFT JOIN to commission_events multiplies rows
     // for any signup with multiple commission entries (the common case for
     // recurring subscriptions), inflating both `signups` and `paid` counts.
-    db.execute<{ s: string | null; signups: number; paid: number; comm: number }>(sql`
+    execRows<SignupRow>(db.execute<SignupRow>(sql`
       WITH sig AS (
         SELECT sub_id AS s,
                count(*)::int                        AS signups,
@@ -1448,16 +1463,16 @@ export async function getAffiliateCampaigns(affiliateId: number): Promise<Affili
              coalesce(comm.comm, 0)::int AS comm
       FROM sig
       LEFT JOIN comm ON comm.s IS NOT DISTINCT FROM sig.s
-    `).then((r: any) => r.rows ?? r),
+    `)),
   ]);
 
   const map = new Map<string, AffiliateCampaignRow>();
   const bucket = (s: string | null) => (s && s.trim() ? s : "(none)");
-  for (const c of clicks as any[]) {
+  for (const c of clicks) {
     const key = bucket(c.s);
     map.set(key, { subId: key, clicks: Number(c.c), signups: 0, paidSignups: 0, commissionCents: 0, conversionPct: 0 });
   }
-  for (const s of signups as any[]) {
+  for (const s of signups) {
     const key = bucket(s.s);
     const cur = map.get(key) ?? { subId: key, clicks: 0, signups: 0, paidSignups: 0, commissionCents: 0, conversionPct: 0 };
     cur.signups = Number(s.signups);
@@ -1608,7 +1623,7 @@ export interface CommissionFilter {
   offset?: number;
 }
 export async function listAffiliateCommissions(affiliateId: number, filter: CommissionFilter = {}): Promise<{ rows: CommissionEvent[]; total: number }> {
-  const conds: any[] = [eq(commissionEvents.affiliateId, affiliateId)];
+  const conds: SQL[] = [eq(commissionEvents.affiliateId, affiliateId)];
   if (filter.status) conds.push(eq(commissionEvents.status, filter.status));
   if (filter.kind) conds.push(eq(commissionEvents.kind, filter.kind));
   if (filter.from) conds.push(gte(commissionEvents.createdAt, filter.from));

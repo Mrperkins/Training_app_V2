@@ -626,10 +626,13 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
           const sessionId = session.id;
           const customerId = typeof session.customer === "string" ? session.customer : session.customer?.id || null;
           postCommitExtra.push(async () => {
-            const { recordLifetimeBonus, ensureAffiliate } = await import("./affiliate-service");
+            const { recordLifetimeBonus, ensureAffiliateAndApplyPaidFloor } = await import("./affiliate-service");
             // Auto-enroll the buyer as an affiliate too — every paying user
-            // gets their own referral code on first purchase.
-            await ensureAffiliate({ userId: athleteUserId });
+            // gets their own referral code on first purchase. Lifetime is a
+            // paid plan, so the paid-floor helper bumps them to Platinum
+            // (vetted=true → 50% recurring) immediately, no waiting on the
+            // boot-time backfill or the next /affiliate dashboard visit.
+            await ensureAffiliateAndApplyPaidFloor({ userId: athleteUserId });
             await recordLifetimeBonus({ referredUserId: athleteUserId, sessionId, customerId });
           });
           break;
@@ -687,7 +690,11 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
               : (inv.subscription as any)?.id || null;
             postCommitExtra.push(async () => {
               const svc = await import("./affiliate-service");
-              await svc.ensureAffiliate({ userId: athleteUserId });
+              // First-paid-invoice path: enrol AND apply Platinum floor in
+              // one shot. Without the paid-floor call the buyer would stay
+              // at Bronze (30%) until either the boot-time backfill runs or
+              // they happen to load /affiliate themselves.
+              await svc.ensureAffiliateAndApplyPaidFloor({ userId: athleteUserId });
               const wrote = await svc.recordSubscriptionCommission({
                 invoiceId,
                 customerId: customerIdRef,
@@ -733,7 +740,10 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
           const coachAmount = inv.amount_paid ?? 0;
           postCommitExtra.push(async () => {
             const svc = await import("./affiliate-service");
-            await svc.ensureAffiliate({ userId: coachUserId, isCoach: true });
+            // Coach billing went active — same paid-floor promotion as
+            // athletes. Coach flag is sticky on the affiliate row so any
+            // pre-existing free-tier coach also gets bumped to Platinum.
+            await svc.ensureAffiliateAndApplyPaidFloor({ userId: coachUserId, isCoach: true });
             await svc.recordSubscriptionCommission({
               invoiceId: coachInvoiceId,
               customerId: coachCustomerId,
