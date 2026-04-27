@@ -1579,14 +1579,17 @@ export default function Workout() {
               ? exerciseConflictsWithPathway(workoutPathway, currentExercise)
               : null;
             if (!conflict) return null;
+            // Color the banner using the pathway's own brand color so the
+            // visual signal matches the badge the athlete sees elsewhere.
+            const pColor = workoutPathwayDef.color;
             return (
               <div
                 data-testid="banner-pathway-warning"
                 className="mx-4 mt-2"
                 style={{
-                  background: tint(C.amber, 8),
-                  border: `1px solid ${tint(C.amber, 35)}`,
-                  borderLeft: `3px solid ${C.amber}`,
+                  background: tint(pColor, 8),
+                  border: `1px solid ${tint(pColor, 35)}`,
+                  borderLeft: `3px solid ${pColor}`,
                   borderRadius: 10,
                   padding: "10px 12px",
                   display: "flex",
@@ -1596,7 +1599,7 @@ export default function Workout() {
               >
                 <div style={{
                   width: 22, height: 22, borderRadius: 6,
-                  background: tint(C.amber, 22), color: C.amber,
+                  background: tint(pColor, 22), color: pColor,
                   display: "flex", alignItems: "center", justifyContent: "center",
                   flexShrink: 0,
                 }}>
@@ -1610,7 +1613,7 @@ export default function Workout() {
                   <div
                     data-testid="text-pathway-warning-title"
                     style={{
-                      fontSize: 10, fontWeight: 800, color: C.amber,
+                      fontSize: 10, fontWeight: 800, color: pColor,
                       letterSpacing: 1.4, textTransform: "uppercase",
                       fontFamily: "'DM Sans',sans-serif", marginBottom: 2,
                     }}
@@ -1632,7 +1635,7 @@ export default function Workout() {
                     data-testid="button-find-safer-alternative"
                     style={{
                       marginTop: 8,
-                      background: C.amber, color: "#000",
+                      background: pColor, color: "#000",
                       border: "none", borderRadius: 7,
                       padding: "6px 11px",
                       fontSize: 10, fontWeight: 800,

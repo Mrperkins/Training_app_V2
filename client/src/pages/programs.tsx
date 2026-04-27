@@ -5,7 +5,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { C, Ic, tint } from "@/lib/volt";
 import type { Program, UserProgram, UserProfile, WorkoutLog } from "@shared/schema";
-import { PATHWAYS, type PathwayKey } from "@shared/pathways";
+import { PATHWAYS, type PathwayKey, pathwayMatchesText } from "@shared/pathways";
 
 import programPowerbuilding from "../assets/images/program-powerbuilding.webp";
 import programFullbody from "../assets/images/program-fullbody.webp";
@@ -1123,22 +1123,67 @@ export default function Programs() {
               </div>
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              {programs?.map((program) => {
+              {(() => {
+                // Sort: pathway-tagged matches for the user first, then the
+                // rest. Stable within each bucket. The `pathway` field on
+                // programs is a forward-compatible hook (not yet in the
+                // schema) — `programPathway` reads it defensively so when
+                // the catalog grows to include tagged programs (or
+                // AI-generated programs lands in the same listing), the
+                // sort and the "Matches your pathway" pill light up
+                // automatically without further changes here.
+                const list = (programs || []).slice();
+                if (userPathway) {
+                  list.sort((a, b) => {
+                    const ap = (a as { pathway?: string | null }).pathway ?? null;
+                    const bp = (b as { pathway?: string | null }).pathway ?? null;
+                    const am = ap === userPathway ? 0 : 1;
+                    const bm = bp === userPathway ? 0 : 1;
+                    return am - bm;
+                  });
+                }
+                return list;
+              })().map((program) => {
                 const isActive = activeProgram?.programId === program.id;
                 const heroImage = PROGRAM_IMAGES[program.type];
                 const goal = PROGRAM_GOAL[program.type] || "TRAIN HARD";
                 const subtitle =
                   PROGRAM_SUBTITLE[program.type] || program.description || "";
                 const accent = isActive ? D.volt : PROGRAM_ACCENT[program.type] || D.volt;
+                // Pathway awareness:
+                //  - matchesPathway → program is explicitly tagged for the user's pathway
+                //  - clinicalConflict → for clinical pathways, the program's name/description
+                //    contains a contraindicated movement keyword (word-aware match against
+                //    PATHWAYS[pathway].contraindications via pathwayMatchesText).
+                const programPathway =
+                  (program as { pathway?: string | null }).pathway ?? null;
+                const matchesPathway =
+                  !!userPathway && programPathway === userPathway;
+                const clinicalConflict =
+                  !matchesPathway &&
+                  !!userPathwayDef?.clinical &&
+                  pathwayMatchesText(
+                    userPathway,
+                    `${program.name} ${program.description ?? ""}`,
+                  );
 
                 return (
                   <ProgCard
                     key={program.id}
-                    accent={accent}
+                    accent={matchesPathway && userPathwayDef ? userPathwayDef.color : accent}
                     onToggle={() => setLocation(`/programs/${program.id}`)}
                     testId={`card-program-${program.id}`}
                   >
-                    <div style={{ position: "relative", aspectRatio: "16 / 9" }}>
+                    <div
+                      style={{
+                        position: "relative",
+                        aspectRatio: "16 / 9",
+                        // Muted treatment for clinical conflicts — still
+                        // clickable, just visually de-prioritised.
+                        opacity: clinicalConflict ? 0.55 : 1,
+                        filter: clinicalConflict ? "saturate(0.6)" : undefined,
+                      }}
+                    >
                       {heroImage ? (
                         <img
                           src={heroImage}
@@ -1173,25 +1218,55 @@ export default function Programs() {
                             "linear-gradient(to top, rgba(0,0,0,.95) 0%, rgba(0,0,0,.35) 55%, rgba(0,0,0,.05) 100%)",
                         }}
                       />
-                      {isActive && (
-                        <div
-                          style={{
-                            position: "absolute",
-                            top: 12,
-                            left: 12,
-                            background: D.volt,
-                            color: "#000",
-                            fontSize: 9,
-                            fontWeight: 800,
-                            letterSpacing: 1.5,
-                            textTransform: "uppercase",
-                            padding: "3px 8px",
-                            borderRadius: 4,
-                          }}
-                        >
-                          Active
-                        </div>
-                      )}
+                      <div
+                        style={{
+                          position: "absolute",
+                          top: 12,
+                          left: 12,
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 4,
+                          alignItems: "flex-start",
+                        }}
+                      >
+                        {isActive && (
+                          <div
+                            style={{
+                              background: D.volt,
+                              color: "#000",
+                              fontSize: 9,
+                              fontWeight: 800,
+                              letterSpacing: 1.5,
+                              textTransform: "uppercase",
+                              padding: "3px 8px",
+                              borderRadius: 4,
+                            }}
+                          >
+                            Active
+                          </div>
+                        )}
+                        {matchesPathway && userPathwayDef && (
+                          <div
+                            data-testid={`pill-pathway-match-${program.id}`}
+                            style={{
+                              background: userPathwayDef.color,
+                              color: "#000",
+                              fontSize: 9,
+                              fontWeight: 800,
+                              letterSpacing: 1.2,
+                              textTransform: "uppercase",
+                              padding: "3px 8px",
+                              borderRadius: 4,
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 4,
+                            }}
+                          >
+                            <Ic n="check" sz={9} col="#000" />
+                            Matches your pathway
+                          </div>
+                        )}
+                      </div>
                       <div
                         style={{
                           position: "absolute",
@@ -1292,6 +1367,26 @@ export default function Programs() {
                         {isActive ? "In progress →" : "Start →"}
                       </span>
                     </div>
+                    {clinicalConflict && userPathwayDef && (
+                      <div
+                        data-testid={`caption-pathway-warning-${program.id}`}
+                        style={{
+                          padding: "8px 14px 10px",
+                          borderTop: `1px solid ${D.border}`,
+                          fontSize: 10,
+                          fontWeight: 700,
+                          letterSpacing: 1,
+                          textTransform: "uppercase",
+                          color: userPathwayDef.color,
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 6,
+                        }}
+                      >
+                        <Ic n="activity" sz={11} col={userPathwayDef.color} />
+                        Not recommended for {userPathwayDef.label}
+                      </div>
+                    )}
                   </ProgCard>
                 );
               })}

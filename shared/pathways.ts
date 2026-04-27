@@ -213,89 +213,102 @@ export const ADAPTED_SESSION_LABELS: Record<AdaptedSessionType, string> = {
 
 // ── Pathway-aware exercise screening ────────────────────────────────
 //
-// Maps each clinical contraindication string to the exercise-name keywords
-// that typically trigger it. Used by the athlete UI (exercise library,
-// programs list, in-workout warnings) to surface a clear "caution" signal
-// when a movement conflicts with the user's pathway. Keep the keyword lists
-// narrow and biased toward true-positives — false positives erode trust.
-const PATHWAY_KEYWORD_MAP: Record<PathwayKey, Record<string, string[]>> = {
-  fatLoss: {},
-  hypertrophy: {},
-  recomp: {},
-  wedding: {},
-  rehab: {
-    "maximal lifts": ["1rm", "max effort", "heavy single", "max single"],
-    "ballistic plyometrics": [
-      "plyometric",
-      "depth jump",
-      "box jump",
-      "broad jump",
-      "bound",
-      "burpee",
-      "jump squat",
-    ],
-    "loaded spinal flexion": [
-      "sit-up",
-      "sit up",
-      "crunch",
-      "good morning",
-      "leg raise",
-      "v-up",
-      "v up",
-      "toes to bar",
-    ],
-  },
-  postpartum: {
-    "heavy axial loading": [
-      "back squat",
-      "front squat",
-      "barbell squat",
-      "deadlift",
-      "barbell row",
-      "overhead press",
-      "barbell press",
-      "clean",
-      "snatch",
-      "good morning",
-    ],
-    "high-impact jumping": [
-      "jump",
-      "plyometric",
-      "burpee",
-      "box jump",
-      "broad jump",
-      "bound",
-      "hop",
-    ],
-    "deep abdominal compression in first 12 weeks": [
-      "sit-up",
-      "sit up",
-      "crunch",
-      "v-up",
-      "v up",
-      "leg raise",
-      "hollow",
-      "toes to bar",
-      "hanging leg",
-    ],
-  },
+// PATHWAYS is the single source of truth for which contraindication
+// phrases apply to which pathway (PATHWAYS[pathway].contraindications).
+// The table below is purely a phrase → exercise-keyword lookup used by
+// the athlete UI (exercise library, programs list, in-workout warnings)
+// to surface a clear "caution" signal when a movement conflicts with
+// the user's pathway. Phrases not listed here are still shown in the
+// UI explainer panels but won't auto-flag exercises (the safe default —
+// better to under-flag than over-flag and erode trust).
+const CONTRAINDICATION_KEYWORDS: Record<string, string[]> = {
+  "maximal lifts": ["1rm", "max effort", "heavy single", "max single"],
+  "ballistic plyometrics": [
+    "plyometric",
+    "depth jump",
+    "box jump",
+    "broad jump",
+    "bound",
+    "burpee",
+    "jump squat",
+  ],
+  "loaded spinal flexion": [
+    "sit-up",
+    "sit up",
+    "crunch",
+    "good morning",
+    "leg raise",
+    "v-up",
+    "v up",
+    "toes to bar",
+  ],
+  "heavy axial loading": [
+    "back squat",
+    "front squat",
+    "barbell squat",
+    "deadlift",
+    "barbell row",
+    "overhead press",
+    "barbell press",
+    "clean",
+    "snatch",
+    "good morning",
+  ],
+  "high-impact jumping": [
+    "jump",
+    "plyometric",
+    "burpee",
+    "box jump",
+    "broad jump",
+    "bound",
+    "hop",
+  ],
+  "deep abdominal compression in first 12 weeks": [
+    "sit-up",
+    "sit up",
+    "crunch",
+    "v-up",
+    "v up",
+    "leg raise",
+    "hollow",
+    "toes to bar",
+    "hanging leg",
+  ],
 };
+
+function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// Word-aware match: keyword must be bounded by non-alphanumeric
+// characters (or string boundaries). Avoids "row" matching "narrow",
+// "hop" matching "shoppe", "1rm" matching "100rmx", etc.
+function keywordMatchesText(keyword: string, lowerText: string): boolean {
+  const re = new RegExp(
+    `(^|[^a-z0-9])${escapeRegex(keyword.toLowerCase())}(?=$|[^a-z0-9])`,
+    "i",
+  );
+  return re.test(lowerText);
+}
 
 /**
  * Returns true if the supplied free-text mentions any keyword associated
- * with one of the pathway's contraindications. Case-insensitive.
+ * with one of the pathway's contraindications (sourced from PATHWAYS).
+ * Word-aware and case-insensitive.
  */
 export function pathwayMatchesText(
   pathway: PathwayKey | null | undefined,
   text: string | null | undefined,
 ): boolean {
   if (!pathway || !text) return false;
-  const map = PATHWAY_KEYWORD_MAP[pathway];
-  if (!map) return false;
+  const def = PATHWAYS[pathway];
+  if (!def || def.contraindications.length === 0) return false;
   const lower = text.toLowerCase();
-  for (const keywords of Object.values(map)) {
+  for (const phrase of def.contraindications) {
+    const keywords = CONTRAINDICATION_KEYWORDS[phrase];
+    if (!keywords) continue;
     for (const kw of keywords) {
-      if (lower.includes(kw)) return true;
+      if (keywordMatchesText(kw, lower)) return true;
     }
   }
   return false;
@@ -308,17 +321,18 @@ export interface ExerciseLike {
 }
 
 /**
- * Returns the matched contraindication phrase if the exercise's name,
- * muscle group, or description contains a keyword associated with one
- * of the pathway's contraindications. Returns null when no conflict.
+ * Returns the matched contraindication phrase (from
+ * PATHWAYS[pathway].contraindications) if the exercise's name, muscle
+ * group, or description contains a keyword associated with one of the
+ * pathway's contraindications. Word-aware. Returns null when no conflict.
  */
 export function exerciseConflictsWithPathway(
   pathway: PathwayKey | null | undefined,
   exercise: ExerciseLike,
 ): string | null {
   if (!pathway) return null;
-  const map = PATHWAY_KEYWORD_MAP[pathway];
-  if (!map) return null;
+  const def = PATHWAYS[pathway];
+  if (!def || def.contraindications.length === 0) return null;
   const haystack = [
     exercise.name || "",
     exercise.muscleGroup || "",
@@ -326,9 +340,11 @@ export function exerciseConflictsWithPathway(
   ]
     .join(" ")
     .toLowerCase();
-  for (const [contraindication, keywords] of Object.entries(map)) {
+  for (const phrase of def.contraindications) {
+    const keywords = CONTRAINDICATION_KEYWORDS[phrase];
+    if (!keywords) continue;
     for (const kw of keywords) {
-      if (haystack.includes(kw)) return contraindication;
+      if (keywordMatchesText(kw, haystack)) return phrase;
     }
   }
   return null;

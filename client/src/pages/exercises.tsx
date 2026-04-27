@@ -412,13 +412,14 @@ function ExerciseHistory({ exerciseId }: { exerciseId: number }) {
 
 // ── Card grid item ────────────────────────────────────────────────────
 function ExerciseCard({
-  ex, onOpen, onToggleFav, isFav, contraindication,
+  ex, onOpen, onToggleFav, isFav, contraindication, pathwayLabel,
 }: {
   ex: Exercise;
   onOpen: () => void;
   onToggleFav: () => void;
   isFav: boolean;
   contraindication?: string | null;
+  pathwayLabel?: string | null;
 }) {
   const img = imageForExercise(ex);
   const muscleSlugStr = muscleSlug(ex.muscleGroup);
@@ -499,8 +500,9 @@ function ExerciseCard({
         />
         {contraindication && (
           <div
-            data-testid={`badge-pathway-flag-${ex.id}`}
-            aria-label={`Caution: ${contraindication}`}
+            data-testid={`chip-contraindication-${ex.id}`}
+            aria-label={`Caution: ${pathwayLabel ?? "Pathway"} — ${contraindication}`}
+            title={contraindication}
             style={{
               position: "absolute", bottom: 9, right: 9,
               background: tint(C.amber, 30),
@@ -511,6 +513,7 @@ function ExerciseCard({
               fontFamily: "'DM Sans',sans-serif",
               display: "flex", alignItems: "center", gap: 3,
               zIndex: 2,
+              maxWidth: "calc(100% - 18px)",
             }}
           >
             <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -518,7 +521,7 @@ function ExerciseCard({
               <line x1="12" y1="9" x2="12" y2="13" />
               <line x1="12" y1="17" x2="12.01" y2="17" />
             </svg>
-            Caution
+            Caution{pathwayLabel ? `: ${pathwayLabel}` : ""}
           </div>
         )}
       </div>
@@ -1089,12 +1092,12 @@ export default function ExercisesPage() {
   const [selectedMuscle, setSelectedMuscle] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<number | null>(null);
   const [favs, setFavs] = useState<Set<number>>(() => loadFavs());
-  // Persisted "hide contraindicated" toggle — defaults ON for clinical
-  // pathways so first-paint of the library is already pathway-safe.
+  // Persisted "hide contraindicated" toggle — defaults OFF so the first
+  // paint of the library shows everything; the athlete opts in to filter.
   const [hideContraindicated, setHideContraindicated] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
     const raw = window.localStorage.getItem("volt.exercises.hideContra");
-    return raw == null ? true : raw === "1";
+    return raw === "1";
   });
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -1554,6 +1557,7 @@ export default function ExercisesPage() {
                 onOpen={() => setActiveId(ex.id)}
                 onToggleFav={() => toggleFav(ex.id)}
                 contraindication={conflictByExerciseId.get(ex.id) ?? null}
+                pathwayLabel={userPathwayDef?.label ?? null}
               />
             ))}
           </div>
