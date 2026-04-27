@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useMemo, useState, useEffect, type CSSProperties } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { C, Ic, Label, Num, Dots, tint } from "@/lib/volt";
-import type { CSSProperties } from "react";
+import { COACH_TIERS } from "@shared/schema";
 
 interface CoachAlert {
   id: number;
@@ -32,79 +32,212 @@ interface CoachClientRow {
   displayName: string | null;
   totalWorkouts: number;
   lastWorkout: string | null;
+  joinedAt: string | null;
 }
 
-const ALERT_LABEL: Record<string, string> = {
-  hrv: "Recovery",
-  nutrition: "Nutrition",
-  missed: "Missed Sessions",
-  pain: "Pain Report",
-  pr: "Personal Record",
-  billing: "Billing",
-  pain_reported: "Pain Report",
-  rough_session: "Rough Session",
-  checkin_response: "Check-In",
-  session_reschedule: "Reschedule Request",
+interface CoachSessionRow {
+  id: number;
+  athleteUserId: string;
+  type: string;
+  status: string;
+  scheduledAt: string | null;
+  durationMinutes: number;
+  athleteDisplayName?: string;
+}
+
+interface ProgressionSuggestion {
+  id: number;
+  clientName: string;
+  clientUserId: string;
+  liftLabel: string;
+  suggestionType: string;
+  currentWeight: number | null;
+  proposedWeight: number | null;
+  proposedReps: number | null;
+  reasoning: string;
+  confidence: number;
+  status: string;
+}
+
+interface BillingStatus {
+  billingTier: string;
+  activeClients: number;
+  activeCap: number;
+  extraSeats: number;
+  activeWindowDays: number;
+  totalClients: number;
+}
+
+// ── helpers ────────────────────────────────────────────────────────────────
+function startOfDay(d: Date) {
+  const x = new Date(d);
+  x.setHours(0, 0, 0, 0);
+  return x;
+}
+function isSameDay(a: Date, b: Date) {
+  return startOfDay(a).getTime() === startOfDay(b).getTime();
+}
+function daysSince(date: string | Date | null | undefined): number {
+  if (!date) return Infinity;
+  const t = typeof date === "string" ? new Date(date).getTime() : date.getTime();
+  if (!Number.isFinite(t)) return Infinity;
+  return Math.floor((Date.now() - t) / 86400000);
+}
+function getWeekStrip(today: Date): Date[] {
+  const days: Date[] = [];
+  const base = startOfDay(today);
+  for (let i = -3; i <= 3; i++) {
+    const d = new Date(base);
+    d.setDate(base.getDate() + i);
+    days.push(d);
+  }
+  return days;
+}
+
+// ── Auto-Regulation grouping ───────────────────────────────────────────────
+type AlertRow = {
+  rowKey: string; // unique within page
+  clientUserId: string;
+  clientName: string;
+  alertId: number | null; // backing alert id, if any
+  riskChip: { label: string; color: string };
+  subline: string;
 };
 
-function accentFor(type: string): string {
-  switch (type) {
-    case "missed":
-    case "pain":
-    case "pain_reported":
-      return C.crimson;
-    case "hrv":
-    case "rough_session":
-      return C.amber;
-    case "nutrition":
-      return C.sapphire;
-    case "billing":
-    case "pr":
-      return C.volt;
-    case "checkin_response":
-      return C.orchid;
-    case "session_reschedule":
-      return C.amber;
-    default:
-      return C.t4;
+type AlertGroup = {
+  key: "missed" | "never" | "lowReadiness";
+  label: string;
+  color: string;
+  rows: AlertRow[];
+};
+
+function buildAlertGroups(
+  clients: CoachClientRow[],
+  alerts: CoachAlert[],
+): AlertGroup[] {
+  const now = Date.now();
+  const openAlerts = alerts.filter(
+    (a) => !a.resolved && (!a.snoozedUntil || new Date(a.snoozedUntil).getTime() < now),
+  );
+
+  // Missed Sessions: clients with last workout 9+ days ago AND who have logged at least one workout
+  const missed: AlertRow[] = [];
+  // Never Started: clients with totalWorkouts === 0
+  const never: AlertRow[] = [];
+  for (const c of clients) {
+    const name = c.displayName || `Client #${c.clientUserId.slice(0, 6)}`;
+    if (c.totalWorkouts === 0) {
+      const sinceJoin = daysSince(c.joinedAt);
+      const subline = sinceJoin === Infinity
+        ? "Hasn't logged a workout yet"
+        : `Joined ${sinceJoin}d ago · no workouts`;
+      never.push({
+        rowKey: `never:${c.clientUserId}`,
+        clientUserId: c.clientUserId,
+        clientName: name,
+        alertId: null,
+        riskChip: { label: "Onboarding", color: C.amber },
+        subline,
+      });
+      continue;
+    }
+    const since = daysSince(c.lastWorkout);
+    if (since >= 9 && since !== Infinity) {
+      const chip = since >= 13
+        ? { label: "Churn Risk", color: C.crimson }
+        : { label: "Watch", color: C.crimson };
+      missed.push({
+        rowKey: `missed:${c.clientUserId}`,
+        clientUserId: c.clientUserId,
+        clientName: name,
+        alertId: null,
+        riskChip: chip,
+        subline: `${since}d since last workout`,
+      });
+    }
   }
-}
 
-function iconFor(type: string): string {
-  switch (type) {
-    case "missed":
-    case "pain":
-    case "pain_reported":
-      return "heart";
-    case "hrv":
-    case "rough_session":
-      return "moon";
-    case "nutrition":
-      return "drop";
-    case "billing":
-      return "scale";
-    case "pr":
-      return "trophy";
-    case "checkin_response":
-      return "calendar";
-    case "session_reschedule":
-      return "calendar";
-    default:
-      return "activity";
+  // Low Readiness: clients flagged by hrv / rough_session alerts
+  const lowReadinessSeen = new Set<string>();
+  const lowReadiness: AlertRow[] = [];
+  for (const a of openAlerts) {
+    if (a.type !== "hrv" && a.type !== "rough_session") continue;
+    const dedupeKey = `${a.clientUserId}:${a.type}`;
+    if (lowReadinessSeen.has(dedupeKey)) continue;
+    lowReadinessSeen.add(dedupeKey);
+    const client = clients.find((c) => c.clientUserId === a.clientUserId);
+    const name = client?.displayName || `Client #${a.clientUserId.slice(0, 6)}`;
+    lowReadiness.push({
+      rowKey: `low:${a.id}`,
+      clientUserId: a.clientUserId,
+      clientName: name,
+      alertId: a.id,
+      riskChip: {
+        label: a.type === "hrv" ? "HRV Drop" : "Rough Session",
+        color: C.orchid,
+      },
+      subline: a.message || (a.type === "hrv" ? "Recovery flagged" : "Last session felt rough"),
+    });
   }
+
+  return [
+    { key: "missed", label: "Missed Sessions", color: C.crimson, rows: missed },
+    { key: "never", label: "Never Started", color: C.amber, rows: never },
+    { key: "lowReadiness", label: "Low Readiness", color: C.orchid, rows: lowReadiness },
+  ];
 }
 
-function formatToday(): string {
-  const d = new Date();
-  return d.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" }).toUpperCase();
+// ── Stats ──────────────────────────────────────────────────────────────────
+function computeStats(
+  clients: CoachClientRow[],
+  sessions: CoachSessionRow[],
+  billing: BillingStatus | null | undefined,
+) {
+  const today = new Date();
+  // Trained Today: clients whose most recent workout was today
+  const trainedToday = clients.filter(
+    (c) => c.lastWorkout && isSameDay(new Date(c.lastWorkout), today),
+  ).length;
+
+  // Sessions Left Today: confirmed sessions scheduled for today, not in the past
+  const now = Date.now();
+  const sessionsLeftToday = sessions.filter((s) => {
+    if (s.status !== "confirmed" || !s.scheduledAt) return false;
+    const t = new Date(s.scheduledAt);
+    return isSameDay(t, today) && t.getTime() >= now;
+  }).length;
+
+  // 30-Day Retention: % of clients who logged a workout in the last 30 days,
+  // out of clients who joined 30+ days ago. If denominator is 0, fall back to
+  // overall % active in last 30 days.
+  let retentionPct = 0;
+  const longTenured = clients.filter((c) => c.joinedAt && daysSince(c.joinedAt) >= 30);
+  const denom = longTenured.length > 0 ? longTenured : clients;
+  if (denom.length > 0) {
+    const recent = denom.filter((c) => daysSince(c.lastWorkout) <= 30).length;
+    retentionPct = Math.round((recent / denom.length) * 100);
+  }
+
+  // MRR estimate: active client count × per-client implied rate (tier monthly $
+  // divided by tier active-client cap). Transparent estimate.
+  let mrr = 0;
+  if (billing) {
+    const tier = COACH_TIERS.find((t) => t.id === billing.billingTier);
+    if (tier && tier.activeClientCap > 0) {
+      const perClient = tier.monthlyCents / 100 / tier.activeClientCap;
+      mrr = Math.round((billing.activeClients ?? 0) * perClient);
+    }
+  }
+
+  return { trainedToday, sessionsLeftToday, retentionPct, mrr };
 }
 
+// ── Style tokens ───────────────────────────────────────────────────────────
 const cardStyle: CSSProperties = {
   background: C.ink2,
   border: `1px solid ${C.seam}`,
   borderRadius: 12,
 };
-
 const ctaStyle: CSSProperties = {
   background: C.volt,
   color: C.ink,
@@ -118,7 +251,6 @@ const ctaStyle: CSSProperties = {
   border: "none",
   cursor: "pointer",
 };
-
 const ghostStyle: CSSProperties = {
   background: "transparent",
   border: `1px solid ${C.seam}`,
@@ -136,770 +268,12 @@ const ghostStyle: CSSProperties = {
   gap: 6,
 };
 
-interface ProgressionSuggestion {
-  id: number;
-  clientName: string;
-  clientUserId: string;
-  liftLabel: string;
-  suggestionType: string;
-  currentWeight: number | null;
-  proposedWeight: number | null;
-  proposedReps: number | null;
-  reasoning: string;
-  confidence: number;
-  status: string;
-}
-
-export default function CoachCommandCenter() {
-  const [, setLocation] = useLocation();
-  const { toast } = useToast();
-
-  const briefingQuery = useQuery<CoachBriefing>({ queryKey: ["/api/coach/briefing"] });
-  const alertsQuery = useQuery<CoachAlert[]>({ queryKey: ["/api/coach/alerts"] });
-  const clientsQuery = useQuery<CoachClientRow[]>({ queryKey: ["/api/coach/clients"] });
-  const suggestionsCountQuery = useQuery<ProgressionSuggestion[]>({
-    queryKey: ["/api/coach/progression/suggestions", "pending", "limit", 3],
-    queryFn: async () => {
-      const res = await fetch(`/api/coach/progression/suggestions?status=pending&limit=3`, { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to load suggestions");
-      return res.json();
-    },
-  });
-
-  const regenerateBriefing = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/coach/briefing/regenerate");
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/coach/briefing"] });
-      toast({ title: "Briefing refreshed" });
-    },
-    onError: (e: Error) => toast({ title: "Couldn't refresh briefing", description: e.message, variant: "destructive" }),
-  });
-
-  const triggerScan = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/coach/alerts/scan");
-      return res.json();
-    },
-    onSuccess: (data: { scanned: number; emitted: number }) => {
-      queryClient.invalidateQueries({ queryKey: ["/api/coach/alerts"] });
-      toast({ title: `Scan complete`, description: `${data.scanned} clients · ${data.emitted} new alerts` });
-    },
-  });
-
-  const resolveAlert = useMutation({
-    mutationFn: async (id: number) => {
-      const res = await apiRequest("POST", `/api/coach/alerts/${id}/resolve`, { resolution: "resolved" });
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/coach/alerts"] });
-      toast({ title: "Alert resolved" });
-    },
-  });
-
-  const snoozeAlert = useMutation({
-    mutationFn: async (id: number) => {
-      const res = await apiRequest("POST", `/api/coach/alerts/${id}/snooze`, { hours: 24 });
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/coach/alerts"] });
-      toast({ title: "Snoozed for 24h" });
-    },
-  });
-
-  const openAlerts = (alertsQuery.data || []).filter(a => !a.resolved && (!a.snoozedUntil || new Date(a.snoozedUntil) < new Date()));
-  const clientCount = clientsQuery.data?.length || 0;
-  const pendingApprovals = suggestionsCountQuery.data?.length || 0;
-  const atRiskCount = openAlerts.filter(a => {
-    const acc = accentFor(a.type);
-    return acc === C.crimson || acc === C.amber;
-  }).length;
-
-  const QUICK_ACTIONS: { label: string; icon: string; color: string; testId: string; onClick: () => void }[] = [
-    { label: "Triage", icon: "activity", color: C.amber, testId: "action-triage", onClick: () => setLocation("/coach/triage") },
-    { label: "Broadcast", icon: "menu", color: C.orchid, testId: "action-broadcast", onClick: () => setLocation("/coach/broadcast") },
-    { label: "Form Audit", icon: "cpu", color: C.sapphire, testId: "action-formaudit", onClick: () => setLocation("/coach/form-audit") },
-    { label: "Roster", icon: "person", color: C.volt, testId: "action-roster", onClick: () => setLocation("/coach/roster") },
-  ];
-
-  return (
-    <div style={{ background: C.ink, minHeight: "100%" }}>
-      <div className="max-w-lg mx-auto px-4 pt-6 pb-8" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-        {/* Header */}
-        <div data-testid="header-command-center">
-          <Label color={C.t4}>{formatToday()}</Label>
-          <h1 style={{
-            fontFamily: "'Rajdhani',sans-serif",
-            fontWeight: 700,
-            fontSize: 44,
-            lineHeight: 0.95,
-            letterSpacing: "-0.01em",
-            color: C.t1,
-            marginTop: 8,
-          }}>
-            COMMAND<br />
-            <span style={{ color: C.volt }}>CENTER</span>
-          </h1>
-        </div>
-
-        {/* Stat tiles — Active / Pending Approvals / At-Risk */}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 8 }}>
-          <StatTile label="Active" value={clientCount} color={C.t1} testId="stat-clients" />
-          <StatTile label="Pending Approvals" value={pendingApprovals} color={pendingApprovals > 0 ? C.volt : C.t1} testId="stat-pending-approvals" />
-          <StatTile label="At-Risk" value={atRiskCount} color={atRiskCount > 0 ? C.crimson : C.t1} testId="stat-at-risk" />
-        </div>
-
-        {/* AI Daily Briefing — featured card with gradient accent line */}
-        <div style={{ ...cardStyle, position: "relative", overflow: "hidden" }} data-testid="card-briefing">
-          <div style={{
-            position: "absolute", top: 0, left: 0, right: 0, height: 1.5,
-            background: C.volt,
-          }} />
-          <div style={{ padding: 18 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <Ic n="bolt" sz={14} col={C.volt} />
-                <Label color={C.volt}>VOLT AI Morning Briefing</Label>
-              </div>
-              <button
-                type="button"
-                onClick={() => regenerateBriefing.mutate()}
-                disabled={regenerateBriefing.isPending}
-                data-testid="button-regenerate-briefing"
-                style={{
-                  background: "transparent", border: "none", cursor: "pointer",
-                  padding: 4, color: C.volt, opacity: regenerateBriefing.isPending ? 0.5 : 1,
-                }}
-                aria-label="Regenerate briefing"
-              >
-                {regenerateBriefing.isPending ? <Dots size={5} /> : <Ic n="refresh" sz={14} col={C.volt} />}
-              </button>
-            </div>
-            <div
-              style={{
-                fontFamily: "'DM Sans',sans-serif",
-                fontSize: 13,
-                lineHeight: 1.55,
-                color: C.t2,
-                whiteSpace: "pre-wrap",
-                maxHeight: 256,
-                overflowY: "auto",
-              }}
-              data-testid="text-briefing-body"
-            >
-              {briefingQuery.isLoading || regenerateBriefing.isPending ? (
-                <div style={{ display: "flex", justifyContent: "center", padding: 32 }}><Dots /></div>
-              ) : (
-                briefingQuery.data?.body || "Generating today's briefing…"
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Auto-Regulation Alerts */}
-        <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <Ic n="activity" sz={11} col={C.t4} />
-              <Label>Auto-Regulation Alerts</Label>
-            </div>
-            <button
-              type="button"
-              onClick={() => triggerScan.mutate()}
-              disabled={triggerScan.isPending}
-              data-testid="button-rescan-alerts"
-              style={{
-                background: "transparent", border: "none", cursor: "pointer",
-                color: C.t3, fontSize: 11, fontWeight: 600,
-                fontFamily: "'DM Sans',sans-serif", letterSpacing: "0.05em",
-                textTransform: "uppercase",
-                display: "inline-flex", alignItems: "center", gap: 6,
-              }}
-            >
-              {triggerScan.isPending ? <Dots size={5} /> : "Rescan now"}
-            </button>
-          </div>
-
-          {alertsQuery.isLoading ? (
-            <div style={{ ...cardStyle, padding: 20, display: "flex", justifyContent: "center" }}><Dots /></div>
-          ) : openAlerts.length === 0 ? (
-            <div style={{ ...cardStyle, padding: 16, display: "flex", alignItems: "center", gap: 10 }} data-testid="empty-alerts">
-              <Ic n="check" sz={14} col={C.emerald} />
-              <span style={{ color: C.t3, fontSize: 13, fontFamily: "'DM Sans',sans-serif" }}>
-                All clear. No open alerts on your roster.
-              </span>
-            </div>
-          ) : (
-            openAlerts.map(a => {
-              const accent = accentFor(a.type);
-              const payload = (a.payload ?? {}) as {
-                target?: string;
-                sessionId?: number;
-                proposedScheduledAt?: string;
-              };
-              const isTrainerBilling = a.type === "billing" && payload.target === "trainer";
-              const isReschedule = a.type === "session_reschedule" && typeof payload.sessionId === "number";
-              const clientName = isTrainerBilling
-                ? "Trainer Billing"
-                : (clientsQuery.data?.find(c => c.clientUserId === a.clientUserId)?.displayName || "Client");
-              const targetHref = isTrainerBilling
-                ? "/coach/billing"
-                : isReschedule
-                ? `/coach/schedule?session=${payload.sessionId}`
-                : `/coach/client/${a.clientUserId}`;
-              let proposedLabel: string | null = null;
-              if (isReschedule && payload.proposedScheduledAt) {
-                const d = new Date(payload.proposedScheduledAt);
-                if (!isNaN(d.getTime())) {
-                  proposedLabel = d.toLocaleDateString("en-US", {
-                    weekday: "short", month: "short", day: "numeric",
-                    hour: "numeric", minute: "2-digit",
-                  });
-                }
-              }
-
-              return (
-                <div
-                  key={a.id}
-                  data-testid={`alert-${a.id}`}
-                  style={{
-                    ...cardStyle,
-                    borderLeft: `3px solid ${accent}`,
-                    padding: 14,
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 8,
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
-                    <button
-                      type="button"
-                      onClick={() => setLocation(targetHref)}
-                      data-testid={`alert-client-${a.id}`}
-                      style={{
-                        background: "transparent", border: "none", padding: 0, cursor: "pointer",
-                        textAlign: "left",
-                        color: C.t1, fontSize: 14, fontWeight: 700,
-                        fontFamily: "'DM Sans',sans-serif",
-                      }}
-                    >
-                      {clientName}
-                    </button>
-                    <div style={{
-                      background: tint(accent, 13),
-                      color: accent,
-                      padding: "2px 8px",
-                      borderRadius: 4,
-                      fontSize: 9,
-                      fontWeight: 700,
-                      letterSpacing: "0.16em",
-                      textTransform: "uppercase",
-                      fontFamily: "'DM Sans',sans-serif",
-                      flexShrink: 0,
-                    }}>
-                      {ALERT_LABEL[a.type] || a.type}
-                    </div>
-                  </div>
-                  <div
-                    data-testid={`alert-message-${a.id}`}
-                    style={{
-                      display: "flex", alignItems: "flex-start", gap: 6,
-                      color: C.t2, fontSize: 12, lineHeight: 1.45,
-                      fontFamily: "'DM Sans',sans-serif",
-                    }}
-                  >
-                    <Ic n={iconFor(a.type)} sz={12} col={accent} sx={{ marginTop: 2 }} />
-                    <span>{a.message || "Alert flagged"}</span>
-                  </div>
-                  {proposedLabel && (
-                    <button
-                      type="button"
-                      onClick={() => setLocation(targetHref)}
-                      data-testid={`button-open-session-${a.id}`}
-                      style={{
-                        alignSelf: "flex-start",
-                        background: tint(accent, 13),
-                        color: accent,
-                        border: `1px solid ${tint(accent, 28)}`,
-                        borderRadius: 6,
-                        padding: "6px 10px",
-                        fontSize: 11,
-                        fontWeight: 700,
-                        fontFamily: "'DM Sans',sans-serif",
-                        cursor: "pointer",
-                        display: "inline-flex", alignItems: "center", gap: 6,
-                      }}
-                    >
-                      <Ic n="calendar" sz={11} col={accent} />
-                      Proposed: {proposedLabel} → Open Session
-                    </button>
-                  )}
-                  {a.suggestedAction && (
-                    <div style={{
-                      color: C.t4, fontSize: 11, fontStyle: "italic",
-                      fontFamily: "'DM Sans',sans-serif",
-                    }}>
-                      → {a.suggestedAction}
-                    </div>
-                  )}
-                  <div style={{ display: "flex", gap: 8, paddingTop: 4, flexWrap: "wrap" }}>
-                    <button
-                      type="button"
-                      onClick={() => resolveAlert.mutate(a.id)}
-                      disabled={resolveAlert.isPending}
-                      data-testid={`button-resolve-${a.id}`}
-                      style={{ ...ctaStyle, padding: "8px 14px", fontSize: 11, opacity: resolveAlert.isPending ? 0.5 : 1 }}
-                    >
-                      Resolve
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => snoozeAlert.mutate(a.id)}
-                      disabled={snoozeAlert.isPending}
-                      data-testid={`button-snooze-${a.id}`}
-                      style={{ ...ghostStyle, opacity: snoozeAlert.isPending ? 0.5 : 1 }}
-                    >
-                      <Ic n="moon" sz={11} col={C.t2} /> Snooze 24h
-                    </button>
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </section>
-
-        <PendingApprovalsSection setLocation={setLocation} />
-
-        <CoachSessionsSection />
-
-        {/* Quick Actions */}
-        <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <Label>Quick Actions</Label>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(2,1fr)", gap: 8 }}>
-            {QUICK_ACTIONS.map(a => (
-              <button
-                key={a.label}
-                onClick={a.onClick}
-                data-testid={a.testId}
-                className="hover-elevate active-elevate-2"
-                style={{
-                  ...cardStyle,
-                  padding: "14px 14px",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 12,
-                  textAlign: "left",
-                  cursor: "pointer",
-                }}
-              >
-                <Ic n={a.icon} sz={18} col={a.color} />
-                <span style={{
-                  color: a.color,
-                  fontSize: 13,
-                  fontWeight: 700,
-                  fontFamily: "'DM Sans',sans-serif",
-                  letterSpacing: "0.02em",
-                }}>{a.label}</span>
-                <Ic n="chevR" sz={14} col={C.t4} sx={{ marginLeft: "auto" }} />
-              </button>
-            ))}
-          </div>
-        </section>
-      </div>
-    </div>
-  );
-}
-
-function StatTile({
-  label, value, color, testId,
-}: {
-  label: string;
-  value: number | string;
-  color: string;
-  testId: string;
-}) {
-  return (
-    <div style={{ ...cardStyle, padding: "14px 12px" }} data-testid={testId}>
-      <Num size={28} color={color}>{value}</Num>
-      <div style={{ marginTop: 8 }}>
-        <Label>{label}</Label>
-      </div>
-    </div>
-  );
-}
-
-interface CoachSessionRow {
-  id: number;
-  coachUserId: string;
-  athleteUserId: string;
-  type: string;
-  status: string;
-  note: string | null;
-  coachNotes: string | null;
-  athleteRecap: string | null;
-  scheduledAt: string | null;
-  durationMinutes: number;
-  meetingUrl: string | null;
-  rateCents: number | null;
-  paymentStatus: string | null;
-  recapSentAt: string | null;
-  createdAt: string | null;
-  coachInitiated: boolean | null;
-  athleteDisplayName?: string;
-}
-
-function CoachSessionsSection() {
-  const { toast } = useToast();
-
-  const sessionsQuery = useQuery<CoachSessionRow[]>({
-    queryKey: ["/api/coach/sessions"],
-  });
-
-  const updateSession = useMutation({
-    mutationFn: async ({
-      id, status, scheduledAt, meetingUrl, coachNotes, athleteRecap,
-    }: { id: number; status?: string; scheduledAt?: string; meetingUrl?: string; coachNotes?: string; athleteRecap?: string }) => {
-      const res = await apiRequest("PATCH", `/api/coach/sessions/${id}`, { status, scheduledAt, meetingUrl, coachNotes, athleteRecap });
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/coach/sessions"] });
-      toast({ title: "Session updated" });
-    },
-    onError: (e: Error) => toast({ title: "Update failed", description: e.message, variant: "destructive" }),
-  });
-
-  const [confirmingId, setConfirmingId] = useState<number | null>(null);
-  const [scheduledAt, setScheduledAt] = useState("");
-  const [meetingUrl, setMeetingUrl] = useState("");
-  const [completingId, setCompletingId] = useState<number | null>(null);
-  const [addingNotesId, setAddingNotesId] = useState<number | null>(null);
-  const [recapNote, setRecapNote] = useState("");
-  const [privateNote, setPrivateNote] = useState("");
-  const [addNotesCoachNotes, setAddNotesCoachNotes] = useState("");
-  const [addNotesAthleteRecap, setAddNotesAthleteRecap] = useState("");
-
-  // Exclude coach-initiated calendar events (created from /coach/schedule) — those
-  // are not "requests" the coach needs to triage; they belong on the schedule page.
-  const requested = (sessionsQuery.data ?? []).filter((s) => s.status === "requested" && !s.coachInitiated).slice(0, 5);
-  const confirmed = (sessionsQuery.data ?? []).filter((s) => s.status === "confirmed" && !s.coachInitiated).slice(0, 5);
-  const hasAny = requested.length > 0 || confirmed.length > 0;
-
-  function fmtDate(date: string | null) {
-    if (!date) return "—";
-    return new Date(date).toLocaleDateString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-  }
-
-  const statusColor = (s: string) =>
-    s === "requested" ? C.amber : s === "confirmed" ? C.emerald : C.t4;
-
-  return (
-    <section style={{ display: "flex", flexDirection: "column", gap: 8 }} data-testid="section-coach-sessions">
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <Ic n="calendar" sz={11} col={C.sapphire} />
-          <Label>Session Requests</Label>
-        </div>
-        {(sessionsQuery.data?.length ?? 0) > 0 && (
-          <span style={{ fontSize: 10, color: C.t4, fontFamily: "'DM Sans',sans-serif" }}>
-            {requested.length} pending · {confirmed.length} confirmed
-          </span>
-        )}
-      </div>
-
-      {sessionsQuery.isLoading ? (
-        <div style={{ ...cardStyle, padding: 20, display: "flex", justifyContent: "center" }}><Dots /></div>
-      ) : !hasAny ? (
-        <div style={{ ...cardStyle, padding: 16, display: "flex", alignItems: "center", gap: 10 }} data-testid="empty-coach-sessions">
-          <Ic n="check" sz={14} col={C.t5} />
-          <span style={{ color: C.t3, fontSize: 13, fontFamily: "'DM Sans',sans-serif" }}>No active session requests.</span>
-        </div>
-      ) : (
-        <>
-          {requested.length > 0 && (
-            <>
-              <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.12em", color: C.amber, fontFamily: "'DM Sans',sans-serif", textTransform: "uppercase" }}>
-                Pending ({requested.length})
-              </p>
-              {requested.map((s) => <SessionCard key={s.id} s={s} confirmingId={confirmingId} setConfirmingId={setConfirmingId} scheduledAt={scheduledAt} setScheduledAt={setScheduledAt} meetingUrl={meetingUrl} setMeetingUrl={setMeetingUrl} completingId={completingId} setCompletingId={setCompletingId} recapNote={recapNote} setRecapNote={setRecapNote} privateNote={privateNote} setPrivateNote={setPrivateNote} addingNotesId={addingNotesId} setAddingNotesId={setAddingNotesId} addNotesCoachNotes={addNotesCoachNotes} setAddNotesCoachNotes={setAddNotesCoachNotes} addNotesAthleteRecap={addNotesAthleteRecap} setAddNotesAthleteRecap={setAddNotesAthleteRecap} updateSession={updateSession} fmtDate={fmtDate} statusColor={statusColor} cardStyle={cardStyle} ctaStyle={ctaStyle} ghostStyle={ghostStyle} />)}
-            </>
-          )}
-          {confirmed.length > 0 && (
-            <>
-              <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.12em", color: C.emerald, fontFamily: "'DM Sans',sans-serif", textTransform: "uppercase", marginTop: requested.length > 0 ? 6 : 0 }}>
-                Confirmed ({confirmed.length})
-              </p>
-              {confirmed.map((s) => <SessionCard key={s.id} s={s} confirmingId={confirmingId} setConfirmingId={setConfirmingId} scheduledAt={scheduledAt} setScheduledAt={setScheduledAt} meetingUrl={meetingUrl} setMeetingUrl={setMeetingUrl} completingId={completingId} setCompletingId={setCompletingId} recapNote={recapNote} setRecapNote={setRecapNote} privateNote={privateNote} setPrivateNote={setPrivateNote} addingNotesId={addingNotesId} setAddingNotesId={setAddingNotesId} addNotesCoachNotes={addNotesCoachNotes} setAddNotesCoachNotes={setAddNotesCoachNotes} addNotesAthleteRecap={addNotesAthleteRecap} setAddNotesAthleteRecap={setAddNotesAthleteRecap} updateSession={updateSession} fmtDate={fmtDate} statusColor={statusColor} cardStyle={cardStyle} ctaStyle={ctaStyle} ghostStyle={ghostStyle} />)}
-            </>
-          )}
-        </>
-      )}
-    </section>
-  );
-}
-
-function SessionCard({
-  s, confirmingId, setConfirmingId, scheduledAt, setScheduledAt, meetingUrl, setMeetingUrl,
-  completingId, setCompletingId, recapNote, setRecapNote, privateNote, setPrivateNote,
-  addingNotesId, setAddingNotesId, addNotesCoachNotes, setAddNotesCoachNotes,
-  addNotesAthleteRecap, setAddNotesAthleteRecap,
-  updateSession, fmtDate, statusColor, cardStyle, ctaStyle, ghostStyle,
-}: {
-  s: CoachSessionRow;
-  confirmingId: number | null;
-  setConfirmingId: (id: number | null) => void;
-  scheduledAt: string;
-  setScheduledAt: (v: string) => void;
-  meetingUrl: string;
-  setMeetingUrl: (v: string) => void;
-  completingId: number | null;
-  setCompletingId: (id: number | null) => void;
-  recapNote: string;
-  setRecapNote: (v: string) => void;
-  privateNote: string;
-  setPrivateNote: (v: string) => void;
-  addingNotesId: number | null;
-  setAddingNotesId: (id: number | null) => void;
-  addNotesCoachNotes: string;
-  setAddNotesCoachNotes: (v: string) => void;
-  addNotesAthleteRecap: string;
-  setAddNotesAthleteRecap: (v: string) => void;
-  updateSession: ReturnType<typeof useMutation<unknown, Error, { id: number; status?: string; scheduledAt?: string; meetingUrl?: string; coachNotes?: string; athleteRecap?: string }>>;
-  fmtDate: (d: string | null) => string;
-  statusColor: (s: string) => string;
-  cardStyle: React.CSSProperties;
-  ctaStyle: React.CSSProperties;
-  ghostStyle: React.CSSProperties;
-}) {
-  const accent = statusColor(s.status);
-  const isConfirming = confirmingId === s.id;
-  const isCompleting = completingId === s.id;
-  const isAddingNotes = addingNotesId === s.id;
-
-  const inputStyle: React.CSSProperties = {
-    background: C.ink3, border: `1px solid ${C.seam}`, borderRadius: 6,
-    color: C.t1, padding: "6px 10px", fontSize: 12, width: "100%",
-    fontFamily: "'DM Sans',sans-serif",
-  };
-  const textareaStyle: React.CSSProperties = {
-    ...inputStyle, resize: "vertical", lineHeight: 1.45, outline: "none",
-  };
-
-  return (
-    <div
-      key={s.id}
-      data-testid={`coach-session-${s.id}`}
-      style={{
-        ...cardStyle,
-        borderLeft: `3px solid ${accent}`,
-        padding: 14,
-        display: "flex",
-        flexDirection: "column",
-        gap: 8,
-      }}
-    >
-      {/* Header row */}
-      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
-        <div>
-          <span style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 13, color: C.t1, textTransform: "uppercase", letterSpacing: "0.04em" }}>
-            {(({
-              online: "Online Session",
-              inperson: "In-Person Session",
-              virtual_training: "Virtual Training",
-              inperson_training: "In-Person Training",
-              checkin: "Check-In",
-              onboarding: "Onboarding",
-              consultation: "Consultation",
-            } as Record<string, string>)[s.type] ?? "Session")}
-          </span>
-          <p style={{ fontSize: 11, color: C.t3, marginTop: 1 }} data-testid={`text-athlete-name-${s.id}`}>
-            from {s.athleteDisplayName ?? "Athlete"}
-          </p>
-          {s.note && (
-            <p style={{ fontSize: 11, color: C.t4, marginTop: 2, fontStyle: "italic", lineHeight: 1.4 }}>"{s.note}"</p>
-          )}
-          {s.scheduledAt && (
-            <p style={{ fontSize: 11, color: C.t3, marginTop: 2 }}>{fmtDate(s.scheduledAt)} · {s.durationMinutes} min</p>
-          )}
-        </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 5, flexShrink: 0 }}>
-          {s.rateCents && s.rateCents > 0 && (
-            s.paymentStatus === "paid" ? (
-              <span data-testid={`badge-coach-paid-${s.id}`} style={{
-                padding: "2px 7px", borderRadius: 4,
-                background: tint(C.emerald, 13), color: C.emerald,
-                fontSize: 9, fontWeight: 700, letterSpacing: "0.16em",
-                textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
-              }}>PAID</span>
-            ) : (
-              <span data-testid={`badge-coach-unpaid-${s.id}`} style={{
-                padding: "2px 7px", borderRadius: 4,
-                background: tint(C.amber, 13), color: C.amber,
-                fontSize: 9, fontWeight: 700, letterSpacing: "0.16em",
-                textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
-              }}>UNPAID</span>
-            )
-          )}
-          <span style={{
-            padding: "2px 7px", borderRadius: 4,
-            background: tint(accent, 13), color: accent,
-            fontSize: 9, fontWeight: 700, letterSpacing: "0.16em",
-            textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
-          }}>
-            {s.status}
-          </span>
-        </div>
-      </div>
-
-      {/* Existing coach notes & recap (coach-only view) */}
-      {(s.coachNotes || s.athleteRecap) && !isAddingNotes && !isCompleting && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          {s.coachNotes && (
-            <div data-testid={`text-coach-notes-${s.id}`} style={{
-              background: tint(C.volt, 8), border: `1px solid ${tint(C.volt, 20)}`,
-              borderRadius: 6, padding: "8px 10px",
-            }}>
-              <Label color={C.volt}>Private notes</Label>
-              <p style={{ fontSize: 11, color: C.t2, marginTop: 3, lineHeight: 1.4, fontFamily: "'DM Sans',sans-serif" }}>{s.coachNotes}</p>
-            </div>
-          )}
-          {s.athleteRecap && (
-            <div data-testid={`text-athlete-recap-${s.id}`} style={{
-              background: tint(C.sapphire, 8), border: `1px solid ${tint(C.sapphire, 20)}`,
-              borderRadius: 6, padding: "8px 10px",
-            }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                <Label color={C.sapphire}>Athlete recap</Label>
-                {s.recapSentAt && <Ic n="check" sz={10} col={C.sapphire} />}
-              </div>
-              <p style={{ fontSize: 11, color: C.t2, marginTop: 3, lineHeight: 1.4, fontFamily: "'DM Sans',sans-serif" }}>{s.athleteRecap}</p>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Confirm inline form */}
-      {isConfirming && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <input type="datetime-local" value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)}
-            data-testid={`input-schedule-${s.id}`} style={inputStyle} />
-          <input type="url" value={meetingUrl} onChange={(e) => setMeetingUrl(e.target.value)}
-            placeholder="Meeting URL (optional)" data-testid={`input-meeting-url-${s.id}`} style={inputStyle} />
-          <div style={{ display: "flex", gap: 6 }}>
-            <button type="button" disabled={!scheduledAt || updateSession.isPending}
-              onClick={() => updateSession.mutate({ id: s.id, status: "confirmed", scheduledAt, meetingUrl: meetingUrl || undefined }, { onSuccess: () => setConfirmingId(null) })}
-              data-testid={`button-confirm-session-${s.id}`}
-              style={{ ...ctaStyle, flex: 1, padding: "8px 0", fontSize: 11, opacity: !scheduledAt || updateSession.isPending ? 0.5 : 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
-              <Ic n="check" sz={12} col={C.ink} /> Confirm
-            </button>
-            <button type="button" onClick={() => setConfirmingId(null)} style={{ ...ghostStyle, padding: "8px 10px" }}>Cancel</button>
-          </div>
-        </div>
-      )}
-
-      {/* Complete + Dual-note inline form */}
-      {isCompleting && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <Label color={C.t4}>Private notes (coach only)</Label>
-            <textarea value={privateNote} onChange={(e) => setPrivateNote(e.target.value)}
-              placeholder="Internal observations, cues to remember…" rows={2}
-              data-testid={`input-private-note-${s.id}`} style={textareaStyle} />
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <Label color={C.sapphire}>Athlete recap (sent to athlete)</Label>
-            <textarea value={recapNote} onChange={(e) => setRecapNote(e.target.value)}
-              placeholder="Great work today! Key focus areas: …" rows={3}
-              data-testid={`input-recap-note-${s.id}`} style={{ ...textareaStyle, border: `1px solid ${tint(C.sapphire, 30)}` }} />
-          </div>
-          <div style={{ display: "flex", gap: 6 }}>
-            <button type="button" disabled={updateSession.isPending}
-              onClick={() => updateSession.mutate(
-                { id: s.id, status: "completed", coachNotes: privateNote, athleteRecap: recapNote },
-                { onSuccess: () => { setCompletingId(null); setRecapNote(""); setPrivateNote(""); } }
-              )}
-              data-testid={`button-complete-session-${s.id}`}
-              style={{ ...ctaStyle, flex: 1, padding: "8px 0", fontSize: 11, opacity: updateSession.isPending ? 0.5 : 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
-              <Ic n="check" sz={12} col={C.ink} />
-              {recapNote.trim() ? "Complete & Send Recap" : "Mark Complete"}
-            </button>
-            <button type="button" onClick={() => { setCompletingId(null); setRecapNote(""); setPrivateNote(""); }}
-              style={{ ...ghostStyle, padding: "8px 10px" }}>Cancel</button>
-          </div>
-        </div>
-      )}
-
-      {/* Add / Edit notes form (for confirmed sessions, without changing status) */}
-      {isAddingNotes && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <Label color={C.t4}>Private notes (coach only)</Label>
-            <textarea value={addNotesCoachNotes} onChange={(e) => setAddNotesCoachNotes(e.target.value)}
-              placeholder="Internal observations…" rows={2}
-              data-testid={`input-add-private-note-${s.id}`} style={textareaStyle} />
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <Label color={C.sapphire}>Athlete recap (sent to athlete)</Label>
-            <textarea value={addNotesAthleteRecap} onChange={(e) => setAddNotesAthleteRecap(e.target.value)}
-              placeholder="Notes to share with the athlete…" rows={3}
-              data-testid={`input-add-athlete-recap-${s.id}`} style={{ ...textareaStyle, border: `1px solid ${tint(C.sapphire, 30)}` }} />
-          </div>
-          <div style={{ display: "flex", gap: 6 }}>
-            <button type="button" disabled={updateSession.isPending}
-              onClick={() => updateSession.mutate(
-                { id: s.id, coachNotes: addNotesCoachNotes, athleteRecap: addNotesAthleteRecap },
-                { onSuccess: () => { setAddingNotesId(null); setAddNotesCoachNotes(""); setAddNotesAthleteRecap(""); } }
-              )}
-              data-testid={`button-save-notes-${s.id}`}
-              style={{ ...ctaStyle, flex: 1, padding: "8px 0", fontSize: 11, opacity: updateSession.isPending ? 0.5 : 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
-              {addNotesAthleteRecap.trim() ? "Save & Send Recap" : "Save Notes"}
-            </button>
-            <button type="button" onClick={() => { setAddingNotesId(null); setAddNotesCoachNotes(""); setAddNotesAthleteRecap(""); }}
-              style={{ ...ghostStyle, padding: "8px 10px" }}>Cancel</button>
-          </div>
-        </div>
-      )}
-
-      {/* Action buttons */}
-      {!isConfirming && !isCompleting && !isAddingNotes && (
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          {s.status === "requested" && (
-            <button type="button" onClick={() => { setConfirmingId(s.id); setScheduledAt(""); setMeetingUrl(""); }}
-              data-testid={`button-open-confirm-${s.id}`}
-              style={{ ...ctaStyle, padding: "8px 14px", fontSize: 11, display: "flex", alignItems: "center", gap: 6 }}>
-              <Ic n="calendar" sz={12} col={C.ink} /> Confirm
-            </button>
-          )}
-          {s.status === "requested" && (
-            <button type="button" onClick={() => updateSession.mutate({ id: s.id, status: "declined" })}
-              disabled={updateSession.isPending} data-testid={`button-decline-session-${s.id}`}
-              style={{ ...ghostStyle, opacity: updateSession.isPending ? 0.5 : 1 }}>
-              Decline
-            </button>
-          )}
-          {s.status === "confirmed" && (
-            <>
-              <button type="button" onClick={() => { setCompletingId(s.id); setRecapNote(""); setPrivateNote(""); }}
-                data-testid={`button-open-complete-${s.id}`}
-                style={{ ...ctaStyle, padding: "8px 14px", fontSize: 11, display: "flex", alignItems: "center", gap: 6 }}>
-                <Ic n="check" sz={12} col={C.ink} /> Mark Complete
-              </button>
-              <button type="button"
-                onClick={() => { setAddingNotesId(s.id); setAddNotesCoachNotes(s.coachNotes ?? ""); setAddNotesAthleteRecap(s.athleteRecap ?? ""); }}
-                data-testid={`button-add-notes-${s.id}`}
-                style={{ ...ghostStyle }}>
-                <Ic n="pencil" sz={11} col={C.t2} /> Notes
-              </button>
-            </>
-          )}
-        </div>
-      )}
-    </div>
-  );
+function formatToday(): string {
+  return new Date().toLocaleDateString("en-US", {
+    weekday: "long",
+    month: "short",
+    day: "numeric",
+  }).toUpperCase();
 }
 
 function confidenceColor(c: number): string {
@@ -909,16 +283,97 @@ function confidenceColor(c: number): string {
   return C.t4;
 }
 
-function PendingApprovalsSection({ setLocation }: { setLocation: (s: string) => void }) {
+// ── Page ───────────────────────────────────────────────────────────────────
+export default function CoachCommandCenter() {
+  const [, setLocation] = useLocation();
   const { toast } = useToast();
+
+  const briefingQuery = useQuery<CoachBriefing>({ queryKey: ["/api/coach/briefing"] });
+  const alertsQuery = useQuery<CoachAlert[]>({ queryKey: ["/api/coach/alerts"] });
+  const clientsQuery = useQuery<CoachClientRow[]>({ queryKey: ["/api/coach/clients"] });
+  const sessionsQuery = useQuery<CoachSessionRow[]>({ queryKey: ["/api/coach/sessions"] });
+  const billingQuery = useQuery<BillingStatus>({ queryKey: ["/api/coach/billing/status"] });
   const suggestionsQuery = useQuery<ProgressionSuggestion[]>({
-    queryKey: ["/api/coach/progression/suggestions", "pending", "limit", 3],
+    queryKey: ["/api/coach/progression/suggestions", "pending", "limit", 5],
     queryFn: async () => {
-      const res = await fetch(`/api/coach/progression/suggestions?status=pending&limit=3`, { credentials: "include" });
+      const res = await fetch(
+        `/api/coach/progression/suggestions?status=pending&limit=5`,
+        { credentials: "include" },
+      );
       if (!res.ok) throw new Error("Failed to load suggestions");
       return res.json();
     },
   });
+
+  // Selection state
+  const [selectedRows, setSelectedRows] = useState<Set<string>>(new Set());
+  const [pendingRowAction, setPendingRowAction] = useState<string | null>(null);
+  const [briefingOpen, setBriefingOpen] = useState(true);
+
+  // Derive groups + stats from real data
+  const groups = useMemo(
+    () => buildAlertGroups(clientsQuery.data ?? [], alertsQuery.data ?? []),
+    [clientsQuery.data, alertsQuery.data],
+  );
+  const stats = useMemo(
+    () => computeStats(clientsQuery.data ?? [], sessionsQuery.data ?? [], billingQuery.data),
+    [clientsQuery.data, sessionsQuery.data, billingQuery.data],
+  );
+  const allRowsByKey = useMemo(() => {
+    const map = new Map<string, AlertRow>();
+    for (const g of groups) for (const r of g.rows) map.set(r.rowKey, r);
+    return map;
+  }, [groups]);
+
+  // Prune any selected keys that no longer exist (after data refresh)
+  useEffect(() => {
+    setSelectedRows((prev) => {
+      const next = new Set<string>();
+      prev.forEach((k) => {
+        if (allRowsByKey.has(k)) next.add(k);
+      });
+      return next.size === prev.size ? prev : next;
+    });
+  }, [allRowsByKey]);
+
+  const totalRows = allRowsByKey.size;
+  const allSelected = totalRows > 0 && selectedRows.size === totalRows;
+
+  // Active / At-risk chips
+  const clientCount = clientsQuery.data?.length ?? 0;
+  const activeCount = (clientsQuery.data ?? []).filter((c) => daysSince(c.lastWorkout) <= 14).length;
+  const atRiskCount =
+    groups.find((g) => g.key === "missed")!.rows.length +
+    groups.find((g) => g.key === "never")!.rows.length;
+
+  // Week strip
+  const today = useMemo(() => new Date(), []);
+  const weekDays = useMemo(() => getWeekStrip(today), [today]);
+  const sessionsByDay = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const s of sessionsQuery.data ?? []) {
+      if (s.status !== "confirmed" || !s.scheduledAt) continue;
+      const key = startOfDay(new Date(s.scheduledAt)).toDateString();
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return weekDays.map((d) => counts.get(d.toDateString()) ?? 0);
+  }, [sessionsQuery.data, weekDays]);
+  const peakSessions = Math.max(1, ...sessionsByDay);
+
+  // ── Mutations ────────────────────────────────────────────────────────────
+  const regenerateBriefing = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/coach/briefing/regenerate");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/briefing"] });
+      toast({ title: "Briefing refreshed" });
+    },
+    onError: (e: Error) =>
+      toast({ title: "Couldn't refresh briefing", description: e.message, variant: "destructive" }),
+  });
+
   const scanProgression = useMutation<{ emitted?: number }, Error, void>({
     mutationFn: async () => {
       const res = await apiRequest("POST", "/api/coach/progression/scan");
@@ -926,9 +381,13 @@ function PendingApprovalsSection({ setLocation }: { setLocation: (s: string) => 
     },
     onSuccess: (r) => {
       queryClient.invalidateQueries({ queryKey: ["/api/coach/progression/suggestions"] });
-      toast({ title: "AI scan complete", description: `${r?.emitted ?? 0} new progression suggestions` });
+      toast({ title: "AI scan complete", description: `${r?.emitted ?? 0} new suggestions` });
+      setLocation("/coach/approvals");
     },
+    onError: (e) =>
+      toast({ title: "Scan failed", description: e.message, variant: "destructive" }),
   });
+
   const approveOne = useMutation({
     mutationFn: (id: number) => apiRequest("POST", `/api/coach/progression/suggestions/${id}/approve`),
     onSuccess: () => {
@@ -936,6 +395,7 @@ function PendingApprovalsSection({ setLocation }: { setLocation: (s: string) => 
       toast({ title: "Pushed to client" });
     },
   });
+
   const dismissOne = useMutation({
     mutationFn: (id: number) => apiRequest("POST", `/api/coach/progression/suggestions/${id}/dismiss`),
     onSuccess: () => {
@@ -944,132 +404,1399 @@ function PendingApprovalsSection({ setLocation }: { setLocation: (s: string) => 
     },
   });
 
-  const suggestions = (suggestionsQuery.data ?? []).slice(0, 3);
+  const bulkApprove = useMutation<{ approved?: number }, Error, number[]>({
+    mutationFn: async (ids) => {
+      const res = await apiRequest("POST", "/api/coach/progression/suggestions/bulk-approve", { ids });
+      return (await res.json()) as { approved?: number };
+    },
+    onSuccess: (r) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/progression/suggestions"] });
+      toast({ title: "Bulk approved", description: `${r?.approved ?? 0} pushed` });
+    },
+  });
+
+  // Bulk action for floating bar
+  const [bulkBusy, setBulkBusy] = useState(false);
+
+  function selectedRowsList(): AlertRow[] {
+    const out: AlertRow[] = [];
+    selectedRows.forEach((k) => {
+      const r = allRowsByKey.get(k);
+      if (r) out.push(r);
+    });
+    return out;
+  }
+
+  function toggleRow(rowKey: string) {
+    setSelectedRows((prev) => {
+      const next = new Set(prev);
+      if (next.has(rowKey)) next.delete(rowKey);
+      else next.add(rowKey);
+      return next;
+    });
+  }
+  function toggleGroup(group: AlertGroup) {
+    setSelectedRows((prev) => {
+      const next = new Set(prev);
+      const allOn = group.rows.length > 0 && group.rows.every((r) => next.has(r.rowKey));
+      if (allOn) {
+        for (const r of group.rows) next.delete(r.rowKey);
+      } else {
+        for (const r of group.rows) next.add(r.rowKey);
+      }
+      return next;
+    });
+  }
+  function toggleAll() {
+    if (allSelected) setSelectedRows(new Set());
+    else setSelectedRows(new Set(allRowsByKey.keys()));
+  }
+
+  async function bulkMessage() {
+    const rows = selectedRowsList();
+    const ids = Array.from(new Set(rows.map((r) => r.clientUserId)));
+    if (ids.length === 0) return;
+    const qs = new URLSearchParams();
+    qs.set("audience", "manual");
+    qs.set("clientIds", ids.join(","));
+    setSelectedRows(new Set());
+    setLocation(`/coach/broadcast?${qs.toString()}`);
+  }
+
+  async function resolveOne(row: AlertRow) {
+    if (row.alertId == null) return;
+    setPendingRowAction(row.rowKey);
+    try {
+      await apiRequest("POST", `/api/coach/alerts/${row.alertId}/resolve`, { resolution: "resolved" });
+      toast({ title: "Resolved", description: `${row.clientName}'s alert cleared.` });
+      setSelectedRows((prev) => {
+        const next = new Set(prev);
+        next.delete(row.rowKey);
+        return next;
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/alerts"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/clients"] });
+    } catch {
+      toast({ title: "Could not resolve", description: "Please try again.", variant: "destructive" });
+    } finally {
+      setPendingRowAction(null);
+    }
+  }
+
+  async function snoozeOne(row: AlertRow) {
+    if (row.alertId == null) return;
+    setPendingRowAction(row.rowKey);
+    try {
+      await apiRequest("POST", `/api/coach/alerts/${row.alertId}/snooze`, { hours: 24 });
+      toast({ title: "Snoozed 24h", description: `${row.clientName}'s alert is paused.` });
+      setSelectedRows((prev) => {
+        const next = new Set(prev);
+        next.delete(row.rowKey);
+        return next;
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/alerts"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/clients"] });
+    } catch {
+      toast({ title: "Could not snooze", description: "Please try again.", variant: "destructive" });
+    } finally {
+      setPendingRowAction(null);
+    }
+  }
+
+  async function bulkSnooze() {
+    const rows = selectedRowsList();
+    const backed = rows.filter((r) => r.alertId != null);
+    setBulkBusy(true);
+    try {
+      let snoozed = 0;
+      for (const r of backed) {
+        try {
+          await apiRequest("POST", `/api/coach/alerts/${r.alertId}/snooze`, { hours: 24 });
+          snoozed += 1;
+        } catch {
+          /* per-alert failure ignored — toast summary follows */
+        }
+      }
+      const derived = rows.length - backed.length;
+      const description =
+        derived > 0
+          ? `${snoozed} alerts snoozed · ${derived} derived row${derived === 1 ? "" : "s"} skipped (no underlying alert)`
+          : `${snoozed} alert${snoozed === 1 ? "" : "s"} snoozed for 24h`;
+      toast({ title: "Snooze complete", description });
+      setSelectedRows(new Set());
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/alerts"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/clients"] });
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function bulkResolve() {
+    const rows = selectedRowsList();
+    const backed = rows.filter((r) => r.alertId != null);
+    setBulkBusy(true);
+    try {
+      let resolved = 0;
+      for (const r of backed) {
+        try {
+          await apiRequest("POST", `/api/coach/alerts/${r.alertId}/resolve`, { resolution: "resolved" });
+          resolved += 1;
+        } catch {
+          /* per-alert failure ignored — toast summary follows */
+        }
+      }
+      const derived = rows.length - backed.length;
+      const description =
+        derived > 0
+          ? `${resolved} alerts resolved · ${derived} derived row${derived === 1 ? "" : "s"} cleared from view`
+          : `${resolved} alert${resolved === 1 ? "" : "s"} resolved`;
+      toast({ title: "Resolved", description });
+      setSelectedRows(new Set());
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/alerts"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/clients"] });
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  // Quick actions
+  const quickActions = [
+    {
+      label: "Send Broadcast",
+      icon: "menu" as const,
+      color: C.orchid,
+      testId: "quick-broadcast",
+      onClick: () => setLocation("/coach/broadcast"),
+    },
+    {
+      label: "Scan Progressions",
+      icon: "bolt" as const,
+      color: C.volt,
+      testId: "quick-scan-progressions",
+      onClick: () => scanProgression.mutate(),
+      disabled: scanProgression.isPending,
+    },
+    {
+      label: "Form Audit",
+      icon: "cpu" as const,
+      color: C.sapphire,
+      testId: "quick-form-audit",
+      onClick: () => setLocation("/coach/form-audit"),
+    },
+    {
+      label: "Add Client",
+      icon: "plus" as const,
+      color: C.emerald,
+      testId: "quick-add-client",
+      onClick: () => setLocation("/coach/roster"),
+    },
+  ];
+
+  const suggestions = (suggestionsQuery.data ?? []).slice(0, 5);
 
   return (
-    <section style={{ display: "flex", flexDirection: "column", gap: 8 }} data-testid="section-pending-approvals">
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <Ic n="bolt" sz={11} col={C.volt} />
-          <Label>Pending AI Approvals</Label>
-        </div>
-        <button
-          type="button"
-          onClick={() => setLocation("/coach/approvals")}
-          data-testid="button-view-all-approvals"
-          style={{
-            background: "transparent", border: "none", cursor: "pointer",
-            color: C.volt, fontSize: 11, fontWeight: 600,
-            letterSpacing: "0.14em", textTransform: "uppercase",
-            fontFamily: "'DM Sans',sans-serif",
-          }}
-        >
-          View all
-        </button>
-      </div>
-
-      {suggestionsQuery.isLoading ? (
-        <div style={{ ...cardStyle, padding: 20, display: "flex", justifyContent: "center" }}><Dots /></div>
-      ) : suggestions.length === 0 ? (
-        <div style={{ ...cardStyle, padding: 16, display: "flex", flexDirection: "column", gap: 10 }} data-testid="card-approvals-empty">
-          <div style={{ color: C.t3, fontSize: 12, lineHeight: 1.5, fontFamily: "'DM Sans',sans-serif" }}>
-            No new progression suggestions. Run a scan to evaluate the latest sessions.
-          </div>
-          <button
-            type="button"
-            onClick={() => scanProgression.mutate()}
-            disabled={scanProgression.isPending}
-            data-testid="button-scan-progression"
-            style={{ ...ghostStyle, alignSelf: "flex-start", opacity: scanProgression.isPending ? 0.5 : 1 }}
+    <div style={{ background: C.ink, minHeight: "100%" }}>
+      <div
+        className="mx-auto px-4 pt-5 pb-28"
+        style={{ maxWidth: 430, display: "flex", flexDirection: "column", gap: 18 }}
+      >
+        {/* Header */}
+        <div data-testid="header-command-center">
+          <Label color={C.t4}>{formatToday()}</Label>
+          <h1
+            style={{
+              fontFamily: "'Rajdhani',sans-serif",
+              fontWeight: 700,
+              fontSize: 40,
+              lineHeight: 0.95,
+              letterSpacing: "-0.01em",
+              color: C.t1,
+              marginTop: 6,
+            }}
           >
-            {scanProgression.isPending ? <Dots size={5} /> : <Ic n="refresh" sz={11} col={C.t2} />}
-            {scanProgression.isPending ? "Scanning…" : "Scan progressions"}
-          </button>
+            COMMAND<br />
+            <span style={{ color: C.volt }}>CENTER</span>
+          </h1>
         </div>
-      ) : (
-        suggestions.map(s => {
-          const accent = confidenceColor(s.confidence);
-          return (
+
+        {/* Week Strip */}
+        <WeekStrip
+          days={weekDays}
+          counts={sessionsByDay}
+          peak={peakSessions}
+          activeCount={activeCount}
+          atRiskCount={atRiskCount}
+          totalCount={clientCount}
+        />
+
+        {/* Stat row — 4 business stats */}
+        <div
+          data-testid="row-business-stats"
+          style={{ display: "grid", gridTemplateColumns: "repeat(2,1fr)", gap: 8 }}
+        >
+          <StatCard label="Trained Today" value={String(stats.trainedToday)} color={C.volt} testId="stat-trained-today" />
+          <StatCard label="Sessions Left Today" value={String(stats.sessionsLeftToday)} color={C.t1} testId="stat-sessions-left" />
+          <StatCard label="30-Day Retention" value={`${stats.retentionPct}%`} color={stats.retentionPct >= 70 ? C.emerald : C.amber} testId="stat-retention" />
+          <StatCard label="MRR (est.)" value={`$${stats.mrr}`} color={C.t1} subnote="est." testId="stat-mrr" />
+        </div>
+
+        {/* AI Morning Briefing */}
+        <div
+          style={{ ...cardStyle, position: "relative", overflow: "hidden" }}
+          data-testid="card-briefing"
+        >
+          <div
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              right: 0,
+              height: 1.5,
+              background: C.volt,
+            }}
+          />
+          <div style={{ padding: 16 }}>
             <div
-              key={s.id}
-              data-testid={`card-approval-${s.id}`}
               style={{
-                ...cardStyle,
-                borderLeft: `3px solid ${accent}`,
-                padding: 14,
                 display: "flex",
-                flexDirection: "column",
-                gap: 10,
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: briefingOpen ? 10 : 0,
               }}
             >
-              <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div
-                    data-testid={`text-approval-client-${s.id}`}
-                    style={{
-                      color: C.t1, fontSize: 13, fontWeight: 700,
-                      fontFamily: "'DM Sans',sans-serif",
-                      overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-                    }}
-                  >
-                    {s.clientName}
+              <button
+                type="button"
+                onClick={() => setBriefingOpen((v) => !v)}
+                aria-expanded={briefingOpen}
+                data-testid="button-toggle-briefing"
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  padding: 0,
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  color: C.volt,
+                }}
+              >
+                <Ic n="bolt" sz={14} col={C.volt} />
+                <Label color={C.volt}>VOLT AI Morning Briefing</Label>
+                <Ic
+                  n="chevD"
+                  sz={12}
+                  col={C.t3}
+                  sx={{ transition: "transform 0.2s", transform: briefingOpen ? "none" : "rotate(-90deg)" }}
+                />
+              </button>
+              <button
+                type="button"
+                onClick={() => regenerateBriefing.mutate()}
+                disabled={regenerateBriefing.isPending}
+                data-testid="button-regenerate-briefing"
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  cursor: "pointer",
+                  padding: 4,
+                  color: C.volt,
+                  opacity: regenerateBriefing.isPending ? 0.5 : 1,
+                }}
+                aria-label="Refresh briefing"
+              >
+                {regenerateBriefing.isPending ? <Dots size={5} /> : <Ic n="refresh" sz={13} col={C.volt} />}
+              </button>
+            </div>
+            {briefingOpen && (
+              <div
+                data-testid="text-briefing-body"
+                style={{
+                  fontFamily: "'DM Sans',sans-serif",
+                  fontSize: 13,
+                  lineHeight: 1.55,
+                  color: C.t2,
+                  whiteSpace: "pre-wrap",
+                  maxHeight: 240,
+                  overflowY: "auto",
+                }}
+              >
+                {briefingQuery.isLoading || regenerateBriefing.isPending ? (
+                  <div style={{ display: "flex", justifyContent: "center", padding: 28 }}>
+                    <Dots />
                   </div>
-                  <div
-                    data-testid={`text-approval-change-${s.id}`}
-                    style={{
-                      color: accent, fontSize: 12, marginTop: 2,
-                      fontFamily: "'DM Sans',sans-serif",
-                    }}
-                  >
-                    {s.liftLabel}: {s.currentWeight ?? "—"} → {s.proposedWeight ?? "—"} lbs ({s.proposedReps} reps)
-                  </div>
-                  <div style={{
-                    color: C.t4, fontSize: 11, fontStyle: "italic", marginTop: 4,
-                    fontFamily: "'DM Sans',sans-serif",
-                  }}>
-                    {s.reasoning}
-                  </div>
-                </div>
-                <div style={{ textAlign: "right", flexShrink: 0 }}>
-                  <Num size={18} color={accent}>{s.confidence}</Num>
-                  <div style={{ marginTop: 4 }}>
-                    <Label>Confidence</Label>
-                  </div>
-                </div>
+                ) : (
+                  briefingQuery.data?.body || "Generating today's briefing…"
+                )}
               </div>
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            )}
+          </div>
+        </div>
+
+        {/* Auto-Regulation Alerts */}
+        <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <Ic n="activity" sz={11} col={C.t4} />
+              <Label>Auto-Regulation Alerts</Label>
+            </div>
+            <button
+              type="button"
+              onClick={toggleAll}
+              disabled={totalRows === 0}
+              data-testid="button-select-all-alerts"
+              style={{
+                background: "transparent",
+                border: "none",
+                cursor: totalRows === 0 ? "default" : "pointer",
+                color: totalRows === 0 ? C.t5 : C.volt,
+                fontSize: 11,
+                fontWeight: 700,
+                fontFamily: "'DM Sans',sans-serif",
+                letterSpacing: "0.12em",
+                textTransform: "uppercase",
+              }}
+            >
+              {allSelected ? "Clear All" : "Select All"}
+            </button>
+          </div>
+
+          {clientsQuery.isLoading || alertsQuery.isLoading ? (
+            <div style={{ ...cardStyle, padding: 20, display: "flex", justifyContent: "center" }}>
+              <Dots />
+            </div>
+          ) : totalRows === 0 ? (
+            <div
+              style={{ ...cardStyle, padding: 16, display: "flex", alignItems: "center", gap: 10 }}
+              data-testid="empty-alerts"
+            >
+              <Ic n="check" sz={14} col={C.emerald} />
+              <span style={{ color: C.t3, fontSize: 13, fontFamily: "'DM Sans',sans-serif" }}>
+                Roster is steady — no auto-regulation flags right now.
+              </span>
+            </div>
+          ) : (
+            groups.map((g) => (
+              <AlertGroupCard
+                key={g.key}
+                group={g}
+                selected={selectedRows}
+                onToggleRow={toggleRow}
+                onToggleGroup={() => toggleGroup(g)}
+                onOpenClient={(id) => setLocation(`/coach/client/${id}`)}
+                onResolveOne={resolveOne}
+                onSnoozeOne={snoozeOne}
+                pendingRowKey={pendingRowAction}
+              />
+            ))
+          )}
+        </section>
+
+        {/* Pending AI Approvals */}
+        <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <Ic n="bolt" sz={11} col={C.volt} />
+              <Label>Pending AI Approvals</Label>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              {suggestions.length > 1 && (
                 <button
                   type="button"
-                  onClick={() => approveOne.mutate(s.id)}
-                  disabled={approveOne.isPending}
-                  data-testid={`button-approve-${s.id}`}
-                  style={{ ...ctaStyle, flex: 1, padding: "8px 12px", fontSize: 11, opacity: approveOne.isPending ? 0.5 : 1, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6 }}
+                  onClick={() => bulkApprove.mutate(suggestions.map((s) => s.id))}
+                  disabled={bulkApprove.isPending}
+                  data-testid="button-approve-all-approvals"
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    cursor: "pointer",
+                    color: C.volt,
+                    fontSize: 11,
+                    fontWeight: 700,
+                    fontFamily: "'DM Sans',sans-serif",
+                    letterSpacing: "0.12em",
+                    textTransform: "uppercase",
+                    opacity: bulkApprove.isPending ? 0.5 : 1,
+                  }}
                 >
-                  <Ic n="check" sz={12} col={C.ink} /> Approve & Push
+                  {bulkApprove.isPending ? <Dots size={4} /> : "Approve All"}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setLocation(`/coach/approvals?edit=${s.id}`)}
-                  data-testid={`button-edit-${s.id}`}
-                  style={ghostStyle}
+              )}
+              <button
+                type="button"
+                onClick={() => setLocation("/coach/approvals")}
+                data-testid="button-view-all-approvals"
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  cursor: "pointer",
+                  color: C.t3,
+                  fontSize: 11,
+                  fontWeight: 600,
+                  letterSpacing: "0.12em",
+                  textTransform: "uppercase",
+                  fontFamily: "'DM Sans',sans-serif",
+                }}
+              >
+                View all
+              </button>
+            </div>
+          </div>
+
+          {suggestionsQuery.isLoading ? (
+            <div style={{ ...cardStyle, padding: 20, display: "flex", justifyContent: "center" }}>
+              <Dots />
+            </div>
+          ) : suggestions.length === 0 ? (
+            <div
+              style={{ ...cardStyle, padding: 16, display: "flex", flexDirection: "column", gap: 10 }}
+              data-testid="card-approvals-empty"
+            >
+              <div style={{ color: C.t3, fontSize: 12, lineHeight: 1.5, fontFamily: "'DM Sans',sans-serif" }}>
+                No new progression suggestions. Run a scan to evaluate the latest sessions.
+              </div>
+              <button
+                type="button"
+                onClick={() => scanProgression.mutate()}
+                disabled={scanProgression.isPending}
+                data-testid="button-scan-progression"
+                style={{ ...ghostStyle, alignSelf: "flex-start", opacity: scanProgression.isPending ? 0.5 : 1 }}
+              >
+                {scanProgression.isPending ? <Dots size={5} /> : <Ic n="refresh" sz={11} col={C.t2} />}
+                {scanProgression.isPending ? "Scanning…" : "Scan progressions"}
+              </button>
+            </div>
+          ) : (
+            suggestions.map((s) => (
+              <ApprovalCard
+                key={s.id}
+                s={s}
+                onApprove={() => approveOne.mutate(s.id)}
+                onSkip={() => dismissOne.mutate(s.id)}
+                onOpen={() => setLocation(`/coach/approvals?edit=${s.id}`)}
+                approving={approveOne.isPending}
+                skipping={dismissOne.isPending}
+              />
+            ))
+          )}
+        </section>
+
+        {/* Quick Actions */}
+        <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <Label>Quick Actions</Label>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(2,1fr)", gap: 8 }}>
+            {quickActions.map((a) => (
+              <button
+                key={a.label}
+                onClick={a.onClick}
+                disabled={a.disabled}
+                data-testid={a.testId}
+                className="hover-elevate active-elevate-2"
+                style={{
+                  ...cardStyle,
+                  padding: "16px 14px",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 12,
+                  textAlign: "left",
+                  cursor: a.disabled ? "default" : "pointer",
+                  opacity: a.disabled ? 0.6 : 1,
+                }}
+              >
+                <div
+                  style={{
+                    width: 32,
+                    height: 32,
+                    borderRadius: 8,
+                    background: tint(a.color, 13),
+                    border: `1px solid ${tint(a.color, 28)}`,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    flexShrink: 0,
+                  }}
                 >
-                  <Ic n="pencil" sz={11} col={C.t2} /> Edit
-                </button>
-                <button
-                  type="button"
-                  onClick={() => dismissOne.mutate(s.id)}
-                  disabled={dismissOne.isPending}
-                  data-testid={`button-dismiss-${s.id}`}
-                  style={{ ...ghostStyle, padding: "8px 10px", opacity: dismissOne.isPending ? 0.5 : 1 }}
-                  aria-label="Dismiss"
+                  {a.disabled ? <Dots size={4} color={a.color} /> : <Ic n={a.icon} sz={16} col={a.color} />}
+                </div>
+                <span
+                  style={{
+                    color: C.t1,
+                    fontSize: 13,
+                    fontWeight: 700,
+                    fontFamily: "'DM Sans',sans-serif",
+                    letterSpacing: "0.02em",
+                  }}
                 >
-                  <Ic n="close" sz={11} col={C.t2} />
-                </button>
+                  {a.label}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      </div>
+
+      {/* Floating Bulk Action Bar */}
+      {selectedRows.size > 0 && (
+        <BulkActionBar
+          count={selectedRows.size}
+          busy={bulkBusy}
+          onClear={() => setSelectedRows(new Set())}
+          onMessage={bulkMessage}
+          onSnooze={bulkSnooze}
+          onResolve={bulkResolve}
+        />
+      )}
+    </div>
+  );
+}
+
+// ── Sub-components ─────────────────────────────────────────────────────────
+function WeekStrip({
+  days,
+  counts,
+  peak,
+  activeCount,
+  atRiskCount,
+  totalCount,
+}: {
+  days: Date[];
+  counts: number[];
+  peak: number;
+  activeCount: number;
+  atRiskCount: number;
+  totalCount: number;
+}) {
+  const today = new Date();
+  return (
+    <div
+      data-testid="week-strip"
+      style={{
+        ...cardStyle,
+        padding: "12px 12px 14px",
+        display: "flex",
+        flexDirection: "column",
+        gap: 12,
+      }}
+    >
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 6 }}>
+        {days.map((d, i) => {
+          const isToday = isSameDay(d, today);
+          const c = counts[i];
+          const barH = c > 0 ? Math.max(6, Math.round((c / peak) * 22)) : 2;
+          const dayLabel = d.toLocaleDateString("en-US", { weekday: "narrow" });
+          const dateNum = d.getDate();
+          return (
+            <div
+              key={i}
+              data-testid={`week-day-${i}`}
+              style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 5, flex: 1 }}
+            >
+              <div
+                style={{
+                  width: 18,
+                  height: 24,
+                  display: "flex",
+                  alignItems: "flex-end",
+                  justifyContent: "center",
+                }}
+              >
+                <div
+                  style={{
+                    width: 14,
+                    height: barH,
+                    background: c === 0 ? tint(C.t5, 60) : isToday ? C.volt : tint(C.t2, 80),
+                    borderRadius: 2,
+                    boxShadow: isToday && c > 0 ? `0 0 8px ${tint(C.volt, 50)}` : "none",
+                    transition: "height .4s ease",
+                  }}
+                  data-testid={`week-bar-${i}`}
+                />
+              </div>
+              <span
+                style={{
+                  fontSize: 10,
+                  fontWeight: 700,
+                  color: isToday ? C.volt : C.t4,
+                  fontFamily: "'DM Sans',sans-serif",
+                  letterSpacing: "0.06em",
+                }}
+              >
+                {dayLabel}
+              </span>
+              <div
+                style={{
+                  width: 22,
+                  height: 22,
+                  borderRadius: 6,
+                  border: `1px solid ${isToday ? C.volt : C.seam}`,
+                  background: isToday ? C.volt : "transparent",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 700,
+                    color: isToday ? C.ink : C.t3,
+                    fontFamily: "'Rajdhani',sans-serif",
+                  }}
+                >
+                  {dateNum}
+                </span>
               </div>
             </div>
           );
-        })
+        })}
+      </div>
+      <div style={{ display: "flex", gap: 8 }}>
+        <RosterChip
+          label="Active"
+          value={activeCount}
+          total={totalCount}
+          color={C.volt}
+          testId="chip-active"
+        />
+        <RosterChip
+          label="At-Risk"
+          value={atRiskCount}
+          total={totalCount}
+          color={atRiskCount > 0 ? C.crimson : C.t3}
+          testId="chip-atrisk"
+        />
+      </div>
+    </div>
+  );
+}
+
+function RosterChip({
+  label,
+  value,
+  total,
+  color,
+  testId,
+}: {
+  label: string;
+  value: number;
+  total: number;
+  color: string;
+  testId: string;
+}) {
+  return (
+    <div
+      data-testid={testId}
+      style={{
+        flex: 1,
+        background: tint(color, 8),
+        border: `1px solid ${tint(color, 22)}`,
+        borderRadius: 8,
+        padding: "8px 10px",
+        display: "flex",
+        alignItems: "baseline",
+        gap: 6,
+      }}
+    >
+      <span
+        style={{
+          color,
+          fontFamily: "'Rajdhani',sans-serif",
+          fontWeight: 700,
+          fontSize: 18,
+          lineHeight: 1,
+        }}
+      >
+        {value}
+      </span>
+      <span
+        style={{
+          color: C.t4,
+          fontSize: 10,
+          fontFamily: "'DM Sans',sans-serif",
+        }}
+      >
+        / {total}
+      </span>
+      <span
+        style={{
+          marginLeft: "auto",
+          color,
+          fontSize: 9,
+          fontWeight: 700,
+          letterSpacing: "0.16em",
+          textTransform: "uppercase",
+          fontFamily: "'DM Sans',sans-serif",
+        }}
+      >
+        {label}
+      </span>
+    </div>
+  );
+}
+
+function StatCard({
+  label,
+  value,
+  color,
+  subnote,
+  testId,
+}: {
+  label: string;
+  value: string;
+  color: string;
+  subnote?: string;
+  testId: string;
+}) {
+  return (
+    <div
+      data-testid={testId}
+      style={{ ...cardStyle, padding: "12px 12px 14px" }}
+    >
+      <div style={{ display: "flex", alignItems: "baseline", gap: 4 }}>
+        <Num size={26} color={color}>{value}</Num>
+        {subnote && (
+          <span
+            style={{
+              color: C.t5,
+              fontSize: 9,
+              fontWeight: 700,
+              letterSpacing: "0.12em",
+              textTransform: "uppercase",
+              fontFamily: "'DM Sans',sans-serif",
+            }}
+          >
+            {subnote}
+          </span>
+        )}
+      </div>
+      <div style={{ marginTop: 8 }}>
+        <Label>{label}</Label>
+      </div>
+    </div>
+  );
+}
+
+function AlertGroupCard({
+  group,
+  selected,
+  onToggleRow,
+  onToggleGroup,
+  onOpenClient,
+  onResolveOne,
+  onSnoozeOne,
+  pendingRowKey,
+}: {
+  group: AlertGroup;
+  selected: Set<string>;
+  onToggleRow: (rowKey: string) => void;
+  onToggleGroup: () => void;
+  onOpenClient: (clientUserId: string) => void;
+  onResolveOne?: (row: AlertRow) => void;
+  onSnoozeOne?: (row: AlertRow) => void;
+  pendingRowKey?: string | null;
+}) {
+  const allOn = group.rows.length > 0 && group.rows.every((r) => selected.has(r.rowKey));
+  const partial = !allOn && group.rows.some((r) => selected.has(r.rowKey));
+  return (
+    <div
+      data-testid={`alert-group-${group.key}`}
+      style={{
+        ...cardStyle,
+        borderLeft: `3px solid ${group.color}`,
+        padding: 0,
+        overflow: "hidden",
+      }}
+    >
+      {/* Group header */}
+      <div
+        style={{
+          padding: "12px 12px 10px",
+          display: "flex",
+          alignItems: "center",
+          gap: 10,
+          borderBottom: group.rows.length > 0 ? `1px solid ${C.seam}` : "none",
+        }}
+      >
+        <Checkbox
+          checked={allOn}
+          partial={partial}
+          color={group.color}
+          disabled={group.rows.length === 0}
+          onChange={onToggleGroup}
+          testId={`checkbox-group-${group.key}`}
+          ariaLabel={`Select all in ${group.label}`}
+        />
+        <button
+          type="button"
+          onClick={onToggleGroup}
+          disabled={group.rows.length === 0}
+          data-testid={`button-group-header-${group.key}`}
+          style={{
+            background: "transparent",
+            border: "none",
+            padding: 0,
+            margin: 0,
+            cursor: group.rows.length === 0 ? "default" : "pointer",
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            flex: 1,
+            textAlign: "left",
+          }}
+        >
+          <span
+            style={{
+              color: group.color,
+              fontSize: 12,
+              fontWeight: 700,
+              letterSpacing: "0.14em",
+              textTransform: "uppercase",
+              fontFamily: "'DM Sans',sans-serif",
+            }}
+          >
+            {group.label}
+          </span>
+          <span
+            style={{
+              color: C.t4,
+              fontSize: 11,
+              fontFamily: "'DM Sans',sans-serif",
+            }}
+          >
+            {group.rows.length}
+          </span>
+        </button>
+      </div>
+
+      {group.rows.length === 0 ? (
+        <div
+          style={{
+            padding: "10px 12px 12px",
+            color: C.t5,
+            fontSize: 11,
+            fontFamily: "'DM Sans',sans-serif",
+          }}
+        >
+          None
+        </div>
+      ) : (
+        group.rows.map((r, idx) => (
+          <AlertRowItem
+            key={r.rowKey}
+            row={r}
+            checked={selected.has(r.rowKey)}
+            onToggle={() => onToggleRow(r.rowKey)}
+            onOpenClient={() => onOpenClient(r.clientUserId)}
+            onResolveOne={onResolveOne ? () => onResolveOne(r) : undefined}
+            onSnoozeOne={onSnoozeOne ? () => onSnoozeOne(r) : undefined}
+            pending={pendingRowKey === r.rowKey}
+            isLast={idx === group.rows.length - 1}
+          />
+        ))
       )}
-    </section>
+    </div>
+  );
+}
+
+function AlertRowItem({
+  row,
+  checked,
+  onToggle,
+  onOpenClient,
+  onResolveOne,
+  onSnoozeOne,
+  pending,
+  isLast,
+}: {
+  row: AlertRow;
+  checked: boolean;
+  onToggle: () => void;
+  onOpenClient: () => void;
+  onResolveOne?: () => void;
+  onSnoozeOne?: () => void;
+  pending?: boolean;
+  isLast: boolean;
+}) {
+  const hasQuickActions = row.alertId != null && (onResolveOne || onSnoozeOne);
+  const quickBtn = (label: string, icon: "check" | "moon", testId: string, onClick: () => void) => (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        if (pending) return;
+        onClick();
+      }}
+      data-testid={testId}
+      aria-label={label}
+      title={label}
+      disabled={pending}
+      style={{
+        background: "transparent",
+        border: `1px solid ${C.seam}`,
+        borderRadius: 6,
+        padding: "5px 6px",
+        cursor: pending ? "wait" : "pointer",
+        color: C.t3,
+        display: "inline-flex",
+        opacity: pending ? 0.5 : 1,
+      }}
+    >
+      <Ic n={icon} sz={12} col={C.t3} />
+    </button>
+  );
+  return (
+    <div
+      data-testid={`alert-row-${row.rowKey}`}
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 10,
+        padding: "10px 12px",
+        borderBottom: isLast ? "none" : `1px solid ${C.seam}`,
+        background: checked ? tint(row.riskChip.color, 6) : "transparent",
+        transition: "background 0.15s",
+      }}
+    >
+      {/* Checkbox is also a label that toggles when clicking the entire hit area */}
+      <button
+        type="button"
+        onClick={onToggle}
+        data-testid={`checkbox-row-${row.rowKey}`}
+        aria-pressed={checked}
+        aria-label={`Select ${row.clientName}`}
+        style={{
+          background: "transparent",
+          border: "none",
+          padding: 0,
+          margin: 0,
+          cursor: "pointer",
+          flex: 1,
+          display: "flex",
+          alignItems: "center",
+          gap: 10,
+          textAlign: "left",
+          minWidth: 0,
+        }}
+      >
+        <Checkbox
+          checked={checked}
+          color={row.riskChip.color}
+          onChange={onToggle}
+          testId={`checkbox-row-input-${row.rowKey}`}
+          ariaLabel={`Select ${row.clientName}`}
+        />
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <div
+            data-testid={`text-row-name-${row.rowKey}`}
+            style={{
+              color: C.t1,
+              fontSize: 13,
+              fontWeight: 700,
+              fontFamily: "'DM Sans',sans-serif",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {row.clientName}
+          </div>
+          <div
+            data-testid={`text-row-subline-${row.rowKey}`}
+            style={{
+              color: C.t4,
+              fontSize: 11,
+              marginTop: 2,
+              fontFamily: "'DM Sans',sans-serif",
+              lineHeight: 1.4,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {row.subline}
+          </div>
+        </div>
+      </button>
+      <span
+        data-testid={`chip-row-risk-${row.rowKey}`}
+        style={{
+          background: tint(row.riskChip.color, 13),
+          color: row.riskChip.color,
+          padding: "3px 8px",
+          borderRadius: 4,
+          fontSize: 9,
+          fontWeight: 700,
+          letterSpacing: "0.16em",
+          textTransform: "uppercase",
+          fontFamily: "'DM Sans',sans-serif",
+          whiteSpace: "nowrap",
+        }}
+      >
+        {row.riskChip.label}
+      </span>
+      {hasQuickActions && onSnoozeOne &&
+        quickBtn("Snooze 24h", "moon", `button-snooze-row-${row.rowKey}`, onSnoozeOne)}
+      {hasQuickActions && onResolveOne &&
+        quickBtn("Resolve alert", "check", `button-resolve-row-${row.rowKey}`, onResolveOne)}
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onOpenClient();
+        }}
+        data-testid={`button-open-client-${row.rowKey}`}
+        aria-label={`Open ${row.clientName}`}
+        style={{
+          background: "transparent",
+          border: `1px solid ${C.seam}`,
+          borderRadius: 6,
+          padding: "5px 6px",
+          cursor: "pointer",
+          color: C.t3,
+          display: "inline-flex",
+        }}
+      >
+        <Ic n="chevR" sz={12} col={C.t3} />
+      </button>
+    </div>
+  );
+}
+
+function Checkbox({
+  checked,
+  partial,
+  color,
+  disabled,
+  onChange,
+  testId,
+  ariaLabel,
+}: {
+  checked: boolean;
+  partial?: boolean;
+  color: string;
+  disabled?: boolean;
+  onChange: () => void;
+  testId: string;
+  ariaLabel: string;
+}) {
+  return (
+    <span
+      role="checkbox"
+      aria-checked={partial ? "mixed" : checked}
+      aria-disabled={disabled || undefined}
+      aria-label={ariaLabel}
+      tabIndex={disabled ? -1 : 0}
+      onClick={(e) => {
+        if (disabled) return;
+        e.stopPropagation();
+        onChange();
+      }}
+      onKeyDown={(e) => {
+        if (disabled) return;
+        if (e.key === " " || e.key === "Enter") {
+          e.preventDefault();
+          onChange();
+        }
+      }}
+      data-testid={testId}
+      style={{
+        width: 18,
+        height: 18,
+        borderRadius: 4,
+        border: `1.5px solid ${checked || partial ? color : C.t5}`,
+        background: checked ? color : partial ? tint(color, 24) : "transparent",
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        flexShrink: 0,
+        cursor: disabled ? "default" : "pointer",
+        opacity: disabled ? 0.4 : 1,
+      }}
+    >
+      {checked && <Ic n="check" sz={11} col={C.ink} />}
+      {partial && !checked && (
+        <span style={{ width: 8, height: 2, background: color, borderRadius: 1 }} />
+      )}
+    </span>
+  );
+}
+
+function ApprovalCard({
+  s,
+  onApprove,
+  onSkip,
+  onOpen,
+  approving,
+  skipping,
+}: {
+  s: ProgressionSuggestion;
+  onApprove: () => void;
+  onSkip: () => void;
+  onOpen: () => void;
+  approving: boolean;
+  skipping: boolean;
+}) {
+  const accent = confidenceColor(s.confidence);
+  return (
+    <div
+      data-testid={`card-approval-${s.id}`}
+      style={{
+        ...cardStyle,
+        borderLeft: `3px solid ${accent}`,
+        padding: 14,
+        display: "flex",
+        flexDirection: "column",
+        gap: 10,
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
+        <button
+          type="button"
+          onClick={onOpen}
+          data-testid={`button-open-approval-${s.id}`}
+          style={{
+            background: "transparent",
+            border: "none",
+            padding: 0,
+            cursor: "pointer",
+            textAlign: "left",
+            color: C.t1,
+            fontSize: 13,
+            fontWeight: 700,
+            fontFamily: "'DM Sans',sans-serif",
+            flex: 1,
+            minWidth: 0,
+          }}
+        >
+          <span
+            data-testid={`text-approval-client-${s.id}`}
+            style={{
+              display: "block",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {s.clientName}
+          </span>
+          <span
+            style={{
+              display: "block",
+              color: C.t3,
+              fontSize: 11,
+              fontWeight: 500,
+              marginTop: 2,
+            }}
+          >
+            {s.liftLabel}
+          </span>
+        </button>
+        <div
+          data-testid={`chip-confidence-${s.id}`}
+          style={{
+            background: tint(accent, 13),
+            border: `1px solid ${tint(accent, 28)}`,
+            borderRadius: 6,
+            padding: "4px 8px",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            flexShrink: 0,
+          }}
+        >
+          <Num size={16} color={accent}>{s.confidence}</Num>
+          <span
+            style={{
+              color: accent,
+              fontSize: 8,
+              fontWeight: 700,
+              letterSpacing: "0.16em",
+              textTransform: "uppercase",
+              fontFamily: "'DM Sans',sans-serif",
+              marginTop: 1,
+            }}
+          >
+            Confidence
+          </span>
+        </div>
+      </div>
+
+      {/* Weight pill */}
+      <div
+        data-testid={`pill-weight-${s.id}`}
+        style={{
+          display: "inline-flex",
+          alignSelf: "flex-start",
+          alignItems: "center",
+          gap: 8,
+          background: C.ink3,
+          border: `1px solid ${C.seam}`,
+          borderRadius: 999,
+          padding: "5px 12px",
+          fontFamily: "'DM Sans',sans-serif",
+          fontSize: 12,
+          fontWeight: 700,
+          color: C.t1,
+        }}
+      >
+        <span style={{ color: C.t3 }}>{s.currentWeight ?? "—"} lb</span>
+        <Ic n="arrow" sz={11} col={accent} />
+        <span style={{ color: accent }}>{s.proposedWeight ?? "—"} lb</span>
+        {s.proposedReps != null && (
+          <span style={{ color: C.t4, fontWeight: 500 }}>· {s.proposedReps} reps</span>
+        )}
+      </div>
+
+      {s.reasoning && (
+        <div
+          data-testid={`text-rpe-note-${s.id}`}
+          style={{
+            color: C.t4,
+            fontSize: 11,
+            fontStyle: "italic",
+            fontFamily: "'DM Sans',sans-serif",
+            lineHeight: 1.4,
+          }}
+        >
+          {s.reasoning}
+        </div>
+      )}
+
+      <div style={{ display: "flex", gap: 8 }}>
+        <button
+          type="button"
+          onClick={onApprove}
+          disabled={approving}
+          data-testid={`button-approve-${s.id}`}
+          className="hover-elevate active-elevate-2"
+          style={{
+            ...ctaStyle,
+            flex: 1,
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 6,
+            opacity: approving ? 0.5 : 1,
+          }}
+        >
+          <Ic n="check" sz={12} col={C.ink} /> Approve & Push
+        </button>
+        <button
+          type="button"
+          onClick={onSkip}
+          disabled={skipping}
+          data-testid={`button-skip-${s.id}`}
+          style={{ ...ghostStyle, opacity: skipping ? 0.5 : 1 }}
+        >
+          Skip
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function BulkActionBar({
+  count,
+  busy,
+  onClear,
+  onMessage,
+  onSnooze,
+  onResolve,
+}: {
+  count: number;
+  busy: boolean;
+  onClear: () => void;
+  onMessage: () => void;
+  onSnooze: () => void;
+  onResolve: () => void;
+}) {
+  return (
+    <div
+      data-testid="bulk-action-bar"
+      style={{
+        position: "fixed",
+        bottom: 76, // sits above the bottom nav (~64px tall + safe-area)
+        left: 0,
+        right: 0,
+        display: "flex",
+        justifyContent: "center",
+        padding: "0 12px",
+        zIndex: 60,
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        style={{
+          pointerEvents: "auto",
+          width: "100%",
+          maxWidth: 406,
+          background: tint(C.ink2, 96),
+          backdropFilter: "blur(18px) saturate(180%)",
+          border: `1px solid ${C.seam}`,
+          borderRadius: 12,
+          padding: "10px 12px",
+          display: "flex",
+          alignItems: "center",
+          gap: 8,
+          boxShadow: `0 12px 32px ${tint("#000", 50)}`,
+        }}
+      >
+        <button
+          type="button"
+          onClick={onClear}
+          data-testid="button-bulk-clear"
+          aria-label="Clear selection"
+          style={{
+            background: "transparent",
+            border: "none",
+            cursor: "pointer",
+            color: C.t3,
+            padding: 4,
+            display: "inline-flex",
+          }}
+        >
+          <Ic n="close" sz={14} col={C.t3} />
+        </button>
+        <span
+          data-testid="text-bulk-count"
+          style={{
+            color: C.t1,
+            fontSize: 12,
+            fontWeight: 700,
+            fontFamily: "'DM Sans',sans-serif",
+            letterSpacing: "0.04em",
+            marginRight: "auto",
+          }}
+        >
+          {count} selected
+        </span>
+        <button
+          type="button"
+          onClick={onMessage}
+          disabled={busy}
+          data-testid="button-bulk-message"
+          style={{ ...ghostStyle, padding: "7px 10px", opacity: busy ? 0.5 : 1 }}
+        >
+          <Ic n="menu" sz={11} col={C.t2} /> Message
+        </button>
+        <button
+          type="button"
+          onClick={onSnooze}
+          disabled={busy}
+          data-testid="button-bulk-snooze"
+          style={{ ...ghostStyle, padding: "7px 10px", opacity: busy ? 0.5 : 1 }}
+        >
+          <Ic n="moon" sz={11} col={C.t2} /> Snooze
+        </button>
+        <button
+          type="button"
+          onClick={onResolve}
+          disabled={busy}
+          data-testid="button-bulk-resolve"
+          style={{ ...ctaStyle, padding: "7px 12px", fontSize: 11, opacity: busy ? 0.5 : 1 }}
+        >
+          {busy ? <Dots size={4} color={C.ink} /> : "Resolve"}
+        </button>
+      </div>
+    </div>
   );
 }

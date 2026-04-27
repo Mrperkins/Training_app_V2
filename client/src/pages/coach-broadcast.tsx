@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
@@ -64,6 +64,7 @@ const GHOST_BTN: React.CSSProperties = {
 
 export default function CoachBroadcast() {
   const [, setLocation] = useLocation();
+  const search = useSearch();
   const { toast } = useToast();
   const [tab, setTab] = useState<"compose" | "history">("compose");
   const [audience, setAudience] = useState<Audience>("all");
@@ -72,6 +73,31 @@ export default function CoachBroadcast() {
   const [message, setMessage] = useState("");
   const [topic, setTopic] = useState("");
   const [sent, setSent] = useState(false);
+
+  // Preload audience + manual client IDs from URL query params (e.g. when the
+  // Command Center bulk action bar passes ?audience=manual&clientIds=a,b,c).
+  // Re-runs when the query string changes so deep-links replace selection.
+  useEffect(() => {
+    if (!search) return;
+    const params = new URLSearchParams(search);
+    const a = params.get("audience");
+    if (a === "all" || a === "active" || a === "atrisk" || a === "pathway" || a === "manual") {
+      setAudience(a);
+    }
+    if (a === "pathway") {
+      const p = params.get("pathway");
+      if (p && (PATHWAY_KEYS as readonly string[]).includes(p)) {
+        setPathway(p as PathwayKey);
+      }
+    }
+    if (a === "manual") {
+      const ids = params.get("clientIds");
+      if (ids) {
+        const parsed = ids.split(",").map(s => s.trim()).filter(Boolean);
+        if (parsed.length > 0) setManualIds(parsed);
+      }
+    }
+  }, [search]);
 
   const clientsQ = useQuery<ClientRow[]>({ queryKey: ["/api/coach/clients"] });
   const historyQ = useQuery<BroadcastRow[]>({ queryKey: ["/api/coach/broadcasts"] });
