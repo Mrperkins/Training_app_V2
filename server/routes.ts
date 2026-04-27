@@ -2364,13 +2364,28 @@ export async function registerRoutes(
           const sorted = peList.sort((a, b) => a.orderIndex - b.orderIndex);
           const allExercises = await storage.getExercises();
           const exMap = new Map(allExercises.map(e => [e.id, e]));
-          todayExercises = sorted.map(pe => ({
-            id: pe.id,
-            name: exMap.get(pe.exerciseId)?.name || "Exercise",
-            muscleGroup: exMap.get(pe.exerciseId)?.muscleGroup || "",
-            sets: pe.sets,
-            reps: pe.reps,
-          }));
+          // Overlay any active exercise swaps so the home preview shows the
+          // athlete's chosen replacements (not the program defaults). The
+          // swap row carries `replacementExerciseId` keyed by `programExerciseId`.
+          const activeSwaps = activeProgram
+            ? await storage.getExerciseSwaps(activeProgram.id, userId)
+            : [];
+          const swapByPe = new Map<number, number>();
+          for (const s of activeSwaps) swapByPe.set(s.programExerciseId, s.replacementExerciseId);
+          todayExercises = sorted.map(pe => {
+            const effectiveExerciseId = swapByPe.get(pe.id) ?? pe.exerciseId;
+            const ex = exMap.get(effectiveExerciseId);
+            return {
+              id: pe.id,
+              exerciseId: effectiveExerciseId,
+              originalExerciseId: pe.exerciseId,
+              isSwapped: swapByPe.has(pe.id),
+              name: ex?.name || "Exercise",
+              muscleGroup: ex?.muscleGroup || "",
+              sets: pe.sets,
+              reps: pe.reps,
+            };
+          });
         }
       }
     }

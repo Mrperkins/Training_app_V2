@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import type { PublicUser } from "@shared/models/auth";
-import type { UserSupplement } from "@shared/schema";
+import type { UserSupplement, Exercise } from "@shared/schema";
 import { Silhouette, muscleToSilhouette } from "@/components/dashboard/silhouette";
 import { Ring } from "@/components/dashboard/ring";
+import { ExerciseSwapDialog } from "@/components/exercise-swap-dialog";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 
 const V = {
   volt: "#C8FF00",
@@ -26,7 +29,7 @@ const V = {
 type DashboardResp = {
   activeProgram: { id: number; currentWeek: number; currentDay: number; programId: number } | null;
   program: { name: string; daysPerWeek: number; type?: string; totalWeeks?: number } | null;
-  todayExercises: { id: number; name: string; muscleGroup: string; sets: number; reps: string }[];
+  todayExercises: { id: number; exerciseId: number; originalExerciseId?: number; isSwapped?: boolean; name: string; muscleGroup: string; sets: number; reps: string }[];
   recentWorkouts: { id: number; completedAt: string | null; duration: number | null; dayLabel: string; volume: number; totalReps: number; totalSets: number }[];
   weekdayCountsAllTime?: number[];
   completedThisWeek?: number[];
@@ -113,6 +116,35 @@ export default function Dashboard() {
   });
   const { data: supplements } = useQuery<(UserSupplement & { takenToday: boolean })[]>({
     queryKey: ["/api/supplements"],
+  });
+  // Library of all exercises — needed by the swap dialog so athletes can pick a
+  // replacement directly from the home card without leaving the screen.
+  const { data: exercisesLib } = useQuery<Exercise[]>({ queryKey: ["/api/exercises"] });
+  const { toast } = useToast();
+  const userProgramId = dashboardQ.data?.activeProgram?.id ?? null;
+  const swapMutation = useMutation({
+    mutationFn: async (vars: {
+      programExerciseId: number;
+      originalExerciseId: number;
+      replacementExerciseId: number;
+      reason?: string;
+    }) => {
+      if (!userProgramId) throw new Error("No active program");
+      return apiRequest("POST", `/api/user-programs/${userProgramId}/swaps`, vars);
+    },
+    onSuccess: () => {
+      // In-place refresh of the home preview + customize-plan + active program
+      // swap history so all surfaces reflect the new lift immediately.
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
+      if (userProgramId) {
+        queryClient.invalidateQueries({ queryKey: ["/api/user-programs", userProgramId, "swaps"] });
+      }
+      toast({ title: "Exercise swapped", description: "Your next session preview is updated." });
+    },
+    onError: (err: unknown) => {
+      const msg = err instanceof Error ? err.message : "Could not swap exercise";
+      toast({ title: "Swap failed", description: msg, variant: "destructive" });
+    },
   });
 
   // ── Derived values ───────────────────────────────────────────────
@@ -545,48 +577,102 @@ export default function Dashboard() {
                 // explicit in case server ever returns exercises without an
                 // active program (e.g. preview/demo data) — fall back to /programs.
                 const cardHref = hasProgram ? "/workout" : "/programs";
+                // The dialog needs the *original* program exercise as the
+                // anchor (so its `alternatives` list and muscleGroup drive the
+                // recommendations), even when the home preview already shows
+                // a swapped lift.
+                const originalExerciseId = ex.originalExerciseId ?? ex.exerciseId;
+                const originalEx = exercisesLib?.find(e => e.id === originalExerciseId);
+                // The swap dialog requires the library exercise + an active
+                // program. If either is missing (rare: lib still loading or
+                // demo/no-program data), fall back to a deep-link so the
+                // affordance never goes inert.
+                const canSwapInPlace = !!originalEx && !!userProgramId && !!exercisesLib;
                 return (
-                  <Link key={ex.id} href={cardHref}>
+                  <div
+                    key={ex.id}
+                    data-testid={`card-exercise-${ex.id}`}
+                    onClick={() => navigate(cardHref)}
+                    role="link"
+                    tabIndex={0}
+                    onKeyDown={(e) => { if (e.key === "Enter") navigate(cardHref); }}
+                    style={{
+                      width: 210, height: 200, borderRadius: 18, overflow: "hidden",
+                      position: "relative", flexShrink: 0, cursor: "pointer",
+                      boxShadow: "0 8px 32px rgba(0,0,0,.7)",
+                    }}
+                  >
+                    <Silhouette type={sil.type} />
+                    <div style={{
+                      position: "absolute", top: 12, left: 12,
+                      background: "rgba(0,0,0,.55)", backdropFilter: "blur(8px)",
+                      border: `1px solid ${sil.accent}30`, borderRadius: 20,
+                      padding: "3px 10px", fontSize: 10, fontWeight: 700,
+                      color: sil.accent, letterSpacing: 1, textTransform: "uppercase",
+                    }}>
+                      {ex.muscleGroup}
+                    </div>
+                    {/* Swap affordance — clickable area is wrapped in a div
+                        that swallows propagation so the parent card-tap doesn't
+                        navigate to /workout when the dialog opens. */}
                     <div
-                      data-testid={`card-exercise-${ex.id}`}
-                      style={{
-                        width: 210, height: 200, borderRadius: 18, overflow: "hidden",
-                        position: "relative", flexShrink: 0, cursor: "pointer",
-                        boxShadow: "0 8px 32px rgba(0,0,0,.7)",
-                      }}
+                      onClick={(e) => e.stopPropagation()}
+                      onKeyDown={(e) => e.stopPropagation()}
+                      style={{ position: "absolute", top: 10, right: 10 }}
                     >
-                      <Silhouette type={sil.type} />
-                      <div style={{
-                        position: "absolute", top: 12, left: 12,
-                        background: "rgba(0,0,0,.55)", backdropFilter: "blur(8px)",
-                        border: `1px solid ${sil.accent}30`, borderRadius: 20,
-                        padding: "3px 10px", fontSize: 10, fontWeight: 700,
-                        color: sil.accent, letterSpacing: 1, textTransform: "uppercase",
-                      }}>
-                        {ex.muscleGroup}
-                      </div>
-                      <button
-                        type="button"
-                        aria-label="Swap exercise"
-                        data-testid={`button-swap-${ex.id}`}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          // Deep-link into the existing swap workflow on
-                          // /customize-plan, scoped to this exercise.
-                          navigate(`/customize-plan?swap=${ex.id}`);
-                        }}
-                        style={{
-                          position: "absolute", top: 10, right: 10,
-                          width: 30, height: 30, borderRadius: 9,
-                          background: "rgba(0,0,0,.55)", backdropFilter: "blur(8px)",
-                          border: "1px solid rgba(255,255,255,.1)", padding: 0,
-                          display: "flex", alignItems: "center", justifyContent: "center",
-                          cursor: "pointer", color: V.white,
-                        }}
-                      >
-                        <Ico d={I.swap} size={14} color={V.white} />
-                      </button>
+                      {canSwapInPlace && originalEx ? (
+                        <ExerciseSwapDialog
+                          programExerciseId={ex.id}
+                          originalExercise={originalEx}
+                          allExercises={exercisesLib!}
+                          isSwapped={!!ex.isSwapped}
+                          onSwap={(newId, reason) => {
+                            swapMutation.mutate({
+                              programExerciseId: ex.id,
+                              originalExerciseId: originalExerciseId,
+                              replacementExerciseId: newId,
+                              reason,
+                            });
+                          }}
+                          trigger={
+                            <button
+                              type="button"
+                              aria-label="Swap exercise"
+                              data-testid={`button-swap-${ex.id}`}
+                              style={{
+                                width: 30, height: 30, borderRadius: 9,
+                                background: "rgba(0,0,0,.55)", backdropFilter: "blur(8px)",
+                                border: "1px solid rgba(255,255,255,.1)", padding: 0,
+                                display: "flex", alignItems: "center", justifyContent: "center",
+                                cursor: "pointer", color: V.white,
+                              }}
+                            >
+                              <Ico d={I.swap} size={14} color={V.white} />
+                            </button>
+                          }
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          aria-label="Swap exercise"
+                          data-testid={`button-swap-${ex.id}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            navigate(`/customize-plan?swap=${ex.id}`);
+                          }}
+                          style={{
+                            width: 30, height: 30, borderRadius: 9,
+                            background: "rgba(0,0,0,.55)", backdropFilter: "blur(8px)",
+                            border: "1px solid rgba(255,255,255,.1)", padding: 0,
+                            display: "flex", alignItems: "center", justifyContent: "center",
+                            cursor: "pointer", color: V.white,
+                          }}
+                        >
+                          <Ico d={I.swap} size={14} color={V.white} />
+                        </button>
+                      )}
+                    </div>
                       <div style={{
                         position: "absolute", top: 46, left: 12,
                         width: 26, height: 26, borderRadius: 7, background: sil.accent,
@@ -608,7 +694,6 @@ export default function Dashboard() {
                         </div>
                       </div>
                     </div>
-                  </Link>
                 );
               })}
             </div>
