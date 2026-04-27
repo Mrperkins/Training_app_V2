@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, type ReactNode } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -1418,39 +1418,264 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
       })()
     : null;
 
+  // ─── Hero metrics — mirror analytics/programs hero pattern ─────────
+  const todayStr = new Date().toLocaleDateString("en-US", {
+    weekday: "short", month: "short", day: "numeric",
+  }).toUpperCase();
+  const heroPathwayLabel = profile.pathway && PATHWAYS[profile.pathway]
+    ? PATHWAYS[profile.pathway].label.toUpperCase()
+    : profile.goalType
+      ? (GOAL_LABELS[profile.goalType] || "TRAINING").toUpperCase()
+      : "TRAINING";
+  const heroPathwayColor = profile.pathway && PATHWAYS[profile.pathway]
+    ? PATHWAYS[profile.pathway].color
+    : C.volt;
+  const heroFirstName = (profile.name || "Athlete").split(" ")[0];
+  const DISP = "'Bebas Neue','Rajdhani',sans-serif";
+
   return (
-    <div style={{ padding: "16px 20px 96px", maxWidth: 512, margin: "0 auto", display: "flex", flexDirection: "column", gap: 20 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 12, paddingTop: 4 }}>
-        <button
-          onClick={() => setLocation("/")}
-          data-testid="button-back-dashboard"
-          style={{ width: 32, height: 32, background: "transparent", border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
-        >
-          <Ic n="arrow" sz={18} col={C.t2} sx={{ transform: "rotate(180deg)" }} />
-        </button>
-        <div style={{ flex: 1 }}>
-          <h1
-            data-testid="text-profile-title"
-            style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 24, fontWeight: 700, lineHeight: 1.1, letterSpacing: -0.5 }}
-          >Settings</h1>
-          <div style={{ color: C.t4, fontSize: 11, marginTop: 2, fontFamily: "'DM Sans',sans-serif" }}>
-            Personal info &amp; goals
+    <div style={{ background: C.ink, minHeight: "100vh" }} data-testid="page-profile">
+      <div style={{ maxWidth: 512, margin: "0 auto", display: "flex", flexDirection: "column" }}>
+
+        {/* ══ HERO ══════════════════════════════════════════════════════ */}
+        <div data-testid="profile-hero" style={{ position: "relative", overflow: "hidden" }}>
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: `radial-gradient(ellipse at 20% 0%, ${tint(C.volt, 12)}, transparent 55%),
+                radial-gradient(ellipse at 85% 65%, ${tint(heroPathwayColor, 10)}, transparent 50%),
+                linear-gradient(170deg, ${tint(C.volt, 5)}, ${C.ink})`,
+            }}
+          />
+          <svg
+            style={{ position: "absolute", inset: 0, opacity: 0.05 }}
+            width="100%"
+            height="100%"
+            viewBox="0 0 430 260"
+            preserveAspectRatio="none"
+          >
+            {Array.from({ length: 16 }).map((_, i) => (
+              <line
+                key={i}
+                x1={i * 34 - 180}
+                y1={0}
+                x2={i * 34 + 200}
+                y2={260}
+                stroke={C.volt}
+                strokeWidth={0.8}
+              />
+            ))}
+          </svg>
+          {/* Decorative person glyph */}
+          <svg
+            style={{ position: "absolute", right: -10, top: 24, opacity: 0.05 }}
+            width={220}
+            height={220}
+            viewBox="0 0 24 24"
+          >
+            <path
+              d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2M12 11a4 4 0 100-8 4 4 0 000 8z"
+              fill="none"
+              stroke={C.volt}
+              strokeWidth={1.2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: 3,
+              background: `linear-gradient(180deg,transparent,${C.volt},transparent)`,
+            }}
+          />
+
+          <div style={{ position: "relative", padding: "16px 20px 22px" }}>
+            {/* Top action row — back arrow + edit button */}
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+              <button
+                onClick={() => setLocation("/")}
+                data-testid="button-back-dashboard"
+                style={{
+                  width: 32, height: 32,
+                  background: tint(C.ink, 55),
+                  backdropFilter: "blur(10px)",
+                  border: `1px solid ${C.seam}`,
+                  borderRadius: 10,
+                  cursor: "pointer",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                }}
+              >
+                <Ic n="arrow" sz={16} col={C.t2} sx={{ transform: "rotate(180deg)" }} />
+              </button>
+              <button
+                onClick={() => resetMutation.mutate()}
+                data-testid="button-edit-profile"
+                style={{
+                  padding: "7px 14px",
+                  background: tint(C.ink, 55),
+                  backdropFilter: "blur(10px)",
+                  border: `1px solid ${C.seam}`, color: C.t2, cursor: "pointer",
+                  borderRadius: 10,
+                  fontSize: 10, fontWeight: 700, letterSpacing: 1,
+                  textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+                }}
+              >
+                Edit
+              </button>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "flex-start",
+                marginBottom: 18,
+              }}
+            >
+              <div data-testid="text-profile-title">
+                <div
+                  style={{
+                    fontSize: 10,
+                    fontWeight: 700,
+                    color: C.t4,
+                    letterSpacing: 1.8,
+                    textTransform: "uppercase",
+                    marginBottom: 6,
+                  }}
+                  data-testid="text-hero-date"
+                >
+                  {todayStr} · HELLO {heroFirstName.toUpperCase()}
+                </div>
+                <div
+                  style={{
+                    fontFamily: DISP,
+                    fontSize: 52,
+                    color: C.t1,
+                    letterSpacing: 1.5,
+                    lineHeight: 0.88,
+                    fontWeight: 700,
+                    textTransform: "uppercase",
+                  }}
+                >
+                  YOUR
+                </div>
+                <div
+                  style={{
+                    fontFamily: DISP,
+                    fontSize: 52,
+                    color: C.volt,
+                    letterSpacing: 1.5,
+                    lineHeight: 0.88,
+                    fontWeight: 700,
+                    textTransform: "uppercase",
+                  }}
+                >
+                  PROFILE
+                </div>
+              </div>
+              <div
+                style={{
+                  marginTop: 8,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 5,
+                  alignItems: "flex-end",
+                }}
+              >
+                <div
+                  style={{
+                    background: tint(C.ink, 55),
+                    backdropFilter: "blur(10px)",
+                    border: `1px solid ${tint(heroPathwayColor, 21)}`,
+                    borderRadius: 22,
+                    padding: "6px 13px",
+                    maxWidth: 160,
+                  }}
+                  data-testid="badge-pathway"
+                >
+                  <span
+                    style={{
+                      fontSize: 10,
+                      fontWeight: 700,
+                      color: heroPathwayColor,
+                      letterSpacing: 0.5,
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      display: "block",
+                    }}
+                  >
+                    {heroPathwayLabel}
+                  </span>
+                </div>
+                {profile.age && profile.sex && (
+                  <div
+                    style={{
+                      background: tint(C.ink, 55),
+                      backdropFilter: "blur(10px)",
+                      border: `1px solid ${tint(C.emerald, 21)}`,
+                      borderRadius: 22,
+                      padding: "6px 13px",
+                    }}
+                    data-testid="badge-bio"
+                  >
+                    <span style={{ fontSize: 10, fontWeight: 700, color: C.emerald, letterSpacing: 0.5 }}>
+                      {profile.age} · {profile.sex === "male" ? "M" : "F"}
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div
+              data-testid="hero-kpi-strip"
+              style={{
+                display: "flex",
+                background: tint(C.ink, 40),
+                backdropFilter: "blur(8px)",
+                border: `1px solid ${C.seamB}`,
+                borderRadius: 14,
+                overflow: "hidden",
+              }}
+            >
+              <ProfileHeroKpi
+                val={profile.currentWeightLb != null ? profile.currentWeightLb : "—"}
+                sub={profile.currentWeightLb != null ? "lbs now" : "Weight"}
+                color={C.volt}
+                borderRight
+                testId="kpi-weight"
+              />
+              <ProfileHeroKpi
+                val={profile.bodyFatPercent != null ? `${profile.bodyFatPercent}%` : "—"}
+                sub="Body Fat"
+                color={C.emerald}
+                borderRight
+                testId="kpi-bf"
+              />
+              <ProfileHeroKpi
+                val={profile.recommendedCalories != null ? profile.recommendedCalories : "—"}
+                sub="kcal/day"
+                color={C.amber}
+                borderRight
+                testId="kpi-cals"
+              />
+              <ProfileHeroKpi
+                val={goalProgress != null ? `${goalProgress}%` : "—"}
+                sub="Goal"
+                color={C.sapphire}
+                borderRight={false}
+                testId="kpi-goal"
+              />
+            </div>
           </div>
         </div>
-        <button
-          onClick={() => resetMutation.mutate()}
-          data-testid="button-edit-profile"
-          style={{
-            padding: "6px 12px", background: "transparent",
-            border: `1px solid ${C.seam}`, color: C.t2, cursor: "pointer",
-            fontSize: 11, fontWeight: 700, letterSpacing: 0.6,
-            textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
-          }}
-        >
-          Edit
-        </button>
-      </div>
 
+      <div style={{ padding: "20px 20px 96px", display: "flex", flexDirection: "column", gap: 20 }}>
       <div
         data-testid="card-personal-info"
         style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.volt}`, padding: 16 }}
@@ -1773,6 +1998,45 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
           </>
         );
       })()}
+      </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Profile hero KPI cell — matches analytics/programs hero strip ─────
+function ProfileHeroKpi({
+  val, sub, color, borderRight, testId,
+}: {
+  val: ReactNode;
+  sub: string;
+  color: string;
+  borderRight: boolean;
+  testId: string;
+}) {
+  return (
+    <div
+      style={{
+        flex: 1,
+        padding: "12px 8px",
+        textAlign: "center",
+        borderRight: borderRight ? `1px solid ${C.seamB}` : "none",
+      }}
+      data-testid={testId}
+    >
+      <div style={{ fontFamily: "'Bebas Neue','Rajdhani',sans-serif", fontSize: 22, color, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>{val}</div>
+      <div
+        style={{
+          fontSize: 9,
+          fontWeight: 600,
+          color: C.t4,
+          textTransform: "uppercase",
+          letterSpacing: 0.7,
+          marginTop: 2,
+        }}
+      >
+        {sub}
+      </div>
     </div>
   );
 }

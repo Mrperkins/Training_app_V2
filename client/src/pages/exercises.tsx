@@ -6,6 +6,7 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import type { Exercise, SetLog } from "@shared/schema";
 import { C, Ic, Label, tint, Dots } from "@/lib/volt";
+import type { ReactNode } from "react";
 
 import imgChest from "@/assets/images/exercise-chest.webp";
 import imgBack from "@/assets/images/exercise-back.webp";
@@ -50,6 +51,43 @@ import imgRdl from "@/assets/images/exercises/romanian-deadlift.jpg";
 import imgShrug from "@/assets/images/exercises/shrug.jpg";
 import imgSkullCrusher from "@/assets/images/exercises/skull-crusher.jpg";
 import imgTricepsPressdown from "@/assets/images/exercises/triceps-pressdown.jpg";
+
+// ─── Hero KPI cell — matches analytics/programs hero strip ───────────
+function HeroKpi({
+  val, sub, color, borderRight, testId,
+}: {
+  val: ReactNode;
+  sub: string;
+  color: string;
+  borderRight: boolean;
+  testId: string;
+}) {
+  return (
+    <div
+      style={{
+        flex: 1,
+        padding: "12px 8px",
+        textAlign: "center",
+        borderRight: borderRight ? `1px solid ${C.seamB}` : "none",
+      }}
+      data-testid={testId}
+    >
+      <div style={{ fontFamily: "'Bebas Neue','Rajdhani',sans-serif", fontSize: 22, color, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>{val}</div>
+      <div
+        style={{
+          fontSize: 9,
+          fontWeight: 600,
+          color: C.t4,
+          textTransform: "uppercase",
+          letterSpacing: 0.7,
+          marginTop: 2,
+        }}
+      >
+        {sub}
+      </div>
+    </div>
+  );
+}
 
 const MUSCLE_IMAGES: Record<string, string> = {
   chest: imgChest, back: imgBack, shoulders: imgShoulders,
@@ -1108,11 +1146,205 @@ export default function ExercisesPage() {
     );
   }
 
+  // ─── Hero metrics — mirror analytics/programs page pattern ─────────
+  const totalCount = exercises?.length ?? 0;
+  const groupCount = muscleGroups.length;
+  const favCount = favs.size;
+  const todayStr = new Date().toLocaleDateString("en-US", {
+    weekday: "short", month: "short", day: "numeric",
+  }).toUpperCase();
+  const activeMuscleLabel = selectedMuscle
+    ? (MUSCLE_GROUP_LABELS[selectedMuscle] || selectedMuscle).toUpperCase()
+    : "ALL MUSCLES";
+  const DISP = "'Bebas Neue','Rajdhani',sans-serif";
+
   return (
     <div style={{ maxWidth: 480, margin: "0 auto" }}>
-      {/* Sticky header (sticks below the global VOLT shell header) */}
+      {/* ══ HERO ══════════════════════════════════════════════════════ */}
+      <div data-testid="exercises-hero" style={{ position: "relative", overflow: "hidden" }}>
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: `radial-gradient(ellipse at 20% 0%, ${tint(C.volt, 12)}, transparent 55%),
+              radial-gradient(ellipse at 85% 65%, ${tint(C.volt, 8)}, transparent 50%),
+              linear-gradient(170deg, ${tint(C.volt, 5)}, ${C.ink})`,
+          }}
+        />
+        <svg
+          style={{ position: "absolute", inset: 0, opacity: 0.05 }}
+          width="100%"
+          height="100%"
+          viewBox="0 0 430 260"
+          preserveAspectRatio="none"
+        >
+          {Array.from({ length: 16 }).map((_, i) => (
+            <line
+              key={i}
+              x1={i * 34 - 180}
+              y1={0}
+              x2={i * 34 + 200}
+              y2={260}
+              stroke={C.volt}
+              strokeWidth={0.8}
+            />
+          ))}
+        </svg>
+        {/* Decorative dumbbell glyph */}
+        <svg
+          style={{ position: "absolute", right: -10, top: 24, opacity: 0.05 }}
+          width={220}
+          height={220}
+          viewBox="0 0 24 24"
+        >
+          <path
+            d="M6.5 6.5L17.5 17.5M3 9l3-3M21 15l-3 3M5.5 11.5l-2 2 4 4 2-2M18.5 12.5l2-2-4-4-2 2"
+            fill="none"
+            stroke={C.volt}
+            strokeWidth={1.2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+        <div
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: 3,
+            background: `linear-gradient(180deg,transparent,${C.volt},transparent)`,
+          }}
+        />
+
+        <div style={{ position: "relative", padding: "24px 20px 22px" }}>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "flex-start",
+              marginBottom: 18,
+            }}
+          >
+            <div data-testid="text-exercises-title">
+              <div
+                style={{
+                  fontSize: 10,
+                  fontWeight: 700,
+                  color: C.t4,
+                  letterSpacing: 1.8,
+                  textTransform: "uppercase",
+                  marginBottom: 6,
+                }}
+                data-testid="text-hero-date"
+              >
+                {todayStr} · {totalCount} EXERCISE{totalCount === 1 ? "" : "S"}
+              </div>
+              <div
+                data-testid="text-display-title-line1"
+                style={{
+                  fontFamily: DISP,
+                  fontSize: 52,
+                  color: C.t1,
+                  letterSpacing: 1.5,
+                  lineHeight: 0.88,
+                  fontWeight: 700,
+                  textTransform: "uppercase",
+                }}
+              >
+                YOUR
+              </div>
+              <div
+                data-testid="text-display-title-line2"
+                style={{
+                  fontFamily: DISP,
+                  fontSize: 52,
+                  color: C.volt,
+                  letterSpacing: 1.5,
+                  lineHeight: 0.88,
+                  fontWeight: 700,
+                  textTransform: "uppercase",
+                }}
+              >
+                LIBRARY
+              </div>
+            </div>
+            <div
+              style={{
+                marginTop: 8,
+                display: "flex",
+                flexDirection: "column",
+                gap: 5,
+                alignItems: "flex-end",
+              }}
+            >
+              <div
+                style={{
+                  background: tint(C.ink, 55),
+                  backdropFilter: "blur(10px)",
+                  border: `1px solid ${tint(C.volt, 21)}`,
+                  borderRadius: 22,
+                  padding: "6px 13px",
+                  maxWidth: 160,
+                }}
+                data-testid="badge-active-filter"
+              >
+                <span
+                  style={{
+                    fontSize: 10,
+                    fontWeight: 700,
+                    color: C.volt,
+                    letterSpacing: 0.5,
+                    whiteSpace: "nowrap",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    display: "block",
+                  }}
+                >
+                  {activeMuscleLabel}
+                </span>
+              </div>
+              {favCount > 0 && (
+                <div
+                  style={{
+                    background: tint(C.ink, 55),
+                    backdropFilter: "blur(10px)",
+                    border: `1px solid ${tint(C.emerald, 21)}`,
+                    borderRadius: 22,
+                    padding: "6px 13px",
+                  }}
+                  data-testid="badge-favorites"
+                >
+                  <span style={{ fontSize: 10, fontWeight: 700, color: C.emerald, letterSpacing: 0.5 }}>
+                    {favCount} saved ★
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div
+            data-testid="hero-kpi-strip"
+            style={{
+              display: "flex",
+              background: tint(C.ink, 40),
+              backdropFilter: "blur(8px)",
+              border: `1px solid ${C.seamB}`,
+              borderRadius: 14,
+              overflow: "hidden",
+            }}
+          >
+            <HeroKpi val={totalCount} sub="Total" color={C.volt} borderRight testId="kpi-total" />
+            <HeroKpi val={filtered.length} sub="Showing" color={C.emerald} borderRight testId="kpi-filtered" />
+            <HeroKpi val={favCount} sub="Saved" color={C.amber} borderRight testId="kpi-saved" />
+            <HeroKpi val={groupCount} sub="Muscles" color={C.sapphire} borderRight={false} testId="kpi-groups" />
+          </div>
+        </div>
+      </div>
+
+      {/* ── Search + muscle filter row ─────────────────────────────── */}
       <div
-        data-testid="exercises-sticky-header"
+        data-testid="exercises-controls"
         style={{
           position: "sticky", top: 56, zIndex: 40,
           background: tint(C.ink, 94),
@@ -1120,39 +1352,7 @@ export default function ExercisesPage() {
           borderBottom: `1px solid ${C.seam}`,
         }}
       >
-        <div style={{
-          padding: "16px 20px 12px",
-          display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 12,
-        }}>
-          <div data-testid="text-exercises-title">
-            <div
-              data-testid="text-display-title-line1"
-              style={{
-                fontFamily: "'Rajdhani',sans-serif", fontSize: 34, fontWeight: 700,
-                color: C.t1, letterSpacing: 1, lineHeight: 0.92,
-                textTransform: "uppercase",
-              }}
-            >Exercise</div>
-            <div
-              data-testid="text-display-title-line2"
-              style={{
-                fontFamily: "'Rajdhani',sans-serif", fontSize: 34, fontWeight: 700,
-                color: C.volt, letterSpacing: 1, lineHeight: 0.92,
-                textTransform: "uppercase",
-              }}
-            >Library</div>
-          </div>
-          <span
-            data-testid="text-results-count"
-            style={{
-              fontSize: 12, fontWeight: 600, color: C.t4,
-              paddingBottom: 4, fontFamily: "'DM Sans',sans-serif",
-              fontVariantNumeric: "tabular-nums",
-            }}
-          >{filtered.length} exercises</span>
-        </div>
-
-        <div style={{ padding: "0 20px 12px", position: "relative" }}>
+        <div style={{ padding: "14px 20px 10px", position: "relative" }}>
           <div style={{ position: "absolute", left: 32, top: "50%", transform: "translateY(-50%)" }}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
               stroke={C.t4} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -1193,7 +1393,7 @@ export default function ExercisesPage() {
           data-testid="muscle-chip-row"
           style={{
             display: "flex", gap: 8, overflowX: "auto",
-            padding: "0 20px 14px", scrollbarWidth: "none",
+            padding: "0 20px 12px", scrollbarWidth: "none",
           }}
         >
           {(["all", ...muscleGroups]).map(mg => {
