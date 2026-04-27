@@ -688,23 +688,39 @@ const ScRoster = () => (
 
 const PhoneShow = ({ screens }: { screens: { label: string; el: React.ReactNode }[] }) => {
   const [idx, setIdx] = useState(0);
+  const [paused, setPaused] = useState(false);
   const n = screens.length;
   const prev = (idx - 1 + n) % n;
   const next = (idx + 1) % n;
   const startX = useRef<number | null>(null);
   const go = (d: number) => setIdx(i => (i + d + n) % n);
 
+  useEffect(() => {
+    if (paused) return;
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    if (mq?.matches) return;
+    const id = window.setInterval(() => setIdx(i => (i + 1) % n), 5000);
+    return () => window.clearInterval(id);
+  }, [paused, idx, n]);
+
   return (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 20, width: "100%", maxWidth: 860, margin: "0 auto" }}>
       <div
         style={{ display: "flex", alignItems: "flex-start", justifyContent: "center", gap: 0, width: "100%", overflow: "hidden", padding: "10px 0 0" }}
-        onTouchStart={e => { startX.current = e.touches[0].clientX; }}
+        onMouseEnter={() => setPaused(true)}
+        onMouseLeave={() => setPaused(false)}
+        onFocus={() => setPaused(true)}
+        onBlur={() => setPaused(false)}
+        onTouchStart={e => { startX.current = e.touches[0].clientX; setPaused(true); }}
         onTouchEnd={e => {
-          if (startX.current === null) return;
+          if (startX.current === null) { setPaused(false); return; }
           const dx = startX.current - e.changedTouches[0].clientX;
           if (Math.abs(dx) > 36) go(dx > 0 ? 1 : -1);
           startX.current = null;
+          setPaused(false);
         }}
+        onTouchCancel={() => { startX.current = null; setPaused(false); }}
       >
         <div onClick={() => go(-1)} style={{ cursor: "pointer", marginRight: -42, transformOrigin: "top right", transform: "scale(0.74) rotate(-4deg)", opacity: 0.55, filter: "drop-shadow(0 24px 38px rgba(0,0,0,0.7)) drop-shadow(0 8px 14px rgba(0,0,0,0.45)) blur(0.4px)", transition: "all .4s cubic-bezier(.4,0,.2,1)", zIndex: 1 }}>
           <Phone><div style={{ position: "absolute", inset: 0 }}>{screens[prev].el}</div></Phone>
