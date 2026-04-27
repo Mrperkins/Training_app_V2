@@ -1302,6 +1302,10 @@ export const coachSessions = pgTable("coach_sessions", {
   coachNotes: text("coach_notes"),
   athleteRecap: text("athlete_recap"),
   recapSentAt: timestamp("recap_sent_at"),
+  // Tracks which lead-time reminders have already been dispatched to the
+  // athlete (e.g. ["1440", "60"] for the 24h and 1h notices). The scheduler
+  // appends to this array so each interval fires exactly once per session.
+  remindersSent: text("reminders_sent").array(),
   createdAt: timestamp("created_at").defaultNow(),
 });
 

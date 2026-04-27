@@ -438,6 +438,18 @@ export interface IStorage {
   getSessionsForAthlete(athleteUserId: string): Promise<CoachSession[]>;
   getSessionsForCoach(coachUserId: string): Promise<CoachSession[]>;
   getSessionsForCoachInRange(coachUserId: string, from: Date, to: Date): Promise<CoachSession[]>;
+  // Returns confirmed/requested sessions across all coaches whose
+  // scheduledAt falls inside [from, to]. Used by the reminder scheduler.
+  getUpcomingSessionsForReminder(from: Date, to: Date): Promise<CoachSession[]>;
+  // Atomically appends an interval key (e.g. "1440") to remindersSent only
+  // if it isn't already present. Returns the updated row when the marker was
+  // newly added, or undefined when it had already been recorded — this is the
+  // dedupe guard that ensures each interval fires at most once per session.
+  markCoachSessionReminderSent(id: number, intervalKey: string): Promise<CoachSession | undefined>;
+  // Compensating action: removes a previously-claimed interval key from
+  // remindersSent so the next sweep can retry. Used when notification
+  // dispatch fails after the dedupe marker has already been claimed.
+  unmarkCoachSessionReminderSent(id: number, intervalKey: string): Promise<void>;
   findCoachSessionConflicts(
     coachUserId: string,
     scheduledAt: Date,
@@ -2262,6 +2274,58 @@ export class DatabaseStorage implements IStorage {
       .returning();
     if (!row) throw new Error("Session not found");
     return row;
+  }
+
+  async getUpcomingSessionsForReminder(from: Date, to: Date): Promise<CoachSession[]> {
+    return db
+      .select()
+      .from(coachSessions)
+      .where(
+        and(
+          isNotNull(coachSessions.scheduledAt),
+          gte(coachSessions.scheduledAt, from),
+          lte(coachSessions.scheduledAt, to),
+          // Only sessions the athlete has actually committed to. Cancelled,
+          // declined, completed, and not-yet-confirmed (requested) sessions
+          // are intentionally skipped.
+          eq(coachSessions.status, "confirmed"),
+        ),
+      )
+      .orderBy(coachSessions.scheduledAt);
+  }
+
+  async markCoachSessionReminderSent(
+    id: number,
+    intervalKey: string,
+  ): Promise<CoachSession | undefined> {
+    // Use a single SQL statement so concurrent scheduler ticks (or multiple
+    // app instances) can't race past the dedupe check. The WHERE clause only
+    // matches when the marker is absent; if it was already recorded, no row
+    // is returned and the caller skips the notification.
+    const [row] = await db
+      .update(coachSessions)
+      .set({
+        remindersSent: sql`array_append(coalesce(${coachSessions.remindersSent}, ARRAY[]::text[]), ${intervalKey})`,
+      })
+      .where(
+        and(
+          eq(coachSessions.id, id),
+          sql`NOT (${intervalKey} = ANY(coalesce(${coachSessions.remindersSent}, ARRAY[]::text[])))`,
+        ),
+      )
+      .returning();
+    return row;
+  }
+
+  async unmarkCoachSessionReminderSent(id: number, intervalKey: string): Promise<void> {
+    // Removes every occurrence of the interval key (array_remove also strips
+    // dupes if any ever crept in) so the next sweep retries the dispatch.
+    await db
+      .update(coachSessions)
+      .set({
+        remindersSent: sql`array_remove(coalesce(${coachSessions.remindersSent}, ARRAY[]::text[]), ${intervalKey})`,
+      })
+      .where(eq(coachSessions.id, id));
   }
 
   async getCoachAvailability(coachUserId: string): Promise<CoachAvailability[]> {
