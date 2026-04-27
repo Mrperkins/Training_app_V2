@@ -1151,7 +1151,7 @@ function CoachSection() {
   );
 }
 
-function GoalCard({ profile, latestBody }: { profile: UserProfile; latestBody: any }) {
+function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; latestBody: any; bodyEntries: any[] }) {
   const [editOpen, setEditOpen] = useState(false);
   const { toast } = useToast();
 
@@ -1202,13 +1202,128 @@ function GoalCard({ profile, latestBody }: { profile: UserProfile; latestBody: a
     });
   }, [profile, startW, bodyFatPercent, goalSubType]);
 
-  // Chart data: map projection points → named series
-  const chartPts = useMemo(() => projection?.points.map(p => ({
-    name: p.week === 0 ? "Now" : `W${p.week}`,
-    weight: p.weightLb,
-    lean: p.leanMassLb,
-    fat: p.fatMassLb,
-  })) ?? [], [projection]);
+  // Body-composition history → "actual" overlay. Both series share a single
+  // weeks-since-goal-start X axis: projection points are weeks from goal start
+  // (computeProjection week 0 == goal Day 0), and logged entries are placed
+  // at (entry.recordedAt − goalStartMs) / 7d on the same axis. This keeps the
+  // "Now" boundary mathematically consistent with the projection curve.
+  const actualPts = useMemo(() => {
+    if (!bodyEntries || bodyEntries.length === 0) return [] as { weekNum: number; actual: number }[];
+    return [...bodyEntries]
+      .filter(e => e?.weight != null && e?.recordedAt)
+      .sort((a, b) => new Date(a.recordedAt).getTime() - new Date(b.recordedAt).getTime())
+      .map(e => ({
+        recordedMs: new Date(e.recordedAt).getTime(),
+        actual: +(e.weight as number).toFixed(1),
+        weekNum: 0,
+      }));
+  }, [bodyEntries]);
+
+  // Goal start = earliest logged entry if any, else today (so projection still
+  // starts at week 0 = "Now" when the user has no history yet).
+  const goalStartMs = useMemo(() => {
+    if (actualPts.length > 0) return (actualPts[0] as any).recordedMs as number;
+    return Date.now();
+  }, [actualPts]);
+
+  // Weeks from goal start → today.
+  const elapsedWeeks = useMemo(
+    () => Math.max(0, Math.round((Date.now() - goalStartMs) / (7 * 86400 * 1000))),
+    [goalStartMs],
+  );
+
+  // Resolve weekNum for each actual entry now that goalStartMs is fixed.
+  const actualPtsResolved = useMemo(
+    () => (actualPts as any[]).map(p => ({
+      weekNum: Math.max(0, Math.round((p.recordedMs - goalStartMs) / (7 * 86400 * 1000))),
+      actual: p.actual as number,
+    })),
+    [actualPts, goalStartMs],
+  );
+
+  // Merge projection + actuals on a shared weekNum axis (no X shift).
+  // Always inject a synthetic row at elapsedWeeks ("Now") so the vertical
+  // ReferenceLine that anchors the present moment always has a category to
+  // bind to, even when projection step sampling skips that exact week.
+  const chartPts = useMemo(() => {
+    const merged: Record<number, any> = {};
+    for (const a of actualPtsResolved) {
+      merged[a.weekNum] = { ...(merged[a.weekNum] ?? {}), weekNum: a.weekNum, actual: a.actual };
+    }
+    for (const p of projection?.points ?? []) {
+      const wk = p.week;
+      merged[wk] = {
+        ...(merged[wk] ?? {}),
+        weekNum: wk,
+        weight: p.weightLb,
+        lean: p.leanMassLb,
+        fat: p.fatMassLb,
+      };
+    }
+    // Guarantee a "Now" anchor row at elapsedWeeks. If projection sampling
+    // skipped that week, interpolate from the nearest projection points so
+    // the connectNulls line stays continuous.
+    if (projection && merged[elapsedWeeks] == null) {
+      const projPts = projection.points;
+      const before = [...projPts].reverse().find(p => p.week <= elapsedWeeks);
+      const after  = projPts.find(p => p.week >= elapsedWeeks);
+      let interp: { weight: number; lean: number; fat: number } | null = null;
+      if (before && after && after.week !== before.week) {
+        const t = (elapsedWeeks - before.week) / (after.week - before.week);
+        interp = {
+          weight: +(before.weightLb + (after.weightLb - before.weightLb) * t).toFixed(1),
+          lean:   +(before.leanMassLb + (after.leanMassLb - before.leanMassLb) * t).toFixed(1),
+          fat:    +(before.fatMassLb + (after.fatMassLb - before.fatMassLb) * t).toFixed(1),
+        };
+      } else if (before) {
+        interp = { weight: before.weightLb, lean: before.leanMassLb, fat: before.fatMassLb };
+      } else if (after) {
+        interp = { weight: after.weightLb, lean: after.leanMassLb, fat: after.fatMassLb };
+      }
+      merged[elapsedWeeks] = { weekNum: elapsedWeeks, ...(interp ?? {}) };
+    }
+    return Object.values(merged)
+      .sort((a: any, b: any) => a.weekNum - b.weekNum)
+      .map((d: any) => ({
+        ...d,
+        name: d.weekNum === elapsedWeeks
+          ? "Now"
+          : d.weekNum === 0 && elapsedWeeks > 0
+            ? "Start"
+            : `W${d.weekNum}`,
+      }));
+  }, [projection, actualPtsResolved, elapsedWeeks]);
+
+  // Target weight reference line. Use the projection's final point so the line
+  // matches what the engine actually plots (avoids a mismatch on gain_muscle
+  // where lean + fat-on-bulk make the endpoint heavier than startW + target).
+  const targetWeightLine = useMemo(() => {
+    if (!projection || profile.goalTargetValue == null) return null;
+    if (goalSubType === "lose_weight") return +(startW - profile.goalTargetValue).toFixed(1);
+    if (goalSubType === "gain_muscle" || goalSubType === "lose_fat_percent") {
+      const last = projection.points[projection.points.length - 1];
+      return last ? +last.weightLb.toFixed(1) : null;
+    }
+    return null;
+  }, [projection, goalSubType, startW, profile.goalTargetValue]);
+
+  // 25/50/75 % milestone dots along the projected weight curve.
+  const milestoneDots = useMemo(() => {
+    if (!projection || projection.points.length < 3) return [] as { week: number; weight: number }[];
+    const total = projection.weeksNeeded;
+    return [0.25, 0.5, 0.75]
+      .map(frac => {
+        const targetWeek = Math.round(frac * total);
+        const candidate = projection.points
+          .map(p => ({ wk: p.week, w: p.weightLb }))
+          .reduce<{ wk: number; w: number } | null>((best, cur) => {
+            if (best == null) return cur;
+            return Math.abs(cur.wk - targetWeek) < Math.abs(best.wk - targetWeek) ? cur : best;
+          }, null);
+        return candidate ? { week: candidate.wk, weight: candidate.w } : null;
+      })
+      .filter((x): x is { week: number; weight: number } => x !== null);
+  }, [projection]);
 
   // Progress: uses goalTargetValue as amount (lbs to lose/gain)
   const targetV = profile.goalTargetValue;
@@ -1316,21 +1431,98 @@ function GoalCard({ profile, latestBody }: { profile: UserProfile; latestBody: a
           </div>
         )}
 
-        {/* Mini projection chart (weight, lean, fat curves) */}
+        {/* Projection chart — anchored "Now", target reference line, milestone
+            dots, and (when available) actual logged weight overlay. */}
         {chartPts.length > 2 && (
-          <ResponsiveContainer width="100%" height={80}>
-            <LineChart data={chartPts} margin={{ top: 2, right: 4, left: -28, bottom: 0 }}>
-              <XAxis dataKey="name" tick={{ fill: "var(--t4)", fontSize: 8 }} tickLine={false} axisLine={false} interval="preserveStartEnd" />
-              <YAxis domain={["auto", "auto"]} tick={{ fill: "var(--t4)", fontSize: 8 }} tickLine={false} axisLine={false} />
+          <ResponsiveContainer width="100%" height={120}>
+            <LineChart data={chartPts} margin={{ top: 8, right: 8, left: -24, bottom: 0 }}>
+              <XAxis
+                dataKey="name"
+                tick={{ fill: "var(--t4)", fontSize: 8 }}
+                tickLine={false}
+                axisLine={false}
+                interval="preserveStartEnd"
+              />
+              <YAxis
+                domain={["auto", "auto"]}
+                tick={{ fill: "var(--t4)", fontSize: 8 }}
+                tickLine={false}
+                axisLine={false}
+              />
               <Tooltip
                 contentStyle={{ background: "var(--ink-2)", border: "1px solid var(--seam)", fontSize: 9, fontFamily: "'DM Sans',sans-serif" }}
                 itemStyle={{ color: "var(--t1)" }}
               />
-              <Line type="monotone" dataKey="weight" stroke="var(--sapphire)" strokeWidth={1.5} dot={false} name="Weight (lb)" />
-              <Line type="monotone" dataKey="lean" stroke="var(--volt)" strokeWidth={1.5} dot={false} name="Lean (lb)" />
-              <Line type="monotone" dataKey="fat" stroke="var(--amber)" strokeWidth={1} dot={false} name="Fat (lb)" />
+
+              {/* Target weight reference line (only for goals where it's meaningful) */}
+              {targetWeightLine != null && (
+                <ReferenceLine
+                  y={targetWeightLine}
+                  stroke="var(--volt)"
+                  strokeDasharray="4 3"
+                  strokeWidth={1}
+                  label={{ value: `Goal ${targetWeightLine}lb`, fill: "var(--volt)", fontSize: 8, position: "insideTopRight" }}
+                />
+              )}
+
+              {/* "Now" anchor — vertical line at the present moment */}
+              <ReferenceLine
+                x="Now"
+                stroke="var(--t4)"
+                strokeDasharray="2 3"
+                strokeWidth={1}
+                label={{ value: "Now", fill: "var(--t3)", fontSize: 8, position: "top" }}
+              />
+
+              {/* Projected weight, lean, fat */}
+              <Line type="monotone" dataKey="weight" stroke="var(--sapphire)" strokeWidth={1.5} dot={false} name="Projected" connectNulls />
+              <Line type="monotone" dataKey="lean" stroke="var(--volt)" strokeWidth={1} dot={false} name="Lean" connectNulls />
+              <Line type="monotone" dataKey="fat" stroke="var(--amber)" strokeWidth={1} dot={false} name="Fat" connectNulls />
+
+              {/* Actual logged weights overlay (dotted, dot-per-entry) */}
+              <Line
+                type="monotone"
+                dataKey="actual"
+                stroke="var(--emerald)"
+                strokeWidth={1.5}
+                strokeDasharray="3 3"
+                dot={{ r: 2.5, fill: "var(--emerald)", stroke: "var(--emerald)" }}
+                name="Logged"
+                connectNulls
+              />
+
+              {/* 25/50/75 % milestone markers */}
+              {milestoneDots.map((m, i) => (
+                <ReferenceLine
+                  key={`ms-${i}`}
+                  x={m.week === elapsedWeeks ? "Now" : `W${m.week}`}
+                  stroke="var(--t4)"
+                  strokeDasharray="1 2"
+                  strokeWidth={0.5}
+                  label={{ value: `${[25, 50, 75][i]}%`, fill: "var(--t4)", fontSize: 7, position: "insideBottom" }}
+                />
+              ))}
             </LineChart>
           </ResponsiveContainer>
+        )}
+
+        {/* Chart legend */}
+        {chartPts.length > 2 && (
+          <div style={{ display: "flex", gap: 12, justifyContent: "center", marginTop: 6, fontSize: 9, color: C.t4, fontFamily: "'DM Sans',sans-serif" }} data-testid="legend-projection-chart">
+            <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
+              <span style={{ width: 10, height: 1.5, background: "var(--sapphire)" }} /> Projected
+            </span>
+            {actualPts.length > 0 && (
+              <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                <span style={{ width: 10, height: 1.5, background: "var(--emerald)", borderTop: "1px dashed var(--emerald)" }} /> Logged
+              </span>
+            )}
+            {targetWeightLine != null && (
+              <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                <span style={{ width: 10, height: 1.5, background: "var(--volt)" }} /> Goal
+              </span>
+            )}
+          </div>
         )}
       </div>
 
@@ -1745,7 +1937,7 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
 
       <SubscriptionCard />
 
-      {profile.goalType && <GoalCard profile={profile} latestBody={latestBody} />}
+      {profile.goalType && <GoalCard profile={profile} latestBody={latestBody} bodyEntries={bodyEntries ?? []} />}
 
       {profile.recommendedCalories && (
         <div

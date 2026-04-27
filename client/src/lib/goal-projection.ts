@@ -78,11 +78,13 @@ export function computeProjection(input: ProjectionInput): ProjectionResult {
   const startLeanLb = startingWeightLb * (1 - startBfPct / 100);
   const startFatLb  = startingWeightLb - startLeanLb;
 
-  // Weekly kcal offset → weekly weight change (fat only, 3500 kcal/lb)
-  const fatOffsetKcal = FAT_LOSS_OFFSETS[lvl];    // negative (deficit)
-  const muscleOffsetKcal = MUSCLE_GAIN_OFFSETS[lvl]; // positive (surplus)
-  const weeklyFatLoss = -fatOffsetKcal / 3500;     // lbs/wk (positive = fat lost)
-  const weeklyFatGain = muscleOffsetKcal / 3500 * 0.3; // ~30% of surplus → fat on bulk
+  // Daily kcal offset → weekly weight change (fat only, 3500 kcal/lb).
+  // FAT_LOSS_OFFSETS / MUSCLE_GAIN_OFFSETS are documented as kcal/DAY, so we
+  // multiply by 7 to get the weekly kcal delta before converting to lbs.
+  const fatOffsetKcalDaily = FAT_LOSS_OFFSETS[lvl];    // negative (deficit, kcal/day)
+  const muscleOffsetKcalDaily = MUSCLE_GAIN_OFFSETS[lvl]; // positive (surplus, kcal/day)
+  const weeklyFatLoss = (-fatOffsetKcalDaily * 7) / 3500;       // lbs/wk (positive = fat lost)
+  const weeklyFatGain = (muscleOffsetKcalDaily * 7) / 3500 * 0.3; // ~30% of surplus → fat on bulk
 
   // Lean mass weekly gain ceiling (based on aggressiveness)
   const leanCeilingMonthly = LEAN_CEILING_MONTHLY[lvl];
