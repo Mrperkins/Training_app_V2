@@ -658,7 +658,7 @@ export default function Programs() {
                     lineHeight: 0.88,
                   }}
                 >
-                  YOUR
+                  PROGRAM
                 </div>
                 <div
                   style={{

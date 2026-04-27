@@ -1252,7 +1252,7 @@ export default function ExercisesPage() {
                   textTransform: "uppercase",
                 }}
               >
-                YOUR
+                EXERCISE
               </div>
               <div
                 data-testid="text-display-title-line2"
