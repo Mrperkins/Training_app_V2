@@ -659,9 +659,15 @@ function DevRoleSwitcher() {
 
   const role = roleData?.role ?? "athlete";
   const onLanding = location === "/landing";
+  // The /affiliate dashboard sits inside the authenticated app shell. We
+  // treat it as its own "view" in this dev switcher so the user can jump
+  // straight to the affiliate profile from anywhere without role-switching.
+  // Match strictly on /affiliate (mirroring how Landing matches strictly on
+  // /landing) so the four buttons share the same route-matching semantics.
+  const onAffiliate = location === "/affiliate";
 
   async function setRole(next: "coach" | "athlete") {
-    if (onLanding) {
+    if (onLanding || onAffiliate) {
       navigate("/");
       return;
     }
@@ -701,7 +707,7 @@ function DevRoleSwitcher() {
         onClick={() => setRole("athlete")}
         disabled={!!busy}
         data-testid="button-role-athlete"
-        className={`${baseBtn} ${!onLanding && role === "athlete" ? active : idle}`}
+        className={`${baseBtn} ${!onLanding && !onAffiliate && role === "athlete" ? active : idle}`}
       >
         {busy === "athlete" ? <Dots size={4} color={C.t2} /> : "Athlete"}
       </button>
@@ -710,9 +716,17 @@ function DevRoleSwitcher() {
         onClick={() => setRole("coach")}
         disabled={!!busy}
         data-testid="button-role-coach"
-        className={`${baseBtn} rounded-r-full ${!onLanding && role === "coach" ? active : idle}`}
+        className={`${baseBtn} ${!onLanding && !onAffiliate && role === "coach" ? active : idle}`}
       >
         {busy === "coach" ? <Dots size={4} color={C.t2} /> : "Trainer"}
+      </button>
+      <span className="w-px h-4 bg-white/20" />
+      <button
+        onClick={() => navigate("/affiliate")}
+        data-testid="button-view-affiliate"
+        className={`${baseBtn} rounded-r-full ${onAffiliate ? active : idle}`}
+      >
+        Affiliate
       </button>
     </div>
   );
