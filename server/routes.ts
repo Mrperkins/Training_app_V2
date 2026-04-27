@@ -2303,10 +2303,31 @@ export async function registerRoutes(
     let program = null;
     let recentWorkouts: any[] = [];
     let todayExercises: any[] = [];
+    // Weekday-frequency summary across the user's full history so the home
+    // week strip can derive real training cadence, not the 5-item recent slice.
+    const weekdayCountsAllTime = [0, 0, 0, 0, 0, 0, 0];
+    const completedThisWeek: number[] = [];
     if (activeProgram) {
       const logs = await storage.getWorkoutLogs(activeProgram.id);
       totalWorkouts = logs.length;
       program = await storage.getProgram(activeProgram.programId);
+
+      const sunday = new Date();
+      sunday.setHours(0, 0, 0, 0);
+      sunday.setDate(sunday.getDate() - sunday.getDay());
+      const sundayMs = sunday.getTime();
+      const weekEndMs = sundayMs + 7 * 24 * 3600 * 1000;
+      const seenThisWeek = new Set<number>();
+      for (const l of logs) {
+        if (!l.completedAt) continue;
+        const d = new Date(l.completedAt);
+        weekdayCountsAllTime[d.getDay()]++;
+        const t = d.getTime();
+        if (t >= sundayMs && t < weekEndMs) {
+          seenThisWeek.add(d.getDay());
+        }
+      }
+      seenThisWeek.forEach(i => completedThisWeek.push(i));
 
       const recent = logs.slice(0, 5);
       for (const log of recent) {
@@ -2409,6 +2430,8 @@ export async function registerRoutes(
       totalWorkouts,
       recentWorkouts,
       todayExercises,
+      weekdayCountsAllTime,
+      completedThisWeek,
       latestBody: bodyEntries[0] || null,
       bodyEntries: bodyEntries.slice(0, 10),
       personalRecords,

@@ -231,7 +231,15 @@ function Ring({ value }: { value: number | null }) {
   );
 }
 
-function Skeleton({ h, w, mb = 0 }: { h: number; w?: number | string; mb?: number }) {
+function Skeleton({
+  h,
+  w,
+  mb = 0,
+}: {
+  h: number;
+  w?: number | string;
+  mb?: number;
+}) {
   return (
     <div
       aria-hidden
@@ -286,7 +294,7 @@ export default function Dashboard() {
     : readiness < 40 ? V.red : readiness < 65 ? V.orange : V.green;
   const recoveryLabel = readiness == null
     ? "—"
-    : readiness < 40 ? "Low" : readiness < 65 ? "Moderate" : "High";
+    : readiness < 40 ? "Low" : readiness < 65 ? "Moderate" : "Optimal";
 
   const program = dashboard?.program || null;
   const activeProgram = dashboard?.activeProgram || null;
@@ -325,8 +333,12 @@ export default function Dashboard() {
   const isDeloadWeek = !!(program?.totalWeeks && activeProgram
     && activeProgram.currentWeek === program.totalWeeks);
 
-  // Week strip: Sunday-anchored, with today + cadence + deload semantics.
-  // Status mirrors the mockup: today | on | rest | deload.
+  // Week strip: Sunday-anchored. Training weekdays are derived from the
+  // user's full completed-workout history (precomputed server-side as
+  // `weekdayCountsAllTime`), ranked by frequency and capped at the program's
+  // daysPerWeek. Days with workouts already completed this week are always
+  // included. Mon-first cold-start fallback only triggers when the user has
+  // zero history at all.
   const weekDays = useMemo(() => {
     const now = new Date();
     const sunday = new Date(now);
@@ -334,13 +346,40 @@ export default function Dashboard() {
     sunday.setDate(now.getDate() - now.getDay());
     const labels = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
     const dpw = program?.daysPerWeek || 0;
+
+    const weekdayCounts: number[] =
+      (dashboard as any)?.weekdayCountsAllTime?.length === 7
+        ? ((dashboard as any).weekdayCountsAllTime as number[])
+        : new Array(7).fill(0);
+    const completedThisWeek = new Set<number>(
+      ((dashboard as any)?.completedThisWeek as number[] | undefined) || []
+    );
+    const totalHistory = weekdayCounts.reduce((a, b) => a + b, 0);
+
     const trainingIdx = new Set<number>();
-    if (dpw >= 7) for (let i = 0; i < 7; i++) trainingIdx.add(i);
-    else if (dpw === 6) [1, 2, 3, 4, 5, 6].forEach(i => trainingIdx.add(i));
-    else if (dpw === 5) [1, 2, 3, 5, 6].forEach(i => trainingIdx.add(i));
-    else if (dpw === 4) [1, 2, 4, 5].forEach(i => trainingIdx.add(i));
-    else if (dpw === 3) [1, 3, 5].forEach(i => trainingIdx.add(i));
-    else if (dpw === 2) [2, 5].forEach(i => trainingIdx.add(i));
+    const target = dpw > 0
+      ? Math.min(dpw, 7)
+      : Math.min(7, Math.max(1, Math.round(totalHistory / 4)));
+
+    // Seed from real history first — rank by frequency, ties broken by
+    // weekday order so the strongest training-day signals win.
+    const ranked = weekdayCounts
+      .map((count, idx) => ({ idx, count }))
+      .filter(x => x.count > 0)
+      .sort((a, b) => b.count - a.count || a.idx - b.idx);
+    for (const r of ranked) {
+      if (trainingIdx.size >= target) break;
+      trainingIdx.add(r.idx);
+    }
+    // Always include any day a workout was completed this week.
+    completedThisWeek.forEach(i => trainingIdx.add(i));
+
+    // Cold-start fallback: only when truly zero history, fill from a Mon-first
+    // weekday spread to reach the program cadence.
+    if (trainingIdx.size === 0 && totalHistory === 0 && dpw > 0) {
+      const slots: number[] = [1, 3, 5, 2, 4, 6, 0];
+      slots.slice(0, Math.min(dpw, 7)).forEach(i => trainingIdx.add(i));
+    }
 
     const todayIdx = now.getDay();
     return labels.map((label, i) => {
@@ -351,9 +390,9 @@ export default function Dashboard() {
       let status: "today" | "on" | "rest" | "deload" = isTraining ? "on" : "rest";
       if (isDeloadWeek && isTraining) status = "deload";
       if (isToday) status = "today";
-      return { d: label, n: date.getDate(), s: status, isDeloadDay: isDeloadWeek && isTraining };
+      return { d: label, n: date.getDate(), s: status };
     });
-  }, [program?.daysPerWeek, isDeloadWeek]);
+  }, [program?.daysPerWeek, dashboard, isDeloadWeek]);
 
   // ── Status row: streak + protein ─────────────────────────────────
   const streak = adherence?.currentStreak ?? 0;
@@ -393,7 +432,7 @@ export default function Dashboard() {
         <Skeleton h={24} w={140} mb={10} />
         <Skeleton h={56} w={220} mb={28} />
         <Skeleton h={20} w={180} mb={10} />
-        <Skeleton h={68} w={"90%" as unknown as number} mb={18} />
+        <Skeleton h={68} w="90%" mb={18} />
         <Skeleton h={52} mb={28} />
         <div style={{ display: "flex", gap: 8, marginBottom: 28 }}>
           {Array.from({ length: 7 }).map((_, i) => (
@@ -833,53 +872,77 @@ export default function Dashboard() {
         </div>
 
         {/* ─── SUPPLEMENT ─────────────────────────────────────── */}
-        {featuredSupp && (
-          <Link href="/profile">
-          <div
-            data-testid={`card-supplement-${featuredSupp.id}`}
-            style={{
-              ...stagger(6), margin: "12px 20px 24px",
-              background: "#0c0c16", border: `1px solid ${V.blue}20`, borderRadius: 18,
-              padding: "16px 18px", display: "flex", alignItems: "center", gap: 14,
-              cursor: "pointer",
-            }}
-          >
-            <div style={{
-              width: 42, height: 42, borderRadius: 12, flexShrink: 0,
-              background: `${V.blue}15`, border: `1px solid ${V.blue}30`,
-              display: "flex", alignItems: "center", justifyContent: "center",
-            }}>
-              <Ico d={I.bolt} size={18} color={V.blue} />
-            </div>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{
-                fontSize: 10, fontWeight: 700, color: V.blue,
-                textTransform: "uppercase", letterSpacing: 1.2, marginBottom: 3,
-              }}>{featuredSupp.name}</div>
-              <div style={{ fontSize: 14, fontWeight: 600, color: V.white }}>
-                {featuredSupp.takenToday
-                  ? "Taken today"
-                  : featuredSupp.timing
-                    ? `Take ${featuredSupp.timing.toLowerCase()}`
-                    : "Take today"}
-              </div>
-              {(featuredSupp.dose || featuredSupp.schedule || featuredSupp.notes) && (
+        {featuredSupp && (() => {
+          const taken = featuredSupp.takenToday;
+          const timing = featuredSupp.timing?.trim() || "";
+          const headline = taken
+            ? "Taken today"
+            : timing
+              ? `Take ${timing.toLowerCase()}`
+              : "Take today";
+          const detailParts = [
+            featuredSupp.dose,
+            featuredSupp.schedule,
+            featuredSupp.notes,
+          ].filter((s): s is string => !!s && s.trim().length > 0);
+          const accent = taken ? V.green : V.blue;
+          return (
+            <Link href="/profile">
+              <div
+                data-testid={`card-supplement-${featuredSupp.id}`}
+                style={{
+                  ...stagger(6), margin: "12px 20px 24px",
+                  background: "#0c0c16", border: `1px solid ${accent}20`, borderRadius: 18,
+                  padding: "16px 18px", display: "flex", alignItems: "center", gap: 14,
+                  cursor: "pointer",
+                }}
+              >
                 <div style={{
-                  fontSize: 11, color: V.muted, marginTop: 2,
-                  overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+                  width: 42, height: 42, borderRadius: 12, flexShrink: 0,
+                  background: `${accent}15`, border: `1px solid ${accent}30`,
+                  display: "flex", alignItems: "center", justifyContent: "center",
                 }}>
-                  {[featuredSupp.dose, featuredSupp.schedule, featuredSupp.notes]
-                    .filter(Boolean).join(" · ")}
+                  <Ico d={I.bolt} size={18} color={accent} />
                 </div>
-              )}
-            </div>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
-              stroke={V.blue} strokeWidth="2.5" strokeLinecap="round">
-              <path d="M9 18l6-6-6-6" />
-            </svg>
-          </div>
-          </Link>
-        )}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{
+                    fontSize: 10, fontWeight: 700, color: accent,
+                    textTransform: "uppercase", letterSpacing: 1.2, marginBottom: 3,
+                  }}>{featuredSupp.name}</div>
+                  <div style={{ fontSize: 14, fontWeight: 600, color: V.white }}>
+                    {headline}
+                  </div>
+                  {detailParts.length > 0 && (
+                    <div
+                      data-testid={`text-supplement-detail-${featuredSupp.id}`}
+                      style={{
+                        fontSize: 11, color: V.muted, marginTop: 2,
+                        overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+                      }}
+                    >
+                      {detailParts.join(" · ")}
+                    </div>
+                  )}
+                  {featuredSupp.insightText && (
+                    <div
+                      data-testid={`text-supplement-insight-${featuredSupp.id}`}
+                      style={{
+                        fontSize: 11, color: accent, marginTop: 4, fontWeight: 600,
+                        overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+                      }}
+                    >
+                      {featuredSupp.insightText}
+                    </div>
+                  )}
+                </div>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+                  stroke={accent} strokeWidth="2.5" strokeLinecap="round">
+                  <path d="M9 18l6-6-6-6" />
+                </svg>
+              </div>
+            </Link>
+          );
+        })()}
 
         {/* spacer so global bottom nav doesn't overlap last card */}
         <div style={{ height: 12 }} />

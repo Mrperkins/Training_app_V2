@@ -1,0 +1,751 @@
+import { useState, useEffect, useCallback } from “react”;
+
+/* ─── TOKENS ─────────────────────────────────────────────────── */
+const D = {
+bg:”#090909”, card:”#111”, card2:”#151515”,
+border:”#1e1e1e”, border2:”#262626”,
+volt:”#C8FF00”, white:”#fff”, off:”#ccc”, muted:”#555”, dim:”#2a2a2a”,
+red:”#FF453A”, orange:”#FF9F0A”, blue:”#0A84FF”,
+green:”#30D158”, purple:”#BF5AF2”,
+disp:”‘Bebas Neue’,‘Anton’,sans-serif”,
+sans:”‘DM Sans’,‘Helvetica Neue’,sans-serif”,
+};
+
+/* ─── SEED DATA ──────────────────────────────────────────────── */
+const MISSED = [
+{id:1, name:“Skyler Wilson”,   days:13, risk:“churn”},
+{id:2, name:“Sophia Ramirez”,  days:15, risk:“churn”},
+{id:3, name:“Ethan Anderson”,  days:31, risk:“churn”},
+{id:4, name:“Scarlett Green”,  days:18, risk:“churn”},
+{id:5, name:“Blake Torres”,    days:9,  risk:“watch”},
+{id:6, name:“Olivia Chen”,     days:22, risk:“churn”},
+{id:7, name:“Casey Martin”,    days:11, risk:“watch”},
+{id:8, name:“James Cooper”,    days:8,  risk:“watch”},
+];
+const NEVER_STARTED = [
+{id:9,  name:“Henry Park”},   {id:10, name:“Logan Webb”},
+{id:11, name:“William Shaw”}, {id:12, name:“Remy Dupont”},
+{id:13, name:“Mateo Reyes”},  {id:14, name:“Isabella Ford”},
+{id:15, name:“Jesse Cole”},   {id:16, name:“Dakota Simms”},
+{id:17, name:“Evelyn Nash”},  {id:18, name:“Alex Stone”},
+{id:19, name:“Skyler Hunt”},  {id:20, name:“Cameron Lee”},
+{id:21, name:“Abigail Ross”}, {id:22, name:“Mia Turner”},
+{id:23, name:“Emma Davis”},   {id:24, name:“Ella Kim”},
+];
+const LOW_READINESS = [
+{id:25, name:“Devon Harris”,   score:31, days:4},
+{id:26, name:“Priya Sharma”,   score:28, days:3},
+{id:27, name:“Marcus Bell”,    score:35, days:5},
+{id:28, name:“Keisha Brown”,   score:33, days:2},
+];
+const APPROVALS = [
+{id:1, name:“Marcus Bell”,  lift:“Bench Press”,   from:“185 lb”, to:“190 lb”, conf:94, rpe:“RPE ≤7 all sets”},
+{id:2, name:“Priya Sharma”, lift:“Romanian DL”,   from:“135 lb”, to:“140 lb”, conf:88, rpe:“RPE ≤8 all sets”},
+{id:3, name:“Keisha Brown”, lift:“Back Squat”,    from:“165 lb”, to:“170 lb”, conf:91, rpe:“RPE ≤7 all sets”},
+{id:4, name:“Devon Harris”, lift:“Overhead Press”,from:“115 lb”, to:“120 lb”, conf:86, rpe:“RPE ≤8 all sets”},
+];
+const WEEK = [
+{d:“Su”,n:26,sessions:0, off:true},{d:“Mo”,n:27,sessions:8,today:true},
+{d:“Tu”,n:28,sessions:6},{d:“We”,n:29,sessions:7},
+{d:“Th”,n:30,sessions:5},{d:“Fr”,n:1,sessions:9},{d:“Sa”,n:2,sessions:2},
+];
+
+/* ─── UTILS ──────────────────────────────────────────────────── */
+const Ico = ({d,size=16,color=D.muted,sw=1.8}) => (
+<svg width={size} height={size} viewBox="0 0 24 24" fill="none"
+stroke={color} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">
+<path d={d}/>
+</svg>
+);
+const Chevron = ({open,color=D.muted}) => (
+<Ico d={open ? “M18 15l-6-6-6 6” : “M6 9l6 6 6-6”} color={color} size={15}/>
+);
+
+/* ─── CHECKBOX ───────────────────────────────────────────────── */
+function CB({checked, onChange, color=D.volt}) {
+return (
+<div onClick={e=>{e.stopPropagation();onChange(!checked);}} style={{
+width:20, height:20, borderRadius:6, flexShrink:0, cursor:“pointer”,
+border:`1.5px solid ${checked ? color : D.border2}`,
+background: checked ? color : “transparent”,
+display:“flex”, alignItems:“center”, justifyContent:“center”,
+transition:“all .15s”,
+}}>
+{checked && (
+<svg width="11" height="11" viewBox="0 0 24 24" fill="none"
+stroke={D.bg} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+<polyline points="20 6 9 17 4 12"/>
+</svg>
+)}
+</div>
+);
+}
+
+/* ─── SECTION WRAPPER ────────────────────────────────────────── */
+function Section({label, icon, count, accent=D.muted, children, defaultOpen=true, action, actionLabel}) {
+const [open, setOpen] = useState(defaultOpen);
+return (
+<div style={{marginBottom:16}}>
+<div onClick={()=>setOpen(!open)} style={{
+display:“flex”, alignItems:“center”, justifyContent:“space-between”,
+padding:“10px 0”, cursor:“pointer”,
+}}>
+<div style={{display:“flex”,alignItems:“center”,gap:8}}>
+<Ico d={icon} size={14} color={accent}/>
+<span style={{fontSize:10,fontWeight:700,color:D.muted,
+textTransform:“uppercase”,letterSpacing:1.3}}>{label}</span>
+{count > 0 && (
+<div style={{
+background:`${accent}18`, border:`1px solid ${accent}28`,
+borderRadius:20, padding:“1px 8px”,
+fontSize:10, fontWeight:700, color:accent,
+}}>{count}</div>
+)}
+</div>
+<div style={{display:“flex”,alignItems:“center”,gap:12}}>
+{action && open && (
+<button onClick={e=>{e.stopPropagation();action();}} style={{
+background:“none”,border:“none”,cursor:“pointer”,
+fontSize:10,fontWeight:700,color:D.volt,letterSpacing:.8,
+}}>{actionLabel}</button>
+)}
+<Chevron open={open}/>
+</div>
+</div>
+{open && children}
+</div>
+);
+}
+
+/* ─── BULK ACTION BAR ────────────────────────────────────────── */
+function BulkBar({count, onResolve, onSnooze, onMessage, onClear}) {
+if (!count) return null;
+return (
+<div style={{
+position:“fixed”, bottom:76, left:“50%”, transform:“translateX(-50%)”,
+width:“calc(100% - 32px)”, maxWidth:398,
+background:”#1a1a1a”, border:`1px solid ${D.border2}`,
+borderRadius:18, padding:“12px 16px”,
+display:“flex”, alignItems:“center”, gap:10,
+boxShadow:“0 8px 40px rgba(0,0,0,.85)”,
+zIndex:200, backdropFilter:“blur(12px)”,
+animation:“riseUp .2s ease”,
+}}>
+<div style={{flex:1}}>
+<div style={{fontSize:13,fontWeight:700,color:D.white}}>{count} selected</div>
+</div>
+<button onClick={onMessage} style={{
+background:D.blue+“18”, border:`1px solid ${D.blue}30`,
+borderRadius:10, padding:“7px 12px”, cursor:“pointer”,
+fontSize:11, fontWeight:700, color:D.blue,
+}}>Message</button>
+<button onClick={onSnooze} style={{
+background:D.dim, border:`1px solid ${D.border2}`,
+borderRadius:10, padding:“7px 12px”, cursor:“pointer”,
+fontSize:11, fontWeight:700, color:D.muted,
+}}>Snooze</button>
+<button onClick={onResolve} style={{
+background:D.volt, border:“none”,
+borderRadius:10, padding:“7px 14px”, cursor:“pointer”,
+fontFamily:D.disp, fontSize:14, letterSpacing:1, color:D.bg,
+}}>Resolve</button>
+<button onClick={onClear} style={{
+background:“none”, border:“none”, cursor:“pointer”, padding:“4px”,
+}}>
+<Ico d="M18 6L6 18M6 6l12 12" size={16} color={D.muted}/>
+</button>
+</div>
+);
+}
+
+/* ─── MISSED SESSIONS GROUP ──────────────────────────────────── */
+function MissedGroup({clients, selected, onSelect, onSelectAll}) {
+const allSelected = clients.every(c => selected.has(c.id));
+return (
+<div style={{
+background:D.card, border:`1px solid ${D.border}`,
+borderLeft:`3px solid ${D.red}`, borderRadius:16, overflow:“hidden”,
+}}>
+{/* group header */}
+<div style={{
+padding:“12px 14px”, borderBottom:`1px solid ${D.border}`,
+display:“flex”, alignItems:“center”, gap:10,
+background:“rgba(255,67,58,0.04)”,
+}}>
+<CB checked={allSelected} onChange={()=>onSelectAll(clients, !allSelected)} color={D.red}/>
+<span style={{flex:1,fontSize:11,fontWeight:700,color:D.red,
+textTransform:“uppercase”,letterSpacing:1}}>
+Missed Sessions · {clients.length} clients
+</span>
+<span style={{fontSize:10,color:D.muted}}>Select all</span>
+</div>
+{clients.map((c,i) => {
+const isChurn = c.risk === “churn”;
+return (
+<div key={c.id} style={{
+display:“flex”, alignItems:“center”, gap:12,
+padding:“11px 14px”,
+borderBottom: i < clients.length-1 ? `1px solid ${D.border}` : “none”,
+background: selected.has(c.id) ? “rgba(255,67,58,0.06)” : “transparent”,
+transition:“background .1s”,
+}}>
+<CB checked={selected.has(c.id)} onChange={v=>onSelect(c.id,v)} color={D.red}/>
+<div style={{flex:1}}>
+<div style={{fontSize:13,fontWeight:600,color:D.white}}>{c.name}</div>
+<div style={{fontSize:11,color:D.muted,marginTop:1}}>
+{c.days} days inactive
+</div>
+</div>
+<div style={{
+background: isChurn ? `${D.red}18` : `${D.orange}18`,
+border:`1px solid ${isChurn ? D.red+"30" : D.orange+"30"}`,
+borderRadius:20, padding:“2px 8px”,
+fontSize:9,fontWeight:700,
+color: isChurn ? D.red : D.orange,
+letterSpacing:.8,
+}}>{isChurn ? “CHURN RISK” : “WATCH”}</div>
+</div>
+);
+})}
+</div>
+);
+}
+
+/* ─── NEVER STARTED GROUP ────────────────────────────────────── */
+function NeverStartedGroup({clients, selected, onSelect, onSelectAll}) {
+const allSelected = clients.every(c => selected.has(c.id));
+const [showAll, setShowAll] = useState(false);
+const visible = showAll ? clients : clients.slice(0,5);
+return (
+<div style={{
+background:D.card, border:`1px solid ${D.border}`,
+borderLeft:`3px solid ${D.orange}`, borderRadius:16, overflow:“hidden”,
+marginTop:10,
+}}>
+<div style={{
+padding:“12px 14px”, borderBottom:`1px solid ${D.border}`,
+display:“flex”, alignItems:“center”, gap:10,
+background:“rgba(255,159,10,0.04)”,
+}}>
+<CB checked={allSelected} onChange={()=>onSelectAll(clients,!allSelected)} color={D.orange}/>
+<span style={{flex:1,fontSize:11,fontWeight:700,color:D.orange,
+textTransform:“uppercase”,letterSpacing:1}}>
+Never Started · {clients.length} clients
+</span>
+<span style={{fontSize:10,color:D.muted}}>Select all</span>
+</div>
+{visible.map((c,i) => (
+<div key={c.id} style={{
+display:“flex”, alignItems:“center”, gap:12,
+padding:“11px 14px”,
+borderBottom: i < visible.length-1 ? `1px solid ${D.border}` : “none”,
+background: selected.has(c.id) ? “rgba(255,159,10,0.06)” : “transparent”,
+}}>
+<CB checked={selected.has(c.id)} onChange={v=>onSelect(c.id,v)} color={D.orange}/>
+<span style={{flex:1,fontSize:13,fontWeight:600,color:D.white}}>{c.name}</span>
+<span style={{fontSize:10,color:D.muted}}>Never logged in</span>
+</div>
+))}
+{!showAll && clients.length > 5 && (
+<button onClick={()=>setShowAll(true)} style={{
+width:“100%”, background:“rgba(255,159,10,0.04)”,
+border:“none”, borderTop:`1px solid ${D.border}`,
+padding:“11px”, cursor:“pointer”,
+fontSize:12,fontWeight:700,color:D.orange,
+}}>
++ {clients.length-5} more — tap to expand
+</button>
+)}
+</div>
+);
+}
+
+/* ─── LOW READINESS GROUP ────────────────────────────────────── */
+function ReadinessGroup({clients, selected, onSelect, onSelectAll}) {
+const allSelected = clients.every(c => selected.has(c.id));
+return (
+<div style={{
+background:D.card, border:`1px solid ${D.border}`,
+borderLeft:`3px solid ${D.purple}`, borderRadius:16, overflow:“hidden”,
+marginTop:10,
+}}>
+<div style={{
+padding:“12px 14px”, borderBottom:`1px solid ${D.border}`,
+display:“flex”, alignItems:“center”, gap:10,
+background:“rgba(191,90,242,0.04)”,
+}}>
+<CB checked={allSelected} onChange={()=>onSelectAll(clients,!allSelected)} color={D.purple}/>
+<span style={{flex:1,fontSize:11,fontWeight:700,color:D.purple,
+textTransform:“uppercase”,letterSpacing:1}}>
+Low Readiness · {clients.length} clients
+</span>
+<span style={{fontSize:10,color:D.muted}}>Select all</span>
+</div>
+{clients.map((c,i) => (
+<div key={c.id} style={{
+display:“flex”, alignItems:“center”, gap:12,
+padding:“11px 14px”,
+borderBottom: i < clients.length-1 ? `1px solid ${D.border}` : “none”,
+background: selected.has(c.id) ? “rgba(191,90,242,0.06)” : “transparent”,
+}}>
+<CB checked={selected.has(c.id)} onChange={v=>onSelect(c.id,v)} color={D.purple}/>
+<div style={{flex:1}}>
+<div style={{fontSize:13,fontWeight:600,color:D.white}}>{c.name}</div>
+<div style={{fontSize:11,color:D.muted,marginTop:1}}>
+Score {c.score}/100 · {c.days}d below threshold
+</div>
+</div>
+<div style={{
+background:`${D.purple}18`, border:`1px solid ${D.purple}28`,
+borderRadius:20, padding:“2px 8px”,
+fontSize:9,fontWeight:700,color:D.purple, letterSpacing:.8,
+}}>DELOAD</div>
+</div>
+))}
+</div>
+);
+}
+
+/* ─── APPROVAL CARD ──────────────────────────────────────────── */
+function ApprovalCard({a, selected, onSelect}) {
+return (
+<div style={{
+background:D.card, border:`1px solid ${D.border}`,
+borderLeft:`3px solid ${D.volt}`, borderRadius:16, overflow:“hidden”,
+marginBottom:10,
+}}>
+<div style={{padding:“14px 16px”}}>
+<div style={{display:“flex”,alignItems:“flex-start”,gap:10,marginBottom:10}}>
+<CB checked={selected.has(a.id)} onChange={v=>onSelect(a.id,v)} color={D.volt}/>
+<div style={{flex:1}}>
+<div style={{display:“flex”,justifyContent:“space-between”,alignItems:“center”}}>
+<span style={{fontSize:14,fontWeight:700,color:D.white}}>{a.name}</span>
+<div style={{
+background:`${D.volt}14`, border:`1px solid ${D.volt}28`,
+borderRadius:20, padding:“2px 9px”,
+fontSize:9,fontWeight:700,color:D.volt,
+}}>{a.conf}% conf.</div>
+</div>
+<div style={{fontSize:11,color:D.muted,marginTop:1}}>{a.lift}</div>
+</div>
+</div>
+<div style={{
+display:“flex”, alignItems:“center”, gap:10, marginBottom:12,
+background:”#0d0d0d”, borderRadius:10, padding:“9px 14px”,
+}}>
+<span style={{fontFamily:D.disp,fontSize:20,color:D.muted}}>{a.from}</span>
+<Ico d="M5 12h14M12 5l7 7-7 7" size={16} color={D.volt}/>
+<span style={{fontFamily:D.disp,fontSize:20,color:D.volt}}>{a.to}</span>
+<span style={{fontSize:11,color:D.muted,marginLeft:“auto”}}>{a.rpe}</span>
+</div>
+<div style={{display:“flex”,gap:8}}>
+<button style={{
+flex:1, background:D.volt, border:“none”, borderRadius:10,
+padding:“9px”, cursor:“pointer”,
+fontFamily:D.disp, fontSize:14, letterSpacing:1, color:D.bg,
+}}>APPROVE + PUSH</button>
+<button style={{
+background:“transparent”, border:`1px solid ${D.border2}`,
+borderRadius:10, padding:“9px 14px”, cursor:“pointer”,
+fontSize:11, fontWeight:700, color:D.muted,
+}}>SKIP</button>
+</div>
+</div>
+</div>
+);
+}
+
+/* ─── COMMAND CENTER ─────────────────────────────────────────── */
+function CommandCenter() {
+const [selected, setSelected] = useState(new Set());
+const [briefOpen, setBriefOpen] = useState(false);
+const [toastMsg, setToastMsg] = useState(null);
+
+const toggle = useCallback((id, val) => {
+setSelected(prev => {
+const next = new Set(prev);
+val ? next.add(id) : next.delete(id);
+return next;
+});
+}, []);
+
+const selectAll = useCallback((group, val) => {
+setSelected(prev => {
+const next = new Set(prev);
+group.forEach(c => val ? next.add(c.id) : next.delete(c.id));
+return next;
+});
+}, []);
+
+const bulkAction = (label) => {
+setToastMsg(`${label} sent to ${selected.size} client${selected.size>1?"s":""}`);
+setSelected(new Set());
+setTimeout(() => setToastMsg(null), 2800);
+};
+
+const allAlertClients = […MISSED, …NEVER_STARTED, …LOW_READINESS];
+const allApprovalIds = APPROVALS.map(a=>a.id);
+
+return (
+<div style={{paddingBottom:100}}>
+
+```
+  {/* ── Week Strip ── */}
+  <div style={{
+    background:D.card, borderBottom:`1px solid ${D.border}`,
+    padding:"48px 20px 16px",
+  }}>
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:14}}>
+      <div>
+        <div style={{fontSize:10,fontWeight:700,color:D.muted,
+          textTransform:"uppercase",letterSpacing:1.5}}>Sunday, Apr 26</div>
+        <div style={{fontFamily:D.disp,fontSize:34,color:D.white,letterSpacing:1,lineHeight:1,marginTop:3}}>
+          Command <span style={{color:D.volt}}>Center</span>
+        </div>
+      </div>
+      <div style={{display:"flex",flexDirection:"column",gap:5,alignItems:"flex-end",marginTop:4}}>
+        <div style={{
+          background:`${D.volt}14`, border:`1px solid ${D.volt}28`,
+          borderRadius:20, padding:"3px 11px",
+          fontSize:9,fontWeight:700,color:D.volt,letterSpacing:.8,
+        }}>60 ACTIVE</div>
+        <div style={{
+          background:`${D.red}14`, border:`1px solid ${D.red}28`,
+          borderRadius:20, padding:"3px 11px",
+          fontSize:9,fontWeight:700,color:D.red,letterSpacing:.8,
+        }}>60 AT-RISK</div>
+      </div>
+    </div>
+
+    {/* Days + session counts */}
+    <div style={{display:"flex",justifyContent:"space-between"}}>
+      {WEEK.map(w => {
+        const isToday = w.today;
+        const barH = w.sessions ? Math.max(3, Math.round((w.sessions/10)*20)) : 0;
+        return (
+          <div key={w.d} style={{display:"flex",flexDirection:"column",alignItems:"center",gap:5}}>
+            <span style={{fontSize:10,fontWeight:700,textTransform:"uppercase",
+              letterSpacing:.8, color:isToday?D.volt:D.muted}}>{w.d}</span>
+            <div style={{
+              width:33,height:33,borderRadius:10,
+              background:isToday?D.volt:"transparent",
+              border:`1.5px solid ${isToday?D.volt:D.border2}`,
+              display:"flex",alignItems:"center",justifyContent:"center",
+              boxShadow:isToday?`0 0 14px ${D.volt}50`:"none",
+            }}>
+              <span style={{fontSize:12,fontWeight:700,color:isToday?D.bg:D.muted}}>{w.n}</span>
+            </div>
+            {/* mini bar */}
+            <div style={{
+              width:3, height:20, borderRadius:2,
+              background:D.dim, overflow:"hidden",
+              display:"flex", alignItems:"flex-end",
+            }}>
+              <div style={{
+                width:"100%", height:barH,
+                background:isToday?D.volt:D.muted,
+                borderRadius:2, transition:"height 1s ease",
+              }}/>
+            </div>
+            <span style={{fontSize:9,fontWeight:700,
+              color:isToday?D.volt:D.muted}}>{w.off?"—":w.sessions}</span>
+          </div>
+        );
+      })}
+    </div>
+    <div style={{marginTop:8,fontSize:10,color:"#333",textAlign:"center",fontWeight:500}}>
+      sessions per day
+    </div>
+  </div>
+
+  <div style={{padding:"14px 20px 0"}}>
+
+    {/* ── Business stats ── */}
+    <div style={{display:"flex",gap:8,marginBottom:16}}>
+      {[
+        {val:"$12,400", label:"MRR",           color:D.green},
+        {val:"37",      label:"Trained Today",  color:D.white},
+        {val:"8",       label:"Sessions Left",  color:D.volt},
+        {val:"91%",     label:"30-Day Retention",color:D.white},
+      ].map(s=>(
+        <div key={s.label} style={{
+          flex:1, background:D.card, border:`1px solid ${D.border}`,
+          borderRadius:14, padding:"12px 10px", position:"relative", overflow:"hidden",
+        }}>
+          {s.color===D.green&&<div style={{position:"absolute",top:0,left:0,right:0,height:2,background:`linear-gradient(90deg,${D.green}80,transparent)`}}/>}
+          <div style={{fontFamily:D.disp,fontSize:20,color:s.color,lineHeight:1,marginBottom:3}}>{s.val}</div>
+          <div style={{fontSize:8,fontWeight:700,color:D.muted,
+            textTransform:"uppercase",letterSpacing:.8,lineHeight:1.3}}>{s.label}</div>
+        </div>
+      ))}
+    </div>
+
+    {/* ── AI Morning Briefing ── */}
+    <div style={{
+      background:"linear-gradient(135deg,#0f1400,#0a0f00)",
+      border:`1px solid ${D.volt}22`, borderRadius:18, marginBottom:16, overflow:"hidden",
+    }}>
+      <div onClick={()=>setBriefOpen(!briefOpen)} style={{
+        padding:"13px 16px", display:"flex", alignItems:"center",
+        justifyContent:"space-between", cursor:"pointer",
+      }}>
+        <div style={{display:"flex",alignItems:"center",gap:9}}>
+          <div style={{
+            width:28,height:28,borderRadius:8,
+            background:`${D.volt}14`,border:`1px solid ${D.volt}28`,
+            display:"flex",alignItems:"center",justifyContent:"center",
+          }}>
+            <Ico d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" size={13} color={D.volt}/>
+          </div>
+          <div>
+            <div style={{fontSize:10,fontWeight:700,color:D.volt,
+              textTransform:"uppercase",letterSpacing:1.3}}>VOLT AI · Morning Briefing</div>
+            {!briefOpen && (
+              <div style={{fontSize:11,color:D.muted,marginTop:1}}>
+                60 at-risk · 3 actions today · tap to expand
+              </div>
+            )}
+          </div>
+        </div>
+        <div style={{display:"flex",alignItems:"center",gap:8}}>
+          <button onClick={e=>{e.stopPropagation();}} style={{
+            background:`${D.volt}14`,border:`1px solid ${D.volt}28`,
+            borderRadius:8,padding:"5px 10px",cursor:"pointer",
+            fontSize:10,fontWeight:700,color:D.volt,
+          }}>Refresh</button>
+          <Chevron open={briefOpen} color={D.muted}/>
+        </div>
+      </div>
+      {briefOpen && (
+        <div style={{padding:"0 16px 16px",borderTop:`1px solid ${D.volt}14`}}>
+          <div style={{fontSize:13,color:D.off,lineHeight:1.65,marginBottom:14,marginTop:12}}>
+            <span style={{color:D.red,fontWeight:700}}>60 clients need attention</span> — 16 never logged a session, 8 missed 9+ days, 4 in low-readiness. Revenue risk is high without outreach today.
+          </div>
+          {[
+            {n:1, text:"Send reactivation texts to Olivia, Casey, and all 16 never-started clients — one ask: 10–15 min intro session today."},
+            {n:2, text:"Check in with 8 missed-session clients (9+ days). Goal: confirm next session before end of day."},
+            {n:3, text:"Deload Marcus, Priya, Devon, and Keisha this week — all below readiness threshold 3+ days."},
+          ].map(a=>(
+            <div key={a.n} style={{display:"flex",gap:10,alignItems:"flex-start",marginBottom:10}}>
+              <div style={{
+                width:22,height:22,borderRadius:6,flexShrink:0,
+                background:`${D.volt}18`,border:`1px solid ${D.volt}30`,
+                display:"flex",alignItems:"center",justifyContent:"center",marginTop:1,
+              }}>
+                <span style={{fontFamily:D.disp,fontSize:13,color:D.volt}}>{a.n}</span>
+              </div>
+              <span style={{fontSize:12,color:D.muted,lineHeight:1.6}}>{a.text}</span>
+            </div>
+          ))}
+          <button style={{
+            width:"100%", marginTop:4,
+            background:D.volt, border:"none", borderRadius:12,
+            padding:"11px", cursor:"pointer",
+            fontFamily:D.disp, fontSize:16, letterSpacing:1.5, color:D.bg,
+          }}>SEND ALL REACTIVATION TEXTS</button>
+        </div>
+      )}
+    </div>
+
+    {/* ── AUTO-REGULATION ALERTS ── */}
+    <Section
+      label="Auto-Regulation Alerts"
+      icon="M22 12h-4l-3 9L9 3l-3 9H2"
+      count={MISSED.length + NEVER_STARTED.length + LOW_READINESS.length}
+      accent={D.red}
+      action={() => selectAll(allAlertClients, true)}
+      actionLabel="Select All"
+    >
+      <MissedGroup
+        clients={MISSED} selected={selected}
+        onSelect={toggle} onSelectAll={selectAll}/>
+      <NeverStartedGroup
+        clients={NEVER_STARTED} selected={selected}
+        onSelect={toggle} onSelectAll={selectAll}/>
+      <ReadinessGroup
+        clients={LOW_READINESS} selected={selected}
+        onSelect={toggle} onSelectAll={selectAll}/>
+    </Section>
+
+    {/* ── PENDING AI APPROVALS ── */}
+    <Section
+      label="Pending AI Approvals"
+      icon="M13 2L3 14h9l-1 8 10-12h-9l1-8z"
+      count={APPROVALS.length}
+      accent={D.volt}
+      action={() => {
+        setSelected(prev => {
+          const next = new Set(prev);
+          APPROVALS.forEach(a => next.add(a.id));
+          return next;
+        });
+      }}
+      actionLabel="Approve All"
+      defaultOpen={true}
+    >
+      {APPROVALS.map(a => (
+        <ApprovalCard key={a.id} a={a} selected={selected} onSelect={toggle}/>
+      ))}
+    </Section>
+
+    {/* ── QUICK ACTIONS ── */}
+    <Section
+      label="Quick Actions"
+      icon="M13 10V3L4 14h7v7l9-11h-7z"
+      accent={D.muted}
+    >
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+        {[
+          {label:"Send Broadcast",   color:D.purple, sub:"Message all clients",     icon:"M22 3L9.218 10.083M11.698 20.334L22 3.001H2l4.5 7.667"},
+          {label:"Scan Progressions",color:D.volt,   sub:"Find overload candidates", icon:"M13 2L3 14h9l-1 8 10-12h-9l1-8z"},
+          {label:"Form Audit",       color:D.blue,   sub:"Review pending videos",    icon:"M15 10l4.553-2.069A1 1 0 0 1 21 8.845v6.31a1 1 0 0 1-1.447.894L15 14M3 8a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8z"},
+          {label:"Add Client",       color:D.green,  sub:"Start onboarding flow",    icon:"M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2 M12 7a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M19 8v6M22 11h-6"},
+        ].map(qa=>(
+          <button key={qa.label} style={{
+            background:D.card, border:`1px solid ${D.border}`, borderRadius:14,
+            padding:"14px", cursor:"pointer", textAlign:"left",
+          }}>
+            <div style={{
+              width:32,height:32,borderRadius:9,marginBottom:10,
+              background:`${qa.color}14`,border:`1px solid ${qa.color}28`,
+              display:"flex",alignItems:"center",justifyContent:"center",
+            }}>
+              <Ico d={qa.icon} size={15} color={qa.color}/>
+            </div>
+            <div style={{fontSize:12,fontWeight:700,color:qa.color,marginBottom:3}}>{qa.label}</div>
+            <div style={{fontSize:10,color:D.muted}}>{qa.sub}</div>
+          </button>
+        ))}
+      </div>
+    </Section>
+
+  </div>
+
+  {/* ── BULK ACTION BAR ── */}
+  <BulkBar
+    count={selected.size}
+    onMessage={()=>bulkAction("Message")}
+    onSnooze={()=>bulkAction("Snooze")}
+    onResolve={()=>bulkAction("Resolved")}
+    onClear={()=>setSelected(new Set())}
+  />
+
+  {/* ── TOAST ── */}
+  {toastMsg && (
+    <div style={{
+      position:"fixed", bottom:140, left:"50%", transform:"translateX(-50%)",
+      background:D.volt, borderRadius:20, padding:"10px 20px",
+      fontFamily:D.sans, fontSize:13, fontWeight:700, color:D.bg,
+      zIndex:300, whiteSpace:"nowrap",
+      animation:"riseUp .2s ease",
+    }}>{toastMsg}</div>
+  )}
+</div>
+```
+
+);
+}
+
+/* ─── APP SHELL ──────────────────────────────────────────────── */
+export default function VoltTrainer() {
+const [screen, setScreen] = useState(“command”);
+const [on, setOn] = useState(false);
+useEffect(()=>{ requestAnimationFrame(()=>setOn(true)); },[]);
+
+const NAV = [
+{id:“command”, label:“Center”, icon:“M13 2L3 14h9l-1 8 10-12h-9l1-8z”},
+{id:“roster”,  label:“Roster”, icon:“M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2 M23 21v-2a4 4 0 0 1 0-7.93 M16 3.13a4 4 0 0 1 0 7.75”},
+{id:“triage”,  label:“Triage”, icon:“M22 12h-4l-3 9L9 3l-3 9H2”},
+{id:“cast”,    label:“Cast”,   icon:“M22 3L9.218 10.083M11.698 20.334L22 3.001H2l4.5 7.667”},
+{id:“form”,    label:“Form”,   icon:“M15 10l4.553-2.069A1 1 0 0 1 21 8.845v6.31a1 1 0 0 1-1.447.894L15 14M3 8a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8z”},
+];
+
+return (
+<>
+<style>{`@import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:wght@400;500;600;700&display=swap'); *{box-sizing:border-box;margin:0;padding:0;} body{background:${D.bg};} ::-webkit-scrollbar{display:none;} button:active{transform:scale(.97);transition:transform .1s;} @keyframes riseUp{from{opacity:0;transform:translateX(-50%) translateY(10px);}to{opacity:1;transform:translateX(-50%) translateY(0);}}`}</style>
+
+```
+  <div style={{
+    maxWidth:430, margin:"0 auto", minHeight:"100vh",
+    background:D.bg, fontFamily:D.sans, color:D.white,
+    opacity:on?1:0, transition:"opacity .4s ease",
+  }}>
+    {/* Fixed header */}
+    <div style={{
+      position:"fixed",top:0,left:"50%",transform:"translateX(-50%)",
+      width:"100%",maxWidth:430,zIndex:100,
+      background:`${D.bg}ec`,backdropFilter:"blur(14px)",
+      borderBottom:`1px solid ${D.border}`,
+      padding:"10px 20px",
+      display:"flex",alignItems:"center",justifyContent:"space-between",
+    }}>
+      <div style={{display:"flex",alignItems:"center",gap:12}}>
+        <div style={{
+          width:32,height:32,borderRadius:9,
+          border:`1px solid ${D.border2}`,
+          display:"flex",alignItems:"center",justifyContent:"center",
+        }}>
+          <Ico d="M3 12h18M3 6h18M3 18h18" size={14}/>
+        </div>
+        <div>
+          <div style={{fontSize:13,fontWeight:700,color:D.white}}>Volt Test Coach</div>
+          <div style={{fontSize:9,fontWeight:700,color:D.muted,
+            textTransform:"uppercase",letterSpacing:1.2}}>Coach</div>
+        </div>
+      </div>
+      <div style={{
+        width:34,height:34,borderRadius:"50%",
+        border:`1.5px solid ${D.border2}`,
+        display:"flex",alignItems:"center",justifyContent:"center",
+      }}>
+        <Ico d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"/>
+      </div>
+    </div>
+
+    {/* Content */}
+    <div style={{overflowY:"auto",paddingTop:54,paddingBottom:76}}>
+      {screen==="command" && <CommandCenter/>}
+      {screen!=="command" && (
+        <div style={{padding:"80px 20px",textAlign:"center"}}>
+          <div style={{fontFamily:D.disp,fontSize:32,color:D.white,letterSpacing:1}}>
+            {screen.toUpperCase()}
+          </div>
+          <div style={{fontSize:13,color:D.muted,marginTop:8}}>Coming soon.</div>
+        </div>
+      )}
+    </div>
+
+    {/* Bottom nav */}
+    <div style={{
+      display:"flex", borderTop:`1px solid ${D.border}`,
+      padding:"10px 0 26px", background:D.bg,
+      position:"fixed", bottom:0,
+      left:"50%",transform:"translateX(-50%)",
+      width:"100%",maxWidth:430,zIndex:50,
+    }}>
+      {NAV.map(t=>(
+        <button key={t.id} onClick={()=>setScreen(t.id)} style={{
+          flex:1,display:"flex",flexDirection:"column",
+          alignItems:"center",gap:4,cursor:"pointer",
+          background:"none",border:"none",padding:"4px 0",
+        }}>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none"
+            stroke={t.id===screen?D.volt:D.muted}
+            strokeWidth={t.id===screen?2:1.6}
+            strokeLinecap="round" strokeLinejoin="round">
+            <path d={t.icon}/>
+          </svg>
+          <span style={{
+            fontFamily:D.sans,fontSize:10,fontWeight:700,
+            color:t.id===screen?D.volt:D.muted,
+            textTransform:"uppercase",letterSpacing:.8,
+          }}>{t.label}</span>
+        </button>
+      ))}
+    </div>
+  </div>
+</>
+```
+
+);
+}
