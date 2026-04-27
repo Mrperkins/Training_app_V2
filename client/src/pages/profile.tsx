@@ -1676,6 +1676,9 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
         </div>
 
       <div style={{ padding: "20px 20px 96px", display: "flex", flexDirection: "column", gap: 20 }}>
+      {profile.pathway && PATHWAYS[profile.pathway] && (
+        <PathwayExplainerPanel pathway={profile.pathway} />
+      )}
       <div
         data-testid="card-personal-info"
         style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.volt}`, padding: 16 }}
@@ -2037,6 +2040,199 @@ function ProfileHeroKpi({
       >
         {sub}
       </div>
+    </div>
+  );
+}
+
+// ─── Pathway explainer — shows what the user's chosen pathway changes ──
+// Always-on summary line plus an expandable section with clinical context.
+// Surfaces contraindications + red-flag keywords so the athlete understands
+// why some exercises and programs are flagged across the rest of the app.
+function PathwayExplainerPanel({ pathway }: { pathway: PathwayKey }) {
+  const def = PATHWAYS[pathway];
+  const [expanded, setExpanded] = useState(false);
+  if (!def) return null;
+  const headlineColor = def.color;
+  return (
+    <div
+      data-testid="panel-pathway-explainer"
+      style={{
+        background: C.ink2,
+        border: `1px solid ${C.seam}`,
+        borderLeft: `2px solid ${headlineColor}`,
+        padding: 16,
+        display: "flex",
+        flexDirection: "column",
+        gap: 10,
+      }}
+    >
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+        <div style={{ minWidth: 0 }}>
+          <div
+            style={{
+              fontSize: 9,
+              fontWeight: 700,
+              letterSpacing: 1.5,
+              textTransform: "uppercase",
+              color: C.t4,
+              fontFamily: "'DM Sans',sans-serif",
+              marginBottom: 4,
+            }}
+          >
+            Your pathway · what this changes
+          </div>
+          <div
+            data-testid="text-pathway-explainer-label"
+            style={{
+              fontFamily: "'Rajdhani',sans-serif",
+              fontSize: 22,
+              fontWeight: 700,
+              color: headlineColor,
+              lineHeight: 1.05,
+              textTransform: "uppercase",
+              letterSpacing: 0.5,
+            }}
+          >
+            {def.label}
+            {def.badge && (
+              <span
+                style={{
+                  marginLeft: 8,
+                  background: tint(headlineColor, 14),
+                  color: headlineColor,
+                  padding: "2px 7px",
+                  fontSize: 9,
+                  fontWeight: 700,
+                  letterSpacing: 1.2,
+                  fontFamily: "'DM Sans',sans-serif",
+                  verticalAlign: "middle",
+                }}
+                data-testid="badge-pathway-clinical"
+              >
+                {def.badge}
+              </span>
+            )}
+          </div>
+          <div
+            data-testid="text-pathway-tagline"
+            style={{
+              color: C.t2,
+              fontSize: 12,
+              marginTop: 4,
+              fontFamily: "'DM Sans',sans-serif",
+              lineHeight: 1.4,
+            }}
+          >
+            {def.tagline}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setExpanded(v => !v)}
+          aria-expanded={expanded}
+          data-testid="button-toggle-pathway-explainer"
+          style={{
+            background: tint(headlineColor, 10),
+            border: `1px solid ${tint(headlineColor, 28)}`,
+            color: headlineColor,
+            fontSize: 10,
+            fontWeight: 700,
+            letterSpacing: 1,
+            textTransform: "uppercase",
+            padding: "6px 10px",
+            cursor: "pointer",
+            fontFamily: "'DM Sans',sans-serif",
+            flexShrink: 0,
+          }}
+        >
+          {expanded ? "Hide" : "Details"}
+        </button>
+      </div>
+
+      {expanded && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: 4 }}>
+          <div>
+            <VLabel>How it adapts your training</VLabel>
+            <div
+              data-testid="text-pathway-description"
+              style={{ color: C.t2, fontSize: 12.5, marginTop: 4, lineHeight: 1.5, fontFamily: "'DM Sans',sans-serif" }}
+            >
+              {def.description}
+            </div>
+          </div>
+          <div>
+            <VLabel>Ideal for</VLabel>
+            <div
+              data-testid="text-pathway-ideal-for"
+              style={{ color: C.t3, fontSize: 12.5, marginTop: 4, lineHeight: 1.5, fontFamily: "'DM Sans',sans-serif" }}
+            >
+              {def.idealFor}
+            </div>
+          </div>
+          {def.contraindications.length > 0 && (
+            <div>
+              <VLabel>Contraindicated movements</VLabel>
+              <div
+                data-testid="list-pathway-contraindications"
+                style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}
+              >
+                {def.contraindications.map((c, i) => (
+                  <span
+                    key={i}
+                    data-testid={`chip-contraindication-${i}`}
+                    style={{
+                      background: tint(C.amber, 10),
+                      border: `1px solid ${tint(C.amber, 28)}`,
+                      color: C.amber,
+                      fontSize: 10.5,
+                      fontWeight: 600,
+                      padding: "4px 9px",
+                      letterSpacing: 0.2,
+                      fontFamily: "'DM Sans',sans-serif",
+                    }}
+                  >
+                    {c}
+                  </span>
+                ))}
+              </div>
+              <div style={{ color: C.t4, fontSize: 10.5, marginTop: 6, fontFamily: "'DM Sans',sans-serif", lineHeight: 1.4 }}>
+                Movements containing these patterns are flagged across the exercise library and in-workout view.
+              </div>
+            </div>
+          )}
+          {def.redFlags.length > 0 && (
+            <div>
+              <VLabel>Red-flag symptoms — stop and contact your coach</VLabel>
+              <div
+                data-testid="list-pathway-redflags"
+                style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}
+              >
+                {def.redFlags.map((rf, i) => (
+                  <span
+                    key={i}
+                    data-testid={`chip-redflag-${i}`}
+                    style={{
+                      background: tint(C.crimson, 10),
+                      border: `1px solid ${tint(C.crimson, 28)}`,
+                      color: C.crimson,
+                      fontSize: 10.5,
+                      fontWeight: 600,
+                      padding: "4px 9px",
+                      letterSpacing: 0.2,
+                      fontFamily: "'DM Sans',sans-serif",
+                    }}
+                  >
+                    {rf}
+                  </span>
+                ))}
+              </div>
+              <div style={{ color: C.t4, fontSize: 10.5, marginTop: 6, fontFamily: "'DM Sans',sans-serif", lineHeight: 1.4 }}>
+                Reporting any of these in your morning check-in switches today's session to active rest and notifies your coach.
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

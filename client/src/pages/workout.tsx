@@ -8,8 +8,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useLocation } from "wouter";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import type { ProgramWorkout, ProgramExercise, Exercise, SetLog, ExerciseSwap } from "@shared/schema";
-import { ADAPTED_SESSION_LABELS, type AdaptedSessionType } from "@shared/pathways";
+import type { ProgramWorkout, ProgramExercise, Exercise, SetLog, ExerciseSwap, UserProfile } from "@shared/schema";
+import { ADAPTED_SESSION_LABELS, type AdaptedSessionType, PATHWAYS, type PathwayKey, exerciseConflictsWithPathway } from "@shared/pathways";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { CelebrateBurst } from "@/components/celebrate-burst";
@@ -128,14 +128,35 @@ function ConfettiEffect() {
   );
 }
 
-function ExerciseSwapDialog({ currentExercise, exercises, onSwap, isSwapped, onReset }: {
+function ExerciseSwapDialog({
+  currentExercise,
+  exercises,
+  onSwap,
+  isSwapped,
+  onReset,
+  open: controlledOpen,
+  onOpenChange: controlledOnOpenChange,
+  hideTrigger,
+}: {
   currentExercise: Exercise;
   exercises: Exercise[];
   onSwap: (newExerciseId: number, reason?: string) => void;
   isSwapped?: boolean;
   onReset?: () => void;
+  // Optional controlled open — when present, allows other CTAs (e.g. the
+  // pathway "find a safer alternative" banner) to open the same dialog
+  // without rendering a duplicate trigger button.
+  open?: boolean;
+  onOpenChange?: (v: boolean) => void;
+  hideTrigger?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const isControlled = controlledOpen !== undefined;
+  const open = isControlled ? controlledOpen : internalOpen;
+  const setOpen = (v: boolean) => {
+    if (isControlled) controlledOnOpenChange?.(v);
+    else setInternalOpen(v);
+  };
   const [searchQuery, setSearchQuery] = useState("");
 
   const recommendedNames = currentExercise.alternatives || [];
@@ -155,32 +176,34 @@ function ExerciseSwapDialog({ currentExercise, exercises, onSwap, isSwapped, onR
 
   return (
     <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) setSearchQuery(""); }}>
-      <div className="flex gap-1">
-        <DialogTrigger asChild>
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-8 text-xs gap-1.5"
-            style={isSwapped ? { borderColor: tint(C.sapphire, 50), color: C.sapphire } : undefined}
-            data-testid="button-swap-exercise"
-          >
-            <Ic n="refresh" sz={14} />
-            {isSwapped ? "Swapped" : "Swap"}
-          </Button>
-        </DialogTrigger>
-        {isSwapped && onReset && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-8 text-xs gap-1 text-muted-foreground hover:text-foreground"
-            onClick={onReset}
-            data-testid="button-reset-swap"
-          >
-            <Ic n="refresh" sz={12} />
-            Reset
-          </Button>
-        )}
-      </div>
+      {!hideTrigger && (
+        <div className="flex gap-1">
+          <DialogTrigger asChild>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 text-xs gap-1.5"
+              style={isSwapped ? { borderColor: tint(C.sapphire, 50), color: C.sapphire } : undefined}
+              data-testid="button-swap-exercise"
+            >
+              <Ic n="refresh" sz={14} />
+              {isSwapped ? "Swapped" : "Swap"}
+            </Button>
+          </DialogTrigger>
+          {isSwapped && onReset && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 text-xs gap-1 text-muted-foreground hover:text-foreground"
+              onClick={onReset}
+              data-testid="button-reset-swap"
+            >
+              <Ic n="refresh" sz={12} />
+              Reset
+            </Button>
+          )}
+        </div>
+      )}
       <DialogContent className="max-h-[80vh] overflow-y-auto" data-testid="dialog-swap-exercise">
         <DialogHeader>
           <DialogTitle>Swap Exercise</DialogTitle>
@@ -587,6 +610,9 @@ export default function Workout() {
   const endedEarlyRef = useRef(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [latestInsight, setLatestInsight] = useState<string>("");
+  // Controls the swap dialog so the pathway-warning banner can open it
+  // alongside the existing swap button on the exercise header.
+  const [swapOpen, setSwapOpen] = useState(false);
   const voiceCoachRef = useRef(false);
 
   useEffect(() => {
@@ -619,6 +645,16 @@ export default function Workout() {
   const { data: exercises } = useQuery<Exercise[]>({
     queryKey: ["/api/exercises"],
   });
+
+  // User profile — surfaces a pathway-aware caution banner above the
+  // current exercise when its movement pattern conflicts with the
+  // athlete's pathway (rehab/postpartum). Independent of the swap dialog
+  // so the banner appears even before the athlete opens the swap menu.
+  const { data: workoutUserProfile } = useQuery<UserProfile | null>({
+    queryKey: ["/api/profile"],
+  });
+  const workoutPathway = (workoutUserProfile?.pathway || null) as PathwayKey | null;
+  const workoutPathwayDef = workoutPathway ? PATHWAYS[workoutPathway] : null;
 
   const exerciseMap = new Map<number, Exercise>();
   exercises?.forEach(e => exerciseMap.set(e.id, e));
@@ -1516,6 +1552,8 @@ export default function Workout() {
                     currentExercise={exerciseMap.get(currentPE.exerciseId) || currentExercise}
                     exercises={exercises}
                     isSwapped={!!exerciseSwaps[currentPE.id]}
+                    open={swapOpen}
+                    onOpenChange={setSwapOpen}
                     onSwap={(newExerciseId, reason) => {
                       swapMutation.mutate({
                         programExerciseId: currentPE.id,
@@ -1535,6 +1573,82 @@ export default function Workout() {
 
             {!focusMode && <PreviousPerformance exerciseId={currentPE.exerciseId} />}
           </div>
+
+          {!focusMode && workoutPathwayDef && (() => {
+            const conflict = workoutPathway
+              ? exerciseConflictsWithPathway(workoutPathway, currentExercise)
+              : null;
+            if (!conflict) return null;
+            return (
+              <div
+                data-testid="banner-pathway-warning"
+                className="mx-4 mt-2"
+                style={{
+                  background: tint(C.amber, 8),
+                  border: `1px solid ${tint(C.amber, 35)}`,
+                  borderLeft: `3px solid ${C.amber}`,
+                  borderRadius: 10,
+                  padding: "10px 12px",
+                  display: "flex",
+                  alignItems: "flex-start",
+                  gap: 10,
+                }}
+              >
+                <div style={{
+                  width: 22, height: 22, borderRadius: 6,
+                  background: tint(C.amber, 22), color: C.amber,
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  flexShrink: 0,
+                }}>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
+                    <line x1="12" y1="9" x2="12" y2="13" />
+                    <line x1="12" y1="17" x2="12.01" y2="17" />
+                  </svg>
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div
+                    data-testid="text-pathway-warning-title"
+                    style={{
+                      fontSize: 10, fontWeight: 800, color: C.amber,
+                      letterSpacing: 1.4, textTransform: "uppercase",
+                      fontFamily: "'DM Sans',sans-serif", marginBottom: 2,
+                    }}
+                  >
+                    Caution · {workoutPathwayDef.label}
+                  </div>
+                  <div
+                    data-testid="text-pathway-warning-body"
+                    style={{
+                      fontSize: 12, color: C.t2, lineHeight: 1.45,
+                      fontFamily: "'DM Sans',sans-serif",
+                    }}
+                  >
+                    This movement involves <span style={{ color: C.t1, fontWeight: 600 }}>{conflict}</span>, which is flagged for your pathway. If anything feels off, stop and pick a safer alternative.
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSwapOpen(true)}
+                    data-testid="button-find-safer-alternative"
+                    style={{
+                      marginTop: 8,
+                      background: C.amber, color: "#000",
+                      border: "none", borderRadius: 7,
+                      padding: "6px 11px",
+                      fontSize: 10, fontWeight: 800,
+                      letterSpacing: 1.2, textTransform: "uppercase",
+                      cursor: "pointer",
+                      fontFamily: "'DM Sans',sans-serif",
+                      display: "inline-flex", alignItems: "center", gap: 5,
+                    }}
+                  >
+                    <Ic n="refresh" sz={11} />
+                    Find a safer alternative
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
 
           {showRestTimer && (
             <div className="px-4">

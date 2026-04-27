@@ -210,3 +210,126 @@ export const ADAPTED_SESSION_LABELS: Record<AdaptedSessionType, string> = {
   mobility: "Mobility Flow",
   rest: "Active Rest",
 };
+
+// ── Pathway-aware exercise screening ────────────────────────────────
+//
+// Maps each clinical contraindication string to the exercise-name keywords
+// that typically trigger it. Used by the athlete UI (exercise library,
+// programs list, in-workout warnings) to surface a clear "caution" signal
+// when a movement conflicts with the user's pathway. Keep the keyword lists
+// narrow and biased toward true-positives — false positives erode trust.
+const PATHWAY_KEYWORD_MAP: Record<PathwayKey, Record<string, string[]>> = {
+  fatLoss: {},
+  hypertrophy: {},
+  recomp: {},
+  wedding: {},
+  rehab: {
+    "maximal lifts": ["1rm", "max effort", "heavy single", "max single"],
+    "ballistic plyometrics": [
+      "plyometric",
+      "depth jump",
+      "box jump",
+      "broad jump",
+      "bound",
+      "burpee",
+      "jump squat",
+    ],
+    "loaded spinal flexion": [
+      "sit-up",
+      "sit up",
+      "crunch",
+      "good morning",
+      "leg raise",
+      "v-up",
+      "v up",
+      "toes to bar",
+    ],
+  },
+  postpartum: {
+    "heavy axial loading": [
+      "back squat",
+      "front squat",
+      "barbell squat",
+      "deadlift",
+      "barbell row",
+      "overhead press",
+      "barbell press",
+      "clean",
+      "snatch",
+      "good morning",
+    ],
+    "high-impact jumping": [
+      "jump",
+      "plyometric",
+      "burpee",
+      "box jump",
+      "broad jump",
+      "bound",
+      "hop",
+    ],
+    "deep abdominal compression in first 12 weeks": [
+      "sit-up",
+      "sit up",
+      "crunch",
+      "v-up",
+      "v up",
+      "leg raise",
+      "hollow",
+      "toes to bar",
+      "hanging leg",
+    ],
+  },
+};
+
+/**
+ * Returns true if the supplied free-text mentions any keyword associated
+ * with one of the pathway's contraindications. Case-insensitive.
+ */
+export function pathwayMatchesText(
+  pathway: PathwayKey | null | undefined,
+  text: string | null | undefined,
+): boolean {
+  if (!pathway || !text) return false;
+  const map = PATHWAY_KEYWORD_MAP[pathway];
+  if (!map) return false;
+  const lower = text.toLowerCase();
+  for (const keywords of Object.values(map)) {
+    for (const kw of keywords) {
+      if (lower.includes(kw)) return true;
+    }
+  }
+  return false;
+}
+
+export interface ExerciseLike {
+  name?: string | null;
+  muscleGroup?: string | null;
+  description?: string | null;
+}
+
+/**
+ * Returns the matched contraindication phrase if the exercise's name,
+ * muscle group, or description contains a keyword associated with one
+ * of the pathway's contraindications. Returns null when no conflict.
+ */
+export function exerciseConflictsWithPathway(
+  pathway: PathwayKey | null | undefined,
+  exercise: ExerciseLike,
+): string | null {
+  if (!pathway) return null;
+  const map = PATHWAY_KEYWORD_MAP[pathway];
+  if (!map) return null;
+  const haystack = [
+    exercise.name || "",
+    exercise.muscleGroup || "",
+    exercise.description || "",
+  ]
+    .join(" ")
+    .toLowerCase();
+  for (const [contraindication, keywords] of Object.entries(map)) {
+    for (const kw of keywords) {
+      if (haystack.includes(kw)) return contraindication;
+    }
+  }
+  return null;
+}

@@ -4,8 +4,9 @@ import { useLocation } from "wouter";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import type { Exercise, SetLog } from "@shared/schema";
+import type { Exercise, SetLog, UserProfile } from "@shared/schema";
 import { C, Ic, Label, tint, Dots } from "@/lib/volt";
+import { PATHWAYS, type PathwayKey, exerciseConflictsWithPathway } from "@shared/pathways";
 import type { ReactNode } from "react";
 
 import imgChest from "@/assets/images/exercise-chest.webp";
@@ -411,12 +412,13 @@ function ExerciseHistory({ exerciseId }: { exerciseId: number }) {
 
 // ── Card grid item ────────────────────────────────────────────────────
 function ExerciseCard({
-  ex, onOpen, onToggleFav, isFav,
+  ex, onOpen, onToggleFav, isFav, contraindication,
 }: {
   ex: Exercise;
   onOpen: () => void;
   onToggleFav: () => void;
   isFav: boolean;
+  contraindication?: string | null;
 }) {
   const img = imageForExercise(ex);
   const muscleSlugStr = muscleSlug(ex.muscleGroup);
@@ -428,14 +430,19 @@ function ExerciseCard({
       style={{
         display: "block", textAlign: "left", padding: 0,
         borderRadius: 16, overflow: "hidden", cursor: "pointer",
-        background: C.ink2, border: `1px solid ${C.seam}`,
+        background: C.ink2,
+        border: contraindication
+          ? `1px solid ${tint(C.amber, 60)}`
+          : `1px solid ${C.seam}`,
         position: "relative",
       }}
     >
       <div
         style={{
           position: "absolute", top: 0, left: 0, right: 0, height: 2,
-          background: `linear-gradient(90deg, ${tint(C.volt, 35)}, transparent)`,
+          background: contraindication
+            ? `linear-gradient(90deg, ${tint(C.amber, 60)}, transparent)`
+            : `linear-gradient(90deg, ${tint(C.volt, 35)}, transparent)`,
           zIndex: 2,
         }}
       />
@@ -490,6 +497,30 @@ function ExerciseCard({
             background: "linear-gradient(transparent, rgba(17,17,17,0.96))",
           }}
         />
+        {contraindication && (
+          <div
+            data-testid={`badge-pathway-flag-${ex.id}`}
+            aria-label={`Caution: ${contraindication}`}
+            style={{
+              position: "absolute", bottom: 9, right: 9,
+              background: tint(C.amber, 30),
+              color: "#000",
+              borderRadius: 6, padding: "3px 6px",
+              fontSize: 8, fontWeight: 800,
+              textTransform: "uppercase", letterSpacing: 1,
+              fontFamily: "'DM Sans',sans-serif",
+              display: "flex", alignItems: "center", gap: 3,
+              zIndex: 2,
+            }}
+          >
+            <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
+              <line x1="12" y1="9" x2="12" y2="13" />
+              <line x1="12" y1="17" x2="12.01" y2="17" />
+            </svg>
+            Caution
+          </div>
+        )}
       </div>
       <div style={{ padding: "10px 12px 12px" }}>
         <div
@@ -1058,6 +1089,17 @@ export default function ExercisesPage() {
   const [selectedMuscle, setSelectedMuscle] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<number | null>(null);
   const [favs, setFavs] = useState<Set<number>>(() => loadFavs());
+  // Persisted "hide contraindicated" toggle — defaults ON for clinical
+  // pathways so first-paint of the library is already pathway-safe.
+  const [hideContraindicated, setHideContraindicated] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    const raw = window.localStorage.getItem("volt.exercises.hideContra");
+    return raw == null ? true : raw === "1";
+  });
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    window.localStorage.setItem("volt.exercises.hideContra", hideContraindicated ? "1" : "0");
+  }, [hideContraindicated]);
 
   const { data: exercises, isLoading } = useQuery<Exercise[]>({
     queryKey: ["/api/exercises"],
@@ -1067,12 +1109,34 @@ export default function ExercisesPage() {
     queryKey: ["/api/active-program"],
   });
 
+  // User pathway — drives the per-card caution chip and the "hide
+  // contraindicated" toggle. Empty pathway falls through as no-op.
+  const { data: userProfile } = useQuery<UserProfile | null>({
+    queryKey: ["/api/profile"],
+  });
+  const userPathway = (userProfile?.pathway || null) as PathwayKey | null;
+  const userPathwayDef = userPathway ? PATHWAYS[userPathway] : null;
+  const pathwayHasFlags = !!(userPathwayDef && userPathwayDef.contraindications.length > 0);
+
   const muscleGroups = useMemo(() => {
     if (!exercises) return [];
     return Array.from(
       new Set(exercises.map(e => muscleSlug(e.muscleGroup)))
     ).sort();
   }, [exercises]);
+
+  // Pre-compute the contraindication phrase for each exercise once per
+  // pathway change so the card grid doesn't repeat the keyword scan.
+  const conflictByExerciseId = useMemo(() => {
+    const map = new Map<number, string>();
+    if (!exercises || !userPathway) return map;
+    for (const ex of exercises) {
+      const conflict = exerciseConflictsWithPathway(userPathway, ex);
+      if (conflict) map.set(ex.id, conflict);
+    }
+    return map;
+  }, [exercises, userPathway]);
+  const cautionCount = conflictByExerciseId.size;
 
   const filtered = useMemo(() => {
     if (!exercises) return [];
@@ -1088,8 +1152,11 @@ export default function ExercisesPage() {
         e.equipment.toLowerCase().includes(q)
       );
     }
+    if (pathwayHasFlags && hideContraindicated) {
+      result = result.filter(e => !conflictByExerciseId.has(e.id));
+    }
     return result.slice().sort((a, b) => a.name.localeCompare(b.name));
-  }, [exercises, selectedMuscle, search]);
+  }, [exercises, selectedMuscle, search, pathwayHasFlags, hideContraindicated, conflictByExerciseId]);
 
   const activeExercise = useMemo(
     () => activeId != null ? (exercises?.find(e => e.id === activeId) ?? null) : null,
@@ -1336,7 +1403,11 @@ export default function ExercisesPage() {
           >
             <HeroKpi val={totalCount} sub="Total" color={C.volt} borderRight testId="kpi-total" />
             <HeroKpi val={filtered.length} sub="Showing" color={C.emerald} borderRight testId="kpi-filtered" />
-            <HeroKpi val={favCount} sub="Saved" color={C.amber} borderRight testId="kpi-saved" />
+            {pathwayHasFlags ? (
+              <HeroKpi val={cautionCount} sub="Caution" color={C.amber} borderRight testId="kpi-caution" />
+            ) : (
+              <HeroKpi val={favCount} sub="Saved" color={C.amber} borderRight testId="kpi-saved" />
+            )}
             <HeroKpi val={groupCount} sub="Muscles" color={C.sapphire} borderRight={false} testId="kpi-groups" />
           </div>
         </div>
@@ -1396,6 +1467,33 @@ export default function ExercisesPage() {
             padding: "0 20px 12px", scrollbarWidth: "none",
           }}
         >
+          {pathwayHasFlags && (
+            <button
+              type="button"
+              onClick={() => setHideContraindicated(v => !v)}
+              data-testid="toggle-hide-contraindicated"
+              aria-pressed={hideContraindicated}
+              title={`${hideContraindicated ? "Hiding" : "Showing"} ${cautionCount} flagged for ${userPathwayDef?.label}`}
+              style={{
+                flexShrink: 0, height: 34, padding: "0 13px", borderRadius: 20,
+                background: hideContraindicated ? tint(C.amber, 22) : C.ink2,
+                border: `1px solid ${hideContraindicated ? tint(C.amber, 50) : C.seam}`,
+                fontSize: 11, fontWeight: 700,
+                color: hideContraindicated ? C.amber : C.t3,
+                letterSpacing: 0.3, whiteSpace: "nowrap",
+                cursor: "pointer",
+                fontFamily: "'DM Sans',sans-serif",
+                display: "flex", alignItems: "center", gap: 6,
+              }}
+            >
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
+                <line x1="12" y1="9" x2="12" y2="13" />
+                <line x1="12" y1="17" x2="12.01" y2="17" />
+              </svg>
+              {hideContraindicated ? `Hiding ${cautionCount}` : "Show all"}
+            </button>
+          )}
           {(["all", ...muscleGroups]).map(mg => {
             const active = mg === "all" ? selectedMuscle === null : selectedMuscle === mg;
             const label = mg === "all" ? "All" : (MUSCLE_GROUP_LABELS[mg] || mg);
@@ -1455,6 +1553,7 @@ export default function ExercisesPage() {
                 isFav={favs.has(ex.id)}
                 onOpen={() => setActiveId(ex.id)}
                 onToggleFav={() => toggleFav(ex.id)}
+                contraindication={conflictByExerciseId.get(ex.id) ?? null}
               />
             ))}
           </div>

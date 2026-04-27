@@ -4,6 +4,7 @@ import { Link, useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import type { PublicUser } from "@shared/models/auth";
 import type { UserSupplement, Exercise } from "@shared/schema";
+import { PATHWAYS, type PathwayKey, ADAPTED_SESSION_LABELS, type AdaptedSessionType } from "@shared/pathways";
 import { Silhouette, muscleToSilhouette } from "@/components/dashboard/silhouette";
 import { Ring } from "@/components/dashboard/ring";
 import { ExerciseSwapDialog } from "@/components/exercise-swap-dialog";
@@ -43,6 +44,11 @@ type RecoveryResp = {
 type ProfileResp = {
   name: string | null;
   recommendedProteinG: number | null;
+  pathway: PathwayKey | null;
+} | null;
+type CheckInTodayResp = {
+  adaptedSessionType: AdaptedSessionType | null;
+  adaptationReason: string | null;
 } | null;
 type NutritionLog = { proteinG: number | null };
 type Biometric = { recordedDate: string; hrvMs: number | null; sleepHours: number | null };
@@ -120,6 +126,10 @@ export default function Dashboard() {
   // Library of all exercises — needed by the swap dialog so athletes can pick a
   // replacement directly from the home card without leaving the screen.
   const { data: exercisesLib } = useQuery<Exercise[]>({ queryKey: ["/api/exercises"] });
+  // Today's adaptive check-in result — surfaces the pathway-aware adaptation
+  // reason in the dashboard pathway band so athletes see what their pathway
+  // changed about today's session at a glance.
+  const { data: todayCheckIn } = useQuery<CheckInTodayResp>({ queryKey: ["/api/check-in/today"] });
   const { toast } = useToast();
   const userProgramId = dashboardQ.data?.activeProgram?.id ?? null;
   const [suppLogError, setSuppLogError] = useState<string | null>(null);
@@ -566,6 +576,92 @@ export default function Dashboard() {
             )}
           </div>
         </div>
+
+        {/* ─── PATHWAY BAND ───────────────────────────────────── */}
+        {profile?.pathway && PATHWAYS[profile.pathway] && (() => {
+          const def = PATHWAYS[profile.pathway];
+          const adapted = todayCheckIn?.adaptedSessionType ?? null;
+          const adaptedLabel = adapted ? ADAPTED_SESSION_LABELS[adapted] : null;
+          const reason = todayCheckIn?.adaptationReason ?? null;
+          return (
+            <div
+              data-testid="band-pathway-dashboard"
+              style={{
+                margin: "12px 20px 0",
+                background: "rgba(0,0,0,.55)",
+                border: `1px solid ${V.border}`,
+                borderLeft: `2px solid ${def.color}`,
+                borderRadius: 12,
+                padding: "10px 14px",
+                display: "flex",
+                alignItems: "center",
+                gap: 12,
+              }}
+            >
+              <div style={{
+                width: 6, height: 36, borderRadius: 3,
+                background: `linear-gradient(180deg, ${def.color}, ${def.color}55)`,
+                flexShrink: 0,
+              }} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <span
+                    data-testid="text-pathway-band-label"
+                    style={{
+                      fontFamily: V.display, fontSize: 16, color: def.color,
+                      letterSpacing: 1.2, textTransform: "uppercase",
+                    }}
+                  >
+                    {def.label}
+                  </span>
+                  {def.badge && (
+                    <span style={{
+                      background: `${def.color}1f`, color: def.color, borderRadius: 4,
+                      padding: "2px 6px", fontSize: 9, fontWeight: 800,
+                      letterSpacing: 1, textTransform: "uppercase",
+                    }}>{def.badge}</span>
+                  )}
+                  {adaptedLabel && (
+                    <span
+                      data-testid="text-pathway-band-adapted"
+                      style={{
+                        marginLeft: "auto",
+                        background: `${V.volt}18`, color: V.volt, borderRadius: 4,
+                        padding: "2px 6px", fontSize: 9, fontWeight: 800,
+                        letterSpacing: 1, textTransform: "uppercase",
+                      }}
+                    >{adaptedLabel}</span>
+                  )}
+                </div>
+                <div
+                  data-testid="text-pathway-band-tagline"
+                  style={{
+                    color: reason ? "#aaa" : V.muted,
+                    fontSize: 11.5, lineHeight: 1.4, marginTop: 3,
+                    overflow: "hidden", textOverflow: "ellipsis",
+                    display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2,
+                  }}
+                >
+                  {reason || def.tagline}
+                </div>
+              </div>
+              <Link
+                href="/profile"
+                data-testid="button-pathway-band-details"
+                style={{
+                  background: "transparent", border: `1px solid ${def.color}55`,
+                  color: def.color, fontSize: 10, fontWeight: 700,
+                  letterSpacing: 1, textTransform: "uppercase",
+                  padding: "6px 10px", borderRadius: 8, cursor: "pointer",
+                  flexShrink: 0, textDecoration: "none",
+                  display: "inline-flex", alignItems: "center",
+                }}
+              >
+                Details
+              </Link>
+            </div>
+          );
+        })()}
 
         {/* ─── WEEK STRIP ─────────────────────────────────────── */}
         {hasProgram && (

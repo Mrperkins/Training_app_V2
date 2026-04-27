@@ -1,10 +1,11 @@
 import { useState, useMemo, type CSSProperties, type ReactNode } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { useLocation } from "wouter";
+import { useLocation, Link } from "wouter";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { C, Ic, tint } from "@/lib/volt";
-import type { Program, UserProgram, WorkoutLog } from "@shared/schema";
+import type { Program, UserProgram, UserProfile, WorkoutLog } from "@shared/schema";
+import { PATHWAYS, type PathwayKey } from "@shared/pathways";
 
 import programPowerbuilding from "../assets/images/program-powerbuilding.webp";
 import programFullbody from "../assets/images/program-fullbody.webp";
@@ -497,6 +498,16 @@ export default function Programs() {
   const { data: activeProgram } = useQuery<UserProgram | null>({
     queryKey: ["/api/active-program"],
   });
+
+  // User profile — needed to surface the pathway advisory above the program
+  // catalog when the athlete is on a clinical pathway (rehab/postpartum) so
+  // they understand catalog programs may include contraindicated movements.
+  const { data: userProfile } = useQuery<UserProfile | null>({
+    queryKey: ["/api/profile"],
+  });
+  const userPathway = (userProfile?.pathway || null) as PathwayKey | null;
+  const userPathwayDef = userPathway ? PATHWAYS[userPathway] : null;
+  const isClinicalPathway = userPathwayDef?.clinical === true;
 
   const { data: activeLogs } = useQuery<WorkoutLog[]>({
     queryKey: ["/api/user-programs", activeProgram?.id, "workout-logs"],
@@ -1028,6 +1039,67 @@ export default function Programs() {
 
           {/* ══ TEMPLATES ═════════════════════════════════════════ */}
           <div>
+            {userPathwayDef && (
+              <div
+                data-testid="banner-pathway-programs"
+                style={{
+                  marginBottom: 14,
+                  background: D.card,
+                  border: `1px solid ${D.border}`,
+                  borderLeft: `2px solid ${userPathwayDef.color}`,
+                  borderRadius: 10,
+                  padding: "12px 14px",
+                  display: "flex",
+                  alignItems: "flex-start",
+                  gap: 12,
+                }}
+              >
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div
+                    style={{
+                      fontSize: 9, fontWeight: 800, color: userPathwayDef.color,
+                      letterSpacing: 1.4, textTransform: "uppercase", marginBottom: 4,
+                      fontFamily: D.sans,
+                    }}
+                  >
+                    Programs filtered for · {userPathwayDef.label}
+                    {userPathwayDef.badge && (
+                      <span style={{
+                        marginLeft: 6,
+                        background: `${userPathwayDef.color}1f`, color: userPathwayDef.color,
+                        padding: "1px 5px", borderRadius: 3, fontSize: 8,
+                        letterSpacing: 1, fontWeight: 800,
+                      }}>{userPathwayDef.badge}</span>
+                    )}
+                  </div>
+                  <div
+                    data-testid="text-pathway-programs-message"
+                    style={{ fontSize: 12, color: D.soft, lineHeight: 1.45, fontFamily: D.sans }}
+                  >
+                    {isClinicalPathway
+                      ? `Catalog programs are general-purpose and may include movements flagged for ${userPathwayDef.label.toLowerCase()} (${userPathwayDef.contraindications.slice(0, 2).join(", ")}). For a plan engineered around your pathway, generate one with AI — it screens every lift for safety.`
+                      : `${userPathwayDef.tagline} Browse the catalog or generate a custom plan tuned to your pathway.`}
+                  </div>
+                </div>
+                <Link
+                  href="/ai-program"
+                  data-testid="button-pathway-programs-ai"
+                  style={{
+                    background: userPathwayDef.color,
+                    color: "#000",
+                    border: "none",
+                    fontSize: 10, fontWeight: 800,
+                    letterSpacing: 1.2, textTransform: "uppercase",
+                    padding: "8px 12px", borderRadius: 8, cursor: "pointer",
+                    flexShrink: 0, fontFamily: D.sans,
+                    whiteSpace: "nowrap", textDecoration: "none",
+                    display: "inline-flex", alignItems: "center",
+                  }}
+                >
+                  Generate
+                </Link>
+              </div>
+            )}
             <div
               style={{
                 display: "flex",
