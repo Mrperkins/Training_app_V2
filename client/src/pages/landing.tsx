@@ -163,29 +163,52 @@ const TRAINER_NAV = [
   { id: "form",   icon: "M18 20V10M12 20V4M6 20v-6",                                   label: "FORM" },
 ];
 
-const ScHome = () => (
-  <div style={{ height: "100%", background: "#080808", fontFamily: "'DM Sans',sans-serif", paddingTop: 44, position: "relative" }}>
-    <div style={{ padding: "6px 14px 4px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-        <div style={{ width: 24, height: 24, borderRadius: 5, border: "1.5px solid rgba(255,255,255,0.14)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <svg viewBox="0 0 24 24" width={11} height={11} fill="none" stroke="rgba(255,255,255,0.5)" strokeWidth={1.8} strokeLinecap="round"><path d="M3 12h18M3 6h18M3 18h18" /></svg>
-        </div>
-        <span style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 13, fontWeight: 700, letterSpacing: 3, color: "#fff" }}>VOLT</span>
+// ── Mockup primitives ────────────────────────────────────────────────
+// Compact phone-screen header used by the athlete shells. Matches the
+// hamburger-icon + VOLT wordmark + right-side action row in dashboard.tsx.
+const PhoneTopBar = ({ rightVoltDot = true }: { rightVoltDot?: boolean }) => (
+  <div style={{ padding: "6px 14px 4px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+    <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+      <div style={{ width: 24, height: 24, borderRadius: 5, border: "1.5px solid rgba(255,255,255,0.14)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <svg viewBox="0 0 24 24" width={11} height={11} fill="none" stroke="rgba(255,255,255,0.5)" strokeWidth={1.8} strokeLinecap="round"><path d="M3 12h18M3 6h18M3 18h18" /></svg>
       </div>
-      <div style={{ display: "flex", gap: 5 }}>
-        {["M23 4v6h-6M1 20v-6h6M3.5 9a9 9 0 0114.8-3.4L23 10M1 14l4.7 4.4A9 9 0 0020.5 15", "M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"].map((d, i) => (
-          <div key={i} style={{ width: 24, height: 24, borderRadius: "50%", border: "1.5px solid rgba(255,255,255,0.1)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <svg viewBox="0 0 24 24" width={11} height={11} fill="none" stroke="rgba(255,255,255,0.45)" strokeWidth={1.6} strokeLinecap="round"><path d={d} /></svg>
-          </div>
-        ))}
+      <span style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 13, fontWeight: 700, letterSpacing: 3, color: "#fff" }}>VOLT</span>
+    </div>
+    <div style={{ display: "flex", gap: 5 }}>
+      {["M23 4v6h-6M1 20v-6h6M3.5 9a9 9 0 0114.8-3.4L23 10M1 14l4.7 4.4A9 9 0 0020.5 15", "M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"].map((d, i) => (
+        <div key={i} style={{ width: 24, height: 24, borderRadius: "50%", border: "1.5px solid rgba(255,255,255,0.1)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <svg viewBox="0 0 24 24" width={11} height={11} fill="none" stroke="rgba(255,255,255,0.45)" strokeWidth={1.6} strokeLinecap="round"><path d={d} /></svg>
+        </div>
+      ))}
+      {rightVoltDot && (
         <div style={{ width: 24, height: 24, borderRadius: "50%", border: "1.5px solid rgba(200,255,0,0.4)", background: "rgba(200,255,0,0.07)", display: "flex", alignItems: "center", justifyContent: "center" }}>
           <svg viewBox="0 0 24 24" width={11} height={11} fill="none" stroke="#C8FF00" strokeWidth={1.6} strokeLinecap="round"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2M12 11a4 4 0 100-8 4 4 0 000 8z" /></svg>
         </div>
-      </div>
+      )}
     </div>
-    <div style={{ padding: "2px 14px 6px" }}>
-      <div style={{ color: "#404040", fontSize: 7, letterSpacing: 2.5, textTransform: "uppercase" }}>MORNING · WED, APR 22</div>
-      <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 28, fontWeight: 700, letterSpacing: -0.5, color: "#fff", lineHeight: 1, marginTop: 1 }}>Alex<span style={{ color: "#C8FF00" }}>.</span></div>
+  </div>
+);
+
+// ─────────────────────────────────────────────────────────────────────
+// ATHLETE — HOME / DASHBOARD
+// Mirrors dashboard.tsx: hamburger header, greeting + first-name display
+// with volt underscore, recovery readiness chip, VOLT AI daily-read brief,
+// "Up next" program card, and a stack of vital-stat rows.
+// ─────────────────────────────────────────────────────────────────────
+const ScHome = () => (
+  <div style={{ height: "100%", background: "#080808", fontFamily: "'DM Sans',sans-serif", paddingTop: 44, position: "relative" }}>
+    <PhoneTopBar />
+    <div style={{ padding: "2px 14px 6px", display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
+      <div>
+        <div style={{ color: "#404040", fontSize: 7, letterSpacing: 2.5, textTransform: "uppercase" }}>MORNING · WED, APR 22</div>
+        <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 28, fontWeight: 700, letterSpacing: -0.5, color: "#fff", lineHeight: 1, marginTop: 1 }}>
+          Alex<span style={{ color: "#C8FF00" }}>_</span>
+        </div>
+      </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 4, background: "rgba(0,232,122,0.08)", border: "1px solid rgba(0,232,122,0.28)", borderRadius: 22, padding: "3px 8px" }}>
+        <div style={{ width: 5, height: 5, borderRadius: "50%", background: "#00E87A" }} />
+        <span style={{ color: "#00E87A", fontSize: 7.5, fontWeight: 700, letterSpacing: 0.5 }}>READY · 84</span>
+      </div>
     </div>
     <div style={{ margin: "0 12px 5px", background: "#0F0F0F", borderRadius: 9, border: "1px solid rgba(200,255,0,0.18)", padding: "8px 10px", position: "relative", overflow: "hidden" }}>
       <div style={{ height: 1.5, background: "linear-gradient(90deg,transparent,#C8FF00,transparent)", position: "absolute", top: 0, left: 0, right: 0 }} />
@@ -206,7 +229,7 @@ const ScHome = () => (
           <svg viewBox="0 0 24 24" width={11} height={11} fill="#C8FF00"><path d="M13 2L4.5 13H11L9 22L19.5 9H13Z" /></svg>
         </div>
         <div>
-          <div style={{ color: "#404040", fontSize: 6.5, letterSpacing: 2, textTransform: "uppercase" }}>UP NEXT</div>
+          <div style={{ color: "#404040", fontSize: 6.5, letterSpacing: 2, textTransform: "uppercase" }}>UP NEXT · POWERBUILDING WK 3</div>
           <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 13, fontWeight: 700, color: "#fff" }}>Pull Day B</div>
         </div>
       </div>
@@ -235,87 +258,242 @@ const ScHome = () => (
   </div>
 );
 
-const ScBody = () => (
+// ─────────────────────────────────────────────────────────────────────
+// ATHLETE — PROGRESS PAGE
+// Mirrors analytics.tsx: hero with "YOUR / PROGRESS" stack, 4-up KPI
+// strip, BODY COMP card with mini weight-trend chart, then a side-by-
+// side Report Card + Streak duo.
+// ─────────────────────────────────────────────────────────────────────
+const ScProgress = () => (
   <div style={{ height: "100%", background: "#080808", fontFamily: "'DM Sans',sans-serif", paddingTop: 44, position: "relative" }}>
-    <div style={{ padding: "6px 14px 6px", display: "flex", alignItems: "center", gap: 7 }}>
-      <div style={{ width: 24, height: 24, borderRadius: 5, border: "1.5px solid rgba(255,255,255,0.12)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <svg viewBox="0 0 24 24" width={11} height={11} fill="none" stroke="rgba(255,255,255,0.45)" strokeWidth={1.8} strokeLinecap="round"><path d="M3 12h18M3 6h18M3 18h18" /></svg>
+    <PhoneTopBar />
+    <div style={{ padding: "2px 14px 6px", display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+      <div>
+        <div style={{ color: "#404040", fontSize: 7, letterSpacing: 2.5, textTransform: "uppercase" }}>WED · APR 22 · WK 3</div>
+        <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 24, fontWeight: 700, color: "#fff", lineHeight: 0.92, marginTop: 2 }}>YOUR</div>
+        <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 24, fontWeight: 700, color: "#C8FF00", lineHeight: 0.92 }}>PROGRESS</div>
       </div>
-      <span style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 13, fontWeight: 700, letterSpacing: 3, color: "#fff" }}>VOLT</span>
+      <div style={{ background: "rgba(200,255,0,0.06)", border: "1px solid rgba(200,255,0,0.22)", borderRadius: 22, padding: "3px 8px", marginTop: 6 }}>
+        <span style={{ color: "#C8FF00", fontSize: 7.5, fontWeight: 700, letterSpacing: 0.5 }}>30 DAYS</span>
+      </div>
+    </div>
+    <div style={{ margin: "0 12px 5px", background: "rgba(15,15,15,0.7)", border: "1px solid #1A1A1A", borderRadius: 9, overflow: "hidden", display: "flex" }}>
+      {[
+        { v: "12", s: "Sessions", c: "#C8FF00" },
+        { v: "3.2K", s: "Volume",   c: "#00E87A" },
+        { v: "+4",  s: "PRs",       c: "#3388FF" },
+        { v: "94%", s: "Adherence", c: "#E8A000" },
+      ].map((k, i, a) => (
+        <div key={i} style={{ flex: 1, padding: "6px 4px", textAlign: "center", borderRight: i < a.length - 1 ? "1px solid #161616" : "none" }}>
+          <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 14, fontWeight: 700, color: k.c, lineHeight: 1 }}>{k.v}</div>
+          <div style={{ color: "#383838", fontSize: 6, letterSpacing: 1, textTransform: "uppercase", marginTop: 2 }}>{k.s}</div>
+        </div>
+      ))}
+    </div>
+    <div style={{ padding: "0 14px 3px" }}>
+      <span style={{ color: "#2E2E2E", fontSize: 6.5, letterSpacing: 1.8, textTransform: "uppercase" }}>BODY COMPOSITION</span>
     </div>
     <div style={{ margin: "0 12px 4px", background: "#0A0A0A", border: "1px solid rgba(51,136,255,0.22)", borderRadius: 9, overflow: "hidden" }}>
       <div style={{ height: 1.5, background: "linear-gradient(90deg,transparent,#3388FF,transparent)" }} />
-      <div style={{ padding: "8px 10px 6px", display: "flex", alignItems: "center", gap: 7, borderBottom: "1px solid #161616" }}>
-        <div style={{ width: 2.5, height: 14, borderRadius: 2, background: "#3388FF", flexShrink: 0 }} />
-        <div style={{ width: 20, height: 20, borderRadius: 5, background: "rgba(51,136,255,0.1)", border: "1px solid rgba(51,136,255,0.18)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <svg viewBox="0 0 24 24" width={9} height={9} fill="none" stroke="#3388FF" strokeWidth={1.6} strokeLinecap="round"><path d="M3 12h18M3 6h18M3 18h18" /></svg>
-        </div>
-        <span style={{ flex: 1, color: "#404040", fontSize: 7, letterSpacing: 2, textTransform: "uppercase" }}>BODY</span>
-        <svg viewBox="0 0 24 24" width={10} height={10} fill="none" stroke="#282828" strokeWidth={1.6} strokeLinecap="round"><path d="M18 15l-6-6-6 6" /></svg>
-      </div>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", padding: "10px 10px 8px" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", padding: "8px 10px 6px" }}>
         {[
-          { l: "BODY WEIGHT", v: "182.0", u: "lbs", d: "-2.4", col: "#3388FF" },
-          { l: "BODY FAT",    v: "14.2",  u: "%",   d: "-0.8", col: "#AA66FF" },
-          { l: "LEAN MASS",   v: "156.1", u: "lbs", d: "+1.2", col: "#00E87A" },
+          { l: "WEIGHT",   v: "182.0", u: "lbs", d: "-2.4", col: "#3388FF" },
+          { l: "BODY FAT", v: "14.2",  u: "%",   d: "-0.8", col: "#AA66FF" },
+          { l: "LEAN",     v: "156.1", u: "lbs", d: "+1.2", col: "#00E87A" },
         ].map((m, i, a) => (
           <div key={i} style={{ paddingRight: i < a.length - 1 ? 8 : 0, borderRight: i < a.length - 1 ? "1px solid #181818" : "none", paddingLeft: i > 0 ? 8 : 0 }}>
-            <div style={{ color: "#303030", fontSize: 6.5, letterSpacing: 1.2, textTransform: "uppercase", marginBottom: 4 }}>{m.l}</div>
-            <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 17, fontWeight: 700, color: m.col, lineHeight: 1 }}>{m.v}</div>
-            <div style={{ color: "#282828", fontSize: 7.5, marginTop: 1 }}>{m.u}</div>
+            <div style={{ color: "#303030", fontSize: 6.5, letterSpacing: 1.2, textTransform: "uppercase", marginBottom: 3 }}>{m.l}</div>
+            <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 16, fontWeight: 700, color: m.col, lineHeight: 1 }}>{m.v}</div>
+            <div style={{ color: "#282828", fontSize: 7, marginTop: 1 }}>{m.u}</div>
             <div style={{ display: "flex", alignItems: "center", gap: 2, marginTop: 3 }}>
-              <svg viewBox="0 0 8 8" width={7} height={7}><path d="M4 1L7 7H1Z" fill="#00E87A" /></svg>
-              <span style={{ color: "#00E87A", fontSize: 7.5, fontWeight: 700 }}>{m.d}</span>
+              <svg viewBox="0 0 8 8" width={6} height={6}><path d="M4 1L7 7H1Z" fill="#00E87A" /></svg>
+              <span style={{ color: "#00E87A", fontSize: 7, fontWeight: 700 }}>{m.d}</span>
             </div>
           </div>
         ))}
       </div>
-      <div style={{ padding: "0 10px 10px" }}>
-        <div style={{ color: "#282828", fontSize: 6.5, letterSpacing: 1.5, textTransform: "uppercase", marginBottom: 5 }}>RECENT WEIGHT TREND</div>
-        <div style={{ display: "flex", alignItems: "flex-end", gap: 3, height: 28 }}>
+      <div style={{ padding: "0 10px 8px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+          <span style={{ color: "#282828", fontSize: 6.5, letterSpacing: 1.5, textTransform: "uppercase" }}>WEIGHT TREND · 7 WK</span>
+          <span style={{ color: "#00E87A", fontSize: 7.5, fontWeight: 700 }}>↓ 5.4 lbs</span>
+        </div>
+        <div style={{ display: "flex", alignItems: "flex-end", gap: 3, height: 22 }}>
           {[0.85, 0.91, 0.80, 0.95, 0.72, 0.62, 0.55].map((v, i) => (
             <div key={i} style={{ flex: 1, height: `${v * 100}%`, borderRadius: 1.5, background: i === 6 ? "#3388FF" : `rgba(51,136,255,${0.18 + v * 0.28})` }} />
           ))}
         </div>
-        <div style={{ display: "flex", justifyContent: "space-between", marginTop: 3 }}>
-          {["W1", "", "", "", "", "", "Now"].map((w, i) => (
-            <span key={i} style={{ color: "#222", fontSize: 6.5, flex: 1, textAlign: "center" }}>{w}</span>
-          ))}
+      </div>
+    </div>
+    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4, margin: "0 12px" }}>
+      <div style={{ background: "#0A0A0A", border: "1px solid rgba(200,255,0,0.18)", borderRadius: 7, padding: "8px 8px 7px" }}>
+        <div style={{ color: "#404040", fontSize: 6, letterSpacing: 1.5, textTransform: "uppercase", marginBottom: 4 }}>REPORT CARD</div>
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <svg width={32} height={32} viewBox="0 0 32 32" style={{ transform: "rotate(-90deg)" }}>
+            <circle cx={16} cy={16} r={13} fill="none" stroke="#181818" strokeWidth={3} />
+            <circle cx={16} cy={16} r={13} fill="none" stroke="#C8FF00" strokeWidth={3} strokeLinecap="round" strokeDasharray={81.68} strokeDashoffset={81.68 * 0.08} />
+          </svg>
+          <div>
+            <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 18, fontWeight: 700, color: "#C8FF00", lineHeight: 1 }}>A−</div>
+            <div style={{ color: "#404040", fontSize: 6.5, letterSpacing: 0.6 }}>92 / 100</div>
+          </div>
         </div>
-        <div style={{ textAlign: "right", marginTop: 2 }}>
-          <span style={{ color: "#00E87A", fontSize: 8, fontWeight: 700 }}>↓ 5.4 lbs</span>
+      </div>
+      <div style={{ background: "#0A0A0A", border: "1px solid rgba(232,160,0,0.22)", borderRadius: 7, padding: "8px 8px 7px" }}>
+        <div style={{ color: "#404040", fontSize: 6, letterSpacing: 1.5, textTransform: "uppercase", marginBottom: 4 }}>STREAK</div>
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <svg width={32} height={32} viewBox="0 0 32 32" style={{ transform: "rotate(-90deg)" }}>
+            <circle cx={16} cy={16} r={13} fill="none" stroke="#181818" strokeWidth={3} />
+            <circle cx={16} cy={16} r={13} fill="none" stroke="#E8A000" strokeWidth={3} strokeLinecap="round" strokeDasharray={81.68} strokeDashoffset={81.68 * 0.3} />
+          </svg>
+          <div>
+            <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 18, fontWeight: 700, color: "#E8A000", lineHeight: 1 }}>14<span style={{ color: "#383838", fontSize: 9, marginLeft: 2 }}>d</span></div>
+            <div style={{ color: "#404040", fontSize: 6.5, letterSpacing: 0.6 }}>Best · 21d</div>
+          </div>
         </div>
       </div>
     </div>
-    {[{ col: "#E8A000", l: "STREAK", v: "14 d" }, { col: "#00E87A", l: "READINESS", v: "84" }, { col: "#3388FF", l: "NUTRITION", v: "142g" }].map((m, i, a) => (
-      <div key={i} style={{ margin: `0 12px ${i < a.length - 1 ? 2 : 0}px`, background: "#0A0A0A", border: "1px solid #181818", borderRadius: i === a.length - 1 ? "3px 3px 7px 7px" : "3px", padding: "7px 10px", display: "flex", alignItems: "center", gap: 7 }}>
-        <div style={{ width: 2.5, height: 14, borderRadius: 2, background: m.col, flexShrink: 0 }} />
-        <span style={{ flex: 1, color: "#353535", fontSize: 7, letterSpacing: 2, textTransform: "uppercase" }}>{m.l}</span>
-        <span style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 13, fontWeight: 700, color: m.col }}>{m.v}</span>
-        <svg viewBox="0 0 24 24" width={10} height={10} fill="none" stroke="#1E1E1E" strokeWidth={1.6} strokeLinecap="round"><path d={CHEVD} /></svg>
-      </div>
-    ))}
-    <BotNav active="home" items={HOME_NAV} />
+    <BotNav active="prog" items={HOME_NAV} />
   </div>
 );
 
-const ScCommand = () => (
+// ─────────────────────────────────────────────────────────────────────
+// ATHLETE — LIBRARY / PROGRAMS
+// Mirrors programs.tsx: hero with "YOUR / LIBRARY", 4-up KPI strip,
+// Active Program card with hero-image and progress bar, two Quick-Start
+// tiles (AI Builder + Rehab), and a templates list row.
+// ─────────────────────────────────────────────────────────────────────
+const ScLibrary = () => (
   <div style={{ height: "100%", background: "#080808", fontFamily: "'DM Sans',sans-serif", paddingTop: 44, position: "relative" }}>
-    <div style={{ padding: "6px 12px 5px" }}>
-      <div style={{ color: "#353535", fontSize: 6.5, letterSpacing: 2, textTransform: "uppercase" }}>WEDNESDAY, APR 22</div>
-      <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 26, fontWeight: 700, color: "#fff", lineHeight: 1, marginTop: 1 }}>
-        COMMAND<br /><span style={{ color: "#C8FF00" }}>CENTER</span>
+    <PhoneTopBar />
+    <div style={{ padding: "2px 14px 5px", display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+      <div>
+        <div style={{ color: "#404040", fontSize: 7, letterSpacing: 2.5, textTransform: "uppercase" }}>WED · APR 22 · WK 3</div>
+        <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 24, fontWeight: 700, color: "#fff", lineHeight: 0.92, marginTop: 2 }}>YOUR</div>
+        <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 24, fontWeight: 700, color: "#C8FF00", lineHeight: 0.92 }}>LIBRARY</div>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 3, alignItems: "flex-end", marginTop: 4 }}>
+        <div style={{ background: "rgba(200,255,0,0.06)", border: "1px solid rgba(200,255,0,0.22)", borderRadius: 22, padding: "2.5px 8px" }}>
+          <span style={{ color: "#C8FF00", fontSize: 7, fontWeight: 700, letterSpacing: 0.4 }}>POWERBUILDING</span>
+        </div>
+        <div style={{ background: "rgba(0,232,122,0.06)", border: "1px solid rgba(0,232,122,0.22)", borderRadius: 22, padding: "2.5px 8px" }}>
+          <span style={{ color: "#00E87A", fontSize: 7, fontWeight: 700, letterSpacing: 0.4 }}>D2 · WK 3</span>
+        </div>
       </div>
     </div>
-    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 4, margin: "5px 12px" }}>
-      {[{ l: "ACTIVE", v: "60", col: "#fff" }, { l: "PENDING\nAPPROVALS", v: "3", col: "#fff" }, { l: "AT-RISK", v: "31", col: "#E83333" }].map(s => (
-        <div key={s.l} style={{ background: "#0F0F0F", border: "1px solid #1E1E1E", borderRadius: 7, padding: "8px 7px" }}>
-          <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 22, fontWeight: 700, color: s.col, lineHeight: 1 }}>{s.v}</div>
-          <div style={{ color: "#353535", fontSize: 6, letterSpacing: 1.2, textTransform: "uppercase", marginTop: 2, whiteSpace: "pre-line", lineHeight: 1.3 }}>{s.l}</div>
+    <div style={{ margin: "0 12px 5px", background: "rgba(15,15,15,0.7)", border: "1px solid #1A1A1A", borderRadius: 9, overflow: "hidden", display: "flex" }}>
+      {[
+        { v: "5",  s: "Wks left",  c: "#C8FF00" },
+        { v: "12", s: "Sessions",  c: "#00E87A" },
+        { v: "4×", s: "per week",  c: "#3388FF" },
+        { v: "8",  s: "Total wks", c: "#E8A000" },
+      ].map((k, i, a) => (
+        <div key={i} style={{ flex: 1, padding: "6px 4px", textAlign: "center", borderRight: i < a.length - 1 ? "1px solid #161616" : "none" }}>
+          <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 14, fontWeight: 700, color: k.c, lineHeight: 1 }}>{k.v}</div>
+          <div style={{ color: "#383838", fontSize: 6, letterSpacing: 1, textTransform: "uppercase", marginTop: 2 }}>{k.s}</div>
         </div>
       ))}
     </div>
-    <div style={{ margin: "4px 12px", background: "#0F0F0F", border: "1px solid rgba(200,255,0,0.18)", borderRadius: 9, overflow: "hidden" }}>
+    <div style={{ padding: "0 14px 3px" }}>
+      <span style={{ color: "#2E2E2E", fontSize: 6.5, letterSpacing: 1.8, textTransform: "uppercase" }}>ACTIVE NOW</span>
+    </div>
+    <div style={{ margin: "0 12px 5px", background: "#0A0A0A", border: "1px solid rgba(200,255,0,0.28)", borderLeft: "2.5px solid #C8FF00", borderRadius: "0 8px 8px 0", overflow: "hidden" }}>
+      <div style={{ position: "relative", height: 50, overflow: "hidden" }}>
+        <img src="https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=600&h=200&fit=crop" alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />
+        <div style={{ position: "absolute", inset: 0, background: "linear-gradient(to top, rgba(0,0,0,.95) 0%, rgba(0,0,0,.4) 60%, rgba(0,0,0,.05) 100%)" }} />
+        <div style={{ position: "absolute", top: 5, left: 5, background: "#C8FF00", color: "#000", fontSize: 6, fontWeight: 800, letterSpacing: 1, textTransform: "uppercase", padding: "1.5px 5px", borderRadius: 2 }}>Active</div>
+        <div style={{ position: "absolute", left: 7, right: 7, bottom: 4 }}>
+          <div style={{ color: "rgba(200,255,0,0.85)", fontSize: 5.5, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase" }}>BUILD STRENGTH + SIZE</div>
+          <div style={{ color: "#fff", fontFamily: "'Rajdhani',sans-serif", fontSize: 12, fontWeight: 700, lineHeight: 1.05 }}>Powerbuilding 4×/wk</div>
+        </div>
+      </div>
+      <div style={{ padding: "5px 8px 7px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 3 }}>
+          <span style={{ color: "#404040", fontSize: 6, letterSpacing: 1.2, textTransform: "uppercase" }}>Progress</span>
+          <span style={{ color: "#A0A0A0", fontSize: 7 }}>Wk 3 / 8</span>
+        </div>
+        <div style={{ height: 4, background: "#181818", borderRadius: 2, overflow: "hidden", marginBottom: 6 }}>
+          <div style={{ height: "100%", width: "37%", background: "#C8FF00", boxShadow: "0 0 6px rgba(200,255,0,0.5)" }} />
+        </div>
+        <div style={{ display: "flex", gap: 4 }}>
+          <div style={{ flex: 1, background: "#C8FF00", borderRadius: 5, padding: "4px 0", textAlign: "center" }}>
+            <span style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 7.5, fontWeight: 800, color: "#000", letterSpacing: 0.6, textTransform: "uppercase" }}>Start next workout</span>
+          </div>
+          <div style={{ flex: 1, background: "transparent", border: "1px solid rgba(200,255,0,0.3)", borderRadius: 5, padding: "3px 0", textAlign: "center" }}>
+            <span style={{ fontSize: 7.5, fontWeight: 700, color: "#C8FF00", letterSpacing: 0.6, textTransform: "uppercase" }}>Open program</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div style={{ padding: "0 14px 3px" }}>
+      <span style={{ color: "#2E2E2E", fontSize: 6.5, letterSpacing: 1.8, textTransform: "uppercase" }}>QUICK START</span>
+    </div>
+    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4, margin: "0 12px 4px" }}>
+      {[
+        { col: "#C8FF00", tag: "VOLT AI · CUSTOM",  title: "Program Builder", icon: "M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3M4 4h16a2 2 0 012 2v12a2 2 0 01-2 2H4a2 2 0 01-2-2V6a2 2 0 012-2zM9 9h6v6H9z" },
+        { col: "#E83333", tag: "REHAB · CLINICAL",  title: "Rehab Intake",   icon: "M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z" },
+      ].map(t => (
+        <div key={t.title} style={{ background: "#0A0A0A", border: `1px solid ${t.col}28`, borderLeft: `2px solid ${t.col}`, borderRadius: "0 6px 6px 0", padding: "6px 7px" }}>
+          <div style={{ width: 18, height: 18, borderRadius: 4, background: `${t.col}10`, border: `1px solid ${t.col}20`, display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 4 }}>
+            <svg viewBox="0 0 24 24" width={9} height={9} fill="none" stroke={t.col} strokeWidth={1.6} strokeLinecap="round"><path d={t.icon} /></svg>
+          </div>
+          <div style={{ color: t.col, fontSize: 5.5, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", marginBottom: 1 }}>{t.tag}</div>
+          <div style={{ color: "#E0E0E0", fontFamily: "'Rajdhani',sans-serif", fontSize: 11, fontWeight: 700, lineHeight: 1 }}>{t.title}</div>
+        </div>
+      ))}
+    </div>
+    <div style={{ padding: "0 14px 3px", display: "flex", justifyContent: "space-between" }}>
+      <span style={{ color: "#2E2E2E", fontSize: 6.5, letterSpacing: 1.8, textTransform: "uppercase" }}>CHOOSE A TEMPLATE</span>
+      <span style={{ color: "#2E2E2E", fontSize: 6.5, letterSpacing: 1, textTransform: "uppercase" }}>12 PROGRAMS</span>
+    </div>
+    <div style={{ margin: "0 12px", background: "#0A0A0A", border: "1px solid #181818", borderLeft: "2px solid #3388FF", borderRadius: "0 6px 6px 0", padding: 0, overflow: "hidden", display: "flex" }}>
+      <div style={{ width: 44, height: 36, position: "relative", flexShrink: 0, overflow: "hidden" }}>
+        <img src="https://images.unsplash.com/photo-1517836357463-d25dfeac3438?w=200&h=200&fit=crop" alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />
+        <div style={{ position: "absolute", inset: 0, background: "linear-gradient(to right, rgba(0,0,0,0.4), rgba(10,10,10,0.9))" }} />
+      </div>
+      <div style={{ flex: 1, padding: "5px 7px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div>
+          <div style={{ color: "#3388FF", fontSize: 5.5, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase" }}>FAT LOSS · CUT</div>
+          <div style={{ color: "#E0E0E0", fontFamily: "'Rajdhani',sans-serif", fontSize: 10.5, fontWeight: 700, lineHeight: 1 }}>Lean Cut 6-Week</div>
+        </div>
+        <svg viewBox="0 0 24 24" width={9} height={9} fill="none" stroke="#3388FF" strokeWidth={1.8} strokeLinecap="round"><path d={CHEVR} /></svg>
+      </div>
+    </div>
+    <BotNav active="lib" items={HOME_NAV} />
+  </div>
+);
+
+// ─────────────────────────────────────────────────────────────────────
+// COACH — COMMAND CENTER
+// Mirrors coach-command-center.tsx: COMMAND/CENTER hero, four business
+// stats (Trained Today, Sessions Left, Retention, MRR), VOLT AI morning
+// briefing, an at-risk client alert, and an auto-progression proposal.
+// ─────────────────────────────────────────────────────────────────────
+const ScCommand = () => (
+  <div style={{ height: "100%", background: "#080808", fontFamily: "'DM Sans',sans-serif", paddingTop: 44, position: "relative" }}>
+    <div style={{ padding: "6px 12px 5px", display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+      <div>
+        <div style={{ color: "#353535", fontSize: 6.5, letterSpacing: 2, textTransform: "uppercase" }}>WED · APR 22 · 60 CLIENTS</div>
+        <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 24, fontWeight: 700, color: "#fff", lineHeight: 0.92, marginTop: 2 }}>COMMAND</div>
+        <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 24, fontWeight: 700, color: "#C8FF00", lineHeight: 0.92 }}>CENTER</div>
+      </div>
+      <div style={{ background: "rgba(232,51,51,0.06)", border: "1px solid rgba(232,51,51,0.28)", borderRadius: 22, padding: "3px 8px", marginTop: 6 }}>
+        <span style={{ color: "#E83333", fontSize: 7, fontWeight: 700, letterSpacing: 0.4 }}>3 ALERTS</span>
+      </div>
+    </div>
+    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: 3, margin: "0 12px 5px" }}>
+      {[
+        { l: "TRAINED", v: "23", col: "#C8FF00" },
+        { l: "REMAIN",  v: "12", col: "#E0E0E0" },
+        { l: "30D RET", v: "78%", col: "#00E87A" },
+        { l: "MRR",     v: "$14K", col: "#E0E0E0" },
+      ].map(s => (
+        <div key={s.l} style={{ background: "#0F0F0F", border: "1px solid #1E1E1E", borderRadius: 6, padding: "6px 4px", textAlign: "center" }}>
+          <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 14, fontWeight: 700, color: s.col, lineHeight: 1 }}>{s.v}</div>
+          <div style={{ color: "#353535", fontSize: 5.5, letterSpacing: 0.8, textTransform: "uppercase", marginTop: 2, lineHeight: 1.2 }}>{s.l}</div>
+        </div>
+      ))}
+    </div>
+    <div style={{ margin: "0 12px 4px", background: "#0F0F0F", border: "1px solid rgba(200,255,0,0.18)", borderRadius: 9, overflow: "hidden" }}>
       <div style={{ height: 1.5, background: "linear-gradient(90deg,transparent,#C8FF00,transparent)" }} />
       <div style={{ padding: "7px 9px" }}>
         <div style={{ display: "flex", gap: 5, alignItems: "center", marginBottom: 5 }}>
@@ -422,72 +600,6 @@ const ScRoster = () => (
       </div>
     ))}
     <BotNav active="roster" items={TRAINER_NAV} />
-  </div>
-);
-
-const ScBusiness = () => (
-  <div style={{ height: "100%", background: "#080808", fontFamily: "'DM Sans',sans-serif", paddingTop: 44, position: "relative" }}>
-    <div style={{ padding: "5px 12px 6px" }}>
-      <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 12, fontWeight: 700, letterSpacing: 1.5, color: "#fff" }}>VOLT DEMO COACHING</div>
-      <div style={{ color: "#303030", fontSize: 6.5, letterSpacing: 1 }}>COACH</div>
-    </div>
-    <div style={{ margin: "0 12px 5px", background: "#0F0F0F", border: "1px solid #1A1A1A", borderRadius: 8, padding: "8px 10px", display: "flex", gap: 8, alignItems: "center" }}>
-      <div style={{ width: 30, height: 30, borderRadius: 7, background: "rgba(232,160,0,0.13)", border: "1px solid rgba(232,160,0,0.22)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-        <svg viewBox="0 0 24 24" width={14} height={14} fill="none" stroke="#E8A000" strokeWidth={1.6} strokeLinecap="round"><path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z" /></svg>
-      </div>
-      <div style={{ flex: 1 }}>
-        <div style={{ color: "#E0E0E0", fontSize: 10, fontWeight: 700, marginBottom: 1 }}>VOLT Demo Coaching</div>
-        <div style={{ color: "#383838", fontSize: 8 }}>Alex Coach</div>
-        <div style={{ display: "flex", gap: 5, alignItems: "center", marginTop: 2 }}>
-          <div style={{ background: "rgba(200,255,0,0.07)", border: "1px solid rgba(200,255,0,0.18)", borderRadius: 3, padding: "0.5px 5px" }}>
-            <span style={{ color: "#C8FF00", fontSize: 6.5, fontWeight: 700, letterSpacing: 1 }}>PROFESSIONAL</span>
-          </div>
-          <span style={{ color: "#2A2A2A", fontSize: 7.5 }}>Since Apr 2026</span>
-        </div>
-      </div>
-    </div>
-    <div style={{ padding: "0 12px 3px" }}>
-      <span style={{ color: "#2A2A2A", fontSize: 6.5, letterSpacing: 2, textTransform: "uppercase" }}>BUSINESS PERFORMANCE</span>
-    </div>
-    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 3, margin: "0 12px" }}>
-      {[
-        { l: "MRR",         v: "$14,540", s: "This month",       col: "#00E87A" },
-        { l: "YTD",         v: "$72,094", s: "Year to date",      col: "#C8FF00" },
-        { l: "NET",         v: "$69,879", s: "After Stripe fees", col: "#3388FF" },
-        { l: "PAST DUE",    v: "$0",      s: "Awaiting capture",  col: "#E8A000" },
-        { l: "PAYERS",      v: "56",      s: "Active this month", col: "#AA66FF" },
-        { l: "LAST PAYOUT", v: "Apr 21",  s: "2026",              col: "#E83377" },
-      ].map((m, i) => (
-        <div key={i} style={{ background: "#0A0A0A", border: "1px solid #181818", borderRadius: 6, padding: "7px 8px" }}>
-          <div style={{ color: "#353535", fontSize: 6.5, letterSpacing: 1.2, textTransform: "uppercase", marginBottom: 4 }}>{m.l}</div>
-          <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: i < 4 ? 16 : 13, fontWeight: 700, color: m.col, lineHeight: 1 }}>{m.v}</div>
-          <div style={{ color: "#282828", fontSize: 7.5, marginTop: 2 }}>{m.s}</div>
-        </div>
-      ))}
-    </div>
-    <div style={{ margin: "5px 12px 0", background: "#0F0F0F", border: "1px solid rgba(200,255,0,0.12)", borderRadius: 8, overflow: "hidden" }}>
-      <div style={{ height: 1.5, background: "linear-gradient(90deg,transparent,#C8FF00,transparent)" }} />
-      <div style={{ padding: "6px 9px" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-          <div>
-            <div style={{ color: "#E0E0E0", fontSize: 8.5, fontWeight: 600 }}>Revenue trend</div>
-            <div style={{ color: "#2A2A2A", fontSize: 7 }}>Last 6 months</div>
-          </div>
-          <svg viewBox="0 0 24 24" width={9} height={9} fill="none" stroke="#2A2A2A" strokeWidth={1.6} strokeLinecap="round"><path d={CHEVR} /></svg>
-        </div>
-        <svg width="100%" height={28} viewBox="0 0 200 28" preserveAspectRatio="none">
-          <defs>
-            <linearGradient id="rg" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#C8FF00" stopOpacity={0.28} />
-              <stop offset="100%" stopColor="#C8FF00" stopOpacity={0} />
-            </linearGradient>
-          </defs>
-          <path d="M0 26 L40 23 L80 18 L120 13 L160 8 L200 2" fill="none" stroke="#C8FF00" strokeWidth={1.4} strokeLinecap="round" />
-          <path d="M0 26 L40 23 L80 18 L120 13 L160 8 L200 2 L200 28 L0 28 Z" fill="url(#rg)" />
-        </svg>
-      </div>
-    </div>
-    <BotNav active="center" items={TRAINER_NAV} />
   </div>
 );
 
@@ -618,11 +730,11 @@ export default function Landing() {
   }, []);
 
   const ALL_SCREENS = [
-    { label: "Progress Snapshot",  el: <ScHome /> },
-    { label: "Body Composition",   el: <ScBody /> },
-    { label: "Command Center",     el: <ScCommand /> },
+    { label: "Athlete Home",       el: <ScHome /> },
+    { label: "Progress Tracking",  el: <ScProgress /> },
+    { label: "Program Library",    el: <ScLibrary /> },
+    { label: "Coach Command",      el: <ScCommand /> },
     { label: "Client Roster",      el: <ScRoster /> },
-    { label: "Business Dashboard", el: <ScBusiness /> },
   ];
 
   const pathways = [
@@ -747,10 +859,10 @@ export default function Landing() {
       {/* FEATURES */}
       <section id="features">
         {[
-          { tag: "Progress Snapshot",  col: "#C8FF00", side: "right", screen: <ScHome />,    img: "https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?w=900&h=700&fit=crop&crop=center", title: "Every morning,\nthe data speaks first.", body: "Before you've opened a workout, VOLT has already read your HRV, sleep, and streak — and written you a two-sentence brief. Specific, clinical, grounded in your actual numbers. Not motivation. Intelligence.", checks: ["HRV and sleep pulled from Apple Health, Garmin, or WHOOP", "Streak preserved even when the session adapts down", "Six customizable metric widgets — show only what you care about"] },
-          { tag: "Command Center",     col: "#3388FF", side: "left",  screen: <ScCommand />, img: "https://images.unsplash.com/photo-1571019614242-c5c5dee9f50b?w=900&h=700&fit=crop&crop=top",    title: "60 clients.\nOne morning briefing.", body: "VOLT scans your entire roster every 15 minutes. By the time you open the app, it's already named the priority client, drafted three recommended actions, and queued auto-progression proposals. You approve. You push. Done.", checks: ["Auto-regulation alerts for HRV drops, missed sessions, protein deficits", "AI morning briefing names specific clients and data points", "Progressive overload proposals with confidence scores — one tap to push"] },
-          { tag: "Client Roster",      col: "#E83333", side: "right", screen: <ScRoster />,  img: "https://images.unsplash.com/photo-1541534741688-6078c6bfb5c5?w=900&h=700&fit=crop&crop=center", title: "Know who needs you\nbefore they ask.", body: "Every client card surfaces what matters: last workout, adherence bar, status badge, border color-coded by risk. AT-RISK clients glow red. ACTIVE clients glow green. Problems find you — you don't hunt for them.", checks: ["Magic link onboarding — no password for new clients", "Bulk import with AI column mapping from any CSV", "Filter by ALL, ACTIVE, ELITE, or AT-RISK instantly"] },
-          { tag: "Business Dashboard", col: "#00E87A", side: "left",  screen: <ScBusiness />,img: "https://images.unsplash.com/photo-1476480862126-209bfaa8edc8?w=900&h=700&fit=crop&crop=center", title: "Run your practice\nlike a business.", body: "MRR, YTD, net after Stripe fees, active payers, and past-due amounts — all live from your Stripe account. Automated dunning handles payment failures. The revenue trend line shows six months at a glance.", checks: ["Live Stripe integration — MRR updates in real time", "Automated dunning sequence for all failed payments", "6-month revenue trend with drill-down breakdown"] },
+          { tag: "Athlete Home",      col: "#C8FF00", side: "right", screen: <ScHome />,     img: "https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?w=900&h=700&fit=crop&crop=center", title: "Every morning,\nthe data speaks first.", body: "Before you've opened a workout, VOLT has already read your HRV, sleep, and streak — and written you a two-sentence brief. Specific, clinical, grounded in your actual numbers. Not motivation. Intelligence.", checks: ["HRV and sleep pulled from Apple Health, Garmin, or WHOOP", "Recovery-aware ‘Up Next’ card adapts the session to today", "Four vital signals — volume, biometrics, body, streak — one glance"] },
+          { tag: "Program Library",   col: "#00E87A", side: "left",  screen: <ScLibrary />,  img: "https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=900&h=700&fit=crop&crop=center", title: "Your training plan,\nor the AI builds one.",      body: "Pick a proven template, follow your active block week-by-week, or have VOLT AI design a fully personalized program in seconds. Each program tracks the weeks left, sessions completed, and next workout — all from one screen.",                                                                       checks: ["Active program with progress bar and one-tap session start",       "VOLT AI program builder — custom plan in under a minute",          "Twelve clinical templates: powerbuilding, hypertrophy, rehab, cut"] },
+          { tag: "Command Center",    col: "#3388FF", side: "right", screen: <ScCommand />,  img: "https://images.unsplash.com/photo-1571019614242-c5c5dee9f50b?w=900&h=700&fit=crop&crop=top",    title: "60 clients.\nOne morning briefing.",               body: "VOLT scans your entire roster every 15 minutes. By the time you open the app, it's already named the priority client, drafted three recommended actions, and queued auto-progression proposals. You approve. You push. Done.",                                                                                                checks: ["Live business stats — trained today, retention, MRR, sessions remaining", "AI morning briefing names specific clients and data points",       "Progressive overload proposals with confidence scores — one tap to push"] },
+          { tag: "Client Roster",     col: "#E83333", side: "left",  screen: <ScRoster />,   img: "https://images.unsplash.com/photo-1541534741688-6078c6bfb5c5?w=900&h=700&fit=crop&crop=center", title: "Know who needs you\nbefore they ask.",              body: "Every client card surfaces what matters: last workout, adherence bar, status badge, border color-coded by risk. AT-RISK clients glow red. ACTIVE clients glow green. Problems find you — you don't hunt for them.",                                                                                  checks: ["Magic link onboarding — no password for new clients",                "Bulk import with AI column mapping from any CSV",                  "Filter by ALL, ACTIVE, ELITE, or AT-RISK instantly"] },
         ].map((f, i) => {
           const isRight = f.side === "right";
           return (
