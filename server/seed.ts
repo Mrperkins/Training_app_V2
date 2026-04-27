@@ -1,5 +1,36 @@
 import type { IStorage } from "./storage";
 import { EXERCISE_DESCRIPTIONS } from "./exercise-data";
+import { db } from "./db";
+import { programs } from "@shared/schema";
+import { eq, and, isNull } from "drizzle-orm";
+
+// Backfill `programs.pathway` for catalog rows seeded before task #225
+// added the column. Idempotent — only updates rows whose pathway is still
+// NULL, so it's safe to run on every startup (including production deploys
+// where seedDatabase early-returns because programs already exist).
+const PATHWAY_BY_TYPE: Record<string, string> = {
+  powerbuilding: "hypertrophy",
+  fundamentals_fullbody: "fatLoss",
+  fundamentals_upper_lower: "hypertrophy",
+  fundamentals_bodypart: "hypertrophy",
+  recomp: "recomp",
+  hypertrophy: "hypertrophy",
+};
+
+async function backfillProgramPathways(): Promise<void> {
+  for (const [type, pathway] of Object.entries(PATHWAY_BY_TYPE)) {
+    const updated = await db
+      .update(programs)
+      .set({ pathway })
+      .where(and(eq(programs.type, type), isNull(programs.pathway)))
+      .returning({ id: programs.id });
+    if (updated.length > 0) {
+      console.log(
+        `[seed] backfilled pathway=${pathway} on ${updated.length} program(s) of type=${type}`,
+      );
+    }
+  }
+}
 
 interface ExerciseDef {
   name: string;
@@ -219,6 +250,10 @@ function e(name: string, sets: number, reps: string, rpe: number, restTime: stri
 export async function seedDatabase(storage: IStorage) {
   const existingPrograms = await storage.getPrograms();
   if (existingPrograms.length > 0) {
+    // Always run idempotent backfills so deployed environments pick up
+    // new column defaults without a fresh seed.
+    await backfillProgramPathways();
+
     const allExercises = await storage.getExercises();
     const needsUpdate = allExercises.some(e => !e.description || !e.instructions);
     if (needsUpdate) {
@@ -242,6 +277,7 @@ export async function seedDatabase(storage: IStorage) {
     daysPerWeek: 4,
     totalWeeks: 10,
     type: "powerbuilding",
+    pathway: "hypertrophy",
   });
 
   const pbHypertrophy: WorkoutDef[] = [
@@ -361,6 +397,7 @@ export async function seedDatabase(storage: IStorage) {
     daysPerWeek: 3,
     totalWeeks: 8,
     type: "fundamentals_fullbody",
+    pathway: "fatLoss",
   });
 
   const fbHypertrophy: WorkoutDef[] = [
@@ -456,6 +493,7 @@ export async function seedDatabase(storage: IStorage) {
     daysPerWeek: 4,
     totalWeeks: 8,
     type: "fundamentals_upper_lower",
+    pathway: "hypertrophy",
   });
 
   const ulHypertrophy: WorkoutDef[] = [
@@ -573,6 +611,7 @@ export async function seedDatabase(storage: IStorage) {
     daysPerWeek: 5,
     totalWeeks: 8,
     type: "fundamentals_bodypart",
+    pathway: "hypertrophy",
   });
 
   const bpHypertrophy: WorkoutDef[] = [

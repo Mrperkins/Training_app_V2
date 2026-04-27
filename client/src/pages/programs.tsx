@@ -62,12 +62,10 @@ const PROGRAM_ACCENT: Record<string, string> = {
   fundamentals_bodypart: D.orange,
 };
 
-// Typed, client-side program-type → pathway affinity map. The `programs`
-// table doesn't carry a pathway column today (kept out of scope per
-// task #224), so we ship the affinity for the seeded program types here.
-// When a future task adds a `pathway` column to programs (or AI-generated
-// programs land in the same listing), `programMatchesPathway` should
-// prefer the per-row tag and fall back to this affinity table.
+// Typed, client-side program-type → pathway affinity map. Used as a
+// fallback when a row in `programs` predates task #225 and still has a
+// null `pathway` column (e.g. user-imported / custom programs). For the
+// seeded catalog, `programs.pathway` is populated and takes precedence.
 const PROGRAM_PATHWAY_AFFINITY: Record<string, PathwayKey[]> = {
   powerbuilding: ["hypertrophy", "recomp"],
   fundamentals_fullbody: ["fatLoss", "recomp"],
@@ -82,6 +80,12 @@ function programMatchesPathway(
   pathway: PathwayKey | null,
 ): boolean {
   if (!pathway) return false;
+  // Prefer the per-row pathway tag when present (set on every seeded
+  // catalog program by server/seed.ts). Fall back to the type→affinity
+  // table for legacy rows that haven't been backfilled.
+  if (program.pathway) {
+    return program.pathway === pathway;
+  }
   return (PROGRAM_PATHWAY_AFFINITY[program.type] ?? []).includes(pathway);
 }
 

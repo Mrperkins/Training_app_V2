@@ -25,6 +25,12 @@ export const programs = pgTable("programs", {
   daysPerWeek: integer("days_per_week").notNull(),
   totalWeeks: integer("total_weeks").notNull(),
   type: text("type").notNull(),
+  // Pathway tag for sorting on the athlete program library. Stores a
+  // PathwayKey value (see shared/pathways.ts). Nullable — null means
+  // "general purpose / no pathway tag" and the row sorts after matched
+  // rows. Backfilled in server/seed.ts for every seeded program type so
+  // the catalog is meaningfully tagged out of the box.
+  pathway: text("pathway"),
 });
 
 export const programWorkouts = pgTable("program_workouts", {
