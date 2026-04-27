@@ -4,7 +4,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Link } from "wouter";
-import { Calendar, Video, MapPin, X, ChevronLeft, ChevronRight, Plus, User, Pencil } from "lucide-react";
+import { Calendar, Video, MapPin, X, ChevronLeft, ChevronRight, Plus, User, Pencil, CalendarClock } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
@@ -47,6 +47,11 @@ interface CoachSession {
   coachNotes: string | null;
   coachInitiated: boolean;
   createdAt: string | null;
+  // Set when athlete has proposed a new time on a confirmed session
+  // and the coach hasn't responded yet.
+  proposedScheduledAt: string | null;
+  proposedDurationMinutes: number | null;
+  proposedNote: string | null;
 }
 
 interface CoachClientRow {
@@ -724,6 +729,38 @@ function SessionDetailModal({
     },
   });
 
+  const [rescheduleConflict, setRescheduleConflict] = useState<ConflictPayload | null>(null);
+  const rescheduleMutation = useMutation({
+    mutationFn: (action: "accept" | "decline") =>
+      apiRequest("PATCH", `/api/coach/sessions/${session.id}`, { rescheduleAction: action }),
+    onSuccess: (_data, action) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/sessions"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/alerts"] });
+      setRescheduleConflict(null);
+      toast({
+        title: action === "accept" ? "Reschedule accepted" : "Reschedule declined",
+        description:
+          action === "accept"
+            ? "Session moved to the proposed time."
+            : "The athlete has been notified.",
+      });
+      onClose();
+    },
+    onError: (e: Error) => {
+      const conflictPayload = parseConflictError(e.message);
+      if (conflictPayload) {
+        setRescheduleConflict(conflictPayload);
+        toast({
+          title: "Time conflict",
+          description: conflictPayload.message,
+          variant: "destructive",
+        });
+        return;
+      }
+      toast({ title: "Could not update", description: e.message, variant: "destructive" });
+    },
+  });
+
   const [editingNotes, setEditingNotes] = useState(false);
   const [notesDraft, setNotesDraft] = useState(session.coachNotes ?? "");
 
@@ -940,6 +977,111 @@ function SessionDetailModal({
             </p>
           </div>
         )}
+
+        {/* Reschedule request from athlete */}
+        {session.proposedScheduledAt && (() => {
+          const proposed = new Date(session.proposedScheduledAt);
+          const proposedDur = session.proposedDurationMinutes ?? session.durationMinutes;
+          return (
+            <div
+              data-testid="banner-reschedule-request"
+              style={{
+                background: tint(C.amber, 10),
+                border: `1px solid ${tint(C.amber, 32)}`,
+                borderRadius: 10,
+                padding: "12px 14px",
+                display: "flex",
+                flexDirection: "column",
+                gap: 10,
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <CalendarClock style={{ width: 14, height: 14, color: C.amber, strokeWidth: 1.8 }} />
+                <span
+                  style={{
+                    fontSize: 10, fontWeight: 700, letterSpacing: "0.16em",
+                    color: C.amber, textTransform: "uppercase",
+                    fontFamily: "'DM Sans',sans-serif",
+                  }}
+                >
+                  Reschedule Requested
+                </span>
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <span
+                  style={{
+                    fontSize: 13, color: C.t1, fontWeight: 600, lineHeight: 1.45,
+                    fontFamily: "'DM Sans',sans-serif",
+                  }}
+                  data-testid="text-reschedule-proposed"
+                >
+                  Move to {fmtDayLong(proposed)} · {fmtTime(proposed)}
+                </span>
+                <span style={{ fontSize: 11, color: C.t4 }}>
+                  {proposedDur} minutes
+                  {date ? ` · was ${fmtDayLong(date)} · ${fmtTime(date)}` : ""}
+                </span>
+                {session.proposedNote && (
+                  <p
+                    style={{ marginTop: 4, fontSize: 12, color: C.t2, lineHeight: 1.5, fontStyle: "italic" }}
+                    data-testid="text-reschedule-note"
+                  >
+                    "{session.proposedNote}"
+                  </p>
+                )}
+              </div>
+              {rescheduleConflict && <ConflictBanner payload={rescheduleConflict} />}
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  type="button"
+                  onClick={() => rescheduleMutation.mutate("decline")}
+                  disabled={rescheduleMutation.isPending}
+                  data-testid="button-reschedule-decline"
+                  style={{
+                    flex: 1,
+                    background: "transparent",
+                    border: `1px solid ${C.seam}`,
+                    color: C.t2,
+                    borderRadius: 8,
+                    padding: "9px 14px",
+                    fontFamily: "'Rajdhani',sans-serif",
+                    fontWeight: 700,
+                    fontSize: 12,
+                    letterSpacing: "0.08em",
+                    textTransform: "uppercase",
+                    cursor: rescheduleMutation.isPending ? "not-allowed" : "pointer",
+                    opacity: rescheduleMutation.isPending ? 0.6 : 1,
+                  }}
+                >
+                  Decline
+                </button>
+                <button
+                  type="button"
+                  onClick={() => rescheduleMutation.mutate("accept")}
+                  disabled={rescheduleMutation.isPending}
+                  data-testid="button-reschedule-accept"
+                  style={{
+                    flex: 1,
+                    background: C.amber,
+                    border: "none",
+                    color: C.ink,
+                    borderRadius: 8,
+                    padding: "9px 14px",
+                    fontFamily: "'Rajdhani',sans-serif",
+                    fontWeight: 700,
+                    fontSize: 12,
+                    letterSpacing: "0.08em",
+                    textTransform: "uppercase",
+                    cursor: rescheduleMutation.isPending ? "not-allowed" : "pointer",
+                    opacity: rescheduleMutation.isPending ? 0.7 : 1,
+                  }}
+                >
+                  Accept
+                </button>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Coach private notes (editable) */}
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>

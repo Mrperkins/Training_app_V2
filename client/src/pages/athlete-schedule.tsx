@@ -8,6 +8,7 @@ import {
   X,
   ChevronLeft,
   ChevronRight,
+  CalendarClock,
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { C, Ic, Label, tint, Dots } from "@/lib/volt";
@@ -50,6 +51,11 @@ interface AthleteSession {
   paymentStatus: string | null;
   recapSentAt: string | null;
   createdAt: string | null;
+  // Set when athlete has asked the coach to reschedule a confirmed
+  // session and the coach hasn't responded yet.
+  proposedScheduledAt: string | null;
+  proposedDurationMinutes: number | null;
+  proposedNote: string | null;
 }
 
 function navBtnStyle() {
@@ -427,6 +433,45 @@ function SessionDetailModal({
     },
   });
 
+  // Reschedule request state
+  const hasPendingReschedule = !!session.proposedScheduledAt;
+  const proposedDate = session.proposedScheduledAt ? new Date(session.proposedScheduledAt) : null;
+  const isPast = date ? date.getTime() < Date.now() : false;
+  const canRequestReschedule =
+    session.status === "confirmed" && !hasPendingReschedule && !isPast;
+
+  const [rescheduleOpen, setRescheduleOpen] = useState(false);
+  const defaultRescheduleDate = useMemo(() => {
+    if (!date) return "";
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  }, [date]);
+  const [rescheduleForm, setRescheduleForm] = useState({
+    proposedScheduledAt: defaultRescheduleDate,
+    proposedDurationMinutes: String(session.durationMinutes ?? 60),
+    proposedNote: "",
+  });
+
+  const requestRescheduleMutation = useMutation({
+    mutationFn: (payload: { proposedScheduledAt: string; proposedDurationMinutes: number; proposedNote: string }) =>
+      apiRequest("POST", `/api/sessions/${session.id}/reschedule-request`, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
+      toast({ title: "Reschedule sent", description: "Your coach will accept or decline." });
+      setRescheduleOpen(false);
+    },
+    onError: (e: Error) => toast({ title: "Could not send", description: e.message, variant: "destructive" }),
+  });
+
+  const withdrawRescheduleMutation = useMutation({
+    mutationFn: () => apiRequest("DELETE", `/api/sessions/${session.id}/reschedule-request`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
+      toast({ title: "Reschedule withdrawn" });
+    },
+    onError: (e: Error) => toast({ title: "Could not withdraw", description: e.message, variant: "destructive" }),
+  });
+
   const payMutation = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("POST", `/api/sessions/${session.id}/checkout`, {});
@@ -744,6 +789,221 @@ function SessionDetailModal({
           </a>
         )}
 
+        {/* Pending reschedule banner */}
+        {hasPendingReschedule && proposedDate && (
+          <div
+            data-testid="banner-reschedule-pending"
+            style={{
+              background: tint(C.amber, 10),
+              border: `1px solid ${tint(C.amber, 30)}`,
+              borderRadius: 10,
+              padding: "10px 12px",
+              display: "flex",
+              flexDirection: "column",
+              gap: 6,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <CalendarClock style={{ width: 13, height: 13, color: C.amber, strokeWidth: 1.8 }} />
+              <span
+                style={{
+                  fontSize: 10, fontWeight: 700, letterSpacing: "0.14em",
+                  color: C.amber, textTransform: "uppercase",
+                  fontFamily: "'DM Sans',sans-serif",
+                }}
+              >
+                Reschedule Pending
+              </span>
+            </div>
+            <span style={{ fontSize: 12, color: C.t2, lineHeight: 1.5 }} data-testid="text-reschedule-proposed">
+              You asked to move this to {fmtDayLong(proposedDate)} at {fmtTime(proposedDate)}
+              {session.proposedDurationMinutes != null && session.proposedDurationMinutes !== session.durationMinutes
+                ? ` (${session.proposedDurationMinutes}m)`
+                : ""}.
+              Your coach hasn't responded yet.
+            </span>
+            <button
+              type="button"
+              onClick={() => withdrawRescheduleMutation.mutate()}
+              disabled={withdrawRescheduleMutation.isPending}
+              data-testid="button-withdraw-reschedule"
+              style={{
+                alignSelf: "flex-start",
+                marginTop: 4,
+                background: "transparent",
+                border: `1px solid ${tint(C.amber, 30)}`,
+                color: C.amber,
+                borderRadius: 6,
+                padding: "5px 10px",
+                fontSize: 10,
+                fontWeight: 700,
+                letterSpacing: "0.08em",
+                textTransform: "uppercase",
+                fontFamily: "'DM Sans',sans-serif",
+                cursor: withdrawRescheduleMutation.isPending ? "not-allowed" : "pointer",
+                opacity: withdrawRescheduleMutation.isPending ? 0.6 : 1,
+              }}
+            >
+              {withdrawRescheduleMutation.isPending ? <Dots size={5} color={C.amber} /> : "Withdraw Request"}
+            </button>
+          </div>
+        )}
+
+        {/* Request reschedule (confirmed, no pending request, not in past) */}
+        {canRequestReschedule && !rescheduleOpen && (
+          <button
+            type="button"
+            onClick={() => {
+              setRescheduleForm({
+                proposedScheduledAt: defaultRescheduleDate,
+                proposedDurationMinutes: String(session.durationMinutes ?? 60),
+                proposedNote: "",
+              });
+              setRescheduleOpen(true);
+            }}
+            data-testid="button-request-reschedule"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 6,
+              padding: "10px 14px",
+              borderRadius: 10,
+              border: `1px solid ${tint(C.amber, 30)}`,
+              background: tint(C.amber, 10),
+              color: C.amber,
+              fontFamily: "'DM Sans',sans-serif",
+              fontWeight: 700,
+              fontSize: 11,
+              letterSpacing: "0.08em",
+              textTransform: "uppercase",
+              cursor: "pointer",
+            }}
+          >
+            <CalendarClock style={{ width: 13, height: 13, strokeWidth: 1.8 }} />
+            Request Reschedule
+          </button>
+        )}
+
+        {/* Inline reschedule form */}
+        {canRequestReschedule && rescheduleOpen && (
+          <div
+            data-testid="form-reschedule"
+            style={{
+              background: C.ink2,
+              border: `1px solid ${tint(C.amber, 30)}`,
+              borderRadius: 10,
+              padding: 12,
+              display: "flex",
+              flexDirection: "column",
+              gap: 10,
+            }}
+          >
+            <span style={{ fontSize: 10, color: C.amber, letterSpacing: "0.16em", textTransform: "uppercase", fontWeight: 700, fontFamily: "'DM Sans',sans-serif" }}>
+              Propose a new time
+            </span>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <Label color={C.t5}>Date &amp; Time</Label>
+              <input
+                type="datetime-local"
+                value={rescheduleForm.proposedScheduledAt}
+                onChange={(e) => setRescheduleForm({ ...rescheduleForm, proposedScheduledAt: e.target.value })}
+                data-testid="input-reschedule-datetime"
+                style={rescheduleInputStyle()}
+              />
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <Label color={C.t5}>Duration (minutes)</Label>
+              <input
+                type="number"
+                min={5}
+                step={5}
+                value={rescheduleForm.proposedDurationMinutes}
+                onChange={(e) => setRescheduleForm({ ...rescheduleForm, proposedDurationMinutes: e.target.value })}
+                data-testid="input-reschedule-duration"
+                style={rescheduleInputStyle()}
+              />
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <Label color={C.t5}>Note (optional)</Label>
+              <textarea
+                value={rescheduleForm.proposedNote}
+                onChange={(e) => setRescheduleForm({ ...rescheduleForm, proposedNote: e.target.value })}
+                rows={2}
+                placeholder="Why you'd like to move it"
+                data-testid="input-reschedule-note"
+                style={{ ...rescheduleInputStyle(), resize: "vertical", lineHeight: 1.45 }}
+              />
+            </div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button
+                type="button"
+                onClick={() => setRescheduleOpen(false)}
+                data-testid="button-reschedule-cancel"
+                style={{
+                  flex: "0 0 auto",
+                  background: "transparent",
+                  border: `1px solid ${C.seam}`,
+                  color: C.t3,
+                  borderRadius: 8,
+                  padding: "9px 14px",
+                  fontFamily: "'DM Sans',sans-serif",
+                  fontWeight: 700,
+                  fontSize: 11,
+                  letterSpacing: "0.08em",
+                  textTransform: "uppercase",
+                  cursor: "pointer",
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const d = new Date(rescheduleForm.proposedScheduledAt);
+                  if (isNaN(d.getTime())) {
+                    toast({ title: "Invalid date", variant: "destructive" });
+                    return;
+                  }
+                  const dur = parseInt(rescheduleForm.proposedDurationMinutes, 10);
+                  if (!Number.isFinite(dur) || dur <= 0) {
+                    toast({ title: "Invalid duration", variant: "destructive" });
+                    return;
+                  }
+                  requestRescheduleMutation.mutate({
+                    proposedScheduledAt: d.toISOString(),
+                    proposedDurationMinutes: dur,
+                    proposedNote: rescheduleForm.proposedNote.trim(),
+                  });
+                }}
+                disabled={requestRescheduleMutation.isPending}
+                data-testid="button-reschedule-submit"
+                style={{
+                  flex: 1,
+                  background: C.amber,
+                  border: "none",
+                  color: C.ink,
+                  borderRadius: 8,
+                  padding: "9px 14px",
+                  fontFamily: "'Rajdhani',sans-serif",
+                  fontWeight: 700,
+                  fontSize: 12,
+                  letterSpacing: "0.08em",
+                  textTransform: "uppercase",
+                  cursor: requestRescheduleMutation.isPending ? "not-allowed" : "pointer",
+                  opacity: requestRescheduleMutation.isPending ? 0.7 : 1,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 6,
+                }}
+              >
+                {requestRescheduleMutation.isPending ? <Dots size={5} color={C.ink} /> : "Send Request"}
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Cancel (only pending requests can be self-cancelled by athlete) */}
         {session.status === "requested" && (
           <button
@@ -781,6 +1041,20 @@ function SessionDetailModal({
       </div>
     </div>
   );
+}
+
+function rescheduleInputStyle(): React.CSSProperties {
+  return {
+    background: C.ink,
+    border: `1px solid ${C.seam}`,
+    borderRadius: 8,
+    color: C.t1,
+    padding: "9px 11px",
+    fontSize: 13,
+    fontFamily: "'DM Sans',sans-serif",
+    width: "100%",
+    outline: "none",
+  };
 }
 
 function primaryLinkStyle(color: string): React.CSSProperties {

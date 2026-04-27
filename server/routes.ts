@@ -21,7 +21,8 @@ function extractAnthropicText(message: { content: Array<{ type: string; text?: s
 import { setupAuth, registerAuthRoutes, isAuthenticated, DEV_USER_ID, DEV_USER } from "./replit_integrations/auth";
 import { authStorage } from "./replit_integrations/auth/storage";
 import { db } from "./db";
-import { sql } from "drizzle-orm";
+import { sql, and, eq, isNull } from "drizzle-orm";
+import { coachSessions } from "@shared/schema";
 import { z } from "zod";
 import { listModalities, listTests, runTest, buildZones, generateVo2Program } from "./cardio-engine";
 import { simulateCreatineSaturation, buildDailyDosesFromLogs, makeLoadingPlan, getCreatineStatus } from "./creatine-engine";
@@ -5199,6 +5200,128 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
     }
   });
 
+  // POST /api/sessions/:id/reschedule-request — athlete proposes a new time
+  // for a confirmed session. The session itself stays at its current time;
+  // we just stash the proposal on the row and surface it to the coach as an
+  // alert. Coach can Accept (which moves the session) or Decline.
+  app.post("/api/sessions/:id/reschedule-request", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const userProfile = await storage.getUserProfile(userId);
+      if (userProfile?.role !== "athlete") return res.status(403).json({ message: "Athlete account required" });
+
+      const id = parseInt(req.params.id, 10);
+      if (isNaN(id)) return res.status(400).json({ message: "Invalid session id" });
+
+      const existing = await storage.getCoachSessionById(id);
+      if (!existing) return res.status(404).json({ message: "Session not found" });
+      if (existing.athleteUserId !== userId) return res.status(403).json({ message: "Not your session" });
+      if (existing.status !== "confirmed") {
+        return res.status(409).json({ message: "Only confirmed sessions can be rescheduled" });
+      }
+      if (existing.proposedScheduledAt) {
+        return res.status(409).json({ message: "A reschedule request is already pending" });
+      }
+
+      const { proposedScheduledAt, proposedDurationMinutes, proposedNote } = req.body ?? {};
+      if (!proposedScheduledAt) return res.status(400).json({ message: "proposedScheduledAt is required" });
+      const date = new Date(proposedScheduledAt);
+      if (isNaN(date.getTime())) return res.status(400).json({ message: "Invalid proposedScheduledAt" });
+      if (date.getTime() <= Date.now()) return res.status(400).json({ message: "Proposed time must be in the future" });
+
+      // Reject a no-op proposal where neither time nor duration changes.
+      const sameTime = existing.scheduledAt && new Date(existing.scheduledAt).getTime() === date.getTime();
+      const incomingDuration = typeof proposedDurationMinutes === "number" && proposedDurationMinutes > 0
+        ? Math.min(480, Math.round(proposedDurationMinutes))
+        : (existing.durationMinutes ?? 60);
+      const sameDuration = incomingDuration === (existing.durationMinutes ?? 60);
+      if (sameTime && sameDuration) {
+        return res.status(400).json({ message: "Proposed time matches the current session" });
+      }
+
+      const trimmedNote = typeof proposedNote === "string" ? proposedNote.trim().slice(0, 500) : "";
+
+      // Atomic conditional update so two concurrent requests can't both win
+      // and double-fire the coach alert. Only one row will match
+      // (status=confirmed AND no existing proposal) and `returning()` lets
+      // us detect the loser.
+      const [claimed] = await db
+        .update(coachSessions)
+        .set({
+          proposedScheduledAt: date,
+          proposedDurationMinutes: incomingDuration,
+          proposedNote: trimmedNote || null,
+        })
+        .where(
+          and(
+            eq(coachSessions.id, id),
+            eq(coachSessions.athleteUserId, userId),
+            eq(coachSessions.status, "confirmed"),
+            isNull(coachSessions.proposedScheduledAt),
+          ),
+        )
+        .returning();
+      if (!claimed) {
+        return res.status(409).json({ message: "A reschedule request is already pending" });
+      }
+
+      // Surface to the coach via the existing alerts inbox.
+      try {
+        const athleteUser = await authStorage.getUser(userId);
+        const athleteName = athleteUser?.firstName
+          ? `${athleteUser.firstName} ${athleteUser.lastName || ""}`.trim()
+          : "Your athlete";
+        const friendly = date.toLocaleDateString("en-US", {
+          weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+        });
+        await storage.createCoachAlert({
+          coachUserId: existing.coachUserId,
+          clientUserId: userId,
+          type: "session_reschedule",
+          severity: "info",
+          message: `${athleteName} requested to reschedule a session to ${friendly}.`,
+          suggestedAction: "Open the session and Accept or Decline the new time.",
+          payload: {
+            sessionId: id,
+            proposedScheduledAt: date.toISOString(),
+            proposedDurationMinutes: incomingDuration,
+          },
+        });
+      } catch { /* non-blocking */ }
+
+      res.json({ ok: true });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // DELETE /api/sessions/:id/reschedule-request — athlete withdraws a
+  // pending reschedule proposal before the coach has acted on it.
+  app.delete("/api/sessions/:id/reschedule-request", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const userProfile = await storage.getUserProfile(userId);
+      if (userProfile?.role !== "athlete") return res.status(403).json({ message: "Athlete account required" });
+
+      const id = parseInt(req.params.id, 10);
+      if (isNaN(id)) return res.status(400).json({ message: "Invalid session id" });
+
+      const existing = await storage.getCoachSessionById(id);
+      if (!existing) return res.status(404).json({ message: "Session not found" });
+      if (existing.athleteUserId !== userId) return res.status(403).json({ message: "Not your session" });
+      if (!existing.proposedScheduledAt) return res.status(409).json({ message: "No pending reschedule request" });
+
+      await storage.updateCoachSession(id, {
+        proposedScheduledAt: null,
+        proposedDurationMinutes: null,
+        proposedNote: null,
+      });
+      res.json({ ok: true });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
   // GET /api/coach/sessions — coach fetches sessions enriched with athlete display name.
   // Optional query params `from` and `to` (ISO date strings) filter by scheduledAt range
   // — used by the calendar view at /coach/schedule to fetch a month at a time.
@@ -5392,6 +5515,123 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       if (!existing) return res.status(404).json({ message: "Session not found" });
       if (existing.coachUserId !== userId) return res.status(403).json({ message: "Not your session" });
 
+      // Short-circuit: athlete-proposed reschedule accept/decline.
+      // Lives on the same PATCH endpoint so the existing edit modal can
+      // continue to use one route for all session mutations.
+      const { rescheduleAction } = req.body ?? {};
+      if (rescheduleAction === "accept" || rescheduleAction === "decline") {
+        if (!existing.proposedScheduledAt) {
+          return res.status(409).json({ message: "No pending reschedule request" });
+        }
+        // Lifecycle guard: only act on a still-confirmed session. If the
+        // session has since been cancelled / declined / completed, the
+        // proposal is stale and should be cleared, not acted on.
+        if (existing.status !== "confirmed") {
+          await storage.updateCoachSession(id, {
+            proposedScheduledAt: null,
+            proposedDurationMinutes: null,
+            proposedNote: null,
+          });
+          return res.status(409).json({
+            message: "This session is no longer confirmed; the reschedule request was cleared.",
+          });
+        }
+
+        if (rescheduleAction === "accept") {
+          const newDate = new Date(existing.proposedScheduledAt);
+          const newDuration = existing.proposedDurationMinutes ?? existing.durationMinutes ?? 60;
+          // Reject acceptance of a proposal that has since drifted into the past.
+          if (newDate.getTime() <= Date.now()) {
+            await storage.updateCoachSession(id, {
+              proposedScheduledAt: null,
+              proposedDurationMinutes: null,
+              proposedNote: null,
+            });
+            return res.status(409).json({
+              message: "The proposed time is in the past. The reschedule request was cleared — ask the athlete to send a new one.",
+            });
+          }
+          // Re-check conflicts on accept so the coach can't double-book by
+          // accepting a stale proposal.
+          const conflicts = await storage.findCoachSessionConflicts(userId, newDate, newDuration, id);
+          if (conflicts.length > 0) {
+            const enriched = await Promise.all(
+              conflicts.map(async (c) => {
+                let athleteDisplayName = "Athlete";
+                try {
+                  const u = await authStorage.getUser(c.athleteUserId);
+                  if (u?.firstName) athleteDisplayName = `${u.firstName} ${u.lastName || ""}`.trim();
+                } catch { /* skip */ }
+                return {
+                  id: c.id,
+                  type: c.type,
+                  status: c.status,
+                  scheduledAt: c.scheduledAt,
+                  durationMinutes: c.durationMinutes,
+                  athleteUserId: c.athleteUserId,
+                  athleteDisplayName,
+                };
+              }),
+            );
+            return res.status(409).json({
+              message: "The proposed time overlaps another event on your schedule.",
+              conflict: true,
+              conflictingSessions: enriched,
+            });
+          }
+
+          const updated = await storage.updateCoachSession(id, {
+            scheduledAt: newDate,
+            durationMinutes: newDuration,
+            // Reset reminders so the standard scheduler will re-fire for the new time.
+            remindersSent: [],
+            proposedScheduledAt: null,
+            proposedDurationMinutes: null,
+            proposedNote: null,
+          });
+
+          try {
+            const coachProfile = await storage.getCoachProfile(userId);
+            const coachUser = await authStorage.getUser(userId);
+            const coachName = coachProfile?.businessName ||
+              (coachUser?.firstName ? `${coachUser.firstName} ${coachUser.lastName || ""}`.trim() : "Your coach");
+            const friendly = newDate.toLocaleDateString("en-US", {
+              weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+            });
+            await storage.createClientNotification({
+              userId: existing.athleteUserId,
+              type: "session_update",
+              message: `${coachName} accepted your reschedule. Your session is now on ${friendly}.`,
+              link: "/schedule",
+              payload: { sessionId: id, status: "confirmed", rescheduled: true },
+            });
+          } catch { /* non-blocking */ }
+
+          return res.json(updated);
+        }
+
+        // decline
+        const updated = await storage.updateCoachSession(id, {
+          proposedScheduledAt: null,
+          proposedDurationMinutes: null,
+          proposedNote: null,
+        });
+        try {
+          const coachProfile = await storage.getCoachProfile(userId);
+          const coachUser = await authStorage.getUser(userId);
+          const coachName = coachProfile?.businessName ||
+            (coachUser?.firstName ? `${coachUser.firstName} ${coachUser.lastName || ""}`.trim() : "Your coach");
+          await storage.createClientNotification({
+            userId: existing.athleteUserId,
+            type: "session_update",
+            message: `${coachName} declined your reschedule request. The session time is unchanged.`,
+            link: "/schedule",
+            payload: { sessionId: id, status: existing.status, rescheduleDeclined: true },
+          });
+        } catch { /* non-blocking */ }
+        return res.json(updated);
+      }
+
       const { status, type, scheduledAt, durationMinutes, meetingUrl, location, note, coachNotes, athleteRecap } = req.body;
       const allowed = ["confirmed", "declined", "completed", "cancelled"];
       if (status && !allowed.includes(status)) return res.status(400).json({ message: `status must be one of ${allowed.join(", ")}` });
@@ -5490,6 +5730,15 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         }
       }
 
+      // If the status is moving away from `confirmed`, any pending athlete
+      // reschedule proposal becomes meaningless — clear it so it doesn't
+      // linger on a cancelled/declined/completed session.
+      const clearProposal =
+        status &&
+        status !== "confirmed" &&
+        existing.status === "confirmed" &&
+        existing.proposedScheduledAt != null;
+
       const updated = await storage.updateCoachSession(id, {
         ...(status ? { status } : {}),
         ...(type ? { type } : {}),
@@ -5503,6 +5752,9 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         ...(trimmedCoachNotes !== undefined ? { coachNotes: trimmedCoachNotes || null } : {}),
         ...(trimmedAthleteRecap !== undefined ? { athleteRecap: trimmedAthleteRecap || null } : {}),
         ...(sendingRecap ? { recapSentAt: new Date() } : {}),
+        ...(clearProposal
+          ? { proposedScheduledAt: null, proposedDurationMinutes: null, proposedNote: null }
+          : {}),
       });
 
       // Notify athlete of status change or when a new recap is published

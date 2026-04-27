@@ -1327,6 +1327,13 @@ export const coachSessions = pgTable("coach_sessions", {
   // athlete (e.g. ["1440", "60"] for the 24h and 1h notices). The scheduler
   // appends to this array so each interval fires exactly once per session.
   remindersSent: text("reminders_sent").array(),
+  // Athlete-initiated reschedule proposal on a confirmed session.
+  // When `proposedScheduledAt` is non-null, the coach sees a "Reschedule
+  // requested" chip and can Accept (moves the session to the proposed
+  // time) or Decline (clears these fields). Athletes can also withdraw.
+  proposedScheduledAt: timestamp("proposed_scheduled_at"),
+  proposedDurationMinutes: integer("proposed_duration_minutes"),
+  proposedNote: text("proposed_note"),
   createdAt: timestamp("created_at").defaultNow(),
 });
 

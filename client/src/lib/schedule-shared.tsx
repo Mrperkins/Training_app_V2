@@ -15,6 +15,8 @@ export interface ScheduleSession {
   status: string;
   scheduledAt: string | null;
   durationMinutes: number;
+  /** Set when an athlete has proposed a new time and the coach hasn't responded yet. */
+  proposedScheduledAt?: string | null;
 }
 
 // ─── Type metadata ──────────────────────────────────────────────────────────
@@ -317,6 +319,24 @@ export function EventRow({
           >
             {STATUS_LABELS[session.status] ?? session.status}
           </span>
+          {session.proposedScheduledAt && (
+            <span
+              data-testid={`chip-reschedule-pending-${session.id}`}
+              style={{
+                padding: "1px 6px",
+                borderRadius: 4,
+                background: tint(C.amber, 13),
+                color: C.amber,
+                fontSize: 8,
+                fontWeight: 700,
+                letterSpacing: "0.14em",
+                textTransform: "uppercase",
+                fontFamily: "'DM Sans',sans-serif",
+              }}
+            >
+              Reschedule
+            </span>
+          )}
         </div>
         <span style={{ fontSize: 11, color: C.t3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
           {subtitleName ?? ""}
