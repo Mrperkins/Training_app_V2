@@ -1202,19 +1202,57 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
     });
   }, [profile, startW, bodyFatPercent, goalSubType]);
 
-  // Forward-only projection chart. The chart's X axis is "weeks from now"
-  // (week 0 == today == leftmost == "Now") so the user's present is always
-  // visually anchored. Body-composition history is rendered as a separate
-  // compact "Recent weigh-ins" strip below, NOT mixed into the projection
-  // X axis (which would push "Now" off the leftmost edge or distort the
-  // forward window when entries are old).
-  const chartPts = useMemo(() => projection?.points.map(p => ({
-    weekNum: p.week,
-    name: p.week === 0 ? "Now" : `W${p.week}`,
+  // ── Projection chart axis model ─────────────────────────────────────────
+  // X is a NUMERIC "weeks from now" axis (negative = past actuals, 0 = Now,
+  // positive = projection). Now (x=0) is the visual anchor between past and
+  // future. When the user has no logged history, x starts at 0 so "Now" is
+  // also the leftmost point. When they do have history, past entries appear
+  // to the left of x=0 as dot-only "Actual" markers, time-aligned with the
+  // projection so the user can compare projected vs reality on one chart.
+
+  // Past actuals: each entry plotted at x = -weeksAgo (so they sit to the
+  // left of Now). Most-recent-first sort then we keep up to 12 to keep the
+  // chart legible.
+  const actualDots = useMemo(() => {
+    if (!bodyEntries || bodyEntries.length === 0) return [] as { x: number; weight: number }[];
+    const nowMs = Date.now();
+    return [...bodyEntries]
+      .filter(e => e?.weight != null && e?.recordedAt)
+      .sort((a, b) => new Date(b.recordedAt).getTime() - new Date(a.recordedAt).getTime())
+      .slice(0, 12)
+      .map(e => {
+        const weeksAgo = (nowMs - new Date(e.recordedAt).getTime()) / (7 * 86400 * 1000);
+        return {
+          x: +(-weeksAgo).toFixed(2),
+          weight: +(e.weight as number).toFixed(1),
+        };
+      });
+  }, [bodyEntries]);
+
+  // Projection points on the forward (positive-x) side. week 0 → x=0 = Now.
+  const projectionPts = useMemo(() => projection?.points.map(p => ({
+    x: p.week,
     weight: p.weightLb,
     lean: p.leanMassLb,
     fat: p.fatMassLb,
   })) ?? [], [projection]);
+
+  // Merged dataset for a single LineChart. Sorted by x. Each point either
+  // carries `weight/lean/fat` (projection) or `actual` (logged), never both.
+  const chartPts = useMemo(() => {
+    const merged: { x: number; weight?: number; lean?: number; fat?: number; actual?: number }[] = [];
+    for (const a of actualDots) merged.push({ x: a.x, actual: a.weight });
+    for (const p of projectionPts) merged.push({ x: p.x, weight: p.weight, lean: p.lean, fat: p.fat });
+    merged.sort((a, b) => a.x - b.x);
+    return merged;
+  }, [actualDots, projectionPts]);
+
+  // X domain. Always include 0 (Now) so the "Now" reference line renders.
+  const xDomain = useMemo(() => {
+    const minX = Math.min(0, ...actualDots.map(a => a.x));
+    const maxX = projection ? projection.weeksNeeded : 0;
+    return [Math.floor(minX), Math.max(maxX, 4)] as [number, number];
+  }, [actualDots, projection]);
 
   // Target weight reference line. Use the projection's final point so the line
   // matches what the engine actually plots (avoids a mismatch on gain_muscle
@@ -1229,11 +1267,10 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
     return null;
   }, [projection, goalSubType, startW, profile.goalTargetValue]);
 
-  // 25/50/75 % milestone dots positioned ON the projected weight curve.
-  // Each entry holds the X category name (matches chartPts[i].name) and the
-  // weight value so we can render a ReferenceDot at the exact point.
+  // 25/50/75 % milestone dots positioned ON the projected weight curve at
+  // the corresponding numeric X (weeks from now).
   const milestoneDots = useMemo(() => {
-    if (!projection || projection.points.length < 3) return [] as { name: string; weight: number; pct: number }[];
+    if (!projection || projection.points.length < 3) return [] as { x: number; weight: number; pct: number }[];
     const total = projection.weeksNeeded;
     return [0.25, 0.5, 0.75]
       .map(frac => {
@@ -1245,30 +1282,16 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
             return best;
           }, null);
         if (!candidate) return null;
-        return {
-          name: candidate.p.week === 0 ? "Now" : `W${candidate.p.week}`,
-          weight: candidate.p.weightLb,
-          pct: Math.round(frac * 100),
-        };
+        return { x: candidate.p.week, weight: candidate.p.weightLb, pct: Math.round(frac * 100) };
       })
-      .filter((x): x is { name: string; weight: number; pct: number } => x !== null);
+      .filter((x): x is { x: number; weight: number; pct: number } => x !== null);
   }, [projection]);
 
-  // Recent weigh-ins strip data (most-recent-first, capped to 6 entries).
-  const recentWeighIns = useMemo(() => {
-    if (!bodyEntries || bodyEntries.length === 0) return [] as { dateLabel: string; weight: number }[];
-    return [...bodyEntries]
-      .filter(e => e?.weight != null && e?.recordedAt)
-      .sort((a, b) => new Date(b.recordedAt).getTime() - new Date(a.recordedAt).getTime())
-      .slice(0, 6)
-      .map(e => {
-        const d = new Date(e.recordedAt);
-        return {
-          dateLabel: `${d.getMonth() + 1}/${d.getDate()}`,
-          weight: +(e.weight as number).toFixed(1),
-        };
-      });
-  }, [bodyEntries]);
+  // The "Now" anchor weight: first projection point (= current weight).
+  const nowAnchorWeight = useMemo(() => projection?.points[0]?.weightLb ?? null, [projection]);
+
+  // X-axis tick formatter: -3 → "-3w", 0 → "Now", 8 → "+8w".
+  const xTickFmt = (v: number) => v === 0 ? "Now" : (v > 0 ? `+${v}w` : `${v}w`);
 
   // Progress: uses goalTargetValue as amount (lbs to lose/gain)
   const targetV = profile.goalTargetValue;
@@ -1376,17 +1399,23 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
           </div>
         )}
 
-        {/* Projection chart — leftmost = "Now", projection runs forward,
-            target weight reference line, milestone dots on the weight curve. */}
-        {chartPts.length > 2 && (
-          <ResponsiveContainer width="100%" height={120}>
-            <LineChart data={chartPts} margin={{ top: 8, right: 8, left: -24, bottom: 0 }}>
+        {/* Projection chart — numeric "weeks from now" axis. Past actuals (if
+            any) plot as dots at negative x, projection runs from x=0 (Now)
+            forward. When there is no history, x=0 is the leftmost point. A
+            strong "Now" reference line + dot anchor the present moment. */}
+        {projectionPts.length > 2 && (
+          <ResponsiveContainer width="100%" height={140}>
+            <LineChart data={chartPts} margin={{ top: 12, right: 12, left: -24, bottom: 0 }}>
               <XAxis
-                dataKey="name"
+                type="number"
+                dataKey="x"
+                domain={xDomain}
+                tickFormatter={xTickFmt}
                 tick={{ fill: "var(--t4)", fontSize: 8 }}
                 tickLine={false}
                 axisLine={false}
                 interval="preserveStartEnd"
+                allowDecimals={false}
               />
               <YAxis
                 domain={["auto", "auto"]}
@@ -1397,6 +1426,7 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
               <Tooltip
                 contentStyle={{ background: "var(--ink-2)", border: "1px solid var(--seam)", fontSize: 9, fontFamily: "'DM Sans',sans-serif" }}
                 itemStyle={{ color: "var(--t1)" }}
+                labelFormatter={(v) => xTickFmt(v as number)}
               />
 
               {/* Target weight reference line */}
@@ -1410,27 +1440,52 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
                 />
               )}
 
-              {/* Projected weight / lean / fat */}
+              {/* "Now" vertical reference line at x=0 */}
+              <ReferenceLine
+                x={0}
+                stroke="var(--t3)"
+                strokeDasharray="2 3"
+                strokeWidth={1}
+                label={{ value: "Now", fill: "var(--t2)", fontSize: 9, position: "top" }}
+              />
+
+              {/* Projected weight / lean / fat — forward only (positive x) */}
+              <Line type="monotone" dataKey="weight" stroke="var(--sapphire)" strokeWidth={1.5} dot={false} name="Projected" connectNulls={false} />
+              <Line type="monotone" dataKey="lean"   stroke="var(--volt)"     strokeWidth={1}   dot={false} name="Lean"      connectNulls={false} />
+              <Line type="monotone" dataKey="fat"    stroke="var(--amber)"    strokeWidth={1}   dot={false} name="Fat"       connectNulls={false} />
+
+              {/* Actual logged weights — dot-only series (no connecting line so
+                  it doesn't visually compete with the projection) */}
               <Line
                 type="monotone"
-                dataKey="weight"
-                stroke="var(--sapphire)"
-                strokeWidth={1.5}
-                dot={(props: any) =>
-                  props.payload?.name === "Now"
-                    ? <circle key={`now-${props.index}`} cx={props.cx} cy={props.cy} r={3.5} fill="var(--sapphire)" stroke="var(--ink-2)" strokeWidth={1.5} />
-                    : (<circle key={`d-${props.index}`} cx={-100} cy={-100} r={0} />) /* hide */
-                }
-                name="Projected"
+                dataKey="actual"
+                stroke="transparent"
+                strokeWidth={0}
+                dot={{ r: 2.8, fill: "var(--emerald)", stroke: "var(--ink-2)", strokeWidth: 1 }}
+                activeDot={{ r: 3.5, fill: "var(--emerald)", stroke: "var(--ink-2)", strokeWidth: 1 }}
+                name="Actual"
+                connectNulls={false}
               />
-              <Line type="monotone" dataKey="lean" stroke="var(--volt)" strokeWidth={1} dot={false} name="Lean" />
-              <Line type="monotone" dataKey="fat"  stroke="var(--amber)" strokeWidth={1} dot={false} name="Fat" />
+
+              {/* "Now" anchor dot — sits exactly on the projection start so the
+                  user sees current weight as the boundary between past/future. */}
+              {nowAnchorWeight != null && (
+                <ReferenceDot
+                  x={0}
+                  y={nowAnchorWeight}
+                  r={3.5}
+                  fill="var(--sapphire)"
+                  stroke="var(--ink-2)"
+                  strokeWidth={1.5}
+                  ifOverflow="visible"
+                />
+              )}
 
               {/* 25/50/75% milestone DOTS positioned on the projected weight curve */}
               {milestoneDots.map((m, i) => (
                 <ReferenceDot
                   key={`ms-${i}`}
-                  x={m.name}
+                  x={m.x}
                   y={m.weight}
                   r={3}
                   fill="var(--volt)"
@@ -1444,11 +1499,16 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
         )}
 
         {/* Chart legend */}
-        {chartPts.length > 2 && (
-          <div style={{ display: "flex", gap: 12, justifyContent: "center", marginTop: 6, fontSize: 9, color: C.t4, fontFamily: "'DM Sans',sans-serif" }} data-testid="legend-projection-chart">
+        {projectionPts.length > 2 && (
+          <div style={{ display: "flex", gap: 12, justifyContent: "center", marginTop: 6, fontSize: 9, color: C.t4, fontFamily: "'DM Sans',sans-serif", flexWrap: "wrap" }} data-testid="legend-projection-chart">
             <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
               <span style={{ width: 10, height: 1.5, background: "var(--sapphire)" }} /> Projected
             </span>
+            {actualDots.length > 0 && (
+              <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                <span style={{ width: 6, height: 6, borderRadius: 3, background: "var(--emerald)", border: "1px solid var(--ink-2)" }} /> Actual
+              </span>
+            )}
             <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
               <span style={{ width: 6, height: 6, borderRadius: 3, background: "var(--volt)", border: "1px solid var(--ink-2)" }} /> Milestone
             </span>
@@ -1457,32 +1517,6 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
                 <span style={{ width: 10, height: 1.5, background: "var(--volt)" }} /> Goal
               </span>
             )}
-          </div>
-        )}
-
-        {/* Recent weigh-ins strip — past actual logged weights, separate from
-            the forward-looking projection so "Now" stays leftmost there. */}
-        {recentWeighIns.length > 0 && (
-          <div data-testid="strip-recent-weighins" style={{ marginTop: 12, paddingTop: 10, borderTop: `1px solid ${C.seam}` }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-              <span style={{ color: C.t4, fontSize: 9, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif" }}>Recent weigh-ins</span>
-              <span style={{ color: C.t4, fontSize: 9, fontFamily: "'DM Sans',sans-serif" }}>last {recentWeighIns.length}</span>
-            </div>
-            <div style={{ display: "flex", gap: 6, overflowX: "auto" }}>
-              {[...recentWeighIns].reverse().map((w, i) => (
-                <div
-                  key={`wi-${i}`}
-                  data-testid={`weighin-entry-${i}`}
-                  style={{
-                    flex: "0 0 auto", minWidth: 50, padding: "6px 8px", textAlign: "center",
-                    background: C.ink, border: `1px solid ${C.seam}`,
-                  }}
-                >
-                  <div style={{ color: C.t1, fontSize: 11, fontWeight: 700, fontFamily: "'DM Sans',sans-serif", fontVariantNumeric: "tabular-nums" }}>{w.weight}<span style={{ color: C.t4, fontSize: 8, marginLeft: 2 }}>lb</span></div>
-                  <div style={{ color: C.t4, fontSize: 8, marginTop: 2, fontFamily: "'DM Sans',sans-serif" }}>{w.dateLabel}</div>
-                </div>
-              ))}
-            </div>
           </div>
         )}
       </div>
