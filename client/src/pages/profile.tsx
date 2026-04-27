@@ -1580,6 +1580,11 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
     queryKey: ["/api/body-composition"],
   });
 
+  // Live progress for the Self Assessment Training Tools row.
+  const { data: assessmentsList } = useQuery<Array<{ assessmentType: string }>>({
+    queryKey: ["/api/assessments"],
+  });
+
   const latestBody = bodyEntries?.[0];
 
   const resetMutation = useMutation({
@@ -2134,7 +2139,10 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
       <ClientAssignmentsSection />
 
       {(() => {
-        const VoltRow = ({ item, kind }: { item: { href: string; icIc: string; label: string; desc: string; color: string }; kind: string }) => (
+        // Live count for the Assessments row so athletes can see at a glance
+        // how much of the 6-screen self assessment they've finished.
+        const ASSESSMENT_TOTAL = 6;
+        const VoltRow = ({ item, kind }: { item: { href: string; icIc: string; label: string; desc: string; color: string; badge?: ReactNode; rightSlot?: ReactNode }; kind: string }) => (
           <button
             onClick={() => setLocation(item.href)}
             data-testid={`card-${kind}-${item.label.toLowerCase().replace(/\s+/g, "-")}`}
@@ -2153,15 +2161,45 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
               <Ic n={item.icIc} sz={15} col={item.color} />
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ color: C.t1, fontSize: 13, fontWeight: 700, fontFamily: "'DM Sans',sans-serif" }}>{item.label}</div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <div style={{ color: C.t1, fontSize: 13, fontWeight: 700, fontFamily: "'DM Sans',sans-serif" }}>{item.label}</div>
+                {item.badge}
+              </div>
               <div style={{ color: C.t4, fontSize: 10, marginTop: 2, fontFamily: "'DM Sans',sans-serif" }}>{item.desc}</div>
             </div>
-            <Ic n="chevR" sz={12} col={C.t4} />
+            {item.rightSlot ?? <Ic n="chevR" sz={12} col={C.t4} />}
           </button>
         );
 
-        const trainingTools = [
-          { href: "/assessments", icIc: "menu", label: "Assessments", desc: "PAR-Q+, FMS, NASM OPT & more", color: C.orchid },
+        const completedAssessments = Array.isArray(assessmentsList) ? assessmentsList.length : 0;
+        const assessmentBadge = (
+          <span
+            data-testid="badge-assessments-ai"
+            style={{
+              fontSize: 8, fontWeight: 800, letterSpacing: 1.2, textTransform: "uppercase",
+              color: C.volt, border: `1px solid ${tint(C.volt, 40)}`,
+              padding: "2px 5px",
+            }}
+          >AI Vision</span>
+        );
+        const assessmentRight = (
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <span
+              data-testid="text-assessments-progress"
+              style={{
+                color: completedAssessments === ASSESSMENT_TOTAL ? C.emerald : C.t2,
+                fontSize: 11, fontWeight: 800,
+                fontFamily: "'Rajdhani',sans-serif",
+              }}
+            >
+              {completedAssessments}<span style={{ color: C.t4, fontWeight: 600 }}>/{ASSESSMENT_TOTAL}</span>
+            </span>
+            <Ic n="chevR" sz={12} col={C.t4} />
+          </div>
+        );
+
+        const trainingTools: Array<{ href: string; icIc: string; label: string; desc: string; color: string; badge?: ReactNode; rightSlot?: ReactNode }> = [
+          { href: "/assessments", icIc: "person", label: "Self Assessment", desc: "PAR-Q+, NASM OPT, FMS, Y-Balance, ROM, Adaptive", color: C.orchid, badge: assessmentBadge, rightSlot: assessmentRight },
           { href: "/program-builder", icIc: "trophy", label: "Program Builder", desc: "Build custom training programs", color: C.amber },
           { href: "/recovery", icIc: "heart", label: "Recovery Guidance", desc: "Rest & muscle recovery tips", color: "#ec4899" },
           { href: "/recovery-score", icIc: "activity", label: "Readiness Score", desc: "Daily training readiness", color: C.sapphire },

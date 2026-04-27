@@ -64,8 +64,9 @@ import {
   type MicroSession, type InsertMicroSession,
   type UserSupplement, type InsertUserSupplement,
   type SupplementLog, type InsertSupplementLog,
-  clinicalAssessments,
+  clinicalAssessments, clinicalAssessmentHistory,
   type ClinicalAssessment, type InsertClinicalAssessment,
+  type ClinicalAssessmentHistory,
   videoAudits,
   type VideoAudit, type InsertVideoAudit,
   videoCoachUsage,
@@ -328,6 +329,7 @@ export interface IStorage {
   upsertClinicalAssessment(data: InsertClinicalAssessment): Promise<ClinicalAssessment>;
   setAssessmentStatus(userId: string, assessmentType: string, status: string): Promise<ClinicalAssessment | undefined>;
   acknowledgeAssessmentDisqualifier(userId: string, assessmentType: string): Promise<ClinicalAssessment | undefined>;
+  getClinicalAssessmentHistory(userId: string, assessmentType: string): Promise<ClinicalAssessmentHistory[]>;
 
   // Bulk import wizard
   createClientImport(data: InsertClientImport): Promise<ClientImport>;
@@ -1763,29 +1765,70 @@ export class DatabaseStorage implements IStorage {
 
   async upsertClinicalAssessment(data: InsertClinicalAssessment): Promise<ClinicalAssessment> {
     const existing = await this.getClinicalAssessment(data.userId, data.assessmentType);
+    // Snapshot the prior live row to history before we overwrite it. We always
+    // snapshot when there's an existing row — even on the very first save — so
+    // history shows the full timeline of submissions, not just changes.
     if (existing) {
-      const [updated] = await db.update(clinicalAssessments)
-        .set({
-          resultJson: data.resultJson,
-          contraindications: data.contraindications ?? [],
-          hasDisqualifier: data.hasDisqualifier ?? false,
-          acknowledgedByCoach: false,
-          status: data.status ?? "complete",
-          completedAt: new Date(),
-          updatedAt: new Date(),
-        })
-        .where(and(
-          eq(clinicalAssessments.userId, data.userId),
-          eq(clinicalAssessments.assessmentType, data.assessmentType),
-        ))
-        .returning();
-      return updated;
+      // The history-version read + write + live-row update all run inside a
+      // single transaction so a concurrent upsert from another tab can't
+      // assign duplicate versions or commit a stale snapshot.
+      return await db.transaction(async (tx) => {
+        const prior = await tx.select({ v: clinicalAssessmentHistory.version })
+          .from(clinicalAssessmentHistory)
+          .where(and(
+            eq(clinicalAssessmentHistory.userId, data.userId),
+            eq(clinicalAssessmentHistory.assessmentType, data.assessmentType),
+          ))
+          .orderBy(desc(clinicalAssessmentHistory.version))
+          .limit(1);
+        const nextVersion = (prior[0]?.v ?? 0) + 1;
+        await tx.insert(clinicalAssessmentHistory).values({
+          userId: existing.userId,
+          assessmentType: existing.assessmentType,
+          version: nextVersion,
+          resultJson: existing.resultJson,
+          contraindications: existing.contraindications ?? [],
+          hasDisqualifier: existing.hasDisqualifier,
+          status: existing.status,
+          capturedVia: existing.capturedVia,
+          acceptedDisclaimerAt: existing.acceptedDisclaimerAt,
+        });
+        const [updated] = await tx.update(clinicalAssessments)
+          .set({
+            resultJson: data.resultJson,
+            contraindications: data.contraindications ?? [],
+            hasDisqualifier: data.hasDisqualifier ?? false,
+            acknowledgedByCoach: false,
+            status: data.status ?? "complete",
+            capturedVia: data.capturedVia ?? "manual",
+            acceptedDisclaimerAt: data.acceptedDisclaimerAt ?? new Date(),
+            completedAt: new Date(),
+            updatedAt: new Date(),
+          })
+          .where(and(
+            eq(clinicalAssessments.userId, data.userId),
+            eq(clinicalAssessments.assessmentType, data.assessmentType),
+          ))
+          .returning();
+        return updated;
+      });
     }
     const [created] = await db.insert(clinicalAssessments).values({
       ...data,
       contraindications: data.contraindications ?? [],
+      capturedVia: data.capturedVia ?? "manual",
+      acceptedDisclaimerAt: data.acceptedDisclaimerAt ?? new Date(),
     }).returning();
     return created;
+  }
+
+  async getClinicalAssessmentHistory(userId: string, assessmentType: string): Promise<ClinicalAssessmentHistory[]> {
+    return db.select().from(clinicalAssessmentHistory)
+      .where(and(
+        eq(clinicalAssessmentHistory.userId, userId),
+        eq(clinicalAssessmentHistory.assessmentType, assessmentType),
+      ))
+      .orderBy(desc(clinicalAssessmentHistory.version));
   }
 
   async setAssessmentStatus(userId: string, assessmentType: string, status: string): Promise<ClinicalAssessment | undefined> {

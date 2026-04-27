@@ -130,6 +130,16 @@ export default function Dashboard() {
   // reason in the dashboard pathway band so athletes see what their pathway
   // changed about today's session at a glance.
   const { data: todayCheckIn } = useQuery<CheckInTodayResp>({ queryKey: ["/api/check-in/today"] });
+
+  // Surface a medical-clearance banner whenever the athlete has completed a
+  // PAR-Q+ that flagged risk and a coach hasn't yet acknowledged it. Sits at
+  // the very top of the home feed because pathway changes shouldn't run
+  // until clearance is on file.
+  const { data: assessmentsList } = useQuery<Array<{
+    assessmentType: string; hasDisqualifier: boolean; acknowledgedByCoach: boolean;
+  }>>({ queryKey: ["/api/assessments"] });
+  const parqRow = (assessmentsList ?? []).find((a) => a.assessmentType === "parq_plus");
+  const showMedicalBanner = !!(parqRow?.hasDisqualifier && !parqRow?.acknowledgedByCoach);
   const { toast } = useToast();
   const userProgramId = dashboardQ.data?.activeProgram?.id ?? null;
   const [suppLogError, setSuppLogError] = useState<string | null>(null);
@@ -385,6 +395,43 @@ export default function Dashboard() {
         }}
         data-testid="page-home"
       >
+        {showMedicalBanner && (
+          <Link
+            href="/assessments"
+            data-testid="banner-medical-clearance-home"
+            style={{
+              display: "block",
+              margin: "12px 16px 0",
+              padding: "12px 14px",
+              background: "linear-gradient(135deg, #2a0a0a 0%, #1a0707 100%)",
+              border: `1px solid #dc2626`,
+              borderLeft: `3px solid #f59e0b`,
+              color: V.white,
+              textDecoration: "none",
+              gap: 12,
+              alignItems: "center",
+            }}
+          >
+            <div style={{
+              width: 32, height: 32, borderRadius: "50%",
+              background: "rgba(245,158,11,.15)", flexShrink: 0,
+              display: "flex", alignItems: "center", justifyContent: "center",
+            }}>
+              <span style={{ fontSize: 16 }}>⚠</span>
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase", color: "#f59e0b" }}>
+                Medical clearance pending
+              </div>
+              <div style={{ fontSize: 12, marginTop: 2, lineHeight: 1.4, color: "rgba(255,255,255,.85)" }}>
+                Your PAR-Q+ flagged a risk — coach acknowledgement required before plan changes.
+              </div>
+            </div>
+            <span style={{ fontSize: 11, fontWeight: 700, color: "#f59e0b", letterSpacing: 1, textTransform: "uppercase" }}>
+              Review →
+            </span>
+          </Link>
+        )}
         {/* ─── HERO ───────────────────────────────────────────── */}
         <div style={{ ...stagger(0), position: "relative", height: 420, overflow: "hidden" }}>
           {/* atmospheric gradient */}

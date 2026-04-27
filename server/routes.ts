@@ -3578,6 +3578,10 @@ Use evidence-based exercise selection. Include compound movements first, then is
     resultJson: z.record(z.any()),
     contraindications: z.array(z.string()).optional().default([]),
     hasDisqualifier: z.boolean().optional().default(false),
+    // Audit metadata: how the row was captured + the disclaimer acknowledgment
+    // timestamp the client recorded when the user pressed "Save assessment".
+    capturedVia: z.enum(["manual", "ai_vision"]).optional().default("manual"),
+    acceptedDisclaimerAt: z.union([z.string().datetime(), z.literal("")]).optional(),
   }).strict();
 
   const PARQ_QUESTION_IDS = [
@@ -3778,6 +3782,18 @@ Use evidence-based exercise selection. Include compound movements first, then is
         };
       }
 
+      // Disclaimer is a hard requirement for any save. Refuse if the client
+      // didn't capture an explicit acceptance timestamp — we never auto-fill
+      // it server-side because that would defeat the purpose of the audit.
+      if (!body.acceptedDisclaimerAt || body.acceptedDisclaimerAt.length === 0) {
+        return res.status(400).json({
+          message: "Disclaimer acceptance required",
+          code: "DISCLAIMER_REQUIRED",
+          detail: "You must accept the educational-tool disclaimer before saving an assessment.",
+        });
+      }
+      const acceptedDisclaimerAt = new Date(body.acceptedDisclaimerAt);
+
       const saved = await storage.upsertClinicalAssessment({
         userId,
         assessmentType: type,
@@ -3786,10 +3802,62 @@ Use evidence-based exercise selection. Include compound movements first, then is
         hasDisqualifier,
         acknowledgedByCoach: false,
         status: "complete",
+        capturedVia: body.capturedVia ?? "manual",
+        acceptedDisclaimerAt,
       });
       res.json(saved);
     } catch (e: any) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid data", errors: e.errors });
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Versioned history: every prior submission of this assessment, newest first.
+  app.get("/api/assessments/:type/history", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const type = assessmentTypeSchema.parse(req.params.type);
+      const items = await storage.getClinicalAssessmentHistory(userId, type);
+      res.json(items);
+    } catch (e: any) {
+      if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid assessment type" });
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Confirm-and-apply pathway recommendation. Athletes always confirm — we
+  // never silently overwrite their pathway. We also refuse to overwrite
+  // postpartum/rehab pathways automatically; those require explicit user intent.
+  app.post("/api/assessments/apply-pathway", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const body = z.object({
+        pathway: z.enum(["fatLoss", "hypertrophy", "recomp", "rehab", "wedding", "postpartum"]),
+        reason: z.string().max(500).optional(),
+      }).parse(req.body);
+
+      const profile = await storage.getUserProfile(userId);
+      if (!profile) return res.status(404).json({ message: "Profile not found" });
+
+      // Refined-pathway protection: never auto-replace these two with a
+      // generic recommendation; the user must change them through their own
+      // profile flow if they truly want to switch away.
+      if ((profile.pathway === "postpartum" || profile.pathway === "rehab") &&
+          body.pathway !== profile.pathway) {
+        return res.status(409).json({
+          message: "Refined pathway protected",
+          code: "REFINED_PATHWAY_LOCKED",
+          detail: `Your current ${profile.pathway} pathway is intentionally specialized. Update it from your profile if you want to switch.`,
+        });
+      }
+
+      const updated = await storage.upsertUserProfile({
+        ...profile,
+        pathway: body.pathway,
+      });
+      res.json({ pathway: updated.pathway, reason: body.reason ?? null });
+    } catch (e: any) {
+      if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid pathway", errors: e.errors });
       res.status(500).json({ message: e.message });
     }
   });

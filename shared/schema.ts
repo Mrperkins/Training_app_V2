@@ -864,6 +864,12 @@ export const clinicalAssessments = pgTable("clinical_assessments", {
   hasDisqualifier: boolean("has_disqualifier").notNull().default(false),
   acknowledgedByCoach: boolean("acknowledged_by_coach").notNull().default(false),
   status: text("status").notNull().default("complete"),
+  // "ai_vision" | "manual" — captured so coaches can see how the row was built.
+  capturedVia: text("captured_via").notNull().default("manual"),
+  // Stamped when the athlete agrees to the medical / educational disclaimer
+  // before saving an assessment. Required to enforce that the user actively
+  // acknowledged the limits of self-assessment for this version.
+  acceptedDisclaimerAt: timestamp("accepted_disclaimer_at"),
   completedAt: timestamp("completed_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 }, (t) => [
@@ -875,6 +881,25 @@ export const insertClinicalAssessmentSchema = createInsertSchema(clinicalAssessm
 });
 export type ClinicalAssessment = typeof clinicalAssessments.$inferSelect;
 export type InsertClinicalAssessment = z.infer<typeof insertClinicalAssessmentSchema>;
+
+// Append-only history. Every save snapshots the prior live row here so we
+// keep a versioned audit trail. The current row stays in `clinical_assessments`
+// (preserving the unique-per-type constraint) and `version` is monotonic per
+// (user, assessmentType).
+export const clinicalAssessmentHistory = pgTable("clinical_assessment_history", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  assessmentType: text("assessment_type").notNull(),
+  version: integer("version").notNull(),
+  resultJson: jsonb("result_json").notNull(),
+  contraindications: text("contraindications").array().notNull().default(sql`ARRAY[]::text[]`),
+  hasDisqualifier: boolean("has_disqualifier").notNull().default(false),
+  status: text("status").notNull().default("complete"),
+  capturedVia: text("captured_via").notNull().default("manual"),
+  acceptedDisclaimerAt: timestamp("accepted_disclaimer_at"),
+  recordedAt: timestamp("recorded_at").defaultNow(),
+});
+export type ClinicalAssessmentHistory = typeof clinicalAssessmentHistory.$inferSelect;
 
 // ============================================================================
 // Bulk Client Import Wizard (Task #16)

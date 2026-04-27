@@ -579,6 +579,15 @@ function GuidedSummaryView({ workoutLogId, latestInsight, setLocation, toast }: 
 export default function Workout() {
   const [location, setLocation] = useLocation();
   const { toast } = useToast();
+  // Medical-clearance gate: pulls the athlete's PAR-Q+ to know whether risk
+  // flags exist that a coach hasn't yet acknowledged. The banner appears at
+  // the top of the workout screen so athletes don't start a session before
+  // medical clearance is recorded.
+  const { data: assessmentsList } = useQuery<Array<{
+    assessmentType: string; hasDisqualifier: boolean; acknowledgedByCoach: boolean;
+  }>>({ queryKey: ["/api/assessments"] });
+  const parqRow = (assessmentsList ?? []).find((a) => a.assessmentType === "parq_plus");
+  const showMedicalBanner = !!(parqRow?.hasDisqualifier && !parqRow?.acknowledgedByCoach);
   // Detect a guided-completion handoff from /video-coach. When set, the page
   // jumps straight to the workout-summary share card instead of the editor.
   const guidedSummaryWorkoutLogId = (() => {
@@ -1291,6 +1300,47 @@ export default function Workout() {
   return (
     <div className="max-w-lg mx-auto min-h-screen flex flex-col bg-background">
       {showConfetti && <ConfettiEffect />}
+
+      {showMedicalBanner && (
+        <button
+          type="button"
+          onClick={() => setLocation("/assessments")}
+          data-testid="banner-medical-clearance-workout"
+          style={{
+            display: "flex",
+            gap: 12,
+            alignItems: "center",
+            margin: "12px 16px 0",
+            padding: "12px 14px",
+            background: "linear-gradient(135deg, #2a0a0a 0%, #1a0707 100%)",
+            border: `1px solid #dc2626`,
+            borderLeft: `3px solid #f59e0b`,
+            color: C.t1,
+            cursor: "pointer",
+            textAlign: "left",
+            width: "calc(100% - 32px)",
+          }}
+        >
+          <div style={{
+            width: 32, height: 32, borderRadius: "50%",
+            background: "rgba(245,158,11,.15)", flexShrink: 0,
+            display: "flex", alignItems: "center", justifyContent: "center",
+          }}>
+            <span style={{ fontSize: 16 }}>⚠</span>
+          </div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase", color: "#f59e0b" }}>
+              Medical clearance pending
+            </div>
+            <div style={{ fontSize: 12, marginTop: 2, lineHeight: 1.4, color: C.t2 }}>
+              Your PAR-Q+ flagged a risk. Tap to review before training.
+            </div>
+          </div>
+          <span style={{ fontSize: 11, fontWeight: 700, color: "#f59e0b", letterSpacing: 1, textTransform: "uppercase" }}>
+            Review →
+          </span>
+        </button>
+      )}
 
       {showEndEarlyDialog && (
         <div

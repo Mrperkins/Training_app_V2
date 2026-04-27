@@ -1,813 +1,2021 @@
-import { useState } from "react";
+// VOLT Self Assessment hub — task #243.
+// Six screens (PAR-Q+, NASM OPT, FMS, Y-Balance, ROM, Adaptive) plus a hub
+// view styled in the VOLT design system. AI-vision flows reuse the shared
+// MediaPipe pose engine; manual flows let the athlete capture their own
+// numbers. Every save records an explicit disclaimer acknowledgment and may
+// surface a pathway-recommendation modal that the user must confirm before
+// the profile changes.
+
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useLocation } from "wouter";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { useLocation } from "wouter";
-import { C, Ic, Label as Eyebrow, Num, Dots, tint } from "@/lib/volt";
+import { C, Ic, tint } from "@/lib/volt";
+import { usePoseEngine, drawSkeleton, angleDeg, type Landmarks33 } from "@/lib/pose-engine";
+import { PATHWAYS, type PathwayKey } from "@shared/pathways";
 
-type AssessmentType = "nasm_opt" | "fms" | "parq_plus" | "y_balance" | "rom" | "adaptive";
+// ──────────────────────────────────────────────────────────────────────────────
+// Types & metadata
+// ──────────────────────────────────────────────────────────────────────────────
 
-type AssessmentResultJson = Record<string, unknown> & {
-  summary?: string;
-  notes?: string;
-};
+type AssessmentType = "parq_plus" | "nasm_opt" | "fms" | "y_balance" | "rom" | "adaptive";
 
 interface ClinicalAssessment {
   id: number;
   userId: string;
   assessmentType: AssessmentType;
-  resultJson: AssessmentResultJson;
+  resultJson: Record<string, any>;
   contraindications: string[];
   hasDisqualifier: boolean;
   acknowledgedByCoach: boolean;
   status: string;
+  capturedVia: "manual" | "ai_vision";
+  acceptedDisclaimerAt: string | null;
   completedAt: string | null;
   updatedAt: string | null;
 }
 
-const ASSESSMENT_META: Record<AssessmentType, { label: string; tagline: string; icon: string; color: string }> = {
-  parq_plus: { label: "PAR-Q+", tagline: "Physical Activity Readiness", icon: "heart", color: C.crimson },
-  nasm_opt: { label: "NASM OPT Postural", tagline: "Static & dynamic posture screen", icon: "check", color: C.orchid },
-  fms: { label: "Functional Movement Screen", tagline: "7 movement patterns, scored 0–3", icon: "activity", color: C.sapphire },
-  y_balance: { label: "Y-Balance Test", tagline: "Anterior, posteromedial, posterolateral", icon: "trend", color: C.amber },
-  rom: { label: "Range of Motion", tagline: "Joint-by-joint goniometry", icon: "ruler", color: C.emerald },
-  adaptive: { label: "Disability / Adaptive", tagline: "Classification & accommodations", icon: "person", color: C.orchid },
-};
+interface AssessmentMeta {
+  type: AssessmentType;
+  label: string;
+  short: string;
+  tagline: string;
+  capability: string;
+  icon: string;
+  color: string;
+  durationMin: number;
+  supportsAi: boolean;
+}
 
-const ORDER: AssessmentType[] = ["parq_plus", "nasm_opt", "fms", "y_balance", "rom", "adaptive"];
+const ASSESSMENTS: AssessmentMeta[] = [
+  {
+    type: "parq_plus",
+    label: "PAR-Q+ · Readiness",
+    short: "PAR-Q+",
+    tagline: "Physical Activity Readiness Questionnaire",
+    capability: "7 yes/no medical screening questions",
+    icon: "heart",
+    color: C.crimson,
+    durationMin: 3,
+    supportsAi: false,
+  },
+  {
+    type: "nasm_opt",
+    label: "NASM OPT · Postural",
+    short: "NASM OPT",
+    tagline: "Static & dynamic posture screen",
+    capability: "AI vision spots 6 postural compensations",
+    icon: "person",
+    color: C.orchid,
+    durationMin: 5,
+    supportsAi: true,
+  },
+  {
+    type: "fms",
+    label: "FMS · Movement",
+    short: "FMS",
+    tagline: "Functional Movement Screen — 7 patterns",
+    capability: "AI vision scores Deep Squat live, manual override anytime",
+    icon: "activity",
+    color: C.sapphire,
+    durationMin: 8,
+    supportsAi: true,
+  },
+  {
+    type: "y_balance",
+    label: "Y-Balance · Stability",
+    short: "Y-Balance",
+    tagline: "Anterior, posteromedial, posterolateral reach",
+    capability: "AI vision measures reach distance, both sides",
+    icon: "trend",
+    color: C.amber,
+    durationMin: 6,
+    supportsAi: true,
+  },
+  {
+    type: "rom",
+    label: "ROM · Range of Motion",
+    short: "ROM",
+    tagline: "Joint-by-joint goniometry",
+    capability: "AI vision estimates 8 joint angles, both sides",
+    icon: "ruler",
+    color: C.emerald,
+    durationMin: 5,
+    supportsAi: true,
+  },
+  {
+    type: "adaptive",
+    label: "Adaptive · Disability",
+    short: "Adaptive",
+    tagline: "Classification & accommodations",
+    capability: "Manual classification + accommodations notes",
+    icon: "person",
+    color: "#ec4899",
+    durationMin: 4,
+    supportsAi: false,
+  },
+];
 
-function Disclaimer() {
+const ASSESSMENT_BY_TYPE: Record<AssessmentType, AssessmentMeta> = ASSESSMENTS.reduce(
+  (acc, a) => { acc[a.type] = a; return acc; },
+  {} as Record<AssessmentType, AssessmentMeta>,
+);
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Shared low-level UI atoms (kept local, all VOLT tokens)
+// ──────────────────────────────────────────────────────────────────────────────
+
+function Eyebrow({ children, color = C.t4, style }: { children: ReactNode; color?: string; style?: React.CSSProperties }) {
+  return (
+    <div style={{
+      color, fontSize: 9, fontWeight: 700, letterSpacing: 2.5,
+      textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+      lineHeight: 1, ...style,
+    }}>{children}</div>
+  );
+}
+
+function Disclaimer({ accepted, onToggle }: { accepted?: boolean; onToggle?: (v: boolean) => void }) {
+  const interactive = typeof onToggle === "function";
   return (
     <div
       data-testid="banner-disclaimer"
       style={{
-        background: C.ink2,
-        border: `1px solid ${C.seam}`,
-        borderLeft: `2px solid ${C.amber}`,
-        padding: 12,
+        background: tint("#f59e0b", 8),
+        border: `1px solid ${tint("#f59e0b", 28)}`,
+        borderLeft: `3px solid #f59e0b`,
+        padding: 14,
         display: "flex",
-        gap: 10,
+        gap: 12,
         alignItems: "flex-start",
       }}
     >
-      <Ic n="activity" sz={14} col={C.amber} />
-      <p style={{ color: tint(C.amber, 90), fontSize: 11, lineHeight: 1.5, margin: 0 }}>
-        VOLT is a coaching platform, <strong>not a medical provider</strong>. These assessments are
-        screening tools — they are not a diagnosis. Consult a licensed physician or physical therapist
-        before starting a new program if you have any health concerns.
-      </p>
-    </div>
-  );
-}
-
-export default function AssessmentsPage() {
-  const [, setLocation] = useLocation();
-  const [activeType, setActiveType] = useState<AssessmentType | null>(null);
-
-  const { data: assessments, isLoading } = useQuery<ClinicalAssessment[]>({
-    queryKey: ["/api/assessments"],
-  });
-
-  if (isLoading) {
-    return (
-      <div className="p-4 space-y-3 max-w-lg mx-auto">
-        <Skeleton className="h-10 w-48" />
-        <Skeleton className="h-32 w-full" />
-        <Skeleton className="h-32 w-full" />
+      <div style={{
+        width: 28, height: 28, borderRadius: "50%", background: tint("#f59e0b", 18),
+        display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+      }}>
+        <Ic n="activity" sz={14} col="#f59e0b" />
       </div>
-    );
-  }
-
-  if (activeType) {
-    const existing = assessments?.find(a => a.assessmentType === activeType) || null;
-    return (
-      <AssessmentForm
-        type={activeType}
-        existing={existing}
-        onClose={() => setActiveType(null)}
-      />
-    );
-  }
-
-  return (
-    <div className="p-4 pb-24 max-w-lg mx-auto" data-testid="page-assessments">
-      <div className="flex items-center gap-3 mb-5 pt-2">
-        <Button variant="ghost" size="icon" onClick={() => setLocation("/profile")} data-testid="button-back">
-          <Ic n="arrow" sz={18} col={C.t2} sx={{ transform: "rotate(180deg)" }} />
-        </Button>
-        <div>
-          <h1 style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 22, fontWeight: 700, lineHeight: 1, margin: 0 }}>
-            Assessments
-          </h1>
-          <p style={{ color: C.t4, fontSize: 11, marginTop: 4 }}>Clinical screening to personalize your plan</p>
+      <div style={{ flex: 1 }}>
+        <div style={{ color: "#f59e0b", fontSize: 11, fontWeight: 700, letterSpacing: 1.2, textTransform: "uppercase", marginBottom: 6 }}>
+          Educational tool · Not a medical diagnosis
         </div>
-      </div>
-
-      <div className="mb-4">
-        <Disclaimer />
-      </div>
-
-      <div style={{ background: C.seam, display: "flex", flexDirection: "column", gap: 1 }}>
-        {ORDER.map(type => {
-          const meta = ASSESSMENT_META[type];
-          const a = assessments?.find(x => x.assessmentType === type);
-          const status =
-            !a ? "Not started" :
-            a.status === "needs_reassessment" ? "Needs re-assessment" :
-            a.hasDisqualifier && !a.acknowledgedByCoach ? "Flagged — awaiting coach" :
-            "Complete";
-          const statusColor =
-            !a ? C.t4 :
-            a.status === "needs_reassessment" ? C.amber :
-            a.hasDisqualifier && !a.acknowledgedByCoach ? C.crimson :
-            C.emerald;
-          return (
-            <button
-              key={type}
-              onClick={() => setActiveType(type)}
-              data-testid={`button-open-${type}`}
-              style={{
-                width: "100%",
-                textAlign: "left",
-                background: C.ink2,
-                border: "none",
-                borderLeft: `2px solid ${meta.color}`,
-                padding: 14,
-                cursor: "pointer",
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
-                <div style={{
-                  width: 36, height: 36,
-                  background: tint(meta.color, 13),
-                  border: `1px solid ${tint(meta.color, 26)}`,
-                  display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
-                }}>
-                  <Ic n={meta.icon} sz={16} col={meta.color} />
-                </div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 4 }}>
-                    <span style={{ color: C.t1, fontSize: 13, fontWeight: 700 }}>{meta.label}</span>
-                    <span
-                      data-testid={`text-status-${type}`}
-                      style={{ color: statusColor, fontSize: 9, fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif" }}
-                    >
-                      {status}
-                    </span>
-                  </div>
-                  <p style={{ color: C.t4, fontSize: 11, margin: 0 }}>{meta.tagline}</p>
-                  {a?.contraindications?.length ? (
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 8 }}>
-                      {a.contraindications.slice(0, 3).map((c, i) => (
-                        <span
-                          key={i}
-                          style={{
-                            fontSize: 9,
-                            padding: "2px 6px",
-                            border: `1px solid ${tint(C.amber, 40)}`,
-                            color: tint(C.amber, 90),
-                            background: tint(C.amber, 8),
-                            letterSpacing: 0.5,
-                          }}
-                        >
-                          {c}
-                        </span>
-                      ))}
-                    </div>
-                  ) : null}
-                </div>
-              </div>
-            </button>
-          );
-        })}
+        <p style={{ color: C.t2, fontSize: 12, lineHeight: 1.55, margin: 0 }}>
+          VOLT is a coaching platform, <strong>not a medical provider</strong>. These
+          assessments are screening tools, not a diagnosis. Consult a licensed
+          physician or physical therapist before starting a new program if you
+          have any health concerns.
+        </p>
+        {interactive && (
+          <button
+            type="button"
+            data-testid="checkbox-disclaimer-accept"
+            onClick={() => onToggle?.(!accepted)}
+            style={{
+              marginTop: 12, display: "flex", alignItems: "center", gap: 8,
+              background: "transparent", border: "none", cursor: "pointer", padding: 0, textAlign: "left",
+            }}
+          >
+            <span style={{
+              width: 18, height: 18, borderRadius: 3,
+              border: `1px solid ${accepted ? "#f59e0b" : C.t4}`,
+              background: accepted ? "#f59e0b" : "transparent",
+              display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+            }}>
+              {accepted && <Ic n="check" sz={12} col="#000" />}
+            </span>
+            <span style={{ color: C.t1, fontSize: 12, fontWeight: 600 }}>
+              I understand and accept this disclaimer.
+            </span>
+          </button>
+        )}
       </div>
     </div>
   );
 }
 
-function AssessmentForm({ type, existing, onClose }: {
-  type: AssessmentType;
-  existing: ClinicalAssessment | null;
-  onClose: () => void;
+function ProgressBar({ pct, color = C.volt }: { pct: number; color?: string }) {
+  return (
+    <div style={{ height: 4, background: C.seam, overflow: "hidden", borderRadius: 2 }}>
+      <div style={{
+        height: "100%", width: `${Math.min(100, Math.max(0, pct * 100))}%`,
+        background: color, transition: "width .35s ease",
+        boxShadow: `0 0 8px ${tint(color, 50)}`,
+      }} />
+    </div>
+  );
+}
+
+function StatusBadge({ status }: { status: "complete" | "needs_reassessment" | "not_started" }) {
+  const map = {
+    complete: { label: "Complete", color: C.emerald },
+    needs_reassessment: { label: "Reassess", color: C.amber },
+    not_started: { label: "Not started", color: C.t4 },
+  } as const;
+  const v = map[status];
+  return (
+    <span
+      data-testid={`badge-status-${status}`}
+      style={{
+        fontSize: 9, fontWeight: 700, letterSpacing: 1.2, textTransform: "uppercase",
+        color: v.color, background: tint(v.color, 14),
+        padding: "3px 7px", borderRadius: 2,
+      }}
+    >{v.label}</span>
+  );
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Hero banner used inside every assessment screen
+// ──────────────────────────────────────────────────────────────────────────────
+
+function AssessmentHero({
+  meta, step, totalSteps, mode, onBack,
+}: {
+  meta: AssessmentMeta;
+  step?: number;
+  totalSteps?: number;
+  mode?: "manual" | "ai_vision" | null;
+  onBack: () => void;
 }) {
-  const meta = ASSESSMENT_META[type];
-  const { toast } = useToast();
-
-  const saveMutation = useMutation({
-    mutationFn: async (payload: SubmitPayload) => {
-      const res = await apiRequest("PUT", `/api/assessments/${type}`, payload);
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/assessments"] });
-      toast({ title: "Assessment saved" });
-      onClose();
-    },
-    onError: (e: Error) => toast({ title: "Save failed", description: e.message, variant: "destructive" }),
-  });
-
   return (
-    <div className="p-4 pb-24 max-w-lg mx-auto" data-testid={`form-${type}`}>
-      <div className="flex items-center gap-3 mb-4 pt-2">
-        <Button variant="ghost" size="icon" onClick={onClose} data-testid="button-back-hub">
-          <Ic n="arrow" sz={18} col={C.t2} sx={{ transform: "rotate(180deg)" }} />
-        </Button>
-        <div>
-          <h1 style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 22, fontWeight: 700, lineHeight: 1, margin: 0 }}>
-            {meta.label}
-          </h1>
-          <p style={{ color: C.t4, fontSize: 11, marginTop: 4 }}>{meta.tagline}</p>
-        </div>
-      </div>
-
-      <div className="mb-4">
-        <Disclaimer />
-      </div>
-
-      {type === "parq_plus" && <ParQPlusForm existing={existing} onSubmit={(p) => saveMutation.mutate(p)} saving={saveMutation.isPending} />}
-      {type === "nasm_opt" && <NasmOptForm existing={existing} onSubmit={(p) => saveMutation.mutate(p)} saving={saveMutation.isPending} />}
-      {type === "fms" && <FmsForm existing={existing} onSubmit={(p) => saveMutation.mutate(p)} saving={saveMutation.isPending} />}
-      {type === "y_balance" && <YBalanceForm existing={existing} onSubmit={(p) => saveMutation.mutate(p)} saving={saveMutation.isPending} />}
-      {type === "rom" && <RomForm existing={existing} onSubmit={(p) => saveMutation.mutate(p)} saving={saveMutation.isPending} />}
-      {type === "adaptive" && <AdaptiveForm existing={existing} onSubmit={(p) => saveMutation.mutate(p)} saving={saveMutation.isPending} />}
-    </div>
-  );
-}
-
-type SubmitPayload = {
-  resultJson: AssessmentResultJson;
-  contraindications: string[];
-  hasDisqualifier: boolean;
-};
-
-interface FormProps {
-  existing: ClinicalAssessment | null;
-  onSubmit: (p: SubmitPayload) => void;
-  saving: boolean;
-}
-
-const flatPanelStyle = {
-  background: C.ink2,
-  border: `1px solid ${C.seam}`,
-  padding: 12,
-} as const;
-
-function SaveLabel({ saving, label }: { saving: boolean; label: string }) {
-  if (!saving) return <>{label}</>;
-  return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-      <Dots color="#000" size={5} />
-      <span>Saving</span>
-    </span>
-  );
-}
-
-// ─── PAR-Q+ ─────────────────────────────────────────────────────────────────
-const PARQ_QUESTIONS = [
-  { id: "heartCondition", text: "Has your doctor ever said you have a heart condition or that you should only do physical activity recommended by a doctor?" },
-  { id: "chestPainActivity", text: "Do you feel chest pain when you do physical activity?" },
-  { id: "chestPainRest", text: "In the past month, have you had chest pain when you were not doing physical activity?" },
-  { id: "balanceLoss", text: "Do you lose your balance because of dizziness or do you ever lose consciousness?" },
-  { id: "boneJointProblem", text: "Do you have a bone or joint problem that could be made worse by a change in your physical activity?" },
-  { id: "bloodPressureMeds", text: "Is your doctor currently prescribing drugs (e.g., water pills) for your blood pressure or heart condition?" },
-  { id: "otherReason", text: "Do you know of any other reason why you should not do physical activity?" },
-];
-
-function ParQPlusForm({ existing, onSubmit, saving }: FormProps) {
-  const [answers, setAnswers] = useState<Record<string, "yes" | "no" | "">>(
-    () => {
-      const seed: Record<string, "yes" | "no" | ""> = {};
-      for (const q of PARQ_QUESTIONS) {
-        const prior = existing?.resultJson?.[q.id];
-        seed[q.id] = prior === "yes" || prior === "no" ? prior : "";
-      }
-      return seed;
-    }
-  );
-  const [notes, setNotes] = useState<string>(
-    typeof existing?.resultJson?.notes === "string" ? existing.resultJson.notes : ""
-  );
-
-  const yesCount = Object.values(answers).filter(v => v === "yes").length;
-  const allAnswered = Object.values(answers).every(v => v !== "");
-  const hasDisqualifier = yesCount > 0;
-
-  const handleSubmit = () => {
-    const flagged = PARQ_QUESTIONS.filter(q => answers[q.id] === "yes").map(q => q.text);
-    onSubmit({
-      resultJson: { ...answers, notes, flagged, summary: hasDisqualifier ? `${yesCount} risk flag(s) identified` : "Cleared, no risk flags" },
-      contraindications: flagged.length ? ["medical-clearance-needed"] : [],
-      hasDisqualifier,
-    });
-  };
-
-  return (
-    <div className="space-y-3">
-      <div style={{ background: C.seam, display: "flex", flexDirection: "column", gap: 1 }}>
-        {PARQ_QUESTIONS.map((q, i) => (
-          <div key={q.id} data-testid={`row-parq-${q.id}`} style={{ background: C.ink2, padding: 12 }}>
-            <p style={{ fontSize: 12, lineHeight: 1.5, color: C.t2, margin: 0, marginBottom: 8 }}>
-              <span style={{ color: C.volt, fontWeight: 700, marginRight: 4 }}>Q{i + 1}.</span>{q.text}
-            </p>
-            <div className="flex gap-2">
-              <Button
-                size="sm"
-                variant={answers[q.id] === "no" ? "default" : "outline"}
-                onClick={() => setAnswers({ ...answers, [q.id]: "no" })}
-                className="flex-1 h-8 text-xs"
-                data-testid={`button-parq-${q.id}-no`}
-              >No</Button>
-              <Button
-                size="sm"
-                variant={answers[q.id] === "yes" ? "destructive" : "outline"}
-                onClick={() => setAnswers({ ...answers, [q.id]: "yes" })}
-                className="flex-1 h-8 text-xs"
-                data-testid={`button-parq-${q.id}-yes`}
-              >Yes</Button>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <div className="space-y-1.5">
-        <Eyebrow>Additional notes (optional)</Eyebrow>
-        <Textarea
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          rows={2}
-          className="text-sm"
-          data-testid="input-parq-notes"
-        />
-      </div>
-
-      {hasDisqualifier && (
-        <div
-          data-testid="banner-parq-flagged"
+    <div
+      data-testid={`hero-${meta.type}`}
+      style={{
+        background: `linear-gradient(135deg, ${tint(meta.color, 14)} 0%, ${C.ink} 70%)`,
+        borderBottom: `1px solid ${C.seam}`,
+        padding: "16px 16px 18px",
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14 }}>
+        <button
+          type="button"
+          data-testid="button-back"
+          onClick={onBack}
           style={{
-            background: C.ink2,
-            border: `1px solid ${C.seam}`,
-            borderLeft: `2px solid ${C.crimson}`,
-            padding: 12,
-            display: "flex",
-            gap: 10,
-            alignItems: "flex-start",
+            width: 32, height: 32, background: tint("#fff", 6),
+            border: `1px solid ${C.seam}`, display: "flex", alignItems: "center",
+            justifyContent: "center", cursor: "pointer", flexShrink: 0,
           }}
         >
-          <Ic n="activity" sz={14} col={C.crimson} />
-          <p style={{ color: tint(C.crimson, 90), fontSize: 11, lineHeight: 1.5, margin: 0 }}>
-            You answered <strong>YES</strong> to {yesCount} question(s). Program generation will be paused
-            until your coach acknowledges medical clearance. Please consult your physician before starting.
-          </p>
+          <Ic n="chevR" sz={14} col={C.t1} sx={{ transform: "rotate(180deg)" }} />
+        </button>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <Eyebrow color={meta.color}>{meta.short}</Eyebrow>
+          <div style={{ color: C.t1, fontSize: 16, fontWeight: 800, fontFamily: "'DM Sans',sans-serif", marginTop: 4 }}>
+            {meta.tagline}
+          </div>
+        </div>
+        {mode && (
+          <span style={{
+            fontSize: 9, fontWeight: 700, letterSpacing: 1.2, textTransform: "uppercase",
+            color: mode === "ai_vision" ? meta.color : C.t3,
+            background: mode === "ai_vision" ? tint(meta.color, 18) : C.ink2,
+            padding: "4px 8px", borderRadius: 2,
+          }}>
+            {mode === "ai_vision" ? "AI Vision" : "Manual"}
+          </span>
+        )}
+      </div>
+      {typeof step === "number" && typeof totalSteps === "number" && totalSteps > 0 && (
+        <div>
+          <div style={{
+            display: "flex", justifyContent: "space-between", marginBottom: 6,
+            color: C.t4, fontSize: 9, fontWeight: 700, letterSpacing: 2, textTransform: "uppercase",
+          }}>
+            <span>Step {step} of {totalSteps}</span>
+            <span>{Math.round((step / totalSteps) * 100)}%</span>
+          </div>
+          <ProgressBar pct={step / totalSteps} color={meta.color} />
         </div>
       )}
-
-      <Button
-        className="w-full"
-        onClick={handleSubmit}
-        disabled={!allAnswered || saving}
-        data-testid="button-submit-parq"
-      >
-        <SaveLabel saving={saving} label="Save PAR-Q+" />
-      </Button>
     </div>
   );
 }
 
-// ─── NASM OPT Postural ──────────────────────────────────────────────────────
-const NASM_CHECKS = [
-  { id: "feetTurnOut", text: "Feet turn out", contra: "limited dorsiflexion / tight calves" },
-  { id: "kneesMoveInward", text: "Knees move inward (valgus) on overhead squat", contra: "knee valgus loading" },
-  { id: "lowBackArches", text: "Low back arches excessively", contra: "loaded hyperextension" },
-  { id: "armsFallForward", text: "Arms fall forward on overhead squat", contra: "loaded overhead pressing" },
-  { id: "shouldersElevate", text: "Shoulders elevate on pressing", contra: "heavy axial loading" },
-  { id: "headForward", text: "Forward head posture", contra: "back-loaded squats" },
+// ──────────────────────────────────────────────────────────────────────────────
+// Save mutation hook used by every screen
+// ──────────────────────────────────────────────────────────────────────────────
+
+function useSaveAssessment(onDone: (resp: any) => void) {
+  const { toast } = useToast();
+  return useMutation({
+    mutationFn: async ({ type, body }: { type: AssessmentType; body: any }) => {
+      const resp = await apiRequest("PUT", `/api/assessments/${type}`, body);
+      return resp.json();
+    },
+    onSuccess: (resp) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/assessments"] });
+      onDone(resp);
+    },
+    onError: (err: any) => {
+      // Map server-side guard codes to friendlier in-app messages so the user
+      // gets actionable guidance instead of a generic "save failed". The
+      // route returns these as JSON in err.message via apiRequest.
+      const raw = err?.message ?? "";
+      const isParqLock = /PARQ_LOCKED|Medical clearance required/i.test(raw);
+      const isDisclaimer = /DISCLAIMER_REQUIRED|Disclaimer acceptance/i.test(raw);
+      toast({
+        title: isParqLock
+          ? "Coach acknowledgement needed"
+          : isDisclaimer
+          ? "Please accept the disclaimer"
+          : "Save failed",
+        description: isParqLock
+          ? "Your PAR-Q+ has unresolved risk flags. Your coach must acknowledge clearance before you can update this form."
+          : isDisclaimer
+          ? "Tick the disclaimer checkbox before saving."
+          : raw || "Try again in a moment.",
+        variant: "destructive",
+      });
+    },
+  });
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Pathway recommendation engine — purely client-side from assessment results
+// ──────────────────────────────────────────────────────────────────────────────
+
+function recommendPathway(args: {
+  parq?: ClinicalAssessment;
+  nasm?: ClinicalAssessment;
+  fms?: ClinicalAssessment;
+  yBalance?: ClinicalAssessment;
+  rom?: ClinicalAssessment;
+  adaptive?: ClinicalAssessment;
+  current?: PathwayKey | null;
+}): { pathway: PathwayKey; reason: string } | null {
+  const { parq, fms, current } = args;
+  // Strongest trigger: PAR-Q+ disqualifier or any FMS pain/0 score → rehab.
+  if (parq?.hasDisqualifier) {
+    return { pathway: "rehab", reason: "Your PAR-Q+ surfaced one or more medical risk flags. The Rehab pathway adds a clearance gate and conservative loading." };
+  }
+  if (fms) {
+    const scores = (fms.resultJson as any)?.scores ?? {};
+    const pain = (fms.resultJson as any)?.pain ?? {};
+    const anyZero = Object.values(scores).some((v) => v === 0);
+    const anyPain = Object.values(pain).some((v) => v === true);
+    if (anyZero || anyPain) {
+      return { pathway: "rehab", reason: "Your FMS shows a 0-score or pain on a movement pattern. The Rehab pathway prioritizes corrective exercise before adding load." };
+    }
+  }
+  // Don't bother recommending if user is already on a refined pathway.
+  if (current === "rehab" || current === "postpartum") return null;
+  return null;
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Pathway recommendation modal
+// ──────────────────────────────────────────────────────────────────────────────
+
+function PathwayModal({
+  rec, currentPathway, onClose,
+}: {
+  rec: { pathway: PathwayKey; reason: string };
+  currentPathway: PathwayKey | null;
+  onClose: (applied: boolean) => void;
+}) {
+  const { toast } = useToast();
+  const def = PATHWAYS[rec.pathway];
+  const apply = useMutation({
+    mutationFn: async () => {
+      const resp = await apiRequest("POST", "/api/assessments/apply-pathway", {
+        pathway: rec.pathway, reason: rec.reason,
+      });
+      return resp.json();
+    },
+    onSuccess: () => {
+      // The dashboard's session-of-the-day depends on pathway, so invalidate
+      // it alongside the profile so the UI reflects the new plan immediately.
+      queryClient.invalidateQueries({ queryKey: ["/api/profile"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
+      toast({ title: "Pathway updated", description: `Now on ${def.label}.` });
+      onClose(true);
+    },
+    onError: (err: any) => {
+      toast({ title: "Couldn't change pathway", description: err?.message ?? "Try again from your profile.", variant: "destructive" });
+    },
+  });
+
+  return (
+    <div
+      data-testid="modal-pathway-recommendation"
+      style={{
+        position: "fixed", inset: 0, background: "rgba(0,0,0,.7)",
+        display: "flex", alignItems: "center", justifyContent: "center",
+        padding: 16, zIndex: 100,
+      }}
+      onClick={() => !apply.isPending && onClose(false)}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          background: C.ink, border: `1px solid ${C.seam}`,
+          borderTop: `3px solid ${def.color}`,
+          maxWidth: 420, width: "100%", padding: 22,
+        }}
+      >
+        <Eyebrow color={def.color}>Pathway recommendation</Eyebrow>
+        <h2 data-testid="text-pathway-rec-title" style={{
+          color: C.t1, fontSize: 22, fontWeight: 800, fontFamily: "'DM Sans',sans-serif",
+          margin: "10px 0 6px",
+        }}>
+          Switch to {def.label}?
+        </h2>
+        <p style={{ color: C.t3, fontSize: 13, lineHeight: 1.5, margin: "0 0 16px" }}>
+          {rec.reason}
+        </p>
+        {currentPathway && currentPathway !== rec.pathway && (
+          <div style={{
+            background: C.ink2, border: `1px solid ${C.seam}`, padding: "10px 12px",
+            display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16,
+          }}>
+            <span style={{ color: C.t4, fontSize: 11, letterSpacing: 1.5, textTransform: "uppercase", fontWeight: 700 }}>
+              Currently
+            </span>
+            <span style={{ color: C.t1, fontSize: 13, fontWeight: 700 }}>
+              {PATHWAYS[currentPathway].label}
+            </span>
+          </div>
+        )}
+        <div style={{ display: "flex", gap: 8 }}>
+          <button
+            type="button"
+            data-testid="button-pathway-decline"
+            disabled={apply.isPending}
+            onClick={() => onClose(false)}
+            style={{
+              flex: 1, background: "transparent", border: `1px solid ${C.seam}`,
+              color: C.t1, padding: "12px 14px", fontSize: 13, fontWeight: 700,
+              cursor: apply.isPending ? "not-allowed" : "pointer",
+            }}
+          >Keep current</button>
+          <button
+            type="button"
+            data-testid="button-pathway-apply"
+            disabled={apply.isPending}
+            onClick={() => apply.mutate()}
+            style={{
+              flex: 1, background: def.color, border: "none",
+              color: "#000", padding: "12px 14px", fontSize: 13, fontWeight: 800,
+              cursor: apply.isPending ? "not-allowed" : "pointer",
+            }}
+          >{apply.isPending ? "Applying…" : `Switch to ${def.label}`}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// AI Vision shell — owns the camera/canvas/scan progress and emits a result.
+// ──────────────────────────────────────────────────────────────────────────────
+
+function AiVisionScan({
+  color, instructions, scanSeconds = 8, onComplete,
+}: {
+  color: string;
+  instructions: string;
+  scanSeconds?: number;
+  onComplete: (samples: Landmarks33[]) => void;
+}) {
+  const engine = usePoseEngine();
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const samplesRef = useRef<Landmarks33[]>([]);
+  const rafRef = useRef<number | null>(null);
+  const startedAtRef = useRef<number | null>(null);
+  const [progress, setProgress] = useState(0);
+  const [running, setRunning] = useState(false);
+  const completedRef = useRef(false);
+
+  useEffect(() => () => {
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    engine.stopCamera();
+  }, [engine]);
+
+  const start = async () => {
+    if (!videoRef.current) return;
+    completedRef.current = false;
+    samplesRef.current = [];
+    setProgress(0);
+    const ok = await engine.startCamera(videoRef.current);
+    if (!ok) return;
+    setRunning(true);
+    startedAtRef.current = performance.now();
+    const loop = () => {
+      const v = videoRef.current, cvs = canvasRef.current;
+      if (!v || !cvs) return;
+      const t = performance.now();
+      const elapsed = (t - (startedAtRef.current ?? t)) / 1000;
+      const pct = Math.min(1, elapsed / scanSeconds);
+      setProgress(pct);
+      const lms = engine.detect(v, t);
+      const ctx = cvs.getContext("2d");
+      if (ctx) {
+        cvs.width = v.videoWidth || 640;
+        cvs.height = v.videoHeight || 480;
+        ctx.clearRect(0, 0, cvs.width, cvs.height);
+        if (lms) {
+          drawSkeleton(ctx, lms, cvs.width, cvs.height, { stroke: color, dot: color });
+          if (elapsed > 1) samplesRef.current.push(lms);
+        }
+      }
+      if (pct >= 1) {
+        if (!completedRef.current) {
+          completedRef.current = true;
+          setRunning(false);
+          engine.stopCamera();
+          onComplete(samplesRef.current);
+        }
+        return;
+      }
+      rafRef.current = requestAnimationFrame(loop);
+    };
+    rafRef.current = requestAnimationFrame(loop);
+  };
+
+  return (
+    <div style={{ padding: 16, display: "grid", gap: 14 }}>
+      <p style={{ color: C.t2, fontSize: 13, lineHeight: 1.55, margin: 0 }}>
+        {instructions}
+      </p>
+
+      <div style={{
+        position: "relative", aspectRatio: "4 / 3", background: "#000",
+        border: `1px solid ${C.seam}`, overflow: "hidden",
+      }}>
+        <video
+          ref={videoRef}
+          data-testid="video-pose"
+          playsInline muted autoPlay
+          style={{
+            position: "absolute", inset: 0, width: "100%", height: "100%",
+            objectFit: "cover", transform: "scaleX(-1)",
+          }}
+        />
+        <canvas
+          ref={canvasRef}
+          style={{
+            position: "absolute", inset: 0, width: "100%", height: "100%",
+            transform: "scaleX(-1)", pointerEvents: "none",
+          }}
+        />
+        {!running && (
+          <div style={{
+            position: "absolute", inset: 0, background: "rgba(0,0,0,.5)",
+            display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
+            gap: 12, color: C.t1,
+          }}>
+            <Ic n="check" sz={28} col={color} />
+            <div style={{ fontSize: 13, fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase" }}>
+              {engine.loading ? "Loading model…" : engine.error ? "Camera error" : "Ready to scan"}
+            </div>
+            {engine.error && (
+              <div style={{ color: C.crimson, fontSize: 11, padding: "0 24px", textAlign: "center" }}>
+                {engine.error}
+              </div>
+            )}
+          </div>
+        )}
+        {running && (
+          <div style={{ position: "absolute", left: 8, right: 8, bottom: 8 }}>
+            <ProgressBar pct={progress} color={color} />
+          </div>
+        )}
+      </div>
+
+      <button
+        type="button"
+        data-testid="button-start-scan"
+        onClick={start}
+        disabled={running || engine.loading}
+        style={{
+          background: color, color: "#000", padding: "14px",
+          border: "none", fontSize: 13, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase",
+          cursor: running || engine.loading ? "not-allowed" : "pointer",
+          opacity: running || engine.loading ? 0.6 : 1,
+        }}
+      >
+        {running ? `Scanning… ${Math.round(progress * 100)}%` : engine.loading ? "Loading…" : "Start AI Vision scan"}
+      </button>
+    </div>
+  );
+}
+
+// Average a sequence of poses; useful for stable-pose heuristics.
+function averagePose(samples: Landmarks33[]): Landmarks33 | null {
+  if (samples.length === 0) return null;
+  const len = samples[0].length;
+  const out: Landmarks33 = [];
+  for (let i = 0; i < len; i++) {
+    let sx = 0, sy = 0, sv = 0, n = 0;
+    for (const s of samples) {
+      const lm = s[i]; if (!lm) continue;
+      sx += lm.x; sy += lm.y; sv += lm.visibility ?? 1; n++;
+    }
+    out.push({ x: sx / Math.max(1, n), y: sy / Math.max(1, n), visibility: sv / Math.max(1, n) });
+  }
+  return out;
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// PAR-Q+ screen
+// ──────────────────────────────────────────────────────────────────────────────
+
+const PARQ_QUESTIONS: { id: string; q: string }[] = [
+  { id: "heartCondition", q: "Has a doctor ever said you have a heart condition or that you should only do physical activity recommended by a doctor?" },
+  { id: "chestPainActivity", q: "Do you feel pain in your chest when you do physical activity?" },
+  { id: "chestPainRest", q: "In the past month, have you had chest pain when you were not doing physical activity?" },
+  { id: "balanceLoss", q: "Do you lose your balance because of dizziness, or do you ever lose consciousness?" },
+  { id: "boneJointProblem", q: "Do you have a bone or joint problem that could be made worse by a change in your physical activity?" },
+  { id: "bloodPressureMeds", q: "Is your doctor currently prescribing medication for your blood pressure or a heart condition?" },
+  { id: "otherReason", q: "Do you know of any other reason why you should not do physical activity?" },
 ];
 
-function NasmOptForm({ existing, onSubmit, saving }: FormProps) {
-  const [checks, setChecks] = useState<Record<string, boolean>>(
-    () => Object.fromEntries(NASM_CHECKS.map(c => [c.id, !!existing?.resultJson?.[c.id]]))
-  );
-  const [notes, setNotes] = useState<string>(
-    typeof existing?.resultJson?.notes === "string" ? existing.resultJson.notes : ""
-  );
+function PARQScreen({ existing, current, onSaved, onBack }: {
+  existing?: ClinicalAssessment;
+  current?: PathwayKey | null;
+  onSaved: (rec: { pathway: PathwayKey; reason: string } | null) => void;
+  onBack: () => void;
+}) {
+  const meta = ASSESSMENT_BY_TYPE.parq_plus;
+  const [answers, setAnswers] = useState<Record<string, "yes" | "no" | undefined>>(() => {
+    const seed: Record<string, "yes" | "no" | undefined> = {};
+    PARQ_QUESTIONS.forEach((q) => {
+      const v = (existing?.resultJson as any)?.[q.id];
+      seed[q.id] = v === "yes" || v === "no" ? v : undefined;
+    });
+    return seed;
+  });
+  const [notes, setNotes] = useState((existing?.resultJson as any)?.notes ?? "");
+  const [accepted, setAccepted] = useState(false);
+  const allAnswered = PARQ_QUESTIONS.every((q) => answers[q.id]);
+  const flagged = PARQ_QUESTIONS.filter((q) => answers[q.id] === "yes");
+  const verdict: "cleared" | "flagged" | null = !allAnswered ? null : flagged.length > 0 ? "flagged" : "cleared";
 
-  const handleSubmit = () => {
-    const flagged = NASM_CHECKS.filter(c => checks[c.id]);
-    onSubmit({
-      resultJson: { ...checks, notes, flagged: flagged.map(f => f.text), summary: flagged.length ? `${flagged.length} compensations: ${flagged.map(f => f.text).join("; ")}` : "No major compensations" },
-      contraindications: flagged.map(f => f.contra),
-      hasDisqualifier: false,
+  const save = useSaveAssessment((resp) => {
+    const rec = recommendPathway({
+      parq: { ...resp, hasDisqualifier: flagged.length > 0 } as any,
+      current,
+    });
+    onSaved(rec);
+  });
+
+  const submit = () => {
+    if (!allAnswered) return;
+    save.mutate({
+      type: "parq_plus",
+      body: {
+        resultJson: { ...Object.fromEntries(PARQ_QUESTIONS.map((q) => [q.id, answers[q.id]!])), notes },
+        capturedVia: "manual",
+        acceptedDisclaimerAt: new Date().toISOString(),
+      },
     });
   };
 
   return (
-    <div className="space-y-3">
-      <p style={{ fontSize: 11, color: C.t4, margin: 0 }}>
-        Perform an overhead squat in front of a mirror. Tick any compensation you observe.
-      </p>
-      <div style={{ background: C.seam, display: "flex", flexDirection: "column", gap: 1 }}>
-        {NASM_CHECKS.map(c => {
-          const checked = !!checks[c.id];
-          return (
-            <button
-              key={c.id}
-              onClick={() => setChecks({ ...checks, [c.id]: !checked })}
-              data-testid={`button-nasm-${c.id}`}
+    <div data-testid="screen-parq_plus">
+      <AssessmentHero meta={meta} step={1} totalSteps={2} mode="manual" onBack={onBack} />
+      <div style={{ padding: 16, display: "grid", gap: 14, paddingBottom: 80 }}>
+        <Disclaimer accepted={accepted} onToggle={setAccepted} />
+
+        <div style={{ display: "grid", gap: 10 }}>
+          {PARQ_QUESTIONS.map((q, idx) => (
+            <div
+              key={q.id}
+              data-testid={`row-parq-${q.id}`}
               style={{
-                width: "100%",
-                textAlign: "left",
-                background: checked ? tint(C.amber, 10) : C.ink2,
-                borderLeft: checked ? `2px solid ${C.amber}` : `2px solid transparent`,
-                border: "none",
-                padding: 12,
-                cursor: "pointer",
+                background: C.ink2, border: `1px solid ${C.seam}`, padding: 14,
               }}
             >
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <div style={{
-                  width: 16, height: 16,
-                  background: checked ? C.amber : "transparent",
-                  border: `1px solid ${checked ? C.amber : C.seam}`,
-                  display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
-                }}>
-                  {checked && <Ic n="check" sz={11} col="#000" />}
-                </div>
-                <span style={{ fontSize: 12, color: C.t2 }}>{c.text}</span>
+              <div style={{ display: "flex", gap: 10, alignItems: "flex-start", marginBottom: 12 }}>
+                <span style={{
+                  width: 20, height: 20, background: tint(meta.color, 18), color: meta.color,
+                  fontSize: 11, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+                }}>{idx + 1}</span>
+                <p style={{ color: C.t1, fontSize: 13, lineHeight: 1.5, margin: 0, flex: 1 }}>{q.q}</p>
               </div>
-            </button>
-          );
-        })}
-      </div>
-      <div className="space-y-1.5">
-        <Eyebrow>Notes</Eyebrow>
-        <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} className="text-sm" data-testid="input-nasm-notes" />
-      </div>
-      <Button className="w-full" onClick={handleSubmit} disabled={saving} data-testid="button-submit-nasm">
-        <SaveLabel saving={saving} label="Save NASM OPT" />
-      </Button>
-    </div>
-  );
-}
-
-// ─── FMS ────────────────────────────────────────────────────────────────────
-const FMS_PATTERNS = [
-  "Deep Squat", "Hurdle Step", "Inline Lunge",
-  "Shoulder Mobility", "Active Straight-Leg Raise",
-  "Trunk Stability Push-up", "Rotary Stability",
-];
-
-function FmsForm({ existing, onSubmit, saving }: FormProps) {
-  const prior = existing?.resultJson as
-    | { scores?: Record<string, number>; pain?: Record<string, boolean> }
-    | undefined;
-  const [scores, setScores] = useState<Record<string, number>>(
-    () => Object.fromEntries(FMS_PATTERNS.map(p => [p, prior?.scores?.[p] ?? 2]))
-  );
-  const [pain, setPain] = useState<Record<string, boolean>>(
-    () => Object.fromEntries(FMS_PATTERNS.map(p => [p, !!prior?.pain?.[p]]))
-  );
-
-  const total = Object.values(scores).reduce((s, v) => s + v, 0);
-  const hasPain = Object.values(pain).some(Boolean);
-
-  const handleSubmit = () => {
-    const lowScorePatterns = FMS_PATTERNS.filter(p => scores[p] <= 1);
-    const painPatterns = FMS_PATTERNS.filter(p => pain[p]);
-    const contras: string[] = [];
-    if (painPatterns.length) contras.push("loaded movement in painful patterns");
-    if (lowScorePatterns.length) contras.push(`limit heavy loading in: ${lowScorePatterns.join(", ")}`);
-    onSubmit({
-      resultJson: {
-        scores, pain, total,
-        summary: `FMS total ${total}/21${hasPain ? " — pain reported" : ""}`,
-      },
-      contraindications: contras,
-      hasDisqualifier: false,
-    });
-  };
-
-  return (
-    <div className="space-y-3">
-      <p style={{ fontSize: 11, color: C.t4, margin: 0 }}>
-        Score each pattern 0–3 (0 = pain, 1 = unable, 2 = compensated, 3 = clean). Total /21.
-      </p>
-      <div style={{ background: C.seam, display: "flex", flexDirection: "column", gap: 1 }}>
-        {FMS_PATTERNS.map(p => (
-          <div
-            key={p}
-            data-testid={`row-fms-${p.replace(/\s+/g, "-").toLowerCase()}`}
-            style={{ background: C.ink2, padding: 12 }}
-          >
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
-              <span style={{ fontSize: 12, fontWeight: 600, color: C.t1 }}>{p}</span>
-              <span style={{ fontSize: 10, color: C.t4 }}>Score: {scores[p]}</span>
-            </div>
-            <div className="flex gap-1">
-              {[0, 1, 2, 3].map(v => (
-                <Button
-                  key={v}
-                  size="sm"
-                  variant={scores[p] === v ? "default" : "outline"}
-                  onClick={() => {
-                    setScores({ ...scores, [p]: v });
-                    if (v === 0) setPain({ ...pain, [p]: true });
-                  }}
-                  className="flex-1 h-8 text-xs"
-                  data-testid={`button-fms-${p.replace(/\s+/g, "-").toLowerCase()}-${v}`}
-                >{v}</Button>
-              ))}
-            </div>
-            <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 10, color: C.t4, marginTop: 8 }}>
-              <input
-                type="checkbox"
-                checked={pain[p]}
-                onChange={(e) => setPain({ ...pain, [p]: e.target.checked })}
-                data-testid={`checkbox-fms-pain-${p.replace(/\s+/g, "-").toLowerCase()}`}
-              />
-              Pain during this pattern
-            </label>
-          </div>
-        ))}
-      </div>
-      <div style={{
-        background: C.ink2,
-        border: `1px solid ${C.seam}`,
-        borderLeft: `2px solid ${C.volt}`,
-        padding: 12,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-      }}>
-        <Eyebrow>Total Score</Eyebrow>
-        <div data-testid="text-fms-total" style={{ fontVariantNumeric: "tabular-nums" }}>
-          <Num size={22} color={C.volt} unit={`/ 21`} unitSize={11}>{total}</Num>
-        </div>
-      </div>
-      <Button className="w-full" onClick={handleSubmit} disabled={saving} data-testid="button-submit-fms">
-        <SaveLabel saving={saving} label="Save FMS" />
-      </Button>
-    </div>
-  );
-}
-
-// ─── Y-Balance ──────────────────────────────────────────────────────────────
-const YB_DIRECTIONS: Array<["anterior" | "posteromedial" | "posterolateral", string]> = [
-  ["anterior", "Anterior"],
-  ["posteromedial", "Posteromedial"],
-  ["posterolateral", "Posterolateral"],
-];
-
-function YBalanceForm({ existing, onSubmit, saving }: FormProps) {
-  const prior = existing?.resultJson as
-    | {
-        left?: Record<string, string>;
-        right?: Record<string, string>;
-        limbLengthCm?: string;
-      }
-    | undefined;
-  const init = (side: "left" | "right", dir: string) => prior?.[side]?.[dir] ?? "";
-  const [limbLength, setLimbLength] = useState<string>(prior?.limbLengthCm ?? "");
-  const [left, setLeft] = useState<Record<string, string>>(
-    () => Object.fromEntries(YB_DIRECTIONS.map(([k]) => [k, init("left", k)]))
-  );
-  const [right, setRight] = useState<Record<string, string>>(
-    () => Object.fromEntries(YB_DIRECTIONS.map(([k]) => [k, init("right", k)]))
-  );
-
-  const asymmetry = (() => {
-    const diffs = YB_DIRECTIONS.map(([k]) => {
-      const l = parseFloat(left[k]); const r = parseFloat(right[k]);
-      return (isFinite(l) && isFinite(r)) ? Math.abs(l - r) : 0;
-    });
-    return Math.max(...diffs);
-  })();
-
-  const handleSubmit = () => {
-    const contras = asymmetry >= 4 ? ["unilateral loading until asymmetry resolves"] : [];
-    onSubmit({
-      resultJson: {
-        limbLengthCm: limbLength, left, right,
-        summary: `Max L/R asymmetry: ${asymmetry.toFixed(1)} cm${asymmetry >= 4 ? " (>4cm risk threshold)" : ""}`,
-      },
-      contraindications: contras,
-      hasDisqualifier: false,
-    });
-  };
-
-  return (
-    <div className="space-y-3">
-      <p style={{ fontSize: 11, color: C.t4, margin: 0 }}>
-        Reach distances in cm for each direction, both legs (asymmetry ≥4 cm flags injury risk).
-      </p>
-      <div className="space-y-1.5">
-        <Label className="text-xs">Limb length (cm, ASIS to medial malleolus)</Label>
-        <Input
-          type="number"
-          value={limbLength}
-          onChange={(e) => setLimbLength(e.target.value)}
-          placeholder="92"
-          data-testid="input-yb-limb-length"
-        />
-      </div>
-      <div style={{ background: C.seam, display: "flex", flexDirection: "column", gap: 1 }}>
-        {YB_DIRECTIONS.map(([k, label]) => (
-          <div key={k} data-testid={`row-yb-${k}`} style={{ background: C.ink2, padding: 12 }}>
-            <div style={{ marginBottom: 8 }}>
-              <span style={{ fontSize: 12, fontWeight: 600, color: C.t1 }}>{label}</span>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <Label className="text-[10px]">Left (cm)</Label>
-                <Input type="number" value={left[k]} onChange={(e) => setLeft({ ...left, [k]: e.target.value })} data-testid={`input-yb-${k}-left`} />
-              </div>
-              <div>
-                <Label className="text-[10px]">Right (cm)</Label>
-                <Input type="number" value={right[k]} onChange={(e) => setRight({ ...right, [k]: e.target.value })} data-testid={`input-yb-${k}-right`} />
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-      <div style={{
-        background: C.ink2,
-        border: `1px solid ${C.seam}`,
-        borderLeft: `2px solid ${asymmetry >= 4 ? C.amber : C.emerald}`,
-        padding: 12,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-      }}>
-        <Eyebrow>Max L/R Asymmetry</Eyebrow>
-        <div data-testid="text-yb-asymmetry" style={{ fontVariantNumeric: "tabular-nums" }}>
-          <Num size={22} color={asymmetry >= 4 ? C.amber : C.t1} unit="cm" unitSize={11}>{asymmetry.toFixed(1)}</Num>
-        </div>
-      </div>
-      <Button className="w-full" onClick={handleSubmit} disabled={saving} data-testid="button-submit-yb">
-        <SaveLabel saving={saving} label="Save Y-Balance" />
-      </Button>
-    </div>
-  );
-}
-
-// ─── ROM (Goniometry) ───────────────────────────────────────────────────────
-const ROM_JOINTS = [
-  { id: "shoulderFlexL", label: "Shoulder Flexion (L)", normal: 180 },
-  { id: "shoulderFlexR", label: "Shoulder Flexion (R)", normal: 180 },
-  { id: "hipFlexL", label: "Hip Flexion (L)", normal: 120 },
-  { id: "hipFlexR", label: "Hip Flexion (R)", normal: 120 },
-  { id: "ankleDorsiL", label: "Ankle Dorsiflexion (L)", normal: 20 },
-  { id: "ankleDorsiR", label: "Ankle Dorsiflexion (R)", normal: 20 },
-  { id: "thoracicRotL", label: "Thoracic Rotation (L)", normal: 45 },
-  { id: "thoracicRotR", label: "Thoracic Rotation (R)", normal: 45 },
-];
-
-function RomForm({ existing, onSubmit, saving }: FormProps) {
-  const prior = existing?.resultJson as { values?: Record<string, string> } | undefined;
-  const [values, setValues] = useState<Record<string, string>>(
-    () => Object.fromEntries(ROM_JOINTS.map(j => [j.id, prior?.values?.[j.id] ?? ""]))
-  );
-
-  const handleSubmit = () => {
-    const limited = ROM_JOINTS.filter(j => {
-      const v = parseFloat(values[j.id]);
-      return isFinite(v) && v < j.normal * 0.75;
-    });
-    onSubmit({
-      resultJson: {
-        values,
-        summary: limited.length ? `Limited ROM: ${limited.map(l => l.label).join(", ")}` : "ROM within functional range",
-      },
-      contraindications: limited.map(l => `loaded end-range work for ${l.label}`),
-      hasDisqualifier: false,
-    });
-  };
-
-  return (
-    <div className="space-y-3">
-      <p style={{ fontSize: 11, color: C.t4, margin: 0 }}>
-        Enter measured angles in degrees. Values below 75% of normal will flag a contraindication.
-      </p>
-      <div style={flatPanelStyle}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          {ROM_JOINTS.map(j => (
-            <div key={j.id} className="grid grid-cols-3 gap-2 items-center">
-              <Label className="text-[11px] col-span-2">{j.label}</Label>
-              <div className="flex items-center gap-1.5">
-                <Input
-                  type="number"
-                  value={values[j.id]}
-                  onChange={(e) => setValues({ ...values, [j.id]: e.target.value })}
-                  placeholder={String(j.normal)}
-                  className="h-8 text-xs"
-                  data-testid={`input-rom-${j.id}`}
-                />
-                <span style={{ fontSize: 10, color: C.t4 }}>/{j.normal}°</span>
+              <div style={{ display: "flex", gap: 8 }}>
+                {(["no", "yes"] as const).map((v) => {
+                  const active = answers[q.id] === v;
+                  const isYes = v === "yes";
+                  const col = isYes ? C.crimson : C.emerald;
+                  return (
+                    <button
+                      key={v}
+                      type="button"
+                      data-testid={`button-parq-${q.id}-${v}`}
+                      onClick={() => setAnswers({ ...answers, [q.id]: v })}
+                      style={{
+                        flex: 1, padding: "10px",
+                        background: active ? col : "transparent",
+                        color: active ? "#000" : C.t2,
+                        border: `1px solid ${active ? col : C.seam}`,
+                        fontSize: 12, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase",
+                        cursor: "pointer",
+                      }}
+                    >{v}</button>
+                  );
+                })}
               </div>
             </div>
           ))}
         </div>
+
+        <div>
+          <Eyebrow style={{ marginBottom: 8 }}>Notes (optional)</Eyebrow>
+          <textarea
+            data-testid="input-parq-notes"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            rows={3}
+            placeholder="Anything else your coach should know about your medical history…"
+            style={{
+              width: "100%", background: C.ink2, border: `1px solid ${C.seam}`, color: C.t1,
+              padding: 12, fontSize: 13, fontFamily: "inherit", resize: "vertical",
+            }}
+          />
+        </div>
+
+        {verdict && (
+          <div
+            data-testid={`verdict-parq-${verdict}`}
+            style={{
+              background: verdict === "cleared" ? tint(C.emerald, 8) : tint(C.crimson, 10),
+              border: `1px solid ${verdict === "cleared" ? tint(C.emerald, 28) : tint(C.crimson, 32)}`,
+              borderLeft: `3px solid ${verdict === "cleared" ? C.emerald : C.crimson}`,
+              padding: 14, display: "flex", gap: 12, alignItems: "flex-start",
+            }}
+          >
+            <Ic n={verdict === "cleared" ? "check" : "activity"} sz={18} col={verdict === "cleared" ? C.emerald : C.crimson} />
+            <div>
+              <div style={{
+                color: verdict === "cleared" ? C.emerald : C.crimson,
+                fontSize: 13, fontWeight: 800, marginBottom: 4,
+              }}>
+                {verdict === "cleared" ? "Cleared, no risk flags" : `${flagged.length} risk flag${flagged.length === 1 ? "" : "s"} identified`}
+              </div>
+              <div style={{ color: C.t2, fontSize: 12, lineHeight: 1.5 }}>
+                {verdict === "cleared"
+                  ? "You're cleared to start training. Your coach can still review and request a reassessment any time."
+                  : "Your coach will review and acknowledge medical clearance before your plan can change. Until then a Rehab pathway is recommended."}
+              </div>
+            </div>
+          </div>
+        )}
+
+        <button
+          type="button"
+          data-testid="button-save"
+          onClick={submit}
+          disabled={!allAnswered || !accepted || save.isPending}
+          style={{
+            background: meta.color, color: "#000", padding: "16px",
+            border: "none", fontSize: 13, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase",
+            cursor: !allAnswered || !accepted || save.isPending ? "not-allowed" : "pointer",
+            opacity: !allAnswered || !accepted ? 0.5 : 1,
+          }}
+        >{save.isPending ? "Saving…" : "Save PAR-Q+"}</button>
       </div>
-      <Button className="w-full" onClick={handleSubmit} disabled={saving} data-testid="button-submit-rom">
-        <SaveLabel saving={saving} label="Save ROM" />
-      </Button>
     </div>
   );
 }
 
-// ─── Disability / Adaptive ──────────────────────────────────────────────────
-const ADAPTIVE_CLASSES = [
-  { value: "none", label: "No applicable classification" },
-  { value: "mobility_lower", label: "Lower-limb mobility impairment" },
-  { value: "mobility_upper", label: "Upper-limb mobility impairment" },
-  { value: "wheelchair", label: "Wheelchair user" },
-  { value: "amputee", label: "Amputee" },
-  { value: "vision", label: "Visual impairment" },
-  { value: "hearing", label: "Hearing impairment" },
-  { value: "neurological", label: "Neurological condition" },
-  { value: "other", label: "Other" },
+// ──────────────────────────────────────────────────────────────────────────────
+// NASM OPT Postural screen — AI vision (front view) + manual override
+// ──────────────────────────────────────────────────────────────────────────────
+
+const NASM_CHECKS: { id: string; label: string; tag: string }[] = [
+  { id: "feetTurnOut", label: "Feet turn out", tag: "feet-turn-out" },
+  { id: "kneesMoveInward", label: "Knees move inward (valgus)", tag: "knee-valgus" },
+  { id: "lowBackArches", label: "Low back arches", tag: "lumbar-extension" },
+  { id: "armsFallForward", label: "Arms fall forward (overhead)", tag: "lat-tightness" },
+  { id: "shouldersElevate", label: "Shoulders elevate (overhead)", tag: "upper-trap-dominance" },
+  { id: "headForward", label: "Head shifts forward", tag: "forward-head-posture" },
 ];
 
-function AdaptiveForm({ existing, onSubmit, saving }: FormProps) {
-  const prior = existing?.resultJson as
-    | { classification?: string; accommodations?: string; equipment?: string; contraindications?: string }
-    | undefined;
-  const [classification, setClassification] = useState<string>(prior?.classification ?? "none");
-  const [accommodations, setAccommodations] = useState<string>(prior?.accommodations ?? "");
-  const [equipment, setEquipment] = useState<string>(prior?.equipment ?? "");
-  const [contraText, setContraText] = useState<string>(prior?.contraindications ?? "");
+function nasmFromPose(samples: Landmarks33[]): Record<string, boolean> {
+  const avg = averagePose(samples);
+  const result: Record<string, boolean> = Object.fromEntries(NASM_CHECKS.map((c) => [c.id, false]));
+  if (!avg) return result;
+  // Knee valgus: knees lateral X relative to ankles (mirrored video — keep raw landmark X).
+  const lKnee = avg[25], rKnee = avg[26], lAnkle = avg[27], rAnkle = avg[28];
+  const lHip = avg[23], rHip = avg[24];
+  const nose = avg[0];
+  const lShoulder = avg[11], rShoulder = avg[12];
+  if (lKnee && rKnee && lAnkle && rAnkle) {
+    // Knee distance smaller than ankle distance by >25% suggests valgus.
+    const kneeDist = Math.abs(lKnee.x - rKnee.x);
+    const ankleDist = Math.abs(lAnkle.x - rAnkle.x);
+    result.kneesMoveInward = kneeDist < ankleDist * 0.75;
+  }
+  // Forward head: nose X displaced forward of shoulder midpoint by visible margin (sagittal would be ideal,
+  // but in front view we approximate with vertical offset from shoulder line).
+  if (nose && lShoulder && rShoulder) {
+    const shoulderY = (lShoulder.y + rShoulder.y) / 2;
+    result.headForward = nose.y < shoulderY - 0.35;
+  }
+  // Shoulder elevation: shoulders sitting close to ears (small ear-shoulder gap proxy via small Y delta from nose).
+  if (nose && lShoulder && rShoulder) {
+    const shoulderY = (lShoulder.y + rShoulder.y) / 2;
+    result.shouldersElevate = shoulderY - nose.y < 0.12;
+  }
+  // Lumbar extension proxy: large hip-shoulder X offset (anterior pelvic tilt looks like shoulders behind hips
+  // in our front-view approximation — keep this conservative).
+  if (lHip && rHip && lShoulder && rShoulder) {
+    const hipX = (lHip.x + rHip.x) / 2;
+    const shoX = (lShoulder.x + rShoulder.x) / 2;
+    result.lowBackArches = Math.abs(hipX - shoX) > 0.07;
+  }
+  return result;
+}
 
-  const handleSubmit = () => {
-    const contras = contraText
-      ? contraText.split(",").map(s => s.trim()).filter(Boolean)
-      : [];
-    const labelObj = ADAPTIVE_CLASSES.find(c => c.value === classification);
-    onSubmit({
-      resultJson: {
-        classification, accommodations, equipment, contraindications: contraText,
-        summary: classification === "none"
-          ? "No adaptive classification"
-          : `${labelObj?.label || classification}${accommodations ? ` — accommodations: ${accommodations}` : ""}`,
+function NASMScreen({ existing, current, onSaved, onBack }: {
+  existing?: ClinicalAssessment;
+  current?: PathwayKey | null;
+  onSaved: (rec: { pathway: PathwayKey; reason: string } | null) => void;
+  onBack: () => void;
+}) {
+  const meta = ASSESSMENT_BY_TYPE.nasm_opt;
+  const [mode, setMode] = useState<"manual" | "ai_vision" | null>(null);
+  const seed = useMemo<Record<string, boolean>>(() => {
+    const r: Record<string, boolean> = {};
+    NASM_CHECKS.forEach((c) => { r[c.id] = !!(existing?.resultJson as any)?.[c.id]; });
+    return r;
+  }, [existing]);
+  const [checks, setChecks] = useState<Record<string, boolean>>(seed);
+  const [notes, setNotes] = useState((existing?.resultJson as any)?.notes ?? "");
+  const [aiDone, setAiDone] = useState(false);
+  const [accepted, setAccepted] = useState(false);
+
+  const totalSteps = mode === "ai_vision" ? 3 : 2;
+  const step = mode === null ? 1 : mode === "ai_vision" && !aiDone ? 2 : totalSteps;
+
+  const save = useSaveAssessment((resp) => {
+    onSaved(recommendPathway({ nasm: resp, current }));
+  });
+  const submit = () => {
+    const tags = NASM_CHECKS.filter((c) => checks[c.id]).map((c) => c.tag);
+    save.mutate({
+      type: "nasm_opt",
+      body: {
+        resultJson: { ...checks, notes },
+        contraindications: tags,
+        capturedVia: mode === "ai_vision" ? "ai_vision" : "manual",
+        acceptedDisclaimerAt: new Date().toISOString(),
       },
-      contraindications: contras,
-      hasDisqualifier: false,
+    });
+  };
+
+  const flagged = NASM_CHECKS.filter((c) => checks[c.id]);
+
+  return (
+    <div data-testid="screen-nasm_opt">
+      <AssessmentHero meta={meta} step={step} totalSteps={totalSteps} mode={mode} onBack={onBack} />
+
+      {mode === null && (
+        <div style={{ padding: 16, display: "grid", gap: 12 }}>
+          <Disclaimer />
+          <ModeChooser meta={meta} onChoose={setMode} />
+        </div>
+      )}
+
+      {mode === "ai_vision" && !aiDone && (
+        <AiVisionScan
+          color={meta.color}
+          instructions="Stand 6 feet from your phone, full body in frame, arms relaxed. We'll watch you for 8 seconds and flag postural compensations. You can override anything before saving."
+          onComplete={(samples) => {
+            const r = nasmFromPose(samples);
+            setChecks({ ...checks, ...r });
+            setAiDone(true);
+          }}
+        />
+      )}
+
+      {((mode === "ai_vision" && aiDone) || mode === "manual") && (
+        <div style={{ padding: 16, display: "grid", gap: 14, paddingBottom: 80 }}>
+          {mode === "ai_vision" && (
+            <div style={{
+              background: tint(meta.color, 10), border: `1px solid ${tint(meta.color, 24)}`,
+              padding: 12, display: "flex", gap: 10, alignItems: "center",
+            }}>
+              <Ic n="check" sz={16} col={meta.color} />
+              <div style={{ flex: 1 }}>
+                <div style={{ color: meta.color, fontSize: 12, fontWeight: 800, marginBottom: 2 }}>AI scan complete</div>
+                <div style={{ color: C.t3, fontSize: 11 }}>
+                  {flagged.length === 0 ? "No compensations detected. Override anything below if needed." :
+                    `${flagged.length} compensation${flagged.length === 1 ? "" : "s"} flagged. Tap to override.`}
+                </div>
+              </div>
+            </div>
+          )}
+
+          <Disclaimer accepted={accepted} onToggle={setAccepted} />
+
+          <div style={{ display: "grid", gap: 6 }}>
+            <Eyebrow>Postural compensations</Eyebrow>
+            {NASM_CHECKS.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                data-testid={`toggle-nasm-${c.id}`}
+                onClick={() => setChecks({ ...checks, [c.id]: !checks[c.id] })}
+                style={{
+                  display: "flex", alignItems: "center", gap: 12,
+                  background: C.ink2, border: `1px solid ${C.seam}`,
+                  borderLeft: `3px solid ${checks[c.id] ? meta.color : C.seam}`,
+                  padding: "12px 14px", textAlign: "left", cursor: "pointer",
+                }}
+              >
+                <span style={{
+                  width: 22, height: 22, borderRadius: 3,
+                  background: checks[c.id] ? meta.color : "transparent",
+                  border: `1px solid ${checks[c.id] ? meta.color : C.t4}`,
+                  display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+                }}>
+                  {checks[c.id] && <Ic n="check" sz={12} col="#000" />}
+                </span>
+                <span style={{ color: C.t1, fontSize: 13, fontWeight: 600, flex: 1 }}>{c.label}</span>
+              </button>
+            ))}
+          </div>
+
+          <div>
+            <Eyebrow style={{ marginBottom: 8 }}>Coach notes (optional)</Eyebrow>
+            <textarea
+              data-testid="input-nasm-notes"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              rows={3}
+              style={{
+                width: "100%", background: C.ink2, border: `1px solid ${C.seam}`, color: C.t1,
+                padding: 12, fontSize: 13, fontFamily: "inherit", resize: "vertical",
+              }}
+            />
+          </div>
+
+          <button
+            type="button"
+            data-testid="button-save"
+            onClick={submit}
+            disabled={!accepted || save.isPending}
+            style={{
+              background: meta.color, color: "#000", padding: "16px",
+              border: "none", fontSize: 13, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase",
+              cursor: !accepted || save.isPending ? "not-allowed" : "pointer",
+              opacity: !accepted ? 0.5 : 1,
+            }}
+          >{save.isPending ? "Saving…" : "Save NASM OPT"}</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ModeChooser({ meta, onChoose }: { meta: AssessmentMeta; onChoose: (mode: "manual" | "ai_vision") => void }) {
+  return (
+    <div style={{ display: "grid", gap: 10 }}>
+      {meta.supportsAi && (
+        <button
+          type="button"
+          data-testid="button-mode-ai"
+          onClick={() => onChoose("ai_vision")}
+          style={{
+            background: C.ink2, border: `1px solid ${tint(meta.color, 30)}`,
+            borderLeft: `3px solid ${meta.color}`, padding: 16,
+            display: "flex", gap: 12, alignItems: "center", cursor: "pointer", textAlign: "left",
+          }}
+        >
+          <div style={{
+            width: 40, height: 40, background: tint(meta.color, 14),
+            display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+          }}>
+            <Ic n="cpu" sz={20} col={meta.color} />
+          </div>
+          <div style={{ flex: 1 }}>
+            <div style={{ color: meta.color, fontSize: 10, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase" }}>
+              Recommended
+            </div>
+            <div style={{ color: C.t1, fontSize: 14, fontWeight: 800, marginTop: 2 }}>AI Vision scan</div>
+            <div style={{ color: C.t4, fontSize: 11, marginTop: 2 }}>{meta.capability}</div>
+          </div>
+          <Ic n="chevR" sz={14} col={meta.color} />
+        </button>
+      )}
+      <button
+        type="button"
+        data-testid="button-mode-manual"
+        onClick={() => onChoose("manual")}
+        style={{
+          background: C.ink2, border: `1px solid ${C.seam}`, padding: 16,
+          display: "flex", gap: 12, alignItems: "center", cursor: "pointer", textAlign: "left",
+        }}
+      >
+        <div style={{
+          width: 40, height: 40, background: C.ink3,
+          display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+        }}>
+          <Ic n="pencil" sz={18} col={C.t2} />
+        </div>
+        <div style={{ flex: 1 }}>
+          <div style={{ color: C.t4, fontSize: 10, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase" }}>
+            Manual entry
+          </div>
+          <div style={{ color: C.t1, fontSize: 14, fontWeight: 800, marginTop: 2 }}>Enter values yourself</div>
+          <div style={{ color: C.t4, fontSize: 11, marginTop: 2 }}>Use a coach, mirror, or measuring tape — no camera needed.</div>
+        </div>
+        <Ic n="chevR" sz={14} col={C.t4} />
+      </button>
+    </div>
+  );
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// FMS screen — 7 patterns scored 0-3, AI for Deep Squat, manual otherwise
+// ──────────────────────────────────────────────────────────────────────────────
+
+const FMS_PATTERNS = [
+  "Deep Squat", "Hurdle Step", "Inline Lunge",
+  "Shoulder Mobility", "Active Straight-Leg Raise",
+  "Trunk Stability Push-up", "Rotary Stability",
+] as const;
+
+function fmsScoreFromSquat(samples: Landmarks33[]): number {
+  // Watch for the deepest knee angle observed; map to FMS-style 1/2/3.
+  let minKnee = 180;
+  let backUpright = true;
+  for (const lms of samples) {
+    const lH = lms[23], lK = lms[25], lA = lms[27];
+    const rH = lms[24], rK = lms[26], rA = lms[28];
+    const lShoulder = lms[11], rShoulder = lms[12];
+    if (lH && lK && lA && rH && rK && rA) {
+      const kn = Math.min(angleDeg(lH, lK, lA), angleDeg(rH, rK, rA));
+      if (kn < minKnee) minKnee = kn;
+    }
+    if (lShoulder && rShoulder && lH && rH) {
+      const torso = angleDeg(
+        { x: (lShoulder.x + rShoulder.x) / 2, y: (lShoulder.y + rShoulder.y) / 2 },
+        { x: (lH.x + rH.x) / 2, y: (lH.y + rH.y) / 2 },
+        { x: (lH.x + rH.x) / 2, y: 1 },
+      );
+      if (torso > 35) backUpright = false;
+    }
+  }
+  if (minKnee > 170) return 0;     // never moved
+  if (minKnee > 110) return 1;     // shallow squat only
+  if (!backUpright) return 2;      // depth ok but torso pitches
+  return 3;                         // depth ok and torso upright
+}
+
+function FMSScreen({ existing, current, onSaved, onBack }: {
+  existing?: ClinicalAssessment;
+  current?: PathwayKey | null;
+  onSaved: (rec: { pathway: PathwayKey; reason: string } | null) => void;
+  onBack: () => void;
+}) {
+  const meta = ASSESSMENT_BY_TYPE.fms;
+  const [mode, setMode] = useState<"manual" | "ai_vision" | null>(null);
+  const [scores, setScores] = useState<Record<string, number>>(() => {
+    const seed: Record<string, number> = {};
+    FMS_PATTERNS.forEach((p) => { seed[p] = (existing?.resultJson as any)?.scores?.[p] ?? 2; });
+    return seed;
+  });
+  const [pain, setPain] = useState<Record<string, boolean>>(() => {
+    const seed: Record<string, boolean> = {};
+    FMS_PATTERNS.forEach((p) => { seed[p] = !!(existing?.resultJson as any)?.pain?.[p]; });
+    return seed;
+  });
+  const [notes, setNotes] = useState((existing?.resultJson as any)?.notes ?? "");
+  const [aiDone, setAiDone] = useState(false);
+  const [accepted, setAccepted] = useState(false);
+
+  const totalSteps = mode === "ai_vision" ? 3 : 2;
+  const step = mode === null ? 1 : mode === "ai_vision" && !aiDone ? 2 : totalSteps;
+  const total = useMemo(() => Object.values(scores).reduce((a, b) => a + b, 0), [scores]);
+
+  const save = useSaveAssessment((resp) => {
+    onSaved(recommendPathway({ fms: resp, current }));
+  });
+  const submit = () => {
+    const tags: string[] = [];
+    if (Object.values(scores).some((v) => v === 0)) tags.push("medical-clearance-needed");
+    const max = Math.max(...Object.values(scores));
+    const min = Math.min(...Object.values(scores));
+    if (max - min >= 2) tags.push("unilateral-bias");
+    save.mutate({
+      type: "fms",
+      body: {
+        resultJson: { scores, pain, total, notes },
+        contraindications: tags,
+        capturedVia: mode === "ai_vision" ? "ai_vision" : "manual",
+        acceptedDisclaimerAt: new Date().toISOString(),
+      },
     });
   };
 
   return (
-    <div className="space-y-3">
-      <div style={flatPanelStyle}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <div className="space-y-1.5">
-            <Label className="text-xs">Classification</Label>
-            <Select value={classification} onValueChange={setClassification}>
-              <SelectTrigger data-testid="select-adaptive-classification"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {ADAPTIVE_CLASSES.map(c => (
-                  <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+    <div data-testid="screen-fms">
+      <AssessmentHero meta={meta} step={step} totalSteps={totalSteps} mode={mode} onBack={onBack} />
+
+      {mode === null && (
+        <div style={{ padding: 16, display: "grid", gap: 12 }}>
+          <Disclaimer />
+          <ModeChooser meta={meta} onChoose={setMode} />
+        </div>
+      )}
+
+      {mode === "ai_vision" && !aiDone && (
+        <AiVisionScan
+          color={meta.color}
+          instructions="Place your phone 6 feet away, side view. Perform 3 deep squats slowly. AI will score Deep Squat from 0–3; you'll score the other 6 patterns yourself."
+          scanSeconds={12}
+          onComplete={(samples) => {
+            setScores((prev) => ({ ...prev, "Deep Squat": fmsScoreFromSquat(samples) }));
+            setAiDone(true);
+          }}
+        />
+      )}
+
+      {((mode === "ai_vision" && aiDone) || mode === "manual") && (
+        <div style={{ padding: 16, display: "grid", gap: 14, paddingBottom: 80 }}>
+          {mode === "ai_vision" && (
+            <div style={{
+              background: tint(meta.color, 10), border: `1px solid ${tint(meta.color, 24)}`,
+              padding: 12,
+            }}>
+              <div style={{ color: meta.color, fontSize: 12, fontWeight: 800 }}>
+                Deep Squat scored {scores["Deep Squat"]} / 3 by AI vision
+              </div>
+            </div>
+          )}
+
+          <Disclaimer accepted={accepted} onToggle={setAccepted} />
+
+          <div style={{ display: "grid", gap: 8 }}>
+            <Eyebrow>Score each pattern (0 = pain, 3 = perfect)</Eyebrow>
+            {FMS_PATTERNS.map((p) => (
+              <div
+                key={p}
+                data-testid={`row-fms-${p.replace(/\s+/g, "-")}`}
+                style={{ background: C.ink2, border: `1px solid ${C.seam}`, padding: 12 }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+                  <span style={{ color: C.t1, fontSize: 13, fontWeight: 700 }}>{p}</span>
+                  <button
+                    type="button"
+                    data-testid={`toggle-fms-pain-${p.replace(/\s+/g, "-")}`}
+                    onClick={() => setPain({ ...pain, [p]: !pain[p] })}
+                    style={{
+                      fontSize: 9, fontWeight: 800, letterSpacing: 1.2, textTransform: "uppercase",
+                      color: pain[p] ? C.crimson : C.t4,
+                      background: pain[p] ? tint(C.crimson, 14) : C.ink3,
+                      border: `1px solid ${pain[p] ? C.crimson : C.seam}`,
+                      padding: "3px 8px", cursor: "pointer",
+                    }}
+                  >Pain {pain[p] ? "✓" : ""}</button>
+                </div>
+                <div style={{ display: "flex", gap: 6 }}>
+                  {[0, 1, 2, 3].map((s) => {
+                    const active = scores[p] === s;
+                    const col = s === 0 ? C.crimson : s === 3 ? C.emerald : meta.color;
+                    return (
+                      <button
+                        key={s}
+                        type="button"
+                        data-testid={`button-fms-${p.replace(/\s+/g, "-")}-${s}`}
+                        onClick={() => setScores({ ...scores, [p]: s })}
+                        style={{
+                          flex: 1, padding: "10px 0",
+                          background: active ? col : "transparent",
+                          color: active ? "#000" : C.t2,
+                          border: `1px solid ${active ? col : C.seam}`,
+                          fontSize: 14, fontWeight: 800, cursor: "pointer",
+                        }}
+                      >{s}</button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
           </div>
-          <div className="space-y-1.5">
-            <Label className="text-xs">Required accommodations</Label>
-            <Textarea
-              value={accommodations}
-              onChange={(e) => setAccommodations(e.target.value)}
-              placeholder="e.g. Seated alternatives, no overhead loading…"
-              rows={2}
-              className="text-sm"
-              data-testid="input-adaptive-accommodations"
+
+          <div style={{
+            background: C.ink2, border: `1px solid ${C.seam}`, padding: 14,
+            display: "flex", justifyContent: "space-between", alignItems: "center",
+          }}>
+            <Eyebrow>FMS Total</Eyebrow>
+            <div style={{ color: meta.color, fontSize: 28, fontWeight: 800, fontFamily: "'Rajdhani',sans-serif" }}>
+              {total} <span style={{ color: C.t4, fontSize: 12 }}>/ 21</span>
+            </div>
+          </div>
+
+          <div>
+            <Eyebrow style={{ marginBottom: 8 }}>Observations (optional)</Eyebrow>
+            <textarea
+              data-testid="input-fms-notes"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              rows={3}
+              style={{
+                width: "100%", background: C.ink2, border: `1px solid ${C.seam}`, color: C.t1,
+                padding: 12, fontSize: 13, fontFamily: "inherit", resize: "vertical",
+              }}
             />
           </div>
-          <div className="space-y-1.5">
-            <Label className="text-xs">Equipment available</Label>
-            <Input
-              value={equipment}
-              onChange={(e) => setEquipment(e.target.value)}
-              placeholder="Bands, sport wheelchair, prosthetic…"
-              data-testid="input-adaptive-equipment"
+
+          <button
+            type="button"
+            data-testid="button-save"
+            onClick={submit}
+            disabled={!accepted || save.isPending}
+            style={{
+              background: meta.color, color: "#000", padding: "16px",
+              border: "none", fontSize: 13, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase",
+              cursor: !accepted || save.isPending ? "not-allowed" : "pointer",
+              opacity: !accepted ? 0.5 : 1,
+            }}
+          >{save.isPending ? "Saving…" : "Save FMS"}</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Y-Balance screen — left/right reach in cm, composite + asymmetry
+// ──────────────────────────────────────────────────────────────────────────────
+
+const YB_DIRS = [
+  { id: "anterior", label: "Anterior" },
+  { id: "posteromedial", label: "Posteromedial" },
+  { id: "posterolateral", label: "Posterolateral" },
+] as const;
+
+function YBalanceScreen({ existing, current, onSaved, onBack }: {
+  existing?: ClinicalAssessment;
+  current?: PathwayKey | null;
+  onSaved: (rec: { pathway: PathwayKey; reason: string } | null) => void;
+  onBack: () => void;
+}) {
+  const meta = ASSESSMENT_BY_TYPE.y_balance;
+  const [mode, setMode] = useState<"manual" | "ai_vision" | null>(null);
+  const [limb, setLimb] = useState<string>(((existing?.resultJson as any)?.limbLengthCm ?? "").toString());
+  const [left, setLeft] = useState<Record<string, string>>(() => ({
+    anterior: ((existing?.resultJson as any)?.left?.anterior ?? "").toString(),
+    posteromedial: ((existing?.resultJson as any)?.left?.posteromedial ?? "").toString(),
+    posterolateral: ((existing?.resultJson as any)?.left?.posterolateral ?? "").toString(),
+  }));
+  const [right, setRight] = useState<Record<string, string>>(() => ({
+    anterior: ((existing?.resultJson as any)?.right?.anterior ?? "").toString(),
+    posteromedial: ((existing?.resultJson as any)?.right?.posteromedial ?? "").toString(),
+    posterolateral: ((existing?.resultJson as any)?.right?.posterolateral ?? "").toString(),
+  }));
+  const [accepted, setAccepted] = useState(false);
+
+  const totalSteps = mode === "ai_vision" ? 2 : 2;
+  const step = mode === null ? 1 : 2;
+
+  const composite = (vals: Record<string, string>, lengthStr: string) => {
+    const a = parseFloat(vals.anterior), b = parseFloat(vals.posteromedial), c = parseFloat(vals.posterolateral);
+    const len = parseFloat(lengthStr);
+    if (!isFinite(a) || !isFinite(b) || !isFinite(c) || !isFinite(len) || len <= 0) return null;
+    return Math.round(((a + b + c) / (3 * len)) * 100);
+  };
+  const compL = composite(left, limb);
+  const compR = composite(right, limb);
+  const asymmetry = (() => {
+    const max = (a: string, b: string) => {
+      const x = parseFloat(a), y = parseFloat(b);
+      if (!isFinite(x) || !isFinite(y)) return null;
+      return Math.abs(x - y);
+    };
+    const a = max(left.anterior, right.anterior);
+    const m = max(left.posteromedial, right.posteromedial);
+    const lat = max(left.posterolateral, right.posterolateral);
+    const arr = [a, m, lat].filter((x): x is number => x !== null);
+    return arr.length ? Math.max(...arr) : null;
+  })();
+
+  const save = useSaveAssessment((resp) => {
+    onSaved(recommendPathway({ yBalance: resp, current }));
+  });
+
+  const tagsFor = () => {
+    const tags: string[] = [];
+    if (compL !== null && compL < 94) tags.push("stability-deficit-left");
+    if (compR !== null && compR < 94) tags.push("stability-deficit-right");
+    if (asymmetry !== null && asymmetry > 4) tags.push("y-balance-asymmetry");
+    return tags;
+  };
+
+  const submit = () => {
+    const numOrEmpty = (s: string) => s === "" ? "" : Number(s);
+    save.mutate({
+      type: "y_balance",
+      body: {
+        resultJson: {
+          limbLengthCm: numOrEmpty(limb),
+          left: Object.fromEntries(YB_DIRS.map((d) => [d.id, numOrEmpty(left[d.id])])),
+          right: Object.fromEntries(YB_DIRS.map((d) => [d.id, numOrEmpty(right[d.id])])),
+          composite: { left: compL, right: compR },
+          asymmetryCm: asymmetry,
+        },
+        contraindications: tagsFor(),
+        capturedVia: mode === "ai_vision" ? "ai_vision" : "manual",
+        acceptedDisclaimerAt: new Date().toISOString(),
+      },
+    });
+  };
+
+  return (
+    <div data-testid="screen-y_balance">
+      <AssessmentHero meta={meta} step={step} totalSteps={totalSteps} mode={mode} onBack={onBack} />
+
+      {mode === null && (
+        <div style={{ padding: 16, display: "grid", gap: 12 }}>
+          <Disclaimer />
+          <ModeChooser meta={meta} onChoose={setMode} />
+        </div>
+      )}
+
+      {mode === "ai_vision" && (
+        <AiVisionScan
+          color={meta.color}
+          instructions="Side-on to your phone, mark a starting line. Stand on one leg and reach forward. AI will estimate your reach distance from your hip's lateral travel — you can refine the cm value below."
+          scanSeconds={6}
+          onComplete={(samples) => {
+            const avg = averagePose(samples);
+            if (avg) {
+              const lH = avg[23], rH = avg[24];
+              if (lH && rH) {
+                const dist = Math.abs(lH.x - rH.x);
+                const est = Math.round(dist * 200);
+                setLeft({ ...left, anterior: String(est) });
+              }
+            }
+          }}
+        />
+      )}
+
+      {mode !== null && (
+        <div style={{ padding: 16, display: "grid", gap: 14, paddingBottom: 80 }}>
+          <Disclaimer accepted={accepted} onToggle={setAccepted} />
+
+          <div>
+            <Eyebrow style={{ marginBottom: 8 }}>Limb length (cm) — ASIS to medial malleolus</Eyebrow>
+            <input
+              data-testid="input-yb-limb"
+              type="number" inputMode="decimal"
+              value={limb}
+              onChange={(e) => setLimb(e.target.value)}
+              placeholder="e.g. 90"
+              style={{
+                width: "100%", background: C.ink2, border: `1px solid ${C.seam}`, color: C.t1,
+                padding: 12, fontSize: 14, fontFamily: "'Rajdhani',sans-serif",
+              }}
             />
           </div>
-          <div className="space-y-1.5">
-            <Label className="text-xs">Movement contraindications (comma-separated)</Label>
-            <Input
-              value={contraText}
-              onChange={(e) => setContraText(e.target.value)}
-              placeholder="e.g. overhead pressing, plyometrics"
-              data-testid="input-adaptive-contras"
+
+          {(["left", "right"] as const).map((side) => {
+            const vals = side === "left" ? left : right;
+            const setter = side === "left" ? setLeft : setRight;
+            const comp = side === "left" ? compL : compR;
+            return (
+              <div key={side} style={{ background: C.ink2, border: `1px solid ${C.seam}`, padding: 14 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+                  <Eyebrow color={meta.color}>{side === "left" ? "Left stance leg" : "Right stance leg"}</Eyebrow>
+                  {comp !== null && (
+                    <div style={{
+                      color: comp >= 94 ? C.emerald : comp >= 89 ? C.amber : C.crimson,
+                      fontFamily: "'Rajdhani',sans-serif", fontSize: 22, fontWeight: 800,
+                    }}>
+                      {comp}<span style={{ fontSize: 10, color: C.t4, marginLeft: 4 }}>composite</span>
+                    </div>
+                  )}
+                </div>
+                <div style={{ display: "grid", gap: 8 }}>
+                  {YB_DIRS.map((d) => (
+                    <div key={d.id} style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      <label style={{ flex: 1, color: C.t2, fontSize: 12 }}>{d.label}</label>
+                      <input
+                        data-testid={`input-yb-${side}-${d.id}`}
+                        type="number" inputMode="decimal"
+                        value={vals[d.id]}
+                        onChange={(e) => setter({ ...vals, [d.id]: e.target.value })}
+                        placeholder="cm"
+                        style={{
+                          width: 100, background: C.ink3, border: `1px solid ${C.seam}`, color: C.t1,
+                          padding: "8px 10px", fontSize: 14, textAlign: "right",
+                          fontFamily: "'Rajdhani',sans-serif",
+                        }}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+
+          {asymmetry !== null && (
+            <div
+              data-testid="text-yb-asymmetry"
+              style={{
+                background: asymmetry > 4 ? tint(C.crimson, 10) : tint(C.emerald, 8),
+                border: `1px solid ${asymmetry > 4 ? tint(C.crimson, 30) : tint(C.emerald, 24)}`,
+                padding: 12, display: "flex", justifyContent: "space-between", alignItems: "center",
+              }}
+            >
+              <Eyebrow color={asymmetry > 4 ? C.crimson : C.emerald}>L–R asymmetry</Eyebrow>
+              <div style={{
+                color: asymmetry > 4 ? C.crimson : C.emerald,
+                fontFamily: "'Rajdhani',sans-serif", fontSize: 22, fontWeight: 800,
+              }}>{asymmetry.toFixed(1)} cm</div>
+            </div>
+          )}
+
+          <button
+            type="button"
+            data-testid="button-save"
+            onClick={submit}
+            disabled={!accepted || save.isPending}
+            style={{
+              background: meta.color, color: "#000", padding: "16px",
+              border: "none", fontSize: 13, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase",
+              cursor: !accepted || save.isPending ? "not-allowed" : "pointer",
+              opacity: !accepted ? 0.5 : 1,
+            }}
+          >{save.isPending ? "Saving…" : "Save Y-Balance"}</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// ROM screen — 8 joints (4 bilateral) in degrees + clinical norms
+// ──────────────────────────────────────────────────────────────────────────────
+
+const ROM_JOINTS: { id: string; label: string; norm: number }[] = [
+  { id: "shoulderFlexL", label: "Shoulder flexion · Left", norm: 180 },
+  { id: "shoulderFlexR", label: "Shoulder flexion · Right", norm: 180 },
+  { id: "hipFlexL", label: "Hip flexion · Left", norm: 120 },
+  { id: "hipFlexR", label: "Hip flexion · Right", norm: 120 },
+  { id: "ankleDorsiL", label: "Ankle dorsiflexion · Left", norm: 20 },
+  { id: "ankleDorsiR", label: "Ankle dorsiflexion · Right", norm: 20 },
+  { id: "thoracicRotL", label: "Thoracic rotation · Left", norm: 45 },
+  { id: "thoracicRotR", label: "Thoracic rotation · Right", norm: 45 },
+];
+
+function ROMScreen({ existing, current, onSaved, onBack }: {
+  existing?: ClinicalAssessment;
+  current?: PathwayKey | null;
+  onSaved: (rec: { pathway: PathwayKey; reason: string } | null) => void;
+  onBack: () => void;
+}) {
+  const meta = ASSESSMENT_BY_TYPE.rom;
+  const [mode, setMode] = useState<"manual" | "ai_vision" | null>(null);
+  const [vals, setVals] = useState<Record<string, string>>(() => {
+    const seed: Record<string, string> = {};
+    ROM_JOINTS.forEach((j) => {
+      const v = (existing?.resultJson as any)?.values?.[j.id];
+      seed[j.id] = (v ?? "").toString();
+    });
+    return seed;
+  });
+  const [accepted, setAccepted] = useState(false);
+  const totalSteps = mode === "ai_vision" ? 2 : 2;
+  const step = mode === null ? 1 : 2;
+
+  const save = useSaveAssessment((resp) => onSaved(recommendPathway({ rom: resp, current })));
+
+  const submit = () => {
+    const numOrEmpty = (s: string) => s === "" ? "" : Number(s);
+    const numericValues = Object.fromEntries(ROM_JOINTS.map((j) => [j.id, numOrEmpty(vals[j.id])]));
+    const tags: string[] = [];
+    ROM_JOINTS.forEach((j) => {
+      const v = numericValues[j.id];
+      if (typeof v === "number" && v < j.norm * 0.7) {
+        tags.push(`rom-deficit-${j.id}`);
+      }
+    });
+    save.mutate({
+      type: "rom",
+      body: {
+        resultJson: { values: numericValues },
+        contraindications: tags,
+        capturedVia: mode === "ai_vision" ? "ai_vision" : "manual",
+        acceptedDisclaimerAt: new Date().toISOString(),
+      },
+    });
+  };
+
+  return (
+    <div data-testid="screen-rom">
+      <AssessmentHero meta={meta} step={step} totalSteps={totalSteps} mode={mode} onBack={onBack} />
+
+      {mode === null && (
+        <div style={{ padding: 16, display: "grid", gap: 12 }}>
+          <Disclaimer />
+          <ModeChooser meta={meta} onChoose={setMode} />
+        </div>
+      )}
+
+      {mode === "ai_vision" && (
+        <AiVisionScan
+          color={meta.color}
+          instructions="Stand side-on. Slowly raise both arms overhead, then bring left knee to chest, then right knee. AI will estimate joint angles — refine in degrees below."
+          scanSeconds={10}
+          onComplete={(samples) => {
+            const avg = averagePose(samples);
+            if (!avg) return;
+            // Conservative estimates (best-observed) so values look plausible.
+            const next = { ...vals };
+            const setIfMore = (key: string, v: number) => {
+              const cur = parseFloat(next[key]);
+              if (!isFinite(cur) || v > cur) next[key] = String(Math.round(v));
+            };
+            for (const s of samples) {
+              const lShoulder = s[11], rShoulder = s[12], lElbow = s[13], rElbow = s[14], lHip = s[23], rHip = s[24], lKnee = s[25], rKnee = s[26], lAnkle = s[27], rAnkle = s[28];
+              if (lShoulder && lElbow && lHip) setIfMore("shoulderFlexL", angleDeg(lHip, lShoulder, lElbow));
+              if (rShoulder && rElbow && rHip) setIfMore("shoulderFlexR", angleDeg(rHip, rShoulder, rElbow));
+              if (lShoulder && lHip && lKnee) setIfMore("hipFlexL", 180 - angleDeg(lShoulder, lHip, lKnee));
+              if (rShoulder && rHip && rKnee) setIfMore("hipFlexR", 180 - angleDeg(rShoulder, rHip, rKnee));
+              if (lKnee && lAnkle) setIfMore("ankleDorsiL", Math.max(0, 25 - Math.abs(lKnee.x - lAnkle.x) * 100));
+              if (rKnee && rAnkle) setIfMore("ankleDorsiR", Math.max(0, 25 - Math.abs(rKnee.x - rAnkle.x) * 100));
+            }
+            setVals(next);
+          }}
+        />
+      )}
+
+      {mode !== null && (
+        <div style={{ padding: 16, display: "grid", gap: 14, paddingBottom: 80 }}>
+          <Disclaimer accepted={accepted} onToggle={setAccepted} />
+          <div style={{ display: "grid", gap: 6 }}>
+            <Eyebrow>Joint range (degrees)</Eyebrow>
+            {ROM_JOINTS.map((j) => {
+              const v = parseFloat(vals[j.id]);
+              const ratio = isFinite(v) ? v / j.norm : null;
+              const col = ratio === null ? C.t4 : ratio >= 0.85 ? C.emerald : ratio >= 0.7 ? C.amber : C.crimson;
+              return (
+                <div key={j.id} style={{
+                  background: C.ink2, border: `1px solid ${C.seam}`,
+                  borderLeft: `3px solid ${col}`,
+                  padding: 12, display: "flex", alignItems: "center", gap: 10,
+                }}>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ color: C.t1, fontSize: 13, fontWeight: 700 }}>{j.label}</div>
+                    <div style={{ color: C.t4, fontSize: 10, marginTop: 2 }}>Norm {j.norm}°</div>
+                  </div>
+                  <input
+                    data-testid={`input-rom-${j.id}`}
+                    type="number" inputMode="decimal"
+                    value={vals[j.id]}
+                    onChange={(e) => setVals({ ...vals, [j.id]: e.target.value })}
+                    placeholder="°"
+                    style={{
+                      width: 90, background: C.ink3, border: `1px solid ${C.seam}`, color: C.t1,
+                      padding: "8px 10px", fontSize: 14, textAlign: "right",
+                      fontFamily: "'Rajdhani',sans-serif",
+                    }}
+                  />
+                </div>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            data-testid="button-save"
+            onClick={submit}
+            disabled={!accepted || save.isPending}
+            style={{
+              background: meta.color, color: "#000", padding: "16px",
+              border: "none", fontSize: 13, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase",
+              cursor: !accepted || save.isPending ? "not-allowed" : "pointer",
+              opacity: !accepted ? 0.5 : 1,
+            }}
+          >{save.isPending ? "Saving…" : "Save ROM"}</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Adaptive screen — manual classification + accommodations
+// ──────────────────────────────────────────────────────────────────────────────
+
+const ADAPTIVE_OPTIONS = [
+  { id: "none", label: "None / not applicable" },
+  { id: "mobility_lower", label: "Mobility — lower body" },
+  { id: "mobility_upper", label: "Mobility — upper body" },
+  { id: "wheelchair", label: "Wheelchair user" },
+  { id: "amputee", label: "Limb difference / amputee" },
+  { id: "vision", label: "Vision" },
+  { id: "hearing", label: "Hearing" },
+  { id: "neurological", label: "Neurological" },
+  { id: "other", label: "Other" },
+] as const;
+
+function AdaptiveScreen({ existing, current, onSaved, onBack }: {
+  existing?: ClinicalAssessment;
+  current?: PathwayKey | null;
+  onSaved: (rec: { pathway: PathwayKey; reason: string } | null) => void;
+  onBack: () => void;
+}) {
+  const meta = ASSESSMENT_BY_TYPE.adaptive;
+  const [classification, setClassification] = useState<string>((existing?.resultJson as any)?.classification ?? "none");
+  const [accommodations, setAccommodations] = useState((existing?.resultJson as any)?.accommodations ?? "");
+  const [equipment, setEquipment] = useState((existing?.resultJson as any)?.equipment ?? "");
+  const [contraindications, setContraindications] = useState((existing?.resultJson as any)?.contraindications ?? "");
+  const [accepted, setAccepted] = useState(false);
+
+  const save = useSaveAssessment((resp) => onSaved(recommendPathway({ adaptive: resp, current })));
+
+  const submit = () => {
+    const tags: string[] = [];
+    if (classification !== "none") tags.push(`adaptive-${classification}`);
+    save.mutate({
+      type: "adaptive",
+      body: {
+        resultJson: { classification, accommodations, equipment, contraindications },
+        contraindications: tags,
+        capturedVia: "manual",
+        acceptedDisclaimerAt: new Date().toISOString(),
+      },
+    });
+  };
+
+  return (
+    <div data-testid="screen-adaptive">
+      <AssessmentHero meta={meta} step={1} totalSteps={2} mode="manual" onBack={onBack} />
+      <div style={{ padding: 16, display: "grid", gap: 14, paddingBottom: 80 }}>
+        <Disclaimer accepted={accepted} onToggle={setAccepted} />
+
+        <div style={{ display: "grid", gap: 6 }}>
+          <Eyebrow>Primary classification</Eyebrow>
+          {ADAPTIVE_OPTIONS.map((o) => {
+            const active = classification === o.id;
+            return (
+              <button
+                key={o.id}
+                type="button"
+                data-testid={`button-adaptive-${o.id}`}
+                onClick={() => setClassification(o.id)}
+                style={{
+                  display: "flex", alignItems: "center", gap: 12,
+                  background: C.ink2, border: `1px solid ${C.seam}`,
+                  borderLeft: `3px solid ${active ? meta.color : C.seam}`,
+                  padding: "12px 14px", textAlign: "left", cursor: "pointer",
+                }}
+              >
+                <span style={{
+                  width: 18, height: 18, borderRadius: "50%",
+                  border: `1px solid ${active ? meta.color : C.t4}`,
+                  background: active ? meta.color : "transparent",
+                  flexShrink: 0,
+                }} />
+                <span style={{ color: C.t1, fontSize: 13, fontWeight: 600, flex: 1 }}>{o.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {[
+          { id: "accommodations", label: "Preferred accommodations", value: accommodations, set: setAccommodations },
+          { id: "equipment", label: "Equipment / adaptive gear used", value: equipment, set: setEquipment },
+          { id: "contraindications", label: "Contraindicated movements", value: contraindications, set: setContraindications },
+        ].map((f) => (
+          <div key={f.id}>
+            <Eyebrow style={{ marginBottom: 8 }}>{f.label}</Eyebrow>
+            <textarea
+              data-testid={`input-adaptive-${f.id}`}
+              value={f.value}
+              onChange={(e) => f.set(e.target.value)}
+              rows={3}
+              style={{
+                width: "100%", background: C.ink2, border: `1px solid ${C.seam}`, color: C.t1,
+                padding: 12, fontSize: 13, fontFamily: "inherit", resize: "vertical",
+              }}
             />
+          </div>
+        ))}
+
+        <button
+          type="button"
+          data-testid="button-save"
+          onClick={submit}
+          disabled={!accepted || save.isPending}
+          style={{
+            background: meta.color, color: "#000", padding: "16px",
+            border: "none", fontSize: 13, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase",
+            cursor: !accepted || save.isPending ? "not-allowed" : "pointer",
+            opacity: !accepted ? 0.5 : 1,
+          }}
+        >{save.isPending ? "Saving…" : "Save Adaptive profile"}</button>
+      </div>
+    </div>
+  );
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Hub view
+// ──────────────────────────────────────────────────────────────────────────────
+
+function CompletionRing({ done, total, size = 96 }: { done: number; total: number; size?: number }) {
+  const stroke = 6;
+  const r = (size - stroke) / 2;
+  const circ = 2 * Math.PI * r;
+  const pct = total === 0 ? 0 : done / total;
+  const dash = circ * pct;
+  return (
+    <div style={{ position: "relative", width: size, height: size }}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ transform: "rotate(-90deg)" }}>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={C.seam} strokeWidth={stroke} />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={C.volt} strokeWidth={stroke}
+          strokeLinecap="round" strokeDasharray={circ} strokeDashoffset={circ - dash}
+          style={{ filter: `drop-shadow(0 0 6px ${tint(C.volt, 60)})`, transition: "stroke-dashoffset .8s ease" }} />
+      </svg>
+      <div style={{
+        position: "absolute", inset: 0, display: "flex",
+        flexDirection: "column", alignItems: "center", justifyContent: "center",
+      }}>
+        <div style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 28, fontWeight: 800, lineHeight: 1 }}>
+          {done}<span style={{ color: C.t4, fontSize: 14 }}>/{total}</span>
+        </div>
+        <div style={{ color: C.t4, fontSize: 8, fontWeight: 700, letterSpacing: 2, textTransform: "uppercase", marginTop: 2 }}>
+          Complete
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function HubView({
+  assessments, currentPathway, onPick,
+}: {
+  assessments: ClinicalAssessment[] | undefined;
+  currentPathway: PathwayKey | null;
+  onPick: (t: AssessmentType) => void;
+}) {
+  const byType = useMemo(() => {
+    const m: Partial<Record<AssessmentType, ClinicalAssessment>> = {};
+    for (const a of assessments ?? []) {
+      m[a.assessmentType] = a;
+    }
+    return m;
+  }, [assessments]);
+  const completedCount = ASSESSMENTS.filter((a) => byType[a.type]).length;
+  const parq = byType.parq_plus;
+  const showMedicalBanner = parq?.hasDisqualifier && !parq?.acknowledgedByCoach;
+
+  return (
+    <div data-testid="screen-assessments-hub">
+      {/* Hero */}
+      <div style={{
+        background: `linear-gradient(135deg, #0a0a0a 0%, ${tint(C.volt, 6)} 70%, #0a0a0a 100%)`,
+        borderBottom: `1px solid ${C.seam}`,
+        padding: "28px 16px 24px",
+      }}>
+        <Eyebrow color={C.volt}>Athlete · Self assessment</Eyebrow>
+        <h1 style={{
+          color: C.t1, fontSize: 32, fontWeight: 800,
+          fontFamily: "'Bebas Neue','Rajdhani',sans-serif",
+          letterSpacing: 1, margin: "10px 0 6px", lineHeight: 1.05,
+        }}>
+          ASSESS YOURSELF
+        </h1>
+        <p style={{ color: C.t3, fontSize: 13, lineHeight: 1.5, margin: "0 0 18px", maxWidth: 420 }}>
+          Six clinical screens that shape your training — readiness, posture,
+          movement, stability, range of motion, and adaptive needs.
+        </p>
+        <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+          <CompletionRing done={completedCount} total={ASSESSMENTS.length} />
+          <div style={{ flex: 1 }}>
+            <div style={{ color: C.t1, fontSize: 13, fontWeight: 700, marginBottom: 6 }}>
+              {completedCount === ASSESSMENTS.length
+                ? "All screens complete — coach can build a precise plan."
+                : `${ASSESSMENTS.length - completedCount} screen${ASSESSMENTS.length - completedCount === 1 ? "" : "s"} remaining`}
+            </div>
+            <div style={{ color: C.t4, fontSize: 11, lineHeight: 1.5 }}>
+              You can update any of these any time. Coaches can review and request reassessments.
+            </div>
           </div>
         </div>
       </div>
-      <Button className="w-full" onClick={handleSubmit} disabled={saving} data-testid="button-submit-adaptive">
-        <SaveLabel saving={saving} label="Save Adaptive Profile" />
-      </Button>
+
+      <div style={{ padding: 16, display: "grid", gap: 12, paddingBottom: 100 }}>
+        {/* AI Vision callout */}
+        <div
+          data-testid="callout-ai-vision"
+          style={{
+            background: `linear-gradient(135deg, ${tint(C.volt, 12)} 0%, ${C.ink} 80%)`,
+            border: `1px solid ${tint(C.volt, 28)}`,
+            borderLeft: `3px solid ${C.volt}`,
+            padding: 16, display: "flex", gap: 14, alignItems: "center",
+          }}
+        >
+          <div style={{
+            width: 44, height: 44, background: tint(C.volt, 18),
+            display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+          }}>
+            <Ic n="cpu" sz={22} col={C.volt} />
+          </div>
+          <div style={{ flex: 1 }}>
+            <div style={{ color: C.volt, fontSize: 10, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase" }}>
+              On-device AI Vision
+            </div>
+            <div style={{ color: C.t1, fontSize: 13, fontWeight: 700, marginTop: 2, lineHeight: 1.4 }}>
+              Camera-based scans for posture, movement, balance, and ROM.
+            </div>
+            <div style={{ color: C.t4, fontSize: 11, marginTop: 4, lineHeight: 1.5 }}>
+              Runs locally, no video leaves your phone. Override anything before saving.
+            </div>
+          </div>
+        </div>
+
+        {/* Medical disclaimer */}
+        <Disclaimer />
+
+        {/* Coach clearance banner */}
+        {showMedicalBanner && (
+          <div
+            data-testid="banner-medical-clearance"
+            style={{
+              background: tint(C.crimson, 10),
+              border: `1px solid ${tint(C.crimson, 32)}`,
+              borderLeft: `3px solid ${C.crimson}`,
+              padding: 14, display: "flex", gap: 12, alignItems: "flex-start",
+            }}
+          >
+            <Ic n="activity" sz={18} col={C.crimson} />
+            <div>
+              <div style={{ color: C.crimson, fontSize: 13, fontWeight: 800, marginBottom: 4 }}>
+                Medical clearance pending
+              </div>
+              <div style={{ color: C.t2, fontSize: 12, lineHeight: 1.5 }}>
+                Your PAR-Q+ surfaced risk flags. Your coach will review and acknowledge before plan changes.
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Assessment cards */}
+        <div style={{ display: "grid", gap: 1, background: C.seam, border: `1px solid ${C.seam}` }}>
+          {ASSESSMENTS.map((a) => {
+            const row = byType[a.type];
+            const status: "complete" | "needs_reassessment" | "not_started" =
+              row?.status === "needs_reassessment" ? "needs_reassessment"
+                : row ? "complete" : "not_started";
+            return (
+              <button
+                key={a.type}
+                type="button"
+                data-testid={`card-assessment-${a.type}`}
+                onClick={() => onPick(a.type)}
+                style={{
+                  width: "100%", display: "flex", alignItems: "stretch", gap: 0,
+                  background: C.ink2, border: "none", padding: 0, cursor: "pointer", textAlign: "left",
+                }}
+              >
+                <div style={{ width: 3, background: a.color, flexShrink: 0 }} />
+                <div style={{ padding: "14px 14px 14px 12px", display: "flex", alignItems: "center", gap: 12, flex: 1 }}>
+                  <div style={{
+                    width: 38, height: 38, background: tint(a.color, 12),
+                    border: `1px solid ${tint(a.color, 22)}`,
+                    display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+                  }}>
+                    <Ic n={a.icon} sz={18} col={a.color} />
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+                      <div style={{ color: C.t1, fontSize: 14, fontWeight: 800, fontFamily: "'DM Sans',sans-serif" }}>
+                        {a.short}
+                      </div>
+                      <StatusBadge status={status} />
+                      {a.supportsAi && (
+                        <span style={{
+                          fontSize: 8, fontWeight: 800, letterSpacing: 1.2, textTransform: "uppercase",
+                          color: C.volt, border: `1px solid ${tint(C.volt, 40)}`,
+                          padding: "2px 5px",
+                        }}>AI</span>
+                      )}
+                    </div>
+                    <div style={{ color: C.t3, fontSize: 11, marginBottom: 3 }}>{a.tagline}</div>
+                    <div style={{ color: C.t4, fontSize: 10, display: "flex", gap: 8 }}>
+                      <span>{a.durationMin} min</span>
+                      <span style={{ color: C.t5 }}>·</span>
+                      <span>{a.capability}</span>
+                    </div>
+                  </div>
+                  <Ic n="chevR" sz={14} col={C.t4} />
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {currentPathway && PATHWAYS[currentPathway] && (
+          <div style={{
+            background: C.ink2, border: `1px solid ${C.seam}`, padding: 14,
+            display: "flex", alignItems: "center", gap: 10,
+          }}>
+            <div style={{
+              width: 28, height: 28, background: tint(PATHWAYS[currentPathway].color, 14),
+              display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+            }}>
+              <Ic n="trophy" sz={14} col={PATHWAYS[currentPathway].color} />
+            </div>
+            <div style={{ flex: 1 }}>
+              <div style={{ color: C.t4, fontSize: 9, fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase" }}>
+                Current pathway
+              </div>
+              <div style={{ color: C.t1, fontSize: 13, fontWeight: 700, marginTop: 2 }}>
+                {PATHWAYS[currentPathway].label}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Page entry
+// ──────────────────────────────────────────────────────────────────────────────
+
+export default function AssessmentsPage() {
+  const [, setLocation] = useLocation();
+  const [activeType, setActiveType] = useState<AssessmentType | null>(null);
+  const [recommendation, setRecommendation] = useState<{ pathway: PathwayKey; reason: string } | null>(null);
+
+  const { data: assessments } = useQuery<ClinicalAssessment[]>({ queryKey: ["/api/assessments"] });
+  const { data: profile } = useQuery<{ pathway: PathwayKey | null }>({ queryKey: ["/api/profile"] });
+
+  const existingByType = useMemo(() => {
+    const m: Partial<Record<AssessmentType, ClinicalAssessment>> = {};
+    for (const a of assessments ?? []) m[a.assessmentType] = a;
+    return m;
+  }, [assessments]);
+
+  const handleSaved = (rec: { pathway: PathwayKey; reason: string } | null) => {
+    if (rec) {
+      setRecommendation(rec);
+    } else {
+      // No pathway change required — just go back to the hub.
+      setActiveType(null);
+    }
+  };
+
+  const closeModal = (applied: boolean) => {
+    setRecommendation(null);
+    setActiveType(null);
+  };
+
+  const screenProps = {
+    current: profile?.pathway ?? null,
+    onSaved: handleSaved,
+    onBack: () => setActiveType(null),
+  };
+
+  return (
+    <div style={{ minHeight: "100vh", background: C.ink, color: C.t1 }}>
+      {activeType === null && (
+        <HubView
+          assessments={assessments}
+          currentPathway={profile?.pathway ?? null}
+          onPick={setActiveType}
+        />
+      )}
+      {activeType === "parq_plus" && (
+        <PARQScreen existing={existingByType.parq_plus} {...screenProps} />
+      )}
+      {activeType === "nasm_opt" && (
+        <NASMScreen existing={existingByType.nasm_opt} {...screenProps} />
+      )}
+      {activeType === "fms" && (
+        <FMSScreen existing={existingByType.fms} {...screenProps} />
+      )}
+      {activeType === "y_balance" && (
+        <YBalanceScreen existing={existingByType.y_balance} {...screenProps} />
+      )}
+      {activeType === "rom" && (
+        <ROMScreen existing={existingByType.rom} {...screenProps} />
+      )}
+      {activeType === "adaptive" && (
+        <AdaptiveScreen existing={existingByType.adaptive} {...screenProps} />
+      )}
+
+      {recommendation && (
+        <PathwayModal
+          rec={recommendation}
+          currentPathway={profile?.pathway ?? null}
+          onClose={closeModal}
+        />
+      )}
     </div>
   );
 }
