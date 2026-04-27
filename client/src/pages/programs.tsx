@@ -1,36 +1,67 @@
+import { useState, useMemo, type CSSProperties, type ReactNode } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { Skeleton } from "@/components/ui/skeleton";
 import { useLocation } from "wouter";
+import { Skeleton } from "@/components/ui/skeleton";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import type { Program } from "@shared/schema";
-import { C, Ic, Label, tint } from "@/lib/volt";
+import { C, Ic, tint } from "@/lib/volt";
+import type { Program, UserProgram, WorkoutLog } from "@shared/schema";
 
 import programPowerbuilding from "../assets/images/program-powerbuilding.webp";
 import programFullbody from "../assets/images/program-fullbody.webp";
 import programUpperlower from "../assets/images/program-upperlower.webp";
 import programBodypart from "../assets/images/program-bodypart.webp";
 
+// ─── Local design tokens — mirror Progress page palette over VOLT ──────
+const D = {
+  bg: C.ink,
+  card: C.ink2,
+  card2: C.ink3,
+  border: C.seam,
+  border2: C.seamB,
+
+  volt: C.volt,
+  white: C.t1,
+  off: C.t2,
+  soft: C.t3,
+  muted: C.t4,
+
+  red: C.crimson,
+  orange: C.amber,
+  blue: C.sapphire,
+  green: C.emerald,
+  purple: C.orchid,
+
+  disp: "'Bebas Neue','Rajdhani',sans-serif",
+  sans: "'DM Sans',sans-serif",
+};
+
+// ─── Static program metadata (parallel to programs.tsx today) ──────────
 const PROGRAM_IMAGES: Record<string, string> = {
   powerbuilding: programPowerbuilding,
   fundamentals_fullbody: programFullbody,
   fundamentals_upper_lower: programUpperlower,
   fundamentals_bodypart: programBodypart,
 };
-
 const PROGRAM_GOAL: Record<string, string> = {
   powerbuilding: "BUILD STRENGTH",
   fundamentals_fullbody: "GET FIT",
   fundamentals_upper_lower: "BUILD MUSCLE",
   fundamentals_bodypart: "GET LEAN",
 };
-
 const PROGRAM_SUBTITLE: Record<string, string> = {
   powerbuilding: "Strength meets size",
   fundamentals_fullbody: "Train every muscle, every session",
   fundamentals_upper_lower: "Classic push-pull-legs balance",
   fundamentals_bodypart: "Maximum volume per muscle",
 };
+const PROGRAM_ACCENT: Record<string, string> = {
+  powerbuilding: D.volt,
+  fundamentals_fullbody: D.green,
+  fundamentals_upper_lower: D.blue,
+  fundamentals_bodypart: D.orange,
+};
 
+// ─── Backend types ─────────────────────────────────────────────────────
 interface EnrichedAssignment {
   id: number;
   programId: number | null;
@@ -43,7 +74,133 @@ interface EnrichedAssignment {
   coachName: string;
 }
 
-function CoachAssignmentBanner() {
+// ─── Card shell — copy of Progress page's ProgCard ─────────────────────
+function ProgCard({
+  accent,
+  open,
+  onToggle,
+  children,
+  testId,
+  style,
+}: {
+  accent: string;
+  open?: boolean;
+  onToggle?: () => void;
+  children: ReactNode;
+  testId?: string;
+  style?: CSSProperties;
+}) {
+  return (
+    <div
+      style={{
+        background: D.card,
+        border: `1px solid ${open ? tint(accent, 31) : D.border}`,
+        borderRadius: 18,
+        overflow: "hidden",
+        position: "relative",
+        transition: "border-color .2s",
+        ...style,
+      }}
+      data-testid={testId}
+    >
+      <div
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          height: 2,
+          background: `linear-gradient(90deg,${tint(accent, 50)},transparent)`,
+          pointerEvents: "none",
+        }}
+      />
+      <div style={{ cursor: onToggle ? "pointer" : "default" }} onClick={onToggle}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+// ─── Hero stat strip cell ──────────────────────────────────────────────
+function HeroStat({
+  val,
+  sub,
+  color,
+  borderRight,
+  testId,
+}: {
+  val: ReactNode;
+  sub: string;
+  color: string;
+  borderRight: boolean;
+  testId: string;
+}) {
+  return (
+    <div
+      style={{
+        flex: 1,
+        padding: "12px 8px",
+        textAlign: "center",
+        borderRight: borderRight ? `1px solid ${D.border2}` : "none",
+      }}
+      data-testid={testId}
+    >
+      <div style={{ fontFamily: D.disp, fontSize: 22, color, lineHeight: 1 }}>{val}</div>
+      <div
+        style={{
+          fontSize: 9,
+          fontWeight: 600,
+          color: D.muted,
+          textTransform: "uppercase",
+          letterSpacing: 0.7,
+          marginTop: 2,
+        }}
+      >
+        {sub}
+      </div>
+    </div>
+  );
+}
+
+// ─── Section title — Progress page style ───────────────────────────────
+const SectionTitle = ({ children, testId }: { children: ReactNode; testId?: string }) => (
+  <div
+    style={{
+      fontFamily: D.disp,
+      fontSize: 22,
+      letterSpacing: 1,
+      marginBottom: 10,
+      color: D.white,
+    }}
+    data-testid={testId}
+  >
+    {children}
+  </div>
+);
+
+const Chev = ({ open, color = D.muted }: { open: boolean; color?: string }) => (
+  <svg
+    width={16}
+    height={16}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke={color}
+    strokeWidth={2.5}
+    strokeLinecap="round"
+    style={{
+      transform: open ? "rotate(180deg)" : "none",
+      transition: "transform .2s",
+      flexShrink: 0,
+    }}
+  >
+    <path d="M6 9l6 6 6-6" />
+  </svg>
+);
+
+// ─── Coach assignments expandable card ─────────────────────────────────
+function CoachAssignments() {
+  const [openId, setOpenId] = useState<number | null>(null);
+
   const { data: assignments } = useQuery<EnrichedAssignment[]>({
     queryKey: ["/api/me/assignments"],
   });
@@ -58,85 +215,278 @@ function CoachAssignmentBanner() {
     },
   });
 
-  const active = assignments?.filter(a => a.isActive) ?? [];
+  const active = assignments?.filter((a) => a.isActive) ?? [];
   if (!active.length) return null;
 
   return (
-    <div data-testid="section-coach-assignments" style={{ padding: "0 20px", marginBottom: 16 }}>
-      <Label color={C.amber} style={{ marginBottom: 10 }}>From Your Coach</Label>
+    <div style={{ marginBottom: 18 }}>
+      <SectionTitle testId="title-coach-assignments">FROM YOUR COACH</SectionTitle>
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        {active.map(a => (
-          <div
-            key={a.id}
-            data-testid={`card-coach-assignment-${a.id}`}
-            style={{
-              background: C.ink2,
-              border: `1px solid ${C.seam}`,
-              borderLeft: `2px solid ${C.amber}`,
-              padding: "14px 16px",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
-                  <Ic n={a.programId ? "trophy" : "pencil"} sz={13} col={C.amber} />
-                  <span
-                    style={{ color: C.t1, fontSize: 14, fontWeight: 700, fontFamily: "'DM Sans',sans-serif", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
-                    data-testid={`text-coach-assignment-name-${a.id}`}
-                  >
-                    {a.programName || "Custom Workout"}
-                  </span>
-                  {!a.seenByClient && (
-                    <span style={{
-                      background: C.amber, color: "#000", fontSize: 9, fontWeight: 800,
-                      letterSpacing: 1.5, textTransform: "uppercase", padding: "2px 6px",
-                      fontFamily: "'DM Sans',sans-serif",
-                    }}>NEW</span>
-                  )}
-                </div>
-                <div style={{ color: C.t4, fontSize: 10, fontFamily: "'DM Sans',sans-serif" }}>From {a.coachName}</div>
-                {a.note && (
-                  <div style={{ color: tint(C.amber, 60), fontSize: 11, fontStyle: "italic", marginTop: 4, fontFamily: "'DM Sans',sans-serif" }}>"{a.note}"</div>
-                )}
-              </div>
-              {!a.seenByClient && (
-                <button
-                  onClick={() => seenMutation.mutate(a.id)}
-                  data-testid={`button-mark-seen-${a.id}`}
+        {active.map((a) => {
+          const isOpen = openId === a.id;
+          const exercises = a.customWorkoutJson?.exercises || [];
+          const hasExercises = exercises.length > 0;
+          return (
+            <ProgCard
+              key={a.id}
+              accent={D.orange}
+              open={isOpen}
+              onToggle={hasExercises ? () => setOpenId(isOpen ? null : a.id) : undefined}
+              testId={`card-coach-assignment-${a.id}`}
+              style={{ borderLeft: `2px solid ${D.orange}` }}
+            >
+              <div style={{ padding: 14 }}>
+                <div
                   style={{
-                    width: 28, height: 28, background: tint(C.amber, 8),
-                    border: `1px solid ${tint(C.amber, 16)}`, cursor: "pointer",
-                    display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+                    display: "flex",
+                    alignItems: "flex-start",
+                    justifyContent: "space-between",
+                    gap: 10,
                   }}
                 >
-                  <Ic n="check" sz={14} col={C.amber} />
-                </button>
-              )}
-            </div>
-
-            {a.customWorkoutJson?.exercises && a.customWorkoutJson.exercises.length > 0 && (
-              <div style={{ marginTop: 10, paddingTop: 10, borderTop: `1px solid ${tint(C.amber, 14)}`, display: "flex", flexDirection: "column", gap: 4 }}>
-                {a.customWorkoutJson.exercises.map((ex, i) => (
-                  <div
-                    key={i}
-                    data-testid={`row-exercise-${a.id}-${i}`}
-                    style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 11, fontFamily: "'DM Sans',sans-serif" }}
-                  >
-                    <span style={{ color: C.t2, fontWeight: 500 }}>{ex.name}</span>
-                    <span style={{ color: C.t4, fontVariantNumeric: "tabular-nums" }}>
-                      {ex.sets} × {ex.reps} reps · RPE {ex.rpe}
-                    </span>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div
+                      style={{
+                        fontSize: 9,
+                        fontWeight: 700,
+                        color: D.orange,
+                        textTransform: "uppercase",
+                        letterSpacing: 1.2,
+                        marginBottom: 4,
+                      }}
+                    >
+                      {a.programId ? "Coach Program" : "Custom Workout"}
+                      {!a.seenByClient && (
+                        <span
+                          style={{
+                            marginLeft: 8,
+                            background: D.orange,
+                            color: "#000",
+                            fontSize: 9,
+                            fontWeight: 800,
+                            letterSpacing: 1.5,
+                            padding: "2px 6px",
+                            borderRadius: 4,
+                          }}
+                        >
+                          NEW
+                        </span>
+                      )}
+                    </div>
+                    <div
+                      style={{
+                        color: D.white,
+                        fontFamily: "'Rajdhani',sans-serif",
+                        fontSize: 18,
+                        fontWeight: 700,
+                        lineHeight: 1.1,
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                      }}
+                      data-testid={`text-coach-assignment-name-${a.id}`}
+                    >
+                      {a.programName || "Custom Workout"}
+                    </div>
+                    <div
+                      style={{
+                        color: D.muted,
+                        fontSize: 10,
+                        marginTop: 3,
+                        fontFamily: D.sans,
+                      }}
+                    >
+                      From {a.coachName}
+                    </div>
+                    {a.note && (
+                      <div
+                        style={{
+                          color: tint(D.orange, 70),
+                          fontSize: 11,
+                          fontStyle: "italic",
+                          marginTop: 6,
+                          fontFamily: D.sans,
+                        }}
+                      >
+                        “{a.note}”
+                      </div>
+                    )}
                   </div>
-                ))}
+                  <div
+                    style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-end" }}
+                  >
+                    {!a.seenByClient && (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          seenMutation.mutate(a.id);
+                        }}
+                        data-testid={`button-mark-seen-${a.id}`}
+                        style={{
+                          width: 28,
+                          height: 28,
+                          background: tint(D.orange, 10),
+                          border: `1px solid ${tint(D.orange, 25)}`,
+                          borderRadius: 6,
+                          cursor: "pointer",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          flexShrink: 0,
+                        }}
+                      >
+                        <Ic n="check" sz={14} col={D.orange} />
+                      </button>
+                    )}
+                    {hasExercises && <Chev open={isOpen} color={D.orange} />}
+                  </div>
+                </div>
               </div>
-            )}
-          </div>
-        ))}
+              {isOpen && hasExercises && (
+                <div
+                  style={{
+                    borderTop: `1px solid ${tint(D.orange, 18)}`,
+                    padding: "10px 14px 14px",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 6,
+                  }}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {exercises.map((ex, i) => (
+                    <div
+                      key={i}
+                      data-testid={`row-exercise-${a.id}-${i}`}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        fontSize: 11,
+                        fontFamily: D.sans,
+                      }}
+                    >
+                      <span style={{ color: D.off, fontWeight: 500 }}>{ex.name}</span>
+                      <span style={{ color: D.muted, fontVariantNumeric: "tabular-nums" }}>
+                        {ex.sets} × {ex.reps} · RPE {ex.rpe}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </ProgCard>
+          );
+        })}
       </div>
     </div>
   );
 }
 
+// ─── Side-tile (AI Builder / Rehab Intake) ─────────────────────────────
+function SideTile({
+  accent,
+  icon,
+  label,
+  title,
+  subtitle,
+  onClick,
+  testId,
+}: {
+  accent: string;
+  icon: string;
+  label: string;
+  title: string;
+  subtitle: string;
+  onClick: () => void;
+  testId: string;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      data-testid={testId}
+      style={{
+        width: "100%",
+        textAlign: "left",
+        background: D.card,
+        border: `1px solid ${D.border}`,
+        borderLeft: `2px solid ${accent}`,
+        borderRadius: 14,
+        padding: "14px 14px",
+        cursor: "pointer",
+        display: "flex",
+        alignItems: "center",
+        gap: 12,
+        position: "relative",
+        overflow: "hidden",
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          height: 2,
+          background: `linear-gradient(90deg,${tint(accent, 50)},transparent)`,
+          pointerEvents: "none",
+        }}
+      />
+      <div
+        style={{
+          width: 40,
+          height: 40,
+          background: tint(accent, 10),
+          border: `1px solid ${tint(accent, 22)}`,
+          borderRadius: 10,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          flexShrink: 0,
+        }}
+      >
+        <Ic n={icon} sz={18} col={accent} />
+      </div>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div
+          style={{
+            fontSize: 9,
+            fontWeight: 700,
+            color: accent,
+            textTransform: "uppercase",
+            letterSpacing: 1.2,
+            marginBottom: 3,
+          }}
+        >
+          {label}
+        </div>
+        <div
+          style={{
+            color: D.white,
+            fontFamily: "'Rajdhani',sans-serif",
+            fontSize: 16,
+            fontWeight: 700,
+            lineHeight: 1.1,
+          }}
+        >
+          {title}
+        </div>
+        <div
+          style={{
+            color: D.muted,
+            fontSize: 10.5,
+            marginTop: 3,
+            fontFamily: D.sans,
+            lineHeight: 1.3,
+          }}
+        >
+          {subtitle}
+        </div>
+      </div>
+      <Ic n="chevR" sz={14} col={D.muted} />
+    </button>
+  );
+}
+
+// ─── Page ──────────────────────────────────────────────────────────────
 export default function Programs() {
   const [, setLocation] = useLocation();
 
@@ -144,181 +494,738 @@ export default function Programs() {
     queryKey: ["/api/programs"],
   });
 
-  const { data: activeProgram } = useQuery<any>({
+  const { data: activeProgram } = useQuery<UserProgram | null>({
     queryKey: ["/api/active-program"],
   });
 
+  const { data: activeLogs } = useQuery<WorkoutLog[]>({
+    queryKey: ["/api/user-programs", activeProgram?.id, "workout-logs"],
+    queryFn: async () => {
+      if (!activeProgram?.id) return [];
+      const res = await fetch(`/api/user-programs/${activeProgram.id}/workout-logs`, {
+        credentials: "include",
+      });
+      if (!res.ok) throw new Error("Failed to fetch logs");
+      return res.json();
+    },
+    enabled: !!activeProgram?.id,
+  });
+
+  const todayStr = useMemo(
+    () =>
+      new Date().toLocaleString("en-US", {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+      }),
+    [],
+  );
+
+  const activeProgramDetail = useMemo<Program | null>(() => {
+    if (!activeProgram?.programId || !programs) return null;
+    return programs.find((p) => p.id === activeProgram.programId) || null;
+  }, [activeProgram, programs]);
+
+  const sessionsCompleted = activeLogs?.length ?? 0;
+
+  // Hero KPIs — honest dashes when no active program
+  const totalWeeks = activeProgramDetail?.totalWeeks ?? null;
+  const currentWeek = activeProgram?.currentWeek ?? null;
+  const weeksLeft =
+    totalWeeks != null && currentWeek != null
+      ? Math.max(0, totalWeeks - currentWeek + 1)
+      : null;
+  const daysPerWeek = activeProgramDetail?.daysPerWeek ?? null;
+
   if (isLoading) {
     return (
-      <div className="p-4 space-y-4 max-w-lg mx-auto">
-        <Skeleton className="h-8 w-48" />
-        {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-56 w-full" />)}
+      <div
+        style={{ background: D.bg, minHeight: "100vh", color: D.white, fontFamily: D.sans }}
+      >
+        <div className="max-w-lg mx-auto" style={{ padding: 20 }}>
+          <Skeleton className="h-32 w-full mb-4" />
+          <Skeleton className="h-16 w-full mb-4" />
+          <Skeleton className="h-44 w-full mb-3" />
+          <div className="grid grid-cols-2 gap-2 mb-3">
+            <Skeleton className="h-20 w-full" />
+            <Skeleton className="h-20 w-full" />
+          </div>
+          <Skeleton className="h-56 w-full mb-3" />
+          <Skeleton className="h-56 w-full" />
+        </div>
       </div>
     );
   }
 
   return (
-    <div style={{ paddingBottom: 96, maxWidth: 512, margin: "0 auto" }}>
-      <div style={{ padding: "16px 20px 12px" }}>
-        <h1
-          data-testid="text-programs-title"
-          style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 28, fontWeight: 700, lineHeight: 1.1, letterSpacing: -0.5 }}
-        >Library</h1>
-        <div
-          data-testid="text-programs-subtitle"
-          style={{ color: C.t3, fontSize: 13, marginTop: 4, fontFamily: "'DM Sans',sans-serif" }}
-        >Evidence-based training programs</div>
-      </div>
+    <div
+      style={{
+        background: D.bg,
+        minHeight: "100vh",
+        color: D.white,
+        fontFamily: D.sans,
+        paddingBottom: 32,
+      }}
+      data-testid="page-programs"
+    >
+      <div className="max-w-lg mx-auto" style={{ position: "relative" }}>
+        {/* ══ HERO ══════════════════════════════════════════════════ */}
+        <div style={{ position: "relative", overflow: "hidden" }}>
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: `radial-gradient(ellipse at 20% 0%, ${tint(D.volt, 12)}, transparent 55%),
+                radial-gradient(ellipse at 85% 65%, ${tint(D.volt, 8)}, transparent 50%),
+                linear-gradient(170deg, ${tint(D.volt, 5)}, ${D.bg})`,
+            }}
+          />
+          <svg
+            style={{ position: "absolute", inset: 0, opacity: 0.05 }}
+            width="100%"
+            height="100%"
+            viewBox="0 0 430 260"
+            preserveAspectRatio="none"
+          >
+            {Array.from({ length: 16 }).map((_, i) => (
+              <line
+                key={i}
+                x1={i * 34 - 180}
+                y1={0}
+                x2={i * 34 + 200}
+                y2={260}
+                stroke={D.volt}
+                strokeWidth={0.8}
+              />
+            ))}
+          </svg>
+          <svg
+            style={{ position: "absolute", right: -10, top: 24, opacity: 0.05 }}
+            width={220}
+            height={220}
+            viewBox="0 0 24 24"
+          >
+            <path
+              d="M6 9H4.5a2.5 2.5 0 010-5H6M18 9h1.5a2.5 2.5 0 000-5H18M4 22h16M12 17v5M6 4h12v9a6 6 0 01-12 0z"
+              fill="none"
+              stroke={D.volt}
+              strokeWidth={1.2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: 3,
+              background: `linear-gradient(180deg,transparent,${D.volt},transparent)`,
+            }}
+          />
 
-      <CoachAssignmentBanner />
-
-      <div style={{ padding: "8px 20px 0", display: "flex", flexDirection: "column", gap: 12 }}>
-        <button
-          onClick={() => setLocation("/ai-program")}
-          data-testid="card-ai-program-builder"
-          style={{
-            width: "100%", textAlign: "left", background: C.ink2,
-            border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.volt}`,
-            padding: "16px 18px", cursor: "pointer", display: "flex",
-            alignItems: "center", gap: 14,
-          }}
-        >
-          <div style={{
-            width: 44, height: 44, background: tint(C.volt, 10),
-            border: `1px solid ${tint(C.volt, 20)}`,
-            display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
-          }}>
-            <Ic n="cpu" sz={20} col={C.volt} />
-          </div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <Label color={C.volt} style={{ marginBottom: 4 }}>VOLT AI · Custom</Label>
-            <div style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 18, fontWeight: 700, lineHeight: 1.1 }}>
-              Custom Program Builder
-            </div>
-            <div style={{ color: C.t4, fontSize: 11, marginTop: 4, fontFamily: "'DM Sans',sans-serif" }}>
-              Answer a few questions, get a personalized plan
-            </div>
-          </div>
-          <Ic n="chevR" sz={14} col={C.t4} />
-        </button>
-
-        <button
-          onClick={() => setLocation("/rehab-intake")}
-          data-testid="card-rehab-intake"
-          style={{
-            width: "100%", textAlign: "left", background: C.ink2,
-            border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.crimson}`,
-            padding: "16px 18px", cursor: "pointer", display: "flex",
-            alignItems: "center", gap: 14,
-          }}
-        >
-          <div style={{
-            width: 44, height: 44, background: tint(C.crimson, 10),
-            border: `1px solid ${tint(C.crimson, 20)}`,
-            display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
-          }}>
-            <Ic n="heart" sz={20} col={C.crimson} />
-          </div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <Label color={C.crimson} style={{ marginBottom: 4 }}>REHAB · Clinical</Label>
-            <div style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 18, fontWeight: 700, lineHeight: 1.1 }}>
-              Rehab Intake & Plan
-            </div>
-            <div style={{ color: C.t4, fontSize: 11, marginTop: 4, fontFamily: "'DM Sans',sans-serif" }}>
-              Validated screening &rarr; tailored, pain-gated rehab program
-            </div>
-          </div>
-          <Ic n="chevR" sz={14} col={C.t4} />
-        </button>
-
-        {programs?.map((program) => {
-          const isActive = activeProgram?.programId === program.id;
-          const heroImage = PROGRAM_IMAGES[program.type];
-          const goal = PROGRAM_GOAL[program.type] || "TRAIN HARD";
-          const subtitle = PROGRAM_SUBTITLE[program.type] || program.description || "";
-
-          return (
-            <button
-              key={program.id}
-              onClick={() => setLocation(`/programs/${program.id}`)}
-              data-testid={`card-program-${program.id}`}
+          <div style={{ position: "relative", padding: "24px 20px 22px" }}>
+            <div
               style={{
-                width: "100%", textAlign: "left", background: C.ink2,
-                border: `1px solid ${C.seam}`,
-                borderLeft: isActive ? `2px solid ${C.volt}` : `1px solid ${C.seam}`,
-                padding: 0, cursor: "pointer", overflow: "hidden",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "flex-start",
+                marginBottom: 18,
               }}
             >
-              <div style={{ position: "relative", aspectRatio: "3 / 2" }}>
-                {heroImage ? (
-                  <img
-                    src={heroImage}
-                    alt={program.name}
-                    style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
-                  />
-                ) : (
-                  <div style={{
-                    position: "absolute", inset: 0, background: C.ink3,
-                    display: "flex", alignItems: "center", justifyContent: "center",
-                  }}>
-                    <Ic n="trophy" sz={56} col={C.t5} />
-                  </div>
-                )}
-                <div style={{
-                  position: "absolute", inset: 0,
-                  background: "linear-gradient(to top, rgba(0,0,0,.92) 0%, rgba(0,0,0,.3) 55%, rgba(0,0,0,.05) 100%)",
-                }} />
-
-                {isActive && (
-                  <div style={{ position: "absolute", top: 12, left: 12 }}>
-                    <span style={{
-                      background: C.volt, color: "#000", fontSize: 9, fontWeight: 800,
-                      letterSpacing: 1.5, textTransform: "uppercase", padding: "3px 8px",
-                      fontFamily: "'DM Sans',sans-serif",
-                    }}>Active</span>
-                  </div>
-                )}
-
+              <div>
                 <div
-                  data-testid={`button-view-program-${program.id}`}
                   style={{
-                    position: "absolute", top: 12, right: 12, width: 28, height: 28,
-                    background: "rgba(0,0,0,.5)", border: `1px solid rgba(255,255,255,.15)`,
-                    display: "flex", alignItems: "center", justifyContent: "center",
+                    fontSize: 10,
+                    fontWeight: 700,
+                    color: D.muted,
+                    letterSpacing: 1.8,
+                    textTransform: "uppercase",
+                    marginBottom: 6,
+                  }}
+                  data-testid="text-hero-date"
+                >
+                  {todayStr}
+                  {currentWeek != null ? ` · Week ${currentWeek}` : ""}
+                </div>
+                <div
+                  style={{
+                    fontFamily: D.disp,
+                    fontSize: 52,
+                    color: D.white,
+                    letterSpacing: 1.5,
+                    lineHeight: 0.88,
                   }}
                 >
-                  <Ic n="chevR" sz={14} col="#fff" />
+                  YOUR
                 </div>
-
-                <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, padding: 16 }}>
-                  <Label color="#fff" style={{ marginBottom: 6, opacity: 0.85 }}>{goal}</Label>
-                  <div
-                    data-testid={`text-program-name-${program.id}`}
-                    style={{ color: "#fff", fontFamily: "'Rajdhani',sans-serif", fontSize: 22, fontWeight: 700, lineHeight: 1.1 }}
-                  >
-                    {program.name}
-                  </div>
-                  <div
-                    data-testid={`text-program-subtitle-${program.id}`}
-                    style={{ color: "rgba(255,255,255,.72)", fontSize: 12, fontWeight: 500, marginTop: 4, fontFamily: "'DM Sans',sans-serif" }}
-                  >
-                    {subtitle}
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 14, marginTop: 8 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                      <Ic n="bar" sz={11} col="rgba(255,255,255,.5)" />
-                      <span style={{ color: "rgba(255,255,255,.55)", fontSize: 11, fontWeight: 500, fontFamily: "'DM Sans',sans-serif" }}>{program.totalWeeks} weeks</span>
-                    </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                      <Ic n="activity" sz={11} col="rgba(255,255,255,.5)" />
-                      <span style={{ color: "rgba(255,255,255,.55)", fontSize: 11, fontWeight: 500, fontFamily: "'DM Sans',sans-serif" }}>{program.daysPerWeek}x / week</span>
-                    </div>
-                  </div>
+                <div
+                  style={{
+                    fontFamily: D.disp,
+                    fontSize: 52,
+                    color: D.volt,
+                    letterSpacing: 1.5,
+                    lineHeight: 0.88,
+                  }}
+                  data-testid="text-programs-title"
+                >
+                  LIBRARY
                 </div>
               </div>
-            </button>
-          );
-        })}
+              <div
+                style={{
+                  marginTop: 8,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 5,
+                  alignItems: "flex-end",
+                }}
+              >
+                {activeProgram && activeProgramDetail ? (
+                  <>
+                    <div
+                      style={{
+                        background: tint(D.bg, 55),
+                        backdropFilter: "blur(10px)",
+                        border: `1px solid ${tint(D.volt, 21)}`,
+                        borderRadius: 22,
+                        padding: "6px 13px",
+                        maxWidth: 160,
+                      }}
+                      data-testid="badge-active-program"
+                    >
+                      <span
+                        style={{
+                          fontSize: 10,
+                          fontWeight: 700,
+                          color: D.volt,
+                          letterSpacing: 0.5,
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          display: "block",
+                        }}
+                      >
+                        {activeProgramDetail.name}
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        background: tint(D.bg, 55),
+                        backdropFilter: "blur(10px)",
+                        border: `1px solid ${tint(D.green, 21)}`,
+                        borderRadius: 22,
+                        padding: "6px 13px",
+                      }}
+                      data-testid="badge-current-day"
+                    >
+                      <span style={{ fontSize: 10, fontWeight: 700, color: D.green, letterSpacing: 0.5 }}>
+                        Day {activeProgram.currentDay} · Wk {activeProgram.currentWeek}
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <div
+                    style={{
+                      background: tint(D.bg, 55),
+                      backdropFilter: "blur(10px)",
+                      border: `1px solid ${tint(D.muted, 28)}`,
+                      borderRadius: 22,
+                      padding: "6px 13px",
+                    }}
+                    data-testid="badge-no-program"
+                  >
+                    <span style={{ fontSize: 10, fontWeight: 700, color: D.muted, letterSpacing: 0.5 }}>
+                      No program enrolled
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                background: tint(D.bg, 40),
+                backdropFilter: "blur(8px)",
+                border: `1px solid ${D.border2}`,
+                borderRadius: 14,
+                overflow: "hidden",
+              }}
+            >
+              <HeroStat
+                val={weeksLeft != null ? weeksLeft : "—"}
+                sub="Wks left"
+                color={D.volt}
+                borderRight
+                testId="kpi-weeks-left"
+              />
+              <HeroStat
+                val={activeProgram ? sessionsCompleted : "—"}
+                sub="Sessions"
+                color={D.green}
+                borderRight
+                testId="kpi-sessions"
+              />
+              <HeroStat
+                val={daysPerWeek != null ? `${daysPerWeek}×` : "—"}
+                sub="per week"
+                color={D.blue}
+                borderRight
+                testId="kpi-days-per-week"
+              />
+              <HeroStat
+                val={totalWeeks != null ? totalWeeks : "—"}
+                sub="Total wks"
+                color={D.orange}
+                borderRight={false}
+                testId="kpi-total-weeks"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div style={{ padding: "20px 20px 16px" }}>
+          {/* ══ ACTIVE PROGRAM ════════════════════════════════════ */}
+          {activeProgram && activeProgramDetail && (
+            <div style={{ marginBottom: 18 }}>
+              <SectionTitle testId="title-active">ACTIVE NOW</SectionTitle>
+              <ProgCard
+                accent={D.volt}
+                testId="card-active-program"
+                onToggle={() => setLocation(`/programs/${activeProgramDetail.id}`)}
+              >
+                <div style={{ position: "relative" }}>
+                  {PROGRAM_IMAGES[activeProgramDetail.type] ? (
+                    <div style={{ position: "relative", aspectRatio: "16 / 7" }}>
+                      <img
+                        src={PROGRAM_IMAGES[activeProgramDetail.type]}
+                        alt={activeProgramDetail.name}
+                        style={{
+                          position: "absolute",
+                          inset: 0,
+                          width: "100%",
+                          height: "100%",
+                          objectFit: "cover",
+                        }}
+                      />
+                      <div
+                        style={{
+                          position: "absolute",
+                          inset: 0,
+                          background:
+                            "linear-gradient(to top, rgba(0,0,0,.95) 0%, rgba(0,0,0,.45) 60%, rgba(0,0,0,.1) 100%)",
+                        }}
+                      />
+                      <div
+                        style={{
+                          position: "absolute",
+                          top: 12,
+                          left: 12,
+                          background: D.volt,
+                          color: "#000",
+                          fontSize: 9,
+                          fontWeight: 800,
+                          letterSpacing: 1.5,
+                          textTransform: "uppercase",
+                          padding: "3px 8px",
+                          borderRadius: 4,
+                        }}
+                      >
+                        Active
+                      </div>
+                      <div
+                        style={{
+                          position: "absolute",
+                          left: 14,
+                          right: 14,
+                          bottom: 12,
+                        }}
+                      >
+                        <div
+                          style={{
+                            fontSize: 9,
+                            fontWeight: 700,
+                            color: tint(D.volt, 80),
+                            textTransform: "uppercase",
+                            letterSpacing: 1.4,
+                            marginBottom: 4,
+                          }}
+                        >
+                          {PROGRAM_GOAL[activeProgramDetail.type] || "TRAIN HARD"}
+                        </div>
+                        <div
+                          style={{
+                            color: "#fff",
+                            fontFamily: "'Rajdhani',sans-serif",
+                            fontSize: 22,
+                            fontWeight: 700,
+                            lineHeight: 1.1,
+                          }}
+                          data-testid="text-active-program-name"
+                        >
+                          {activeProgramDetail.name}
+                        </div>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+                <div style={{ padding: 14 }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      marginBottom: 8,
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: 9,
+                        fontWeight: 700,
+                        color: D.muted,
+                        textTransform: "uppercase",
+                        letterSpacing: 1,
+                      }}
+                    >
+                      Progress
+                    </div>
+                    <div
+                      style={{ fontSize: 11, color: D.soft, fontVariantNumeric: "tabular-nums" }}
+                      data-testid="text-active-week-of"
+                    >
+                      Week {currentWeek} / {totalWeeks}
+                    </div>
+                  </div>
+                  <div
+                    style={{
+                      height: 6,
+                      background: D.card2,
+                      borderRadius: 3,
+                      overflow: "hidden",
+                      marginBottom: 12,
+                    }}
+                  >
+                    <div
+                      style={{
+                        height: "100%",
+                        width: `${
+                          totalWeeks
+                            ? Math.min(100, Math.max(0, ((currentWeek || 0) / totalWeeks) * 100))
+                            : 0
+                        }%`,
+                        background: D.volt,
+                        boxShadow: `0 0 8px ${tint(D.volt, 50)}`,
+                        transition: "width .8s ease",
+                      }}
+                      data-testid="bar-active-progress"
+                    />
+                  </div>
+                  <div
+                    style={{
+                      display: "flex",
+                      gap: 8,
+                      alignItems: "center",
+                      marginBottom: 12,
+                      fontSize: 11,
+                      color: D.soft,
+                    }}
+                  >
+                    <Ic n="calendar" sz={12} col={D.muted} />
+                    <span data-testid="text-next-session">
+                      Next: Day {activeProgram.currentDay} · {sessionsCompleted} session
+                      {sessionsCompleted === 1 ? "" : "s"} logged
+                    </span>
+                  </div>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setLocation("/workout");
+                      }}
+                      data-testid="button-start-next-workout"
+                      style={{
+                        flex: 1,
+                        background: D.volt,
+                        color: "#000",
+                        border: "none",
+                        borderRadius: 10,
+                        padding: "11px 0",
+                        fontFamily: D.sans,
+                        fontSize: 12,
+                        fontWeight: 800,
+                        letterSpacing: 1,
+                        textTransform: "uppercase",
+                        cursor: "pointer",
+                        boxShadow: `0 0 16px ${tint(D.volt, 35)}`,
+                      }}
+                    >
+                      Start next workout
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setLocation(`/programs/${activeProgramDetail.id}`);
+                      }}
+                      data-testid="button-open-active-program"
+                      style={{
+                        flex: 1,
+                        background: "transparent",
+                        color: D.volt,
+                        border: `1px solid ${tint(D.volt, 30)}`,
+                        borderRadius: 10,
+                        padding: "10px 0",
+                        fontFamily: D.sans,
+                        fontSize: 12,
+                        fontWeight: 700,
+                        letterSpacing: 1,
+                        textTransform: "uppercase",
+                        cursor: "pointer",
+                      }}
+                    >
+                      Open program
+                    </button>
+                  </div>
+                </div>
+              </ProgCard>
+            </div>
+          )}
+
+          {/* ══ COACH ASSIGNMENTS ═════════════════════════════════ */}
+          <CoachAssignments />
+
+          {/* ══ QUICK START ═══════════════════════════════════════ */}
+          <div style={{ marginBottom: 18 }}>
+            <SectionTitle testId="title-quick-start">QUICK START</SectionTitle>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                gap: 10,
+              }}
+            >
+              <SideTile
+                accent={D.volt}
+                icon="cpu"
+                label="VOLT AI · CUSTOM"
+                title="Program Builder"
+                subtitle="A few questions → personalized plan"
+                onClick={() => setLocation("/ai-program")}
+                testId="card-ai-program-builder"
+              />
+              <SideTile
+                accent={D.red}
+                icon="heart"
+                label="REHAB · CLINICAL"
+                title="Rehab Intake"
+                subtitle="Screening → pain-gated rehab plan"
+                onClick={() => setLocation("/rehab-intake")}
+                testId="card-rehab-intake"
+              />
+            </div>
+          </div>
+
+          {/* ══ TEMPLATES ═════════════════════════════════════════ */}
+          <div>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                marginBottom: 10,
+              }}
+            >
+              <SectionTitle testId="title-templates">CHOOSE A TEMPLATE</SectionTitle>
+              <div
+                style={{
+                  fontSize: 10,
+                  fontWeight: 700,
+                  color: D.muted,
+                  textTransform: "uppercase",
+                  letterSpacing: 1,
+                }}
+                data-testid="text-templates-count"
+              >
+                {programs?.length ?? 0} programs
+              </div>
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              {programs?.map((program) => {
+                const isActive = activeProgram?.programId === program.id;
+                const heroImage = PROGRAM_IMAGES[program.type];
+                const goal = PROGRAM_GOAL[program.type] || "TRAIN HARD";
+                const subtitle =
+                  PROGRAM_SUBTITLE[program.type] || program.description || "";
+                const accent = isActive ? D.volt : PROGRAM_ACCENT[program.type] || D.volt;
+
+                return (
+                  <ProgCard
+                    key={program.id}
+                    accent={accent}
+                    onToggle={() => setLocation(`/programs/${program.id}`)}
+                    testId={`card-program-${program.id}`}
+                  >
+                    <div style={{ position: "relative", aspectRatio: "16 / 9" }}>
+                      {heroImage ? (
+                        <img
+                          src={heroImage}
+                          alt={program.name}
+                          style={{
+                            position: "absolute",
+                            inset: 0,
+                            width: "100%",
+                            height: "100%",
+                            objectFit: "cover",
+                          }}
+                        />
+                      ) : (
+                        <div
+                          style={{
+                            position: "absolute",
+                            inset: 0,
+                            background: D.card2,
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                          }}
+                        >
+                          <Ic n="trophy" sz={48} col={D.muted} />
+                        </div>
+                      )}
+                      <div
+                        style={{
+                          position: "absolute",
+                          inset: 0,
+                          background:
+                            "linear-gradient(to top, rgba(0,0,0,.95) 0%, rgba(0,0,0,.35) 55%, rgba(0,0,0,.05) 100%)",
+                        }}
+                      />
+                      {isActive && (
+                        <div
+                          style={{
+                            position: "absolute",
+                            top: 12,
+                            left: 12,
+                            background: D.volt,
+                            color: "#000",
+                            fontSize: 9,
+                            fontWeight: 800,
+                            letterSpacing: 1.5,
+                            textTransform: "uppercase",
+                            padding: "3px 8px",
+                            borderRadius: 4,
+                          }}
+                        >
+                          Active
+                        </div>
+                      )}
+                      <div
+                        style={{
+                          position: "absolute",
+                          top: 12,
+                          right: 12,
+                          width: 28,
+                          height: 28,
+                          background: "rgba(0,0,0,.5)",
+                          border: "1px solid rgba(255,255,255,.18)",
+                          borderRadius: 8,
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                        }}
+                      >
+                        <Ic n="chevR" sz={14} col="#fff" />
+                      </div>
+                      <div
+                        style={{
+                          position: "absolute",
+                          left: 14,
+                          right: 14,
+                          bottom: 12,
+                        }}
+                      >
+                        <div
+                          style={{
+                            fontSize: 9,
+                            fontWeight: 700,
+                            color: tint(accent, 80),
+                            textTransform: "uppercase",
+                            letterSpacing: 1.4,
+                            marginBottom: 4,
+                          }}
+                        >
+                          {goal}
+                        </div>
+                        <div
+                          data-testid={`text-program-name-${program.id}`}
+                          style={{
+                            color: "#fff",
+                            fontFamily: "'Rajdhani',sans-serif",
+                            fontSize: 22,
+                            fontWeight: 700,
+                            lineHeight: 1.1,
+                          }}
+                        >
+                          {program.name}
+                        </div>
+                        <div
+                          data-testid={`text-program-subtitle-${program.id}`}
+                          style={{
+                            color: "rgba(255,255,255,.72)",
+                            fontSize: 11.5,
+                            fontWeight: 500,
+                            marginTop: 4,
+                            fontFamily: D.sans,
+                          }}
+                        >
+                          {subtitle}
+                        </div>
+                      </div>
+                    </div>
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        padding: "10px 14px",
+                        borderTop: `1px solid ${D.border}`,
+                        fontSize: 11,
+                        color: D.soft,
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                          <Ic n="calendar" sz={12} col={D.muted} />
+                          <span data-testid={`text-program-weeks-${program.id}`}>
+                            {program.totalWeeks} wks
+                          </span>
+                        </div>
+                        <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                          <Ic n="activity" sz={12} col={D.muted} />
+                          <span data-testid={`text-program-days-${program.id}`}>
+                            {program.daysPerWeek}× / week
+                          </span>
+                        </div>
+                      </div>
+                      <span
+                        style={{
+                          fontSize: 10,
+                          fontWeight: 700,
+                          color: accent,
+                          textTransform: "uppercase",
+                          letterSpacing: 1,
+                        }}
+                      >
+                        {isActive ? "In progress →" : "Start →"}
+                      </span>
+                    </div>
+                  </ProgCard>
+                );
+              })}
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );
