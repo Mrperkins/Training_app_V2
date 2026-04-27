@@ -50,6 +50,43 @@ const CHEVD = "M6 9l6 6 6-6";
 const CHEVR = "M9 18l6-6-6-6";
 const CHEVL = "M15 18l-6-6 6-6";
 
+// Build a responsive `srcSet` for an Unsplash URL by swapping `w=` (and `h=`
+// proportionally if present) for each provided width. Returns undefined when
+// the URL does not contain a `w=` parameter so callers can fall back safely.
+const unsplashSrcSet = (url: string, widths: number[]) => {
+  const wMatch = url.match(/[?&]w=(\d+)/);
+  if (!wMatch) return undefined;
+  const baseW = parseInt(wMatch[1], 10);
+  const hMatch = url.match(/[?&]h=(\d+)/);
+  const baseH = hMatch ? parseInt(hMatch[1], 10) : 0;
+  return widths
+    .map(w => {
+      let u = url.replace(/([?&])w=\d+/, `$1w=${w}`);
+      if (baseH) {
+        const h = Math.round((w / baseW) * baseH);
+        u = u.replace(/([?&])h=\d+/, `$1h=${h}`);
+      }
+      return `${u} ${w}w`;
+    })
+    .join(", ");
+};
+
+// Replace just the width in an Unsplash URL (and scale height proportionally)
+// to produce a smaller default `src` for responsive images.
+const unsplashAtWidth = (url: string, width: number) => {
+  const wMatch = url.match(/[?&]w=(\d+)/);
+  if (!wMatch) return url;
+  const baseW = parseInt(wMatch[1], 10);
+  const hMatch = url.match(/[?&]h=(\d+)/);
+  let u = url.replace(/([?&])w=\d+/, `$1w=${width}`);
+  if (hMatch) {
+    const baseH = parseInt(hMatch[1], 10);
+    const h = Math.round((width / baseW) * baseH);
+    u = u.replace(/([?&])h=\d+/, `$1h=${h}`);
+  }
+  return u;
+};
+
 // Phone dimensions match the iPhone mockup PNG aspect ratio (768 x 1408 source)
 const PHONE_W = 240;
 const PHONE_H = Math.round((PHONE_W * 1408) / 768); // 440
@@ -398,7 +435,20 @@ const ScLibrary = () => (
     </div>
     <div style={{ margin: "0 12px 5px", background: "#0A0A0A", border: "1px solid rgba(200,255,0,0.28)", borderLeft: "2.5px solid #C8FF00", borderRadius: "0 8px 8px 0", overflow: "hidden" }}>
       <div style={{ position: "relative", height: 50, overflow: "hidden" }}>
-        <img src="https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=600&h=200&fit=crop" alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />
+        {(() => {
+          const lib = "https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=240&h=80&fit=crop";
+          return (
+            <img
+              src={lib}
+              srcSet={unsplashSrcSet(lib, [240, 360, 480])}
+              sizes="240px"
+              loading="lazy"
+              decoding="async"
+              alt=""
+              style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
+            />
+          );
+        })()}
         <div style={{ position: "absolute", inset: 0, background: "linear-gradient(to top, rgba(0,0,0,.95) 0%, rgba(0,0,0,.4) 60%, rgba(0,0,0,.05) 100%)" }} />
         <div style={{ position: "absolute", top: 5, left: 5, background: "#C8FF00", color: "#000", fontSize: 6, fontWeight: 800, letterSpacing: 1, textTransform: "uppercase", padding: "1.5px 5px", borderRadius: 2 }}>Active</div>
         <div style={{ position: "absolute", left: 7, right: 7, bottom: 4 }}>
@@ -901,7 +951,15 @@ export default function Landing() {
           return (
             <div key={i} style={{ position: "relative", overflow: "hidden", borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
               <div style={{ position: "absolute", inset: 0, zIndex: 0 }}>
-                <img src={f.img} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: i === 1 ? "center top" : "center", opacity: 0.07 }} />
+                <img
+                  src={unsplashAtWidth(f.img, 768)}
+                  srcSet={unsplashSrcSet(f.img, [480, 768, 1200])}
+                  sizes="100vw"
+                  loading="lazy"
+                  decoding="async"
+                  alt=""
+                  style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: i === 1 ? "center top" : "center", opacity: 0.07 }}
+                />
                 <div style={{ position: "absolute", inset: 0, background: `linear-gradient(${isRight ? "90deg" : "270deg"},#000 42%,rgba(0,0,0,0.55) 100%)` }} />
               </div>
               <div className="feat-grid" style={{ maxWidth: 1100, margin: "0 auto", padding: "80px 28px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 52, alignItems: "center", position: "relative", zIndex: 1 }}>
