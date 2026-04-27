@@ -173,6 +173,13 @@ export default function CustomizePlan() {
     });
   });
 
+  // Stable cache-version signature for the per-day exercise queries.
+  // dataUpdatedAt is a monotonically increasing timestamp on each query, so
+  // summing them gives a fingerprint that only changes when *any* query's data
+  // is refreshed — without paying the cost of stringifying every list.
+  const programExercisesVersion = allProgramExercisesQueries
+    .reduce((acc, q) => acc + (q.dataUpdatedAt || 0), 0);
+
   // Once exercises load, if the URL pointed to a specific programExerciseId,
   // auto-expand the day that contains it so the swap dialog can take over.
   useEffect(() => {
@@ -189,7 +196,8 @@ export default function CustomizePlan() {
         break;
       }
     }
-  }, [swapTargetId, uniqueDays, allProgramExercisesQueries.map(q => q.data).join("|")]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [swapTargetId, uniqueDays, programExercisesVersion]);
 
   const exerciseMap = new Map<number, Exercise>();
   exercises?.forEach(e => exerciseMap.set(e.id, e));

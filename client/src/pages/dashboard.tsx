@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import type { PublicUser } from "@shared/models/auth";
 import type { UserSupplement } from "@shared/schema";
+import { Silhouette, muscleToSilhouette } from "@/components/dashboard/silhouette";
+import { Ring } from "@/components/dashboard/ring";
 
 const V = {
   volt: "#C8FF00",
@@ -45,20 +47,6 @@ type Biometric = { recordedDate: string; hrvMs: number | null; sleepHours: numbe
 const todayISO = () => new Date().toISOString().slice(0, 10);
 
 // ── Helpers ─────────────────────────────────────────────────────────
-type SilType = "bench" | "row" | "squat" | "pullup" | "ohp";
-function muscleToSilhouette(muscleGroup: string): { type: SilType; accent: string } {
-  const m = (muscleGroup || "").toLowerCase();
-  if (/(chest|pec|tricep|push)/.test(m)) return { type: "bench", accent: V.volt };
-  if (/(back|lat|trap|pull|rear)/.test(m)) return /pull|lat/.test(m)
-    ? { type: "pullup", accent: V.green }
-    : { type: "row", accent: V.blue };
-  if (/(quad|leg|glute|hamstring|calf|squat)/.test(m)) return { type: "squat", accent: "#BF5AF2" };
-  if (/(shoulder|delt|press|overhead)/.test(m)) return { type: "ohp", accent: V.orange };
-  if (/(bicep|curl|forearm|arm)/.test(m)) return { type: "row", accent: V.blue };
-  if (/(core|ab)/.test(m)) return { type: "pullup", accent: V.green };
-  return { type: "bench", accent: V.volt };
-}
-
 function parseRepsHigh(reps: string): number {
   // "8-10" → 10, "max" → 10, "6" → 6
   const m = reps?.match(/(\d+)\s*-\s*(\d+)/);
@@ -67,138 +55,6 @@ function parseRepsHigh(reps: string): number {
   if (single) return parseInt(single[0], 10);
   return 10;
 }
-
-// ── Silhouette art (one per movement type) ──────────────────────────
-const Silhouette = ({ type }: { type: SilType }) => {
-  const configs: Record<SilType, { grad: [string, string, string]; accent: string; svg: ReactNode }> = {
-    bench: {
-      grad: ["#1a1500", "#2a2000", "#0d0d00"],
-      accent: V.volt,
-      svg: (
-        <g fill="none" stroke="rgba(200,255,0,0.18)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-          <rect x="30" y="115" width="140" height="10" rx="4" fill="rgba(200,255,0,0.08)" stroke="rgba(200,255,0,0.15)" />
-          <rect x="35" y="125" width="6" height="25" rx="3" fill="rgba(200,255,0,0.08)" />
-          <rect x="159" y="125" width="6" height="25" rx="3" fill="rgba(200,255,0,0.08)" />
-          <ellipse cx="100" cy="110" rx="12" ry="12" fill="rgba(200,255,0,0.12)" stroke="rgba(200,255,0,0.25)" />
-          <line x1="100" y1="122" x2="100" y2="158" strokeWidth="3" />
-          <line x1="100" y1="135" x2="68" y2="90" strokeWidth="3" />
-          <line x1="100" y1="135" x2="132" y2="90" strokeWidth="3" />
-          <line x1="50" y1="88" x2="150" y2="88" strokeWidth="4" stroke="rgba(200,255,0,0.3)" />
-          <rect x="48" y="80" width="8" height="16" rx="2" fill="rgba(200,255,0,0.2)" />
-          <rect x="144" y="80" width="8" height="16" rx="2" fill="rgba(200,255,0,0.2)" />
-          <line x1="100" y1="158" x2="82" y2="175" strokeWidth="3" />
-          <line x1="100" y1="158" x2="118" y2="175" strokeWidth="3" />
-          <line x1="82" y1="175" x2="78" y2="195" strokeWidth="2.5" />
-          <line x1="118" y1="175" x2="122" y2="195" strokeWidth="2.5" />
-        </g>
-      ),
-    },
-    row: {
-      grad: ["#001018", "#001a28", "#000d12"],
-      accent: V.blue,
-      svg: (
-        <g fill="none" stroke="rgba(10,132,255,0.2)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-          <ellipse cx="115" cy="85" rx="11" ry="11" fill="rgba(10,132,255,0.1)" stroke="rgba(10,132,255,0.3)" />
-          <line x1="115" y1="96" x2="85" y2="130" strokeWidth="3.5" />
-          <line x1="92" y1="112" x2="72" y2="100" strokeWidth="3" />
-          <line x1="92" y1="112" x2="140" y2="145" strokeWidth="3" />
-          <line x1="42" y1="98" x2="80" y2="115" strokeWidth="4" stroke="rgba(10,132,255,0.3)" />
-          <rect x="36" y="92" width="10" height="12" rx="2" fill="rgba(10,132,255,0.2)" transform="rotate(-25 36 92)" />
-          <line x1="85" y1="130" x2="78" y2="170" strokeWidth="3" />
-          <line x1="85" y1="130" x2="100" y2="165" strokeWidth="3" />
-          <line x1="78" y1="170" x2="72" y2="195" strokeWidth="2.5" />
-          <line x1="100" y1="165" x2="105" y2="195" strokeWidth="2.5" />
-          <line x1="40" y1="197" x2="160" y2="197" strokeWidth="1.5" stroke="rgba(10,132,255,0.12)" />
-        </g>
-      ),
-    },
-    squat: {
-      grad: ["#160018", "#1e0022", "#0d000f"],
-      accent: "#BF5AF2",
-      svg: (
-        <g fill="none" stroke="rgba(191,90,242,0.2)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-          <ellipse cx="100" cy="68" rx="11" ry="11" fill="rgba(191,90,242,0.1)" stroke="rgba(191,90,242,0.3)" />
-          <line x1="52" y1="88" x2="148" y2="88" strokeWidth="4" stroke="rgba(191,90,242,0.3)" />
-          <rect x="46" y="80" width="9" height="16" rx="2" fill="rgba(191,90,242,0.2)" />
-          <rect x="145" y="80" width="9" height="16" rx="2" fill="rgba(191,90,242,0.2)" />
-          <line x1="100" y1="79" x2="100" y2="128" strokeWidth="3.5" />
-          <line x1="100" y1="100" x2="70" y2="90" strokeWidth="2.5" />
-          <line x1="100" y1="100" x2="130" y2="90" strokeWidth="2.5" />
-          <line x1="100" y1="128" x2="68" y2="155" strokeWidth="3.5" />
-          <line x1="100" y1="128" x2="132" y2="155" strokeWidth="3.5" />
-          <line x1="68" y1="155" x2="62" y2="195" strokeWidth="3" />
-          <line x1="132" y1="155" x2="138" y2="195" strokeWidth="3" />
-          <line x1="55" y1="195" x2="72" y2="195" strokeWidth="2.5" />
-          <line x1="128" y1="195" x2="145" y2="195" strokeWidth="2.5" />
-          <line x1="40" y1="198" x2="160" y2="198" strokeWidth="1.5" stroke="rgba(191,90,242,0.12)" />
-        </g>
-      ),
-    },
-    pullup: {
-      grad: ["#001a08", "#002810", "#000d04"],
-      accent: V.green,
-      svg: (
-        <g fill="none" stroke="rgba(48,209,88,0.18)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-          <line x1="45" y1="50" x2="155" y2="50" strokeWidth="5" stroke="rgba(48,209,88,0.3)" />
-          <line x1="45" y1="40" x2="45" y2="60" strokeWidth="3" stroke="rgba(48,209,88,0.2)" />
-          <line x1="155" y1="40" x2="155" y2="60" strokeWidth="3" stroke="rgba(48,209,88,0.2)" />
-          <ellipse cx="100" cy="72" rx="11" ry="11" fill="rgba(48,209,88,0.1)" stroke="rgba(48,209,88,0.3)" />
-          <line x1="100" y1="61" x2="74" y2="51" strokeWidth="2.5" />
-          <line x1="100" y1="61" x2="126" y2="51" strokeWidth="2.5" />
-          <line x1="100" y1="83" x2="100" y2="138" strokeWidth="3.5" />
-          <line x1="100" y1="138" x2="88" y2="168" strokeWidth="3" />
-          <line x1="100" y1="138" x2="112" y2="168" strokeWidth="3" />
-          <line x1="88" y1="168" x2="84" y2="195" strokeWidth="2.5" />
-          <line x1="112" y1="168" x2="116" y2="195" strokeWidth="2.5" />
-        </g>
-      ),
-    },
-    ohp: {
-      grad: ["#150a00", "#1e1000", "#0d0700"],
-      accent: V.orange,
-      svg: (
-        <g fill="none" stroke="rgba(255,159,10,0.18)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-          <ellipse cx="100" cy="68" rx="11" ry="11" fill="rgba(255,159,10,0.1)" stroke="rgba(255,159,10,0.3)" />
-          <line x1="100" y1="79" x2="72" y2="55" strokeWidth="3" />
-          <line x1="100" y1="79" x2="128" y2="55" strokeWidth="3" />
-          <line x1="52" y1="52" x2="148" y2="52" strokeWidth="4" stroke="rgba(255,159,10,0.3)" />
-          <rect x="46" y="44" width="9" height="16" rx="2" fill="rgba(255,159,10,0.2)" />
-          <rect x="145" y="44" width="9" height="16" rx="2" fill="rgba(255,159,10,0.2)" />
-          <line x1="100" y1="79" x2="100" y2="145" strokeWidth="3.5" />
-          <line x1="100" y1="145" x2="85" y2="195" strokeWidth="3" />
-          <line x1="100" y1="145" x2="115" y2="195" strokeWidth="3" />
-          <line x1="78" y1="195" x2="92" y2="195" strokeWidth="2.5" />
-          <line x1="108" y1="195" x2="122" y2="195" strokeWidth="2.5" />
-          <line x1="40" y1="198" x2="160" y2="198" strokeWidth="1.5" stroke="rgba(255,159,10,0.12)" />
-        </g>
-      ),
-    },
-  };
-  const cfg = configs[type] || configs.bench;
-  return (
-    <div style={{ position: "absolute", inset: 0 }}>
-      <div style={{
-        position: "absolute", inset: 0,
-        background: `radial-gradient(ellipse at 60% 40%, ${cfg.grad[1]} 0%, ${cfg.grad[0]} 50%, ${cfg.grad[2]} 100%)`,
-      }} />
-      <svg style={{ position: "absolute", inset: 0, opacity: 0.06 }} width="100%" height="100%">
-        <defs>
-          <pattern id={`g-${type}`} width="20" height="20" patternUnits="userSpaceOnUse">
-            <path d="M20 0L0 0 0 20" fill="none" stroke={cfg.accent} strokeWidth="0.5" />
-          </pattern>
-        </defs>
-        <rect width="100%" height="100%" fill={`url(#g-${type})`} />
-      </svg>
-      <svg style={{ position: "absolute", inset: 0 }} width="100%" height="100%" viewBox="0 0 200 220" preserveAspectRatio="xMidYMid meet">
-        {cfg.svg}
-      </svg>
-      <div style={{
-        position: "absolute", inset: 0,
-        background: "linear-gradient(180deg, transparent 30%, rgba(9,9,9,0.85) 100%)",
-      }} />
-    </div>
-  );
-};
 
 // ── Icons ───────────────────────────────────────────────────────────
 const Ico = ({ d, size = 22, color = V.muted, sw = 1.8 }: { d: string; size?: number; color?: string; sw?: number }) => (
@@ -211,27 +67,6 @@ const I = {
   swap: "M7 16V4m0 0L3 8m4-4l4 4 M17 8v12m0 0l4-4m-4 4l-4-4",
   bolt: "M13 2L3 14h9l-1 8 10-12h-9l1-8z",
 };
-
-// ── Readiness ring ──────────────────────────────────────────────────
-// `value === null` ⇒ "no data" state: just the muted track, no colored fill.
-function Ring({ value }: { value: number | null }) {
-  const r = 28, circ = 2 * Math.PI * r;
-  const c = value == null
-    ? V.dim
-    : value < 40 ? V.red : value < 65 ? V.orange : V.green;
-  const fill = value == null ? 0 : (value / 100) * circ * 0.75;
-  return (
-    <svg width={72} height={72} viewBox="0 0 72 72" style={{ transform: "rotate(135deg)", flexShrink: 0 }}>
-      <circle cx={36} cy={36} r={r} fill="none" stroke={V.border} strokeWidth={5}
-        strokeDasharray={`${circ * 0.75} ${circ * 0.25}`} strokeLinecap="round" />
-      {value != null && (
-        <circle cx={36} cy={36} r={r} fill="none" stroke={c} strokeWidth={5}
-          strokeDasharray={`${fill} ${circ - fill + circ * 0.25}`} strokeLinecap="round"
-          style={{ filter: `drop-shadow(0 0 6px ${c})`, transition: "stroke-dasharray 1.2s ease" }} />
-      )}
-    </svg>
-  );
-}
 
 function Skeleton({
   h,
@@ -335,12 +170,13 @@ export default function Dashboard() {
   const isDeloadWeek = !!(program?.totalWeeks && activeProgram
     && activeProgram.currentWeek === program.totalWeeks);
 
-  // Week strip: Sunday-anchored. Training weekdays are derived from the
-  // user's full completed-workout history (precomputed server-side as
-  // `weekdayCountsAllTime`), ranked by frequency and capped at the program's
-  // daysPerWeek. Days with workouts already completed this week are always
-  // included. Mon-first cold-start fallback only triggers when the user has
-  // zero history at all.
+  // Week strip: Sunday-anchored. Training days are derived from the program
+  // PLAN — `daysPerWeek` distributed across the calendar week using a
+  // Mon-first spread (1,3,5,2,4,6,0). The plan defines training cadence;
+  // any day actually completed this week is also marked as training so the
+  // strip reflects real attendance. Today is always highlighted regardless
+  // of training status, but training/deload state is tracked separately so
+  // a deload training day that is "today" still renders the red dot.
   const weekDays = useMemo(() => {
     const now = new Date();
     const sunday = new Date(now);
@@ -349,37 +185,15 @@ export default function Dashboard() {
     const labels = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
     const dpw = program?.daysPerWeek || 0;
 
-    const weekdayCounts: number[] =
-      dashboard?.weekdayCountsAllTime?.length === 7
-        ? dashboard.weekdayCountsAllTime
-        : new Array(7).fill(0);
-    const completedThisWeek = new Set<number>(dashboard?.completedThisWeek || []);
-    const totalHistory = weekdayCounts.reduce((a, b) => a + b, 0);
-
     const trainingIdx = new Set<number>();
-    const target = dpw > 0
-      ? Math.min(dpw, 7)
-      : Math.min(7, Math.max(1, Math.round(totalHistory / 4)));
-
-    // Seed from real history first — rank by frequency, ties broken by
-    // weekday order so the strongest training-day signals win.
-    const ranked = weekdayCounts
-      .map((count, idx) => ({ idx, count }))
-      .filter(x => x.count > 0)
-      .sort((a, b) => b.count - a.count || a.idx - b.idx);
-    for (const r of ranked) {
-      if (trainingIdx.size >= target) break;
-      trainingIdx.add(r.idx);
-    }
-    // Always include any day a workout was completed this week.
-    completedThisWeek.forEach(i => trainingIdx.add(i));
-
-    // Cold-start fallback: only when truly zero history, fill from a Mon-first
-    // weekday spread to reach the program cadence.
-    if (trainingIdx.size === 0 && totalHistory === 0 && dpw > 0) {
+    if (dpw > 0) {
+      // Plan-driven: Mon, Wed, Fri, Tue, Thu, Sat, Sun rotation gives
+      // sensible spreads for any 1..7 daysPerWeek.
       const slots: number[] = [1, 3, 5, 2, 4, 6, 0];
       slots.slice(0, Math.min(dpw, 7)).forEach(i => trainingIdx.add(i));
     }
+    // Real completions this week always count as training.
+    (dashboard?.completedThisWeek || []).forEach(i => trainingIdx.add(i));
 
     const todayIdx = now.getDay();
     return labels.map((label, i) => {
@@ -387,12 +201,19 @@ export default function Dashboard() {
       date.setDate(sunday.getDate() + i);
       const isToday = i === todayIdx;
       const isTraining = trainingIdx.has(i);
-      let status: "today" | "on" | "rest" | "deload" = isTraining ? "on" : "rest";
-      if (isDeloadWeek && isTraining) status = "deload";
-      if (isToday) status = "today";
-      return { d: label, n: date.getDate(), s: status };
+      // Track today + training/deload as orthogonal states so deload
+      // signaling is preserved when today happens to be a training day.
+      const status: "today" | "on" | "rest" | "deload" = isToday
+        ? "today"
+        : isTraining
+          ? (isDeloadWeek ? "deload" : "on")
+          : "rest";
+      const trainingFlavor: "deload" | "on" | "rest" = isTraining
+        ? (isDeloadWeek ? "deload" : "on")
+        : "rest";
+      return { d: label, n: date.getDate(), s: status, trainingFlavor };
     });
-  }, [program?.daysPerWeek, dashboard, isDeloadWeek]);
+  }, [program?.daysPerWeek, dashboard?.completedThisWeek, isDeloadWeek]);
 
   // ── Status row: streak + protein ─────────────────────────────────
   const streak = adherence?.currentStreak ?? 0;
@@ -666,12 +487,15 @@ export default function Dashboard() {
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               {weekDays.map((w, i) => {
                 const today = w.s === "today";
-                const dotColor: Record<typeof w.s, string> = {
-                  on: V.volt, rest: "transparent", today: V.volt, deload: V.red,
-                };
-                // Today's pill is always VOLT color; deload coloring is
-                // expressed via the dots beneath the other training days.
+                // Today's pill is always VOLT color. The dot beneath uses
+                // `trainingFlavor` so deload signaling (red) is preserved
+                // even when the deload training day happens to be today.
                 const todayBg = V.volt;
+                const dotColor =
+                  w.trainingFlavor === "deload" ? V.red
+                    : w.trainingFlavor === "on" ? V.volt
+                      : "transparent";
+                const dotVisible = w.trainingFlavor !== "rest";
                 return (
                   <div key={i} data-testid={`day-${w.d.toLowerCase()}`} style={{
                     display: "flex", flexDirection: "column", alignItems: "center", gap: 7,
@@ -692,7 +516,7 @@ export default function Dashboard() {
                     </div>
                     <div style={{
                       width: 5, height: 5, borderRadius: "50%",
-                      background: dotColor[w.s], opacity: w.s === "rest" ? 0 : 1,
+                      background: dotColor, opacity: dotVisible ? 1 : 0,
                     }} />
                   </div>
                 );
