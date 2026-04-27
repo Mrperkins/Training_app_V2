@@ -30,6 +30,7 @@ import {
   CalendarGrid,
   EventRow,
   AgendaList,
+  CalendarSubscribeCard,
 } from "@/lib/schedule-shared";
 
 interface CoachSession {
@@ -507,6 +508,8 @@ export default function CoachSchedulePage() {
         {!sessionsQ.isLoading && sessions.length === 0 && view === "agenda" && (
           <EmptyState onCreate={() => { setCreatePrefillDate(new Date()); setCreateOpen(true); }} />
         )}
+
+        <CalendarSubscribeCard />
       </div>
 
       {/* Detail modal */}
@@ -1493,6 +1496,17 @@ function SessionDetailModal({
             >
               <MapPin style={{ width: 14, height: 14 }} />
               Open in Maps
+            </a>
+          )}
+          {/* Add to Google / Apple Calendar — confirmed sessions only */}
+          {session.status === "confirmed" && session.scheduledAt && (
+            <a
+              href={`/api/coach/sessions/${session.id}/calendar.ics`}
+              data-testid="link-detail-add-to-calendar"
+              style={primaryLinkStyle(C.emerald)}
+            >
+              <Calendar style={{ width: 14, height: 14 }} />
+              Add to Calendar
             </a>
           )}
         </div>

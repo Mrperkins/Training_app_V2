@@ -1,5 +1,9 @@
-import { Video, MapPin } from "lucide-react";
-import { C, Ic, Label, tint } from "@/lib/volt";
+import { useState } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { Video, MapPin, Calendar, Copy, Check } from "lucide-react";
+import { C, Ic, Label, tint, Dots } from "@/lib/volt";
+import { apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 export type EventTypeKey =
@@ -409,6 +413,213 @@ export function AgendaList<T extends ScheduleSession>({
           </div>
         );
       })}
+    </div>
+  );
+}
+
+// ─── Calendar Subscribe Card ────────────────────────────────────────────────
+// Shown at the bottom of the schedule page. Lazily fetches a long-lived
+// per-user feed URL so athletes/coaches can paste it into Google Calendar
+// or Apple Calendar and have new sessions sync automatically.
+export function CalendarSubscribeCard() {
+  const { toast } = useToast();
+  const [feed, setFeed] = useState<{ url: string; webcalUrl: string } | null>(null);
+  const [copied, setCopied] = useState<"http" | "webcal" | null>(null);
+
+  const tokenMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/sessions/calendar/token", {});
+      return (await res.json()) as { url: string; webcalUrl: string; token: string };
+    },
+    onSuccess: (data) => setFeed({ url: data.url, webcalUrl: data.webcalUrl }),
+    onError: (e: Error) =>
+      toast({ title: "Could not generate link", description: e.message, variant: "destructive" }),
+  });
+
+  function copy(value: string, kind: "http" | "webcal") {
+    if (typeof navigator === "undefined" || !navigator.clipboard) {
+      toast({ title: "Copy not supported", variant: "destructive" });
+      return;
+    }
+    navigator.clipboard.writeText(value).then(
+      () => {
+        setCopied(kind);
+        toast({ title: "Copied to clipboard" });
+        window.setTimeout(() => setCopied(null), 2000);
+      },
+      () => toast({ title: "Could not copy", variant: "destructive" }),
+    );
+  }
+
+  return (
+    <div
+      data-testid="card-calendar-subscribe"
+      style={{
+        background: C.ink2,
+        border: `1px solid ${C.seam}`,
+        borderRadius: 12,
+        padding: 14,
+        display: "flex",
+        flexDirection: "column",
+        gap: 10,
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <Calendar style={{ width: 14, height: 14, color: C.emerald, strokeWidth: 1.8 }} />
+        <span
+          style={{
+            fontSize: 11,
+            color: C.t3,
+            letterSpacing: "0.14em",
+            textTransform: "uppercase",
+            fontWeight: 700,
+            fontFamily: "'DM Sans',sans-serif",
+          }}
+        >
+          Calendar Sync
+        </span>
+      </div>
+      <p style={{ fontSize: 12, color: C.t4, lineHeight: 1.5, margin: 0 }}>
+        Paste this link into Google Calendar (Other calendars → From URL) or
+        Apple Calendar (File → New Calendar Subscription) and your confirmed
+        sessions will sync automatically.
+      </p>
+      {!feed ? (
+        <button
+          type="button"
+          onClick={() => tokenMutation.mutate()}
+          disabled={tokenMutation.isPending}
+          data-testid="button-generate-calendar-feed"
+          style={{
+            alignSelf: "flex-start",
+            background: tint(C.emerald, 13),
+            border: `1px solid ${tint(C.emerald, 30)}`,
+            color: C.emerald,
+            borderRadius: 8,
+            padding: "8px 14px",
+            fontFamily: "'DM Sans',sans-serif",
+            fontWeight: 700,
+            fontSize: 11,
+            letterSpacing: "0.1em",
+            textTransform: "uppercase",
+            cursor: tokenMutation.isPending ? "not-allowed" : "pointer",
+            opacity: tokenMutation.isPending ? 0.6 : 1,
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+          }}
+        >
+          {tokenMutation.isPending ? <Dots size={5} color={C.emerald} /> : (
+            <>
+              <Calendar style={{ width: 12, height: 12, strokeWidth: 1.8 }} />
+              Get Subscription Link
+            </>
+          )}
+        </button>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <FeedRow
+            label="Subscription URL"
+            value={feed.url}
+            copied={copied === "http"}
+            onCopy={() => copy(feed.url, "http")}
+            testId="text-calendar-feed-url"
+            copyTestId="button-copy-calendar-feed-url"
+          />
+          <FeedRow
+            label="One-tap subscribe (Apple)"
+            value={feed.webcalUrl}
+            copied={copied === "webcal"}
+            onCopy={() => copy(feed.webcalUrl, "webcal")}
+            testId="text-calendar-feed-webcal"
+            copyTestId="button-copy-calendar-feed-webcal"
+          />
+          <p style={{ fontSize: 11, color: C.t5, margin: 0, lineHeight: 1.5 }}>
+            Cancelled events are excluded. Rescheduled events update in place.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FeedRow({
+  label,
+  value,
+  copied,
+  onCopy,
+  testId,
+  copyTestId,
+}: {
+  label: string;
+  value: string;
+  copied: boolean;
+  onCopy: () => void;
+  testId: string;
+  copyTestId: string;
+}) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+      <Label color={C.t5}>{label}</Label>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 6,
+          background: C.ink3,
+          border: `1px solid ${C.seam}`,
+          borderRadius: 8,
+          padding: "6px 8px",
+        }}
+      >
+        <span
+          data-testid={testId}
+          style={{
+            flex: 1,
+            fontSize: 11,
+            color: C.t2,
+            fontFamily: "monospace",
+            wordBreak: "break-all",
+            lineHeight: 1.4,
+          }}
+        >
+          {value}
+        </span>
+        <button
+          type="button"
+          onClick={onCopy}
+          data-testid={copyTestId}
+          style={{
+            flexShrink: 0,
+            background: "transparent",
+            border: `1px solid ${C.seam}`,
+            color: copied ? C.emerald : C.t3,
+            borderRadius: 6,
+            padding: "4px 8px",
+            fontSize: 10,
+            fontFamily: "'DM Sans',sans-serif",
+            fontWeight: 700,
+            letterSpacing: "0.1em",
+            textTransform: "uppercase",
+            cursor: "pointer",
+            display: "flex",
+            alignItems: "center",
+            gap: 4,
+          }}
+        >
+          {copied ? (
+            <>
+              <Check style={{ width: 11, height: 11, strokeWidth: 2.4 }} />
+              Copied
+            </>
+          ) : (
+            <>
+              <Copy style={{ width: 11, height: 11, strokeWidth: 2 }} />
+              Copy
+            </>
+          )}
+        </button>
+      </div>
     </div>
   );
 }

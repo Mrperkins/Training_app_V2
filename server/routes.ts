@@ -23,6 +23,7 @@ import { authStorage } from "./replit_integrations/auth/storage";
 import { db } from "./db";
 import { sql, and, eq, isNull } from "drizzle-orm";
 import { coachSessions } from "@shared/schema";
+import { buildSingleSessionIcs, buildSessionsFeedIcs } from "./calendar-ics";
 import { z } from "zod";
 import { listModalities, listTests, runTest, buildZones, generateVo2Program } from "./cardio-engine";
 import { simulateCreatineSaturation, buildDailyDosesFromLogs, makeLoadingPlan, getCreatineStatus } from "./creatine-engine";
@@ -181,6 +182,17 @@ export async function registerRoutes(
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("[migration] user_profiles.goal_fields FAILED:", msg);
+  }
+
+  // Task #178: per-user calendar feed token for /api/sessions/calendar.ics?token=...
+  try {
+    await db.execute(sql`
+      ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS calendar_feed_token text
+    `);
+    console.log("[migration] user_profiles.calendar_feed_token: column ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] user_profiles.calendar_feed_token FAILED:", msg);
   }
 
   if (process.env.NODE_ENV === "development") {
@@ -5359,6 +5371,166 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       } catch { /* skip */ }
 
       res.json({ ...session, athleteDisplayName });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // ─── Calendar (.ics) endpoints — Task #178 ─────────────────────────────
+  // Resolves a coach's display name (preferring business name, then user's
+  // first/last name, then the literal "Coach"). Used to label calendar events.
+  async function resolveCoachName(coachUserId: string): Promise<string> {
+    try {
+      const cp = await storage.getCoachProfile(coachUserId);
+      if (cp?.businessName) return cp.businessName;
+      const u = await authStorage.getUser(coachUserId);
+      if (u?.firstName) return `${u.firstName} ${u.lastName || ""}`.trim();
+    } catch { /* fall through */ }
+    return "Coach";
+  }
+  async function resolveAthleteName(athleteUserId: string): Promise<string> {
+    try {
+      const u = await authStorage.getUser(athleteUserId);
+      if (u?.firstName) return `${u.firstName} ${u.lastName || ""}`.trim();
+    } catch { /* fall through */ }
+    return "Athlete";
+  }
+
+  function originFor(req: import("express").Request): string {
+    return process.env.APP_URL ?? `${req.protocol}://${req.get("host")}`;
+  }
+
+  // GET /api/sessions/:id/calendar.ics — athlete download of a single
+  // confirmed session as an .ics file. Cancelled/declined sessions still
+  // download but are emitted as METHOD:CANCEL so the client removes them.
+  app.get("/api/sessions/:id/calendar.ics", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const userProfile = await storage.getUserProfile(userId);
+      if (userProfile?.role !== "athlete") return res.status(403).json({ message: "Athlete account required" });
+      const id = parseInt(req.params.id, 10);
+      if (isNaN(id)) return res.status(400).json({ message: "Invalid session id" });
+      const session = await storage.getCoachSessionById(id);
+      if (!session) return res.status(404).json({ message: "Session not found" });
+      if (session.athleteUserId !== userId) return res.status(403).json({ message: "Not your session" });
+      if (!session.scheduledAt) return res.status(409).json({ message: "Session has no scheduled time yet" });
+
+      const counterpartName = await resolveCoachName(session.coachUserId);
+      const ics = buildSingleSessionIcs({
+        session,
+        counterpartName,
+        appUrl: originFor(req),
+      });
+      if (!ics) return res.status(409).json({ message: "Cannot build calendar event" });
+      res.setHeader("Content-Type", "text/calendar; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="volt-session-${session.id}.ics"`);
+      res.setHeader("Cache-Control", "no-store");
+      res.send(ics);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // GET /api/coach/sessions/:id/calendar.ics — coach download of a single
+  // session as an .ics file (mirrors the athlete endpoint, opposite role).
+  app.get("/api/coach/sessions/:id/calendar.ics", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const userProfile = await storage.getUserProfile(userId);
+      if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const id = parseInt(req.params.id, 10);
+      if (isNaN(id)) return res.status(400).json({ message: "Invalid session id" });
+      const session = await storage.getCoachSessionById(id);
+      if (!session) return res.status(404).json({ message: "Session not found" });
+      if (session.coachUserId !== userId) return res.status(403).json({ message: "Not your session" });
+      if (!session.scheduledAt) return res.status(409).json({ message: "Session has no scheduled time yet" });
+
+      const counterpartName = await resolveAthleteName(session.athleteUserId);
+      const ics = buildSingleSessionIcs({
+        session,
+        counterpartName,
+        appUrl: originFor(req),
+      });
+      if (!ics) return res.status(409).json({ message: "Cannot build calendar event" });
+      res.setHeader("Content-Type", "text/calendar; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="volt-session-${session.id}.ics"`);
+      res.setHeader("Cache-Control", "no-store");
+      res.send(ics);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // POST /api/sessions/calendar/token — issue (or fetch) the long-lived
+  // opaque token used for the per-user subscription feed. Idempotent: a
+  // user that already has a token gets the same one back so existing
+  // calendar subscriptions keep working.
+  app.post("/api/sessions/calendar/token", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const userProfile = await storage.getUserProfile(userId);
+      if (!userProfile) return res.status(404).json({ message: "Profile not found" });
+      const token = await storage.ensureCalendarFeedToken(userId);
+      const url = `${originFor(req)}/api/sessions/calendar.ics?token=${encodeURIComponent(token)}`;
+      const webcalUrl = url.replace(/^https?:/, "webcal:");
+      res.json({ token, url, webcalUrl });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // GET /api/sessions/calendar.ics?token=... — public (token-gated) feed
+  // of confirmed upcoming sessions for one user. Routed by token alone so
+  // Google/Apple/Outlook can poll it without a session cookie. Cancelled
+  // and declined sessions are intentionally excluded; the same UID is used
+  // across reschedules so the calendar updates in place.
+  app.get("/api/sessions/calendar.ics", async (req, res) => {
+    try {
+      const token = typeof req.query.token === "string" ? req.query.token : "";
+      if (!token) return res.status(401).json({ message: "Missing token" });
+      const profile = await storage.getUserProfileByCalendarToken(token);
+      if (!profile?.userId) return res.status(401).json({ message: "Invalid token" });
+
+      const userId = profile.userId;
+      const role = profile.role;
+      const allSessions = role === "coach"
+        ? await storage.getSessionsForCoach(userId)
+        : await storage.getSessionsForAthlete(userId);
+
+      // Skip placeholder rows + terminal-negative outcomes from the feed.
+      const feedable = allSessions.filter((s) =>
+        s.scheduledAt != null
+        && s.status !== "cancelled"
+        && s.status !== "declined"
+      );
+
+      // Resolve counterpart names with a small in-flight cache so we don't
+      // round-trip the auth/coach-profile tables once per session.
+      const nameCache = new Map<string, string>();
+      const events: { session: typeof feedable[number]; counterpartName: string; appUrl: string }[] = [];
+      const appUrl = originFor(req);
+      for (const s of feedable) {
+        const counterpartId = role === "coach" ? s.athleteUserId : s.coachUserId;
+        let counterpartName = nameCache.get(counterpartId);
+        if (!counterpartName) {
+          counterpartName = role === "coach"
+            ? await resolveAthleteName(counterpartId)
+            : await resolveCoachName(counterpartId);
+          nameCache.set(counterpartId, counterpartName);
+        }
+        events.push({ session: s, counterpartName, appUrl });
+      }
+
+      const ics = buildSessionsFeedIcs(
+        events,
+        role === "coach" ? "VOLT Coaching Schedule" : "VOLT Coaching Sessions",
+      );
+      res.setHeader("Content-Type", "text/calendar; charset=utf-8");
+      res.setHeader("Content-Disposition", `inline; filename="volt-sessions.ics"`);
+      // Allow short-lived caching so calendar pollers (every ~hour) don't
+      // hammer the DB but still see fresh changes within a poll cycle.
+      res.setHeader("Cache-Control", "private, max-age=300");
+      res.send(ics);
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }

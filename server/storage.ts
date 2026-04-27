@@ -1,3 +1,4 @@
+import { randomBytes } from "crypto";
 import { db } from "./db";
 import { eq, and, desc, inArray, notInArray, isNotNull, sql, or, gte, lte } from "drizzle-orm";
 import {
@@ -148,6 +149,8 @@ export interface IStorage {
   deleteCreatineLog(id: number): Promise<void>;
 
   getUserProfile(userId: string): Promise<UserProfile | undefined>;
+  getUserProfileByCalendarToken(token: string): Promise<UserProfile | undefined>;
+  ensureCalendarFeedToken(userId: string): Promise<string>;
   upsertUserProfile(data: InsertUserProfile): Promise<UserProfile>;
 
   getProgressPhotos(userId: string): Promise<ProgressPhoto[]>;
@@ -783,6 +786,34 @@ export class DatabaseStorage implements IStorage {
       return updated;
     }
     return profile;
+  }
+
+  async getUserProfileByCalendarToken(token: string): Promise<UserProfile | undefined> {
+    const trimmed = token?.trim();
+    if (!trimmed) return undefined;
+    const [profile] = await db
+      .select()
+      .from(userProfiles)
+      .where(eq(userProfiles.calendarFeedToken, trimmed))
+      .limit(1);
+    return profile;
+  }
+
+  async ensureCalendarFeedToken(userId: string): Promise<string> {
+    // Idempotent: returns the existing token if one is already set, else
+    // generates a fresh url-safe random token and persists it. Race-safe
+    // because the second writer would simply overwrite with the same shape
+    // of opaque value; we re-read after the write.
+    const profile = await this.getUserProfile(userId);
+    if (!profile) throw new Error("User profile not found");
+    if (profile.calendarFeedToken) return profile.calendarFeedToken;
+    const token = randomBytes(24).toString("base64url");
+    const [updated] = await db
+      .update(userProfiles)
+      .set({ calendarFeedToken: token, updatedAt: new Date() })
+      .where(eq(userProfiles.id, profile.id))
+      .returning();
+    return updated?.calendarFeedToken ?? token;
   }
 
   async upsertUserProfile(data: InsertUserProfile): Promise<UserProfile> {

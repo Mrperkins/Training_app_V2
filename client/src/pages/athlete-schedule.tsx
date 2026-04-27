@@ -29,6 +29,7 @@ import {
   CalendarGrid,
   AgendaList,
   EventRow,
+  CalendarSubscribeCard,
 } from "@/lib/schedule-shared";
 
 // Athlete-side session shape returned by GET /api/sessions. Mirrors the
@@ -386,6 +387,8 @@ export default function AthleteSchedulePage() {
             </button>
           </div>
         )}
+
+        <CalendarSubscribeCard />
       </div>
 
       {selectedSession && (
@@ -786,6 +789,18 @@ function SessionDetailModal({
           >
             <MapPin style={{ width: 14, height: 14, strokeWidth: 1.6 }} />
             Open in Maps
+          </a>
+        )}
+
+        {/* Add to Google / Apple Calendar — confirmed sessions only */}
+        {session.status === "confirmed" && session.scheduledAt && (
+          <a
+            href={`/api/sessions/${session.id}/calendar.ics`}
+            data-testid="link-detail-add-to-calendar"
+            style={primaryLinkStyle(C.emerald)}
+          >
+            <Calendar style={{ width: 14, height: 14, strokeWidth: 1.6 }} />
+            Add to Calendar
           </a>
         )}
 

@@ -237,6 +237,10 @@ export const userProfiles = pgTable("user_profiles", {
   trialEndsAt: timestamp("trial_ends_at"),
   subscriptionPausedUntil: timestamp("subscription_paused_until"),
   grandfatheredPricing: boolean("grandfathered_pricing").notNull().default(false),
+  // Long-lived opaque token used to subscribe a personal calendar feed
+  // (e.g. /api/sessions/calendar.ics?token=...) so confirmed sessions stay
+  // in sync with Google/Apple/Outlook. Generated lazily on first request.
+  calendarFeedToken: text("calendar_feed_token"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
