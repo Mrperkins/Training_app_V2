@@ -1,5 +1,5 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -12,15 +12,20 @@ import type { ProgramWorkout, ProgramExercise, Exercise, ExerciseSwap, Program }
 import { ArrowLeft, Repeat, RotateCcw, ChevronDown, ChevronUp, Search, Dumbbell, Check, Sparkles } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 
-function SwapDialog({ exercise, originalExercise, allExercises, onSwap, isSwapped }: {
+function SwapDialog({ exercise, originalExercise, allExercises, onSwap, isSwapped, autoOpen }: {
   exercise: Exercise;
   originalExercise: Exercise;
   allExercises: Exercise[];
   onSwap: (newExerciseId: number, reason?: string) => void;
   isSwapped: boolean;
+  autoOpen?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
+
+  useEffect(() => {
+    if (autoOpen) setOpen(true);
+  }, [autoOpen]);
 
   const recommendedNames = originalExercise.alternatives || [];
   const recommended = allExercises.filter(
@@ -102,9 +107,19 @@ function SwapDialog({ exercise, originalExercise, allExercises, onSwap, isSwappe
 }
 
 export default function CustomizePlan() {
-  const [, setLocation] = useLocation();
+  const [location, setLocation] = useLocation();
   const { toast } = useToast();
   const [expandedDays, setExpandedDays] = useState<Set<number>>(new Set([1]));
+
+  // Deep-link: /customize-plan?swap={programExerciseId} auto-expands the
+  // matching day and opens the swap dialog for that exercise.
+  const swapTargetId = useMemo(() => {
+    if (typeof window === "undefined") return null;
+    const params = new URLSearchParams(window.location.search);
+    const raw = params.get("swap");
+    const n = raw ? parseInt(raw, 10) : NaN;
+    return Number.isFinite(n) ? n : null;
+  }, [location]);
 
   const { data: activeProgram, isLoading: loadingActive } = useQuery<any>({
     queryKey: ["/api/active-program"],
@@ -157,6 +172,24 @@ export default function CustomizePlan() {
       enabled: !!day.id,
     });
   });
+
+  // Once exercises load, if the URL pointed to a specific programExerciseId,
+  // auto-expand the day that contains it so the swap dialog can take over.
+  useEffect(() => {
+    if (swapTargetId == null) return;
+    for (let i = 0; i < uniqueDays.length; i++) {
+      const list = allProgramExercisesQueries[i]?.data;
+      if (list?.some(pe => pe.id === swapTargetId)) {
+        setExpandedDays(prev => {
+          if (prev.has(uniqueDays[i].dayNumber)) return prev;
+          const next = new Set(prev);
+          next.add(uniqueDays[i].dayNumber);
+          return next;
+        });
+        break;
+      }
+    }
+  }, [swapTargetId, uniqueDays, allProgramExercisesQueries.map(q => q.data).join("|")]);
 
   const exerciseMap = new Map<number, Exercise>();
   exercises?.forEach(e => exerciseMap.set(e.id, e));
@@ -336,6 +369,7 @@ export default function CustomizePlan() {
                                         originalExercise={originalExercise}
                                         allExercises={exercises}
                                         isSwapped={isSwapped}
+                                        autoOpen={swapTargetId === pe.id}
                                         onSwap={(newId, reason) => {
                                           swapMutation.mutate({
                                             programExerciseId: pe.id,

@@ -26,6 +26,8 @@ type DashboardResp = {
   program: { name: string; daysPerWeek: number; type?: string; totalWeeks?: number } | null;
   todayExercises: { id: number; name: string; muscleGroup: string; sets: number; reps: string }[];
   recentWorkouts: { id: number; completedAt: string | null; duration: number | null; dayLabel: string; volume: number; totalReps: number; totalSets: number }[];
+  weekdayCountsAllTime?: number[];
+  completedThisWeek?: number[];
 };
 type AdherenceResp = { currentStreak: number; longestStreak: number; totalWorkouts: number; completionRate: number };
 type RecoveryResp = {
@@ -348,12 +350,10 @@ export default function Dashboard() {
     const dpw = program?.daysPerWeek || 0;
 
     const weekdayCounts: number[] =
-      (dashboard as any)?.weekdayCountsAllTime?.length === 7
-        ? ((dashboard as any).weekdayCountsAllTime as number[])
+      dashboard?.weekdayCountsAllTime?.length === 7
+        ? dashboard.weekdayCountsAllTime
         : new Array(7).fill(0);
-    const completedThisWeek = new Set<number>(
-      ((dashboard as any)?.completedThisWeek as number[] | undefined) || []
-    );
+    const completedThisWeek = new Set<number>(dashboard?.completedThisWeek || []);
     const totalHistory = weekdayCounts.reduce((a, b) => a + b, 0);
 
     const trainingIdx = new Set<number>();
@@ -597,7 +597,7 @@ export default function Dashboard() {
                     </div>
                   ))}
                 </div>
-                <Link href={hasWorkoutToday ? "/workout" : "/programs"}>
+                <Link href="/workout">
                   <button
                     data-testid="button-start-workout"
                     style={{
@@ -607,7 +607,7 @@ export default function Dashboard() {
                       animation: hasWorkoutToday ? "pulseGlow 2.5s ease-in-out infinite" : "none",
                     }}
                   >
-                    {hasWorkoutToday ? "START WORKOUT" : "VIEW PROGRAM"}
+                    {hasWorkoutToday ? "START WORKOUT" : "OPEN WORKOUT"}
                   </button>
                 </Link>
               </>
@@ -669,7 +669,9 @@ export default function Dashboard() {
                 const dotColor: Record<typeof w.s, string> = {
                   on: V.volt, rest: "transparent", today: V.volt, deload: V.red,
                 };
-                const todayBg = isDeloadWeek ? V.red : V.volt;
+                // Today's pill is always VOLT color; deload coloring is
+                // expressed via the dots beneath the other training days.
+                const todayBg = V.volt;
                 return (
                   <div key={i} data-testid={`day-${w.d.toLowerCase()}`} style={{
                     display: "flex", flexDirection: "column", alignItems: "center", gap: 7,
@@ -746,7 +748,9 @@ export default function Dashboard() {
                         onClick={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
-                          navigate("/customize-plan");
+                          // Deep-link into the existing swap workflow on
+                          // /customize-plan, scoped to this exercise.
+                          navigate(`/customize-plan?swap=${ex.id}`);
                         }}
                         style={{
                           position: "absolute", top: 10, right: 10,
