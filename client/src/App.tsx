@@ -591,13 +591,30 @@ function AppLayout() {
     staleTime: 10 * 60 * 1000,
   });
 
+  // Read the affiliate launch feature flag once at the layout level. When
+  // the flag is OFF, every public-facing affiliate surface (marketing
+  // page, dashboard route) is hidden behind a 404. The /affiliate/admin
+  // route stays accessible regardless so ops can still operate the
+  // program before launch.
+  const { data: affFlag, isSuccess: affFlagLoaded } = useQuery<{ enabled: boolean }>({
+    queryKey: ["/api/affiliate/feature-flag"],
+    staleTime: 60 * 1000,
+  });
+  // Fail-closed: until the feature-flag query has resolved we treat the
+  // program as disabled so the affiliate route doesn't briefly render
+  // before flipping to NotFound when flag=false.
+  const affiliateEnabled = affFlagLoaded && affFlag?.enabled === true;
+
   // Dev/preview convenience: /landing always renders the marketing page
   // regardless of auth state. In dev the auth bypass auto-signs every
   // request, so the normal "sign out → see landing" flow doesn't work;
   // this gives a stable preview URL for iterating on the page. Placed
   // after all hooks above to satisfy the Rules of Hooks.
   if (location === "/landing") return <Landing />;
-  if (location === "/affiliate-program") return <AffiliateProgramPage />;
+  if (location === "/affiliate-program") {
+    if (!affiliateEnabled) return <NotFound />;
+    return <AffiliateProgramPage />;
+  }
 
   if (isLoading) return <LoadingScreen />;
 

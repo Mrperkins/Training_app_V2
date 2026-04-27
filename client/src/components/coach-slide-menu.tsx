@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useLocation } from "wouter";
+import { useQuery } from "@tanstack/react-query";
 import { C, Ic, Label, tint, type IconName } from "@/lib/volt";
 
 type Item = { label: string; href: string; icon: IconName; color?: string };
@@ -52,6 +53,41 @@ export function CoachSlideMenu({ open, onClose }: { open: boolean; onClose: () =
     initialLocation.current = location;
   }, [location, open, onClose]);
 
+  // Coaches with an enrolled affiliate row (created on their first paid
+  // referral) get an "Affiliate Program" entry in their Account section.
+  // Gated by the launch flag so the link stays hidden until the
+  // program is live in production.
+  const affQuery = useQuery<{ notEnrolled?: boolean; affiliate?: { id: number } | null }>({
+    queryKey: ["/api/affiliate/me"],
+    enabled: open,
+    retry: false,
+    staleTime: 5 * 60 * 1000,
+  });
+  const flagQuery = useQuery<{ enabled: boolean }>({
+    queryKey: ["/api/affiliate/feature-flag"],
+    enabled: open,
+    staleTime: 60 * 1000,
+  });
+  const showAffiliate =
+    flagQuery.data?.enabled === true &&
+    !!affQuery.data &&
+    !affQuery.data.notEnrolled &&
+    !!affQuery.data.affiliate;
+
+  const renderedGroups = useMemo<Group[]>(() => {
+    if (!showAffiliate) return COACH_GROUPS;
+    return COACH_GROUPS.map(g =>
+      g.title === "Account"
+        ? {
+            ...g,
+            items: g.items.some(i => i.href === "/affiliate")
+              ? g.items
+              : [...g.items, { label: "Affiliate Program", href: "/affiliate", icon: "trophy" as IconName, color: C.volt }],
+          }
+        : g,
+    );
+  }, [showAffiliate]);
+
   if (!open) return null;
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 700, display: "flex" }}>
@@ -94,7 +130,7 @@ export function CoachSlideMenu({ open, onClose }: { open: boolean; onClose: () =
         </div>
 
         <div style={{ flex: 1, overflowY: "auto", padding: "16px 0" }}>
-          {COACH_GROUPS.map(group => (
+          {renderedGroups.map(group => (
             <div key={group.title} style={{ padding: "10px 20px 14px" }}>
               <Label color={C.t5} style={{ marginBottom: 10 }}>{group.title}</Label>
               <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>

@@ -1,7 +1,7 @@
 import { storage } from "./storage";
 import { db } from "./db";
 import { log } from "./index";
-import { eq, and, lte, isNull, sql, desc, gte, inArray } from "drizzle-orm";
+import { eq, and, lte, isNull, sql, desc, gte, inArray, isNotNull, ne } from "drizzle-orm";
 import {
   affiliates,
   attributedSignups,
@@ -22,13 +22,27 @@ import {
   AFFILIATE_REFERRED_DISCOUNT_PCT,
   AFFILIATE_REFERRED_DURATION_MONTHS,
   AFFILIATE_PAYOUT_MIN_CENTS,
+  AFFILIATE_TAX_FORM_TYPES,
   type Affiliate,
+  type AffiliateTaxFormType,
   type AffiliateTierId,
   type CommissionEvent,
   COACH_TIERS,
 } from "@shared/schema";
 import crypto from "crypto";
 import type Stripe from "stripe";
+
+// ── Feature flag ──────────────────────────────────────────────────────────────
+// Single env-driven kill switch for the launch. Default OFF in production so
+// the program is a deliberate flip; default ON elsewhere so dev/preview can
+// exercise the full surface without env tweaks. The admin UI is always
+// reachable regardless of this flag.
+export function isAffiliateProgramEnabled(): boolean {
+  const raw = process.env.AFFILIATE_PROGRAM_ENABLED;
+  if (raw === "true" || raw === "1") return true;
+  if (raw === "false" || raw === "0") return false;
+  return process.env.NODE_ENV !== "production";
+}
 
 let stripeSingleton: Stripe | null = null;
 let stripeInitTried = false;
@@ -69,7 +83,8 @@ async function generateUniqueCode(seed: string): Promise<string> {
 }
 
 // ── Auto-enroll on first paid subscription ────────────────────────────────────
-// Idempotent: safe to call from multiple webhook branches.
+// Idempotent: safe to call from multiple webhook branches. First-creation
+// fires the welcome email so newly-enrolled affiliates get their share link.
 export async function ensureAffiliate(opts: {
   userId: string;
   displayName?: string | null;
@@ -90,7 +105,7 @@ export async function ensureAffiliate(opts: {
   // referrer, that referrer becomes their `referredByAffiliateId` so 5%
   // overrides flow upstream automatically.
   const signup = await storage.getAttributedSignupByReferred(opts.userId);
-  return storage.createAffiliate({
+  const created = await storage.createAffiliate({
     userId: opts.userId,
     code,
     tier: "bronze",
@@ -98,6 +113,239 @@ export async function ensureAffiliate(opts: {
     isCoach: !!opts.isCoach,
     referredByAffiliateId: signup?.affiliateId ?? null,
   });
+  // Welcome email — fire-and-forget so we never block enrollment on mailer.
+  sendAffiliateEmail({ kind: "welcome", affiliate: created }).catch(e =>
+    log(`affiliate: welcome email failed for ${created.id}: ${(e as Error).message}`, "affiliate"));
+  return created;
+}
+
+// ── Tax info (W-9 / W-8BEN) ──────────────────────────────────────────────────
+// US payees (taxCountry === "US") submit a W-9; everyone else submits a
+// W-8BEN. The TIN/SSN/EIN is encrypted at rest with AES-256-GCM. The
+// encryption key is derived from AFFILIATE_TAX_ENCRYPTION_KEY (any non-empty
+// string — we hash it to 32 bytes). In dev we fall back to a static key so
+// the flow is testable without env munging; production REQUIRES the env var
+// to be set or encryption is refused.
+const TAX_ENC_ALGO = "aes-256-gcm";
+function getTaxKey(): Buffer | null {
+  const raw = process.env.AFFILIATE_TAX_ENCRYPTION_KEY;
+  if (raw && raw.length > 0) return crypto.createHash("sha256").update(raw).digest();
+  if (process.env.NODE_ENV === "production") return null;
+  // Dev/preview fallback. Stable so encrypted rows are decryptable across
+  // restarts. Never used when the env var is set.
+  return crypto.createHash("sha256").update("volt-dev-affiliate-tax-key").digest();
+}
+
+export function encryptTaxId(plaintext: string): string | null {
+  const key = getTaxKey();
+  if (!key) return null;
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv(TAX_ENC_ALGO, key, iv);
+  const enc = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return [iv.toString("base64"), tag.toString("base64"), enc.toString("base64")].join(":");
+}
+
+// Returns the last-4 of the decrypted TIN for display, never the full value.
+// Used by the admin tax export. Decryption failures return null instead of
+// throwing so a key rotation doesn't crash the admin surface.
+export function decryptTaxIdLast4(packed: string | null | undefined): string | null {
+  if (!packed) return null;
+  const key = getTaxKey();
+  if (!key) return null;
+  try {
+    const [ivB64, tagB64, encB64] = packed.split(":");
+    if (!ivB64 || !tagB64 || !encB64) return null;
+    const decipher = crypto.createDecipheriv(TAX_ENC_ALGO, key, Buffer.from(ivB64, "base64"));
+    decipher.setAuthTag(Buffer.from(tagB64, "base64"));
+    const dec = Buffer.concat([decipher.update(Buffer.from(encB64, "base64")), decipher.final()]).toString("utf8");
+    return dec.length >= 4 ? dec.slice(-4) : dec;
+  } catch {
+    return null;
+  }
+}
+
+interface TaxSubmission {
+  formType: AffiliateTaxFormType;
+  legalName: string;
+  address: string;
+  country: string;             // ISO 3166-1 alpha-2
+  classification: string;      // individual | sole_prop | llc | corp | partnership | foreign_individual | foreign_entity
+  taxId?: string;              // W-9 SSN/EIN; W-8BEN foreign TIN (optional per IRS rules)
+  certified: boolean;          // affiliate must attest "under penalty of perjury"
+}
+
+// Discriminated result so call sites don't need to narrow with `any`.
+export type TaxSubmissionResult =
+  | { ok: true; affiliate: Affiliate }
+  | { ok: false; reason: string };
+
+export async function submitAffiliateTaxInfo(userId: string, sub: TaxSubmission): Promise<TaxSubmissionResult> {
+  const a = await storage.getAffiliateByUserId(userId);
+  if (!a) return { ok: false, reason: "Affiliate not enrolled" };
+  if (!AFFILIATE_TAX_FORM_TYPES.includes(sub.formType)) return { ok: false, reason: "Invalid form type" };
+  const country = (sub.country || "").trim().toUpperCase().slice(0, 2);
+  if (!/^[A-Z]{2}$/.test(country)) return { ok: false, reason: "Invalid country code" };
+  // Form/country agreement — surface a clear message rather than silently
+  // accepting the wrong form.
+  if (sub.formType === "w9" && country !== "US") {
+    return { ok: false, reason: "W-9 is for US payees. Use W-8BEN for non-US." };
+  }
+  if (sub.formType === "w8ben" && country === "US") {
+    return { ok: false, reason: "W-8BEN is for non-US payees. Use W-9 for US." };
+  }
+  const legalName = (sub.legalName || "").trim().slice(0, 200);
+  const address = (sub.address || "").trim().slice(0, 500);
+  const classification = (sub.classification || "").trim().slice(0, 40);
+  if (!legalName || !address || !classification) {
+    return { ok: false, reason: "Legal name, address, and classification are required" };
+  }
+  // The W-9 (Part II) and the W-8BEN (Part III) both require a perjury
+  // certification before the form is legally valid for backup-withholding
+  // exemption / treaty benefits. We capture it as a timestamp on the
+  // affiliate row and refuse to clear payouts without it.
+  if (sub.certified !== true) {
+    return { ok: false, reason: "Tax certification is required to submit this form" };
+  }
+  // W-9 requires a TIN (SSN or EIN). W-8BEN typically requires a foreign TIN
+  // but the IRS allows DOB-only for some treaty countries; we collect the
+  // TIN if provided, but don't block on it for W-8BEN. Either way, the TIN
+  // is encrypted at rest and never logged.
+  let encrypted: string | null = null;
+  const tin = (sub.taxId || "").replace(/[^0-9A-Za-z-]/g, "").slice(0, 32);
+  if (sub.formType === "w9" && (tin.length < 9 || tin.length > 11)) {
+    return { ok: false, reason: "Valid SSN or EIN required for W-9" };
+  }
+  if (tin) {
+    encrypted = encryptTaxId(tin);
+    if (!encrypted) {
+      return { ok: false, reason: "Tax encryption unavailable. Contact support." };
+    }
+  }
+  const now = new Date();
+  const [updated] = await db.update(affiliates).set({
+    taxFormType: sub.formType,
+    taxLegalName: legalName,
+    taxAddress: address,
+    taxCountry: country,
+    taxClassification: classification,
+    taxIdEncrypted: encrypted ?? a.taxIdEncrypted, // keep prior TIN if blank
+    taxCertifiedAt: now,
+    taxClearedAt: now,
+    updatedAt: now,
+  }).where(eq(affiliates.id, a.id)).returning();
+  return { ok: true, affiliate: updated };
+}
+
+export interface AffiliateTaxStatus {
+  cleared: boolean;
+  certified: boolean;
+  formType: AffiliateTaxFormType | null;
+  legalName: string | null;
+  country: string | null;
+  classification: string | null;
+  taxIdLast4: string | null;
+  clearedAt: string | null;
+  certifiedAt: string | null;
+}
+
+export function getAffiliateTaxStatus(a: Affiliate): AffiliateTaxStatus {
+  return {
+    cleared: !!a.taxClearedAt && !!a.taxCertifiedAt,
+    certified: !!a.taxCertifiedAt,
+    formType: (a.taxFormType as AffiliateTaxFormType | null) || null,
+    legalName: a.taxLegalName || null,
+    country: a.taxCountry || null,
+    classification: a.taxClassification || null,
+    taxIdLast4: decryptTaxIdLast4(a.taxIdEncrypted),
+    clearedAt: a.taxClearedAt ? a.taxClearedAt.toISOString() : null,
+    certifiedAt: a.taxCertifiedAt ? a.taxCertifiedAt.toISOString() : null,
+  };
+}
+
+// ── Transactional emails ─────────────────────────────────────────────────────
+// Uses Resend if RESEND_API_KEY is configured (matches the dunning flow in
+// stripe-service); otherwise logs a preview. Single helper covers all three
+// affiliate emails so the call sites stay tiny.
+type AffiliateEmailKind = "welcome" | "first_commission" | "payout_sent";
+async function sendAffiliateEmail(opts:
+  | { kind: "welcome"; affiliate: Affiliate }
+  | { kind: "first_commission"; affiliate: Affiliate; amountCents: number }
+  | { kind: "payout_sent"; affiliate: Affiliate; amountCents: number; periodEnd: Date }
+): Promise<void> {
+  // No `getUser` on storage — pull straight from the canonical users
+  // table the same way `stripe-service.notifyDunningContact` does.
+  let email: string | null = null;
+  try {
+    const { users } = await import("@shared/models/auth");
+    const [u] = await db.select().from(users).where(eq(users.id, opts.affiliate.userId)).limit(1);
+    email = u?.email || null;
+  } catch {
+    email = null;
+  }
+  const origin = process.env.PUBLIC_APP_URL || "";
+  const shareUrl = origin ? `${origin}/r/${opts.affiliate.code}` : `/r/${opts.affiliate.code}`;
+  const dashUrl = origin ? `${origin}/affiliate` : `/affiliate`;
+
+  let subject = "";
+  let text = "";
+  if (opts.kind === "welcome") {
+    subject = "[VOLT] You're in — start sharing your affiliate link";
+    text = [
+      `You're enrolled in the VOLT Affiliate Program.`,
+      ``,
+      `Your code: ${opts.affiliate.code}`,
+      `Your share link: ${shareUrl}`,
+      ``,
+      `Earn 30–50% recurring commission on everyone you refer. Manage your`,
+      `link, payouts, and tax info: ${dashUrl}`,
+    ].join("\n");
+  } else if (opts.kind === "first_commission") {
+    subject = "[VOLT] Your first affiliate commission just landed";
+    text = [
+      `Nice — you just earned $${(opts.amountCents / 100).toFixed(2)} on your first VOLT referral.`,
+      ``,
+      `Pending balance & history: ${dashUrl}`,
+      ``,
+      `Payouts run on the 1st of each month for balances $25 and up. Make`,
+      `sure your Stripe Connect and tax info are complete to get paid.`,
+    ].join("\n");
+  } else {
+    const period = opts.periodEnd.toISOString().slice(0, 7);
+    subject = `[VOLT] Affiliate payout sent — ${period}`;
+    text = [
+      `We just sent your VOLT affiliate payout for ${period}.`,
+      ``,
+      `Amount: $${(opts.amountCents / 100).toFixed(2)}`,
+      `Funds arrive in your linked Stripe payout account per Stripe's schedule.`,
+      ``,
+      `Receipts & history: ${dashUrl}`,
+    ].join("\n");
+  }
+
+  if (!email) {
+    log(`affiliate: email preview (no email) kind=${opts.kind} affiliate=${opts.affiliate.id}`, "affiliate");
+    return;
+  }
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey) {
+    log(`affiliate: email preview to=${email} kind=${opts.kind} subject="${subject}"`, "affiliate");
+    return;
+  }
+  try {
+    await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        from: process.env.RESEND_FROM || "VOLT <affiliates@volt.app>",
+        to: email,
+        subject,
+        text,
+      }),
+    });
+  } catch (e) {
+    log(`affiliate: email send failed kind=${opts.kind} affiliate=${opts.affiliate.id}: ${(e as Error).message}`, "affiliate");
+  }
 }
 
 // Admin: flip status (active ↔ disabled). Disabled affiliates can't earn new
@@ -446,7 +694,35 @@ export async function recordSubscriptionCommission(ev: SubscriptionPaymentEvent)
   });
 
   await refreshAffiliateAggregates(affiliate.id);
+  await maybeFireFirstCommissionEmail(affiliate, inserted[0].id, amountCents);
   return true;
+}
+
+// First-commission email: fires once per affiliate, the first time they
+// have a recurring/lifetime/trial commission written. We detect "first"
+// by checking whether any earlier commission_events row exists for this
+// affiliate — the inserted id is the row we just wrote, so anything
+// strictly less than it that isn't an override means we've already
+// notified them.
+async function maybeFireFirstCommissionEmail(
+  affiliate: Affiliate,
+  insertedId: number,
+  amountCents: number,
+): Promise<void> {
+  try {
+    const [{ count }] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(commissionEvents)
+      .where(and(
+        eq(commissionEvents.affiliateId, affiliate.id),
+        ne(commissionEvents.kind, "override"),
+        ne(commissionEvents.id, insertedId),
+      ));
+    if (count > 0) return;
+    await sendAffiliateEmail({ kind: "first_commission", affiliate, amountCents });
+  } catch (e) {
+    log(`affiliate: first-commission email failed for ${affiliate.id}: ${(e as Error).message}`, "affiliate");
+  }
 }
 
 /**
@@ -540,6 +816,7 @@ export async function recordLifetimeBonus(opts: {
     payableAt,
   });
   await refreshAffiliateAggregates(affiliate.id);
+  await maybeFireFirstCommissionEmail(affiliate, inserted[0].id, AFFILIATE_LIFETIME_BONUS_CENTS);
 }
 
 /**
@@ -581,6 +858,11 @@ export async function recordTrialConversionBonus(referredUserId: string, invoice
     sourceCustomerId: null,
     payableAt,
   });
+  // Fire the first-commission welcome if this trial-conversion bonus is
+  // actually the affiliate's very first commission of any kind. Some
+  // affiliates earn the trial bonus before their first MRR commission
+  // posts, so the recurring/lifetime call sites alone aren't enough.
+  await maybeFireFirstCommissionEmail(affiliate, inserted[0].id, AFFILIATE_TRIAL_BONUS_CENTS);
   await refreshAffiliateAggregates(affiliate.id);
 }
 
@@ -677,9 +959,19 @@ export async function syncConnectStatus(affiliateId: number): Promise<void> {
 //   - skip if total < $25 minimum
 //   - create a Stripe transfer to the connected account, mark events paid,
 //     write an affiliate_payouts row, refresh aggregates
-export async function runMonthlyPayouts(): Promise<{ processed: number; transferredCents: number; skipped: number; errors: number }> {
+export interface PayoutSweepResult {
+  processed: number;
+  transferredCents: number;
+  skipped: number;
+  errors: number;
+  // Per-affiliate skip reasons surfaced to the admin sweep response so the
+  // ops team can see exactly *why* an eligible-looking row didn't pay.
+  skippedReasons: { affiliateId: number; code: string; reason: string }[];
+}
+
+export async function runMonthlyPayouts(): Promise<PayoutSweepResult> {
   const stripe = await getStripe();
-  if (!stripe) return { processed: 0, transferredCents: 0, skipped: 0, errors: 0 };
+  if (!stripe) return { processed: 0, transferredCents: 0, skipped: 0, errors: 0, skippedReasons: [] };
   const now = new Date();
   const periodStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
   const periodEnd = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -689,6 +981,7 @@ export async function runMonthlyPayouts(): Promise<{ processed: number; transfer
     .where(and(eq(affiliates.status, "active"), eq(affiliates.payoutsEnabled, true)));
 
   let processed = 0, transferredCents = 0, skipped = 0, errors = 0;
+  const skippedReasons: { affiliateId: number; code: string; reason: string }[] = [];
   for (const a of eligible) {
     const events = await db.select().from(commissionEvents).where(and(
       eq(commissionEvents.affiliateId, a.id),
@@ -702,6 +995,15 @@ export async function runMonthlyPayouts(): Promise<{ processed: number; transfer
     }
     if (!a.stripeAccountId) {
       skipped += 1;
+      skippedReasons.push({ affiliateId: a.id, code: a.code, reason: "no Stripe Connect account" });
+      continue;
+    }
+    // Tax gate: payouts are blocked until the affiliate has cleared a W-9
+    // (US) or W-8BEN (non-US). The dashboard prompts them to submit; the
+    // admin UI surfaces the skip reason here.
+    if (!a.taxClearedAt) {
+      skipped += 1;
+      skippedReasons.push({ affiliateId: a.id, code: a.code, reason: "tax form not on file" });
       continue;
     }
     try {
@@ -727,6 +1029,10 @@ export async function runMonthlyPayouts(): Promise<{ processed: number; transfer
       await refreshAffiliateAggregates(a.id);
       processed += 1;
       transferredCents += total;
+      // Payout-sent email — fire-and-forget; mailer hiccups must not roll
+      // back the transfer or affect the next affiliate in the loop.
+      sendAffiliateEmail({ kind: "payout_sent", affiliate: a, amountCents: total, periodEnd })
+        .catch(e => log(`affiliate: payout email failed for ${a.id}: ${(e as Error).message}`, "affiliate"));
     } catch (e: any) {
       errors += 1;
       await db.insert(affiliatePayouts).values({
@@ -740,7 +1046,7 @@ export async function runMonthlyPayouts(): Promise<{ processed: number; transfer
       log(`affiliate: payout failed for ${a.id}: ${e.message}`, "affiliate");
     }
   }
-  return { processed, transferredCents, skipped, errors };
+  return { processed, transferredCents, skipped, errors, skippedReasons };
 }
 
 // Lightweight scheduler: once per 24h check whether we're past the 1st of the
@@ -835,4 +1141,107 @@ export function isAffiliateAdmin(userId: string | null | undefined): boolean {
   if (!userId) return false;
   if (process.env.NODE_ENV !== "production" && userId === "dev-test-user") return true;
   return ADMIN_USERS.includes(userId);
+}
+
+// Top-10 by trailing 30d MRR generated, plus the launch funnel summary
+// (clicks → signups → first-paid → total commission). Drives the admin UI
+// growth panels.
+export interface AdminInsights {
+  windowDays: number;
+  topByMrr: {
+    affiliateId: number;
+    code: string;
+    userId: string;
+    isCoach: boolean;
+    tier: string;
+    activeReferrals: number;
+    mrrGeneratedCents: number;
+    commissionCents: number;
+  }[];
+  funnel: {
+    clicks: number;
+    signups: number;
+    paidSignups: number;
+    commissionCents: number;
+    clickToSignupPct: number;
+    signupToPaidPct: number;
+  };
+}
+
+export async function getAdminInsights(windowDays: number = 30): Promise<AdminInsights> {
+  const since = new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000);
+
+  // Top-10 by sum(basis_cents) on recurring commissions in the trailing
+  // window — that's the closest analogue to "MRR generated" for the
+  // affiliate. We also surface the affiliate's commission earned in the
+  // same window so the panel doubles as a leaderboard.
+  const topRows = await db
+    .select({
+      affiliateId: commissionEvents.affiliateId,
+      mrrGeneratedCents: sql<number>`coalesce(sum(case when ${commissionEvents.kind} = 'recurring' then ${commissionEvents.basisCents} else 0 end), 0)::int`,
+      commissionCents: sql<number>`coalesce(sum(${commissionEvents.amountCents}), 0)::int`,
+    })
+    .from(commissionEvents)
+    .where(gte(commissionEvents.createdAt, since))
+    .groupBy(commissionEvents.affiliateId)
+    .orderBy(desc(sql`coalesce(sum(case when ${commissionEvents.kind} = 'recurring' then ${commissionEvents.basisCents} else 0 end), 0)`))
+    .limit(10);
+
+  const ids = topRows.map(r => r.affiliateId);
+  const affiliateRows = ids.length
+    ? await db.select().from(affiliates).where(inArray(affiliates.id, ids))
+    : [];
+  const byId = new Map(affiliateRows.map(a => [a.id, a]));
+
+  const topByMrr = topRows
+    .map(r => {
+      const a = byId.get(r.affiliateId);
+      if (!a) return null;
+      return {
+        affiliateId: a.id,
+        code: a.code,
+        userId: a.userId,
+        isCoach: a.isCoach,
+        tier: a.tier,
+        activeReferrals: a.activeReferralCount,
+        mrrGeneratedCents: r.mrrGeneratedCents,
+        commissionCents: r.commissionCents,
+      };
+    })
+    .filter((x): x is NonNullable<typeof x> => x !== null);
+
+  // Funnel — counts in the same trailing window.
+  const [{ clicks }] = await db
+    .select({ clicks: sql<number>`count(*)::int` })
+    .from(referralClicks)
+    .where(gte(referralClicks.createdAt, since));
+  const [{ signups }] = await db
+    .select({ signups: sql<number>`count(*)::int` })
+    .from(attributedSignups)
+    .where(gte(attributedSignups.attributedAt, since));
+  const [{ paidSignups }] = await db
+    .select({ paidSignups: sql<number>`count(*)::int` })
+    .from(attributedSignups)
+    .where(and(
+      gte(attributedSignups.attributedAt, since),
+      isNotNull(attributedSignups.firstPaidAt),
+    ));
+  const [{ commissionCents }] = await db
+    .select({ commissionCents: sql<number>`coalesce(sum(${commissionEvents.amountCents}), 0)::int` })
+    .from(commissionEvents)
+    .where(gte(commissionEvents.createdAt, since));
+
+  const pct = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 1000) / 10 : 0);
+  return {
+    windowDays,
+    topByMrr,
+    funnel: {
+      clicks,
+      signups,
+      paidSignups,
+      commissionCents,
+      clickToSignupPct: pct(signups, clicks),
+      signupToPaidPct: pct(paidSignups, signups),
+    },
+  };
 }

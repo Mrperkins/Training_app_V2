@@ -8403,11 +8403,27 @@ async function registerWearableAndBillingRoutes(
     }
   });
 
+  // Public feature-flag probe — used by the SPA to gate the
+  // /affiliate-program marketing page and the /affiliate dashboard. Cached
+  // briefly client-side; safe to leave unauthenticated since the value is
+  // already inferable from the marketing surface anyway.
+  app.get("/api/affiliate/feature-flag", async (_req, res) => {
+    const aff = await import("./affiliate-service");
+    res.json({ enabled: aff.isAffiliateProgramEnabled() });
+  });
+
   // Affiliate dashboard data for the signed-in user.
   app.get("/api/affiliate/me", isAuthenticated, async (req, res) => {
     try {
-      const userId = getUserId(req);
       const aff = await import("./affiliate-service");
+      // Feature flag: when off, the dashboard is hidden behind a 404 just
+      // like the rest of the marketing surface. Admins still see it via
+      // the admin tools (which never gate on this flag).
+      const userIdEarly = getUserId(req);
+      if (!aff.isAffiliateProgramEnabled() && !aff.isAffiliateAdmin(userIdEarly)) {
+        return res.status(404).json({ error: "Not found" });
+      }
+      const userId = userIdEarly;
       // Enrollment is paid-only: affiliate rows are created exclusively by
       // the Stripe webhook paths (invoice.payment_succeeded /
       // checkout.session.completed) once the user actually pays. Visiting
@@ -8418,7 +8434,45 @@ async function registerWearableAndBillingRoutes(
         return res.json({ notEnrolled: true });
       }
       const data = await aff.getAffiliateDashboard(userId);
-      res.json(data);
+      // Surface the tax-form status alongside the dashboard payload so the
+      // UI can render the W-9/W-8BEN form section without a second round
+      // trip. The full TIN never leaves the server — only last-4.
+      const tax = aff.getAffiliateTaxStatus(existing);
+      res.json({ ...data, tax });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // Submit / update tax info. Required before payouts can be released.
+  app.post("/api/affiliate/tax", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const aff = await import("./affiliate-service");
+      if (!aff.isAffiliateProgramEnabled() && !aff.isAffiliateAdmin(userId)) {
+        return res.status(404).json({ error: "Not found" });
+      }
+      // Validate the request body with Zod so the form fields are
+      // typed end-to-end without `any` escapes. The schema mirrors the
+      // server-side TaxSubmission interface.
+      const formSchema = z.object({
+        formType: z.enum(["w9", "w8ben"]),
+        legalName: z.string().min(1).max(200),
+        address: z.string().min(1).max(500),
+        country: z.string().min(2).max(2),
+        classification: z.string().min(1).max(40),
+        taxId: z.string().max(32).optional(),
+        certified: z.literal(true, {
+          errorMap: () => ({ message: "Certification is required" }),
+        }),
+      });
+      const parsed = formSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid tax submission" });
+      }
+      const result = await aff.submitAffiliateTaxInfo(userId, parsed.data);
+      if (!result.ok) return res.status(400).json({ error: result.reason });
+      res.json({ ok: true, tax: aff.getAffiliateTaxStatus(result.affiliate) });
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }
@@ -8510,13 +8564,30 @@ async function registerWearableAndBillingRoutes(
     }
   });
 
-  // Admin-only: list all affiliates + manual payout trigger.
+  // Admin-only: list all affiliates + manual payout trigger. Each row
+  // includes a `tax` summary (cleared / form / last4) so admins can see
+  // at a glance which affiliates are payout-blocked on tax compliance.
   app.get("/api/affiliate/admin/list", isAuthenticated, async (req, res) => {
     try {
       const aff = await import("./affiliate-service");
       if (!aff.isAffiliateAdmin(getUserId(req))) return res.status(403).json({ error: "Forbidden" });
       const list = await storage.listAffiliates({ limit: 500 });
-      res.json({ affiliates: list });
+      const enriched = list.map(a => ({ ...a, tax: aff.getAffiliateTaxStatus(a) }));
+      res.json({ affiliates: enriched });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // Admin-only: Top-10 affiliates by trailing-30d MRR + acquisition funnel
+  // (clicks → signups → paid → commission $). Drives the launch panels.
+  app.get("/api/affiliate/admin/insights", isAuthenticated, async (req, res) => {
+    try {
+      const aff = await import("./affiliate-service");
+      if (!aff.isAffiliateAdmin(getUserId(req))) return res.status(403).json({ error: "Forbidden" });
+      const windowDays = Math.max(1, Math.min(365, Number(req.query.windowDays) || 30));
+      const insights = await aff.getAdminInsights(windowDays);
+      res.json(insights);
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }

@@ -1127,6 +1127,12 @@ export const AFFILIATE_REFERRED_DISCOUNT_PCT = 20;   // 20% off first 3 months
 export const AFFILIATE_REFERRED_DURATION_MONTHS = 3;
 export const AFFILIATE_PAYOUT_MIN_CENTS = 2500;      // $25 minimum payout
 
+// W-9 / W-8BEN tax form gates for payouts. We collect minimal info on file
+// so 1099 prep is sane; SSN/EIN is encrypted at rest with AES-256-GCM
+// (see server/affiliate-service.ts → encryptTaxId).
+export const AFFILIATE_TAX_FORM_TYPES = ["w9", "w8ben"] as const;
+export type AffiliateTaxFormType = typeof AFFILIATE_TAX_FORM_TYPES[number];
+
 export const affiliates = pgTable("affiliates", {
   id: serial("id").primaryKey(),
   userId: text("user_id").notNull().unique(),
@@ -1145,6 +1151,21 @@ export const affiliates = pgTable("affiliates", {
   paidCents: integer("paid_cents").notNull().default(0),
   activeReferralCount: integer("active_referral_count").notNull().default(0),
   vetted: boolean("vetted").notNull().default(false), // manual platinum bump
+  // Tax info (W-9 for US, W-8BEN for non-US). taxIdEncrypted stores the
+  // SSN/EIN/foreign TIN encrypted; never read into the API surface. Payouts
+  // are gated on `taxClearedAt` being set.
+  taxFormType: text("tax_form_type"),                 // AffiliateTaxFormType
+  taxLegalName: text("tax_legal_name"),
+  taxAddress: text("tax_address"),
+  taxCountry: text("tax_country"),                    // ISO 3166-1 alpha-2
+  taxClassification: text("tax_classification"),      // individual | sole_prop | llc | corp | partnership | foreign_individual | foreign_entity
+  taxIdEncrypted: text("tax_id_encrypted"),
+  // The W-9 / W-8BEN both require the affiliate to attest "under penalty
+  // of perjury" that the info is true. Stored as a captured timestamp
+  // (vs. boolean) so we have the legal evidence trail. Submission is
+  // rejected and `taxClearedAt` is never set unless this is captured.
+  taxCertifiedAt: timestamp("tax_certified_at"),
+  taxClearedAt: timestamp("tax_cleared_at"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });

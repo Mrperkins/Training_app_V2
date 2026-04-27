@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Link, useLocation } from "wouter";
+import { useQuery } from "@tanstack/react-query";
 import { C, Ic, Label, tint } from "@/lib/volt";
 
 export type NavItem = { label: string; href: string; icon: string; color?: string };
@@ -89,6 +90,42 @@ export function VoltSlideMenu({
     initialLocation.current = location;
   }, [location, open, onClose]);
 
+  // Surface "Affiliate Program" in the Account section when (a) the
+  // program is launched and (b) the signed-in user already has an
+  // affiliate row (i.e. they paid and were enrolled). We only fetch
+  // while the menu is open to avoid useless background traffic on every
+  // page render.
+  const affQuery = useQuery<{ notEnrolled?: boolean; affiliate?: { id: number } | null }>({
+    queryKey: ["/api/affiliate/me"],
+    enabled: open,
+    retry: false,
+    staleTime: 5 * 60 * 1000,
+  });
+  const flagQuery = useQuery<{ enabled: boolean }>({
+    queryKey: ["/api/affiliate/feature-flag"],
+    enabled: open,
+    staleTime: 60 * 1000,
+  });
+  const showAffiliate =
+    flagQuery.data?.enabled === true &&
+    !!affQuery.data &&
+    !affQuery.data.notEnrolled &&
+    !!affQuery.data.affiliate;
+
+  const renderedGroups = useMemo<NavGroup[]>(() => {
+    if (!showAffiliate) return groups;
+    return groups.map(g =>
+      g.title === "Account"
+        ? {
+            ...g,
+            items: g.items.some(i => i.href === "/affiliate")
+              ? g.items
+              : [...g.items, { label: "Affiliate Program", href: "/affiliate", icon: "trophy", color: C.volt }],
+          }
+        : g,
+    );
+  }, [groups, showAffiliate]);
+
   if (!open) return null;
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 700, display: "flex" }}>
@@ -147,7 +184,7 @@ export function VoltSlideMenu({
           </button>
         </div>
         <div style={{ flex: 1, overflowY: "auto", padding: "16px 0" }}>
-          {groups.map(group => (
+          {renderedGroups.map(group => (
             <div key={group.title} style={{ padding: "10px 20px 14px" }}>
               <Label color={C.t5} style={{ marginBottom: 10 }}>{group.title}</Label>
               <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>

@@ -107,6 +107,33 @@ A comprehensive fitness tracking app with evidence-based Powerbuilding and Funda
 4. Fundamentals Body Part Split (8 weeks, 5 days/week)
 + Custom programs via Program Builder, AI Generator, or JSON/CSV import
 
+## Affiliate Program (launch wiring)
+- Feature flag: `AFFILIATE_PROGRAM_ENABLED` env (default OFF in production,
+  ON otherwise). Public probe at `GET /api/affiliate/feature-flag`. When
+  off, `/affiliate-program`, `/affiliate`, and the related APIs return
+  404; admins on `AFFILIATE_ADMIN_USERS` always retain access.
+- Tax compliance: affiliates must submit a W-9 (US) or W-8BEN (non-US)
+  before payouts release. Stored in `affiliates.tax_*` columns; TIN is
+  AES-256-GCM encrypted at rest with `AFFILIATE_TAX_ENCRYPTION_KEY`,
+  only the last 4 are surfaced. `runMonthlyPayouts` skips uncleared
+  affiliates with reason `tax form not on file`.
+- Transactional emails (Resend; previews logged when no key): welcome on
+  enrollment, first-commission on the first paid commission, payout-sent
+  on each successful Stripe Connect transfer.
+- Discoverable nav: athlete + coach slide menus inject "Affiliate
+  Program" into the Account section when the user has an enrolled
+  affiliate row and the flag is on.
+- Admin Top-10 + funnel: `GET /api/affiliate/admin/insights` powers two
+  panels in `/affiliate/admin` — a 30d acquisition funnel
+  (clicks→signups→paid→commission $) and a Top-10 leaderboard ranked by
+  trailing-window MRR generated.
+- Key files: `server/affiliate-service.ts` (flag, tax, emails, insights,
+  payout gating), `server/routes.ts` (`/api/affiliate/feature-flag`,
+  `/tax`, `/admin/insights`), `client/src/pages/affiliate.tsx` (TaxFormSection),
+  `client/src/pages/affiliate-admin.tsx` (Top-10 + funnel panels),
+  `client/src/components/volt-client-shell.tsx` + `coach-slide-menu.tsx`
+  (conditional nav entry).
+
 ## User Preferences
 - Dark-themed, premium aesthetic for gym use
 - Large touch targets for mobile gym use

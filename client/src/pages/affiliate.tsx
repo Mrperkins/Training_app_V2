@@ -1,5 +1,6 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import NotFound from "@/pages/not-found";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { C, Ic, Label, Num } from "@/lib/volt";
@@ -20,6 +21,20 @@ interface Affiliate {
   activeReferralCount: number;
   vetted: boolean;
 }
+
+interface TaxStatus {
+  cleared: boolean;
+  certified: boolean;
+  formType: "w9" | "w8ben" | null;
+  legalName: string | null;
+  country: string | null;
+  classification: string | null;
+  taxIdLast4: string | null;
+  clearedAt: string | null;
+  certifiedAt: string | null;
+}
+
+type TaxFormType = "w9" | "w8ben";
 
 interface CommissionEvent {
   id: number;
@@ -59,6 +74,7 @@ interface DashboardData {
   subAffiliates: Affiliate[];
   recentCommissions: CommissionEvent[];
   payouts: AffiliatePayout[];
+  tax?: TaxStatus;
 }
 
 const card = {
@@ -125,7 +141,7 @@ export default function AffiliatePage() {
   const { toast } = useToast();
   const [copied, setCopied] = useState(false);
 
-  const dashQuery = useQuery<DashboardData>({ queryKey: ["/api/affiliate/me"] });
+  const dashQuery = useQuery<DashboardData>({ queryKey: ["/api/affiliate/me"], retry: false });
 
   const connect = useMutation({
     mutationFn: async () => {
@@ -149,6 +165,12 @@ export default function AffiliatePage() {
       toast({ title: "Synced" });
     },
   });
+
+  // Feature-flag off → /api/affiliate/me returns 404. Render the canonical
+  // not-found page so the URL behaves identically to a typo.
+  if (dashQuery.error && /404/.test((dashQuery.error as Error).message || "")) {
+    return <NotFound />;
+  }
 
   if (dashQuery.isLoading) {
     return (
@@ -303,6 +325,11 @@ export default function AffiliatePage() {
           {a.payoutsEnabled ? (
             <div style={{ marginTop: 8 }}>
               <div style={{ color: C.emerald }}>Stripe Connect ready. Payouts run on the 1st of each month for balances ≥ $25.</div>
+              {!data.tax?.cleared && (
+                <div data-testid="text-tax-required-payouts" style={{ marginTop: 8, color: C.amber, fontSize: 13 }}>
+                  Tax form on file is required before payouts release. Complete the W-9 / W-8BEN below.
+                </div>
+              )}
               <button data-testid="button-sync-connect" style={{ ...ghostBtn, marginTop: 12 }} onClick={() => sync.mutate()}>
                 Refresh status
               </button>
@@ -326,6 +353,10 @@ export default function AffiliatePage() {
             </div>
           )}
         </div>
+
+        {/* Tax info (W-9 / W-8BEN) */}
+        <TaxFormSection tax={data.tax || null} />
+
 
         {/* Sub-affiliates */}
         {data.subAffiliates.length > 0 && (
@@ -408,6 +439,201 @@ function Metric({ label, value, testId, highlight }: { label: string; value: str
       <div style={{ marginTop: 6, fontSize: 24, fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, color: highlight ? C.volt : C.t1 }}>
         {value}
       </div>
+    </div>
+  );
+}
+
+const fieldStyle: React.CSSProperties = {
+  background: C.ink3,
+  border: `1px solid ${C.seam}`,
+  color: C.t1,
+  padding: "8px 10px",
+  borderRadius: 6,
+  fontFamily: "'DM Sans',sans-serif",
+  fontSize: 13,
+  width: "100%",
+  outline: "none",
+};
+
+function TaxFormSection({ tax }: { tax: TaxStatus | null }) {
+  const { toast } = useToast();
+  // We pre-fill from server status (which only exposes country / legalName /
+  // last4) but always require the operator to re-enter the full TIN on
+  // resubmission — the encrypted value is never round-tripped to the
+  // client.
+  const [country, setCountry] = useState<string>(tax?.country || "US");
+  const [formType, setFormType] = useState<TaxFormType>(tax?.formType || (country === "US" ? "w9" : "w8ben"));
+  const [legalName, setLegalName] = useState<string>(tax?.legalName || "");
+  const [address, setAddress] = useState<string>("");
+  const [classification, setClassification] = useState<string>(tax?.classification || "individual");
+  const [taxId, setTaxId] = useState<string>("");
+  const [certified, setCertified] = useState<boolean>(false);
+  const [open, setOpen] = useState<boolean>(!tax?.cleared);
+
+  // Keep formType in sync with country selection (US ⇒ W-9, otherwise
+  // W-8BEN). Operators can still flip manually if they have a US TIN
+  // while filing as a non-US person, but the default is the right call
+  // 99% of the time and prevents most submission errors.
+  useEffect(() => {
+    setFormType(country === "US" ? "w9" : "w8ben");
+  }, [country]);
+
+  const submit = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/affiliate/tax", {
+        formType, legalName, address, country, classification, taxId,
+        certified,
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/affiliate/me"] });
+      setTaxId("");
+      setCertified(false);
+      setOpen(false);
+      toast({ title: "Tax info saved", description: "Payouts can now be processed." });
+    },
+    onError: (e: Error) => toast({ title: "Tax info rejected", description: e.message, variant: "destructive" }),
+  });
+
+  return (
+    <div style={{ ...card, marginBottom: 16 }} data-testid="section-tax-form">
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <Label>TAX INFO</Label>
+        <span
+          data-testid="text-tax-status"
+          style={{
+            fontSize: 11,
+            letterSpacing: "0.08em",
+            textTransform: "uppercase",
+            color: tax?.cleared ? C.emerald : C.amber,
+            fontFamily: "'Rajdhani',sans-serif",
+            fontWeight: 700,
+          }}
+        >
+          {tax?.cleared ? "On file" : "Required for payouts"}
+        </span>
+      </div>
+
+      {tax?.cleared && !open ? (
+        <div style={{ marginTop: 10, color: C.t2, fontSize: 13 }}>
+          {tax.formType === "w9" ? "W-9" : "W-8BEN"} on file for{" "}
+          <span style={{ color: C.t1 }}>{tax.legalName}</span> ({tax.country})
+          {tax.taxIdLast4 ? <> · TIN ending in <span style={{ color: C.t1 }}>{tax.taxIdLast4}</span></> : null}.
+          <button
+            data-testid="button-tax-edit"
+            style={{ ...ghostBtn, marginLeft: 12 }}
+            onClick={() => setOpen(true)}
+          >
+            Update
+          </button>
+        </div>
+      ) : (
+        <div style={{ marginTop: 12, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+          <div style={{ gridColumn: "1 / -1", color: C.t3, fontSize: 12 }}>
+            U.S. persons file a <strong style={{ color: C.t1 }}>W-9</strong>. Everyone else files a{" "}
+            <strong style={{ color: C.t1 }}>W-8BEN</strong>. We never store or transmit your full taxpayer ID — it's encrypted at rest and only the last 4 digits are kept for reference.
+          </div>
+
+          <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <span style={{ fontSize: 11, color: C.t4, textTransform: "uppercase", letterSpacing: "0.06em" }}>Country</span>
+            <input data-testid="input-tax-country" style={fieldStyle} value={country} onChange={e => setCountry(e.target.value.toUpperCase().slice(0, 2))} maxLength={2} placeholder="US" />
+          </label>
+
+          <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <span style={{ fontSize: 11, color: C.t4, textTransform: "uppercase", letterSpacing: "0.06em" }}>Form</span>
+            <select
+              data-testid="select-tax-form"
+              style={fieldStyle}
+              value={formType}
+              onChange={e => setFormType(e.target.value === "w8ben" ? "w8ben" : "w9")}
+            >
+              <option value="w9">W-9 (US person)</option>
+              <option value="w8ben">W-8BEN (non-US)</option>
+            </select>
+          </label>
+
+          <label style={{ display: "flex", flexDirection: "column", gap: 4, gridColumn: "1 / -1" }}>
+            <span style={{ fontSize: 11, color: C.t4, textTransform: "uppercase", letterSpacing: "0.06em" }}>Legal name</span>
+            <input data-testid="input-tax-legalname" style={fieldStyle} value={legalName} onChange={e => setLegalName(e.target.value)} placeholder="As shown on your tax return" />
+          </label>
+
+          <label style={{ display: "flex", flexDirection: "column", gap: 4, gridColumn: "1 / -1" }}>
+            <span style={{ fontSize: 11, color: C.t4, textTransform: "uppercase", letterSpacing: "0.06em" }}>Address</span>
+            <input data-testid="input-tax-address" style={fieldStyle} value={address} onChange={e => setAddress(e.target.value)} placeholder="Street, city, region, postal code" />
+          </label>
+
+          <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <span style={{ fontSize: 11, color: C.t4, textTransform: "uppercase", letterSpacing: "0.06em" }}>Tax classification</span>
+            <select data-testid="select-tax-classification" style={fieldStyle} value={classification} onChange={e => setClassification(e.target.value)}>
+              <option value="individual">Individual / Sole proprietor</option>
+              <option value="llc">LLC</option>
+              <option value="ccorp">C-Corporation</option>
+              <option value="scorp">S-Corporation</option>
+              <option value="partnership">Partnership</option>
+              <option value="other">Other</option>
+            </select>
+          </label>
+
+          <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <span style={{ fontSize: 11, color: C.t4, textTransform: "uppercase", letterSpacing: "0.06em" }}>
+              {formType === "w9" ? "SSN / EIN" : "Foreign TIN (optional)"}
+            </span>
+            <input
+              data-testid="input-tax-tin"
+              style={fieldStyle}
+              value={taxId}
+              onChange={e => setTaxId(e.target.value)}
+              placeholder={formType === "w9" ? "9-digit number" : "Local tax identifier"}
+              type="password"
+              autoComplete="off"
+            />
+          </label>
+
+          <label
+            style={{
+              gridColumn: "1 / -1",
+              display: "flex",
+              gap: 8,
+              alignItems: "flex-start",
+              fontSize: 12,
+              color: C.t2,
+              lineHeight: 1.4,
+              marginTop: 4,
+            }}
+          >
+            <input
+              data-testid="checkbox-tax-certify"
+              type="checkbox"
+              checked={certified}
+              onChange={e => setCertified(e.target.checked)}
+              style={{ marginTop: 2 }}
+            />
+            <span>
+              Under penalties of perjury, I certify that the information above is true, correct, and complete, and that I am the person named on this form
+              {formType === "w9"
+                ? " (or am authorized to sign for that person), and the taxpayer ID shown is correct."
+                : ", I am the beneficial owner of the income to which this form relates, and I am not a U.S. person."}
+            </span>
+          </label>
+
+          <div style={{ gridColumn: "1 / -1", display: "flex", gap: 8, marginTop: 4 }}>
+            <button
+              data-testid="button-tax-submit"
+              style={voltCta}
+              onClick={() => submit.mutate()}
+              disabled={submit.isPending || !legalName || !address || !country || !certified}
+            >
+              {submit.isPending ? "Saving…" : "Save tax info"}
+            </button>
+            {tax?.cleared && (
+              <button data-testid="button-tax-cancel" style={ghostBtn} onClick={() => { setOpen(false); setTaxId(""); setCertified(false); }}>
+                Cancel
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

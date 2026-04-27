@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { useLocation } from "wouter";
+import { useQuery } from "@tanstack/react-query";
 import iphoneMockupSrc from "@assets/iphone_mockup.png";
 
 const useScrollY = () => {
@@ -574,6 +575,15 @@ export default function Landing() {
   const [, setLocation] = useLocation();
   const goAuth = () => setLocation("/login-choice");
 
+  // Hide affiliate-program promotion (header link, teaser section, footer
+  // link) until the launch flag flips on. Fail-closed while loading so we
+  // never flash the link before the flag resolves.
+  const { data: affFlag, isSuccess: affFlagLoaded } = useQuery<{ enabled: boolean }>({
+    queryKey: ["/api/affiliate/feature-flag"],
+    staleTime: 60 * 1000,
+  });
+  const affiliateVisible = affFlagLoaded && affFlag?.enabled === true;
+
   const handleJoin = async () => {
     const trimmed = emailCTA.trim();
     if (!trimmed) { setEmailError("Please enter your email."); return; }
@@ -679,7 +689,9 @@ export default function Landing() {
             {["Features", "Pathways", "Pricing"].map(l => (
               <a key={l} href={`#${l.toLowerCase()}`} className="na" style={{ color: "#444", fontSize: 13, fontWeight: 500 }}>{l}</a>
             ))}
-            <a href="/affiliate-program" className="na" style={{ color: "#444", fontSize: 13, fontWeight: 500 }}>Affiliate</a>
+            {affiliateVisible && (
+              <a href="/affiliate-program" className="na" style={{ color: "#444", fontSize: 13, fontWeight: 500 }}>Affiliate</a>
+            )}
           </div>
           <div style={{ display: "flex", gap: 8 }}>
             <button data-testid="button-nav-login" onClick={goAuth} className="gb" style={{ background: "none", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 7, padding: "7px 14px", color: "#666", fontSize: 13, fontWeight: 500 }}>Log in</button>
@@ -913,26 +925,28 @@ export default function Landing() {
         </div>
       </section>
 
-      {/* AFFILIATE TEASER */}
-      <section style={{ padding: "80px 28px", borderTop: "1px solid rgba(255,255,255,0.05)", background: "linear-gradient(180deg,#000,#040300)" }}>
-        <div style={{ maxWidth: 1100, margin: "0 auto" }}>
-          <Reveal>
-            <div style={{ textAlign: "center" }}>
-              <div style={{ color: "rgba(200,255,0,0.45)", fontSize: 10, fontWeight: 600, letterSpacing: 3, textTransform: "uppercase", marginBottom: 12 }}>Affiliate Program</div>
-              <h2 style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: "clamp(36px,7vw,72px)", fontWeight: 700, letterSpacing: -1.5, lineHeight: 0.88, marginBottom: 14 }}>
-                REFER ONCE.<br /><span className="vt">EARN FOREVER.</span>
-              </h2>
-              <p style={{ color: "rgba(255,255,255,0.34)", fontSize: 16, maxWidth: 440, margin: "0 auto 28px", lineHeight: 1.65 }}>
-                30% recurring commission on every subscription — for the life of their account. No minimums. No caps. Free to join.
-              </p>
-              <a href="/affiliate-program" className="vb" style={{ display: "inline-flex", alignItems: "center", gap: 9, background: "#C8FF00", border: "none", borderRadius: 8, padding: "13px 26px", color: "#000", fontFamily: "'Rajdhani',sans-serif", fontSize: 14, fontWeight: 700, letterSpacing: 1.5, textDecoration: "none" }}>
-                <Ic d={BOLT} w={13} h={13} col="#000" fill="#000" sw={0} />
-                SEE COMMISSION TIERS &amp; APPLY
-              </a>
-            </div>
-          </Reveal>
-        </div>
-      </section>
+      {/* AFFILIATE TEASER — gated by AFFILIATE_PROGRAM_ENABLED */}
+      {affiliateVisible && (
+        <section style={{ padding: "80px 28px", borderTop: "1px solid rgba(255,255,255,0.05)", background: "linear-gradient(180deg,#000,#040300)" }}>
+          <div style={{ maxWidth: 1100, margin: "0 auto" }}>
+            <Reveal>
+              <div style={{ textAlign: "center" }}>
+                <div style={{ color: "rgba(200,255,0,0.45)", fontSize: 10, fontWeight: 600, letterSpacing: 3, textTransform: "uppercase", marginBottom: 12 }}>Affiliate Program</div>
+                <h2 style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: "clamp(36px,7vw,72px)", fontWeight: 700, letterSpacing: -1.5, lineHeight: 0.88, marginBottom: 14 }}>
+                  REFER ONCE.<br /><span className="vt">EARN FOREVER.</span>
+                </h2>
+                <p style={{ color: "rgba(255,255,255,0.34)", fontSize: 16, maxWidth: 440, margin: "0 auto 28px", lineHeight: 1.65 }}>
+                  30% recurring commission on every subscription — for the life of their account. No minimums. No caps. Free to join.
+                </p>
+                <a href="/affiliate-program" className="vb" style={{ display: "inline-flex", alignItems: "center", gap: 9, background: "#C8FF00", border: "none", borderRadius: 8, padding: "13px 26px", color: "#000", fontFamily: "'Rajdhani',sans-serif", fontSize: 14, fontWeight: 700, letterSpacing: 1.5, textDecoration: "none" }}>
+                  <Ic d={BOLT} w={13} h={13} col="#000" fill="#000" sw={0} />
+                  SEE COMMISSION TIERS &amp; APPLY
+                </a>
+              </div>
+            </Reveal>
+          </div>
+        </section>
+      )}
 
       {/* FINAL CTA */}
       <section style={{ position: "relative", padding: "100px 28px", textAlign: "center", borderTop: "1px solid rgba(255,255,255,0.05)", overflow: "hidden" }}>
@@ -995,7 +1009,9 @@ export default function Landing() {
             {["Privacy", "Terms", "Support"].map(l => (
               <a key={l} href="#" className="na" style={{ color: "rgba(255,255,255,0.2)", fontSize: 13 }}>{l}</a>
             ))}
-            <a href="/affiliate-program" className="na" style={{ color: "rgba(255,255,255,0.2)", fontSize: 13 }}>Affiliate Program</a>
+            {affiliateVisible && (
+              <a href="/affiliate-program" className="na" style={{ color: "rgba(255,255,255,0.2)", fontSize: 13 }}>Affiliate Program</a>
+            )}
           </div>
           <div style={{ color: "rgba(255,255,255,0.14)", fontSize: 12 }}>© 2026 VOLT AI. All rights reserved.</div>
         </div>
