@@ -415,7 +415,7 @@ export default function AffiliateProgramPage() {
                     <button
                       data-testid="button-aff-go-to-dashboard"
                       className="avb"
-                      onClick={() => setLocation("/affiliate")}
+                      onClick={() => { window.location.href = "/affiliate"; }}
                       style={{ background: "#C8FF00", border: "none", borderRadius: 7, padding: "12px 24px", color: "#000", fontFamily: "'Rajdhani',sans-serif", fontSize: 13, fontWeight: 700, letterSpacing: 1.5 }}
                     >
                       OPEN DASHBOARD
