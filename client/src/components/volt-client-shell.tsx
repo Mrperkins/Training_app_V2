@@ -8,7 +8,9 @@ export type NavGroup = { title: string; items: NavItem[] };
 
 // Trimmed side-menu for affiliate-only accounts (no fitness app access).
 // They land on /affiliate after sign-up/login and only need the surfaces
-// that are useful to a non-athlete partner.
+// that are useful to a non-athlete partner: their dashboard, their
+// profile, and a way to sign out. (Logout is rendered as a footer item
+// inside VoltSlideMenu itself, not as a nav entry.)
 export const AFFILIATE_NAV_GROUPS: NavGroup[] = [
   {
     title: "Earn",
@@ -20,7 +22,6 @@ export const AFFILIATE_NAV_GROUPS: NavGroup[] = [
     title: "Account",
     items: [
       { label: "Profile", href: "/profile", icon: "person" },
-      { label: "Pricing", href: "/pricing", icon: "bolt" },
     ],
   },
 ];
