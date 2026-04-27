@@ -736,6 +736,22 @@ export default function Dashboard() {
                         }}>
                           {ex.name}
                         </div>
+                        {/* Original lift label — only renders when swapped and
+                            the original library entry differs in name from the
+                            current lift, so un-swapped cards reserve no space
+                            and the subtitle never echoes the active name. */}
+                        {ex.isSwapped && originalEx && originalEx.name !== ex.name && (
+                          <div
+                            data-testid={`text-swapped-from-${ex.id}`}
+                            style={{
+                              fontSize: 10, color: "rgba(255,255,255,.5)",
+                              marginTop: 2, fontWeight: 500, fontStyle: "italic",
+                              overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+                            }}
+                          >
+                            Swapped from {originalEx.name}
+                          </div>
+                        )}
                         <div style={{ fontSize: 12, color: "rgba(255,255,255,.55)", marginTop: 3, fontWeight: 500 }}>
                           {ex.sets} × {reps}
                         </div>
