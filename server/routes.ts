@@ -9735,9 +9735,11 @@ async function registerWearableAndBillingRoutes(
   // the public /affiliate-program page. Creates a user record (email +
   // password), tags the profile role as "affiliate" so the post-login
   // routing sends them straight to /affiliate, runs the standard affiliate
-  // enrollment, and signs the session in. The pitch text is captured into
-  // the affiliate row's notes field for ops review but does not block
-  // approval — auto-enrollment matches today's behavior for app users.
+  // enrollment, and signs the session in. The optional `pitch` field is
+  // accepted by the schema (so the form submits without a 400) but is
+  // intentionally not persisted — auto-enrollment matches today's
+  // behavior for app users and we don't currently expose a notes column
+  // for ops review.
   app.post("/api/affiliate/signup", async (req: any, res) => {
     try {
       const aff = await import("./affiliate-service");
