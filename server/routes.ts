@@ -337,6 +337,25 @@ export async function registerRoutes(
     console.error("[migration] coach_pricing_backfill_v1 failed:", e instanceof Error ? e.message : e);
   }
 
+  // ── Affiliate v2 column ensures ────────────────────────────────────────────
+  // The v2 portal added sub-ID tracking on click + signup ledgers and
+  // Stripe transfer / failure receipts on payouts. These columns ship via
+  // shared/schema.ts but `db:push` is not part of the deploy pipeline, so
+  // we ensure them idempotently at boot before any /api/affiliate route
+  // is registered. Each statement is `IF NOT EXISTS` so re-runs are safe.
+  try {
+    await db.execute(sql`ALTER TABLE referral_clicks ADD COLUMN IF NOT EXISTS sub_id TEXT`);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS referral_clicks_sub_id_idx ON referral_clicks (sub_id)`);
+    await db.execute(sql`ALTER TABLE attributed_signups ADD COLUMN IF NOT EXISTS sub_id TEXT`);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS attributed_signups_sub_id_idx ON attributed_signups (sub_id)`);
+    await db.execute(sql`ALTER TABLE affiliate_payouts ADD COLUMN IF NOT EXISTS stripe_transfer_id TEXT`);
+    await db.execute(sql`ALTER TABLE affiliate_payouts ADD COLUMN IF NOT EXISTS failure_reason TEXT`);
+    console.log("[migration] affiliate v2 columns ensured (sub_id, stripe_transfer_id, failure_reason)");
+  } catch (e: unknown) {
+    console.error("[migration] affiliate v2 columns FAILED:", e instanceof Error ? e.message : e);
+    throw e;
+  }
+
   if (process.env.NODE_ENV === "development") {
     app.post("/api/dev/toggle-role", async (_req, res) => {
       const profile = await storage.getUserProfile(DEV_USER_ID);
@@ -9927,7 +9946,7 @@ async function registerWearableAndBillingRoutes(
       const aff = await import("./affiliate-service");
       const a = await storage.getAffiliateByUserId(userId);
       if (!a) return res.status(400).json({ error: "Affiliate row not initialized" });
-      const user = await storage.getUser(userId);
+      const user = await authStorage.getUser(userId);
       // Optional landing-page application fields. Persisted as a lead row so
       // the team has the applicant's name + pitch alongside the Stripe
       // onboarding flow. Errors here never block onboarding.
