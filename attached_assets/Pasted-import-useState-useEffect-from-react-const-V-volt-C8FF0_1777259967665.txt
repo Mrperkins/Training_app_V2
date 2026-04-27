@@ -1,0 +1,514 @@
+import { useState, useEffect } from “react”;
+
+const V = {
+volt:”#C8FF00”, bg:”#090909”, card:”#111”,
+border:”#1e1e1e”, white:”#fff”, muted:”#666”,
+dim:”#333”, red:”#FF453A”, orange:”#FF9F0A”,
+blue:”#0A84FF”, green:”#30D158”,
+display:”‘Bebas Neue’,‘Anton’,sans-serif”,
+sans:”‘DM Sans’,‘Helvetica Neue’,sans-serif”,
+};
+
+/* ── SVG SILHOUETTES ── */
+const Silhouette = ({ type }) => {
+const configs = {
+bench: {
+grad: [”#1a1500”,”#2a2000”,”#0d0d00”],
+accent: V.volt,
+svg: (
+<g fill="none" stroke="rgba(200,255,0,0.18)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+{/* bench */}
+<rect x="30" y="115" width="140" height="10" rx="4" fill="rgba(200,255,0,0.08)" stroke="rgba(200,255,0,0.15)"/>
+<rect x="35" y="125" width="6" height="25" rx="3" fill="rgba(200,255,0,0.08)"/>
+<rect x="159" y="125" width="6" height="25" rx="3" fill="rgba(200,255,0,0.08)"/>
+{/* body lying */}
+<ellipse cx="100" cy="110" rx="12" ry="12" fill="rgba(200,255,0,0.12)" stroke="rgba(200,255,0,0.25)"/>
+<line x1="100" y1="122" x2="100" y2="158" strokeWidth="3"/>
+{/* arms up holding bar */}
+<line x1="100" y1="135" x2="68" y2="90" strokeWidth="3"/>
+<line x1="100" y1="135" x2="132" y2="90" strokeWidth="3"/>
+{/* barbell */}
+<line x1="50" y1="88" x2="150" y2="88" strokeWidth="4" stroke="rgba(200,255,0,0.3)"/>
+<rect x="48" y="80" width="8" height="16" rx="2" fill="rgba(200,255,0,0.2)"/>
+<rect x="144" y="80" width="8" height="16" rx="2" fill="rgba(200,255,0,0.2)"/>
+{/* legs */}
+<line x1="100" y1="158" x2="82" y2="175" strokeWidth="3"/>
+<line x1="100" y1="158" x2="118" y2="175" strokeWidth="3"/>
+<line x1="82" y1="175" x2="78" y2="195" strokeWidth="2.5"/>
+<line x1="118" y1="175" x2="122" y2="195" strokeWidth="2.5"/>
+</g>
+)
+},
+row: {
+grad: [”#001018”,”#001a28”,”#000d12”],
+accent: V.blue,
+svg: (
+<g fill="none" stroke="rgba(10,132,255,0.2)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+{/* torso bent over */}
+<ellipse cx="115" cy="85" rx="11" ry="11" fill="rgba(10,132,255,0.1)" stroke="rgba(10,132,255,0.3)"/>
+<line x1="115" y1="96" x2="85" y2="130" strokeWidth="3.5"/>
+{/* arms pulling bar */}
+<line x1="92" y1="112" x2="72" y2="100" strokeWidth="3"/>
+<line x1="92" y1="112" x2="140" y2="145" strokeWidth="3"/>
+{/* barbell */}
+<line x1="42" y1="98" x2="80" y2="115" strokeWidth="4" stroke="rgba(10,132,255,0.3)"/>
+<rect x="36" y="92" width="10" height="12" rx="2" fill="rgba(10,132,255,0.2)" transform="rotate(-25 36 92)"/>
+{/* legs */}
+<line x1="85" y1="130" x2="78" y2="170" strokeWidth="3"/>
+<line x1="85" y1="130" x2="100" y2="165" strokeWidth="3"/>
+<line x1="78" y1="170" x2="72" y2="195" strokeWidth="2.5"/>
+<line x1="100" y1="165" x2="105" y2="195" strokeWidth="2.5"/>
+{/* floor */}
+<line x1="40" y1="197" x2="160" y2="197" strokeWidth="1.5" stroke="rgba(10,132,255,0.12)"/>
+</g>
+)
+},
+squat: {
+grad: [”#160018”,”#1e0022”,”#0d000f”],
+accent: “#BF5AF2”,
+svg: (
+<g fill="none" stroke="rgba(191,90,242,0.2)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+{/* head */}
+<ellipse cx="100" cy="68" rx="11" ry="11" fill="rgba(191,90,242,0.1)" stroke="rgba(191,90,242,0.3)"/>
+{/* barbell on back */}
+<line x1="52" y1="88" x2="148" y2="88" strokeWidth="4" stroke="rgba(191,90,242,0.3)"/>
+<rect x="46" y="80" width="9" height="16" rx="2" fill="rgba(191,90,242,0.2)"/>
+<rect x="145" y="80" width="9" height="16" rx="2" fill="rgba(191,90,242,0.2)"/>
+{/* torso */}
+<line x1="100" y1="79" x2="100" y2="128" strokeWidth="3.5"/>
+{/* arms gripping bar */}
+<line x1="100" y1="100" x2="70" y2="90" strokeWidth="2.5"/>
+<line x1="100" y1="100" x2="130" y2="90" strokeWidth="2.5"/>
+{/* thighs - squat position */}
+<line x1="100" y1="128" x2="68" y2="155" strokeWidth="3.5"/>
+<line x1="100" y1="128" x2="132" y2="155" strokeWidth="3.5"/>
+{/* lower legs */}
+<line x1="68" y1="155" x2="62" y2="195" strokeWidth="3"/>
+<line x1="132" y1="155" x2="138" y2="195" strokeWidth="3"/>
+{/* feet */}
+<line x1="55" y1="195" x2="72" y2="195" strokeWidth="2.5"/>
+<line x1="128" y1="195" x2="145" y2="195" strokeWidth="2.5"/>
+{/* floor */}
+<line x1="40" y1="198" x2="160" y2="198" strokeWidth="1.5" stroke="rgba(191,90,242,0.12)"/>
+</g>
+)
+},
+pullup: {
+grad: [”#001a08”,”#002810”,”#000d04”],
+accent: V.green,
+svg: (
+<g fill="none" stroke="rgba(48,209,88,0.18)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+{/* bar */}
+<line x1="45" y1="50" x2="155" y2="50" strokeWidth="5" stroke="rgba(48,209,88,0.3)"/>
+<line x1="45" y1="40" x2="45" y2="60" strokeWidth="3" stroke="rgba(48,209,88,0.2)"/>
+<line x1="155" y1="40" x2="155" y2="60" strokeWidth="3" stroke="rgba(48,209,88,0.2)"/>
+{/* head up near bar */}
+<ellipse cx="100" cy="72" rx="11" ry="11" fill="rgba(48,209,88,0.1)" stroke="rgba(48,209,88,0.3)"/>
+{/* arms up */}
+<line x1="100" y1="61" x2="74" y2="51" strokeWidth="2.5"/>
+<line x1="100" y1="61" x2="126" y2="51" strokeWidth="2.5"/>
+{/* torso */}
+<line x1="100" y1="83" x2="100" y2="138" strokeWidth="3.5"/>
+{/* legs hanging - slight bend */}
+<line x1="100" y1="138" x2="88" y2="168" strokeWidth="3"/>
+<line x1="100" y1="138" x2="112" y2="168" strokeWidth="3"/>
+<line x1="88" y1="168" x2="84" y2="195" strokeWidth="2.5"/>
+<line x1="112" y1="168" x2="116" y2="195" strokeWidth="2.5"/>
+</g>
+)
+},
+ohp: {
+grad: [”#150a00”,”#1e1000”,”#0d0700”],
+accent: V.orange,
+svg: (
+<g fill="none" stroke="rgba(255,159,10,0.18)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+{/* head */}
+<ellipse cx="100" cy="68" rx="11" ry="11" fill="rgba(255,159,10,0.1)" stroke="rgba(255,159,10,0.3)"/>
+{/* arms fully overhead */}
+<line x1="100" y1="79" x2="72" y2="55" strokeWidth="3"/>
+<line x1="100" y1="79" x2="128" y2="55" strokeWidth="3"/>
+{/* barbell overhead */}
+<line x1="52" y1="52" x2="148" y2="52" strokeWidth="4" stroke="rgba(255,159,10,0.3)"/>
+<rect x="46" y="44" width="9" height="16" rx="2" fill="rgba(255,159,10,0.2)"/>
+<rect x="145" y="44" width="9" height="16" rx="2" fill="rgba(255,159,10,0.2)"/>
+{/* torso */}
+<line x1="100" y1="79" x2="100" y2="145" strokeWidth="3.5"/>
+{/* legs standing */}
+<line x1="100" y1="145" x2="85" y2="195" strokeWidth="3"/>
+<line x1="100" y1="145" x2="115" y2="195" strokeWidth="3"/>
+{/* feet */}
+<line x1="78" y1="195" x2="92" y2="195" strokeWidth="2.5"/>
+<line x1="108" y1="195" x2="122" y2="195" strokeWidth="2.5"/>
+{/* floor */}
+<line x1="40" y1="198" x2="160" y2="198" strokeWidth="1.5" stroke="rgba(255,159,10,0.12)"/>
+</g>
+)
+},
+};
+
+const cfg = configs[type] || configs.bench;
+return (
+<div style={{ position:“absolute”, inset:0 }}>
+{/* gradient bg */}
+<div style={{
+position:“absolute”, inset:0,
+background:`radial-gradient(ellipse at 60% 40%, ${cfg.grad[1]} 0%, ${cfg.grad[0]} 50%, ${cfg.grad[2]} 100%)`,
+}}/>
+{/* grid texture */}
+<svg style={{ position:“absolute”, inset:0, opacity:0.06 }} width=“100%” height=“100%”>
+<defs>
+<pattern id={`g-${type}`} width=“20” height=“20” patternUnits=“userSpaceOnUse”>
+<path d="M20 0L0 0 0 20" fill="none" stroke={cfg.accent} strokeWidth="0.5"/>
+</pattern>
+</defs>
+<rect width=“100%” height=“100%” fill={`url(#g-${type})`}/>
+</svg>
+{/* silhouette */}
+<svg style={{ position:“absolute”, inset:0 }} width=“100%” height=“100%” viewBox=“0 0 200 220”>
+{cfg.svg}
+</svg>
+{/* bottom fade */}
+<div style={{
+position:“absolute”, inset:0,
+background:“linear-gradient(180deg, transparent 30%, rgba(9,9,9,0.85) 100%)”,
+}}/>
+</div>
+);
+};
+
+/* ── DATA ── */
+const WEEK = [
+{d:“Su”,n:26,s:“rest”},{d:“Mo”,n:27,s:“today”},{d:“Tu”,n:28,s:“on”},
+{d:“We”,n:29,s:“on”},{d:“Th”,n:30,s:“rest”},{d:“Fr”,n:1,s:“on”},{d:“Sa”,n:2,s:“deload”},
+];
+const EXERCISES = [
+{name:“Bench Press”,  muscle:“Chest”,     sub:“3 × 8-10 · 185 lb”, type:“bench”,  accent:V.volt},
+{name:“Barbell Row”,  muscle:“Back”,      sub:“3 × 8-10 · 155 lb”, type:“row”,    accent:V.blue},
+{name:“Back Squat”,   muscle:“Quads”,     sub:“3 × 6-8  · 225 lb”, type:“squat”,  accent:”#BF5AF2”},
+{name:“Pull-ups”,     muscle:“Lats”,      sub:“3 × max  · BW”,     type:“pullup”, accent:V.green},
+{name:“Overhead Press”,muscle:“Shoulders”,sub:“3 × 8-10 · 115 lb”, type:“ohp”,    accent:V.orange},
+];
+
+/* ── ICONS ── */
+const Ico = ({d,size=22,color=V.muted,sw=1.8}) => (
+<svg width={size} height={size} viewBox="0 0 24 24" fill="none"
+stroke={color} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">
+<path d={d}/>
+</svg>
+);
+const I = {
+home:“M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M9 22V12h6v10”,
+dumb:“M6 4v4M6 14v4M4 8h4M4 14h4M18 4v4M18 14v4M16 8h4M16 14h4M10 12h4”,
+book:“M4 19.5A2.5 2.5 0 0 1 6.5 17H20 M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z”,
+chart:“M22 12h-4l-3 9L9 3l-3 9H2”,
+user:“M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z”,
+swap:“M7 16V4m0 0L3 8m4-4l4 4 M17 8v12m0 0l4-4m-4 4l-4-4”,
+bolt:“M13 2L3 14h9l-1 8 10-12h-9l1-8z”,
+};
+
+/* ── READINESS RING ── */
+function Ring({value=42}) {
+const r=28, circ=2*Math.PI*r;
+const c = value<40 ? V.red : value<65 ? V.orange : V.green;
+const fill=(value/100)*circ*.75;
+return (
+<svg width={72} height={72} viewBox=“0 0 72 72” style={{transform:“rotate(135deg)”,flexShrink:0}}>
+<circle cx={36} cy={36} r={r} fill=“none” stroke={V.border} strokeWidth={5}
+strokeDasharray={`${circ*.75} ${circ*.25}`} strokeLinecap=“round”/>
+<circle cx={36} cy={36} r={r} fill=“none” stroke={c} strokeWidth={5}
+strokeDasharray={`${fill} ${circ-fill+circ*.25}`} strokeLinecap=“round”
+style={{filter:`drop-shadow(0 0 6px ${c})`,transition:“stroke-dasharray 1.2s ease”}}/>
+</svg>
+);
+}
+
+export default function VoltHome() {
+const [on, setOn] = useState(false);
+useEffect(()=>{ requestAnimationFrame(()=>setOn(true)); },[]);
+
+const stagger = (i) => ({
+opacity: on ? 1 : 0,
+transform: on ? “none” : “translateY(18px)”,
+transition: `opacity .5s ease ${i*0.08}s, transform .5s ease ${i*0.08}s`,
+});
+
+return (
+<>
+<style>{`@import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:wght@400;500;600;700&display=swap'); *{box-sizing:border-box;margin:0;padding:0;} body{background:${V.bg};} ::-webkit-scrollbar{display:none;} .hscroll{display:flex;gap:12px;overflow-x:auto;padding:0 20px 2px;} @keyframes pulseGlow{0%,100%{box-shadow:0 4px 24px ${V.volt}35;}50%{box-shadow:0 4px 32px ${V.volt}65;}} @keyframes blink{0%,100%{opacity:1;}50%{opacity:.3;}}`}</style>
+
+```
+  <div style={{maxWidth:430,margin:"0 auto",minHeight:"100vh",background:V.bg,
+    fontFamily:V.sans,color:V.white,overflowX:"hidden"}}>
+
+    {/* ─── HERO ─────────────────────────────────────── */}
+    <div style={{...stagger(0), position:"relative", height:420, overflow:"hidden"}}>
+
+      {/* atmospheric gradient bg */}
+      <div style={{
+        position:"absolute",inset:0,
+        background:`
+          radial-gradient(ellipse at 25% 0%, #1a2200 0%, transparent 55%),
+          radial-gradient(ellipse at 80% 60%, #0d1500 0%, transparent 50%),
+          linear-gradient(160deg, #111800 0%, #090909 100%)`,
+      }}/>
+
+      {/* diagonal rule lines */}
+      <svg style={{position:"absolute",inset:0,opacity:.04}} width="100%" height="100%" viewBox="0 0 430 420">
+        {Array.from({length:14}).map((_,i)=>(
+          <line key={i} x1={i*35-200} y1={0} x2={i*35+220} y2={420} stroke={V.volt} strokeWidth="1"/>
+        ))}
+      </svg>
+
+      {/* large volt bolt watermark */}
+      <svg style={{position:"absolute",right:-20,top:40,opacity:.04}} width="260" height="260" viewBox="0 0 24 24">
+        <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" fill={V.volt}/>
+      </svg>
+
+      {/* left accent */}
+      <div style={{
+        position:"absolute",left:0,top:0,bottom:0,width:3,
+        background:`linear-gradient(180deg,transparent,${V.volt},transparent)`,
+      }}/>
+
+      {/* top bar */}
+      <div style={{position:"absolute",top:0,left:0,right:0,padding:"52px 20px 0",
+        display:"flex",justifyContent:"space-between",alignItems:"flex-start"}}>
+        <div>
+          <div style={{fontSize:11,fontWeight:600,color:"#444",letterSpacing:1.8,textTransform:"uppercase"}}>
+            Evening · Sun Apr 27
+          </div>
+          <div style={{fontFamily:V.display,fontSize:46,color:V.white,letterSpacing:1,lineHeight:1,marginTop:2}}>
+            Alex.<span style={{color:V.volt}}>_</span>
+          </div>
+        </div>
+        <div style={{
+          background:"rgba(0,0,0,.6)",backdropFilter:"blur(12px)",
+          border:`1px solid ${V.red}35`,borderRadius:22,
+          padding:"6px 14px",display:"flex",alignItems:"center",gap:8,marginTop:6,
+        }}>
+          <div style={{width:7,height:7,borderRadius:"50%",background:V.red,animation:"blink 1.8s infinite"}}/>
+          <span style={{fontSize:12,fontWeight:700,color:V.red,letterSpacing:.5}}>RECOVERY 42</span>
+        </div>
+      </div>
+
+      {/* workout info */}
+      <div style={{position:"absolute",bottom:0,left:0,right:0,padding:"0 20px 22px",
+        background:"linear-gradient(180deg,transparent,rgba(9,9,9,.95) 80%)"}}>
+        <div style={{display:"flex",gap:8,marginBottom:10}}>
+          <span style={{
+            background:`${V.volt}18`,border:`1px solid ${V.volt}35`,borderRadius:20,
+            padding:"3px 12px",fontSize:10,fontWeight:700,color:V.volt,letterSpacing:1.2,textTransform:"uppercase",
+          }}>Strength · Wk 2/5 · Load</span>
+        </div>
+        <div style={{fontFamily:V.display,fontSize:60,color:V.white,letterSpacing:2,lineHeight:.88}}>POWER</div>
+        <div style={{fontFamily:V.display,fontSize:60,color:V.volt,letterSpacing:2,lineHeight:.88,marginBottom:14}}>BUILDING</div>
+        <div style={{display:"flex",gap:24,marginBottom:18}}>
+          {[["5","LIFTS"],["18","SETS"],["55 MIN","DURATION"],["~380","CALORIES"]].map(([v,l])=>(
+            <div key={l}>
+              <div style={{fontFamily:V.display,fontSize:24,color:V.white,lineHeight:1}}>{v}</div>
+              <div style={{fontSize:9,fontWeight:700,color:"#444",letterSpacing:1,textTransform:"uppercase"}}>{l}</div>
+            </div>
+          ))}
+        </div>
+        <button style={{
+          width:"100%",height:52,borderRadius:14,
+          background:V.volt,border:"none",cursor:"pointer",
+          fontFamily:V.display,fontSize:22,letterSpacing:2.5,color:V.bg,
+          animation:"pulseGlow 2.5s ease-in-out infinite",
+        }}>START WORKOUT</button>
+      </div>
+    </div>
+
+    {/* ─── WEEK STRIP ───────────────────────────────── */}
+    <div style={{...stagger(1), padding:"18px 20px 0"}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+        {WEEK.map(w=>{
+          const today = w.s==="today";
+          const dc = {deload:V.red, on:V.volt, rest:"transparent", today:V.volt}[w.s] || V.volt;
+          return (
+            <div key={w.d} style={{display:"flex",flexDirection:"column",alignItems:"center",gap:7}}>
+              <span style={{fontSize:10,fontWeight:700,
+                color:today?V.volt:"#444",textTransform:"uppercase",letterSpacing:.8}}>{w.d}</span>
+              <div style={{
+                width:34,height:34,borderRadius:10,
+                background:today?V.volt:"transparent",
+                border:`1.5px solid ${today?V.volt:"#252525"}`,
+                display:"flex",alignItems:"center",justifyContent:"center",
+                boxShadow:today?`0 0 14px ${V.volt}55`:"none",
+              }}>
+                <span style={{fontSize:12,fontWeight:700,color:today?V.bg:"#444"}}>{w.n}</span>
+              </div>
+              <div style={{width:5,height:5,borderRadius:"50%",background:dc,opacity:w.s==="rest"?0:1}}/>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+
+    {/* ─── EXERCISES ────────────────────────────────── */}
+    <div style={{...stagger(2), padding:"22px 20px 10px",
+      display:"flex",justifyContent:"space-between",alignItems:"baseline"}}>
+      <span style={{fontFamily:V.display,fontSize:22,letterSpacing:1}}>EXERCISES</span>
+      <span style={{fontSize:12,fontWeight:600,color:V.volt}}>5 lifts</span>
+    </div>
+
+    <div className="hscroll" style={{...stagger(3), paddingBottom:18}}>
+      {EXERCISES.map((ex,i)=>(
+        <div key={i} style={{
+          width:210,height:200,borderRadius:18,overflow:"hidden",
+          position:"relative",flexShrink:0,cursor:"pointer",
+          boxShadow:`0 8px 32px rgba(0,0,0,.7)`,
+        }}>
+          <Silhouette type={ex.type}/>
+
+          {/* muscle tag */}
+          <div style={{position:"absolute",top:12,left:12,
+            background:"rgba(0,0,0,.55)",backdropFilter:"blur(8px)",
+            border:`1px solid ${ex.accent}30`,borderRadius:20,
+            padding:"3px 10px",
+            fontSize:10,fontWeight:700,color:ex.accent,
+            letterSpacing:1,textTransform:"uppercase"}}>
+            {ex.muscle}
+          </div>
+
+          {/* swap */}
+          <div style={{position:"absolute",top:10,right:10,
+            width:30,height:30,borderRadius:9,
+            background:"rgba(0,0,0,.55)",backdropFilter:"blur(8px)",
+            border:"1px solid rgba(255,255,255,.1)",
+            display:"flex",alignItems:"center",justifyContent:"center"}}>
+            <Ico d={I.swap} size={14} color={V.white}/>
+          </div>
+
+          {/* number */}
+          <div style={{
+            position:"absolute",top:46,left:12,
+            width:26,height:26,borderRadius:7,
+            background:ex.accent,
+            display:"flex",alignItems:"center",justifyContent:"center",
+          }}>
+            <span style={{fontFamily:V.display,fontSize:15,color:V.bg,lineHeight:1}}>{i+1}</span>
+          </div>
+
+          {/* bottom text */}
+          <div style={{position:"absolute",bottom:12,left:14,right:14}}>
+            <div style={{fontFamily:V.display,fontSize:20,color:V.white,letterSpacing:.5,lineHeight:1.1}}>
+              {ex.name}
+            </div>
+            <div style={{fontSize:12,color:"rgba(255,255,255,.55)",marginTop:3,fontWeight:500}}>
+              {ex.sub}
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+
+    {/* ─── STATUS CARDS ─────────────────────────────── */}
+    <div style={{...stagger(4), padding:"4px 20px 0",
+      display:"flex",justifyContent:"space-between",alignItems:"baseline"}}>
+      <span style={{fontFamily:V.display,fontSize:22,letterSpacing:1}}>TODAY'S STATUS</span>
+    </div>
+
+    <div style={{...stagger(5), display:"flex",gap:10,padding:"12px 20px 0"}}>
+      {/* readiness */}
+      <div style={{
+        flex:1.5,background:V.card,border:`1px solid ${V.border}`,borderRadius:18,
+        padding:"16px",position:"relative",overflow:"hidden",
+      }}>
+        <div style={{position:"absolute",top:0,left:0,right:0,height:2,
+          background:`linear-gradient(90deg,${V.red}80,transparent)`}}/>
+        <div style={{fontSize:10,fontWeight:700,color:V.muted,
+          textTransform:"uppercase",letterSpacing:1.2,marginBottom:12}}>Readiness</div>
+        <div style={{display:"flex",alignItems:"center",gap:8}}>
+          <div style={{position:"relative",width:72,height:72,flexShrink:0}}>
+            <Ring value={42}/>
+            <div style={{position:"absolute",top:"50%",left:"50%",
+              transform:"translate(-50%,-42%)",textAlign:"center"}}>
+              <div style={{fontFamily:V.display,fontSize:22,color:V.red,lineHeight:1}}>42</div>
+              <div style={{fontSize:9,color:V.dim}}>/ 100</div>
+            </div>
+          </div>
+          <div>
+            <div style={{fontSize:13,fontWeight:700,color:V.white,lineHeight:1.2}}>Low</div>
+            <div style={{fontSize:11,color:V.muted,marginTop:4,lineHeight:1.5}}>
+              HRV depressed<br/>Sleep 6.2 h
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* streak + protein */}
+      <div style={{flex:1,display:"flex",flexDirection:"column",gap:10}}>
+        {[[V.orange,"Streak","1","day"],[V.blue,"Protein","0","g today"]].map(([c,label,val,unit])=>(
+          <div key={label} style={{
+            flex:1,background:V.card,border:`1px solid ${V.border}`,borderRadius:18,
+            padding:"14px",position:"relative",overflow:"hidden",
+          }}>
+            <div style={{position:"absolute",top:0,left:0,right:0,height:2,
+              background:`linear-gradient(90deg,${c}80,transparent)`}}/>
+            <div style={{fontSize:9,fontWeight:700,color:V.muted,
+              textTransform:"uppercase",letterSpacing:1.1,marginBottom:4}}>{label}</div>
+            <div style={{fontFamily:V.display,fontSize:32,color:c,lineHeight:1}}>{val}</div>
+            <div style={{fontSize:11,color:V.muted}}>{unit}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+
+    {/* ─── SUPPLEMENT ───────────────────────────────── */}
+    <div style={{...stagger(6), margin:"12px 20px 24px",
+      background:"#0c0c16",border:`1px solid ${V.blue}20`,borderRadius:18,
+      padding:"16px 18px",display:"flex",alignItems:"center",gap:14}}>
+      <div style={{
+        width:42,height:42,borderRadius:12,flexShrink:0,
+        background:`${V.blue}15`,border:`1px solid ${V.blue}30`,
+        display:"flex",alignItems:"center",justifyContent:"center",
+      }}>
+        <Ico d={I.bolt} size={18} color={V.blue}/>
+      </div>
+      <div style={{flex:1,minWidth:0}}>
+        <div style={{fontSize:10,fontWeight:700,color:V.blue,
+          textTransform:"uppercase",letterSpacing:1.2,marginBottom:3}}>VOLT PM Pack</div>
+        <div style={{fontSize:14,fontWeight:600,color:V.white}}>Take with dinner tonight</div>
+        <div style={{fontSize:11,color:V.muted,marginTop:2,
+          overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
+          Magnesium · Collagen · Ashwagandha · L-Theanine
+        </div>
+      </div>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+        stroke={V.blue} strokeWidth="2.5" strokeLinecap="round">
+        <path d="M9 18l6-6-6-6"/>
+      </svg>
+    </div>
+
+    {/* ─── BOTTOM NAV ───────────────────────────────── */}
+    <div style={{
+      display:"flex",borderTop:`1px solid ${V.border}`,
+      padding:"10px 0 24px",background:V.bg,
+      position:"sticky",bottom:0,zIndex:50,
+    }}>
+      {[
+        {label:"Home",    icon:I.home,  active:true},
+        {label:"Exercises",icon:I.dumb, active:false},
+        {label:"Library", icon:I.book,  active:false},
+        {label:"Progress",icon:I.chart, active:false},
+        {label:"Profile", icon:I.user,  active:false},
+      ].map(t=>(
+        <div key={t.label} style={{flex:1,display:"flex",flexDirection:"column",
+          alignItems:"center",gap:4,cursor:"pointer"}}>
+          <Ico d={t.icon} size={22} color={t.active?V.volt:V.dim} sw={t.active?2:1.6}/>
+          <span style={{
+            fontFamily:V.sans,fontSize:10,fontWeight:700,
+            color:t.active?V.volt:V.dim,
+            textTransform:"uppercase",letterSpacing:.8,
+          }}>{t.label}</span>
+        </div>
+      ))}
+    </div>
+
+  </div>
+</>
+```
+
+);
+}
