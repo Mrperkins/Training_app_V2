@@ -213,6 +213,10 @@ export default function CoachSchedulePage() {
   const [view, setView] = useState<"calendar" | "agenda">("calendar");
   const [cursor, setCursor] = useState(() => new Date());
   const [selectedDay, setSelectedDay] = useState<Date | null>(null);
+  // Inline-expanded day in the calendar grid: tapping a day with events
+  // opens a compact panel directly under that week-row. The full DayPanel
+  // below is unchanged so coaches keep their familiar detail surface.
+  const [expandedDay, setExpandedDay] = useState<Date | null>(null);
   const [selectedSessionId, setSelectedSessionId] = useState<number | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [createPrefillDate, setCreatePrefillDate] = useState<Date | null>(null);
@@ -325,17 +329,20 @@ export default function CoachSchedulePage() {
     setCursor(addMonths(cursor, -1));
     setSelectedDay(null);
     setSelectedSessionId(null);
+    setExpandedDay(null);
   }
   function handleNextMonth() {
     setCursor(addMonths(cursor, 1));
     setSelectedDay(null);
     setSelectedSessionId(null);
+    setExpandedDay(null);
   }
   function handleToday() {
     const t = new Date();
     setCursor(startOfMonth(t));
     setSelectedDay(t);
     setSelectedSessionId(null);
+    setExpandedDay(null);
   }
   function openCreateForDay(d: Date) {
     setCreatePrefillDate(d);
@@ -484,6 +491,37 @@ export default function CoachSchedulePage() {
             selected={selected}
             eventsForDay={eventsForDay}
             onSelectDay={(d) => { setSelectedDay(d); setSelectedSessionId(null); }}
+            expandedDay={expandedDay}
+            onExpandDay={setExpandedDay}
+            renderDayDetail={(d) => {
+              // Compact in-grid summary of the day's events. Tapping a row
+              // opens the full SessionDetailModal — same target as the
+              // DayPanel below — so users get to detail in one tap from
+              // the inline expansion as well.
+              const evts = eventsForDay(d);
+              if (evts.length === 0) return null;
+              return (
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  <div style={{
+                    display: "flex", justifyContent: "space-between",
+                    alignItems: "baseline", marginBottom: 2,
+                  }}>
+                    <Label color={C.t3}>{fmtDayLong(d).toUpperCase()}</Label>
+                    <span style={{ fontSize: 10, color: C.t4 }}>
+                      {evts.length} event{evts.length === 1 ? "" : "s"}
+                    </span>
+                  </div>
+                  {evts.map((e) => (
+                    <EventRow
+                      key={e.id}
+                      session={e}
+                      subtitleName={e.athleteDisplayName ?? "Athlete"}
+                      onClick={() => setSelectedSessionId(e.id)}
+                    />
+                  ))}
+                </div>
+              );
+            }}
           />
         ) : (
           <AgendaList

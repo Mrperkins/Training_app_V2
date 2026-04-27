@@ -105,6 +105,12 @@ export function buildCalendarDays(cursor: Date): Date[] {
 }
 
 // ─── CalendarGrid ───────────────────────────────────────────────────────────
+// Renders a 6×7 month grid. Each day cell is a button that calls
+// `onSelectDay`. When `renderDayDetail` is supplied AND a day has events,
+// a chevron appears on its cell and tapping it (or tapping the day twice)
+// opens an inline detail panel directly below the week-row containing
+// that day — keeping the expansion visually anchored to the tapped tile
+// instead of pushing it off-screen.
 export function CalendarGrid<T extends ScheduleSession>({
   cursor,
   calendarDays,
@@ -112,6 +118,9 @@ export function CalendarGrid<T extends ScheduleSession>({
   selected,
   eventsForDay,
   onSelectDay,
+  expandedDay,
+  onExpandDay,
+  renderDayDetail,
 }: {
   cursor: Date;
   calendarDays: Date[];
@@ -119,8 +128,22 @@ export function CalendarGrid<T extends ScheduleSession>({
   selected: Date;
   eventsForDay: (d: Date) => T[];
   onSelectDay: (d: Date) => void;
+  /** Currently inline-expanded day, or null. Pass to enable inline expansion. */
+  expandedDay?: Date | null;
+  /** Toggle handler for inline expansion. Receives the tapped day or null. */
+  onExpandDay?: (d: Date | null) => void;
+  /** Renders the inline detail panel for `expandedDay`. */
+  renderDayDetail?: (d: Date) => React.ReactNode;
 }) {
   const dayLabels = ["S", "M", "T", "W", "T", "F", "S"];
+  // Split calendarDays (always 42) into 6 weeks of 7 so the inline detail
+  // panel can be inserted between rows. Falls back gracefully if a caller
+  // passes a non-42 length.
+  const weeks: Date[][] = [];
+  for (let i = 0; i < calendarDays.length; i += 7) {
+    weeks.push(calendarDays.slice(i, i + 7));
+  }
+  const inlineEnabled = !!renderDayDetail && !!onExpandDay;
   return (
     <div
       style={{
@@ -150,93 +173,161 @@ export function CalendarGrid<T extends ScheduleSession>({
           </div>
         ))}
       </div>
-      {/* Grid */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 4 }}>
-        {calendarDays.map((d, i) => {
-          const inMonth = d.getMonth() === cursor.getMonth();
-          const isToday = sameDay(d, today);
-          const isSelected = sameDay(d, selected);
-          const events = eventsForDay(d);
+      {/* Weeks — one CSS grid per row so the inline detail panel can sit
+          between two weeks instead of being pushed to the bottom. */}
+      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        {weeks.map((week, wi) => {
+          const expandedInThisWeek = inlineEnabled && expandedDay
+            ? week.some(d => sameDay(d, expandedDay))
+            : false;
           return (
-            <button
-              key={i}
-              type="button"
-              onClick={() => onSelectDay(d)}
-              data-testid={`calendar-day-${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`}
-              style={{
-                aspectRatio: "1 / 1",
-                minHeight: 44,
-                background: isSelected ? tint(C.volt, 14) : "transparent",
-                border: isSelected
-                  ? `1px solid ${C.volt}`
-                  : isToday
-                    ? `1px solid ${tint(C.volt, 30)}`
-                    : `1px solid transparent`,
-                borderRadius: 8,
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                justifyContent: "flex-start",
-                gap: 2,
-                padding: "4px 2px",
-                cursor: "pointer",
-                opacity: inMonth ? 1 : 0.3,
-              }}
-            >
-              <span
-                style={{
-                  fontFamily: "'Rajdhani',sans-serif",
-                  fontWeight: isToday || isSelected ? 700 : 500,
-                  fontSize: 13,
-                  color: isSelected ? C.volt : isToday ? C.t1 : C.t2,
-                }}
-              >
-                {d.getDate()}
-              </span>
-              {/* Event chips — color-coded bars per event */}
-              {events.length > 0 && (
-                <div
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 1,
-                    marginTop: 2,
-                    width: "100%",
-                    paddingLeft: 2,
-                    paddingRight: 2,
-                  }}
-                >
-                  {events.slice(0, 2).map((e) => {
-                    const meta = EVENT_TYPES[normalizeType(e.type)];
-                    return (
-                      <span
-                        key={e.id}
-                        style={{
-                          display: "block",
-                          height: 4,
-                          borderRadius: 2,
-                          background: meta.color,
-                          width: "100%",
-                        }}
-                      />
-                    );
-                  })}
-                  {events.length > 2 && (
-                    <span
+            <div key={wi} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 4 }}>
+                {week.map((d, i) => {
+                  const inMonth = d.getMonth() === cursor.getMonth();
+                  const isToday = sameDay(d, today);
+                  const isSelected = sameDay(d, selected);
+                  const isExpanded = inlineEnabled && expandedDay
+                    ? sameDay(d, expandedDay)
+                    : false;
+                  const events = eventsForDay(d);
+                  return (
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() => {
+                        onSelectDay(d);
+                        // Inline-toggle on the tapped day: tapping the same
+                        // expanded day collapses it; tapping a different day
+                        // moves the panel to that day. Tapping a day with
+                        // no events collapses any open panel so the
+                        // selected day and the expanded day never diverge.
+                        if (inlineEnabled) {
+                          if (events.length === 0) {
+                            onExpandDay!(null);
+                          } else {
+                            onExpandDay!(isExpanded ? null : d);
+                          }
+                        }
+                      }}
+                      aria-expanded={inlineEnabled ? isExpanded : undefined}
+                      data-testid={`calendar-day-${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`}
                       style={{
-                        fontSize: 8,
-                        color: C.t4,
-                        lineHeight: 1,
-                        textAlign: "center",
-                        marginTop: 1,
+                        aspectRatio: "1 / 1",
+                        minHeight: 44,
+                        background: isExpanded
+                          ? tint(C.volt, 22)
+                          : isSelected ? tint(C.volt, 14) : "transparent",
+                        border: isExpanded || isSelected
+                          ? `1px solid ${C.volt}`
+                          : isToday
+                            ? `1px solid ${tint(C.volt, 30)}`
+                            : `1px solid transparent`,
+                        borderRadius: 8,
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "center",
+                        justifyContent: "flex-start",
+                        gap: 2,
+                        padding: "4px 2px",
+                        cursor: "pointer",
+                        opacity: inMonth ? 1 : 0.3,
+                        position: "relative",
                       }}
                     >
-                      +{events.length - 2} more
-                    </span>
-                  )}
+                      <span
+                        style={{
+                          fontFamily: "'Rajdhani',sans-serif",
+                          fontWeight: isToday || isSelected || isExpanded ? 700 : 500,
+                          fontSize: 13,
+                          color: isExpanded || isSelected ? C.volt : isToday ? C.t1 : C.t2,
+                        }}
+                      >
+                        {d.getDate()}
+                      </span>
+                      {/* Event chips — color-coded bars per event */}
+                      {events.length > 0 && (
+                        <div
+                          style={{
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 1,
+                            marginTop: 2,
+                            width: "100%",
+                            paddingLeft: 2,
+                            paddingRight: 2,
+                          }}
+                        >
+                          {events.slice(0, 2).map((e) => {
+                            const meta = EVENT_TYPES[normalizeType(e.type)];
+                            return (
+                              <span
+                                key={e.id}
+                                style={{
+                                  display: "block",
+                                  height: 4,
+                                  borderRadius: 2,
+                                  background: meta.color,
+                                  width: "100%",
+                                }}
+                              />
+                            );
+                          })}
+                          {events.length > 2 && (
+                            <span
+                              style={{
+                                fontSize: 8,
+                                color: C.t4,
+                                lineHeight: 1,
+                                textAlign: "center",
+                                marginTop: 1,
+                              }}
+                            >
+                              +{events.length - 2} more
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      {/* Inline-expand affordance — only shown when the
+                          consumer wires up `renderDayDetail` and the day has
+                          events to reveal. Pure visual cue; the parent
+                          button handler does the actual toggling. */}
+                      {inlineEnabled && events.length > 0 && (
+                        <span
+                          aria-hidden
+                          style={{
+                            position: "absolute",
+                            bottom: 2,
+                            right: 3,
+                            fontSize: 8,
+                            lineHeight: 1,
+                            color: isExpanded ? C.volt : C.t5,
+                          }}
+                        >
+                          {isExpanded ? "▾" : "▸"}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              {/* Inline detail panel — sits directly under the week-row
+                  containing the expanded day so users see the detail next
+                  to the tile they tapped. */}
+              {expandedInThisWeek && expandedDay && renderDayDetail && (
+                <div
+                  data-testid={`calendar-day-detail-${expandedDay.getFullYear()}-${expandedDay.getMonth() + 1}-${expandedDay.getDate()}`}
+                  style={{
+                    background: C.ink3,
+                    border: `1px solid ${tint(C.volt, 30)}`,
+                    borderRadius: 10,
+                    padding: 10,
+                  }}
+                >
+                  {renderDayDetail(expandedDay)}
                 </div>
               )}
-            </button>
+            </div>
           );
         })}
       </div>

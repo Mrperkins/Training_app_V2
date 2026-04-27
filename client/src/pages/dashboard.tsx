@@ -317,6 +317,17 @@ export default function Dashboard() {
   const [, navigate] = useLocation();
   const openMenu = () => window.dispatchEvent(new Event("volt:open-menu"));
 
+  // ── Tap-to-expand state ──────────────────────────────────────────
+  // Each surface has its own expanded-id so users can have one tile
+  // expanded per row without colliding. Tapping the same target again
+  // collapses it. Keeping the state local (not URL/router) so navigating
+  // away and back doesn't leave anything stuck open.
+  const [expandedDay, setExpandedDay] = useState<number | null>(null);
+  const [expandedTile, setExpandedTile] =
+    useState<"readiness" | "streak" | "protein" | null>(null);
+  const [expandedExId, setExpandedExId] = useState<number | null>(null);
+  const [suppExpanded, setSuppExpanded] = useState(false);
+
   const initialLoading = (dashboardQ.isLoading && !dashboard)
     || (profileQ.isLoading && !profile);
   if (initialLoading) {
@@ -571,32 +582,141 @@ export default function Dashboard() {
                     : w.trainingFlavor === "on" ? V.volt
                       : "transparent";
                 const dotVisible = w.trainingFlavor !== "rest";
+                const isOpen = expandedDay === i;
                 return (
-                  <div key={i} data-testid={`day-${w.d.toLowerCase()}`} style={{
-                    display: "flex", flexDirection: "column", alignItems: "center", gap: 7,
-                  }}>
+                  <button
+                    key={i}
+                    type="button"
+                    data-testid={`day-${w.d.toLowerCase()}`}
+                    onClick={() => setExpandedDay(isOpen ? null : i)}
+                    aria-expanded={isOpen}
+                    aria-label={`${w.d} ${w.n} — tap for details`}
+                    style={{
+                      display: "flex", flexDirection: "column", alignItems: "center", gap: 7,
+                      background: "transparent", border: "none", padding: 0,
+                      cursor: "pointer", fontFamily: "inherit", color: "inherit",
+                    }}
+                  >
                     <span style={{
                       fontSize: 10, fontWeight: 700,
-                      color: today ? todayBg : "#444",
+                      color: today ? todayBg : isOpen ? V.white : "#444",
                       textTransform: "uppercase", letterSpacing: 0.8,
                     }}>{w.d}</span>
                     <div style={{
                       width: 34, height: 34, borderRadius: 10,
-                      background: today ? todayBg : "transparent",
-                      border: `1.5px solid ${today ? todayBg : "#252525"}`,
+                      background: today ? todayBg : isOpen ? "#1a1a1a" : "transparent",
+                      border: `1.5px solid ${today ? todayBg : isOpen ? `${V.volt}80` : "#252525"}`,
                       display: "flex", alignItems: "center", justifyContent: "center",
                       boxShadow: today ? `0 0 14px ${todayBg}55` : "none",
+                      transition: "background .2s ease, border-color .2s ease",
                     }}>
-                      <span style={{ fontSize: 12, fontWeight: 700, color: today ? V.bg : "#444" }}>{w.n}</span>
+                      <span style={{ fontSize: 12, fontWeight: 700, color: today ? V.bg : isOpen ? V.white : "#444" }}>{w.n}</span>
                     </div>
                     <div style={{
                       width: 5, height: 5, borderRadius: "50%",
                       background: dotColor, opacity: dotVisible ? 1 : 0,
                     }} />
-                  </div>
+                  </button>
                 );
               })}
             </div>
+            {/* Expanded day panel — uses already-loaded data only.
+                Pulls from `recentWorkouts` (matches by completedAt date) and
+                `weekdayCountsAllTime` (Sunday-anchored), so no extra fetch. */}
+            {expandedDay != null && (() => {
+              const w = weekDays[expandedDay];
+              if (!w) return null;
+              const now = new Date();
+              const sunday = new Date(now);
+              sunday.setHours(0, 0, 0, 0);
+              sunday.setDate(now.getDate() - now.getDay());
+              const cellDate = new Date(sunday);
+              cellDate.setDate(sunday.getDate() + expandedDay);
+              const fullLabel = cellDate.toLocaleDateString("en-US", {
+                weekday: "long", month: "short", day: "numeric",
+              });
+              const completedThisDay = (dashboard?.completedThisWeek || []).includes(expandedDay);
+              const completedAllTime = dashboard?.weekdayCountsAllTime?.[expandedDay] ?? 0;
+              const dayWorkouts = (dashboard?.recentWorkouts || []).filter(rw => {
+                if (!rw.completedAt) return false;
+                const d = new Date(rw.completedAt);
+                d.setHours(0, 0, 0, 0);
+                return d.getTime() === cellDate.getTime();
+              });
+              const statusText = w.s === "today"
+                ? completedThisDay
+                  ? "Today · workout completed"
+                  : w.trainingFlavor === "rest"
+                    ? "Today · rest day"
+                    : w.trainingFlavor === "deload"
+                      ? "Today · deload session"
+                      : "Today · training day"
+                : w.trainingFlavor === "deload"
+                  ? "Deload session"
+                  : w.trainingFlavor === "on"
+                    ? "Training day"
+                    : "Rest day";
+              const accent = w.trainingFlavor === "deload"
+                ? V.red
+                : w.trainingFlavor === "on" ? V.volt : V.muted;
+              return (
+                <div
+                  data-testid={`panel-day-${expandedDay}`}
+                  style={{
+                    marginTop: 12, background: V.card, border: `1px solid ${V.border}`,
+                    borderRadius: 14, padding: "14px 16px",
+                  }}
+                >
+                  <div style={{
+                    display: "flex", justifyContent: "space-between",
+                    alignItems: "baseline", marginBottom: 10,
+                  }}>
+                    <div style={{
+                      fontFamily: V.display, fontSize: 16, color: V.white,
+                      letterSpacing: 0.5,
+                    }}>
+                      {fullLabel.toUpperCase()}
+                    </div>
+                    <div style={{
+                      fontSize: 9, fontWeight: 700, color: accent,
+                      textTransform: "uppercase", letterSpacing: 1.2,
+                    }}>
+                      {statusText}
+                    </div>
+                  </div>
+                  {dayWorkouts.length > 0 ? (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                      {dayWorkouts.map(wkt => (
+                        <div
+                          key={wkt.id}
+                          data-testid={`panel-day-workout-${wkt.id}`}
+                          style={{
+                            display: "flex", justifyContent: "space-between",
+                            fontSize: 12, gap: 8,
+                          }}
+                        >
+                          <span style={{ color: V.white, fontWeight: 600 }}>
+                            {wkt.dayLabel}
+                          </span>
+                          <span style={{ color: V.muted, textAlign: "right" }}>
+                            {wkt.totalSets} sets · {wkt.totalReps} reps
+                            {wkt.duration ? ` · ${wkt.duration} min` : ""}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div style={{ fontSize: 12, color: V.muted, lineHeight: 1.5 }}>
+                      {w.s === "today" && !completedThisDay && w.trainingFlavor !== "rest"
+                        ? "Workout not logged yet."
+                        : completedAllTime > 0
+                          ? `${completedAllTime} ${completedAllTime === 1 ? "workout" : "workouts"} on this weekday all-time.`
+                          : "No workout history for this weekday yet."}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         )}
 
@@ -773,7 +893,35 @@ export default function Dashboard() {
                       }}>
                         <span style={{ fontFamily: V.display, fontSize: 15, color: V.bg, lineHeight: 1 }}>{i + 1}</span>
                       </div>
-                      <div style={{ position: "absolute", bottom: 12, left: 14, right: 14 }}>
+                      {/* Expand chevron — toggles inline detail panel below
+                          the scroll row. Stops propagation so card-tap to
+                          /workout still works and the swap dialog can't
+                          accidentally open from this affordance. */}
+                      <button
+                        type="button"
+                        aria-label={expandedExId === ex.id ? "Hide exercise details" : "Show exercise details"}
+                        aria-expanded={expandedExId === ex.id}
+                        data-testid={`button-expand-exercise-${ex.id}`}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setExpandedExId(expandedExId === ex.id ? null : ex.id);
+                        }}
+                        onKeyDown={(e) => e.stopPropagation()}
+                        style={{
+                          position: "absolute", bottom: 12, right: 10,
+                          width: 26, height: 26, borderRadius: 7,
+                          background: "rgba(0,0,0,.55)", backdropFilter: "blur(8px)",
+                          border: `1px solid ${expandedExId === ex.id ? `${sil.accent}80` : "rgba(255,255,255,.1)"}`,
+                          padding: 0, display: "flex", alignItems: "center", justifyContent: "center",
+                          cursor: "pointer", fontFamily: "inherit",
+                          color: expandedExId === ex.id ? sil.accent : V.white,
+                          fontSize: 12, lineHeight: 1,
+                        }}
+                      >
+                        {expandedExId === ex.id ? "▾" : "▸"}
+                      </button>
+                      <div style={{ position: "absolute", bottom: 12, left: 14, right: 44 }}>
                         <div style={{
                           fontFamily: V.display, fontSize: 20, color: V.white,
                           letterSpacing: 0.5, lineHeight: 1.1,
@@ -806,6 +954,72 @@ export default function Dashboard() {
                 );
               })}
             </div>
+            {/* Expanded exercise panel — shows the tapped card's full
+                detail without a new fetch. Renders below the horizontal
+                scroll so the card row stays at its natural height. */}
+            {expandedExId != null && (() => {
+              const ex = todayExercises.find(e => e.id === expandedExId);
+              if (!ex) return null;
+              const reps = parseRepsHigh(ex.reps);
+              const sil = muscleToSilhouette(ex.muscleGroup);
+              const originalExerciseId = ex.originalExerciseId ?? ex.exerciseId;
+              const originalEx = exercisesLib?.find(e => e.id === originalExerciseId);
+              const totalReps = ex.sets * reps;
+              return (
+                <div
+                  data-testid={`panel-exercise-${ex.id}`}
+                  style={{
+                    margin: "0 20px 18px", background: V.card,
+                    border: `1px solid ${sil.accent}40`, borderRadius: 14,
+                    padding: "14px 16px",
+                  }}
+                >
+                  <div style={{
+                    display: "flex", justifyContent: "space-between",
+                    alignItems: "baseline", marginBottom: 10, gap: 12,
+                  }}>
+                    <div style={{
+                      fontFamily: V.display, fontSize: 18, color: V.white,
+                      letterSpacing: 0.5, lineHeight: 1.1,
+                    }}>
+                      {ex.name.toUpperCase()}
+                    </div>
+                    <div style={{
+                      fontSize: 9, fontWeight: 700, color: sil.accent,
+                      textTransform: "uppercase", letterSpacing: 1.2,
+                      whiteSpace: "nowrap",
+                    }}>
+                      {ex.muscleGroup}
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 11, color: V.muted }}>
+                    <div style={{ display: "flex", justifyContent: "space-between" }}>
+                      <span>Sets × reps</span>
+                      <span style={{ color: V.white, fontWeight: 600 }}>
+                        {ex.sets} × {ex.reps}
+                      </span>
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between" }}>
+                      <span>Top-end reps</span>
+                      <span style={{ color: V.white, fontWeight: 600 }}>
+                        ~{totalReps} total
+                      </span>
+                    </div>
+                    {ex.isSwapped && originalEx && originalEx.name !== ex.name && (
+                      <div
+                        data-testid={`panel-exercise-swapfrom-${ex.id}`}
+                        style={{ display: "flex", justifyContent: "space-between" }}
+                      >
+                        <span>Swapped from</span>
+                        <span style={{ color: V.white, fontWeight: 600, fontStyle: "italic" }}>
+                          {originalEx.name}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
           </>
         )}
 
@@ -817,79 +1031,246 @@ export default function Dashboard() {
           <span style={{ fontFamily: V.display, fontSize: 22, letterSpacing: 1 }}>TODAY'S STATUS</span>
         </div>
 
-        <div style={{ ...stagger(5), display: "flex", gap: 10, padding: "12px 20px 0" }}>
-          {/* readiness card */}
-          <div data-testid="card-readiness" style={{
-            flex: 1.5, background: V.card, border: `1px solid ${V.border}`, borderRadius: 18,
-            padding: 16, position: "relative", overflow: "hidden",
-          }}>
-            <div style={{
-              position: "absolute", top: 0, left: 0, right: 0, height: 2,
-              background: `linear-gradient(90deg,${recoveryColor}80,transparent)`,
-            }} />
-            <div style={{
-              fontSize: 10, fontWeight: 700, color: V.muted,
-              textTransform: "uppercase", letterSpacing: 1.2, marginBottom: 12,
-            }}>Readiness</div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <div style={{ position: "relative", width: 72, height: 72, flexShrink: 0 }}>
-                <Ring value={readiness} />
+        <div style={{ ...stagger(5), display: "flex", gap: 10, padding: "12px 20px 0", alignItems: "flex-start" }}>
+          {/* readiness card — tap to expand HRV/sleep/stress/recommendation */}
+          {(() => {
+            const open = expandedTile === "readiness";
+            const stressScore = recovery?.factors?.stress?.score ?? null;
+            const stressVal = recovery?.factors?.stress?.value ?? null;
+            return (
+              <button
+                type="button"
+                data-testid="card-readiness"
+                aria-expanded={open}
+                onClick={() => setExpandedTile(open ? null : "readiness")}
+                style={{
+                  flex: 1.5, background: V.card,
+                  border: `1px solid ${open ? `${recoveryColor}55` : V.border}`,
+                  borderRadius: 18, padding: 16, position: "relative", overflow: "hidden",
+                  textAlign: "left", cursor: "pointer", color: "inherit",
+                  font: "inherit", display: "block", width: "100%",
+                  transition: "border-color .2s ease",
+                }}
+              >
                 <div style={{
-                  position: "absolute", top: "50%", left: "50%",
-                  transform: "translate(-50%,-42%)", textAlign: "center",
+                  position: "absolute", top: 0, left: 0, right: 0, height: 2,
+                  background: `linear-gradient(90deg,${recoveryColor}80,transparent)`,
+                }} />
+                <div style={{
+                  fontSize: 10, fontWeight: 700, color: V.muted,
+                  textTransform: "uppercase", letterSpacing: 1.2, marginBottom: 12,
+                  display: "flex", alignItems: "center", justifyContent: "space-between",
                 }}>
-                  <div data-testid="text-readiness-score" style={{ fontFamily: V.display, fontSize: 22, color: recoveryColor, lineHeight: 1 }}>
-                    {readiness ?? "—"}
+                  <span>Readiness</span>
+                  <span style={{ color: recoveryColor, fontSize: 12, lineHeight: 1 }}>
+                    {open ? "▾" : "▸"}
+                  </span>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <div style={{ position: "relative", width: 72, height: 72, flexShrink: 0 }}>
+                    <Ring value={readiness} />
+                    <div style={{
+                      position: "absolute", top: "50%", left: "50%",
+                      transform: "translate(-50%,-42%)", textAlign: "center",
+                    }}>
+                      <div data-testid="text-readiness-score" style={{ fontFamily: V.display, fontSize: 22, color: recoveryColor, lineHeight: 1 }}>
+                        {readiness ?? "—"}
+                      </div>
+                      <div style={{ fontSize: 9, color: V.dim }}>/ 100</div>
+                    </div>
                   </div>
-                  <div style={{ fontSize: 9, color: V.dim }}>/ 100</div>
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: V.white, lineHeight: 1.2 }}>{recoveryLabel}</div>
+                    <div style={{ fontSize: 11, color: V.muted, marginTop: 4, lineHeight: 1.5 }}>
+                      {hrvMs != null ? `HRV ${Math.round(hrvMs)} ms` : "HRV —"}<br />
+                      {sleepHours != null ? `Sleep ${sleepHours.toFixed(1)} h` : "Sleep —"}
+                    </div>
+                  </div>
                 </div>
-              </div>
-              <div>
-                <div style={{ fontSize: 13, fontWeight: 700, color: V.white, lineHeight: 1.2 }}>{recoveryLabel}</div>
-                <div style={{ fontSize: 11, color: V.muted, marginTop: 4, lineHeight: 1.5 }}>
-                  {hrvMs != null ? `HRV ${Math.round(hrvMs)} ms` : "HRV —"}<br />
-                  {sleepHours != null ? `Sleep ${sleepHours.toFixed(1)} h` : "Sleep —"}
-                </div>
-              </div>
-            </div>
-          </div>
+                {open && (
+                  <div
+                    data-testid="panel-readiness"
+                    style={{
+                      marginTop: 14, paddingTop: 12,
+                      borderTop: `1px solid ${V.border}`,
+                      display: "flex", flexDirection: "column", gap: 6,
+                      fontSize: 11, color: V.muted,
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between" }}>
+                      <span>HRV</span>
+                      <span style={{ color: V.white, fontWeight: 600 }}>
+                        {hrvMs != null ? `${Math.round(hrvMs)} ms` : "—"}
+                      </span>
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between" }}>
+                      <span>Sleep</span>
+                      <span style={{ color: V.white, fontWeight: 600 }}>
+                        {sleepHours != null ? `${sleepHours.toFixed(1)} h` : "—"}
+                      </span>
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between" }}>
+                      <span>Stress</span>
+                      <span style={{ color: V.white, fontWeight: 600 }}>
+                        {stressVal != null ? `${stressVal}/10` : stressScore != null ? `${stressScore}/100` : "—"}
+                      </span>
+                    </div>
+                    {recovery?.recommendation && (
+                      <div style={{
+                        marginTop: 6, padding: "8px 10px",
+                        background: `${recoveryColor}10`, borderRadius: 8,
+                        color: V.white, lineHeight: 1.4,
+                      }}>
+                        {recovery.recommendation}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </button>
+            );
+          })()}
 
           {/* streak + protein column */}
           <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 10 }}>
-            <div data-testid="card-streak" style={{
-              flex: 1, background: V.card, border: `1px solid ${V.border}`, borderRadius: 18,
-              padding: 14, position: "relative", overflow: "hidden",
-            }}>
-              <div style={{
-                position: "absolute", top: 0, left: 0, right: 0, height: 2,
-                background: `linear-gradient(90deg,${V.orange}80,transparent)`,
-              }} />
-              <div style={{
-                fontSize: 9, fontWeight: 700, color: V.muted,
-                textTransform: "uppercase", letterSpacing: 1.1, marginBottom: 4,
-              }}>Streak</div>
-              <div style={{ fontFamily: V.display, fontSize: 32, color: V.orange, lineHeight: 1 }}>{streak}</div>
-              <div style={{ fontSize: 11, color: V.muted }}>{streak === 1 ? "day" : "days"}</div>
-            </div>
-            <div data-testid="card-protein" style={{
-              flex: 1, background: V.card, border: `1px solid ${V.border}`, borderRadius: 18,
-              padding: 14, position: "relative", overflow: "hidden",
-            }}>
-              <div style={{
-                position: "absolute", top: 0, left: 0, right: 0, height: 2,
-                background: `linear-gradient(90deg,${V.blue}80,transparent)`,
-              }} />
-              <div style={{
-                fontSize: 9, fontWeight: 700, color: V.muted,
-                textTransform: "uppercase", letterSpacing: 1.1, marginBottom: 4,
-              }}>Protein</div>
-              <div style={{ fontFamily: V.display, fontSize: 32, color: V.blue, lineHeight: 1 }}>
-                {Math.round(proteinG)}
-              </div>
-              <div style={{ fontSize: 11, color: V.muted }}>
-                {proteinTarget > 0 ? `of ${proteinTarget}g` : "g today"}
-              </div>
-            </div>
+            {(() => {
+              const open = expandedTile === "streak";
+              const longest = adherence?.longestStreak ?? 0;
+              const total = adherence?.totalWorkouts ?? 0;
+              const rate = adherence?.completionRate ?? null;
+              return (
+                <button
+                  type="button"
+                  data-testid="card-streak"
+                  aria-expanded={open}
+                  onClick={() => setExpandedTile(open ? null : "streak")}
+                  style={{
+                    flex: 1, background: V.card,
+                    border: `1px solid ${open ? `${V.orange}55` : V.border}`,
+                    borderRadius: 18, padding: 14, position: "relative", overflow: "hidden",
+                    textAlign: "left", cursor: "pointer", color: "inherit",
+                    font: "inherit", display: "block", width: "100%",
+                    transition: "border-color .2s ease",
+                  }}
+                >
+                  <div style={{
+                    position: "absolute", top: 0, left: 0, right: 0, height: 2,
+                    background: `linear-gradient(90deg,${V.orange}80,transparent)`,
+                  }} />
+                  <div style={{
+                    fontSize: 9, fontWeight: 700, color: V.muted,
+                    textTransform: "uppercase", letterSpacing: 1.1, marginBottom: 4,
+                    display: "flex", alignItems: "center", justifyContent: "space-between",
+                  }}>
+                    <span>Streak</span>
+                    <span style={{ color: V.orange, fontSize: 11, lineHeight: 1 }}>
+                      {open ? "▾" : "▸"}
+                    </span>
+                  </div>
+                  <div style={{ fontFamily: V.display, fontSize: 32, color: V.orange, lineHeight: 1 }}>{streak}</div>
+                  <div style={{ fontSize: 11, color: V.muted }}>{streak === 1 ? "day" : "days"}</div>
+                  {open && (
+                    <div
+                      data-testid="panel-streak"
+                      style={{
+                        marginTop: 10, paddingTop: 10,
+                        borderTop: `1px solid ${V.border}`,
+                        display: "flex", flexDirection: "column", gap: 5,
+                        fontSize: 11, color: V.muted,
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between" }}>
+                        <span>Longest</span>
+                        <span style={{ color: V.white, fontWeight: 600 }}>{longest}d</span>
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "space-between" }}>
+                        <span>Total</span>
+                        <span style={{ color: V.white, fontWeight: 600 }}>{total}</span>
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "space-between" }}>
+                        <span>Adherence</span>
+                        <span style={{ color: V.white, fontWeight: 600 }}>
+                          {rate != null ? `${Math.round(rate * 100)}%` : "—"}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </button>
+              );
+            })()}
+            {(() => {
+              const open = expandedTile === "protein";
+              const pct = proteinTarget > 0 ? Math.round((proteinG / proteinTarget) * 100) : null;
+              const logs = (nutritionLogs || []).length;
+              return (
+                <button
+                  type="button"
+                  data-testid="card-protein"
+                  aria-expanded={open}
+                  onClick={() => setExpandedTile(open ? null : "protein")}
+                  style={{
+                    flex: 1, background: V.card,
+                    border: `1px solid ${open ? `${V.blue}55` : V.border}`,
+                    borderRadius: 18, padding: 14, position: "relative", overflow: "hidden",
+                    textAlign: "left", cursor: "pointer", color: "inherit",
+                    font: "inherit", display: "block", width: "100%",
+                    transition: "border-color .2s ease",
+                  }}
+                >
+                  <div style={{
+                    position: "absolute", top: 0, left: 0, right: 0, height: 2,
+                    background: `linear-gradient(90deg,${V.blue}80,transparent)`,
+                  }} />
+                  <div style={{
+                    fontSize: 9, fontWeight: 700, color: V.muted,
+                    textTransform: "uppercase", letterSpacing: 1.1, marginBottom: 4,
+                    display: "flex", alignItems: "center", justifyContent: "space-between",
+                  }}>
+                    <span>Protein</span>
+                    <span style={{ color: V.blue, fontSize: 11, lineHeight: 1 }}>
+                      {open ? "▾" : "▸"}
+                    </span>
+                  </div>
+                  <div style={{ fontFamily: V.display, fontSize: 32, color: V.blue, lineHeight: 1 }}>
+                    {Math.round(proteinG)}
+                  </div>
+                  <div style={{ fontSize: 11, color: V.muted }}>
+                    {proteinTarget > 0 ? `of ${proteinTarget}g` : "g today"}
+                  </div>
+                  {open && (
+                    <div
+                      data-testid="panel-protein"
+                      style={{
+                        marginTop: 10, paddingTop: 10,
+                        borderTop: `1px solid ${V.border}`,
+                        display: "flex", flexDirection: "column", gap: 5,
+                        fontSize: 11, color: V.muted,
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between" }}>
+                        <span>Today</span>
+                        <span style={{ color: V.white, fontWeight: 600 }}>{Math.round(proteinG)}g</span>
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "space-between" }}>
+                        <span>Target</span>
+                        <span style={{ color: V.white, fontWeight: 600 }}>
+                          {proteinTarget > 0 ? `${proteinTarget}g` : "—"}
+                        </span>
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "space-between" }}>
+                        <span>Progress</span>
+                        <span style={{ color: V.white, fontWeight: 600 }}>
+                          {pct != null ? `${pct}%` : "—"}
+                        </span>
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "space-between" }}>
+                        <span>Logs</span>
+                        <span style={{ color: V.white, fontWeight: 600 }}>{logs}</span>
+                      </div>
+                    </div>
+                  )}
+                </button>
+              );
+            })()}
           </div>
         </div>
 
@@ -918,80 +1299,164 @@ export default function Dashboard() {
             if (taken || pending) return;
             logSupplementMutation.mutate(featuredSupp.id);
           };
+          // Outer is a clickable container (role=button) so we can nest
+          // a real <button> for the expand chevron — nesting a <button>
+          // inside another <button> is invalid HTML. Tap-to-log behavior
+          // from Task #193 is preserved on the container's onClick; the
+          // chevron stops propagation so it never logs by accident.
+          const handleKey = (e: React.KeyboardEvent) => {
+            if (taken || pending) return;
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              handleTap();
+            }
+          };
+          const longDetail = [
+            featuredSupp.dose ? { label: "Dose", value: featuredSupp.dose } : null,
+            timing ? { label: "Timing", value: timing } : null,
+            featuredSupp.schedule ? { label: "Schedule", value: featuredSupp.schedule } : null,
+            featuredSupp.notes ? { label: "Notes", value: featuredSupp.notes } : null,
+          ].filter((v): v is { label: string; value: string } => !!v);
           return (
             <div style={{ margin: "12px 20px 24px" }}>
-              <button
-                type="button"
-                onClick={handleTap}
-                disabled={taken || pending}
-                data-testid={`card-supplement-${featuredSupp.id}`}
-                aria-label={taken ? `${featuredSupp.name} taken today` : `Mark ${featuredSupp.name} as taken`}
-                style={{
-                  ...stagger(6),
-                  width: "100%",
-                  textAlign: "left",
-                  background: "#0c0c16", border: `1px solid ${accent}20`, borderRadius: 18,
-                  padding: "16px 18px", display: "flex", alignItems: "center", gap: 14,
-                  cursor: taken ? "default" : pending ? "progress" : "pointer",
-                  opacity: pending ? 0.85 : 1,
-                  font: "inherit", color: "inherit",
-                }}
-              >
-                <div style={{
-                  width: 42, height: 42, borderRadius: 12, flexShrink: 0,
-                  background: `${accent}15`, border: `1px solid ${accent}30`,
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                }}>
-                  <Ico d={I.bolt} size={18} color={accent} />
-                </div>
-                <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ position: "relative" }}>
+                <div
+                  role={taken || pending ? undefined : "button"}
+                  tabIndex={taken || pending ? -1 : 0}
+                  onClick={taken || pending ? undefined : handleTap}
+                  onKeyDown={taken || pending ? undefined : handleKey}
+                  data-testid={`card-supplement-${featuredSupp.id}`}
+                  aria-label={taken ? `${featuredSupp.name} taken today` : `Mark ${featuredSupp.name} as taken`}
+                  aria-disabled={taken || pending}
+                  style={{
+                    ...stagger(6),
+                    width: "100%",
+                    textAlign: "left",
+                    background: "#0c0c16", border: `1px solid ${accent}20`, borderRadius: 18,
+                    padding: "16px 18px", display: "flex", alignItems: "center", gap: 14,
+                    cursor: taken ? "default" : pending ? "progress" : "pointer",
+                    opacity: pending ? 0.85 : 1,
+                    font: "inherit", color: "inherit",
+                  }}
+                >
                   <div style={{
-                    fontSize: 10, fontWeight: 700, color: accent,
-                    textTransform: "uppercase", letterSpacing: 1.2, marginBottom: 3,
-                  }}>{featuredSupp.name}</div>
-                  <div
-                    data-testid={`text-supplement-headline-${featuredSupp.id}`}
-                    style={{ fontSize: 14, fontWeight: 600, color: V.white }}
-                  >
-                    {headlineText}
-                  </div>
-                  {detailParts.length > 0 && (
-                    <div
-                      data-testid={`text-supplement-detail-${featuredSupp.id}`}
-                      style={{
-                        fontSize: 11, color: V.muted, marginTop: 2,
-                        overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-                      }}
-                    >
-                      {detailParts.join(" · ")}
-                    </div>
-                  )}
-                  {featuredSupp.insightText && (
-                    <div
-                      data-testid={`text-supplement-insight-${featuredSupp.id}`}
-                      style={{
-                        fontSize: 11, color: accent, marginTop: 4, fontWeight: 600,
-                        overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-                      }}
-                    >
-                      {featuredSupp.insightText}
-                    </div>
-                  )}
-                </div>
-                {taken ? (
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
-                    stroke={accent} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M5 12l5 5L20 7" />
-                  </svg>
-                ) : (
-                  <div style={{
-                    fontSize: 10, fontWeight: 700, color: accent,
-                    textTransform: "uppercase", letterSpacing: 1, whiteSpace: "nowrap",
+                    width: 42, height: 42, borderRadius: 12, flexShrink: 0,
+                    background: `${accent}15`, border: `1px solid ${accent}30`,
+                    display: "flex", alignItems: "center", justifyContent: "center",
                   }}>
-                    {pending ? "…" : "Tap to log"}
+                    <Ico d={I.bolt} size={18} color={accent} />
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{
+                      fontSize: 10, fontWeight: 700, color: accent,
+                      textTransform: "uppercase", letterSpacing: 1.2, marginBottom: 3,
+                    }}>{featuredSupp.name}</div>
+                    <div
+                      data-testid={`text-supplement-headline-${featuredSupp.id}`}
+                      style={{ fontSize: 14, fontWeight: 600, color: V.white }}
+                    >
+                      {headlineText}
+                    </div>
+                    {detailParts.length > 0 && (
+                      <div
+                        data-testid={`text-supplement-detail-${featuredSupp.id}`}
+                        style={{
+                          fontSize: 11, color: V.muted, marginTop: 2,
+                          overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+                        }}
+                      >
+                        {detailParts.join(" · ")}
+                      </div>
+                    )}
+                    {featuredSupp.insightText && (
+                      <div
+                        data-testid={`text-supplement-insight-${featuredSupp.id}`}
+                        style={{
+                          fontSize: 11, color: accent, marginTop: 4, fontWeight: 600,
+                          overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+                        }}
+                      >
+                        {featuredSupp.insightText}
+                      </div>
+                    )}
+                  </div>
+                  {/* Right-side cluster: log affordance + expand chevron.
+                      The chevron is a real <button>, separate from the
+                      container so taps on it never trigger tap-to-log. */}
+                  <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
+                    {taken ? (
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+                        stroke={accent} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M5 12l5 5L20 7" />
+                      </svg>
+                    ) : (
+                      <div style={{
+                        fontSize: 10, fontWeight: 700, color: accent,
+                        textTransform: "uppercase", letterSpacing: 1, whiteSpace: "nowrap",
+                      }}>
+                        {pending ? "…" : "Tap to log"}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      aria-label={suppExpanded ? "Hide supplement details" : "Show supplement details"}
+                      aria-expanded={suppExpanded}
+                      data-testid={`button-expand-supplement-${featuredSupp.id}`}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setSuppExpanded(v => !v);
+                      }}
+                      onKeyDown={(e) => e.stopPropagation()}
+                      style={{
+                        width: 24, height: 24, borderRadius: 6,
+                        background: "transparent",
+                        border: `1px solid ${suppExpanded ? `${accent}80` : `${accent}30`}`,
+                        color: accent, padding: 0,
+                        display: "flex", alignItems: "center", justifyContent: "center",
+                        cursor: "pointer", fontFamily: "inherit",
+                        fontSize: 11, lineHeight: 1,
+                      }}
+                    >
+                      {suppExpanded ? "▾" : "▸"}
+                    </button>
+                  </div>
+                </div>
+                {suppExpanded && (
+                  <div
+                    data-testid={`panel-supplement-${featuredSupp.id}`}
+                    style={{
+                      marginTop: 8, background: "#0c0c16",
+                      border: `1px solid ${accent}30`, borderRadius: 14,
+                      padding: "12px 16px",
+                      display: "flex", flexDirection: "column", gap: 6,
+                      fontSize: 11, color: V.muted,
+                    }}
+                  >
+                    {longDetail.length === 0 && !featuredSupp.insightText && (
+                      <div style={{ color: V.muted }}>No additional notes.</div>
+                    )}
+                    {longDetail.map(d => (
+                      <div key={d.label} style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
+                        <span style={{ flexShrink: 0 }}>{d.label}</span>
+                        <span style={{ color: V.white, fontWeight: 600, textAlign: "right" }}>
+                          {d.value}
+                        </span>
+                      </div>
+                    ))}
+                    {featuredSupp.insightText && (
+                      <div style={{
+                        marginTop: longDetail.length > 0 ? 4 : 0,
+                        padding: "8px 10px",
+                        background: `${accent}12`, borderRadius: 8,
+                        color: V.white, lineHeight: 1.4,
+                      }}>
+                        {featuredSupp.insightText}
+                      </div>
+                    )}
                   </div>
                 )}
-              </button>
+              </div>
               {suppLogError && (
                 <div
                   data-testid={`text-supplement-error-${featuredSupp.id}`}

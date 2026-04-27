@@ -65,6 +65,42 @@ function adherencePct(client: EnrichedClient): number {
   return Math.max(0, Math.min(1, (14 - days) / 14));
 }
 
+// Compact label-value row used inside the inline-expanded roster tile.
+// Kept here (rather than in volt.tsx) because no other page consumes it.
+function DetailRow({
+  label,
+  value,
+  emphasis,
+  emphasisColor,
+}: {
+  label: string;
+  value: string;
+  emphasis?: boolean;
+  emphasisColor?: string;
+}) {
+  return (
+    <div style={{
+      display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12,
+    }}>
+      <span style={{
+        fontSize: 10, color: C.t4,
+        textTransform: "uppercase", letterSpacing: "0.12em",
+        fontFamily: "'DM Sans',sans-serif", fontWeight: 600,
+      }}>
+        {label}
+      </span>
+      <span style={{
+        fontSize: 12,
+        color: emphasis ? (emphasisColor ?? C.t1) : C.t2,
+        fontWeight: emphasis ? 700 : 500,
+        textAlign: "right",
+      }}>
+        {value}
+      </span>
+    </div>
+  );
+}
+
 export default function CoachDashboard() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
@@ -72,6 +108,11 @@ export default function CoachDashboard() {
   const [showLinkCopied, setShowLinkCopied] = useState(false);
   const [filter, setFilter] = useState<ClientStatus | "all">("all");
   const [search, setSearch] = useState("");
+  // Inline-expanded roster tile id. Tapping the chevron expands the
+  // tile in place to reveal program / last-session / adaptation detail
+  // without leaving the dashboard. Tapping the card body still opens
+  // the full client profile (the chevron stops propagation).
+  const [expandedClientId, setExpandedClientId] = useState<number | null>(null);
 
   const { data: clients, isLoading: clientsLoading } = useQuery<EnrichedClient[]>({
     queryKey: ["/api/coach/clients"],
@@ -271,6 +312,7 @@ export default function CoachDashboard() {
               const status = getStatus(client);
               const meta = STATUS_META[status];
               const pct = adherencePct(client);
+              const isExpanded = expandedClientId === client.id;
               return (
                 <div
                   key={client.id}
@@ -279,7 +321,7 @@ export default function CoachDashboard() {
                   className="cursor-pointer hover-elevate"
                   style={{
                     background: C.ink2,
-                    border: `1px solid ${C.seam}`,
+                    border: `1px solid ${isExpanded ? tint(meta.color, 30) : C.seam}`,
                     borderLeft: `3px solid ${meta.color}`,
                     borderRadius: 12,
                     padding: 16,
@@ -397,8 +439,120 @@ export default function CoachDashboard() {
                       <Num size={20} color={C.t1}>{client.totalWorkouts}</Num>
                       <Label color={C.t4}>Sessions</Label>
                     </div>
-                    <ChevronRight className="h-4 w-4 ml-1 shrink-0 self-center" style={{ color: C.t4, strokeWidth: 1.6 }} />
+                    {/* Expand toggle — replaces the inert ChevronRight with
+                        a real button that flips orientation. Stops both
+                        propagation and default so the parent card's
+                        navigation handler does not fire. */}
+                    <button
+                      type="button"
+                      aria-expanded={isExpanded}
+                      aria-label={isExpanded ? "Collapse client details" : "Expand client details"}
+                      data-testid={`button-expand-client-${client.id}`}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setExpandedClientId(isExpanded ? null : client.id);
+                      }}
+                      className="ml-1 shrink-0 self-center flex items-center justify-center"
+                      style={{
+                        width: 22, height: 22, borderRadius: 6,
+                        background: isExpanded ? tint(meta.color, 16) : "transparent",
+                        border: `1px solid ${isExpanded ? tint(meta.color, 36) : "transparent"}`,
+                        color: isExpanded ? meta.color : C.t4,
+                        padding: 0, cursor: "pointer",
+                        transform: isExpanded ? "rotate(90deg)" : "none",
+                        transition: "transform 120ms ease",
+                      }}
+                    >
+                      <ChevronRight className="h-4 w-4" style={{ strokeWidth: 1.8 }} />
+                    </button>
                   </div>
+                  {/* Inline detail panel — uses data already on the client
+                      object (no extra fetch). Tap chevron again to close.
+                      Card body still navigates to the full profile. */}
+                  {isExpanded && (
+                    <div
+                      data-testid={`panel-client-${client.id}`}
+                      onClick={(e) => e.stopPropagation()}
+                      style={{
+                        marginTop: 12,
+                        paddingTop: 12,
+                        borderTop: `1px solid ${C.seam}`,
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 8,
+                      }}
+                    >
+                      <DetailRow
+                        label="Program"
+                        value={client.programName ?? "Not assigned"}
+                        emphasis={!!client.programName}
+                      />
+                      <DetailRow
+                        label="Last workout"
+                        value={timeAgo(client.lastWorkout)}
+                        emphasis={daysSince(client.lastWorkout) <= 3}
+                      />
+                      <DetailRow
+                        label="Total sessions"
+                        value={`${client.totalWorkouts}`}
+                      />
+                      <DetailRow
+                        label="Adherence (14d)"
+                        value={`${Math.round(pct * 100)}%`}
+                        emphasis={pct >= 0.7}
+                        emphasisColor={meta.color}
+                      />
+                      {client.latestAdaptation && (
+                        <div style={{
+                          marginTop: 4,
+                          padding: "8px 10px",
+                          background: tint(C.amber, 10),
+                          border: `1px solid ${tint(C.amber, 24)}`,
+                          borderRadius: 8,
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 4,
+                        }}>
+                          <span style={{
+                            fontSize: 9, fontWeight: 700, color: C.amber,
+                            textTransform: "uppercase", letterSpacing: "0.14em",
+                            fontFamily: "'DM Sans',sans-serif",
+                          }}>
+                            Latest Adaptation · {ADAPTED_SESSION_LABELS[client.latestAdaptation.type as AdaptedSessionType] || "Adapted"}
+                          </span>
+                          <span style={{ fontSize: 11, color: C.t2, lineHeight: 1.4 }}>
+                            {client.latestAdaptation.reason}
+                          </span>
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setLocation(`/coach/client/${client.clientUserId}`);
+                        }}
+                        data-testid={`button-open-client-${client.id}`}
+                        style={{
+                          alignSelf: "flex-start",
+                          marginTop: 4,
+                          background: tint(meta.color, 13),
+                          border: `1px solid ${tint(meta.color, 30)}`,
+                          color: meta.color,
+                          borderRadius: 8,
+                          padding: "6px 12px",
+                          fontFamily: "'DM Sans',sans-serif",
+                          fontWeight: 700,
+                          fontSize: 10,
+                          letterSpacing: "0.12em",
+                          textTransform: "uppercase",
+                          cursor: "pointer",
+                        }}
+                      >
+                        Open profile
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })}
