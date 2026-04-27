@@ -139,6 +139,38 @@ A comprehensive fitness tracking app with evidence-based Powerbuilding and Funda
   `client/src/components/volt-client-shell.tsx` + `coach-slide-menu.tsx`
   (conditional nav entry).
 
+## Exercise Library (`/exercises`) — Task #201
+- Redesigned to match the VOLT mockup: sticky title block (EXERCISE / LIBRARY
+  with `n exercises` count), search input, horizontal muscle filter chips,
+  and a 2-column image-led card grid. All filtering logic (search by name /
+  muscle / equipment + muscle chip) preserved.
+- Each card uses an exercise-specific stock photo (jpg) with a per-muscle
+  webp fallback. Stock photos live in `client/src/assets/images/exercises/`;
+  per-exercise mappings (`NAME_TO_IMAGE`) and muscle fallbacks live at the
+  top of `client/src/pages/exercises.tsx`.
+- Tapping a card opens a bottom-sheet detail view (scrim + drag handle).
+  Body still renders the GIF demo (`/api/exercises/:id/gif`), description,
+  parsed instructions, muscle-aware form-cue badges, alternatives summary,
+  notes, watch-form-guide button (when `videoUrl` present), and the lazy
+  history fetcher (`/api/exercises/:id/last-sets`). All prior `data-testid`
+  values for these blocks are preserved.
+- Sticky CTA row in the sheet: "ADD TO WORKOUT" (volt) + "VARIATIONS"
+  (secondary). VARIATIONS swaps the sheet body to a list of alternative
+  cards (image / name / muscle / equipment); tapping a card jumps the same
+  sheet to that exercise's detail.
+- Add-to-Workout flow re-uses the existing swap pipeline: in both the
+  active-program and no-active-program cases, route to
+  `/customize-plan?addExercise=<id>` with an instructional toast.
+  Customize Plan reads `?addExercise` and either (a) shows a volt-accent
+  banner ("Adding to workout: <name>") that auto-clears once the swap
+  mutation succeeds, or (b) when no program is active falls through to
+  its own "Browse Programs" empty state. The actual mutation is the
+  existing `POST /api/user-programs/:id/swaps`.
+- Favourites are local-only (persisted in `localStorage` under
+  `volt:exercise-favs`).
+- Fixed a pre-existing Rules-of-Hooks violation in `customize-plan.tsx`
+  (`useQuery` inside `.map(uniqueDays)`) by switching to `useQueries`.
+
 ## User Preferences
 - Dark-themed, premium aesthetic for gym use
 - Large touch targets for mobile gym use

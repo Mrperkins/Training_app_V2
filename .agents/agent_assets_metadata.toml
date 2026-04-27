@@ -1,8 +1,169 @@
 uploads = []
-outputs = []
 
 [[generated]]
 id = "DzFv3T8t3Y7-QXfBVMmzG"
 uri = "file://attached_assets/iphone_mockup.png"
 type = "image"
 title = "iphone front mockup"
+
+[[outputs]]
+id = "C0t-TQ8_HZO5-KyvyQEu1"
+uri = "file://attached_assets/stock_images/barbell-bench-press.jpg"
+type = "image"
+title = "athlete bench pressing barbell flat bench"
+
+[[outputs]]
+id = "p9CqT89_LScY3ag3gdpGz"
+uri = "file://attached_assets/stock_images/pull-up.jpg"
+type = "image"
+title = "athlete performing pull up on bar in gym"
+
+[[outputs]]
+id = "4DWBw_3R2HNFTcaJsFKCp"
+uri = "file://attached_assets/stock_images/dip.jpg"
+type = "image"
+title = "athlete performing parallel bar dips in gym"
+
+[[outputs]]
+id = "MI7OaIdE_TjHvq0PrpWcx"
+uri = "file://attached_assets/stock_images/lat-pulldown.jpg"
+type = "image"
+title = "person doing lat pulldown cable machine gym"
+
+[[outputs]]
+id = "dHXDSXGAO15B7KNQMWmzx"
+uri = "file://attached_assets/stock_images/leg-extension.jpg"
+type = "image"
+title = "person on leg extension machine in gym"
+
+[[outputs]]
+id = "HMLi19P3LaP7sSKUzLsIL"
+uri = "file://attached_assets/stock_images/leg-curl.jpg"
+type = "image"
+title = "person on hamstring leg curl machine gym"
+
+[[outputs]]
+id = "3UslVV4iIIAPzx8MOI7vC"
+uri = "file://attached_assets/stock_images/hip-thrust.jpg"
+type = "image"
+title = "barbell hip thrust glute exercise gym"
+
+[[outputs]]
+id = "9l1lxt58jAmfswdbLWWKi"
+uri = "file://attached_assets/stock_images/bulgarian-split-squat.jpg"
+type = "image"
+title = "athlete performing bulgarian split squat dumbbells"
+
+[[outputs]]
+id = "sNr8WWhYzSOuuqmwqwhl6"
+uri = "file://attached_assets/stock_images/barbell-curl.jpg"
+type = "image"
+title = "person doing barbell biceps curl gym"
+
+[[outputs]]
+id = "SJcUSgAjtxabh0jAeRika"
+uri = "file://attached_assets/stock_images/romanian-deadlift.jpg"
+type = "image"
+title = "athlete performing romanian deadlift dumbbell"
+
+[[outputs]]
+id = "wD44I4TW4Zh-7GwPKTy3z"
+uri = "file://attached_assets/stock_images/dumbbell-curl.jpg"
+type = "image"
+title = "person doing dumbbell biceps curl gym"
+
+[[outputs]]
+id = "xItpWN7n70TaYw3i-yO-4"
+uri = "file://attached_assets/stock_images/hammer-curl.jpg"
+type = "image"
+title = "person doing hammer curl dumbbells gym"
+
+[[outputs]]
+id = "wcNMicqioHGlMaU1Kx4oy"
+uri = "file://attached_assets/stock_images/triceps-pressdown.jpg"
+type = "image"
+title = "person doing cable triceps pushdown gym"
+
+[[outputs]]
+id = "7Ay09XLmg01SFn9n5S0zM"
+uri = "file://attached_assets/stock_images/lateral-raise.jpg"
+type = "image"
+title = "person doing dumbbell lateral raise shoulders"
+
+[[outputs]]
+id = "4aeEcUqQ3v53Zqi5m0pnG"
+uri = "file://attached_assets/stock_images/face-pull.jpg"
+type = "image"
+title = "person doing cable face pull rope shoulders"
+
+[[outputs]]
+id = "M55u5sa0cCSxb4BOQSOy8"
+uri = "file://attached_assets/stock_images/skull-crusher.jpg"
+type = "image"
+title = "person doing skull crusher triceps barbell"
+
+[[outputs]]
+id = "5LOWFmMsGq8fPw5MKCTt8"
+uri = "file://attached_assets/stock_images/push-up.jpg"
+type = "image"
+title = "athlete performing push up exercise"
+
+[[outputs]]
+id = "1KB89t9DjvCaVnabmyQS9"
+uri = "file://attached_assets/stock_images/incline-press.jpg"
+type = "image"
+title = "athlete dumbbell incline bench press chest"
+
+[[outputs]]
+id = "cnubGt9zF4JAcGs3WwEDu"
+uri = "file://attached_assets/stock_images/cable-fly.jpg"
+type = "image"
+title = "person doing cable chest fly crossover gym"
+
+[[outputs]]
+id = "YiuW3s9d6KvMoya9AYtT2"
+uri = "file://attached_assets/stock_images/plank.jpg"
+type = "image"
+title = "person holding plank core exercise"
+
+[[outputs]]
+id = "eV6RuAfIbUZ5r93TzMHDd"
+uri = "file://attached_assets/stock_images/shrug.jpg"
+type = "image"
+title = "person doing barbell shrug traps"
+
+[[outputs]]
+id = "40hpb8UAvSbd-V6YSAflL"
+uri = "file://attached_assets/stock_images/front-squat.jpg"
+type = "image"
+title = "athlete performing barbell front squat"
+
+[[outputs]]
+id = "nNG4Y3azn9heGmOTFywsy"
+uri = "file://attached_assets/stock_images/good-morning.jpg"
+type = "image"
+title = "athlete performing barbell good morning exercise"
+
+[[outputs]]
+id = "OCkVKAOYFJowga5YEwCwm"
+uri = "file://attached_assets/stock_images/hanging-leg-raise.jpg"
+type = "image"
+title = "athlete hanging leg raise pull up bar abs"
+
+[[outputs]]
+id = "Gd9cFp5frOahVIgKzdy4k"
+uri = "file://attached_assets/stock_images/calf-raise.jpg"
+type = "image"
+title = "person doing standing calf raise machine"
+
+[[outputs]]
+id = "bzgnnafxGHXtvO9mONYA2"
+uri = "file://attached_assets/stock_images/back-squat.jpg"
+type = "image"
+title = "person performing barbell squat in gym"
+
+[[outputs]]
+id = "e1qUgVOjM3lhqpwyLCLR1"
+uri = "file://attached_assets/stock_images/deadlift.jpg"
+type = "image"
+title = "person performing deadlift gym fitness"

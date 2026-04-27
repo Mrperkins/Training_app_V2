@@ -1,4 +1,4 @@
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueries } from "@tanstack/react-query";
 import { useState, useMemo, useEffect } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,24 @@ export default function CustomizePlan() {
     const n = raw ? parseInt(raw, 10) : NaN;
     return Number.isFinite(n) ? n : null;
   }, [location]);
+
+  // Deep-link: /customize-plan?addExercise={exerciseId} drives the "Add to
+  // Workout" flow from the exercise library. We surface a banner that names
+  // the exercise so the user can pick which slot to swap it into using the
+  // existing swap dialog.
+  const addExerciseId = useMemo(() => {
+    if (typeof window === "undefined") return null;
+    const params = new URLSearchParams(window.location.search);
+    const raw = params.get("addExercise");
+    const n = raw ? parseInt(raw, 10) : NaN;
+    return Number.isFinite(n) ? n : null;
+  }, [location]);
+  const clearAddExercise = () => {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("addExercise");
+    setLocation(url.pathname + (url.search ? url.search : ""));
+  };
 
   const { data: activeProgram, isLoading: loadingActive } = useQuery<any>({
     queryKey: ["/api/active-program"],
@@ -71,12 +89,14 @@ export default function CustomizePlan() {
 
   const dayWorkoutIds = uniqueDays.map(d => d.id);
 
-  const allProgramExercisesQueries = uniqueDays.map(day => {
-    return useQuery<ProgramExercise[]>({
-      queryKey: ["/api/program-workouts", day.id, "exercises"],
+  // useQueries keeps the hook count stable across renders even when
+  // uniqueDays grows or shrinks, which prior `.map(useQuery)` violated.
+  const allProgramExercisesQueries = useQueries({
+    queries: uniqueDays.map(day => ({
+      queryKey: ["/api/program-workouts", day.id, "exercises"] as const,
       enabled: !!day.id,
-    });
-  });
+    })),
+  }) as Array<{ data?: ProgramExercise[]; isLoading: boolean; dataUpdatedAt?: number }>;
 
   // Stable cache-version signature for the per-day exercise queries.
   // dataUpdatedAt is a monotonically increasing timestamp on each query, so
@@ -114,6 +134,7 @@ export default function CustomizePlan() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/user-programs", userProgramId, "swaps"] });
       toast({ title: "Exercise swapped", description: "Your customization has been saved." });
+      if (addExerciseId != null) clearAddExercise();
     },
   });
 
@@ -191,6 +212,37 @@ export default function CustomizePlan() {
 
       <div className="flex-1 overflow-y-auto">
         <div className="p-4">
+          {addExerciseId != null && (() => {
+            const target = exerciseMap.get(addExerciseId);
+            if (!target) return null;
+            return (
+              <Card
+                className="mb-4 border-[var(--volt)]/40 bg-[var(--volt)]/[0.06]"
+                data-testid="banner-add-exercise"
+              >
+                <CardContent className="p-4 flex items-center gap-3">
+                  <div className="flex-1 min-w-0">
+                    <p className="text-[10px] uppercase tracking-widest font-semibold text-[var(--volt)] mb-1">
+                      Adding to workout
+                    </p>
+                    <p
+                      className="text-sm font-bold truncate"
+                      data-testid="text-add-exercise-name"
+                    >{target.name}</p>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Tap <span className="font-semibold">Swap</span> on the slot you want to replace with this exercise.
+                    </p>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={clearAddExercise}
+                    data-testid="button-cancel-add-exercise"
+                  >Cancel</Button>
+                </CardContent>
+              </Card>
+            );
+          })()}
           <Card className="mb-4 bg-[var(--ink-2)] border-blue-500/20">
             <CardContent className="p-4">
               <p className="text-sm">
