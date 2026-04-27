@@ -244,6 +244,7 @@ export interface IStorage {
   resolveCoachAlert(id: number, coachUserId: string, resolution?: string): Promise<CoachAlert>;
   snoozeCoachAlert(id: number, coachUserId: string, until: Date): Promise<CoachAlert>;
   findOpenAlertByTypeClient(coachUserId: string, clientUserId: string, type: string): Promise<CoachAlert | undefined>;
+  findOpenAlertBySessionId(coachUserId: string, sessionId: number, type: string): Promise<CoachAlert | undefined>;
 
   getCoachBriefingForDate(coachUserId: string, briefingDate: string): Promise<CoachBriefing | undefined>;
   upsertCoachBriefing(data: InsertCoachBriefing): Promise<CoachBriefing>;
@@ -1266,6 +1267,21 @@ export class DatabaseStorage implements IStorage {
       eq(coachAlerts.clientUserId, clientUserId),
       eq(coachAlerts.type, type),
       eq(coachAlerts.resolved, false),
+    )).orderBy(desc(coachAlerts.createdAt)).limit(1);
+    return row;
+  }
+
+  // Lookup an open alert whose payload.sessionId matches. Used by the
+  // session reschedule flow to resolve the *exact* alert tied to the
+  // session being acted on, not just the most-recent alert for that
+  // athlete (which would be wrong if the same athlete has pending
+  // proposals on multiple sessions).
+  async findOpenAlertBySessionId(coachUserId: string, sessionId: number, type: string): Promise<CoachAlert | undefined> {
+    const [row] = await db.select().from(coachAlerts).where(and(
+      eq(coachAlerts.coachUserId, coachUserId),
+      eq(coachAlerts.type, type),
+      eq(coachAlerts.resolved, false),
+      sql`(${coachAlerts.payload} ->> 'sessionId')::int = ${sessionId}`,
     )).orderBy(desc(coachAlerts.createdAt)).limit(1);
     return row;
   }

@@ -5316,7 +5316,49 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         proposedDurationMinutes: null,
         proposedNote: null,
       });
+
+      // Resolve the open coach alert tied to *this* session so the
+      // command-center inbox stays accurate when the athlete withdraws.
+      // Match by sessionId (not just type+client) so an athlete with
+      // multiple pending reschedules doesn't have the wrong alert closed.
+      try {
+        const open = await storage.findOpenAlertBySessionId(
+          existing.coachUserId, id, "session_reschedule",
+        );
+        if (open) {
+          await storage.resolveCoachAlert(open.id, existing.coachUserId, "Athlete withdrew the request");
+        }
+      } catch { /* non-blocking */ }
+
       res.json({ ok: true });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // GET /api/coach/sessions/:id — coach fetches a single session by id.
+  // Used by /coach/schedule to deep-link into a session modal even when the
+  // session is outside the currently-viewed calendar month.
+  app.get("/api/coach/sessions/:id", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const userProfile = await storage.getUserProfile(userId);
+      if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+
+      const id = parseInt(req.params.id, 10);
+      if (isNaN(id)) return res.status(400).json({ message: "Invalid session id" });
+
+      const session = await storage.getCoachSessionById(id);
+      if (!session) return res.status(404).json({ message: "Session not found" });
+      if (session.coachUserId !== userId) return res.status(403).json({ message: "Not your session" });
+
+      let athleteDisplayName = "Athlete";
+      try {
+        const u = await authStorage.getUser(session.athleteUserId);
+        if (u?.firstName) athleteDisplayName = `${u.firstName} ${u.lastName || ""}`.trim();
+      } catch { /* skip */ }
+
+      res.json({ ...session, athleteDisplayName });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }
@@ -5607,6 +5649,18 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
             });
           } catch { /* non-blocking */ }
 
+          // Resolve the matching open command-center alert (by sessionId
+          // so we don't accidentally close an alert for a different
+          // pending reschedule from the same athlete).
+          try {
+            const open = await storage.findOpenAlertBySessionId(
+              userId, id, "session_reschedule",
+            );
+            if (open) {
+              await storage.resolveCoachAlert(open.id, userId, "Accepted the new time");
+            }
+          } catch { /* non-blocking */ }
+
           return res.json(updated);
         }
 
@@ -5629,6 +5683,17 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
             payload: { sessionId: id, status: existing.status, rescheduleDeclined: true },
           });
         } catch { /* non-blocking */ }
+
+        // Resolve the matching open command-center alert (by sessionId).
+        try {
+          const open = await storage.findOpenAlertBySessionId(
+            userId, id, "session_reschedule",
+          );
+          if (open) {
+            await storage.resolveCoachAlert(open.id, userId, "Declined the new time");
+          }
+        } catch { /* non-blocking */ }
+
         return res.json(updated);
       }
 

@@ -216,6 +216,51 @@ export default function CoachSchedulePage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [createPrefillDate, setCreatePrefillDate] = useState<Date | null>(null);
 
+  // Deep-link support: /coach/schedule?session=<id> from the command-center
+  // inbox should auto-open that session's modal so the coach lands directly
+  // on the Accept/Decline banner.
+  const [deepLinkId, setDeepLinkId] = useState<number | null>(() => {
+    if (typeof window === "undefined") return null;
+    const v = new URLSearchParams(window.location.search).get("session");
+    const n = v ? parseInt(v, 10) : NaN;
+    return Number.isNaN(n) ? null : n;
+  });
+
+  const deepLinkSessionQ = useQuery<CoachSession>({
+    queryKey: ["/api/coach/sessions", deepLinkId],
+    queryFn: async () => {
+      const res = await fetch(`/api/coach/sessions/${deepLinkId}`, { credentials: "include" });
+      if (!res.ok) throw new Error(`${res.status}`);
+      return res.json();
+    },
+    enabled: deepLinkId != null,
+  });
+
+  useEffect(() => {
+    if (deepLinkId == null) return;
+    // Wait until the request has settled (success or error) so we don't
+    // clear the query string prematurely on first render.
+    if (deepLinkSessionQ.isFetching) return;
+
+    const target = deepLinkSessionQ.data;
+    if (target) {
+      if (target.scheduledAt) {
+        const d = new Date(target.scheduledAt);
+        setCursor(startOfMonth(d));
+        setSelectedDay(d);
+      }
+      setSelectedSessionId(target.id);
+    }
+    // Clear the ?session=… param either way so a refresh doesn't loop on
+    // a missing/forbidden id, and reset deep-link state.
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("session");
+      window.history.replaceState({}, "", url.pathname + (url.search ? url.search : ""));
+    }
+    setDeepLinkId(null);
+  }, [deepLinkId, deepLinkSessionQ.data, deepLinkSessionQ.isFetching]);
+
   const monthStart = startOfMonth(cursor);
   const monthEnd = endOfMonth(cursor);
   // Pad the calendar to align Sunday-start grid + show overflow days

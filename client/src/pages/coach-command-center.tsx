@@ -336,12 +336,31 @@ export default function CoachCommandCenter() {
           ) : (
             openAlerts.map(a => {
               const accent = accentFor(a.type);
-              const payload = (a.payload ?? {}) as { target?: string };
+              const payload = (a.payload ?? {}) as {
+                target?: string;
+                sessionId?: number;
+                proposedScheduledAt?: string;
+              };
               const isTrainerBilling = a.type === "billing" && payload.target === "trainer";
+              const isReschedule = a.type === "session_reschedule" && typeof payload.sessionId === "number";
               const clientName = isTrainerBilling
                 ? "Trainer Billing"
                 : (clientsQuery.data?.find(c => c.clientUserId === a.clientUserId)?.displayName || "Client");
-              const targetHref = isTrainerBilling ? "/coach/billing" : `/coach/client/${a.clientUserId}`;
+              const targetHref = isTrainerBilling
+                ? "/coach/billing"
+                : isReschedule
+                ? `/coach/schedule?session=${payload.sessionId}`
+                : `/coach/client/${a.clientUserId}`;
+              let proposedLabel: string | null = null;
+              if (isReschedule && payload.proposedScheduledAt) {
+                const d = new Date(payload.proposedScheduledAt);
+                if (!isNaN(d.getTime())) {
+                  proposedLabel = d.toLocaleDateString("en-US", {
+                    weekday: "short", month: "short", day: "numeric",
+                    hour: "numeric", minute: "2-digit",
+                  });
+                }
+              }
 
               return (
                 <div
@@ -396,6 +415,29 @@ export default function CoachCommandCenter() {
                     <Ic n={iconFor(a.type)} sz={12} col={accent} sx={{ marginTop: 2 }} />
                     <span>{a.message || "Alert flagged"}</span>
                   </div>
+                  {proposedLabel && (
+                    <button
+                      type="button"
+                      onClick={() => setLocation(targetHref)}
+                      data-testid={`button-open-session-${a.id}`}
+                      style={{
+                        alignSelf: "flex-start",
+                        background: tint(accent, 13),
+                        color: accent,
+                        border: `1px solid ${tint(accent, 28)}`,
+                        borderRadius: 6,
+                        padding: "6px 10px",
+                        fontSize: 11,
+                        fontWeight: 700,
+                        fontFamily: "'DM Sans',sans-serif",
+                        cursor: "pointer",
+                        display: "inline-flex", alignItems: "center", gap: 6,
+                      }}
+                    >
+                      <Ic n="calendar" sz={11} col={accent} />
+                      Proposed: {proposedLabel} → Open Session
+                    </button>
+                  )}
                   {a.suggestedAction && (
                     <div style={{
                       color: C.t4, fontSize: 11, fontStyle: "italic",
