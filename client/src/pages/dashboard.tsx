@@ -1,17 +1,10 @@
-// VOLT athlete Home — visually redesigned per attached_assets/Pasted-import-useState-useEffect-from-react…txt
-// Wired to existing /api/dashboard, /api/adherence, /api/recovery-status,
-// /api/profile, /api/nutrition-logs and /api/supplements. The slide-out menu
-// and bottom nav are owned by the global app shell (App.tsx), so this screen
-// renders only its own hero, week strip, exercises, status row and supplement
-// card.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import type { PublicUser } from "@shared/models/auth";
 import type { UserSupplement } from "@shared/schema";
 
-// ── Palette: locked to mockup so the redesign matches pixel-for-pixel ─
 const V = {
   volt: "#C8FF00",
   bg: "#090909",
@@ -28,7 +21,6 @@ const V = {
   sans: "'DM Sans','Helvetica Neue',sans-serif",
 };
 
-// ── Backend response shapes (mirror what /api/* returns) ─────────────
 type DashboardResp = {
   activeProgram: { id: number; currentWeek: number; currentDay: number; programId: number } | null;
   program: { name: string; daysPerWeek: number; type?: string; totalWeeks?: number } | null;
@@ -239,14 +231,32 @@ function Ring({ value }: { value: number | null }) {
   );
 }
 
-// ── Page ────────────────────────────────────────────────────────────
+function Skeleton({ h, w, mb = 0 }: { h: number; w?: number | string; mb?: number }) {
+  return (
+    <div
+      aria-hidden
+      style={{
+        height: h,
+        width: w ?? "100%",
+        marginBottom: mb,
+        borderRadius: 12,
+        background: `linear-gradient(90deg, ${V.card} 0%, #1a1a1a 50%, ${V.card} 100%)`,
+        backgroundSize: "200% 100%",
+        animation: "voltShimmer 1.4s ease-in-out infinite",
+      }}
+    />
+  );
+}
+
 export default function Dashboard() {
   const { user } = useAuth() as { user: PublicUser | null | undefined };
 
-  const { data: dashboard } = useQuery<DashboardResp>({ queryKey: ["/api/dashboard"] });
+  const dashboardQ = useQuery<DashboardResp>({ queryKey: ["/api/dashboard"] });
+  const { data: dashboard } = dashboardQ;
   const { data: adherence } = useQuery<AdherenceResp>({ queryKey: ["/api/adherence"] });
   const { data: recovery } = useQuery<RecoveryResp>({ queryKey: ["/api/recovery-status"] });
-  const { data: profile } = useQuery<ProfileResp>({ queryKey: ["/api/profile"] });
+  const profileQ = useQuery<ProfileResp>({ queryKey: ["/api/profile"] });
+  const { data: profile } = profileQ;
   const { data: biometrics } = useQuery<Biometric[]>({ queryKey: ["/api/biometrics/me"] });
   const { data: nutritionLogs } = useQuery<NutritionLog[]>({
     queryKey: ["/api/nutrition-logs", { date: todayISO() }],
@@ -302,27 +312,28 @@ export default function Dashboard() {
   const durationMin = lifts > 0 ? Math.max(15, totalSets * 3) : 0;
   const calories = lifts > 0 ? Math.round(durationMin * 7) : 0;
 
-  // Phase tag (e.g. "Strength · Wk 2/5 · Load")
   const phaseTag = useMemo(() => {
     if (!program || !activeProgram) return "Get started · Open a program";
     const type = (program.type || "Strength").replace(/^\w/, c => c.toUpperCase());
     const wk = activeProgram.currentWeek;
     const total = program.totalWeeks || 0;
-    return total > 0 ? `${type} · Wk ${wk}/${total} · Load` : `${type} · Wk ${wk}`;
+    const isDeload = total > 0 && wk === total;
+    const phase = isDeload ? "Deload" : "Load";
+    return total > 0 ? `${type} · Wk ${wk}/${total} · ${phase}` : `${type} · Wk ${wk}`;
   }, [program, activeProgram]);
 
-  // ── Week strip ───────────────────────────────────────────────────
-  // Sun-anchored 7-day strip, today highlighted; on/rest derived from program
-  // daysPerWeek (training day cadence) and completed workouts in this week.
+  const isDeloadWeek = !!(program?.totalWeeks && activeProgram
+    && activeProgram.currentWeek === program.totalWeeks);
+
+  // Week strip: Sunday-anchored, with today + cadence + deload semantics.
+  // Status mirrors the mockup: today | on | rest | deload.
   const weekDays = useMemo(() => {
     const now = new Date();
     const sunday = new Date(now);
     sunday.setHours(0, 0, 0, 0);
     sunday.setDate(now.getDate() - now.getDay());
     const labels = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
-    const dpw = program?.daysPerWeek || 3;
-    // Spread training days roughly evenly across the week (skip Sunday last).
-    // Default cadence: take dpw days starting from Monday.
+    const dpw = program?.daysPerWeek || 0;
     const trainingIdx = new Set<number>();
     if (dpw >= 7) for (let i = 0; i < 7; i++) trainingIdx.add(i);
     else if (dpw === 6) [1, 2, 3, 4, 5, 6].forEach(i => trainingIdx.add(i));
@@ -330,16 +341,6 @@ export default function Dashboard() {
     else if (dpw === 4) [1, 2, 4, 5].forEach(i => trainingIdx.add(i));
     else if (dpw === 3) [1, 3, 5].forEach(i => trainingIdx.add(i));
     else if (dpw === 2) [2, 5].forEach(i => trainingIdx.add(i));
-    else trainingIdx.add(2);
-
-    // Mark days where a workout was completed this week as "done"
-    const doneIdx = new Set<number>();
-    for (const w of dashboard?.recentWorkouts || []) {
-      if (!w.completedAt) continue;
-      const d = new Date(w.completedAt);
-      const idx = Math.floor((d.getTime() - sunday.getTime()) / (24 * 3600 * 1000));
-      if (idx >= 0 && idx < 7) doneIdx.add(idx);
-    }
 
     const todayIdx = now.getDay();
     return labels.map((label, i) => {
@@ -347,13 +348,12 @@ export default function Dashboard() {
       date.setDate(sunday.getDate() + i);
       const isToday = i === todayIdx;
       const isTraining = trainingIdx.has(i);
-      const isDone = doneIdx.has(i);
-      const status: "today" | "on" | "done" | "rest" = isToday
-        ? "today"
-        : isDone ? "done" : isTraining ? "on" : "rest";
-      return { d: label, n: date.getDate(), s: status };
+      let status: "today" | "on" | "rest" | "deload" = isTraining ? "on" : "rest";
+      if (isDeloadWeek && isTraining) status = "deload";
+      if (isToday) status = "today";
+      return { d: label, n: date.getDate(), s: status, isDeloadDay: isDeloadWeek && isTraining };
     });
-  }, [program?.daysPerWeek, dashboard?.recentWorkouts]);
+  }, [program?.daysPerWeek, isDeloadWeek]);
 
   // ── Status row: streak + protein ─────────────────────────────────
   const streak = adherence?.currentStreak ?? 0;
@@ -368,7 +368,6 @@ export default function Dashboard() {
     return notTaken || list[0];
   }, [supplements]);
 
-  // ── Stagger entrance ─────────────────────────────────────────────
   const [on, setOn] = useState(false);
   useEffect(() => {
     const id = requestAnimationFrame(() => setOn(true));
@@ -380,6 +379,37 @@ export default function Dashboard() {
     transition: `opacity .5s ease ${i * 0.08}s, transform .5s ease ${i * 0.08}s`,
   });
 
+  const [, navigate] = useLocation();
+  const openMenu = () => window.dispatchEvent(new Event("volt:open-menu"));
+
+  const initialLoading = (dashboardQ.isLoading && !dashboard)
+    || (profileQ.isLoading && !profile);
+  if (initialLoading) {
+    return (
+      <div data-testid="page-home-loading" style={{
+        maxWidth: 430, margin: "0 auto", minHeight: "100vh",
+        background: V.bg, fontFamily: V.sans, color: V.white, padding: 20,
+      }}>
+        <Skeleton h={24} w={140} mb={10} />
+        <Skeleton h={56} w={220} mb={28} />
+        <Skeleton h={20} w={180} mb={10} />
+        <Skeleton h={68} w={"90%" as unknown as number} mb={18} />
+        <Skeleton h={52} mb={28} />
+        <div style={{ display: "flex", gap: 8, marginBottom: 28 }}>
+          {Array.from({ length: 7 }).map((_, i) => (
+            <Skeleton key={i} h={56} w={36} />
+          ))}
+        </div>
+        <Skeleton h={22} w={120} mb={12} />
+        <div style={{ display: "flex", gap: 12 }}>
+          {Array.from({ length: 3 }).map((_, i) => (
+            <Skeleton key={i} h={200} w={210} />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <>
       <style>{`
@@ -388,6 +418,7 @@ export default function Dashboard() {
         .volt-home .hscroll::-webkit-scrollbar{display:none;}
         @keyframes pulseGlow{0%,100%{box-shadow:0 4px 24px ${V.volt}35;}50%{box-shadow:0 4px 32px ${V.volt}65;}}
         @keyframes blink{0%,100%{opacity:1;}50%{opacity:.3;}}
+        @keyframes voltShimmer{0%{background-position:200% 0;}100%{background-position:-200% 0;}}
       `}</style>
 
       <div
@@ -424,29 +455,53 @@ export default function Dashboard() {
             background: `linear-gradient(180deg,transparent,${V.volt},transparent)`,
           }} />
 
-          {/* top: greeting + recovery chip */}
+          {/* top: hamburger + greeting + recovery chip */}
           <div style={{
-            position: "absolute", top: 0, left: 0, right: 0, padding: "16px 20px 0",
-            display: "flex", justifyContent: "space-between", alignItems: "flex-start",
+            position: "absolute", top: 0, left: 0, right: 0, padding: "14px 20px 0",
+            display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10,
           }}>
-            <div>
-              <div data-testid="text-greeting" style={{
-                fontSize: 11, fontWeight: 600, color: "#444",
-                letterSpacing: 1.8, textTransform: "uppercase",
-              }}>
-                {greeting} · {dateLabel}
-              </div>
-              <div data-testid="text-firstname" style={{
-                fontFamily: V.display, fontSize: 46, color: V.white,
-                letterSpacing: 1, lineHeight: 1, marginTop: 2,
-              }}>
-                {firstName}.<span style={{ color: V.volt }}>_</span>
+            <div style={{ display: "flex", gap: 12, alignItems: "flex-start", minWidth: 0 }}>
+              <button
+                type="button"
+                onClick={openMenu}
+                aria-label="Open menu"
+                data-testid="button-open-menu"
+                style={{
+                  marginTop: 2, width: 38, height: 38, borderRadius: 11,
+                  background: "rgba(0,0,0,.55)", backdropFilter: "blur(8px)",
+                  border: "1px solid rgba(255,255,255,.08)", color: V.white,
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  cursor: "pointer", flexShrink: 0,
+                }}
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  strokeWidth="2.4" strokeLinecap="round">
+                  <line x1="4" y1="7" x2="20" y2="7" />
+                  <line x1="4" y1="12" x2="20" y2="12" />
+                  <line x1="4" y1="17" x2="14" y2="17" />
+                </svg>
+              </button>
+              <div style={{ minWidth: 0 }}>
+                <div data-testid="text-greeting" style={{
+                  fontSize: 11, fontWeight: 600, color: "#444",
+                  letterSpacing: 1.8, textTransform: "uppercase",
+                }}>
+                  {greeting} · {dateLabel}
+                </div>
+                <div data-testid="text-firstname" style={{
+                  fontFamily: V.display, fontSize: 42, color: V.white,
+                  letterSpacing: 1, lineHeight: 1, marginTop: 2,
+                  whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
+                }}>
+                  {firstName}.<span style={{ color: V.volt }}>_</span>
+                </div>
               </div>
             </div>
             <div data-testid="chip-recovery" style={{
               background: "rgba(0,0,0,.6)", backdropFilter: "blur(12px)",
               border: `1px solid ${recoveryColor}35`, borderRadius: 22,
-              padding: "6px 14px", display: "flex", alignItems: "center", gap: 8, marginTop: 6,
+              padding: "6px 14px", display: "flex", alignItems: "center", gap: 8, marginTop: 8,
+              flexShrink: 0,
             }}>
               <div style={{
                 width: 7, height: 7, borderRadius: "50%",
@@ -458,95 +513,152 @@ export default function Dashboard() {
             </div>
           </div>
 
-          {/* bottom: program title + stats + CTA */}
+          {/* bottom: program title + stats + CTA — or empty state */}
           <div style={{
             position: "absolute", bottom: 0, left: 0, right: 0, padding: "0 20px 22px",
             background: "linear-gradient(180deg,transparent,rgba(9,9,9,.95) 80%)",
           }}>
-            <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
-              <span data-testid="badge-phase" style={{
-                background: `${V.volt}18`, border: `1px solid ${V.volt}35`, borderRadius: 20,
-                padding: "3px 12px", fontSize: 10, fontWeight: 700, color: V.volt,
-                letterSpacing: 1.2, textTransform: "uppercase",
-              }}>{phaseTag}</span>
-            </div>
-            <div data-testid="text-program-line1" style={{
-              fontFamily: V.display, fontSize: 60, color: V.white,
-              letterSpacing: 2, lineHeight: 0.88,
-            }}>{programTitle[0]}</div>
-            {programTitle[1] && (
-              <div data-testid="text-program-line2" style={{
-                fontFamily: V.display, fontSize: 60, color: V.volt,
-                letterSpacing: 2, lineHeight: 0.88, marginBottom: 14,
-              }}>{programTitle[1]}</div>
-            )}
-            {!programTitle[1] && <div style={{ marginBottom: 14 }} />}
-            <div style={{ display: "flex", gap: 24, marginBottom: 18 }}>
-              {[
-                [String(lifts), "LIFTS", "stat-lifts"],
-                [String(totalSets), "SETS", "stat-sets"],
-                [`${durationMin} MIN`, "DURATION", "stat-duration"],
-                [`~${calories}`, "CALORIES", "stat-calories"],
-              ].map(([v, l, tid]) => (
-                <div key={l} data-testid={tid}>
-                  <div style={{ fontFamily: V.display, fontSize: 24, color: V.white, lineHeight: 1 }}>{v}</div>
-                  <div style={{ fontSize: 9, fontWeight: 700, color: "#444", letterSpacing: 1, textTransform: "uppercase" }}>{l}</div>
+            {hasProgram ? (
+              <>
+                <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+                  <span data-testid="badge-phase" style={{
+                    background: `${V.volt}18`, border: `1px solid ${V.volt}35`, borderRadius: 20,
+                    padding: "3px 12px", fontSize: 10, fontWeight: 700, color: V.volt,
+                    letterSpacing: 1.2, textTransform: "uppercase",
+                  }}>{phaseTag}</span>
+                  {isDeloadWeek && (
+                    <span data-testid="badge-deload" style={{
+                      background: `${V.red}18`, border: `1px solid ${V.red}40`, borderRadius: 20,
+                      padding: "3px 12px", fontSize: 10, fontWeight: 700, color: V.red,
+                      letterSpacing: 1.2, textTransform: "uppercase",
+                    }}>Deload week</span>
+                  )}
                 </div>
-              ))}
-            </div>
-            <Link href={hasProgram && hasWorkoutToday ? "/workout" : "/programs"}>
-              <button
-                data-testid="button-start-workout"
-                style={{
-                  width: "100%", height: 52, borderRadius: 14,
-                  background: V.volt, border: "none", cursor: "pointer",
-                  fontFamily: V.display, fontSize: 22, letterSpacing: 2.5, color: V.bg,
-                  animation: hasWorkoutToday ? "pulseGlow 2.5s ease-in-out infinite" : "none",
-                }}
-              >
-                {hasProgram
-                  ? (hasWorkoutToday ? "START WORKOUT" : "VIEW PROGRAM")
-                  : "CHOOSE A PROGRAM"}
-              </button>
-            </Link>
+                <div data-testid="text-program-line1" style={{
+                  fontFamily: V.display, fontSize: 60, color: V.white,
+                  letterSpacing: 2, lineHeight: 0.88,
+                }}>{programTitle[0]}</div>
+                {programTitle[1] && (
+                  <div data-testid="text-program-line2" style={{
+                    fontFamily: V.display, fontSize: 60, color: V.volt,
+                    letterSpacing: 2, lineHeight: 0.88, marginBottom: 14,
+                  }}>{programTitle[1]}</div>
+                )}
+                {!programTitle[1] && <div style={{ marginBottom: 14 }} />}
+                <div style={{ display: "flex", gap: 24, marginBottom: 18 }}>
+                  {[
+                    [String(lifts), "LIFTS", "stat-lifts"],
+                    [String(totalSets), "SETS", "stat-sets"],
+                    [`${durationMin} MIN`, "DURATION", "stat-duration"],
+                    [`~${calories}`, "CALORIES", "stat-calories"],
+                  ].map(([v, l, tid]) => (
+                    <div key={l} data-testid={tid}>
+                      <div style={{ fontFamily: V.display, fontSize: 24, color: V.white, lineHeight: 1 }}>{v}</div>
+                      <div style={{ fontSize: 9, fontWeight: 700, color: "#444", letterSpacing: 1, textTransform: "uppercase" }}>{l}</div>
+                    </div>
+                  ))}
+                </div>
+                <Link href={hasWorkoutToday ? "/workout" : "/programs"}>
+                  <button
+                    data-testid="button-start-workout"
+                    style={{
+                      width: "100%", height: 52, borderRadius: 14,
+                      background: V.volt, border: "none", cursor: "pointer",
+                      fontFamily: V.display, fontSize: 22, letterSpacing: 2.5, color: V.bg,
+                      animation: hasWorkoutToday ? "pulseGlow 2.5s ease-in-out infinite" : "none",
+                    }}
+                  >
+                    {hasWorkoutToday ? "START WORKOUT" : "VIEW PROGRAM"}
+                  </button>
+                </Link>
+              </>
+            ) : (
+              <div data-testid="empty-no-program">
+                <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+                  <span style={{
+                    background: `${V.volt}18`, border: `1px solid ${V.volt}35`, borderRadius: 20,
+                    padding: "3px 12px", fontSize: 10, fontWeight: 700, color: V.volt,
+                    letterSpacing: 1.2, textTransform: "uppercase",
+                  }}>Get started</span>
+                </div>
+                <div style={{
+                  fontFamily: V.display, fontSize: 56, color: V.white,
+                  letterSpacing: 2, lineHeight: 0.9,
+                }}>NO PROGRAM</div>
+                <div style={{
+                  fontFamily: V.display, fontSize: 56, color: V.volt,
+                  letterSpacing: 2, lineHeight: 0.9, marginBottom: 12,
+                }}>YET</div>
+                <div style={{
+                  fontSize: 13, color: V.muted, marginBottom: 18, lineHeight: 1.5, maxWidth: 320,
+                }}>
+                  Pick a program from the library, or generate one tailored to your goals.
+                </div>
+                <div style={{ display: "flex", gap: 10 }}>
+                  <Link href="/programs" style={{ flex: 1 }}>
+                    <button
+                      data-testid="button-browse-programs"
+                      style={{
+                        width: "100%", height: 50, borderRadius: 14,
+                        background: V.volt, border: "none", cursor: "pointer",
+                        fontFamily: V.display, fontSize: 16, letterSpacing: 2, color: V.bg,
+                      }}
+                    >BROWSE PROGRAMS</button>
+                  </Link>
+                  <Link href="/ai-program" style={{ flex: 1 }}>
+                    <button
+                      data-testid="button-ai-program"
+                      style={{
+                        width: "100%", height: 50, borderRadius: 14,
+                        background: "transparent", border: `1.5px solid ${V.volt}`, cursor: "pointer",
+                        fontFamily: V.display, fontSize: 16, letterSpacing: 2, color: V.volt,
+                      }}
+                    >GENERATE WITH AI</button>
+                  </Link>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
         {/* ─── WEEK STRIP ─────────────────────────────────────── */}
-        <div style={{ ...stagger(1), padding: "18px 20px 0" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            {weekDays.map((w, i) => {
-              const today = w.s === "today";
-              const dotColor: Record<typeof w.s, string> = {
-                done: V.green, on: V.volt, rest: "transparent", today: V.volt,
-              };
-              return (
-                <div key={i} data-testid={`day-${w.d.toLowerCase()}`} style={{
-                  display: "flex", flexDirection: "column", alignItems: "center", gap: 7,
-                }}>
-                  <span style={{
-                    fontSize: 10, fontWeight: 700,
-                    color: today ? V.volt : "#444",
-                    textTransform: "uppercase", letterSpacing: 0.8,
-                  }}>{w.d}</span>
-                  <div style={{
-                    width: 34, height: 34, borderRadius: 10,
-                    background: today ? V.volt : "transparent",
-                    border: `1.5px solid ${today ? V.volt : "#252525"}`,
-                    display: "flex", alignItems: "center", justifyContent: "center",
-                    boxShadow: today ? `0 0 14px ${V.volt}55` : "none",
+        {hasProgram && (
+          <div style={{ ...stagger(1), padding: "18px 20px 0" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              {weekDays.map((w, i) => {
+                const today = w.s === "today";
+                const dotColor: Record<typeof w.s, string> = {
+                  on: V.volt, rest: "transparent", today: V.volt, deload: V.red,
+                };
+                const todayBg = isDeloadWeek ? V.red : V.volt;
+                return (
+                  <div key={i} data-testid={`day-${w.d.toLowerCase()}`} style={{
+                    display: "flex", flexDirection: "column", alignItems: "center", gap: 7,
                   }}>
-                    <span style={{ fontSize: 12, fontWeight: 700, color: today ? V.bg : "#444" }}>{w.n}</span>
+                    <span style={{
+                      fontSize: 10, fontWeight: 700,
+                      color: today ? todayBg : "#444",
+                      textTransform: "uppercase", letterSpacing: 0.8,
+                    }}>{w.d}</span>
+                    <div style={{
+                      width: 34, height: 34, borderRadius: 10,
+                      background: today ? todayBg : "transparent",
+                      border: `1.5px solid ${today ? todayBg : "#252525"}`,
+                      display: "flex", alignItems: "center", justifyContent: "center",
+                      boxShadow: today ? `0 0 14px ${todayBg}55` : "none",
+                    }}>
+                      <span style={{ fontSize: 12, fontWeight: 700, color: today ? V.bg : "#444" }}>{w.n}</span>
+                    </div>
+                    <div style={{
+                      width: 5, height: 5, borderRadius: "50%",
+                      background: dotColor[w.s], opacity: w.s === "rest" ? 0 : 1,
+                    }} />
                   </div>
-                  <div style={{
-                    width: 5, height: 5, borderRadius: "50%",
-                    background: dotColor[w.s], opacity: w.s === "rest" ? 0 : 1,
-                  }} />
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* ─── EXERCISES ──────────────────────────────────────── */}
         {hasWorkoutToday && (
@@ -588,15 +700,26 @@ export default function Dashboard() {
                       }}>
                         {ex.muscleGroup}
                       </div>
-                      <div style={{
-                        position: "absolute", top: 10, right: 10,
-                        width: 30, height: 30, borderRadius: 9,
-                        background: "rgba(0,0,0,.55)", backdropFilter: "blur(8px)",
-                        border: "1px solid rgba(255,255,255,.1)",
-                        display: "flex", alignItems: "center", justifyContent: "center",
-                      }}>
+                      <button
+                        type="button"
+                        aria-label="Swap exercise"
+                        data-testid={`button-swap-${ex.id}`}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          navigate("/customize-plan");
+                        }}
+                        style={{
+                          position: "absolute", top: 10, right: 10,
+                          width: 30, height: 30, borderRadius: 9,
+                          background: "rgba(0,0,0,.55)", backdropFilter: "blur(8px)",
+                          border: "1px solid rgba(255,255,255,.1)", padding: 0,
+                          display: "flex", alignItems: "center", justifyContent: "center",
+                          cursor: "pointer", color: V.white,
+                        }}
+                      >
                         <Ico d={I.swap} size={14} color={V.white} />
-                      </div>
+                      </button>
                       <div style={{
                         position: "absolute", top: 46, left: 12,
                         width: 26, height: 26, borderRadius: 7, background: sil.accent,
@@ -711,12 +834,14 @@ export default function Dashboard() {
 
         {/* ─── SUPPLEMENT ─────────────────────────────────────── */}
         {featuredSupp && (
+          <Link href="/profile">
           <div
             data-testid={`card-supplement-${featuredSupp.id}`}
             style={{
               ...stagger(6), margin: "12px 20px 24px",
               background: "#0c0c16", border: `1px solid ${V.blue}20`, borderRadius: 18,
               padding: "16px 18px", display: "flex", alignItems: "center", gap: 14,
+              cursor: "pointer",
             }}
           >
             <div style={{
@@ -753,6 +878,7 @@ export default function Dashboard() {
               <path d="M9 18l6-6-6-6" />
             </svg>
           </div>
+          </Link>
         )}
 
         {/* spacer so global bottom nav doesn't overlap last card */}

@@ -459,6 +459,11 @@ function ClientAppShell({
 }) {
   const [location] = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => {
+    const open = () => setMenuOpen(true);
+    window.addEventListener("volt:open-menu", open);
+    return () => window.removeEventListener("volt:open-menu", open);
+  }, []);
   // VOLT home (/) and the workout screen own their own topbars. Skip the
   // default header on those routes so we don't double-stack.
   const hideHeader = location === "/" || location === "/workout";
