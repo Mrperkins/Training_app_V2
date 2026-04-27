@@ -100,11 +100,15 @@ export default function AthleteSchedulePage() {
   const today = new Date();
   const calendarDays = useMemo(() => buildCalendarDays(cursor), [cursor]);
 
-  // Group sessions by yyyy-m-d for fast lookup.
+  // Group sessions by yyyy-m-d for fast lookup. Declined sessions are
+  // hidden from the calendar view so the day grid only reflects sessions
+  // the athlete still needs to think about (matches coach calendar
+  // behavior in AgendaList).
   const sessionsByDay = useMemo(() => {
     const map = new Map<string, AthleteSession[]>();
     for (const s of sessions) {
       if (!s.scheduledAt) continue;
+      if (s.status === "declined") continue;
       const d = new Date(s.scheduledAt);
       const k = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
       if (!map.has(k)) map.set(k, []);
