@@ -402,22 +402,47 @@ function Step2Brand({ onBack, onNext }: { onBack: () => void; onNext: () => void
 }
 
 function Step3Pricing({ onBack, onNext }: { onBack: () => void; onNext: () => void }) {
+  // Gate: at least one ACTIVE rate must exist before the coach can continue.
+  // Accolades / certifications / promos remain optional (no extra blocking).
+  const { data: rates } = useQuery<Array<{ id: number; isActive: boolean }>>({
+    queryKey: ["/api/coach/rates"],
+    staleTime: 0,
+  });
+  const hasActiveRate = (rates ?? []).some((r) => r.isActive);
+
   return (
     <div>
       <StepHeader
         step={3}
         title="PRICING & CREDENTIALS"
-        sub="Add your rates, promo banner, discount codes, accolades, and certifications. Athletes will see these on your public page. You can skip and add them later from settings."
+        sub="Add at least one rate so athletes can book you. Promo banner, discount codes, accolades, and certifications are optional — you can add them now or later from settings."
       />
 
       <CoachPricingCredentials />
+
+      {!hasActiveRate && (
+        <p
+          data-testid="text-rates-required"
+          style={{
+            margin: "12px 0 4px",
+            padding: "10px 12px",
+            borderRadius: 8,
+            border: `1px solid ${tint(C.amber, 35)}`,
+            background: tint(C.amber, 10),
+            color: C.amber,
+            fontSize: 12,
+            lineHeight: 1.5,
+          }}
+        >
+          Add at least one active rate above to continue.
+        </p>
+      )}
 
       <NavRow
         onBack={onBack}
         onNext={onNext}
         nextLabel="Continue"
-        skipLabel="Skip for now"
-        onSkip={onNext}
+        nextDisabled={!hasActiveRate}
       />
     </div>
   );

@@ -268,7 +268,7 @@ function RatesSection() {
 function PromoSection() {
   const { toast } = useToast();
   const { data: promos = [], isLoading } = useQuery<CoachPromo[]>({ queryKey: ["/api/coach/promos"] });
-  const [draft, setDraft] = useState<{ headline: string; description: string; discountPercent: string; isActive: boolean } | null>(null);
+  const [draft, setDraft] = useState<{ headline: string; description: string; discountPercent: string; startsAt: string; endsAt: string; isActive: boolean } | null>(null);
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["/api/coach/promos"] });
   const createMut = useMutation({
@@ -296,10 +296,17 @@ function PromoSection() {
     if (pct !== null && (!Number.isFinite(pct) || pct < 0 || pct > 100)) {
       return toast({ title: "Discount % must be 0–100", variant: "destructive" });
     }
+    const startsAt = draft.startsAt ? new Date(draft.startsAt) : null;
+    const endsAt = draft.endsAt ? new Date(draft.endsAt) : null;
+    if (startsAt && isNaN(startsAt.getTime())) return toast({ title: "Invalid start date", variant: "destructive" });
+    if (endsAt && isNaN(endsAt.getTime())) return toast({ title: "Invalid end date", variant: "destructive" });
+    if (startsAt && endsAt && endsAt <= startsAt) return toast({ title: "End must be after start", variant: "destructive" });
     createMut.mutate({
       headline: h,
       description: draft.description.trim() || null,
       discountPercent: pct,
+      startsAt: startsAt ? startsAt.toISOString() : null,
+      endsAt: endsAt ? endsAt.toISOString() : null,
       isActive: draft.isActive,
     });
   };
@@ -325,6 +332,13 @@ function PromoSection() {
                   {p.description && <p style={{ fontSize: 12, color: C.t3, marginTop: 4 }}>{p.description}</p>}
                   {p.discountPercent != null && (
                     <p style={{ fontSize: 11, color: C.volt, marginTop: 4, fontWeight: 600 }}>{p.discountPercent}% off</p>
+                  )}
+                  {(p.startsAt || p.endsAt) && (
+                    <p style={{ fontSize: 11, color: C.t4, marginTop: 4 }} data-testid={`text-promo-window-${p.id}`}>
+                      {p.startsAt ? `From ${new Date(p.startsAt).toLocaleString()}` : "From now"}
+                      {" "}·{" "}
+                      {p.endsAt ? `Until ${new Date(p.endsAt).toLocaleString()}` : "No end"}
+                    </p>
                   )}
                 </div>
                 <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
@@ -385,6 +399,28 @@ function PromoSection() {
                   </button>
                 </div>
               </FormGrid>
+              <FormGrid>
+                <div>
+                  <FieldLabel>Starts (optional)</FieldLabel>
+                  <Input
+                    type="datetime-local"
+                    value={draft.startsAt}
+                    onChange={(e) => setDraft({ ...draft, startsAt: e.target.value })}
+                    style={inputPanelStyle}
+                    data-testid="input-promo-starts"
+                  />
+                </div>
+                <div>
+                  <FieldLabel>Ends (optional)</FieldLabel>
+                  <Input
+                    type="datetime-local"
+                    value={draft.endsAt}
+                    onChange={(e) => setDraft({ ...draft, endsAt: e.target.value })}
+                    style={inputPanelStyle}
+                    data-testid="input-promo-ends"
+                  />
+                </div>
+              </FormGrid>
               <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
                 <button type="button" onClick={() => setDraft(null)} style={ghostBtn}>Cancel</button>
                 <button type="button" onClick={submitDraft} disabled={createMut.isPending} style={{ ...accentBtn, opacity: createMut.isPending ? 0.7 : 1 }} data-testid="button-promo-save">
@@ -396,7 +432,7 @@ function PromoSection() {
           )}
 
           {!draft && (
-            <button type="button" onClick={() => setDraft({ headline: "", description: "", discountPercent: "", isActive: true })} style={{ ...ghostBtn, padding: "10px 14px", fontSize: 12 }} data-testid="button-promo-add">
+            <button type="button" onClick={() => setDraft({ headline: "", description: "", discountPercent: "", startsAt: "", endsAt: "", isActive: true })} style={{ ...ghostBtn, padding: "10px 14px", fontSize: 12 }} data-testid="button-promo-add">
               <Ic n="plus" sz={12} col={C.t3} /> Add a promo banner
             </button>
           )}
@@ -411,7 +447,7 @@ function PromoSection() {
 function DiscountCodesSection() {
   const { toast } = useToast();
   const { data: codes = [], isLoading } = useQuery<CoachDiscountCode[]>({ queryKey: ["/api/coach/discount-codes"] });
-  const [draft, setDraft] = useState<{ code: string; discountType: "percent" | "fixed"; valueStr: string; maxRedemptionsStr: string } | null>(null);
+  const [draft, setDraft] = useState<{ code: string; discountType: "percent" | "fixed"; valueStr: string; maxRedemptionsStr: string; expiresAt: string } | null>(null);
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["/api/coach/discount-codes"] });
   const createMut = useMutation({
@@ -441,11 +477,15 @@ function DiscountCodesSection() {
     const value = draft.discountType === "fixed" ? Math.round(v * 100) : Math.round(v);
     const max = draft.maxRedemptionsStr.trim() ? Number(draft.maxRedemptionsStr) : null;
     if (max !== null && (!Number.isFinite(max) || max < 1)) return toast({ title: "Max uses must be ≥ 1 or empty", variant: "destructive" });
+    const expiresAt = draft.expiresAt ? new Date(draft.expiresAt) : null;
+    if (expiresAt && isNaN(expiresAt.getTime())) return toast({ title: "Invalid expiry date", variant: "destructive" });
+    if (expiresAt && expiresAt <= new Date()) return toast({ title: "Expiry must be in the future", variant: "destructive" });
     createMut.mutate({
       code,
       discountType: draft.discountType,
       discountValue: value,
       maxRedemptions: max,
+      expiresAt: expiresAt ? expiresAt.toISOString() : null,
       isActive: true,
     });
   };
@@ -473,6 +513,13 @@ function DiscountCodesSection() {
                     {c.maxRedemptions != null && ` · ${c.redemptionCount}/${c.maxRedemptions} used`}
                     {c.maxRedemptions == null && ` · ${c.redemptionCount} used`}
                   </p>
+                  {c.expiresAt && (
+                    <p style={{ fontSize: 11, color: C.t4, marginTop: 2 }} data-testid={`text-code-expires-${c.id}`}>
+                      {new Date(c.expiresAt) <= new Date()
+                        ? `Expired ${new Date(c.expiresAt).toLocaleString()}`
+                        : `Expires ${new Date(c.expiresAt).toLocaleString()}`}
+                    </p>
+                  )}
                 </div>
                 <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
                   <button type="button" onClick={() => patchMut.mutate({ id: c.id, body: { isActive: !c.isActive } })} style={{ ...ghostBtn, padding: "6px 10px", fontSize: 11, color: c.isActive ? C.volt : C.t4 }} data-testid={`button-code-toggle-${c.id}`}>
@@ -533,6 +580,16 @@ function DiscountCodesSection() {
                     data-testid="input-code-max"
                   />
                 </div>
+                <div>
+                  <FieldLabel>Expires (optional)</FieldLabel>
+                  <Input
+                    type="datetime-local"
+                    value={draft.expiresAt}
+                    onChange={(e) => setDraft({ ...draft, expiresAt: e.target.value })}
+                    style={inputPanelStyle}
+                    data-testid="input-code-expires"
+                  />
+                </div>
               </FormGrid>
               <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
                 <button type="button" onClick={() => setDraft(null)} style={ghostBtn}>Cancel</button>
@@ -545,7 +602,7 @@ function DiscountCodesSection() {
           )}
 
           {!draft && (
-            <button type="button" onClick={() => setDraft({ code: "", discountType: "percent", valueStr: "", maxRedemptionsStr: "" })} style={{ ...ghostBtn, padding: "10px 14px", fontSize: 12 }} data-testid="button-code-add">
+            <button type="button" onClick={() => setDraft({ code: "", discountType: "percent", valueStr: "", maxRedemptionsStr: "", expiresAt: "" })} style={{ ...ghostBtn, padding: "10px 14px", fontSize: 12 }} data-testid="button-code-add">
               <Ic n="plus" sz={12} col={C.t3} /> Add a discount code
             </button>
           )}
