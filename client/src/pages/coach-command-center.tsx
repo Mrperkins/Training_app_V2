@@ -44,6 +44,7 @@ const ALERT_LABEL: Record<string, string> = {
   pain_reported: "Pain Report",
   rough_session: "Rough Session",
   checkin_response: "Check-In",
+  session_reschedule: "Reschedule Request",
 };
 
 function accentFor(type: string): string {
@@ -62,6 +63,8 @@ function accentFor(type: string): string {
       return C.volt;
     case "checkin_response":
       return C.orchid;
+    case "session_reschedule":
+      return C.amber;
     default:
       return C.t4;
   }
@@ -83,6 +86,8 @@ function iconFor(type: string): string {
     case "pr":
       return "trophy";
     case "checkin_response":
+      return "calendar";
+    case "session_reschedule":
       return "calendar";
     default:
       return "activity";
