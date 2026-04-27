@@ -9709,10 +9709,22 @@ async function registerWearableAndBillingRoutes(
         return res.status(404).json({ error: "Not found" });
       }
       const a = await storage.getAffiliateByUserId(userId);
-      if (!a) return res.json({ entries: [] });
+      const sinceRaw = String(req.query.since || "").trim();
+      const sinceParsed = sinceRaw ? new Date(sinceRaw) : undefined;
+      const since = sinceParsed && !isNaN(sinceParsed.getTime()) ? sinceParsed : undefined;
+      if (!a) return res.json({ entries: [], cursor: since ? since.toISOString() : null });
       const limit = Math.max(1, Math.min(200, Number(req.query.limit) || 50));
-      const entries = await aff.getAffiliateActivity(a.id, limit);
-      res.json({ entries });
+      const r = await aff.getAffiliateActivityWithMeta(a.id, limit, since);
+      // Service walks events ASC from `since` when polling so we never skip
+      // older events on burst >cap. We always advance the cursor to the
+      // NEWEST returned event (entries are re-sorted newest-first for the UI).
+      // When empty, keep caller's cursor so events created mid-query aren't
+      // skipped. `more` signals the client to poll again immediately to drain.
+      let cursor: string | null = since ? since.toISOString() : null;
+      if (r.entries.length > 0) {
+        cursor = r.entries[0].ts;
+      }
+      res.json({ entries: r.entries, cursor, more: r.capped });
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }

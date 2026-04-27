@@ -1,5 +1,5 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { useMemo, useState, useEffect, type CSSProperties } from "react";
+import { useMemo, useState, useEffect, useCallback, useRef, type CSSProperties } from "react";
 import { Link } from "wouter";
 import QRCode from "qrcode";
 import NotFound from "@/pages/not-found";
@@ -47,6 +47,7 @@ interface CommissionEvent {
   payableAt: string;
   createdAt: string;
   note: string | null;
+  referredCustomer?: string | null;
 }
 interface AffiliatePayout {
   id: number;
@@ -67,11 +68,15 @@ interface DashboardData {
     pendingCents: number;
     paidCents: number;
     totalEarningsCents: number;
+    epcCents: number;
+    clicks30d: number;
     nextTier: { id: string; minReferrals: number; ratePct: number } | null;
   };
   subAffiliates: Affiliate[];
   recentCommissions: CommissionEvent[];
   payouts: AffiliatePayout[];
+  payable?: { rows: CommissionEvent[]; totalCents: number };
+  linkClicks?: { path: string; clicks: number }[];
   tax?: TaxStatus;
   isPaid?: boolean;
 }
@@ -79,8 +84,8 @@ type ActivityEntry =
   | { type: "click"; ts: string; subId: string | null; landingPath: string | null; referer: string | null }
   | { type: "signup"; ts: string; subId: string | null; sourceCode: string }
   | { type: "first_paid"; ts: string; subId: string | null }
-  | { type: "commission"; ts: string; kind: string; amountCents: number; status: string; note: string | null }
-  | { type: "payout"; ts: string; amountCents: number; status: string };
+  | { type: "commission"; id: number; ts: string; kind: string; amountCents: number; status: string; note: string | null }
+  | { type: "payout"; id: number; ts: string; amountCents: number; status: string };
 interface TimeseriesRow {
   date: string;
   clicks: number;
@@ -107,9 +112,6 @@ interface Creative {
 }
 
 // ── Style tokens ──────────────────────────────────────────────────────────────
-// On-brand surfaces, tuned for the dark VOLT canvas. All colors come from
-// the CSS variable palette via `C.*` so theme changes flow through without
-// per-file edits.
 const card: CSSProperties = {
   background: C.ink2,
   border: `1px solid ${C.seam}`,
@@ -159,12 +161,6 @@ const fieldStyle: CSSProperties = {
 };
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-// Generate a QR code as inline SVG markup. We render at 256x256 then scale
-// via CSS so the same SVG works equally well on the share card thumbnail
-// (small) and the dedicated print view (large). The SVG is sanity-checked
-// to start with `<svg` before we let it through to dangerouslySetInnerHTML
-// — the qrcode library only emits paths (not text nodes) so the URL never
-// ends up as renderable markup, but the guard is cheap defense in depth.
 function useQrSvg(text: string): string {
   const [svg, setSvg] = useState<string>("");
   useEffect(() => {
@@ -192,11 +188,7 @@ function useQrSvg(text: string): string {
   return svg;
 }
 
-// Days/hours/minutes until the next monthly payout. Payouts run on the 1st
-// of each month UTC against pending commissions whose payable_at has passed
-// — see runMonthlyPayouts in server/affiliate-service.ts. We use UTC here
-// to match the scheduler so a partner in HST doesn't see "next payout in 2
-// days" while UTC has already rolled over.
+// UTC to match runMonthlyPayouts() server-side scheduler.
 function nextPayoutDate(now: Date = new Date()): Date {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
 }
@@ -207,7 +199,6 @@ function countdownTo(target: Date, now: Date = new Date()): { days: number; hour
   const label = days >= 1 ? `${days}d ${hours}h` : `${hours}h`;
   return { days, hours, label };
 }
-// US-locale date for human-readable display. Pure formatter, no business rules.
 function fmtDate(iso: string | null | undefined): string {
   if (!iso) return "—";
   const d = new Date(iso);
@@ -270,10 +261,23 @@ export default function AffiliatePage() {
   const dashQuery = useQuery<DashboardData>({ queryKey: ["/api/affiliate/me"], retry: false });
   const [tab, setTab] = useState<TabId>("overview");
 
-  // Feature-flag off → server returns 404. Render the canonical not-found
-  // page so the URL behaves identically to a typo from the user's POV.
+  // Feature-flag off → 404 → canonical NotFound. All other errors get an
+  // explicit failure surface (vs hanging on the loading splash).
   if (dashQuery.error && /404/.test((dashQuery.error as Error).message || "")) {
     return <NotFound />;
+  }
+  if (dashQuery.isError) {
+    return (
+      <div style={{ minHeight: "100vh", background: C.ink, color: C.t2, padding: 24, fontFamily: "'DM Sans',sans-serif" }} data-testid="state-error">
+        <h1 style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 22, color: C.t1, margin: "0 0 6px" }}>Affiliate dashboard unavailable</h1>
+        <div style={{ color: C.t3, fontSize: 13, marginBottom: 12 }}>
+          {(dashQuery.error as Error)?.message || "Something went wrong loading your dashboard."}
+        </div>
+        <button data-testid="button-retry-dashboard" style={voltCta} onClick={() => dashQuery.refetch()}>
+          Retry
+        </button>
+      </div>
+    );
   }
   if (dashQuery.isLoading || !dashQuery.data) {
     return (
@@ -297,13 +301,9 @@ export default function AffiliatePage() {
     : `${window.location.origin}/r/${a.code}`;
   const isPaid = data.isPaid === true;
 
-  // Gate: free members get a focused unlock pitch instead of the full
-  // operator dashboard. The affiliate row is still auto-enrolled server-side
-  // so their share link works the moment they upgrade — but we don't dump
-  // empty charts and unactionable side panels on someone who hasn't earned
-  // anything yet. They get a clean conversion surface instead.
+  // Free users → subscription-gated pitch. No live link until they upgrade.
   if (!isPaid) {
-    return <FreeUserLanding a={a} tm={tm} shareUrl={shareUrl} />;
+    return <FreeUserLanding tm={tm} />;
   }
 
   return (
@@ -314,7 +314,7 @@ export default function AffiliatePage() {
         <TabNav active={tab} onChange={setTab} />
         <div style={{ marginTop: 12 }}>
           {tab === "overview"    && <OverviewTab data={data} a={a} tm={tm} isPaid={isPaid} />}
-          {tab === "links"       && <LinksTab shareUrl={shareUrl} code={a.code} />}
+          {tab === "links"       && <LinksTab shareUrl={shareUrl} code={a.code} linkClicks={data.linkClicks} />}
           {tab === "creatives"   && <CreativesTab shareUrl={shareUrl} />}
           {tab === "activity"    && <ActivityTab />}
           {tab === "commissions" && <CommissionsTab />}
@@ -327,19 +327,13 @@ export default function AffiliatePage() {
   );
 }
 
-// ── Free-user landing ─────────────────────────────────────────────────────────
-// One screen, three jobs: (1) sell the upgrade with concrete numbers,
-// (2) prove the program is real by showing the partner's link + QR right
-// now, (3) explain the rules transparently so they don't feel hooked.
-// No tabs, no charts, no side panels — that's all behind the paywall.
-function FreeUserLanding({ a, tm, shareUrl }: { a: Affiliate; tm: ReturnType<typeof tierMeta>; shareUrl: string }) {
-  const [copied, setCopied] = useState(false);
-  const qrSvg = useQrSvg(shareUrl);
+// ── Free-user landing (subscription-gated pitch) ──────────────────────────────
+function FreeUserLanding({ tm }: { tm: ReturnType<typeof tierMeta> }) {
   return (
     <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, paddingBottom: 96 }} data-testid="page-affiliate-free">
-      <div style={{ maxWidth: 880, margin: "0 auto", padding: "20px 16px 0" }}>
+      <div style={{ maxWidth: 760, margin: "0 auto", padding: "20px 16px 0" }}>
         <div style={{ marginBottom: 14 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, color: C.t4, fontSize: 11, letterSpacing: "0.18em", fontFamily: "'DM Sans',sans-serif", textTransform: "uppercase" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, color: C.t4, fontSize: 11, letterSpacing: "0.18em", textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif" }}>
             <Ic n="trophy" sz={14} col={C.volt} />
             <span>VOLT Partner Network</span>
           </div>
@@ -347,12 +341,11 @@ function FreeUserLanding({ a, tm, shareUrl }: { a: Affiliate; tm: ReturnType<typ
             data-testid="text-affiliate-title"
             style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 30, fontWeight: 700, letterSpacing: "0.04em", margin: "6px 0 4px" }}
           >
-            UNLOCK PLATINUM 50%
+            SUBSCRIBE TO UNLOCK YOUR LINK
           </h1>
           <div style={{ color: C.t3, fontSize: 14, lineHeight: 1.5 }}>
-            You're already enrolled at <strong style={{ color: C.t1 }}>Bronze 30%</strong> — your share link works right now.
-            Subscribe to any VOLT plan and you're locked at <strong style={{ color: C.volt }}>Platinum 50% recurring</strong>{" "}
-            for life, regardless of your referral count.
+            VOLT's affiliate program pays paying members <strong style={{ color: C.volt }}>50% recurring</strong> on every
+            referred subscription, for life. Upgrade to any plan to activate your share link, dashboard, and payouts.
           </div>
         </div>
 
@@ -360,10 +353,10 @@ function FreeUserLanding({ a, tm, shareUrl }: { a: Affiliate; tm: ReturnType<typ
           <div style={{ position: "absolute", inset: 0, background: `radial-gradient(140% 100% at 100% 0%, ${tint(C.volt, 12)}, transparent 60%)`, pointerEvents: "none" }} />
           <div style={{ position: "relative" }}>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 12 }}>
-              <PitchStat label="At Bronze" value="30%" sub="recurring per month" testId="stat-bronze" />
-              <PitchStat label="At Platinum" value="50%" sub="recurring per month" testId="stat-platinum" highlight />
+              <PitchStat label="Commission" value="50%" sub="recurring per paid month" testId="stat-platinum" highlight />
               <PitchStat label="Cookie window" value="60 days" sub="last-touch attribution" testId="stat-cookie" />
               <PitchStat label="Sub-affiliate" value="+5%" sub="override on their commissions" testId="stat-override" />
+              <PitchStat label="Lifetime bonus" value="$50" sub="for any lifetime-plan referral" testId="stat-lifetime" />
             </div>
             <div style={{ marginTop: 16, display: "flex", gap: 10, flexWrap: "wrap" }}>
               <Link
@@ -371,7 +364,7 @@ function FreeUserLanding({ a, tm, shareUrl }: { a: Affiliate; tm: ReturnType<typ
                 data-testid="button-upgrade-pricing"
                 style={{ ...voltCta, textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 6 }}
               >
-                Upgrade to unlock 50% <Ic n="arrow" sz={12} col={C.ink} />
+                Subscribe to unlock <Ic n="arrow" sz={12} col={C.ink} />
               </Link>
               <Link
                 href="/affiliate-program"
@@ -381,74 +374,18 @@ function FreeUserLanding({ a, tm, shareUrl }: { a: Affiliate; tm: ReturnType<typ
                 See full program terms
               </Link>
             </div>
-          </div>
-        </div>
-
-        <div style={{ ...card, marginBottom: 12 }} data-testid="card-free-share">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-            <Label>YOUR LINK (LIVE NOW · BRONZE 30%)</Label>
-            <span
-              title={`You're at ${tm.label} ${tm.rate}%. Subscribe to lock in Platinum 50%.`}
-              data-testid="text-affiliate-tier"
-              style={{
-                fontSize: 10, letterSpacing: "0.12em", fontWeight: 700, padding: "3px 8px",
-                background: tint(tm.color, 14), color: tm.color, borderRadius: 4,
-                fontFamily: "'Rajdhani',sans-serif", cursor: "help",
-              }}
-            >
-              {tm.label} · {tm.rate}%
-            </span>
-          </div>
-          <div style={{ marginTop: 10, display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <input
-              data-testid="input-share-url"
-              readOnly
-              value={shareUrl}
-              style={{ ...fieldStyle, flex: 1, minWidth: 220, fontFamily: "monospace", fontSize: 13 }}
-            />
-            <button
-              data-testid="button-copy-link"
-              style={voltCta}
-              onClick={() => {
-                navigator.clipboard.writeText(shareUrl);
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1500);
-              }}
-            >
-              {copied ? "Copied" : "Copy"}
-            </button>
-          </div>
-          <div style={{ marginTop: 12, padding: 12, background: C.ink3, borderRadius: 8, display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-            <div
-              style={{ width: 96, height: 96, background: "#fff", padding: 5, borderRadius: 6, flexShrink: 0 }}
-              dangerouslySetInnerHTML={{ __html: qrSvg }}
-              data-testid="block-qr-share"
-            />
-            <div style={{ flex: 1, minWidth: 200, color: C.t3, fontSize: 12, lineHeight: 1.5 }}>
-              Use this link or QR code today. Every commission you earn while on the free plan
-              is paid at <strong style={{ color: C.t1 }}>30%</strong>. Upgrade and the same link
-              starts paying you <strong style={{ color: C.volt }}>50%</strong> immediately —
-              no relink, no lost referrals.
+            <div style={{ marginTop: 12, color: C.t4, fontSize: 11 }} data-testid="text-affiliate-tier">
+              Current status: <strong style={{ color: tm.color }}>{tm.label}</strong> · link locked until subscribed
             </div>
-          </div>
-          <div style={{ marginTop: 10, color: C.t4, fontSize: 12, display: "flex", gap: 12, flexWrap: "wrap" }}>
-            <span>Code: <strong data-testid="text-affiliate-code" style={{ color: C.volt }}>{a.code}</strong></span>
-            <span>Cookie: 60d</span>
-            <span>Promo: 20% off 3 months</span>
           </div>
         </div>
 
         <div style={card} data-testid="card-free-how-it-works">
-          <Label>HOW THE PROGRAM WORKS</Label>
+          <Label>HOW IT WORKS</Label>
           <div style={{ marginTop: 10, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
-            <HowStep n={1} title="Share your link" body="Drop it on social, in your gym, in your DMs. Every click sets a 60-day attribution cookie." />
-            <HowStep n={2} title="They subscribe" body="Anyone who subscribes within 60 days is permanently attributed to you." />
-            <HowStep n={3} title="You get paid monthly" body="Commissions clear after a 30-day clawback window, then transfer on the 1st of each month (≥ $25)." />
-          </div>
-          <div style={{ marginTop: 14, color: C.t4, fontSize: 12, lineHeight: 1.55 }}>
-            Upgrade to a paid plan and you skip the tier ladder entirely — instant{" "}
-            <strong style={{ color: C.volt }}>Platinum 50%</strong>, full operator dashboard, real-time activity feed,
-            sub-ID campaigns, marketing creatives, Stripe Connect payouts, and tax form intake.
+            <HowStep n={1} title="Subscribe" body="Pick any paid plan. Your affiliate dashboard, link, and QR activate the moment payment clears." />
+            <HowStep n={2} title="Share" body="Drop your link on social, in your gym, in DMs. Every click sets a 60-day attribution cookie." />
+            <HowStep n={3} title="Get paid" body="Commissions clear after a 30-day clawback window, then transfer on the 1st of each month (≥ $25)." />
           </div>
         </div>
       </div>
@@ -513,8 +450,6 @@ function Header({ a, tm, isPaid }: { a: Affiliate; tm: ReturnType<typeof tierMet
 }
 
 // ── Share card (always visible) ───────────────────────────────────────────────
-// The two badges (tier + COACH OVERRIDE) come with a stable hover/tap title
-// so partners learn how attribution works without leaving the card.
 function ShareCard({ shareUrl, code, tm, a }: { shareUrl: string; code: string; tm: ReturnType<typeof tierMeta>; a: Affiliate }) {
   const [copied, setCopied] = useState(false);
   const [showQr, setShowQr] = useState(false);
@@ -666,9 +601,11 @@ function OverviewTab({ data, a, tm, isPaid }: { data: DashboardData; a: Affiliat
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       {!isPaid && <PaidUpgradeNudge />}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 10 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 10 }}>
         <Stat label="ACTIVE" value={String(data.metrics.activeReferrals)} testId="metric-active" />
         <Stat label="LIFETIME" value={String(data.metrics.lifetimeReferrals)} testId="metric-lifetime" />
+        <Stat label="CLICKS (30d)" value={String(data.metrics.clicks30d ?? 0)} testId="metric-clicks" />
+        <Stat label="EPC (30d)" value={fmt(data.metrics.epcCents ?? 0)} testId="metric-epc" sub="$/click" />
         <Stat label="MRR (30d)" value={fmt(data.metrics.mrrGeneratedCents)} testId="metric-mrr" />
         <Stat label="PENDING" value={fmt(data.metrics.pendingCents)} testId="metric-pending" />
         <Stat label="PAID OUT" value={fmt(data.metrics.paidCents)} testId="metric-paid" highlight />
@@ -715,7 +652,7 @@ function PaidUpgradeNudge() {
   );
 }
 
-function Stat({ label, value, testId, highlight }: { label: string; value: string; testId: string; highlight?: boolean }) {
+function Stat({ label, value, testId, highlight, sub }: { label: string; value: string; testId: string; highlight?: boolean; sub?: string }) {
   return (
     <div style={card} data-testid={testId}>
       <div style={{ color: C.t4, fontSize: 10, letterSpacing: "0.14em", textTransform: "uppercase", fontFamily: "'Rajdhani',sans-serif", fontWeight: 600 }}>
@@ -724,6 +661,7 @@ function Stat({ label, value, testId, highlight }: { label: string; value: strin
       <div style={{ marginTop: 6 }}>
         <Num size={26} color={highlight ? C.volt : C.t1}>{value}</Num>
       </div>
+      {sub && <div style={{ marginTop: 2, fontSize: 10, color: C.t4 }}>{sub}</div>}
     </div>
   );
 }
@@ -738,9 +676,6 @@ function LegendDot({ color, label }: { color: string; label: string }) {
 }
 
 // ── Sparkline (SVG, no deps) ──────────────────────────────────────────────────
-// Three overlaid line series + filled area for the primary (clicks) series.
-// Renders inside the card with a fixed viewBox so it scales cleanly to any
-// width without manual breakpoint math.
 function Sparkline({ rows }: { rows: TimeseriesRow[] }) {
   const W = 600;
   const H = 140;
@@ -869,10 +804,6 @@ function TierLadder({ a, nextTier }: { a: Affiliate; nextTier: { id: string; min
 }
 
 // ── Links & Campaigns tab ─────────────────────────────────────────────────────
-// The destination paths a partner can deep-link to. The /r/:code redirect
-// always lands on `/` first (so cookies set), but the SPA reads the `to=`
-// query param and forwards there post-mount. Add new high-intent surfaces
-// here; the order is the order shown in the dropdown.
 const DEEP_LINK_PATHS = [
   { value: "/", label: "Home" },
   { value: "/pricing", label: "Pricing" },
@@ -882,27 +813,34 @@ const DEEP_LINK_PATHS = [
   { value: "/about", label: "About" },
   { value: "/affiliate-program", label: "Affiliate program page" },
 ];
-function LinksTab({ shareUrl, code }: { shareUrl: string; code: string }) {
+function LinksTab({ shareUrl, code, linkClicks }: { shareUrl: string; code: string; linkClicks?: { path: string; clicks: number }[] }) {
   const [path, setPath] = useState("/");
   const [sid, setSid] = useState("");
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
   const sidValid = sid === "" || /^[A-Za-z0-9_-]{1,40}$/.test(sid);
   const base = shareUrl.replace(/\/$/, "");
-  const link = useMemo(() => {
+  const buildLink = (p: string, s?: string) => {
     const url = new URL(base);
-    if (sid && sidValid) url.searchParams.set("sid", sid);
-    if (path && path !== "/") {
-      // We append the destination path as a hint — the SPA's redirect on
-      // /r/:code uses the `?ref=` query string; deep linking happens via
-      // a follow-up navigation. We add `&to=` so a future enhancement can
-      // honor it without reissuing the link.
-      url.searchParams.set("to", path);
-    }
+    if (s) url.searchParams.set("sid", s);
+    if (p && p !== "/") url.searchParams.set("to", p);
     return url.toString();
-  }, [base, path, sid, sidValid]);
+  };
+  const link = useMemo(() => buildLink(path, sid && sidValid ? sid : undefined), [base, path, sid, sidValid]);
+
+  const clickByPath = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const r of (linkClicks ?? [])) m.set(r.path || "/", (m.get(r.path || "/") ?? 0) + r.clicks);
+    return m;
+  }, [linkClicks]);
 
   const campaigns = useQuery<{ rows: CampaignRow[] }>({ queryKey: ["/api/affiliate/campaigns"], retry: false });
   const rows = campaigns.data?.rows || [];
+
+  const copyOne = (key: string, value: string) => {
+    navigator.clipboard.writeText(value);
+    setCopied(key);
+    setTimeout(() => setCopied(c => (c === key ? null : c)), 1500);
+  };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }} data-testid="tab-content-links">
@@ -932,13 +870,9 @@ function LinksTab({ shareUrl, code }: { shareUrl: string; code: string }) {
               data-testid="button-copy-deeplink"
               style={voltCta}
               disabled={!sidValid}
-              onClick={() => {
-                navigator.clipboard.writeText(link);
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1500);
-              }}
+              onClick={() => copyOne("builder", link)}
             >
-              {copied ? "Copied" : "Copy"}
+              {copied === "builder" ? "Copied" : "Copy"}
             </button>
           </div>
           <div style={{ gridColumn: "1 / -1", color: C.t4, fontSize: 11, lineHeight: 1.4 }}>
@@ -946,6 +880,43 @@ function LinksTab({ shareUrl, code }: { shareUrl: string; code: string }) {
             {" "}<code style={{ background: C.ink3, padding: "1px 4px", borderRadius: 3 }}>_</code>) up to 40 chars. Use them
             to tag campaigns ("spring2026", "ig-bio", "newsletter") and watch them roll up below.
           </div>
+        </div>
+      </div>
+
+      <div style={card} data-testid="card-deeplink-list">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+          <Label>YOUR LINKS</Label>
+          <span style={{ color: C.t4, fontSize: 11 }}>Clicks · trailing 30d</span>
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          {DEEP_LINK_PATHS.map(p => {
+            const pretty = buildLink(p.value);
+            const clicks = clickByPath.get(p.value) ?? 0;
+            const key = `path:${p.value}`;
+            return (
+              <div
+                key={p.value}
+                data-testid={`row-deeplink-${p.value.replace(/[^a-z0-9]+/gi, "-") || "home"}`}
+                style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", borderRadius: 8, background: C.ink3, border: `1px solid ${C.seam}` }}
+              >
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ color: C.t1, fontSize: 12, fontWeight: 600, fontFamily: "'Rajdhani',sans-serif", letterSpacing: "0.04em" }}>{p.label}</div>
+                  <div style={{ color: C.t4, fontSize: 11, fontFamily: "monospace", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{pretty}</div>
+                </div>
+                <div style={{ textAlign: "right", minWidth: 56 }}>
+                  <div style={{ color: clicks > 0 ? C.volt : C.t3, fontWeight: 700, fontFamily: "'Rajdhani',sans-serif", fontSize: 16 }}>{clicks}</div>
+                  <div style={{ color: C.t4, fontSize: 9, letterSpacing: "0.08em", textTransform: "uppercase" }}>clicks</div>
+                </div>
+                <button
+                  data-testid={`button-copy-${p.value.replace(/[^a-z0-9]+/gi, "-") || "home"}`}
+                  style={{ ...ghostBtn, padding: "6px 10px", fontSize: 11 }}
+                  onClick={() => copyOne(key, pretty)}
+                >
+                  {copied === key ? "Copied" : "Copy"}
+                </button>
+              </div>
+            );
+          })}
         </div>
       </div>
 
@@ -1073,21 +1044,71 @@ function CreativeCard({ c, personalize }: { c: Creative; personalize: (s: string
 }
 
 // ── Activity tab ──────────────────────────────────────────────────────────────
-// Polls every 30s while mounted and refetches whenever the partner re-focuses
-// the tab — gives the feed a "live" feel without wiring a websocket. The
-// freshness timestamp shows when the last fetch landed.
+function activityKey(e: ActivityEntry): string {
+  if (e.type === "click") return `click|${e.ts}|${e.subId ?? ""}|${e.landingPath ?? ""}|${e.referer ?? ""}`;
+  if (e.type === "signup") return `signup|${e.ts}|${e.sourceCode}|${e.subId ?? ""}`;
+  if (e.type === "first_paid") return `first_paid|${e.ts}|${e.subId ?? ""}`;
+  // commission / payout / clawback share an id-bearing payload
+  const anyE = e as unknown as { id?: number | string };
+  return `${e.type}|${e.ts}|${anyE.id ?? ""}`;
+}
 function ActivityTab() {
-  const q = useQuery<{ entries: ActivityEntry[] }>({
-    queryKey: ["/api/affiliate/activity"],
-    retry: false,
-    refetchInterval: 30_000,
-    refetchOnWindowFocus: true,
-  });
-  const entries = q.data?.entries || [];
-  const updatedLabel = q.dataUpdatedAt
-    ? `Updated ${timeAgo(new Date(q.dataUpdatedAt).toISOString())}`
-    : "";
-  if (q.isLoading) return <div style={{ color: C.t3, padding: 16 }}>Loading activity…</div>;
+  const [entries, setEntries] = useState<ActivityEntry[]>([]);
+  const cursorRef = useRef<string | null>(null);
+  const inFlightRef = useRef<AbortController | null>(null);
+  const [lastTickAt, setLastTickAt] = useState<number | null>(null);
+  const [isFetching, setIsFetching] = useState(false);
+
+  const loadIncremental = useCallback(async () => {
+    if (inFlightRef.current) return; // skip overlap
+    const ac = new AbortController();
+    inFlightRef.current = ac;
+    setIsFetching(true);
+    try {
+      const qs = new URLSearchParams();
+      const cur = cursorRef.current;
+      if (cur) qs.set("since", cur);
+      const res = await fetch(`/api/affiliate/activity?${qs.toString()}`, { credentials: "include", signal: ac.signal });
+      if (!res.ok) throw new Error(`${res.status}`);
+      const json = await res.json() as { entries: ActivityEntry[]; cursor?: string | null; more?: boolean };
+      const incoming = json.entries || [];
+      if (cur === null) {
+        setEntries(incoming);
+      } else if (incoming.length > 0) {
+        setEntries(prev => {
+          const seen = new Set(prev.map(activityKey));
+          const fresh = incoming.filter(e => !seen.has(activityKey(e)));
+          return [...fresh, ...prev].slice(0, 200);
+        });
+      }
+      const nextCursor = json.cursor ?? (incoming.length > 0 ? incoming[0].ts : cur);
+      cursorRef.current = nextCursor ?? null;
+      setLastTickAt(Date.now());
+      // If server says there's more (capped result), drain immediately.
+      if (json.more) setTimeout(() => { loadIncrementalRef.current?.(); }, 50);
+    } catch (err) {
+      if ((err as Error).name === "AbortError") return;
+    } finally {
+      if (inFlightRef.current === ac) inFlightRef.current = null;
+      setIsFetching(false);
+    }
+  }, []);
+  const loadIncrementalRef = useRef(loadIncremental);
+  useEffect(() => { loadIncrementalRef.current = loadIncremental; }, [loadIncremental]);
+
+  useEffect(() => {
+    loadIncremental();
+    const id = setInterval(() => { loadIncremental(); }, 30_000);
+    return () => {
+      clearInterval(id);
+      inFlightRef.current?.abort();
+      inFlightRef.current = null;
+    };
+  }, [loadIncremental]);
+
+  const updatedLabel = lastTickAt ? `Updated ${timeAgo(new Date(lastTickAt).toISOString())}` : "";
+  const isLoading = lastTickAt === null && isFetching;
+  if (isLoading) return <div style={{ color: C.t3, padding: 16 }}>Loading activity…</div>;
   if (entries.length === 0) {
     return (
       <div style={{ ...card, color: C.t3, fontSize: 13 }} data-testid="state-no-activity">
@@ -1102,9 +1123,9 @@ function ActivityTab() {
         <div style={{ display: "flex", alignItems: "center", gap: 6, color: C.t4, fontSize: 11 }}>
           <span
             data-testid="indicator-activity-live"
-            style={{ width: 6, height: 6, borderRadius: 999, background: q.isFetching ? C.amber : C.emerald }}
+            style={{ width: 6, height: 6, borderRadius: 999, background: isFetching ? C.amber : C.emerald }}
           />
-          <span data-testid="text-activity-updated">{q.isFetching ? "Refreshing…" : updatedLabel}</span>
+          <span data-testid="text-activity-updated">{isFetching ? "Refreshing…" : updatedLabel}</span>
         </div>
       </div>
       <div style={{ marginTop: 12, display: "flex", flexDirection: "column" }}>
@@ -1187,20 +1208,20 @@ function activityMeta(e: ActivityEntry): { icon: string; color: string; title: s
 }
 
 // ── Commissions tab (filterable + CSV) ────────────────────────────────────────
-// Side panel opens on row tap to surface the full lifecycle of a single
-// commission: when it was earned, when it becomes payable, the clawback
-// window (chargebacks/refunds within 30d void it), and any free-text note
-// from the worker that wrote it.
 function CommissionsTab() {
   const [status, setStatus] = useState<string>("");
   const [kind, setKind] = useState<string>("");
+  const [from, setFrom] = useState<string>("");
+  const [to, setTo] = useState<string>("");
   const [selected, setSelected] = useState<CommissionEvent | null>(null);
   const q = useQuery<{ rows: CommissionEvent[]; total: number }>({
-    queryKey: ["/api/affiliate/commissions", { status, kind }],
+    queryKey: ["/api/affiliate/commissions", { status, kind, from, to }],
     queryFn: async () => {
       const qs = new URLSearchParams();
       if (status) qs.set("status", status);
       if (kind) qs.set("kind", kind);
+      if (from) qs.set("from", new Date(from).toISOString());
+      if (to) qs.set("to", new Date(to + "T23:59:59").toISOString());
       qs.set("limit", "100");
       const res = await fetch(`/api/affiliate/commissions?${qs.toString()}`, { credentials: "include" });
       if (!res.ok) throw new Error(`${res.status}`);
@@ -1216,9 +1237,11 @@ function CommissionsTab() {
     qs.set("format", "csv");
     if (status) qs.set("status", status);
     if (kind) qs.set("kind", kind);
+    if (from) qs.set("from", new Date(from).toISOString());
+    if (to) qs.set("to", new Date(to + "T23:59:59").toISOString());
     qs.set("limit", "500");
     return `/api/affiliate/commissions?${qs.toString()}`;
-  }, [status, kind]);
+  }, [status, kind, from, to]);
 
   return (
     <div style={card} data-testid="tab-content-commissions">
@@ -1228,7 +1251,7 @@ function CommissionsTab() {
           Export CSV
         </a>
       </div>
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12, alignItems: "center" }}>
         <select data-testid="select-commission-status" style={{ ...fieldStyle, width: "auto", minWidth: 120 }} value={status} onChange={e => setStatus(e.target.value)}>
           <option value="">All statuses</option>
           <option value="pending">Pending</option>
@@ -1243,7 +1266,16 @@ function CommissionsTab() {
           <option value="override">Sub-affiliate override</option>
           <option value="adjustment">Adjustment</option>
         </select>
-        <span style={{ color: C.t4, fontSize: 12, alignSelf: "center" }}>{rows.length} of {total} shown</span>
+        <span style={{ color: C.t4, fontSize: 11 }}>From</span>
+        <input data-testid="input-commission-from" type="date" style={{ ...fieldStyle, width: "auto", minWidth: 130 }} value={from} onChange={e => setFrom(e.target.value)} />
+        <span style={{ color: C.t4, fontSize: 11 }}>To</span>
+        <input data-testid="input-commission-to" type="date" style={{ ...fieldStyle, width: "auto", minWidth: 130 }} value={to} onChange={e => setTo(e.target.value)} />
+        {(from || to || status || kind) && (
+          <button data-testid="button-clear-filters" style={ghostBtn} onClick={() => { setStatus(""); setKind(""); setFrom(""); setTo(""); }}>
+            Clear
+          </button>
+        )}
+        <span style={{ color: C.t4, fontSize: 12, marginLeft: "auto" }}>{rows.length} of {total} shown</span>
       </div>
 
       {rows.length === 0 ? (
@@ -1255,6 +1287,7 @@ function CommissionsTab() {
               <tr style={{ color: C.t4, textAlign: "left", fontFamily: "'Rajdhani',sans-serif", fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase" }}>
                 <th style={{ padding: "8px 4px" }}>Date</th>
                 <th style={{ padding: "8px 4px" }}>Kind</th>
+                <th style={{ padding: "8px 4px" }}>Customer</th>
                 <th style={{ padding: "8px 4px", textAlign: "right" }}>Basis</th>
                 <th style={{ padding: "8px 4px", textAlign: "right" }}>Rate</th>
                 <th style={{ padding: "8px 4px", textAlign: "right" }}>Amount</th>
@@ -1281,6 +1314,7 @@ function CommissionsTab() {
                   >
                     <td style={{ padding: "9px 4px", color: C.t3 }}>{new Date(ev.createdAt).toLocaleDateString()}</td>
                     <td style={{ padding: "9px 4px", color: C.t1 }}>{kindLabel(ev.kind)}{ev.monthIndex ? ` · m${ev.monthIndex}` : ""}</td>
+                    <td style={{ padding: "9px 4px", color: C.t3, fontFamily: "monospace", fontSize: 11 }} data-testid={`text-customer-${ev.id}`}>{ev.referredCustomer ?? "—"}</td>
                     <td style={{ padding: "9px 4px", textAlign: "right", color: C.t3 }}>{ev.basisCents > 0 ? fmt(ev.basisCents) : "—"}</td>
                     <td style={{ padding: "9px 4px", textAlign: "right", color: C.t3 }}>{ev.ratePct > 0 ? `${ev.ratePct}%` : "—"}</td>
                     <td style={{ padding: "9px 4px", textAlign: "right", color: C.t1, fontWeight: 600 }}>{fmt(ev.amountCents)}</td>
@@ -1299,11 +1333,7 @@ function CommissionsTab() {
   );
 }
 
-// Slide-in detail panel. Built bare (no Sheet dep) because the rest of this
-// page sticks to inline styles + the C.* tokens — keeps the bundle light
-// and matches the brand surfaces 1:1. Mounts a global Escape handler and
-// locks body scroll while open; the panel itself is `role="dialog"` and
-// labelled by the heading so screen readers announce it as a modal.
+// Slide-in commission detail panel. role=dialog + Escape + body-scroll lock.
 function CommissionDetailPanel({ ev, onClose }: { ev: CommissionEvent; onClose: () => void }) {
   const payableDate = new Date(ev.payableAt);
   const payableMs = payableDate.getTime() - Date.now();
@@ -1401,9 +1431,6 @@ function DetailRow({ label, value, testId, valueColor }: { label: string; value:
 }
 
 // ── Payouts tab (Stripe Connect + tax + history) ──────────────────────────────
-// The "next payout" card stitches together the two gates that govern when
-// a partner actually gets paid: the calendar (1st of next month) and the
-// $25 minimum threshold. Both must clear at the same time.
 const PAYOUT_MIN_CENTS = 2500;
 function PayoutsTab({ data, a }: { data: DashboardData; a: Affiliate }) {
   const { toast } = useToast();
@@ -1516,6 +1543,48 @@ function PayoutsTab({ data, a }: { data: DashboardData; a: Affiliate }) {
 
       <TaxFormSection tax={data.tax || null} />
 
+      <div style={card} data-testid="card-payable-now">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, flexWrap: "wrap", gap: 8 }}>
+          <Label>READY FOR NEXT PAYOUT</Label>
+          <span style={{ color: C.t4, fontSize: 11 }}>
+            <span data-testid="text-payable-total" style={{ color: C.t1, fontWeight: 700 }}>{fmt(data.payable?.totalCents ?? 0)}</span> across {data.payable?.rows.length ?? 0} commissions
+          </span>
+        </div>
+        {(data.payable?.rows.length ?? 0) === 0 ? (
+          <div style={{ color: C.t4, fontSize: 12, padding: "10px 0" }} data-testid="state-no-payable">
+            Nothing locked in yet. Pending commissions move here once their hold-back window passes.
+          </div>
+        ) : (
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+              <thead>
+                <tr style={{ color: C.t4, textAlign: "left", fontFamily: "'Rajdhani',sans-serif", fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase" }}>
+                  <th style={{ padding: "6px 4px" }}>Date</th>
+                  <th style={{ padding: "6px 4px" }}>Kind</th>
+                  <th style={{ padding: "6px 4px" }}>Customer</th>
+                  <th style={{ padding: "6px 4px", textAlign: "right" }}>Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(data.payable?.rows ?? []).slice(0, 25).map(ev => (
+                  <tr key={ev.id} data-testid={`row-payable-${ev.id}`} style={{ borderTop: `1px solid ${C.seam}` }}>
+                    <td style={{ padding: "8px 4px", color: C.t3 }}>{new Date(ev.createdAt).toLocaleDateString()}</td>
+                    <td style={{ padding: "8px 4px", color: C.t1 }}>{kindLabel(ev.kind)}{ev.monthIndex ? ` · m${ev.monthIndex}` : ""}</td>
+                    <td style={{ padding: "8px 4px", color: C.t3, fontFamily: "monospace", fontSize: 11 }}>{ev.referredCustomer ?? "—"}</td>
+                    <td style={{ padding: "8px 4px", textAlign: "right", color: C.volt, fontWeight: 600 }}>{fmt(ev.amountCents)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {(data.payable?.rows.length ?? 0) > 25 && (
+              <div style={{ color: C.t4, fontSize: 11, marginTop: 8, textAlign: "right" }}>
+                +{(data.payable!.rows.length - 25)} more — see Commissions tab
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
       <div style={card}>
         <Label>PAYOUT HISTORY</Label>
         {data.payouts.length === 0 ? (
@@ -1584,10 +1653,19 @@ function ResourcesTab() {
   const items = [
     { q: "How does attribution work?", a: "When someone clicks your link, a 60-day first-party cookie is set. Any signup or paid conversion within that window is attributed to you — even if they bounce and come back later." },
     { q: "When do I get paid?", a: "Payouts run automatically on the 1st of each month for balances ≥ $25. You'll need a connected Stripe account and a tax form on file (W-9 or W-8BEN)." },
-    { q: "What's a sub-ID?", a: "An optional campaign tag appended to your link (`?sid=spring2026`). It lets you measure which campaigns convert best — see the Campaigns tab." },
-    { q: "How do I get to Platinum?", a: "Either subscribe to any paid VOLT plan (instant Platinum floor) or refer 50 active paying users — whichever happens first." },
-    { q: "What if a referral cancels?", a: "Recurring commissions stop the next billing cycle. Refunded invoices generate a clawback line on your ledger." },
-    { q: "Are sub-affiliate overrides limited?", a: "No cap on how many you can have, but the override is one level deep — you only earn on direct referrals' direct commissions." },
+    { q: "What's a sub-ID?", a: "An optional campaign tag appended to your link (e.g. ?sid=spring2026). It lets you measure which campaigns convert best — see the Campaigns table on the Links tab." },
+    { q: "How do I get to Platinum?", a: "Either subscribe to any paid VOLT plan (instant Platinum floor — no minimum referrals) or refer 50 active paying users, whichever happens first." },
+    { q: "What if a referral cancels?", a: "Recurring commissions stop on the next billing cycle. Refunded invoices generate a clawback line on your ledger that nets against your pending balance." },
+    { q: "Are sub-affiliate overrides limited?", a: "No cap on how many sub-affiliates you can have, but the override is one level deep — you only earn 5% on your direct referrals' direct commissions, not on their sub-affiliates." },
+    { q: "How long is the cookie window?", a: "60 days, first-party. We re-attribute on every click, so the most recent affiliate link wins if a user clicks multiple links during the window." },
+    { q: "Do I earn on the discount my referral gets?", a: "Yes — your commission is calculated on the actual amount the customer pays. The 20% off-3-months coupon is auto-applied at checkout to boost conversion." },
+    { q: "What's the hold-back period?", a: "Net-30 — pending commissions become payable 30 days after they're earned, which protects against refunds and chargebacks. You can see the exact unlock date on each line in the Commissions tab." },
+    { q: "Why is my customer column hashed?", a: "We anonymize referred customers as 'Member #ABC123' (a stable hash) for privacy and to comply with GDPR/CCPA. You can still tell repeat purchases apart but can't identify individuals." },
+    { q: "Can I promote on paid ads?", a: "Yes, with two rules: don't bid on 'volt' or 'volt fitness' branded keywords, and don't run trademarked-domain or look-alike landing pages. Anything else is fair game — content, social, email, organic search, podcasts." },
+    { q: "Are there caps or claw-back triggers?", a: "No earnings caps. Clawbacks happen on three things: refunds, chargebacks, and provable self-referral or fraud. We notify you in the Activity feed before any clawback posts." },
+    { q: "What countries can join?", a: "Anywhere Stripe Connect supports payouts (45+ countries). U.S. partners file a W-9; everyone else files a W-8BEN. Both forms live in the Payouts tab." },
+    { q: "How are taxes handled?", a: "We don't withhold; you're paid gross. We issue a 1099-NEC to U.S. partners who earn $600+ in a calendar year. Non-U.S. partners get an annual earnings statement on request." },
+    { q: "Can I run a contest or giveaway?", a: "Yes — just don't promise prizes contingent on signing up via your link (regulators frown on it). Email partners@volt.fit if you want a co-branded landing page or bonus payout for a launch." },
   ];
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }} data-testid="tab-content-resources">

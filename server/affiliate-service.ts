@@ -1,7 +1,7 @@
 import { storage } from "./storage";
 import { db } from "./db";
 import { log } from "./index";
-import { eq, and, lte, isNull, sql, desc, gte, inArray, isNotNull, ne } from "drizzle-orm";
+import { eq, and, lte, isNull, sql, desc, gte, inArray, isNotNull, ne, gt } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import {
   affiliates,
@@ -33,10 +33,7 @@ import {
 import crypto from "crypto";
 import type Stripe from "stripe";
 
-// Drizzle's `db.execute<T>()` returns a driver-specific QueryResult whose
-// shape is `{ rows: T[] }` on neon-serverless / pg, but plain `T[]` on some
-// other drivers. This helper normalises both shapes into a typed `T[]` so
-// callers don't have to launder the result through `any`.
+// Normalize db.execute result across drivers ({rows} vs T[]).
 async function execRows<T>(
   p: Promise<{ rows: T[] } | T[]>,
 ): Promise<T[]> {
@@ -45,10 +42,7 @@ async function execRows<T>(
 }
 
 // ── Feature flag ──────────────────────────────────────────────────────────────
-// Single env-driven kill switch for the launch. Default OFF in production so
-// the program is a deliberate flip; default ON elsewhere so dev/preview can
-// exercise the full surface without env tweaks. The admin UI is always
-// reachable regardless of this flag.
+// AFFILIATE_PROGRAM_ENABLED: default OFF in prod, ON elsewhere.
 export function isAffiliateProgramEnabled(): boolean {
   const raw = process.env.AFFILIATE_PROGRAM_ENABLED;
   if (raw === "true" || raw === "1") return true;
@@ -147,12 +141,7 @@ export async function ensureAffiliate(opts: {
 }
 
 // ── Tax info (W-9 / W-8BEN) ──────────────────────────────────────────────────
-// US payees (taxCountry === "US") submit a W-9; everyone else submits a
-// W-8BEN. The TIN/SSN/EIN is encrypted at rest with AES-256-GCM. The
-// encryption key is derived from AFFILIATE_TAX_ENCRYPTION_KEY (any non-empty
-// string — we hash it to 32 bytes). In dev we fall back to a static key so
-// the flow is testable without env munging; production REQUIRES the env var
-// to be set or encryption is refused.
+// TIN encrypted with AES-256-GCM, key from AFFILIATE_TAX_ENCRYPTION_KEY.
 const TAX_ENC_ALGO = "aes-256-gcm";
 function getTaxKey(): Buffer | null {
   const raw = process.env.AFFILIATE_TAX_ENCRYPTION_KEY;
@@ -291,9 +280,7 @@ export function getAffiliateTaxStatus(a: Affiliate): AffiliateTaxStatus {
 }
 
 // ── Transactional emails ─────────────────────────────────────────────────────
-// Uses Resend if RESEND_API_KEY is configured (matches the dunning flow in
-// stripe-service); otherwise logs a preview. Single helper covers all three
-// affiliate emails so the call sites stay tiny.
+// Uses Resend if RESEND_API_KEY is set; otherwise logs a preview.
 type AffiliateEmailKind = "welcome" | "first_commission" | "payout_sent";
 async function sendAffiliateEmail(opts:
   | { kind: "welcome"; affiliate: Affiliate }
@@ -446,11 +433,7 @@ export async function exportPayoutReport(): Promise<Array<{
   }));
 }
 
-// Sub-ID validation — friendly campaign tags only. Conservative shape so we
-// can index/group in the UI without escaping headaches. Returns the cleaned
-// sub-ID or null if invalid/empty. Shared by the public /r/:code route, the
-// attribution path, and the cookie-restore path so all surfaces apply the
-// same rules.
+// Sub-ID validation: 1-40 chars, [A-Za-z0-9_-]. Returns null if invalid.
 export function sanitizeSubId(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
@@ -558,10 +541,7 @@ export async function attributeUserToCode(opts: { userId: string; code: string; 
   await refreshAffiliateAggregates(affiliate.id);
 }
 
-// ── Stripe coupon for the referred-user discount ──────────────────────────────
-// 20% off first 3 months. Cached by id so we only create-or-fetch once per
-// process. Operators can pre-create the coupon in Stripe and set
-// STRIPE_COUPON_AFFILIATE to skip the on-the-fly create.
+// ── Stripe coupon for the referred-user discount (20% off 3mo) ────────────────
 let cachedCouponId: string | null = null;
 export async function getReferredDiscountCouponId(): Promise<string | null> {
   if (cachedCouponId) return cachedCouponId;
@@ -743,12 +723,7 @@ export async function recordSubscriptionCommission(ev: SubscriptionPaymentEvent)
   return true;
 }
 
-// First-commission email: fires once per affiliate, the first time they
-// have a recurring/lifetime/trial commission written. We detect "first"
-// by checking whether any earlier commission_events row exists for this
-// affiliate — the inserted id is the row we just wrote, so anything
-// strictly less than it that isn't an override means we've already
-// notified them.
+// Fire welcome-style email on the affiliate's first commission only.
 async function maybeFireFirstCommissionEmail(
   affiliate: Affiliate,
   insertedId: number,
@@ -999,11 +974,6 @@ export async function syncConnectStatus(affiliateId: number): Promise<void> {
 }
 
 // ── Monthly payout sweep ──────────────────────────────────────────────────────
-// For each active affiliate with payouts_enabled:
-//   - sum all pending commissions whose payable_at < now
-//   - skip if total < $25 minimum
-//   - create a Stripe transfer to the connected account, mark events paid,
-//     write an affiliate_payouts row, refresh aggregates
 export interface PayoutSweepResult {
   processed: number;
   transferredCents: number;
@@ -1121,6 +1091,7 @@ export function startAffiliatePayoutScheduler(intervalMs: number = 24 * 60 * 60 
 }
 
 // ── Dashboard data ────────────────────────────────────────────────────────────
+export interface LinkClickRow { path: string; clicks: number }
 export async function getAffiliateDashboard(userId: string): Promise<{
   affiliate: Affiliate | null;
   shareUrl: string | null;
@@ -1131,11 +1102,15 @@ export async function getAffiliateDashboard(userId: string): Promise<{
     pendingCents: number;
     paidCents: number;
     totalEarningsCents: number;
+    epcCents: number;
+    clicks30d: number;
     nextTier: { id: AffiliateTierId; minReferrals: number; ratePct: number } | null;
   };
   subAffiliates: Affiliate[];
   recentCommissions: CommissionEvent[];
   payouts: Awaited<ReturnType<typeof storage.listAffiliatePayouts>>;
+  payable: { rows: CommissionEvent[]; totalCents: number };
+  linkClicks: LinkClickRow[];
 } | null> {
   const a = await storage.getAffiliateByUserId(userId);
   if (!a) return null;
@@ -1145,7 +1120,6 @@ export async function getAffiliateDashboard(userId: string): Promise<{
     .orderBy(desc(commissionEvents.createdAt))
     .limit(20);
   const payouts = await storage.listAffiliatePayouts(a.id);
-  // MRR generated this trailing 30d as the gross basis we've earned commissions on.
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
   const [{ mrr }] = await db
     .select({ mrr: sql<number>`coalesce(sum(basis_cents), 0)::int` })
@@ -1159,6 +1133,43 @@ export async function getAffiliateDashboard(userId: string): Promise<{
     .select({ lifetimeReferrals: sql<number>`count(*)::int` })
     .from(attributedSignups)
     .where(eq(attributedSignups.affiliateId, a.id));
+  const [{ clicks30d }] = await db
+    .select({ clicks30d: sql<number>`count(*)::int` })
+    .from(referralClicks)
+    .where(and(eq(referralClicks.affiliateId, a.id), gte(referralClicks.createdAt, since)));
+  const [{ commission30d }] = await db
+    .select({ commission30d: sql<number>`coalesce(sum(amount_cents), 0)::int` })
+    .from(commissionEvents)
+    .where(and(
+      eq(commissionEvents.affiliateId, a.id),
+      gte(commissionEvents.createdAt, since),
+      ne(commissionEvents.status, "clawed_back"),
+    ));
+  const epcCents = clicks30d > 0 ? Math.round(commission30d / clicks30d) : 0;
+
+  // Pending commissions whose clawback window has cleared — these roll into next payout.
+  const payableRows = await db.select().from(commissionEvents)
+    .where(and(
+      eq(commissionEvents.affiliateId, a.id),
+      eq(commissionEvents.status, "pending"),
+      lte(commissionEvents.payableAt, new Date()),
+    ))
+    .orderBy(desc(commissionEvents.createdAt))
+    .limit(50);
+  const payableTotal = payableRows.reduce((s, r) => s + (r.amountCents ?? 0), 0);
+
+  // Per-landing-path click counts (trailing 30d) for the Links tab.
+  const linkClickRows = await db
+    .select({
+      path: sql<string>`coalesce(${referralClicks.landingPath}, '/')`,
+      clicks: sql<number>`count(*)::int`,
+    })
+    .from(referralClicks)
+    .where(and(eq(referralClicks.affiliateId, a.id), gte(referralClicks.createdAt, since)))
+    .groupBy(sql`coalesce(${referralClicks.landingPath}, '/')`)
+    .orderBy(sql`count(*) desc`)
+    .limit(20);
+
   const tierIdx = AFFILIATE_TIERS.findIndex(t => t.id === a.tier);
   const next = tierIdx >= 0 && tierIdx < AFFILIATE_TIERS.length - 1 ? AFFILIATE_TIERS[tierIdx + 1] : null;
   const origin = process.env.PUBLIC_APP_URL || "";
@@ -1172,11 +1183,15 @@ export async function getAffiliateDashboard(userId: string): Promise<{
       pendingCents: a.pendingCents,
       paidCents: a.paidCents,
       totalEarningsCents: a.totalEarningsCents,
+      epcCents,
+      clicks30d,
       nextTier: next ? { id: next.id as AffiliateTierId, minReferrals: next.minReferrals, ratePct: next.ratePct } : null,
     },
     subAffiliates: subs,
     recentCommissions: recent,
     payouts,
+    payable: { rows: payableRows, totalCents: payableTotal },
+    linkClicks: linkClickRows.map(r => ({ path: r.path, clicks: Number(r.clicks) })),
   };
 }
 
@@ -1214,11 +1229,7 @@ export interface AdminInsights {
 }
 
 // ── Open enrollment + paid floor ──────────────────────────────────────────────
-// Whether a user is currently a paying VOLT customer (athlete or coach
-// subscription, including trial). Drives the Platinum-on-paid floor: every
-// paid user is treated as "vetted" so their tier never drops below Platinum
-// regardless of referral count. Free / inactive users sit at Bronze and
-// climb the normal tier ladder via referrals.
+// Paid users (athlete or coach subscription, incl. trialing) → vetted=true → Platinum.
 export async function userIsPaid(userId: string): Promise<boolean> {
   const profile = await storage.getUserProfile(userId).catch(() => null);
   if (profile && (profile.subscriptionStatus === "active" || profile.subscriptionStatus === "trialing")) {
@@ -1257,34 +1268,40 @@ export async function ensureAffiliateAndApplyPaidFloor(opts: {
   return a;
 }
 
-/**
- * Boot-time backfill: scan every affiliate row, for those whose user is
- * currently paid and not yet vetted, flip vetted=true and refresh
- * aggregates so they jump to Platinum. Bounded + idempotent + chunked so a
- * cold boot never stalls the server. Logs a one-line summary.
- */
+// Boot-time backfill: paged sweep of all unvetted affiliates, promoting
+// any whose user is currently paid. Idempotent per process.
 let paidFloorBackfilled = false;
 export async function runPaidFloorBackfill(): Promise<{ promoted: number; scanned: number }> {
   if (paidFloorBackfilled) return { promoted: 0, scanned: 0 };
   paidFloorBackfilled = true;
-  const rows = await db.select({ id: affiliates.id, userId: affiliates.userId, vetted: affiliates.vetted })
-    .from(affiliates)
-    .where(eq(affiliates.vetted, false))
-    .limit(2000);
+  const PAGE = 500;
+  let scanned = 0;
   let promoted = 0;
-  for (const r of rows) {
-    try {
-      const paid = await userIsPaid(r.userId);
-      if (!paid) continue;
-      await db.update(affiliates).set({ vetted: true, updatedAt: new Date() }).where(eq(affiliates.id, r.id));
-      await refreshAffiliateAggregates(r.id);
-      promoted += 1;
-    } catch (e) {
-      log(`affiliate: paid-floor backfill failed for ${r.id}: ${(e as Error).message}`, "affiliate");
+  let cursor = 0;
+  for (;;) {
+    const rows = await db.select({ id: affiliates.id, userId: affiliates.userId })
+      .from(affiliates)
+      .where(and(eq(affiliates.vetted, false), gt(affiliates.id, cursor)))
+      .orderBy(affiliates.id)
+      .limit(PAGE);
+    if (rows.length === 0) break;
+    for (const r of rows) {
+      scanned += 1;
+      cursor = r.id;
+      try {
+        const paid = await userIsPaid(r.userId);
+        if (!paid) continue;
+        await db.update(affiliates).set({ vetted: true, updatedAt: new Date() }).where(eq(affiliates.id, r.id));
+        await refreshAffiliateAggregates(r.id);
+        promoted += 1;
+      } catch (e) {
+        log(`affiliate: paid-floor backfill failed for ${r.id}: ${(e as Error).message}`, "affiliate");
+      }
     }
+    if (rows.length < PAGE) break;
   }
-  log(`affiliate: paid-floor backfill scanned=${rows.length} promoted=${promoted}`, "affiliate");
-  return { promoted, scanned: rows.length };
+  log(`affiliate: paid-floor backfill scanned=${scanned} promoted=${promoted}`, "affiliate");
+  return { promoted, scanned };
 }
 
 // ── Activity feed ─────────────────────────────────────────────────────────────
@@ -1294,62 +1311,128 @@ export type AffiliateActivityEntry =
   | { type: "click"; ts: string; subId: string | null; landingPath: string | null; referer: string | null }
   | { type: "signup"; ts: string; subId: string | null; sourceCode: string }
   | { type: "first_paid"; ts: string; subId: string | null }
-  | { type: "commission"; ts: string; kind: string; amountCents: number; status: string; note: string | null }
-  | { type: "payout"; ts: string; amountCents: number; status: string };
+  | { type: "commission"; id: number; ts: string; kind: string; amountCents: number; status: string; note: string | null }
+  | { type: "payout"; id: number; ts: string; amountCents: number; status: string };
 
-export async function getAffiliateActivity(affiliateId: number, limit: number = 50): Promise<AffiliateActivityEntry[]> {
+export interface AffiliateActivityResult {
+  entries: AffiliateActivityEntry[];
+  capped: boolean;  // true when any per-table query hit its limit (caller may keep cursor unchanged)
+}
+
+export async function getAffiliateActivity(affiliateId: number, limit: number = 50, since?: Date): Promise<AffiliateActivityEntry[]> {
+  const r = await getAffiliateActivityWithMeta(affiliateId, limit, since);
+  return r.entries;
+}
+
+export async function getAffiliateActivityWithMeta(affiliateId: number, limit: number = 50, since?: Date): Promise<AffiliateActivityResult> {
   const cap = Math.max(1, Math.min(200, limit));
-  const [clicks, signups, commissions, payouts] = await Promise.all([
+  // first_paid is queried on first_paid_at (not attributed_at) so a row signed up
+  // before `since` but paid after `since` still surfaces.
+  const sinceClick = since ? and(eq(referralClicks.affiliateId, affiliateId), gt(referralClicks.createdAt, since)) : eq(referralClicks.affiliateId, affiliateId);
+  const sinceSignup = since ? and(eq(attributedSignups.affiliateId, affiliateId), gt(attributedSignups.attributedAt, since)) : eq(attributedSignups.affiliateId, affiliateId);
+  const sinceFirstPaid = since
+    ? and(eq(attributedSignups.affiliateId, affiliateId), isNotNull(attributedSignups.firstPaidAt), gt(attributedSignups.firstPaidAt, since))
+    : and(eq(attributedSignups.affiliateId, affiliateId), isNotNull(attributedSignups.firstPaidAt));
+  const sinceCommission = since ? and(eq(commissionEvents.affiliateId, affiliateId), gt(commissionEvents.createdAt, since)) : eq(commissionEvents.affiliateId, affiliateId);
+  const sincePayout = since ? and(eq(affiliatePayouts.affiliateId, affiliateId), gt(affiliatePayouts.createdAt, since)) : eq(affiliatePayouts.affiliateId, affiliateId);
+  // Polling mode (since defined): order ASC so we walk forward chronologically
+  // from the cursor. We then trim the merged result to a "safe window" — only
+  // entries whose ts is <= the OLDEST per-table cap-boundary ts. Events strictly
+  // beyond that window are NOT returned in this poll because some other table
+  // may also have un-fetched events in that range; the client drains via `more`.
+  // Initial load (no `since`): DESC + slice cap newest, no window restriction.
+  const order = since ? "asc" : "desc";
+  const ord = (col: any) => (order === "asc" ? col : desc(col));
+  const [clicks, signups, firstPaids, commissions, payouts] = await Promise.all([
     db.select({
       ts: referralClicks.createdAt,
       subId: referralClicks.subId,
       landingPath: referralClicks.landingPath,
       referer: referralClicks.referer,
-    }).from(referralClicks).where(eq(referralClicks.affiliateId, affiliateId)).orderBy(desc(referralClicks.createdAt)).limit(cap),
+    }).from(referralClicks).where(sinceClick).orderBy(ord(referralClicks.createdAt)).limit(cap),
     db.select({
       ts: attributedSignups.attributedAt,
-      firstPaidAt: attributedSignups.firstPaidAt,
       subId: attributedSignups.subId,
       sourceCode: attributedSignups.sourceCode,
-    }).from(attributedSignups).where(eq(attributedSignups.affiliateId, affiliateId)).orderBy(desc(attributedSignups.attributedAt)).limit(cap),
+    }).from(attributedSignups).where(sinceSignup).orderBy(ord(attributedSignups.attributedAt)).limit(cap),
     db.select({
+      ts: attributedSignups.firstPaidAt,
+      subId: attributedSignups.subId,
+    }).from(attributedSignups).where(sinceFirstPaid).orderBy(ord(attributedSignups.firstPaidAt)).limit(cap),
+    db.select({
+      id: commissionEvents.id,
       ts: commissionEvents.createdAt,
       kind: commissionEvents.kind,
       amountCents: commissionEvents.amountCents,
       status: commissionEvents.status,
       note: commissionEvents.note,
-    }).from(commissionEvents).where(eq(commissionEvents.affiliateId, affiliateId)).orderBy(desc(commissionEvents.createdAt)).limit(cap),
+    }).from(commissionEvents).where(sinceCommission).orderBy(ord(commissionEvents.createdAt)).limit(cap),
     db.select({
+      id: affiliatePayouts.id,
       ts: affiliatePayouts.createdAt,
       amountCents: affiliatePayouts.amountCents,
       status: affiliatePayouts.status,
-    }).from(affiliatePayouts).where(eq(affiliatePayouts.affiliateId, affiliateId)).orderBy(desc(affiliatePayouts.createdAt)).limit(cap),
+    }).from(affiliatePayouts).where(sincePayout).orderBy(ord(affiliatePayouts.createdAt)).limit(cap),
   ]);
+
+  type Row = { ts: Date | null };
+  const tableHitCap = (rows: Row[]) => rows.length === cap;
+  const anyCapped = tableHitCap(clicks) || tableHitCap(signups) || tableHitCap(firstPaids) || tableHitCap(commissions) || tableHitCap(payouts);
+
+  // Compute the safe window end (only for polling mode + capped tables).
+  // For each capped table, find its newest returned ts (which is the LAST row
+  // since rows came back ASC). Window end = MIN of those ts. Anything strictly
+  // newer is unsafe to deliver this round. Excluded entries will surface on the
+  // next poll using cursor = window-end ts.
+  let windowEndMs: number | null = null;
+  if (since) {
+    const lastTsOf = (rows: Row[]): number | null => {
+      if (!tableHitCap(rows)) return null;
+      const last = rows[rows.length - 1]?.ts;
+      return last ? last.getTime() : null;
+    };
+    const cappedTs = [lastTsOf(clicks), lastTsOf(signups), lastTsOf(firstPaids), lastTsOf(commissions), lastTsOf(payouts)]
+      .filter((v): v is number => v !== null);
+    if (cappedTs.length > 0) windowEndMs = Math.min(...cappedTs);
+  }
+  const inWindow = (ts: Date | null): boolean => {
+    if (!ts) return false;
+    if (windowEndMs === null) return true;
+    return ts.getTime() <= windowEndMs;
+  };
+
   const entries: AffiliateActivityEntry[] = [];
   for (const c of clicks) {
-    if (!c.ts) continue;
-    entries.push({ type: "click", ts: c.ts.toISOString(), subId: c.subId, landingPath: c.landingPath, referer: c.referer });
+    if (!inWindow(c.ts)) continue;
+    entries.push({ type: "click", ts: c.ts!.toISOString(), subId: c.subId, landingPath: c.landingPath, referer: c.referer });
   }
   for (const s of signups) {
-    if (s.ts) entries.push({ type: "signup", ts: s.ts.toISOString(), subId: s.subId, sourceCode: s.sourceCode });
-    if (s.firstPaidAt) entries.push({ type: "first_paid", ts: s.firstPaidAt.toISOString(), subId: s.subId });
+    if (!inWindow(s.ts)) continue;
+    entries.push({ type: "signup", ts: s.ts!.toISOString(), subId: s.subId, sourceCode: s.sourceCode });
+  }
+  for (const fp of firstPaids) {
+    if (!inWindow(fp.ts)) continue;
+    entries.push({ type: "first_paid", ts: fp.ts!.toISOString(), subId: fp.subId });
   }
   for (const ev of commissions) {
-    if (!ev.ts) continue;
-    entries.push({ type: "commission", ts: ev.ts.toISOString(), kind: ev.kind, amountCents: ev.amountCents, status: ev.status, note: ev.note });
+    if (!inWindow(ev.ts)) continue;
+    entries.push({ type: "commission", id: ev.id, ts: ev.ts!.toISOString(), kind: ev.kind, amountCents: ev.amountCents, status: ev.status, note: ev.note });
   }
   for (const p of payouts) {
-    if (!p.ts) continue;
-    entries.push({ type: "payout", ts: p.ts.toISOString(), amountCents: p.amountCents, status: p.status });
+    if (!inWindow(p.ts)) continue;
+    entries.push({ type: "payout", id: p.id, ts: p.ts!.toISOString(), amountCents: p.amountCents, status: p.status });
   }
+  // Return entries newest-first to the client (UI orientation).
   entries.sort((a, b) => (a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0));
-  return entries.slice(0, cap);
+  // Initial-load (no since): hard cap to `cap` newest.
+  // Polling: window guarantees no-loss; do not slice further.
+  const out = since ? entries : entries.slice(0, cap);
+  // `capped` only meaningful in polling mode — don't trigger a wasted drain on
+  // initial load (cursor advances to newest, next poll would return nothing).
+  return { entries: out, capped: since ? anyCapped : false };
 }
 
-// ── Time series (daily buckets) ───────────────────────────────────────────────
-// For SVG sparklines / trend charts on the dashboard. Returns N consecutive
-// days ending today (UTC), each with click / signup / paid / commission $
-// counts. Always returns N rows even on days with zero events.
+// ── Time series (daily UTC buckets) ───────────────────────────────────────────
 export interface AffiliateTimeseriesRow {
   date: string;           // YYYY-MM-DD (UTC)
   clicks: number;
@@ -1413,10 +1496,6 @@ export async function getAffiliateTimeseries(affiliateId: number, days: number =
 }
 
 // ── Campaigns (sub-ID rollup) ─────────────────────────────────────────────────
-// Aggregate clicks + signups + commission $ per sub-ID so the affiliate can
-// see which campaign tag is converting best. Rows with no sub-ID are
-// surfaced under the "(none)" bucket so traffic without a campaign tag is
-// still measurable.
 export interface AffiliateCampaignRow {
   subId: string;       // "(none)" for the null bucket
   clicks: number;
@@ -1488,12 +1567,7 @@ export async function getAffiliateCampaigns(affiliateId: number): Promise<Affili
   return rows;
 }
 
-// ── Creatives manifest ────────────────────────────────────────────────────────
-// Static catalog of share-ready assets. Kept server-side (vs. inlined in
-// the SPA bundle) so we can swap copy / images centrally without redeploys
-// to the marketing app, and so the same list backs both the dashboard and
-// any future email automation. SVGs are inlined as data URIs so they
-// render anywhere without an extra hop.
+// ── Creatives manifest (static catalog) ───────────────────────────────────────
 export interface AffiliateCreative {
   id: string;
   category: "graphic" | "email" | "social" | "video";
@@ -1622,7 +1696,14 @@ export interface CommissionFilter {
   limit?: number;
   offset?: number;
 }
-export async function listAffiliateCommissions(affiliateId: number, filter: CommissionFilter = {}): Promise<{ rows: CommissionEvent[]; total: number }> {
+export type CommissionEventWithCustomer = CommissionEvent & { referredCustomer: string | null };
+// Stable, non-reversible label so we never leak the actual user id.
+function anonymizeCustomerId(userId: string | null | undefined): string | null {
+  if (!userId) return null;
+  const h = crypto.createHash("sha1").update(userId).digest("hex").slice(0, 6).toUpperCase();
+  return `Member #${h}`;
+}
+export async function listAffiliateCommissions(affiliateId: number, filter: CommissionFilter = {}): Promise<{ rows: CommissionEventWithCustomer[]; total: number }> {
   const conds: SQL[] = [eq(commissionEvents.affiliateId, affiliateId)];
   if (filter.status) conds.push(eq(commissionEvents.status, filter.status));
   if (filter.kind) conds.push(eq(commissionEvents.kind, filter.kind));
@@ -1635,11 +1716,31 @@ export async function listAffiliateCommissions(affiliateId: number, filter: Comm
     db.select().from(commissionEvents).where(where).orderBy(desc(commissionEvents.createdAt)).limit(limit).offset(offset),
     db.select({ c: sql<number>`count(*)::int` }).from(commissionEvents).where(where),
   ]);
-  return { rows, total: Number(totalRow[0]?.c ?? 0) };
+  const signupIds = Array.from(new Set(rows.map(r => r.attributedSignupId).filter((x): x is number => x != null)));
+  const userBySignup = new Map<number, string>();
+  if (signupIds.length > 0) {
+    const sigRows = await db
+      .select({ id: attributedSignups.id, referredUserId: attributedSignups.referredUserId })
+      .from(attributedSignups)
+      .where(inArray(attributedSignups.id, signupIds));
+    for (const s of sigRows) userBySignup.set(s.id, s.referredUserId);
+  }
+  const labelByUser = new Map<string, string>();
+  for (const uid of userBySignup.values()) {
+    if (!labelByUser.has(uid)) labelByUser.set(uid, anonymizeCustomerId(uid)!);
+  }
+  return {
+    rows: rows.map(r => {
+      const uid = r.attributedSignupId != null ? userBySignup.get(r.attributedSignupId) : undefined;
+      const label = uid ? (labelByUser.get(uid) ?? null) : (r.sourceCustomerId ? anonymizeCustomerId(r.sourceCustomerId) : null);
+      return { ...r, referredCustomer: label };
+    }),
+    total: Number(totalRow[0]?.c ?? 0),
+  };
 }
 
-export function commissionsToCsv(rows: CommissionEvent[]): string {
-  const header = "id,kind,status,amount_cents,basis_cents,rate_pct,month_index,source_invoice_id,payable_at,paid_at,created_at,note\n";
+export function commissionsToCsv(rows: CommissionEventWithCustomer[]): string {
+  const header = "id,kind,status,amount_cents,basis_cents,rate_pct,month_index,source_invoice_id,referred_customer,payable_at,paid_at,created_at,note\n";
   const csv = rows.map(r => [
     r.id,
     r.kind,
@@ -1649,6 +1750,7 @@ export function commissionsToCsv(rows: CommissionEvent[]): string {
     r.ratePct,
     r.monthIndex ?? "",
     r.sourceInvoiceId ?? "",
+    r.referredCustomer ?? "",
     r.payableAt?.toISOString() ?? "",
     r.paidAt?.toISOString() ?? "",
     r.createdAt?.toISOString() ?? "",

@@ -298,10 +298,7 @@ export async function createSessionPaymentCheckout(opts: {
   }
 }
 
-// In-process fast-path cache for Stripe event ids we've already applied this
-// runtime. Bounded so it cannot grow unbounded under heavy load. The
-// authoritative dedupe lives in the `stripe_processed_events` table — this
-// cache only avoids a DB round-trip for the very next retry of the same id.
+// In-proc cache for already-applied Stripe event ids. DB table is authoritative.
 const PROCESSED_EVENT_IDS = new Set<string>();
 const PROCESSED_EVENT_LIMIT = 1000;
 
@@ -953,11 +950,6 @@ export function startDunningScheduler(intervalMs: number = 12 * 60 * 60 * 1000):
 // ===========================================================================
 // Athlete-side billing (Free / Starter / Pro / Elite + Lifetime one-time)
 // ===========================================================================
-//
-// Mirrors the trainer billing flow: env-configured price ids per tier,
-// Stripe Checkout for upgrades, billing portal for cancel/payment-method.
-// Webhook idempotency reuses the same `stripe_processed_events` table so a
-// single event id can never be applied twice across coach + athlete branches.
 
 export function athletePriceIdFor(tier: AthleteTierId, interval: "month" | "year"): string | undefined {
   if (tier === "free" || tier === "lifetime") return undefined;
