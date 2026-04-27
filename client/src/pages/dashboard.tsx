@@ -166,6 +166,30 @@ export default function Dashboard() {
     },
   });
 
+  // Revert mutation — clears the swap for a single program exercise so the
+  // home preview falls back to the program-default lift. Driven by tapping
+  // the "Swapped" badge directly (one-tap revert).
+  const revertSwapMutation = useMutation({
+    mutationFn: async (vars: { programExerciseId: number; originalName: string }) => {
+      if (!userProgramId) throw new Error("No active program");
+      return apiRequest(
+        "DELETE",
+        `/api/user-programs/${userProgramId}/swaps/${vars.programExerciseId}`,
+      );
+    },
+    onSuccess: (_data, vars) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
+      if (userProgramId) {
+        queryClient.invalidateQueries({ queryKey: ["/api/user-programs", userProgramId, "swaps"] });
+      }
+      toast({ title: `Reverted to ${vars.originalName}` });
+    },
+    onError: (err: unknown) => {
+      const msg = err instanceof Error ? err.message : "Could not revert swap";
+      toast({ title: "Revert failed", description: msg, variant: "destructive" });
+    },
+  });
+
   // ── Derived values ───────────────────────────────────────────────
   const firstName = profile?.name?.split(" ")[0] || user?.firstName || "Athlete";
   const hour = new Date().getHours();
@@ -631,34 +655,56 @@ export default function Dashboard() {
                     }}>
                       {ex.muscleGroup}
                     </div>
-                    {/* "Swapped" indicator — non-interactive pill that only
-                        renders when the effective exercise differs from the
-                        program default. Positioned below the swap button so it
-                        never collides with the muscle-group chip on the left
-                        and never reserves space on un-swapped cards. */}
-                    {ex.isSwapped && (
-                      <div
-                        aria-label="Swapped from program default"
-                        data-testid={`badge-swapped-${ex.id}`}
-                        style={{
-                          position: "absolute",
-                          top: 48, right: 10,
-                          background: "rgba(0,0,0,.55)",
-                          backdropFilter: "blur(8px)",
-                          border: `1px solid ${V.volt}40`,
-                          borderRadius: 14,
-                          padding: "2px 8px",
-                          fontSize: 9,
-                          fontWeight: 700,
-                          color: V.volt,
-                          letterSpacing: 1,
-                          textTransform: "uppercase",
-                          pointerEvents: "none",
-                        }}
-                      >
-                        Swapped
-                      </div>
-                    )}
+                    {/* "Swapped" indicator — tap to revert to the
+                        program-default lift in one action. Stops event
+                        propagation so the parent card-tap doesn't navigate
+                        to /workout and so the swap dialog never opens.
+                        Pending state is scoped to the badge that was
+                        actually tapped (via `variables.programExerciseId`)
+                        so other swapped badges stay tappable. */}
+                    {ex.isSwapped && (() => {
+                      const isThisReverting =
+                        revertSwapMutation.isPending &&
+                        revertSwapMutation.variables?.programExerciseId === ex.id;
+                      return (
+                        <button
+                          type="button"
+                          aria-label={`Revert to ${originalEx?.name ?? "original lift"}`}
+                          title={originalEx?.name ? `Tap to revert to ${originalEx.name}` : "Tap to revert"}
+                          data-testid={`badge-swapped-${ex.id}`}
+                          disabled={isThisReverting}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            if (isThisReverting) return;
+                            revertSwapMutation.mutate({
+                              programExerciseId: ex.id,
+                              originalName: originalEx?.name ?? "original lift",
+                            });
+                          }}
+                          onKeyDown={(e) => e.stopPropagation()}
+                          style={{
+                            position: "absolute",
+                            top: 48, right: 10,
+                            background: "rgba(0,0,0,.55)",
+                            backdropFilter: "blur(8px)",
+                            border: `1px solid ${V.volt}40`,
+                            borderRadius: 14,
+                            padding: "2px 8px",
+                            fontSize: 9,
+                            fontWeight: 700,
+                            color: V.volt,
+                            letterSpacing: 1,
+                            textTransform: "uppercase",
+                            cursor: isThisReverting ? "default" : "pointer",
+                            opacity: isThisReverting ? 0.6 : 1,
+                            fontFamily: "inherit",
+                          }}
+                        >
+                          {isThisReverting ? "Reverting…" : "Swapped"}
+                        </button>
+                      );
+                    })()}
                     {/* Swap affordance — clickable area is wrapped in a div
                         that swallows propagation so the parent card-tap doesn't
                         navigate to /workout when the dialog opens. */}
