@@ -259,37 +259,48 @@ const TABS: { id: TabId; label: string; icon: string }[] = [
   { id: "resources",   label: "Resources",      icon: "pencil" },
 ];
 
-// Local-storage keys for the "Get set up" onboarding checklist. Step 1
+// Local-storage key prefixes for the onboarding strip + checklist. Each
+// key is suffixed with the affiliate id so two different accounts on a
+// shared device don't bleed dismiss/copy state into each other. Step 1
 // (copy link) is the only step we track client-side — steps 2 and 3 are
 // derived from server state (a.payoutsEnabled, data.tax.cleared).
-const LS_COPIED_LINK = "volt_aff_copied_link";
-const LS_UPSELL_DISMISSED = "volt_aff_upsell_dismissed";
-const LS_CHECKLIST_DISMISSED = "volt_aff_checklist_dismissed";
+const LS_COPIED_LINK_PREFIX = "volt_aff_copied_link:";
+const LS_UPSELL_DISMISSED_PREFIX = "volt_aff_upsell_dismissed:";
+const LS_CHECKLIST_DISMISSED_PREFIX = "volt_aff_checklist_dismissed:";
 
 export default function AffiliatePage() {
   const dashQuery = useQuery<DashboardData>({ queryKey: ["/api/affiliate/me"], retry: false });
   const [tab, setTab] = useState<TabId>("overview");
-  const [linkCopied, setLinkCopied] = useState<boolean>(() => {
-    try { return localStorage.getItem(LS_COPIED_LINK) === "1"; } catch { return false; }
-  });
-  const [upsellHidden, setUpsellHidden] = useState<boolean>(() => {
-    try { return localStorage.getItem(LS_UPSELL_DISMISSED) === "1"; } catch { return false; }
-  });
-  const [checklistDismissed, setChecklistDismissed] = useState<boolean>(() => {
-    try { return localStorage.getItem(LS_CHECKLIST_DISMISSED) === "1"; } catch { return false; }
-  });
+  // The affiliate id isn't known until the dashboard query resolves, so
+  // these flags lazy-initialize to false and rehydrate from local storage
+  // once we have a stable scoping key.
+  const affiliateId = dashQuery.data?.affiliate?.id ?? null;
+  const [linkCopied, setLinkCopied] = useState<boolean>(false);
+  const [upsellHidden, setUpsellHidden] = useState<boolean>(false);
+  const [checklistDismissed, setChecklistDismissed] = useState<boolean>(false);
+  useEffect(() => {
+    if (!affiliateId) return;
+    try {
+      setLinkCopied(localStorage.getItem(`${LS_COPIED_LINK_PREFIX}${affiliateId}`) === "1");
+      setUpsellHidden(localStorage.getItem(`${LS_UPSELL_DISMISSED_PREFIX}${affiliateId}`) === "1");
+      setChecklistDismissed(localStorage.getItem(`${LS_CHECKLIST_DISMISSED_PREFIX}${affiliateId}`) === "1");
+    } catch {}
+  }, [affiliateId]);
   const markLinkCopied = useCallback(() => {
     setLinkCopied(true);
-    try { localStorage.setItem(LS_COPIED_LINK, "1"); } catch {}
-  }, []);
+    if (!affiliateId) return;
+    try { localStorage.setItem(`${LS_COPIED_LINK_PREFIX}${affiliateId}`, "1"); } catch {}
+  }, [affiliateId]);
   const dismissUpsell = useCallback(() => {
     setUpsellHidden(true);
-    try { localStorage.setItem(LS_UPSELL_DISMISSED, "1"); } catch {}
-  }, []);
+    if (!affiliateId) return;
+    try { localStorage.setItem(`${LS_UPSELL_DISMISSED_PREFIX}${affiliateId}`, "1"); } catch {}
+  }, [affiliateId]);
   const dismissChecklist = useCallback(() => {
     setChecklistDismissed(true);
-    try { localStorage.setItem(LS_CHECKLIST_DISMISSED, "1"); } catch {}
-  }, []);
+    if (!affiliateId) return;
+    try { localStorage.setItem(`${LS_CHECKLIST_DISMISSED_PREFIX}${affiliateId}`, "1"); } catch {}
+  }, [affiliateId]);
   // When the user clicks a commission row in the Activity feed we both
   // switch tabs *and* hand the row id over so CommissionsTab can scroll
   // to and pre-select it. Cleared after consumption.

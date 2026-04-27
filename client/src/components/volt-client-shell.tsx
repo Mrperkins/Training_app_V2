@@ -123,13 +123,16 @@ export function VoltSlideMenu({
 
   const renderedGroups = useMemo<NavGroup[]>(() => {
     if (!showAffiliate) return groups;
+    // If any group already exposes /affiliate (e.g. the affiliate-only
+    // shell, which leads with "Affiliate Dashboard" in its Earn group),
+    // there is nothing to auto-inject — adding another entry would just
+    // be a duplicate.
+    if (groups.some(g => g.items.some(i => i.href === "/affiliate"))) return groups;
     return groups.map(g =>
       g.title === "Account"
         ? {
             ...g,
-            items: g.items.some(i => i.href === "/affiliate")
-              ? g.items
-              : [...g.items, { label: "Affiliate Program", href: "/affiliate", icon: "trophy", color: C.volt }],
+            items: [...g.items, { label: "Affiliate Program", href: "/affiliate", icon: "trophy", color: C.volt }],
           }
         : g,
     );
