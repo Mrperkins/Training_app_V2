@@ -1319,23 +1319,36 @@ export default function Dashboard() {
           ].filter((v): v is { label: string; value: string } => !!v);
           return (
             <div style={{ margin: "12px 20px 24px" }}>
+              {/* Three nested affordances on the same card:
+                  • The outer container is a link to /supplements (Task #204) —
+                    the management page.
+                  • The "Tap to log" pill on the right is a real <button> that
+                    logs today's dose (preserves the Home-card gesture) and
+                    stops propagation so it never navigates.
+                  • The expand chevron toggles an inline detail panel
+                    (Base-branch quick-view) without leaving the dashboard.
+                  Both inner buttons must stopPropagation/preventDefault on
+                  click and keydown so they don't trigger the navigate. */}
               <div style={{ position: "relative" }}>
                 <div
-                  role={taken || pending ? undefined : "button"}
-                  tabIndex={taken || pending ? -1 : 0}
-                  onClick={taken || pending ? undefined : handleTap}
-                  onKeyDown={taken || pending ? undefined : handleKey}
+                  role="link"
+                  tabIndex={0}
+                  onClick={() => navigate("/supplements")}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      navigate("/supplements");
+                    }
+                  }}
                   data-testid={`card-supplement-${featuredSupp.id}`}
-                  aria-label={taken ? `${featuredSupp.name} taken today` : `Mark ${featuredSupp.name} as taken`}
-                  aria-disabled={taken || pending}
+                  aria-label={`Manage supplements (${featuredSupp.name} highlighted)`}
                   style={{
                     ...stagger(6),
                     width: "100%",
                     textAlign: "left",
                     background: "#0c0c16", border: `1px solid ${accent}20`, borderRadius: 18,
                     padding: "16px 18px", display: "flex", alignItems: "center", gap: 14,
-                    cursor: taken ? "default" : pending ? "progress" : "pointer",
-                    opacity: pending ? 0.85 : 1,
+                    cursor: "pointer",
                     font: "inherit", color: "inherit",
                   }}
                 >
@@ -1380,23 +1393,44 @@ export default function Dashboard() {
                       </div>
                     )}
                   </div>
-                  {/* Right-side cluster: log affordance + expand chevron.
-                      The chevron is a real <button>, separate from the
-                      container so taps on it never trigger tap-to-log. */}
+                  {/* Right-side cluster: log pill (Task #204) on top, expand
+                      chevron (base) below. Both stop propagation so they
+                      never trigger the container's navigate. */}
                   <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
-                    {taken ? (
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
-                        stroke={accent} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M5 12l5 5L20 7" />
-                      </svg>
-                    ) : (
-                      <div style={{
-                        fontSize: 10, fontWeight: 700, color: accent,
-                        textTransform: "uppercase", letterSpacing: 1, whiteSpace: "nowrap",
-                      }}>
-                        {pending ? "…" : "Tap to log"}
-                      </div>
-                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); handleTap(); }}
+                      onKeyDown={(e) => e.stopPropagation()}
+                      disabled={taken || pending}
+                      data-testid={`button-supplement-tap-log-${featuredSupp.id}`}
+                      aria-label={taken
+                        ? `${featuredSupp.name} taken today`
+                        : `Mark ${featuredSupp.name} as taken`}
+                      style={{
+                        display: "flex", alignItems: "center", gap: 6,
+                        background: taken ? `${accent}18` : "transparent",
+                        border: `1px solid ${accent}${taken ? "40" : "60"}`,
+                        borderRadius: 999,
+                        padding: taken ? "6px 8px" : "6px 10px",
+                        cursor: taken ? "default" : pending ? "progress" : "pointer",
+                        opacity: pending ? 0.7 : 1,
+                        color: accent,
+                      }}
+                    >
+                      {taken ? (
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+                          stroke={accent} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M5 12l5 5L20 7" />
+                        </svg>
+                      ) : (
+                        <span style={{
+                          fontSize: 10, fontWeight: 700, color: accent,
+                          textTransform: "uppercase", letterSpacing: 1, whiteSpace: "nowrap",
+                        }}>
+                          {pending ? "…" : "Tap to log"}
+                        </span>
+                      )}
+                    </button>
                     <button
                       type="button"
                       aria-label={suppExpanded ? "Hide supplement details" : "Show supplement details"}

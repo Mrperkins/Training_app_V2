@@ -52,6 +52,7 @@ import Privacy from "@/pages/privacy";
 import Terms from "@/pages/terms";
 import Pricing from "@/pages/pricing";
 import CustomizePlan from "@/pages/customize-plan";
+import SupplementsPage from "@/pages/supplements";
 import { PWAInstallPrompt } from "@/components/pwa-install-prompt";
 import CoachDashboard from "@/pages/coach-dashboard";
 import CoachCommandCenter from "@/pages/coach-command-center";
@@ -123,6 +124,7 @@ function Router() {
       <Route path="/coach-feedback" component={CoachFeedback} />
       <Route path="/coach-feedback/:id" component={CoachFeedback} />
       <Route path="/customize-plan" component={CustomizePlan} />
+      <Route path="/supplements" component={SupplementsPage} />
       <Route path="/profile" component={ProfilePage} />
       <Route path="/affiliate" component={AffiliatePage} />
       <Route path="/affiliate/admin" component={AffiliateAdminPage} />
@@ -227,7 +229,7 @@ function ClientBottomNav() {
       data-testid="nav-bottom"
     >
       <div className="max-w-lg mx-auto flex">
-        <NavItem href="/" icon={Home} label="Home" match={["/", "/workout", "/customize-plan", "/video-coach", "/ai-spotter"]} testId="nav-home" />
+        <NavItem href="/" icon={Home} label="Home" match={["/", "/workout", "/customize-plan", "/video-coach", "/ai-spotter", "/supplements"]} testId="nav-home" />
         <NavItem href="/exercises" icon={Dumbbell} label="Exercises" match={["/exercises"]} testId="nav-exercises" />
         <NavItem href="/programs" icon={BookOpen} label="Library" match={["/programs", "/program-builder", "/ai-program", "/import-program"]} testId="nav-library" />
         <NavItem href="/analytics" icon={BarChart3} label="Progress" match={["/analytics", "/body", "/activity", "/volume", "/records", "/report-card", "/nutrition", "/challenges", "/recomp"]} testId="nav-progress" />
