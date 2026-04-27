@@ -531,36 +531,69 @@ const ScCommand = () => (
   </div>
 );
 
+// ─────────────────────────────────────────────────────────────────────
+// COACH — CLIENT ROSTER
+// Mirrors coach-dashboard.tsx: Rajdhani business-name title + "60 clients
+// on roster" sub-label, KPI strip (Trained today / Active / At-risk /
+// 30D ret), volt-accent "Add a client" invite card with one-tap link
+// generator, search input, color-coded filter chips (All / Active /
+// Elite / At-Risk), and risk-banded client cards.
+// ─────────────────────────────────────────────────────────────────────
 const ScRoster = () => (
   <div style={{ height: "100%", background: "#080808", fontFamily: "'DM Sans',sans-serif", paddingTop: 44, position: "relative" }}>
-    <div style={{ padding: "5px 12px 4px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-      <div>
-        <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 12, fontWeight: 700, letterSpacing: 1.5, color: "#fff" }}>VOLT DEMO COACHING</div>
-        <div style={{ color: "#303030", fontSize: 6.5, letterSpacing: 1 }}>COACH</div>
+    <div style={{ padding: "6px 12px 4px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+        <div style={{ width: 22, height: 22, borderRadius: 5, border: "1.5px solid rgba(255,255,255,0.14)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+          <svg viewBox="0 0 24 24" width={10} height={10} fill="none" stroke="rgba(255,255,255,0.5)" strokeWidth={1.8} strokeLinecap="round"><path d="M3 12h18M3 6h18M3 18h18" /></svg>
+        </div>
+        <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 14, fontWeight: 700, letterSpacing: 1.2, color: "#fff", textTransform: "uppercase", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>VOLT DEMO COACHING</div>
       </div>
-      <div style={{ width: 24, height: 24, borderRadius: "50%", border: "1.5px solid rgba(200,255,0,0.35)", background: "rgba(200,255,0,0.06)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <svg viewBox="0 0 24 24" width={11} height={11} fill="none" stroke="#C8FF00" strokeWidth={1.6} strokeLinecap="round"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2M12 11a4 4 0 100-8 4 4 0 000 8z" /></svg>
-      </div>
-    </div>
-    <div style={{ margin: "3px 12px 5px", background: "#0F0F0F", border: "1px solid #C8FF00", borderRadius: 8, padding: "8px 10px" }}>
-      <div style={{ color: "#fff", fontSize: 11, fontWeight: 700, fontFamily: "'Rajdhani',sans-serif", marginBottom: 1 }}>VOLT DEMO COACHING</div>
-      <div style={{ color: "#303030", fontSize: 7, marginBottom: 7 }}>60 CLIENTS ON ROSTER</div>
-      <div style={{ display: "flex", gap: 6, alignItems: "center", paddingBottom: 6, borderBottom: "1px solid #1A1A1A", marginBottom: 6 }}>
-        <svg viewBox="0 0 24 24" width={10} height={10} fill="none" stroke="#C8FF00" strokeWidth={2} strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
-        <span style={{ color: "#C8FF00", fontSize: 7.5, fontWeight: 700, letterSpacing: 1.2, textTransform: "uppercase" }}>ADD A CLIENT</span>
-      </div>
-      <div style={{ background: "#C8FF00", borderRadius: 6, padding: "6px 0", textAlign: "center" }}>
-        <span style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 9.5, fontWeight: 700, color: "#000", letterSpacing: 1.2 }}>GENERATE INVITE LINK</span>
+      <div style={{ display: "flex", alignItems: "center", gap: 4, border: "1px solid #1E1E1E", borderRadius: 6, padding: "3px 6px", flexShrink: 0 }}>
+        <svg viewBox="0 0 24 24" width={9} height={9} fill="none" stroke="#A0A0A0" strokeWidth={1.6} strokeLinecap="round"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2M12 11a4 4 0 100-8 4 4 0 000 8z" /></svg>
+        <span style={{ color: "#A0A0A0", fontSize: 7, fontWeight: 600 }}>Profile</span>
       </div>
     </div>
-    <div style={{ margin: "0 12px 4px", background: "#0F0F0F", border: "1px solid #1A1A1A", borderRadius: 7, padding: "5px 8px", display: "flex", gap: 5, alignItems: "center" }}>
+    <div style={{ padding: "0 12px 5px" }}>
+      <span style={{ color: "#404040", fontSize: 6.5, letterSpacing: 2.5, textTransform: "uppercase" }}>60 CLIENTS ON ROSTER</span>
+    </div>
+    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: 3, margin: "0 12px 5px" }}>
+      {[
+        { l: "TRAINED", v: "23", c: "#C8FF00" },
+        { l: "ACTIVE",  v: "29", c: "#00E87A" },
+        { l: "AT-RISK", v: "31", c: "#E83333" },
+        { l: "30D RET", v: "78%", c: "#3388FF" },
+      ].map(s => (
+        <div key={s.l} style={{ background: "#0F0F0F", border: "1px solid #1E1E1E", borderRadius: 6, padding: "5px 4px", textAlign: "center" }}>
+          <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 13, fontWeight: 700, color: s.c, lineHeight: 1 }}>{s.v}</div>
+          <div style={{ color: "#353535", fontSize: 5.5, letterSpacing: 0.8, textTransform: "uppercase", marginTop: 2 }}>{s.l}</div>
+        </div>
+      ))}
+    </div>
+    <div style={{ margin: "0 12px 4px", background: "#0F0F0F", border: "1px solid #1E1E1E", borderRadius: 9, position: "relative", overflow: "hidden" }}>
+      <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 1.5, background: "#C8FF00" }} />
+      <div style={{ padding: "7px 9px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 5, marginBottom: 5 }}>
+          <svg viewBox="0 0 24 24" width={10} height={10} fill="none" stroke="#C8FF00" strokeWidth={2} strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+          <span style={{ color: "#A0A0A0", fontSize: 6.5, fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase" }}>Add a Client</span>
+        </div>
+        <div style={{ background: "#C8FF00", borderRadius: 5, padding: "5px 0", textAlign: "center" }}>
+          <span style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 9, fontWeight: 700, color: "#000", letterSpacing: 1.2, textTransform: "uppercase" }}>Generate Invite Link</span>
+        </div>
+      </div>
+    </div>
+    <div style={{ margin: "0 12px 4px", background: "#0F0F0F", border: "1px solid #1A1A1A", borderRadius: 6, padding: "5px 8px", display: "flex", gap: 5, alignItems: "center" }}>
       <svg viewBox="0 0 24 24" width={9} height={9} fill="none" stroke="#303030" strokeWidth={1.6} strokeLinecap="round"><circle cx={11} cy={11} r={7} /><path d="M21 21l-5.2-5.2" /></svg>
-      <span style={{ color: "#303030", fontSize: 8.5 }}>Search clients...</span>
+      <span style={{ color: "#303030", fontSize: 8 }}>Search clients...</span>
     </div>
-    <div style={{ padding: "0 12px 4px", display: "flex", gap: 4 }}>
-      {(["ALL", "ACTIVE", "ELITE", "AT-RISK"] as const).map((l, idx) => (
-        <div key={l} style={{ border: `1px solid ${idx === 0 ? "#888" : "#1E1E1E"}`, borderRadius: 999, padding: "2px 6px" }}>
-          <span style={{ color: idx === 0 ? "#fff" : "#2E2E2E", fontSize: 6.5, fontWeight: idx === 0 ? 700 : 400, letterSpacing: .5 }}>{l}</span>
+    <div style={{ padding: "0 12px 5px", display: "flex", gap: 3 }}>
+      {[
+        { l: "All",     col: "#C8FF00", active: true },
+        { l: "Active",  col: "#00E87A", active: false },
+        { l: "Elite",   col: "#3388FF", active: false },
+        { l: "At-Risk", col: "#E83333", active: false },
+      ].map(f => (
+        <div key={f.l} style={{ background: f.active ? `${f.col}13` : "transparent", border: `1px solid ${f.active ? f.col : "#1E1E1E"}`, borderRadius: 6, padding: "2px 6px" }}>
+          <span style={{ color: f.active ? f.col : "#2E2E2E", fontSize: 6, fontWeight: 600, letterSpacing: 1.5, textTransform: "uppercase" }}>{f.l}</span>
         </div>
       ))}
     </div>
@@ -568,15 +601,15 @@ const ScRoster = () => (
       <span style={{ color: "#282828", fontSize: 6.5, letterSpacing: 1.5, textTransform: "uppercase" }}>YOUR CLIENTS</span>
     </div>
     {[
-      { name: "Ethan Anderson", status: "AT-RISK", sc: "#E83333", bc: "#E83333", sessions: 0,  last: "Never",  pathway: null,               init: "EA" },
-      { name: "Liam Johnson",   status: "ACTIVE",  sc: "#C8FF00", bc: "#C8FF00", sessions: 5,  last: "4d ago", pathway: "POWERBUILDING 4X/WEEK", init: "LJ" },
+      { name: "Ethan Anderson", status: "AT-RISK", sc: "#E83333", bc: "#E83333", sessions: 0,  last: "Never",  pathway: null,                       init: "EA" },
+      { name: "Liam Johnson",   status: "ACTIVE",  sc: "#00E87A", bc: "#00E87A", sessions: 5,  last: "4d ago", pathway: "POWERBUILDING 4X/WEEK",     init: "LJ" },
     ].map((c, i) => (
       <div key={i} style={{ margin: `0 12px ${i === 0 ? 2 : 0}px`, background: "#0A0A0A", border: `1px solid #1A1A1A`, borderLeft: `2.5px solid ${c.bc}`, borderRadius: "0 7px 7px 0", padding: "7px 8px" }}>
         <div style={{ display: "flex", gap: 7, alignItems: "flex-start" }}>
           <div style={{ width: 24, height: 24, borderRadius: "50%", background: `${c.bc}14`, border: `1.5px solid ${c.bc}28`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
             <span style={{ color: c.bc, fontSize: 7.5, fontWeight: 700 }}>{c.init}</span>
           </div>
-          <div style={{ flex: 1 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ display: "flex", gap: 5, alignItems: "center", marginBottom: 1.5 }}>
               <span style={{ color: "#E0E0E0", fontSize: 9, fontWeight: 700 }}>{c.name}</span>
               <div style={{ background: `${c.sc}12`, border: `1px solid ${c.sc}28`, borderRadius: 3, padding: "0.5px 4px" }}>
@@ -859,7 +892,7 @@ export default function Landing() {
       {/* FEATURES */}
       <section id="features">
         {[
-          { tag: "Progress Snapshot", col: "#C8FF00", side: "right", screen: <ScProgress />, img: "https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?w=900&h=700&fit=crop&crop=center", title: "Every number\nthat actually moved.",         body: "Sessions, volume, PRs, adherence — the four numbers that tell you whether the last 30 days actually worked. Underneath, body composition with a live weight-trend mini-chart, plus a Report Card grade and a streak ring you'd be ashamed to break. No vanity metrics. Just signal.",                                                                                                            checks: ["Four-up KPI strip — sessions, volume, PRs, adherence at a glance",       "Body Composition card with weight-trend chart and 7-week delta",  "Report Card letter grade + streak ring keep momentum honest"] },
+          { tag: "Progress",          col: "#C8FF00", side: "right", screen: <ScProgress />, img: "https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?w=900&h=700&fit=crop&crop=center", title: "Every number\nthat actually moved.",         body: "Sessions, volume, PRs, adherence — the four numbers that tell you whether the last 30 days actually worked. Underneath, body composition with a live weight-trend mini-chart, plus a Report Card grade and a streak ring you'd be ashamed to break. No vanity metrics. Just signal.",                                                                                                            checks: ["Four-up KPI strip — sessions, volume, PRs, adherence at a glance",       "Body Composition card with weight-trend chart and 7-week delta",  "Report Card letter grade + streak ring keep momentum honest"] },
           { tag: "Program Library",   col: "#00E87A", side: "left",  screen: <ScLibrary />,  img: "https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=900&h=700&fit=crop&crop=center", title: "Your training plan,\nor the AI builds one.",      body: "Pick a proven template, follow your active block week-by-week, or have VOLT AI design a fully personalized program in seconds. Each program tracks the weeks left, sessions completed, and next workout — all from one screen.",                                                                       checks: ["Active program with progress bar and one-tap session start",       "VOLT AI program builder — custom plan in under a minute",          "Twelve clinical templates: powerbuilding, hypertrophy, rehab, cut"] },
           { tag: "Command Center",    col: "#3388FF", side: "right", screen: <ScCommand />,  img: "https://images.unsplash.com/photo-1571019614242-c5c5dee9f50b?w=900&h=700&fit=crop&crop=top",    title: "60 clients.\nOne morning briefing.",               body: "VOLT scans your entire roster every 15 minutes. By the time you open the app, it's already named the priority client, drafted three recommended actions, and queued auto-progression proposals. You approve. You push. Done.",                                                                                                checks: ["Live business stats — trained today, retention, MRR, sessions remaining", "AI morning briefing names specific clients and data points",       "Progressive overload proposals with confidence scores — one tap to push"] },
           { tag: "Client Roster",     col: "#E83333", side: "left",  screen: <ScRoster />,   img: "https://images.unsplash.com/photo-1541534741688-6078c6bfb5c5?w=900&h=700&fit=crop&crop=center", title: "Know who needs you\nbefore they ask.",              body: "Every client card surfaces what matters: last workout, adherence bar, status badge, border color-coded by risk. AT-RISK clients glow red. ACTIVE clients glow green. Problems find you — you don't hunt for them.",                                                                                  checks: ["Magic link onboarding — no password for new clients",                "Bulk import with AI column mapping from any CSV",                  "Filter by ALL, ACTIVE, ELITE, or AT-RISK instantly"] },
