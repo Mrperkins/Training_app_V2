@@ -1248,11 +1248,15 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
   }, [actualDots, projectionPts]);
 
   // X domain. Always include 0 (Now) so the "Now" reference line renders.
+  // Use the LAST plotted projection point as the right edge — the engine
+  // caps points at 52 weeks even when weeksNeeded is larger (capped ETA
+  // scenarios), so using weeksNeeded directly would leave a long empty
+  // tail to the right and bunch milestone labels near the last point.
   const xDomain = useMemo(() => {
     const minX = Math.min(0, ...actualDots.map(a => a.x));
-    const maxX = projection ? projection.weeksNeeded : 0;
-    return [Math.floor(minX), Math.max(maxX, 4)] as [number, number];
-  }, [actualDots, projection]);
+    const lastPlottedWeek = projectionPts.length > 0 ? projectionPts[projectionPts.length - 1].x : 0;
+    return [Math.floor(minX), Math.max(lastPlottedWeek, 4)] as [number, number];
+  }, [actualDots, projectionPts]);
 
   // Target weight reference line. Use the projection's final point so the line
   // matches what the engine actually plots (avoids a mismatch on gain_muscle
