@@ -1,0 +1,1032 @@
+import { useState, useRef, useCallback } from “react”;
+
+const D = {
+bg:”#090909”, card:”#111”, card2:”#161616”,
+border:”#1e1e1e”, border2:”#262626”,
+volt:”#C8FF00”, white:”#fff”, off:”#ccc”, muted:”#444”, soft:”#666”,
+red:”#FF453A”, orange:”#FF9F0A”, blue:”#0A84FF”,
+green:”#30D158”, purple:”#BF5AF2”, teal:”#5AC8FA”,
+disp:”‘Bebas Neue’,‘Anton’,sans-serif”,
+sans:”‘DM Sans’,‘Helvetica Neue’,sans-serif”,
+};
+
+/* ── DATA ─────────────────────────────────────────────────────── */
+// 28-day weight — subtle downtrend so zoomed chart looks dramatic
+const WEIGHT_28 = [
+193.2,193.0,192.8,192.6,192.4,192.1,191.8,
+191.5,191.2,191.0,190.7,190.4,190.1,189.9,
+189.7,189.5,189.3,190.0,189.8,189.5,189.2,
+189.0,188.8,188.6,188.4,188.2,188.0,187.8,
+];
+const WEIGHT_LBL_28 = Array.from({length:28},(_,i)=>{
+const d=new Date(2025,3,1); d.setDate(d.getDate()+i);
+return i%7===0?`Apr ${d.getDate()}`:””;
+});
+
+// Volume — 8 weeks
+const WEEKLY_VOL = [
+{ w:“Mar 3”,  total:52400, chest:10200, back:13400, quads:16800, shoulders:7200, arms:4800 },
+{ w:“Mar 10”, total:55800, chest:11400, back:13800, quads:17200, shoulders:7600, arms:5800 },
+{ w:“Mar 17”, total:59200, chest:12400, back:14200, quads:18600, shoulders:8200, arms:5800 },
+{ w:“Mar 24”, total:57600, chest:10800, back:14800, quads:17200, shoulders:8800, arms:6000 },
+{ w:“Mar 31”, total:62400, chest:13800, back:15600, quads:18400, shoulders:8800, arms:5800 },
+{ w:“Apr 7”,  total:64200, chest:13800, back:16200, quads:19400, shoulders:8800, arms:6000 },
+{ w:“Apr 14”, total:68800, chest:15200, back:17200, quads:20200, shoulders:9600, arms:6600 },
+{ w:“Apr 21”, total:76800, chest:16200, back:19400, quads:22400, shoulders:10200,arms:8600 },
+];
+const MUSCLES_KEY = [
+{key:“quads”,label:“Quads”,color:D.blue},
+{key:“back”, label:“Back”, color:D.volt},
+{key:“chest”,label:“Chest”,color:D.red},
+{key:“shoulders”,label:“Shoulders”,color:D.orange},
+{key:“arms”, label:“Arms”, color:D.purple},
+];
+
+// Strength — 10 sessions
+const STRENGTH_SESSIONS = [
+{ label:“S1”,  bench:162, squat:200, dl:240, ohp:103 },
+{ label:“S2”,  bench:165, squat:205, dl:245, ohp:105 },
+{ label:“S3”,  bench:168, squat:207, dl:248, ohp:106 },
+{ label:“S4”,  bench:170, squat:210, dl:252, ohp:108 },
+{ label:“S5”,  bench:172, squat:213, dl:254, ohp:110 },
+{ label:“S6”,  bench:175, squat:216, dl:258, ohp:112 },
+{ label:“S7”,  bench:178, squat:218, dl:260, ohp:113 },
+{ label:“S8”,  bench:180, squat:220, dl:262, ohp:115 },
+{ label:“S9”,  bench:183, squat:222, dl:264, ohp:116 },
+{ label:“S10”, bench:185, squat:225, dl:265, ohp:118 },
+];
+const LIFTS = [
+{key:“bench”,label:“Bench Press”,color:D.red,   unit:“lb”},
+{key:“squat”,label:“Back Squat”, color:D.blue,  unit:“lb”},
+{key:“dl”,   label:“Deadlift”,   color:D.volt,  unit:“lb”},
+{key:“ohp”,  label:“OHP”,        color:D.orange,unit:“lb”},
+];
+
+const COMP_DATA = {
+week:  {cur:{vol:76800,sessions:1, sets:18,e1rm:265},pri:{vol:68800,sessions:4,sets:16,e1rm:262}},
+month: {cur:{vol:76800,sessions:12,sets:18,e1rm:265},pri:{vol:54000,sessions:9, sets:14,e1rm:245}},
+“30d”: {cur:{vol:76800,sessions:12,sets:18,e1rm:265},pri:{vol:54000,sessions:9, sets:14,e1rm:245}},
+};
+const MACRO_DATA = {protein:142,carbs:198,fat:62,pGoal:160,cGoal:260,fGoal:65};
+
+/* ── UTILS ────────────────────────────────────────────────────── */
+const fmt = n => n>=1000?`${(n/1000).toFixed(1)}k`:String(n);
+const movAvg = (data,w=3) => data.map((*,i)=>{
+const s=Math.max(0,i-Math.floor(w/2)), e=Math.min(data.length,i+Math.ceil(w/2));
+return data.slice(s,e).reduce((a,b)=>a+b,0)/(e-s);
+});
+const linReg = (data) => {
+const n=data.length, xs=data.map((*,i)=>i);
+const mx=xs.reduce((a,b)=>a+b,0)/n, my=data.reduce((a,b)=>a+b,0)/n;
+const num=xs.reduce((s,x,i)=>s+(x-mx)*(data[i]-my),0);
+const den=xs.reduce((s,x)=>s+(x-mx)**2,0);
+const slope=num/den, intercept=my-slope*mx;
+return data.map((_,i)=>slope*i+intercept);
+};
+
+/* ── INTERACTIVE CHART ────────────────────────────────────────── */
+const CHART_W=390;
+
+function InteractiveChart({
+series, labels, height=180, bufferPct=0.12,
+showAvg=false, showTrend=false, annotations=[],
+activeColor=D.volt,
+}) {
+const [idx,setIdx] = useState(null);
+const svgRef       = useRef(null);
+
+const pad = {l:46,r:14,t:22,b:28};
+const W=CHART_W, H=height;
+const w=W-pad.l-pad.r, h=H-pad.t-pad.b;
+
+const allVals = series.flatMap(s=>s.data);
+const dMin=Math.min(…allVals), dMax=Math.max(…allVals);
+const range=dMax-dMin||1;
+const yMin=dMin-range*bufferPct, yMax=dMax+range*bufferPct*0.4;
+const yRange=yMax-yMin;
+
+const x = i => pad.l + (i/(labels.length-1))*w;
+const y = v => pad.t + h - ((v-yMin)/yRange)*h;
+
+const pts  = data => data.map((v,i)=>`${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(” L”);
+const area = data => `M${x(0).toFixed(1)},${(pad.t+h).toFixed(1)} L${pts(data)} L${x(data.length-1).toFixed(1)},${(pad.t+h).toFixed(1)} Z`;
+
+const avgData   = showAvg   ? series.map(s=>movAvg(s.data,5)) : [];
+const trendData = showTrend ? series.map(s=>linReg(s.data))   : [];
+
+const yTicks=[dMin,((dMin+dMax)/2),dMax].map(v=>parseFloat(v.toFixed(1)));
+
+const getIdx = useCallback((clientX, rect) => {
+const svgX=((clientX-rect.left)/rect.width)*W;
+const chartX=svgX-pad.l;
+return Math.max(0,Math.min(labels.length-1,Math.round((chartX/w)*(labels.length-1))));
+},[labels.length, w]);
+
+const onMove = e => {
+if(!svgRef.current) return;
+const rect=svgRef.current.getBoundingClientRect();
+const cx=e.touches?e.touches[0].clientX:e.clientX;
+setIdx(getIdx(cx,rect));
+};
+const onEnd = () => setIdx(null);
+
+// tooltip position
+const tipX = idx!=null ? x(idx) : 0;
+const tipLeft = tipX > W*0.65 ? “auto” : tipX/W*100+”%”;
+const tipRight = tipX > W*0.65 ? (W-tipX)/W*100+”%” : “auto”;
+
+return (
+<div style={{position:“relative”,userSelect:“none”}}>
+<svg ref={svgRef} width=“100%” viewBox={`0 0 ${W} ${H}`}
+preserveAspectRatio=“xMidYMid meet”
+style={{touchAction:“none”,cursor:“crosshair”}}
+onMouseMove={onMove} onMouseLeave={onEnd}
+onTouchMove={onMove} onTouchEnd={onEnd} onTouchStart={onMove}>
+
+```
+    <defs>
+      {series.map((s,i)=>(
+        <linearGradient key={i} id={`ig${i}${s.color.replace("#","")}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%"   stopColor={s.color} stopOpacity={idx!=null?".15":".3"}/>
+          <stop offset="100%" stopColor={s.color} stopOpacity="0"/>
+        </linearGradient>
+      ))}
+    </defs>
+
+    {/* grid */}
+    {yTicks.map((v,i)=>(
+      <g key={i}>
+        <line x1={pad.l} y1={y(v)} x2={W-pad.r} y2={y(v)}
+          stroke={D.border2} strokeWidth=".6" strokeDasharray="3,4"/>
+        <text x={pad.l-5} y={y(v)+4} fontSize="8.5" fill={D.muted}
+          textAnchor="end" fontFamily={D.sans}>{v}</text>
+      </g>
+    ))}
+
+    {/* x labels */}
+    {labels.map((l,i)=>l?(
+      <text key={i} x={x(i)} y={H-3} fontSize="8.5" fill={idx===i?D.white:D.muted}
+        textAnchor="middle" fontFamily={D.sans} fontWeight={idx===i?"700":"400"}>{l}</text>
+    ):null)}
+
+    {/* annotations */}
+    {annotations.map((a,i)=>(
+      <g key={i}>
+        <line x1={x(a.idx)} y1={pad.t} x2={x(a.idx)} y2={pad.t+h}
+          stroke={a.color||D.orange} strokeWidth=".8" strokeDasharray="2,3" strokeOpacity=".6"/>
+        <text x={x(a.idx)} y={pad.t-4} fontSize="8" fill={a.color||D.orange}
+          textAnchor="middle" fontFamily={D.sans}>{a.label}</text>
+      </g>
+    ))}
+
+    {/* areas */}
+    {series.map((s,i)=>(
+      <path key={`a${i}`} d={area(s.data)}
+        fill={`url(#ig${i}${s.color.replace("#","")})`}/>
+    ))}
+
+    {/* trend lines */}
+    {trendData.map((td,i)=>(
+      <polyline key={`tr${i}`} points={td.map((v,j)=>`${x(j)},${y(v)}`).join(" ")}
+        fill="none" stroke={series[i].color} strokeWidth="1"
+        strokeDasharray="4,3" strokeOpacity=".4"/>
+    ))}
+
+    {/* moving avg */}
+    {avgData.map((ad,i)=>(
+      <polyline key={`av${i}`} points={ad.map((v,j)=>`${x(j)},${y(v)}`).join(" ")}
+        fill="none" stroke={series[i].color} strokeWidth="1.5"
+        strokeDasharray="6,3" strokeOpacity=".6"/>
+    ))}
+
+    {/* main lines */}
+    {series.map((s,i)=>(
+      <g key={`l${i}`}>
+        <polyline points={pts(s.data)} fill="none" stroke={s.color}
+          strokeWidth={idx!=null?"1.6":"2.2"} strokeLinecap="round" strokeLinejoin="round"
+          style={{filter:`drop-shadow(0 0 4px ${s.color}60)`,transition:"stroke-width .15s"}}/>
+        {/* all dots — dim when cursor active */}
+        {s.data.map((v,j)=>(
+          <circle key={j} cx={x(j)} cy={y(v)} r="2.5"
+            fill={D.bg} stroke={s.color} strokeWidth="1.5"
+            opacity={idx!=null&&idx!==j?0.25:0.9}/>
+        ))}
+      </g>
+    ))}
+
+    {/* active cursor */}
+    {idx!=null && (
+      <g>
+        <line x1={x(idx)} y1={pad.t-6} x2={x(idx)} y2={pad.t+h}
+          stroke={activeColor} strokeWidth="1" strokeDasharray="3,3" strokeOpacity=".8"/>
+        {series.map((s,i)=>(
+          <circle key={i} cx={x(idx)} cy={y(s.data[idx])} r="5.5"
+            fill={s.color} stroke={D.bg} strokeWidth="2"
+            style={{filter:`drop-shadow(0 0 6px ${s.color})`}}/>
+        ))}
+      </g>
+    )}
+  </svg>
+
+  {/* floating tooltip */}
+  {idx!=null && (
+    <div style={{
+      position:"absolute",top:4,left:tipLeft,right:tipRight,
+      background:"rgba(22,22,22,.95)",backdropFilter:"blur(10px)",
+      border:`1px solid ${D.border2}`,borderRadius:10,
+      padding:"8px 12px",pointerEvents:"none",zIndex:10,
+      minWidth:100,
+    }}>
+      <div style={{fontSize:10,fontWeight:700,color:D.muted,
+        textTransform:"uppercase",letterSpacing:.8,marginBottom:4}}>
+        {labels[idx]||`Point ${idx+1}`}
+      </div>
+      {series.map((s,i)=>(
+        <div key={i} style={{display:"flex",alignItems:"center",gap:6,marginBottom:i<series.length-1?3:0}}>
+          <div style={{width:6,height:6,borderRadius:"50%",background:s.color,flexShrink:0}}/>
+          <span style={{fontFamily:D.disp,fontSize:18,color:s.color,lineHeight:1}}>
+            {s.data[idx]}{s.unit||""}
+          </span>
+          {i===0&&idx>0&&(
+            <span style={{
+              fontSize:9,fontWeight:700,
+              color:s.data[idx]<s.data[idx-1]?D.green:D.red,
+              marginLeft:2,
+            }}>
+              {s.data[idx]<s.data[idx-1]?"-":"+"}{Math.abs(s.data[idx]-s.data[idx-1]).toFixed(1)}{s.unit||""}
+            </span>
+          )}
+        </div>
+      ))}
+    </div>
+  )}
+</div>
+```
+
+);
+}
+
+/* ── ARC GAUGE ─────────────────────────────────────────────────── */
+function Arc({pct,color,size=76,sw=7,label,sub}) {
+const r=size/2-sw, circ=2*Math.PI*r;
+const fill=pct*circ*.75;
+return (
+<div style={{position:“relative”,width:size,height:size,flexShrink:0}}>
+<svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}
+style={{transform:“rotate(135deg)”}}>
+<circle cx={size/2} cy={size/2} r={r} fill=“none” stroke={D.border2}
+strokeWidth={sw} strokeDasharray={`${circ*.75} ${circ*.25}`} strokeLinecap=“round”/>
+<circle cx={size/2} cy={size/2} r={r} fill=“none” stroke={color}
+strokeWidth={sw} strokeDasharray={`${fill} ${circ-fill+circ*.25}`} strokeLinecap=“round”
+style={{filter:`drop-shadow(0 0 6px ${color}80)`,transition:“stroke-dasharray 1s ease”}}/>
+</svg>
+<div style={{position:“absolute”,inset:0,display:“flex”,flexDirection:“column”,
+alignItems:“center”,justifyContent:“center”,marginTop:6}}>
+{label&&<div style={{fontFamily:D.disp,fontSize:size*.22,color,lineHeight:1}}>{label}</div>}
+{sub&&<div style={{fontSize:size*.1,color:D.muted,fontWeight:600,textAlign:“center”,lineHeight:1.2}}>{sub}</div>}
+</div>
+</div>
+);
+}
+
+/* ── CHEVRON ────────────────────────────────────────────────────── */
+const Chev=({open,color=D.muted})=>(
+<svg width=“16” height=“16” viewBox=“0 0 24 24” fill=“none”
+stroke={color} strokeWidth=“2.5” strokeLinecap=“round”
+style={{transform:open?“rotate(180deg)”:“none”,transition:“transform .2s”,flexShrink:0}}>
+<path d="M6 9l6 6 6-6"/></svg>
+);
+
+/* ── MAIN ───────────────────────────────────────────────────────── */
+export default function ProgressScreen() {
+const [open,     setOpen]     = useState({});
+const [chartTab, setChartTab] = useState(“volume”);
+const [volMuscle,setVolMuscle]= useState(null);
+const [compPer,  setCompPer]  = useState(“month”);
+const [strLift,  setStrLift]  = useState(0);
+
+const toggle = id => setOpen(p=>({…p,[id]:!p[id]}));
+const isOpen = id => !!open[id];
+
+const comp = COMP_DATA[compPer];
+
+const volSeries = (volMuscle
+? MUSCLES_KEY.filter(m=>m.label===volMuscle)
+: MUSCLES_KEY
+).map(m=>({color:m.color,data:WEEKLY_VOL.map(w=>w[m.key]),unit:””}));
+const volLabels = WEEKLY_VOL.map(w=>w.w.split(” “)[1]);
+
+const activeLift = LIFTS[strLift];
+const strData = STRENGTH_SESSIONS.map(s=>s[activeLift.key]);
+const strLabels = STRENGTH_SESSIONS.map(s=>s.label);
+
+/* weight annotations — highlight notable days */
+const weightAnnotations = [
+{idx:7,  label:“Wk 2”,  color:D.volt},
+{idx:14, label:“Wk 3”,  color:D.volt},
+{idx:21, label:“Wk 4”,  color:D.volt},
+{idx:17, label:“Cheat”, color:D.orange},
+];
+
+return (
+<>
+<style>{`@import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:wght@400;500;600;700&display=swap'); *{box-sizing:border-box;margin:0;padding:0;} body{background:${D.bg};} ::-webkit-scrollbar{display:none;} button{font-family:${D.sans};cursor:pointer;border:none;} button:active{transform:scale(.97);} .row{display:flex;gap:10px;} .hscroll{display:flex;gap:8px;overflow-x:auto;}`}</style>
+
+```
+  <div style={{maxWidth:430,margin:"0 auto",minHeight:"100vh",
+    background:D.bg,fontFamily:D.sans,color:D.white,paddingBottom:90}}>
+
+    {/* ══ HERO ══════════════════════════════════════════════ */}
+    <div style={{position:"relative",overflow:"hidden"}}>
+      <div style={{position:"absolute",inset:0,background:`
+        radial-gradient(ellipse at 20% 0%,#1c2400,transparent 55%),
+        radial-gradient(ellipse at 85% 65%,#101800,transparent 50%),
+        linear-gradient(170deg,#121800,#090909)`}}/>
+      <svg style={{position:"absolute",inset:0,opacity:.05}} width="100%" height="100%" viewBox="0 0 430 260">
+        {Array.from({length:16}).map((_,i)=>(
+          <line key={i} x1={i*34-180} y1={0} x2={i*34+200} y2={260} stroke={D.volt} strokeWidth=".8"/>))}
+      </svg>
+      <svg style={{position:"absolute",right:-10,top:24,opacity:.05}} width="220" height="220" viewBox="0 0 24 24">
+        <path d="M22 12h-4l-3 9L9 3l-3 9H2" fill="none" stroke={D.volt} strokeWidth="1.2"/>
+      </svg>
+      <div style={{position:"absolute",left:0,top:0,bottom:0,width:3,
+        background:`linear-gradient(180deg,transparent,${D.volt},transparent)`}}/>
+
+      <div style={{position:"relative",padding:"52px 20px 26px"}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:18}}>
+          <div>
+            <div style={{fontSize:10,fontWeight:700,color:"#3a3a3a",
+              letterSpacing:1.8,textTransform:"uppercase",marginBottom:3}}>Mon, Apr 28 · Week 2 of 5</div>
+            <div style={{fontFamily:D.disp,fontSize:52,color:D.white,letterSpacing:1.5,lineHeight:.88}}>YOUR</div>
+            <div style={{fontFamily:D.disp,fontSize:52,color:D.volt,letterSpacing:1.5,lineHeight:.88}}>PROGRESS</div>
+          </div>
+          <div style={{marginTop:8,display:"flex",flexDirection:"column",gap:5,alignItems:"flex-end"}}>
+            <div style={{
+              background:"rgba(0,0,0,.55)",backdropFilter:"blur(10px)",
+              border:`1px solid ${D.volt}35`,borderRadius:22,padding:"6px 13px"}}>
+              <span style={{fontSize:10,fontWeight:700,color:D.volt,letterSpacing:.5}}>Load Phase</span>
+            </div>
+            <div style={{
+              background:"rgba(0,0,0,.55)",backdropFilter:"blur(10px)",
+              border:`1px solid ${D.green}35`,borderRadius:22,padding:"6px 13px"}}>
+              <span style={{fontSize:10,fontWeight:700,color:D.green,letterSpacing:.5}}>12 sessions ↑</span>
+            </div>
+          </div>
+        </div>
+
+        <div style={{
+          display:"flex",gap:0,
+          background:"rgba(0,0,0,.4)",backdropFilter:"blur(8px)",
+          border:`1px solid ${D.border2}`,borderRadius:14,overflow:"hidden",
+        }}>
+          {[
+            {val:"12",   sub:"Sessions", color:D.volt },
+            {val:"187.8",sub:"lbs today",color:D.green},
+            {val:"76.8k",sub:"Vol/week", color:D.blue },
+            {val:"265",  sub:"lb e1RM",  color:D.orange},
+          ].map((s,i)=>(
+            <div key={i} style={{flex:1,padding:"12px 8px",textAlign:"center",
+              borderRight:i<3?`1px solid ${D.border2}`:"none"}}>
+              <div style={{fontFamily:D.disp,fontSize:22,color:s.color,lineHeight:1}}>{s.val}</div>
+              <div style={{fontSize:9,fontWeight:600,color:D.muted,
+                textTransform:"uppercase",letterSpacing:.7,marginTop:2}}>{s.sub}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+
+    <div style={{padding:"20px 20px 0"}}>
+
+      {/* ══ BODY WEIGHT ══════════════════════════════════════ */}
+      <div style={{fontFamily:D.disp,fontSize:22,letterSpacing:1,marginBottom:10}}>BODY COMP</div>
+      <div style={{
+        background:D.card,border:`1px solid ${isOpen("wt")?D.green+"50":D.border}`,
+        borderRadius:18,marginBottom:10,overflow:"hidden",
+        position:"relative",transition:"border-color .2s",
+      }}>
+        <div style={{position:"absolute",top:0,left:0,right:0,height:2,
+          background:`linear-gradient(90deg,${D.green}80,transparent)`}}/>
+
+        <div onClick={()=>toggle("wt")} style={{padding:"16px",cursor:"pointer"}}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:14}}>
+            <div>
+              <div style={{fontSize:9,fontWeight:700,color:D.green,
+                textTransform:"uppercase",letterSpacing:1.2,marginBottom:4}}>Body Weight · 28 Days</div>
+              <div style={{display:"flex",alignItems:"baseline",gap:10}}>
+                <div style={{fontFamily:D.disp,fontSize:38,color:D.white,lineHeight:1}}>187.8</div>
+                <div>
+                  <div style={{fontFamily:D.disp,fontSize:22,color:D.green,lineHeight:1}}>−5.4 lbs</div>
+                  <div style={{fontSize:10,color:D.muted}}>28-day change</div>
+                </div>
+              </div>
+            </div>
+            <Chev open={isOpen("wt")} color={D.green}/>
+          </div>
+          <InteractiveChart
+            series={[{color:D.green,data:WEIGHT_28,unit:" lb"}]}
+            labels={WEIGHT_LBL_28}
+            height={130} bufferPct={0.06} activeColor={D.green}
+          />
+          <div style={{display:"flex",gap:12,marginTop:8,justifyContent:"center"}}>
+            <div style={{display:"flex",alignItems:"center",gap:5}}>
+              <div style={{width:20,height:1.5,background:D.green,opacity:.6,borderRadius:1}}
+                style={{width:16,borderTop:`1.5px dashed ${D.green}`,opacity:.5}}/>
+              <span style={{fontSize:9,color:D.muted}}>Drag to explore</span>
+            </div>
+          </div>
+        </div>
+
+        {isOpen("wt") && (
+          <div style={{borderTop:`1px solid ${D.border}`,padding:"16px"}}
+            onClick={e=>e.stopPropagation()}>
+
+            {/* full 28-day interactive + moving avg + annotations */}
+            <div style={{fontSize:9,fontWeight:700,color:D.muted,
+              textTransform:"uppercase",letterSpacing:1.2,marginBottom:4}}>
+              28-Day Trend · Drag to inspect
+            </div>
+            <div style={{display:"flex",gap:12,marginBottom:10}}>
+              {[["—",D.green,"Actual"],["- -",D.green,"7-day avg"]].map(([sym,c,l])=>(
+                <div key={l} style={{display:"flex",alignItems:"center",gap:4}}>
+                  <span style={{fontSize:11,color:c,opacity:.7}}>{sym}</span>
+                  <span style={{fontSize:9,color:D.muted}}>{l}</span>
+                </div>
+              ))}
+            </div>
+            <InteractiveChart
+              series={[{color:D.green,data:WEIGHT_28,unit:" lb"}]}
+              labels={WEIGHT_LBL_28}
+              height={160} bufferPct={0.05}
+              showAvg={true} showTrend={true}
+              annotations={weightAnnotations}
+              activeColor={D.green}
+            />
+
+            {/* stats grid */}
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginTop:14}}>
+              {[
+                {k:"Start",       v:"193.2 lb", c:D.white},
+                {k:"Current",     v:"187.8 lb", c:D.green},
+                {k:"Lost",        v:"5.4 lb",   c:D.green},
+                {k:"Avg/day",     v:"−0.19 lb", c:D.green},
+                {k:"Proj 30-day", v:"182.1 lb", c:D.teal},
+                {k:"Goal",        v:"180.0 lb", c:D.volt},
+                {k:"Fat %",       v:"20.1%",    c:D.white},
+                {k:"Lean Mass",   v:"150.1 lb", c:D.blue},
+              ].map(s=>(
+                <div key={s.k} style={{background:D.card2,border:`1px solid ${D.border2}`,
+                  borderRadius:12,padding:"10px 12px"}}>
+                  <div style={{fontSize:9,fontWeight:700,color:D.muted,
+                    textTransform:"uppercase",letterSpacing:.8,marginBottom:2}}>{s.k}</div>
+                  <div style={{fontSize:15,fontWeight:700,color:s.c}}>{s.v}</div>
+                </div>
+              ))}
+            </div>
+
+            {/* composition bars */}
+            <div style={{marginTop:14}}>
+              <div style={{fontSize:9,fontWeight:700,color:D.muted,
+                textTransform:"uppercase",letterSpacing:1.2,marginBottom:10}}>4-Week Composition</div>
+              {[
+                {label:"Fat Lost",     val:"−3.2 lbs", pct:.72, color:D.green},
+                {label:"Muscle Gained",val:"+1.8 lbs", pct:.40, color:D.blue},
+                {label:"Water Loss",   val:"−0.4 lbs", pct:.10, color:D.purple},
+              ].map(r=>(
+                <div key={r.label} style={{marginBottom:10}}>
+                  <div style={{display:"flex",justifyContent:"space-between",marginBottom:4}}>
+                    <span style={{fontSize:12,color:D.soft}}>{r.label}</span>
+                    <span style={{fontSize:12,fontWeight:700,color:r.color}}>{r.val}</span>
+                  </div>
+                  <div style={{height:6,background:D.border2,borderRadius:3,overflow:"hidden"}}>
+                    <div style={{height:"100%",width:`${r.pct*100}%`,
+                      background:r.color,borderRadius:3,
+                      boxShadow:`0 0 8px ${r.color}50`}}/>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* ══ SMALL TILES — Report Card + Challenge ════════════ */}
+      <div className="row" style={{marginBottom:10}}>
+        {/* Report Card */}
+        <div style={{flex:1,background:D.card,
+          border:`1px solid ${isOpen("rc")?D.volt+"50":D.border}`,
+          borderRadius:18,overflow:"hidden",position:"relative",transition:"border-color .2s"}}>
+          <div style={{position:"absolute",top:0,left:0,right:0,height:2,
+            background:`linear-gradient(90deg,${D.volt}80,transparent)`}}/>
+          <div onClick={()=>toggle("rc")} style={{padding:"14px",cursor:"pointer"}}>
+            <div style={{display:"flex",justifyContent:"space-between",marginBottom:8}}>
+              <div style={{fontSize:9,fontWeight:700,color:D.volt,
+                textTransform:"uppercase",letterSpacing:1}}>Report Card</div>
+              <Chev open={isOpen("rc")} color={D.volt}/>
+            </div>
+            <div style={{display:"flex",alignItems:"center",gap:10}}>
+              <Arc pct={.87} color={D.volt} size={72} sw={6} label="B+" sub="87%"/>
+              <div>
+                <div style={{fontSize:12,fontWeight:700,color:D.white,marginBottom:3}}>Last Week</div>
+                <div style={{fontSize:11,color:D.muted}}>4 of 5 sessions</div>
+              </div>
+            </div>
+          </div>
+          {isOpen("rc") && (
+            <div style={{borderTop:`1px solid ${D.border}`,padding:"14px"}}
+              onClick={e=>e.stopPropagation()}>
+              {/* weekly grade history sparkbars */}
+              <div style={{fontSize:9,fontWeight:700,color:D.muted,
+                textTransform:"uppercase",letterSpacing:1,marginBottom:8}}>Weekly Adherence</div>
+              <div style={{display:"flex",gap:4,alignItems:"flex-end",height:40,marginBottom:10}}>
+                {[.6,.8,.75,.9,.87,.95,.87].map((v,i)=>{
+                  const c=v>=.9?D.green:v>=.75?D.volt:D.orange;
+                  const label=["A","B+","B","A","B+","A","B+"][i];
+                  return (
+                    <div key={i} style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",gap:3}}>
+                      <div style={{
+                        width:"100%",height:`${v*36}px`,borderRadius:4,
+                        background:i===6?c:`${c}40`,
+                        border:`1px solid ${c}50`,
+                      }}/>
+                      <span style={{fontSize:8,color:i===6?c:D.muted,fontWeight:700}}>{label}</span>
+                    </div>
+                  );
+                })}
+              </div>
+              {[["Workouts","4/5","80%",D.volt],["Volume","76.8k lbs","↑12%",D.blue],
+                ["Consistency","4-wk streak","",D.green],["Avg RPE","7.2","/10",D.orange],
+                ["Recovery","42/100","Low",D.red]
+              ].map(([l,v,d,c])=>(
+                <div key={l} style={{display:"flex",justifyContent:"space-between",
+                  alignItems:"center",padding:"7px 0",borderBottom:`1px solid ${D.border}`}}>
+                  <span style={{fontSize:11,color:D.soft}}>{l}</span>
+                  <div style={{display:"flex",gap:6,alignItems:"center"}}>
+                    <span style={{fontSize:12,fontWeight:700,color:D.white}}>{v}</span>
+                    {d&&<span style={{fontSize:9,fontWeight:700,color:c}}>{d}</span>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Challenge */}
+        <div style={{flex:1,background:D.card,
+          border:`1px solid ${isOpen("ch")?D.orange+"50":D.border}`,
+          borderRadius:18,overflow:"hidden",position:"relative",transition:"border-color .2s"}}>
+          <div style={{position:"absolute",top:0,left:0,right:0,height:2,
+            background:`linear-gradient(90deg,${D.orange}80,transparent)`}}/>
+          <div onClick={()=>toggle("ch")} style={{padding:"14px",cursor:"pointer"}}>
+            <div style={{display:"flex",justifyContent:"space-between",marginBottom:8}}>
+              <div style={{fontSize:9,fontWeight:700,color:D.orange,
+                textTransform:"uppercase",letterSpacing:1}}>30-Day Streak</div>
+              <Chev open={isOpen("ch")} color={D.orange}/>
+            </div>
+            <div style={{display:"flex",alignItems:"center",gap:10}}>
+              <Arc pct={1/30} color={D.orange} size={72} sw={6} label="1" sub="/ 30"/>
+              <div>
+                <div style={{fontSize:12,fontWeight:700,color:D.white,marginBottom:3}}>Day 1 of 30</div>
+                <div style={{fontSize:11,color:D.muted}}>29 remaining</div>
+              </div>
+            </div>
+          </div>
+          {isOpen("ch") && (
+            <div style={{borderTop:`1px solid ${D.border}`,padding:"14px"}}
+              onClick={e=>e.stopPropagation()}>
+              <div style={{fontSize:9,fontWeight:700,color:D.muted,
+                textTransform:"uppercase",letterSpacing:1,marginBottom:8}}>30-Day Calendar</div>
+              <div style={{display:"flex",gap:3,flexWrap:"wrap"}}>
+                {Array.from({length:30}).map((_,i)=>(
+                  <div key={i} style={{
+                    width:26,height:26,borderRadius:7,
+                    background:i===0?D.orange:D.border2,
+                    border:`1px solid ${i===0?D.orange:D.border}`,
+                    display:"flex",alignItems:"center",justifyContent:"center",
+                  }}>
+                    {i===0?<svg width="10" height="10" viewBox="0 0 24 24" fill="none"
+                      stroke={D.bg} strokeWidth="3" strokeLinecap="round">
+                      <polyline points="20 6 9 17 4 12"/>
+                    </svg>:<span style={{fontSize:8,color:D.muted}}>{i+1}</span>}
+                  </div>
+                ))}
+              </div>
+              <div style={{marginTop:12,padding:"10px",background:D.card2,
+                borderRadius:10,border:`1px solid ${D.border2}`}}>
+                <div style={{fontSize:11,color:D.soft,lineHeight:1.6}}>
+                  Complete 1 workout per day for 30 consecutive days. Rest days count if you log mobility or cardio.
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* ══ RECOMP QUEST ═════════════════════════════════════ */}
+      <div style={{background:D.card,
+        border:`1px solid ${isOpen("rq")?D.green+"50":D.border}`,
+        borderRadius:18,marginBottom:20,overflow:"hidden",
+        position:"relative",transition:"border-color .2s"}}>
+        <div style={{position:"absolute",top:0,left:0,right:0,height:2,
+          background:`linear-gradient(90deg,${D.green}80,transparent)`}}/>
+        <div onClick={()=>toggle("rq")} style={{padding:"16px",cursor:"pointer"}}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
+            <div>
+              <div style={{fontSize:9,fontWeight:700,color:D.green,
+                textTransform:"uppercase",letterSpacing:1.2,marginBottom:4}}>Recomp Quest · Wk 6/12</div>
+              <div style={{fontFamily:D.disp,fontSize:26,letterSpacing:.5}}>Body Recomp</div>
+            </div>
+            <div style={{display:"flex",alignItems:"center",gap:8}}>
+              <div style={{fontFamily:D.disp,fontSize:28,color:D.green}}>50%</div>
+              <Chev open={isOpen("rq")} color={D.green}/>
+            </div>
+          </div>
+          <div style={{position:"relative",height:8,background:D.border2,borderRadius:4,marginBottom:8}}>
+            <div style={{height:"100%",width:"50%",borderRadius:4,
+              background:`linear-gradient(90deg,${D.green}80,${D.green})`,
+              boxShadow:`0 0 10px ${D.green}50`}}/>
+            {[25,50,75].map(p=>(
+              <div key={p} style={{position:"absolute",top:"50%",left:`${p}%`,
+                transform:"translate(-50%,-50%)",width:12,height:12,borderRadius:"50%",
+                background:p<=50?D.green:D.border2,border:`2px solid ${D.bg}`}}/>
+            ))}
+          </div>
+          <div className="row">
+            {[{l:"Fat Lost",v:"−3.2 lbs",c:D.green},{l:"Muscle",v:"+1.8 lbs",c:D.blue},{l:"Wks Left",v:"6",c:D.orange}].map(s=>(
+              <div key={s.l} style={{flex:1,background:D.card2,border:`1px solid ${D.border2}`,
+                borderRadius:10,padding:"10px 8px",textAlign:"center"}}>
+                <div style={{fontFamily:D.disp,fontSize:20,color:s.c}}>{s.v}</div>
+                <div style={{fontSize:9,color:D.muted,textTransform:"uppercase",letterSpacing:.7,marginTop:2}}>{s.l}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+        {isOpen("rq") && (
+          <div style={{borderTop:`1px solid ${D.border}`,padding:"16px"}}
+            onClick={e=>e.stopPropagation()}>
+            <div style={{fontSize:9,fontWeight:700,color:D.muted,
+              textTransform:"uppercase",letterSpacing:1.2,marginBottom:8}}>6-Week Weight Trend · Drag to inspect</div>
+            <InteractiveChart
+              series={[{color:D.green,data:[193.2,192.4,191.2,190.1,189.2,188.4,187.8],unit:" lb"}]}
+              labels={["Wk1","Wk2","Wk3","Wk4","Wk5","Wk6","Now"]}
+              height={130} bufferPct={0.06} showTrend={true} activeColor={D.green}
+            />
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginTop:14}}>
+              {[{k:"Start BF%",v:"22.0%"},{k:"Current BF%",v:"20.1%"},
+                {k:"Lean Start",v:"150.4 lb"},{k:"Lean Now",v:"151.8 lb"},
+                {k:"Rate/wk",v:"−0.8 lb"},{k:"Projected End",v:"184.6 lb"}
+              ].map(s=>(
+                <div key={s.k} style={{background:D.card2,border:`1px solid ${D.border2}`,
+                  borderRadius:12,padding:"10px 12px"}}>
+                  <div style={{fontSize:9,fontWeight:700,color:D.muted,
+                    textTransform:"uppercase",letterSpacing:.8,marginBottom:2}}>{s.k}</div>
+                  <div style={{fontSize:14,fontWeight:700,color:D.white}}>{s.v}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* ══ NUTRITION ════════════════════════════════════════ */}
+      <div style={{fontFamily:D.disp,fontSize:22,letterSpacing:1,marginBottom:10}}>NUTRITION</div>
+      <div className="row" style={{marginBottom:20}}>
+        {[{l:"Protein",v:142,g:160,c:D.blue,id:"prot"},
+          {l:"Carbs",  v:198,g:260,c:D.orange,id:"carb"},
+          {l:"Fat",    v:62, g:65, c:D.purple,id:"fat"}].map(m=>{
+          const pct=m.v/m.g;
+          return (
+            <div key={m.id} style={{flex:1,background:D.card,
+              border:`1px solid ${isOpen(m.id)?m.c+"50":D.border}`,
+              borderRadius:16,overflow:"hidden",position:"relative",transition:"border-color .2s"}}>
+              <div style={{position:"absolute",top:0,left:0,right:0,height:2,
+                background:`linear-gradient(90deg,${m.c}80,transparent)`}}/>
+              <div onClick={()=>toggle(m.id)} style={{padding:"12px",cursor:"pointer"}}>
+                <div style={{display:"flex",justifyContent:"space-between",marginBottom:6}}>
+                  <div style={{fontSize:9,fontWeight:700,color:m.c,textTransform:"uppercase",letterSpacing:1}}>{m.l}</div>
+                  <Chev open={isOpen(m.id)} color={m.c}/>
+                </div>
+                <div style={{fontFamily:D.disp,fontSize:26,color:m.c,lineHeight:1,marginBottom:2}}>{m.v}g</div>
+                <div style={{fontSize:9,color:D.muted,marginBottom:8}}>of {m.g}g goal</div>
+                <Arc pct={pct} color={m.c} size={56} sw={5} label={`${Math.round(pct*100)}%`}/>
+              </div>
+              {isOpen(m.id) && (
+                <div style={{borderTop:`1px solid ${D.border}`,padding:"12px"}}
+                  onClick={e=>e.stopPropagation()}>
+                  {/* 7-day macro history interactive */}
+                  <div style={{fontSize:9,fontWeight:700,color:D.muted,
+                    textTransform:"uppercase",letterSpacing:1,marginBottom:6}}>7-Day History</div>
+                  <InteractiveChart
+                    series={[{color:m.c,data:[
+                      m.v*0.82,m.v*0.95,m.v*0.78,m.v*1.1,m.v*0.9,m.v*1.05,m.v
+                    ],unit:"g"}]}
+                    labels={["Mon","Tue","Wed","Thu","Fri","Sat","Sun"]}
+                    height={90} bufferPct={0.15} activeColor={m.c}
+                  />
+                  {/* macro detail */}
+                  {[["Consumed",`${m.v}g`,m.c],["Target",`${m.g}g`,D.off],
+                    ["Remaining",`${m.g-m.v>0?"+":""}${m.g-m.v}g`,m.g-m.v>=0?D.green:D.red],
+                    ["7-day avg",`${Math.round(m.v*0.94)}g`,D.soft]].map(([l,v,c])=>(
+                    <div key={l} style={{display:"flex",justifyContent:"space-between",
+                      padding:"6px 0",borderBottom:`1px solid ${D.border}`}}>
+                      <span style={{fontSize:11,color:D.muted}}>{l}</span>
+                      <span style={{fontSize:12,fontWeight:700,color:c}}>{v}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* ══ ANALYTICS ════════════════════════════════════════ */}
+      <div style={{fontFamily:D.disp,fontSize:22,letterSpacing:1,marginBottom:10}}>ANALYTICS</div>
+      <div style={{display:"flex",background:D.card,border:`1px solid ${D.border}`,
+        borderRadius:14,overflow:"hidden",marginBottom:12}}>
+        {[{id:"volume",l:"Volume"},{id:"strength",l:"Strength"},{id:"comparison",l:"Compare"}].map(t=>(
+          <button key={t.id} onClick={()=>setChartTab(t.id)} style={{
+            flex:1,height:42,
+            background:chartTab===t.id?D.volt:"transparent",
+            fontSize:12,fontWeight:700,letterSpacing:.3,
+            color:chartTab===t.id?D.bg:D.muted,
+            transition:"background .15s",
+          }}>{t.l}</button>
+        ))}
+      </div>
+
+      {/* VOLUME */}
+      {chartTab==="volume" && (
+        <div style={{background:D.card,border:`1px solid ${isOpen("vol")?D.volt+"40":D.border}`,
+          borderRadius:18,marginBottom:12,overflow:"hidden",position:"relative",transition:"border-color .2s"}}>
+          <div style={{position:"absolute",top:0,left:0,right:0,height:2,
+            background:`linear-gradient(90deg,${D.volt}80,transparent)`}}/>
+          <div onClick={()=>toggle("vol")} style={{padding:"16px",cursor:"pointer"}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:12}}>
+              <div>
+                <div style={{fontFamily:D.disp,fontSize:22,letterSpacing:.5}}>Volume Progression</div>
+                <div style={{fontSize:10,color:D.muted,marginTop:1,
+                  textTransform:"uppercase",letterSpacing:.8}}>lbs lifted per week · drag to inspect</div>
+              </div>
+              <div style={{display:"flex",alignItems:"center",gap:8}}>
+                <div style={{background:`${D.green}18`,border:`1px solid ${D.green}28`,
+                  borderRadius:20,padding:"4px 10px",fontSize:9,fontWeight:700,color:D.green}}>+47% ↑</div>
+                <Chev open={isOpen("vol")} color={D.volt}/>
+              </div>
+            </div>
+            <InteractiveChart
+              series={[{color:D.volt,data:WEEKLY_VOL.map(w=>w.total),unit:""}]}
+              labels={volLabels}
+              height={160} bufferPct={0.1} showTrend={true} activeColor={D.volt}
+            />
+          </div>
+          {isOpen("vol") && (
+            <div style={{borderTop:`1px solid ${D.border}`,padding:"16px"}}
+              onClick={e=>e.stopPropagation()}>
+              <div style={{fontSize:9,fontWeight:700,color:D.muted,
+                textTransform:"uppercase",letterSpacing:1.2,marginBottom:8}}>By Muscle Group · Drag to inspect</div>
+              <InteractiveChart
+                series={volSeries}
+                labels={volLabels}
+                height={200} bufferPct={0.12} showAvg={false} activeColor={D.volt}
+              />
+              {/* muscle filter */}
+              <div className="hscroll" style={{marginTop:12,gap:6,paddingBottom:2}}>
+                {MUSCLES_KEY.map(m=>{
+                  const active=volMuscle===m.label||!volMuscle;
+                  return (
+                    <button key={m.label}
+                      onClick={()=>setVolMuscle(volMuscle===m.label?null:m.label)}
+                      style={{flexShrink:0,display:"flex",alignItems:"center",gap:5,
+                        padding:"5px 12px",borderRadius:20,
+                        background:volMuscle===m.label?`${m.color}22`:"transparent",
+                        border:`1px solid ${active?m.color+"50":D.border2}`,
+                        opacity:active?1:.35}}>
+                      <div style={{width:6,height:6,borderRadius:"50%",background:m.color}}/>
+                      <span style={{fontSize:10,fontWeight:700,color:m.color}}>{m.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {/* weekly breakdown table */}
+              <div style={{marginTop:14}}>
+                <div style={{fontSize:9,fontWeight:700,color:D.muted,
+                  textTransform:"uppercase",letterSpacing:1.2,marginBottom:8}}>8-Week Summary</div>
+                {WEEKLY_VOL.slice().reverse().slice(0,4).map((w,i)=>{
+                  const prev=WEEKLY_VOL[WEEKLY_VOL.length-2-i];
+                  const delta=prev?Math.round(((w.total-prev.total)/prev.total)*100):null;
+                  return (
+                    <div key={w.w} style={{display:"flex",justifyContent:"space-between",
+                      alignItems:"center",padding:"8px 0",borderBottom:`1px solid ${D.border}`}}>
+                      <span style={{fontSize:11,color:D.soft,width:50}}>{w.w}</span>
+                      <div style={{flex:1,height:5,background:D.border2,borderRadius:3,
+                        overflow:"hidden",margin:"0 12px"}}>
+                        <div style={{height:"100%",
+                          width:`${(w.total/Math.max(...WEEKLY_VOL.map(x=>x.total)))*100}%`,
+                          background:D.volt,borderRadius:3}}/>
+                      </div>
+                      <span style={{fontSize:12,fontWeight:700,color:D.white,width:40,textAlign:"right"}}>
+                        {fmt(w.total)}</span>
+                      {delta!==null&&<span style={{fontSize:9,fontWeight:700,
+                        color:delta>=0?D.green:D.red,width:32,textAlign:"right"}}>
+                        {delta>=0?"+":""}{delta}%</span>}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* STRENGTH */}
+      {chartTab==="strength" && (
+        <div style={{background:D.card,border:`1px solid ${isOpen("str")?activeLift.color+"40":D.border}`,
+          borderRadius:18,marginBottom:12,overflow:"hidden",position:"relative",transition:"border-color .2s"}}>
+          <div style={{position:"absolute",top:0,left:0,right:0,height:2,
+            background:`linear-gradient(90deg,${activeLift.color}80,transparent)`}}/>
+          <div onClick={()=>toggle("str")} style={{padding:"16px",cursor:"pointer"}}>
+            {/* lift selector */}
+            <div className="hscroll" style={{gap:6,marginBottom:14,paddingBottom:2}}
+              onClick={e=>e.stopPropagation()}>
+              {LIFTS.map((l,i)=>(
+                <button key={l.key} onClick={()=>setStrLift(i)} style={{
+                  flexShrink:0,padding:"6px 14px",borderRadius:20,
+                  background:strLift===i?l.color:D.card2,
+                  border:`1px solid ${strLift===i?l.color:D.border2}`,
+                  fontSize:11,fontWeight:700,
+                  color:strLift===i?D.bg:D.muted,transition:"all .15s"}}>
+                  {l.label}
+                </button>
+              ))}
+            </div>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
+              <div>
+                <div style={{fontFamily:D.disp,fontSize:34,color:activeLift.color,lineHeight:1}}>
+                  {strData[strData.length-1]} lb
+                </div>
+                <div style={{fontSize:10,color:D.muted,marginTop:2,
+                  textTransform:"uppercase",letterSpacing:.8}}>
+                  e1RM · drag to inspect
+                </div>
+              </div>
+              <div style={{display:"flex",alignItems:"center",gap:8}}>
+                <div style={{background:`${D.green}18`,border:`1px solid ${D.green}28`,
+                  borderRadius:10,padding:"4px 12px",
+                  fontSize:12,fontWeight:700,color:D.green}}>
+                  +{strData[strData.length-1]-strData[0]} lb
+                </div>
+                <Chev open={isOpen("str")} color={activeLift.color}/>
+              </div>
+            </div>
+            <InteractiveChart
+              series={[{color:activeLift.color,data:strData,unit:" lb"}]}
+              labels={strLabels}
+              height={160} bufferPct={0.10} showTrend={true}
+              activeColor={activeLift.color}
+            />
+          </div>
+
+          {isOpen("str") && (
+            <div style={{borderTop:`1px solid ${D.border}`,padding:"16px"}}
+              onClick={e=>e.stopPropagation()}>
+              {/* all lifts comparison */}
+              <div style={{fontSize:9,fontWeight:700,color:D.muted,
+                textTransform:"uppercase",letterSpacing:1.2,marginBottom:12}}>All Lifts · Session {strLabels.length}</div>
+              {LIFTS.map(l=>{
+                const data=STRENGTH_SESSIONS.map(s=>s[l.key]);
+                const delta=data[data.length-1]-data[0];
+                return (
+                  <div key={l.key} style={{marginBottom:16}}>
+                    <div style={{display:"flex",justifyContent:"space-between",marginBottom:6}}>
+                      <span style={{fontSize:12,fontWeight:700,color:D.white}}>{l.label}</span>
+                      <div style={{display:"flex",gap:8,alignItems:"center"}}>
+                        <span style={{fontFamily:D.disp,fontSize:18,color:l.color}}>
+                          {data[data.length-1]} lb
+                        </span>
+                        <span style={{fontSize:9,fontWeight:700,color:D.green}}>+{delta}</span>
+                      </div>
+                    </div>
+                    <InteractiveChart
+                      series={[{color:l.color,data,unit:" lb"}]}
+                      labels={strLabels}
+                      height={80} bufferPct={0.08} showDots={false}
+                      activeColor={l.color}
+                    />
+                  </div>
+                );
+              })}
+              {/* session stats */}
+              <div style={{marginTop:4}}>
+                <div style={{fontSize:9,fontWeight:700,color:D.muted,
+                  textTransform:"uppercase",letterSpacing:1.2,marginBottom:8}}>Latest Session Stats</div>
+                {[["Avg RPE","7.4 / 10"],["Total Sets","18"],["Top Set","265 × 5"],["Session Vol","14,200 lb"]].map(([k,v])=>(
+                  <div key={k} style={{display:"flex",justifyContent:"space-between",
+                    padding:"7px 0",borderBottom:`1px solid ${D.border}`}}>
+                    <span style={{fontSize:11,color:D.soft}}>{k}</span>
+                    <span style={{fontSize:12,fontWeight:700,color:D.white}}>{v}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* COMPARISON */}
+      {chartTab==="comparison" && (
+        <div style={{background:D.card,border:`1px solid ${D.border}`,
+          borderLeft:`3px solid ${D.volt}`,borderRadius:18,padding:"16px",marginBottom:12}}>
+          <div style={{fontFamily:D.disp,fontSize:22,letterSpacing:.5,marginBottom:12}}>Progress Comparison</div>
+          <div className="row" style={{marginBottom:16}}>
+            {[{id:"week",l:"Week"},{id:"month",l:"Month"},{id:"30d",l:"30 Days"}].map(p=>(
+              <button key={p.id} onClick={()=>setCompPer(p.id)} style={{
+                flex:1,height:34,borderRadius:10,
+                background:compPer===p.id?D.volt:D.card2,
+                fontSize:11,fontWeight:700,color:compPer===p.id?D.bg:D.muted,
+                border:`1px solid ${compPer===p.id?D.volt:D.border2}`,
+                transition:"all .15s"}}>
+                {p.l}
+              </button>
+            ))}
+          </div>
+          <div className="row" style={{marginBottom:16}}>
+            {[{l:"Current",c:D.volt,v:comp.cur},{l:"Prior",c:D.muted,v:comp.pri}].map(p=>(
+              <div key={p.l} style={{flex:1,background:D.card2,border:`1px solid ${D.border2}`,borderRadius:12,padding:"12px"}}>
+                <div style={{fontSize:9,fontWeight:700,color:D.muted,
+                  textTransform:"uppercase",letterSpacing:1,marginBottom:4}}>{p.l}</div>
+                <div style={{fontFamily:D.disp,fontSize:22,color:p.c,lineHeight:1}}>{fmt(p.v.vol)} lbs</div>
+                <div style={{fontSize:10,color:D.muted,marginTop:2}}>total volume</div>
+              </div>
+            ))}
+          </div>
+          {[
+            {label:"Total Volume",    cur:comp.cur.vol,      pri:comp.pri.vol,      color:D.blue,  f:fmt},
+            {label:"Sessions",        cur:comp.cur.sessions, pri:comp.pri.sessions, color:D.volt,  f:v=>`${v}`},
+            {label:"Avg Sets/Session",cur:comp.cur.sets,     pri:comp.pri.sets,     color:D.orange,f:v=>`${v}`},
+            {label:"Best e1RM",       cur:comp.cur.e1rm,     pri:comp.pri.e1rm,     color:D.purple,f:v=>`${v} lb`},
+          ].map(row=>{
+            const maxV=Math.max(row.cur,row.pri,1);
+            const delta=row.pri>0?Math.round(((row.cur-row.pri)/row.pri)*100):null;
+            return (
+              <div key={row.label} style={{marginBottom:16}}>
+                <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6}}>
+                  <span style={{fontSize:12,fontWeight:700,color:D.white}}>{row.label}</span>
+                  {delta!=null&&<div style={{
+                    background:delta>=0?`${D.green}18`:`${D.red}18`,
+                    border:`1px solid ${delta>=0?D.green+"28":D.red+"28"}`,
+                    borderRadius:8,padding:"2px 8px",
+                    fontSize:9,fontWeight:700,color:delta>=0?D.green:D.red}}>
+                    {delta>=0?"+":""}{delta}%
+                  </div>}
+                </div>
+                {[{w:(row.cur/maxV)*100,v:row.f(row.cur),c:row.color,l:"Current"},
+                  {w:(row.pri/maxV)*100,v:row.f(row.pri),c:D.muted,  l:"Prior"}].map(b=>(
+                  <div key={b.l} style={{display:"flex",alignItems:"center",gap:8,marginBottom:5}}>
+                    <div style={{width:46,fontSize:10,color:D.muted,flexShrink:0}}>{b.l}</div>
+                    <div style={{flex:1,height:8,background:D.border2,borderRadius:4,overflow:"hidden"}}>
+                      <div style={{height:"100%",width:`${Math.min(b.w,100)}%`,
+                        background:b.l==="Current"?`linear-gradient(90deg,${b.c}80,${b.c})`:b.c,
+                        borderRadius:4,boxShadow:b.l==="Current"?`0 0 8px ${b.c}50`:"none"}}/>
+                    </div>
+                    <div style={{width:46,fontSize:11,fontWeight:700,
+                      color:b.l==="Current"?D.white:D.muted,textAlign:"right",flexShrink:0}}>
+                      {b.v}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+
+    {/* ── NAV ── */}
+    <div style={{display:"flex",borderTop:`1px solid ${D.border}`,
+      padding:"10px 0 26px",background:D.bg,
+      position:"fixed",bottom:0,left:"50%",transform:"translateX(-50%)",
+      width:"100%",maxWidth:430,zIndex:50}}>
+      {[
+        {l:"Home",     a:false,d:"M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M9 22V12h6v10"},
+        {l:"Exercises",a:false,d:"M6 4v4M6 14v4M4 8h4M4 14h4M18 4v4M18 14v4M16 8h4M16 14h4M10 12h4"},
+        {l:"Library",  a:false,d:"M4 19.5A2.5 2.5 0 0 1 6.5 17H20 M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"},
+        {l:"Progress", a:true, d:"M22 12h-4l-3 9L9 3l-3 9H2"},
+        {l:"Profile",  a:false,d:"M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"},
+      ].map(t=>(
+        <div key={t.l} style={{flex:1,display:"flex",flexDirection:"column",
+          alignItems:"center",gap:4,cursor:"pointer"}}>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none"
+            stroke={t.a?D.volt:D.muted} strokeWidth={t.a?2:1.6}
+            strokeLinecap="round" strokeLinejoin="round"><path d={t.d}/></svg>
+          <span style={{fontSize:10,fontWeight:700,
+            color:t.a?D.volt:D.muted,textTransform:"uppercase",letterSpacing:.8}}>{t.l}</span>
+        </div>
+      ))}
+    </div>
+  </div>
+</>
+```
+
+);
+}
