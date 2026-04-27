@@ -122,6 +122,25 @@ export default function Dashboard() {
   const { data: exercisesLib } = useQuery<Exercise[]>({ queryKey: ["/api/exercises"] });
   const { toast } = useToast();
   const userProgramId = dashboardQ.data?.activeProgram?.id ?? null;
+  const [suppLogError, setSuppLogError] = useState<string | null>(null);
+  const logSupplementMutation = useMutation({
+    mutationFn: async (supplementId: number) => {
+      const res = await apiRequest("POST", `/api/supplements/${supplementId}/log`, {});
+      return (await res.json()) as { logged: boolean; alreadyLogged?: boolean; message?: string };
+    },
+    onMutate: () => { setSuppLogError(null); },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/supplements"] });
+      if (data.alreadyLogged) {
+        setSuppLogError("Already logged today");
+      }
+    },
+    onError: (err: unknown) => {
+      const msg = err instanceof Error ? err.message.replace(/^\d+:\s*/, "") : "Could not log supplement";
+      setSuppLogError(msg || "Could not log supplement");
+    },
+  });
+
   const swapMutation = useMutation({
     mutationFn: async (vars: {
       programExerciseId: number;
@@ -827,15 +846,33 @@ export default function Dashboard() {
             featuredSupp.notes,
           ].filter((s): s is string => !!s && s.trim().length > 0);
           const accent = taken ? V.green : V.blue;
+          const pending = logSupplementMutation.isPending;
+          const headlineText = taken
+            ? "Taken today ✓"
+            : pending
+              ? "Logging…"
+              : headline;
+          const handleTap = () => {
+            if (taken || pending) return;
+            logSupplementMutation.mutate(featuredSupp.id);
+          };
           return (
-            <Link href="/profile">
-              <div
+            <div style={{ margin: "12px 20px 24px" }}>
+              <button
+                type="button"
+                onClick={handleTap}
+                disabled={taken || pending}
                 data-testid={`card-supplement-${featuredSupp.id}`}
+                aria-label={taken ? `${featuredSupp.name} taken today` : `Mark ${featuredSupp.name} as taken`}
                 style={{
-                  ...stagger(6), margin: "12px 20px 24px",
+                  ...stagger(6),
+                  width: "100%",
+                  textAlign: "left",
                   background: "#0c0c16", border: `1px solid ${accent}20`, borderRadius: 18,
                   padding: "16px 18px", display: "flex", alignItems: "center", gap: 14,
-                  cursor: "pointer",
+                  cursor: taken ? "default" : pending ? "progress" : "pointer",
+                  opacity: pending ? 0.85 : 1,
+                  font: "inherit", color: "inherit",
                 }}
               >
                 <div style={{
@@ -850,8 +887,11 @@ export default function Dashboard() {
                     fontSize: 10, fontWeight: 700, color: accent,
                     textTransform: "uppercase", letterSpacing: 1.2, marginBottom: 3,
                   }}>{featuredSupp.name}</div>
-                  <div style={{ fontSize: 14, fontWeight: 600, color: V.white }}>
-                    {headline}
+                  <div
+                    data-testid={`text-supplement-headline-${featuredSupp.id}`}
+                    style={{ fontSize: 14, fontWeight: 600, color: V.white }}
+                  >
+                    {headlineText}
                   </div>
                   {detailParts.length > 0 && (
                     <div
@@ -876,12 +916,33 @@ export default function Dashboard() {
                     </div>
                   )}
                 </div>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
-                  stroke={accent} strokeWidth="2.5" strokeLinecap="round">
-                  <path d="M9 18l6-6-6-6" />
-                </svg>
-              </div>
-            </Link>
+                {taken ? (
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+                    stroke={accent} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M5 12l5 5L20 7" />
+                  </svg>
+                ) : (
+                  <div style={{
+                    fontSize: 10, fontWeight: 700, color: accent,
+                    textTransform: "uppercase", letterSpacing: 1, whiteSpace: "nowrap",
+                  }}>
+                    {pending ? "…" : "Tap to log"}
+                  </div>
+                )}
+              </button>
+              {suppLogError && (
+                <div
+                  data-testid={`text-supplement-error-${featuredSupp.id}`}
+                  style={{
+                    marginTop: 8, fontSize: 11, color: "#ff8a8a",
+                    paddingLeft: 4,
+                  }}
+                  role="alert"
+                >
+                  {suppLogError}
+                </div>
+              )}
+            </div>
           );
         })()}
 
