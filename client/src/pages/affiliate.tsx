@@ -262,6 +262,10 @@ const TABS: { id: TabId; label: string; icon: string }[] = [
 export default function AffiliatePage() {
   const dashQuery = useQuery<DashboardData>({ queryKey: ["/api/affiliate/me"], retry: false });
   const [tab, setTab] = useState<TabId>("overview");
+  // When the user clicks a commission row in the Activity feed we both
+  // switch tabs *and* hand the row id over so CommissionsTab can scroll
+  // to and pre-select it. Cleared after consumption.
+  const [focusCommissionId, setFocusCommissionId] = useState<number | null>(null);
 
   // Feature-flag off → 404 → canonical NotFound. All other errors get an
   // explicit failure surface (vs hanging on the loading splash).
@@ -349,8 +353,8 @@ export default function AffiliatePage() {
           {tab === "overview"    && <OverviewTab data={data} a={a} tm={tm} isPaid={isPaid} />}
           {tab === "links"       && <LinksTab shareUrl={shareUrl} code={a.code} linkClicks={data.linkClicks} />}
           {tab === "creatives"   && <CreativesTab shareUrl={shareUrl} />}
-          {tab === "activity"    && <ActivityTab onCommissionClick={() => setTab("commissions")} />}
-          {tab === "commissions" && <CommissionsTab />}
+          {tab === "activity"    && <ActivityTab onCommissionClick={(id) => { setFocusCommissionId(id); setTab("commissions"); }} />}
+          {tab === "commissions" && <CommissionsTab focusId={focusCommissionId} onConsumeFocus={() => setFocusCommissionId(null)} />}
           {tab === "payouts"     && <PayoutsTab data={data} a={a} />}
           {tab === "subs"        && <SubAffiliatesTab subs={data.subAffiliates} stats={data.subAffiliateStats || []} shareUrl={data.shareUrl} />}
           {tab === "resources"   && <ResourcesTab />}
@@ -938,13 +942,14 @@ function TierLadder({ a, nextTier }: { a: Affiliate; nextTier: { id: string; min
 }
 
 // ── Links & Campaigns tab ─────────────────────────────────────────────────────
+// Canonical 5 destinations from the spec — base "/" plus 4 high-intent
+// landing surfaces. Trimmed from earlier drafts that included /coach and
+// /about which weren't in the approved set.
 const DEEP_LINK_PATHS = [
   { value: "/", label: "Home" },
   { value: "/pricing", label: "Pricing" },
   { value: "/programs", label: "Training programs" },
   { value: "/coaches", label: "Coach directory" },
-  { value: "/coach", label: "Coach landing" },
-  { value: "/about", label: "About" },
   { value: "/affiliate-program", label: "Affiliate program page" },
 ];
 function LinksTab({ shareUrl, code, linkClicks }: { shareUrl: string; code: string; linkClicks?: { path: string; clicks: number }[] }) {
@@ -1374,12 +1379,25 @@ function activityMeta(e: ActivityEntry): { icon: string; color: string; title: s
 }
 
 // ── Commissions tab (filterable + CSV) ────────────────────────────────────────
-function CommissionsTab() {
+function CommissionsTab({
+  focusId,
+  onConsumeFocus,
+}: {
+  focusId?: number | null;
+  onConsumeFocus?: () => void;
+} = {}) {
   const [status, setStatus] = useState<string>("");
   const [kind, setKind] = useState<string>("");
   const [from, setFrom] = useState<string>("");
   const [to, setTo] = useState<string>("");
   const [selected, setSelected] = useState<CommissionEvent | null>(null);
+  // When the user lands here from an Activity-feed click we want the
+  // matching ledger row to be pre-selected (side panel open) AND
+  // scrolled into view. We can only do that once the rows have loaded,
+  // so we keep the focus id in a ref-style effect that fires on data
+  // arrival, then call onConsumeFocus to clear the parent state so a
+  // subsequent unrelated tab visit doesn't re-trigger.
+  const [highlightFlash, setHighlightFlash] = useState<number | null>(null);
   const q = useQuery<{ rows: CommissionEvent[]; total: number }>({
     queryKey: ["/api/affiliate/commissions", { status, kind, from, to }],
     queryFn: async () => {
@@ -1397,6 +1415,23 @@ function CommissionsTab() {
   });
   const rows = q.data?.rows || [];
   const total = q.data?.total || 0;
+
+  // Auto-focus a specific row when arriving from the Activity feed.
+  useEffect(() => {
+    if (!focusId || rows.length === 0) return;
+    const hit = rows.find(r => r.id === focusId);
+    if (!hit) return;
+    setSelected(hit);
+    setHighlightFlash(focusId);
+    // Defer scrollIntoView one frame so the row exists in the DOM.
+    requestAnimationFrame(() => {
+      const el = document.querySelector(`[data-testid="row-commission-${focusId}"]`);
+      if (el && "scrollIntoView" in el) (el as HTMLElement).scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+    onConsumeFocus?.();
+    const t = window.setTimeout(() => setHighlightFlash(null), 1800);
+    return () => window.clearTimeout(t);
+  }, [focusId, rows, onConsumeFocus]);
 
   const csvUrl = useMemo(() => {
     const qs = new URLSearchParams();
@@ -1475,7 +1510,14 @@ function CommissionsTab() {
                   <tr
                     key={ev.id}
                     data-testid={`row-commission-${ev.id}`}
-                    style={{ borderTop: `1px solid ${C.seam}`, cursor: "pointer" }}
+                    style={{
+                      borderTop: `1px solid ${C.seam}`,
+                      cursor: "pointer",
+                      // Brief volt-tinted flash when arriving via Activity click
+                      // so the user can see exactly which row matched.
+                      background: highlightFlash === ev.id ? tint(C.volt, 12) : "transparent",
+                      transition: "background 600ms ease",
+                    }}
                     onClick={() => setSelected(ev)}
                   >
                     <td style={{ padding: "9px 4px", color: C.t3 }}>{new Date(ev.createdAt).toLocaleDateString()}</td>
