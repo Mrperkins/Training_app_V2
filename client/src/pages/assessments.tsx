@@ -42,6 +42,7 @@ interface FmsResult {
   scores: Partial<Record<FmsPattern, number>>;
   pain: Partial<Record<FmsPattern, boolean>>;
   total?: number;
+  aiConfidence?: Partial<Record<FmsPattern, number>>;
   notes?: string;
 }
 type NumOrEmpty = number | "";
@@ -562,37 +563,42 @@ function PathwayModal({
 // ──────────────────────────────────────────────────────────────────────────────
 
 function AiVisionScan({
-  color, instructions, scanSeconds = 8, onComplete,
+  color, instructions, scanSeconds = 8, countdownSeconds = 3, instructionSteps,
+  onComplete,
 }: {
   color: string;
   instructions: string;
   scanSeconds?: number;
-  onComplete: (samples: Landmarks33[]) => void;
+  countdownSeconds?: number;
+  instructionSteps?: string[];
+  onComplete: (samples: Landmarks33[], stepSamples: Landmarks33[][]) => void;
 }) {
   const engine = usePoseEngine();
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const samplesRef = useRef<Landmarks33[]>([]);
+  const stepSamplesRef = useRef<Landmarks33[][]>([]);
   const rafRef = useRef<number | null>(null);
   const startedAtRef = useRef<number | null>(null);
   const [progress, setProgress] = useState(0);
-  const [running, setRunning] = useState(false);
+  const [phase, setPhase] = useState<"idle" | "countdown" | "scanning" | "done">("idle");
+  const [countdown, setCountdown] = useState(countdownSeconds);
+  const [stepIdx, setStepIdx] = useState(0);
   const completedRef = useRef(false);
+  const steps = instructionSteps ?? [];
+  const stepCount = steps.length;
+  const stepSeconds = stepCount > 0 ? scanSeconds / stepCount : scanSeconds;
 
   useEffect(() => () => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
     engine.stopCamera();
   }, [engine]);
 
-  const start = async () => {
-    if (!videoRef.current) return;
-    completedRef.current = false;
-    samplesRef.current = [];
-    setProgress(0);
-    const ok = await engine.startCamera(videoRef.current);
-    if (!ok) return;
-    setRunning(true);
+  const beginScan = () => {
+    setPhase("scanning");
     startedAtRef.current = performance.now();
+    samplesRef.current = [];
+    stepSamplesRef.current = stepCount > 0 ? Array.from({ length: stepCount }, () => []) : [];
     const loop = () => {
       const v = videoRef.current, cvs = canvasRef.current;
       if (!v || !cvs) return;
@@ -600,6 +606,10 @@ function AiVisionScan({
       const elapsed = (t - (startedAtRef.current ?? t)) / 1000;
       const pct = Math.min(1, elapsed / scanSeconds);
       setProgress(pct);
+      if (stepCount > 0) {
+        const idx = Math.min(stepCount - 1, Math.floor(elapsed / stepSeconds));
+        setStepIdx(idx);
+      }
       const lms = engine.detect(v, t);
       const ctx = cvs.getContext("2d");
       if (ctx) {
@@ -608,15 +618,21 @@ function AiVisionScan({
         ctx.clearRect(0, 0, cvs.width, cvs.height);
         if (lms) {
           drawSkeleton(ctx, lms, cvs.width, cvs.height, { stroke: color, dot: color });
-          if (elapsed > 1) samplesRef.current.push(lms);
+          if (elapsed > 0.5) {
+            samplesRef.current.push(lms);
+            if (stepCount > 0) {
+              const idx = Math.min(stepCount - 1, Math.floor(elapsed / stepSeconds));
+              stepSamplesRef.current[idx]?.push(lms);
+            }
+          }
         }
       }
       if (pct >= 1) {
         if (!completedRef.current) {
           completedRef.current = true;
-          setRunning(false);
+          setPhase("done");
           engine.stopCamera();
-          onComplete(samplesRef.current);
+          onComplete(samplesRef.current, stepSamplesRef.current);
         }
         return;
       }
@@ -625,10 +641,47 @@ function AiVisionScan({
     rafRef.current = requestAnimationFrame(loop);
   };
 
+  const start = async () => {
+    if (!videoRef.current) return;
+    completedRef.current = false;
+    setProgress(0);
+    setStepIdx(0);
+    const ok = await engine.startCamera(videoRef.current);
+    if (!ok) return;
+    setPhase("countdown");
+    setCountdown(countdownSeconds);
+    let remaining = countdownSeconds;
+    const tick = () => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        setCountdown(0);
+        beginScan();
+      } else {
+        setCountdown(remaining);
+        setTimeout(tick, 1000);
+      }
+    };
+    setTimeout(tick, 1000);
+  };
+
+  const elapsedSec = Math.round(progress * scanSeconds);
+  const remainingSec = Math.max(0, scanSeconds - elapsedSec);
+
   return (
     <div style={{ padding: 16, display: "grid", gap: 14 }}>
+      <style>{`
+        @keyframes voltScanLine {
+          0% { transform: translateY(-100%); opacity: 0.0; }
+          10% { opacity: 0.7; }
+          50% { transform: translateY(100%); opacity: 0.7; }
+          50.01% { transform: translateY(-100%); opacity: 0.0; }
+          60% { opacity: 0.7; }
+          100% { transform: translateY(100%); opacity: 0.0; }
+        }
+        @keyframes voltRecPulse { 0%,100% { opacity: 1 } 50% { opacity: .35 } }
+      `}</style>
       <Disclaimer />
-      <p style={{ color: C.t2, fontSize: 13, lineHeight: 1.55, margin: 0 }}>
+      <p style={{ color: C.t2, fontSize: 13, lineHeight: 1.55, margin: 0 }} data-testid="text-instructions">
         {instructions}
       </p>
 
@@ -652,7 +705,85 @@ function AiVisionScan({
             transform: "scaleX(-1)", pointerEvents: "none",
           }}
         />
-        {!running && (
+
+        {/* Scan-line sweep */}
+        {phase === "scanning" && (
+          <div
+            data-testid="overlay-scan-line"
+            style={{
+              position: "absolute", left: 0, right: 0, top: 0,
+              height: 2, background: color,
+              boxShadow: `0 0 12px ${color}, 0 0 28px ${color}`,
+              animation: `voltScanLine ${Math.max(2, scanSeconds / Math.max(1, stepCount || 2))}s linear infinite`,
+              pointerEvents: "none",
+            }}
+          />
+        )}
+
+        {/* REC indicator */}
+        {phase === "scanning" && (
+          <div
+            data-testid="indicator-recording"
+            style={{
+              position: "absolute", top: 8, left: 8,
+              display: "flex", alignItems: "center", gap: 6,
+              background: "rgba(0,0,0,0.55)", padding: "4px 8px",
+              border: `1px solid ${tint(C.crimson, 24)}`,
+            }}
+          >
+            <div style={{
+              width: 8, height: 8, borderRadius: 4, background: C.crimson,
+              animation: "voltRecPulse 1s ease-in-out infinite",
+            }} />
+            <span style={{
+              fontSize: 9, fontWeight: 800, letterSpacing: 1.4, color: C.t1,
+            }}>REC · {remainingSec}s</span>
+          </div>
+        )}
+
+        {/* Instruction stack */}
+        {phase === "scanning" && stepCount > 0 && (
+          <div
+            data-testid="overlay-instruction-stack"
+            style={{
+              position: "absolute", top: 8, right: 8, maxWidth: "60%",
+              background: "rgba(0,0,0,0.65)", border: `1px solid ${C.seam}`,
+              padding: 8, display: "grid", gap: 4,
+            }}
+          >
+            <div style={{ fontSize: 9, fontWeight: 800, letterSpacing: 1.4, color: color }}>
+              STEP {stepIdx + 1} / {stepCount}
+            </div>
+            <div style={{ fontSize: 11, fontWeight: 700, color: C.t1, lineHeight: 1.3 }}>
+              {steps[stepIdx]}
+            </div>
+            <div style={{ display: "flex", gap: 3, marginTop: 2 }}>
+              {steps.map((_, i) => (
+                <div key={i} style={{
+                  flex: 1, height: 3,
+                  background: i < stepIdx ? color : i === stepIdx ? tint(color, 20) : C.seam,
+                }} />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Countdown overlay */}
+        {phase === "countdown" && (
+          <div
+            data-testid="overlay-countdown"
+            style={{
+              position: "absolute", inset: 0, background: "rgba(0,0,0,0.6)",
+              display: "flex", alignItems: "center", justifyContent: "center",
+              color: color, fontSize: 96, fontWeight: 900,
+              fontFamily: "'DM Sans',sans-serif",
+            }}
+          >
+            {countdown}
+          </div>
+        )}
+
+        {phase === "idle" && (
           <div style={{
             position: "absolute", inset: 0, background: "rgba(0,0,0,.5)",
             display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
@@ -669,7 +800,7 @@ function AiVisionScan({
             )}
           </div>
         )}
-        {running && (
+        {phase === "scanning" && (
           <div style={{ position: "absolute", left: 8, right: 8, bottom: 8 }}>
             <ProgressBar pct={progress} color={color} />
           </div>
@@ -680,15 +811,19 @@ function AiVisionScan({
         type="button"
         data-testid="button-start-scan"
         onClick={start}
-        disabled={running || engine.loading}
+        disabled={phase !== "idle" || engine.loading}
         style={{
           background: color, color: "#000", padding: "14px",
           border: "none", fontSize: 13, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase",
-          cursor: running || engine.loading ? "not-allowed" : "pointer",
-          opacity: running || engine.loading ? 0.6 : 1,
+          cursor: phase !== "idle" || engine.loading ? "not-allowed" : "pointer",
+          opacity: phase !== "idle" || engine.loading ? 0.6 : 1,
         }}
       >
-        {running ? `Scanning… ${Math.round(progress * 100)}%` : engine.loading ? "Loading…" : "Start AI Vision scan"}
+        {phase === "scanning" ? `Scanning… ${Math.round(progress * 100)}%`
+          : phase === "countdown" ? "Get ready…"
+          : phase === "done" ? "Scan complete"
+          : engine.loading ? "Loading…"
+          : "Start AI Vision scan"}
       </button>
     </div>
   );
@@ -1175,37 +1310,139 @@ function ModeChooser({ meta, onChoose }: { meta: AssessmentMeta; onChoose: (mode
 // FMS screen — 7 patterns scored 0-3, AI for Deep Squat, manual otherwise
 // ──────────────────────────────────────────────────────────────────────────────
 
-const FMS_PATTERNS = [
-  "Deep Squat", "Hurdle Step", "Inline Lunge",
-  "Shoulder Mobility", "Active Straight-Leg Raise",
-  "Trunk Stability Push-up", "Rotary Stability",
-] as const;
+const FMS_PATTERN_DEFS: { id: FmsPattern; label: string; instruction: string }[] = [
+  { id: "deepSquat", label: "Deep Squat", instruction: "Stand with feet shoulder-width, hold hands overhead, squat as low as possible" },
+  { id: "hurdleStep", label: "Hurdle Step", instruction: "Lift one knee high to chest, then the other (alternate slowly)" },
+  { id: "inlineLunge", label: "Inline Lunge", instruction: "Step forward into a lunge, knee tracking over foot, torso upright" },
+  { id: "shoulderMobility", label: "Shoulder Mobility", instruction: "Reach one hand over shoulder, the other up the back; switch sides" },
+  { id: "alr", label: "Active Straight-Leg Raise", instruction: "Lay supine and raise one leg straight as high as possible (mime if needed)" },
+  { id: "trunkPushup", label: "Trunk Push-up", instruction: "Hold a push-up position; lower and press up keeping body straight" },
+  { id: "rotaryStability", label: "Rotary Stability", instruction: "On hands and knees, extend opposite arm and leg, hold briefly" },
+];
+const FMS_PATTERNS = FMS_PATTERN_DEFS.map((d) => d.id) as FmsPattern[];
 
-function fmsScoreFromSquat(samples: Landmarks33[]): number {
-  // Watch for the deepest knee angle observed; map to FMS-style 1/2/3.
-  let minKnee = 180;
-  let backUpright = true;
-  for (const lms of samples) {
-    const lH = lms[23], lK = lms[25], lA = lms[27];
-    const rH = lms[24], rK = lms[26], rA = lms[28];
-    const lShoulder = lms[11], rShoulder = lms[12];
-    if (lH && lK && lA && rH && rK && rA) {
-      const kn = Math.min(angleDeg(lH, lK, lA), angleDeg(rH, rK, rA));
-      if (kn < minKnee) minKnee = kn;
+interface FmsAiResult { score: number; confidence: number }
+
+// Per-pattern heuristic scoring from the segment of samples for that pattern.
+// All heuristics are conservative; confidence reflects how reliable a single
+// front-camera estimate can be for that pattern (some patterns require
+// side/top views and are flagged with low confidence so the user overrides).
+function fmsAiFromSamples(pattern: FmsPattern, samples: Landmarks33[]): FmsAiResult {
+  if (samples.length < 4) return { score: 0, confidence: 0.1 };
+  switch (pattern) {
+    case "deepSquat": {
+      let minKnee = 180; let backUpright = true;
+      for (const lms of samples) {
+        const lH = lms[23], lK = lms[25], lA = lms[27];
+        const rH = lms[24], rK = lms[26], rA = lms[28];
+        const lSh = lms[11], rSh = lms[12];
+        if (lH && lK && lA && rH && rK && rA) {
+          const kn = Math.min(angleDeg(lH, lK, lA), angleDeg(rH, rK, rA));
+          if (kn < minKnee) minKnee = kn;
+        }
+        if (lSh && rSh && lH && rH) {
+          const torso = angleDeg(
+            { x: (lSh.x + rSh.x) / 2, y: (lSh.y + rSh.y) / 2 },
+            { x: (lH.x + rH.x) / 2, y: (lH.y + rH.y) / 2 },
+            { x: (lH.x + rH.x) / 2, y: 1 },
+          );
+          if (torso > 35) backUpright = false;
+        }
+      }
+      if (minKnee > 170) return { score: 0, confidence: 0.5 };
+      if (minKnee > 110) return { score: 1, confidence: 0.65 };
+      if (!backUpright) return { score: 2, confidence: 0.7 };
+      return { score: 3, confidence: 0.7 };
     }
-    if (lShoulder && rShoulder && lH && rH) {
-      const torso = angleDeg(
-        { x: (lShoulder.x + rShoulder.x) / 2, y: (lShoulder.y + rShoulder.y) / 2 },
-        { x: (lH.x + rH.x) / 2, y: (lH.y + rH.y) / 2 },
-        { x: (lH.x + rH.x) / 2, y: 1 },
-      );
-      if (torso > 35) backUpright = false;
+    case "hurdleStep": {
+      // Watch for hip-flexion peak on the moving leg vs standing-leg knee bend.
+      let peakHip = 0; let standKneeAtPeak = 180;
+      for (const lms of samples) {
+        const lSh = lms[11], lH = lms[23], lK = lms[25], rH = lms[24], rK = lms[26], rA = lms[28];
+        if (!lSh || !lH || !lK || !rH || !rK || !rA) continue;
+        const flexL = 180 - angleDeg(lSh, lH, lK);
+        const flexR = 180 - angleDeg(lSh, rH, rK);
+        const peak = Math.max(flexL, flexR);
+        if (peak > peakHip) {
+          peakHip = peak;
+          standKneeAtPeak = angleDeg(rH, rK, rA);
+        }
+      }
+      if (peakHip < 30) return { score: 1, confidence: 0.45 };
+      if (standKneeAtPeak > 170) return { score: 2, confidence: 0.5 };
+      if (peakHip > 80) return { score: 3, confidence: 0.55 };
+      return { score: 2, confidence: 0.5 };
+    }
+    case "inlineLunge": {
+      let minFrontKnee = 180; let trunkUpright = true;
+      for (const lms of samples) {
+        const lSh = lms[11], lH = lms[23], lK = lms[25], lA = lms[27];
+        if (!lSh || !lH || !lK || !lA) continue;
+        const k = angleDeg(lH, lK, lA);
+        if (k < minFrontKnee) minFrontKnee = k;
+        const torso = angleDeg(lSh, lH, { x: lH.x, y: 1 });
+        if (torso > 25) trunkUpright = false;
+      }
+      if (minFrontKnee > 150) return { score: 1, confidence: 0.45 };
+      if (!trunkUpright) return { score: 2, confidence: 0.55 };
+      if (minFrontKnee < 100) return { score: 3, confidence: 0.55 };
+      return { score: 2, confidence: 0.5 };
+    }
+    case "shoulderMobility": {
+      // Shoulder mobility is hard from front view; watch arm Y vs head Y.
+      let bestReach = 0;
+      for (const lms of samples) {
+        const head = lms[0], lW = lms[15], rW = lms[16];
+        if (!head || !lW || !rW) continue;
+        const reach = (head.y - Math.min(lW.y, rW.y));
+        if (reach > bestReach) bestReach = reach;
+      }
+      if (bestReach < 0.05) return { score: 1, confidence: 0.3 };
+      if (bestReach < 0.15) return { score: 2, confidence: 0.35 };
+      return { score: 3, confidence: 0.35 };
+    }
+    case "alr": {
+      // Active Straight-Leg Raise needs a side view of supine subject; we use
+      // standing-leg-lift as a proxy and flag low confidence.
+      let peak = 0;
+      for (const lms of samples) {
+        const lSh = lms[11], lH = lms[23], lK = lms[25], rH = lms[24], rK = lms[26];
+        if (!lSh || !lH || !lK || !rH || !rK) continue;
+        const flexL = 180 - angleDeg(lSh, lH, lK);
+        const flexR = 180 - angleDeg(lSh, rH, rK);
+        if (Math.max(flexL, flexR) > peak) peak = Math.max(flexL, flexR);
+      }
+      if (peak < 30) return { score: 1, confidence: 0.3 };
+      if (peak < 60) return { score: 2, confidence: 0.35 };
+      return { score: 3, confidence: 0.35 };
+    }
+    case "trunkPushup": {
+      // Body-line straightness via shoulder-hip-knee angle in pushup hold.
+      let bestStraight = 0;
+      for (const lms of samples) {
+        const lSh = lms[11], lH = lms[23], lK = lms[25];
+        if (!lSh || !lH || !lK) continue;
+        const line = angleDeg(lSh, lH, lK);
+        if (line > bestStraight) bestStraight = line;
+      }
+      if (bestStraight < 150) return { score: 1, confidence: 0.3 };
+      if (bestStraight < 170) return { score: 2, confidence: 0.35 };
+      return { score: 3, confidence: 0.35 };
+    }
+    case "rotaryStability": {
+      // Quadruped opposite-limb extend; needs side view. Default conservative.
+      let extended = 0;
+      for (const lms of samples) {
+        const lW = lms[15], lH = lms[23];
+        if (!lW || !lH) continue;
+        const span = Math.abs(lW.x - lH.x);
+        if (span > extended) extended = span;
+      }
+      if (extended < 0.1) return { score: 1, confidence: 0.3 };
+      if (extended < 0.25) return { score: 2, confidence: 0.35 };
+      return { score: 3, confidence: 0.35 };
     }
   }
-  if (minKnee > 170) return 0;     // never moved
-  if (minKnee > 110) return 1;     // shallow squat only
-  if (!backUpright) return 2;      // depth ok but torso pitches
-  return 3;                         // depth ok and torso upright
 }
 
 function FMSScreen({ existing, current, onSaved, onBack }: {
@@ -1217,18 +1454,19 @@ function FMSScreen({ existing, current, onSaved, onBack }: {
   const meta = ASSESSMENT_BY_TYPE.fms;
   const existingFms = existing?.resultJson as FmsResult | undefined;
   const [mode, setMode] = useState<"manual" | "ai_vision" | null>(null);
-  const [scores, setScores] = useState<Record<string, number>>(() => {
-    const seed: Record<string, number> = {};
-    FMS_PATTERNS.forEach((p) => {
-      seed[p] = existingFms?.scores?.[p as FmsPattern] ?? 2;
-    });
+  const [scores, setScores] = useState<Record<FmsPattern, number>>(() => {
+    const seed = {} as Record<FmsPattern, number>;
+    FMS_PATTERNS.forEach((p) => { seed[p] = existingFms?.scores?.[p] ?? 2; });
     return seed;
   });
-  const [pain, setPain] = useState<Record<string, boolean>>(() => {
-    const seed: Record<string, boolean> = {};
-    FMS_PATTERNS.forEach((p) => {
-      seed[p] = !!existingFms?.pain?.[p as FmsPattern];
-    });
+  const [pain, setPain] = useState<Record<FmsPattern, boolean>>(() => {
+    const seed = {} as Record<FmsPattern, boolean>;
+    FMS_PATTERNS.forEach((p) => { seed[p] = !!existingFms?.pain?.[p]; });
+    return seed;
+  });
+  const [aiConf, setAiConf] = useState<Record<FmsPattern, number>>(() => {
+    const seed = {} as Record<FmsPattern, number>;
+    FMS_PATTERNS.forEach((p) => { seed[p] = existingFms?.aiConfidence?.[p] ?? 0; });
     return seed;
   });
   const [notes, setNotes] = useState<string>(existingFms?.notes ?? "");
@@ -1243,16 +1481,10 @@ function FMSScreen({ existing, current, onSaved, onBack }: {
     onSaved(recommendPathway({ fms: resp, current }));
   });
   const submit = () => {
-    const tags: string[] = [];
-    if (Object.values(scores).some((v) => v === 0)) tags.push("medical-clearance-needed");
-    const max = Math.max(...Object.values(scores));
-    const min = Math.min(...Object.values(scores));
-    if (max - min >= 2) tags.push("unilateral-bias");
     save.mutate({
       type: "fms",
       body: {
-        resultJson: { scores, pain, total, notes },
-        contraindications: tags,
+        resultJson: { scores, pain, total, notes, aiConfidence: aiConf },
         capturedVia: mode === "ai_vision" ? "ai_vision" : "manual",
         acceptedDisclaimerAt: new Date().toISOString(),
       },
@@ -1273,10 +1505,20 @@ function FMSScreen({ existing, current, onSaved, onBack }: {
       {mode === "ai_vision" && !aiDone && (
         <AiVisionScan
           color={meta.color}
-          instructions="Place your phone 6 feet away, side view. Perform 3 deep squats slowly. AI will score Deep Squat from 0–3; you'll score the other 6 patterns yourself."
-          scanSeconds={12}
-          onComplete={(samples) => {
-            setScores((prev) => ({ ...prev, "Deep Squat": fmsScoreFromSquat(samples) }));
+          instructions="Stand 6 feet from your phone in clear view. Move through each FMS pattern as the on-screen prompt advances — about 8 seconds per pattern. AI will estimate each score with a confidence; you can override every value before saving."
+          scanSeconds={56}
+          instructionSteps={FMS_PATTERN_DEFS.map((p) => `${p.label} — ${p.instruction}`)}
+          onComplete={(_, stepSamples) => {
+            const nextScores = { ...scores };
+            const nextConf = { ...aiConf };
+            FMS_PATTERN_DEFS.forEach((def, i) => {
+              const seg = stepSamples[i] ?? [];
+              const r = fmsAiFromSamples(def.id, seg);
+              nextScores[def.id] = r.score;
+              nextConf[def.id] = r.confidence;
+            });
+            setScores(nextScores);
+            setAiConf(nextConf);
             setAiDone(true);
           }}
         />
@@ -1290,7 +1532,7 @@ function FMSScreen({ existing, current, onSaved, onBack }: {
               padding: 12,
             }}>
               <div style={{ color: meta.color, fontSize: 12, fontWeight: 800 }}>
-                Deep Squat scored {scores["Deep Squat"]} / 3 by AI vision
+                AI vision scored all 7 patterns. Override any value below.
               </div>
             </div>
           )}
@@ -1299,17 +1541,20 @@ function FMSScreen({ existing, current, onSaved, onBack }: {
 
           <div style={{ display: "grid", gap: 8 }}>
             <Eyebrow>Score each pattern (0 = pain, 3 = perfect)</Eyebrow>
-            {FMS_PATTERNS.map((p) => (
+            {FMS_PATTERN_DEFS.map((def) => {
+              const p = def.id;
+              const conf = aiConf[p] ?? 0;
+              return (
               <div
                 key={p}
-                data-testid={`row-fms-${p.replace(/\s+/g, "-")}`}
+                data-testid={`row-fms-${p}`}
                 style={{ background: C.ink2, border: `1px solid ${C.seam}`, padding: 12 }}
               >
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-                  <span style={{ color: C.t1, fontSize: 13, fontWeight: 700 }}>{p}</span>
+                  <span style={{ color: C.t1, fontSize: 13, fontWeight: 700 }}>{def.label}</span>
                   <button
                     type="button"
-                    data-testid={`toggle-fms-pain-${p.replace(/\s+/g, "-")}`}
+                    data-testid={`toggle-fms-pain-${p}`}
                     onClick={() => setPain({ ...pain, [p]: !pain[p] })}
                     style={{
                       fontSize: 9, fontWeight: 800, letterSpacing: 1.2, textTransform: "uppercase",
@@ -1328,7 +1573,7 @@ function FMSScreen({ existing, current, onSaved, onBack }: {
                       <button
                         key={s}
                         type="button"
-                        data-testid={`button-fms-${p.replace(/\s+/g, "-")}-${s}`}
+                        data-testid={`button-fms-${p}-${s}`}
                         onClick={() => setScores({ ...scores, [p]: s })}
                         style={{
                           flex: 1, padding: "10px 0",
@@ -1341,8 +1586,23 @@ function FMSScreen({ existing, current, onSaved, onBack }: {
                     );
                   })}
                 </div>
+                {mode === "ai_vision" && conf > 0 && (
+                  <div data-testid={`bar-fms-confidence-${p}`} style={{ marginTop: 8 }}>
+                    <div style={{
+                      display: "flex", justifyContent: "space-between",
+                      fontSize: 9, fontWeight: 700, letterSpacing: 1.4, color: C.t4,
+                      textTransform: "uppercase", marginBottom: 3,
+                    }}>
+                      <span>AI confidence</span>
+                      <span>{Math.round(conf * 100)}%</span>
+                    </div>
+                    <div style={{ height: 4, background: C.ink3 }}>
+                      <div style={{ width: `${conf * 100}%`, height: "100%", background: meta.color }} />
+                    </div>
+                  </div>
+                )}
               </div>
-            ))}
+            );})}
           </div>
 
           <div style={{
@@ -1396,6 +1656,69 @@ const YB_DIRS = [
   { id: "posteromedial", label: "Posteromedial" },
   { id: "posterolateral", label: "Posterolateral" },
 ] as const;
+type YbDirId = typeof YB_DIRS[number]["id"];
+type YbSide = "left" | "right";
+
+const YB_SCAN_STEPS: { side: YbSide; dir: YbDirId; label: string; instruction: string }[] = [
+  { side: "left", dir: "anterior", label: "Left · Anterior", instruction: "Stand on LEFT leg. Reach RIGHT foot forward as far as you can." },
+  { side: "left", dir: "posteromedial", label: "Left · Posteromedial", instruction: "Stand on LEFT leg. Reach RIGHT foot back-and-inward, behind support leg." },
+  { side: "left", dir: "posterolateral", label: "Left · Posterolateral", instruction: "Stand on LEFT leg. Reach RIGHT foot back-and-outward, behind support leg." },
+  { side: "right", dir: "anterior", label: "Right · Anterior", instruction: "Stand on RIGHT leg. Reach LEFT foot forward as far as you can." },
+  { side: "right", dir: "posteromedial", label: "Right · Posteromedial", instruction: "Stand on RIGHT leg. Reach LEFT foot back-and-inward, behind support leg." },
+  { side: "right", dir: "posterolateral", label: "Right · Posterolateral", instruction: "Stand on RIGHT leg. Reach LEFT foot back-and-outward, behind support leg." },
+];
+
+interface YbAiReach { cm: number; confidence: number }
+
+// Per-direction reach heuristic — measures the peak displacement of the
+// reaching ankle from the support hip across the segment, expressed in cm
+// using the user-provided limb length as a body-frame scale (so we don't need
+// physical calibration). Confidence reflects whether enough samples saw the
+// reaching foot away from the support stance.
+function ybReachFromSamples(
+  side: YbSide,
+  dir: YbDirId,
+  samples: Landmarks33[],
+  limbLengthCm: number,
+): YbAiReach {
+  if (samples.length < 4 || limbLengthCm <= 0) return { cm: 0, confidence: 0.1 };
+  // Scale: the median shoulder→hip vertical span is ~0.3 of normalized image
+  // height; we instead use the median hip→ankle span on the SUPPORT leg as
+  // body-frame anchor and treat that as = limbLengthCm.
+  const supportHipIdx = side === "left" ? 23 : 24;
+  const supportAnkIdx = side === "left" ? 27 : 28;
+  const reachAnkIdx = side === "left" ? 28 : 27;
+  let scaleSum = 0; let scaleN = 0;
+  let peakDisp = 0; let visibleCount = 0;
+  for (const lms of samples) {
+    const sH = lms[supportHipIdx], sA = lms[supportAnkIdx], rA = lms[reachAnkIdx];
+    if (!sH || !sA || !rA) continue;
+    const supportSpan = Math.hypot(sH.x - sA.x, sH.y - sA.y);
+    if (supportSpan > 0.05) { scaleSum += supportSpan; scaleN += 1; }
+    visibleCount += 1;
+    let disp = 0;
+    if (dir === "anterior") {
+      // forward reach: vertical Y difference (reaching foot below support hip)
+      disp = Math.max(0, rA.y - sH.y);
+    } else if (dir === "posteromedial") {
+      // backward + inward
+      const back = Math.max(0, rA.y - sH.y);
+      const medial = side === "left" ? Math.max(0, rA.x - sH.x) : Math.max(0, sH.x - rA.x);
+      disp = Math.hypot(back, medial);
+    } else {
+      // posterolateral: back + outward
+      const back = Math.max(0, rA.y - sH.y);
+      const lateral = side === "left" ? Math.max(0, sH.x - rA.x) : Math.max(0, rA.x - sH.x);
+      disp = Math.hypot(back, lateral);
+    }
+    if (disp > peakDisp) peakDisp = disp;
+  }
+  if (scaleN === 0 || visibleCount === 0) return { cm: 0, confidence: 0.1 };
+  const scale = scaleSum / scaleN; // normalized units = limbLengthCm
+  const cm = Math.round((peakDisp / scale) * limbLengthCm);
+  const conf = Math.min(0.7, Math.max(0.25, visibleCount / samples.length * 0.7));
+  return { cm: Math.max(0, Math.min(limbLengthCm * 1.4, cm)), confidence: conf };
+}
 
 function YBalanceScreen({ existing, current, onSaved, onBack }: {
   existing?: ClinicalAssessment;
@@ -1420,6 +1743,8 @@ function YBalanceScreen({ existing, current, onSaved, onBack }: {
     posterolateral: existingY?.right?.posterolateral != null ? String(existingY.right.posterolateral) : "",
   }));
   const [accepted, setAccepted] = useState(false);
+  const [aiConfL, setAiConfL] = useState<Record<YbDirId, number>>({ anterior: 0, posteromedial: 0, posterolateral: 0 });
+  const [aiConfR, setAiConfR] = useState<Record<YbDirId, number>>({ anterior: 0, posteromedial: 0, posterolateral: 0 });
 
   const totalSteps = mode === "ai_vision" ? 2 : 2;
   const step = mode === null ? 1 : 2;
@@ -1490,18 +1815,31 @@ function YBalanceScreen({ existing, current, onSaved, onBack }: {
       {mode === "ai_vision" && (
         <AiVisionScan
           color={meta.color}
-          instructions="Side-on to your phone, mark a starting line. Stand on one leg and reach forward. AI will estimate your reach distance from your hip's lateral travel — you can refine the cm value below."
-          scanSeconds={6}
-          onComplete={(samples) => {
-            const avg = averagePose(samples);
-            if (avg) {
-              const lH = avg[23], rH = avg[24];
-              if (lH && rH) {
-                const dist = Math.abs(lH.x - rH.x);
-                const est = Math.round(dist * 200);
-                setLeft({ ...left, anterior: String(est) });
+          instructions={`Enter your limb length first (above), then stand 6 feet from your phone. Reach in each of the 6 directions as the on-screen prompt advances — about 8 seconds each. AI will estimate cm reach per direction; refine values below.`}
+          scanSeconds={48}
+          instructionSteps={YB_SCAN_STEPS.map((s) => `${s.label} — ${s.instruction}`)}
+          onComplete={(_, stepSamples) => {
+            const lenCm = parseFloat(limb);
+            if (!isFinite(lenCm) || lenCm <= 0) return;
+            const nextLeft = { ...left };
+            const nextRight = { ...right };
+            const nextConfL = { ...aiConfL };
+            const nextConfR = { ...aiConfR };
+            YB_SCAN_STEPS.forEach((stp, i) => {
+              const seg = stepSamples[i] ?? [];
+              const r = ybReachFromSamples(stp.side, stp.dir, seg, lenCm);
+              if (stp.side === "left") {
+                nextLeft[stp.dir] = String(r.cm);
+                nextConfL[stp.dir] = r.confidence;
+              } else {
+                nextRight[stp.dir] = String(r.cm);
+                nextConfR[stp.dir] = r.confidence;
               }
-            }
+            });
+            setLeft(nextLeft);
+            setRight(nextRight);
+            setAiConfL(nextConfL);
+            setAiConfR(nextConfR);
           }}
         />
       )}
@@ -1543,23 +1881,40 @@ function YBalanceScreen({ existing, current, onSaved, onBack }: {
                   )}
                 </div>
                 <div style={{ display: "grid", gap: 8 }}>
-                  {YB_DIRS.map((d) => (
-                    <div key={d.id} style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                      <label style={{ flex: 1, color: C.t2, fontSize: 12 }}>{d.label}</label>
-                      <input
-                        data-testid={`input-yb-${side}-${d.id}`}
-                        type="number" inputMode="decimal"
-                        value={vals[d.id]}
-                        onChange={(e) => setter({ ...vals, [d.id]: e.target.value })}
-                        placeholder="cm"
-                        style={{
-                          width: 100, background: C.ink3, border: `1px solid ${C.seam}`, color: C.t1,
-                          padding: "8px 10px", fontSize: 14, textAlign: "right",
-                          fontFamily: "'Rajdhani',sans-serif",
-                        }}
-                      />
+                  {YB_DIRS.map((d) => {
+                    const conf = (side === "left" ? aiConfL : aiConfR)[d.id];
+                    return (
+                    <div key={d.id} style={{ display: "grid", gap: 4 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        <label style={{ flex: 1, color: C.t2, fontSize: 12 }}>{d.label}</label>
+                        <input
+                          data-testid={`input-yb-${side}-${d.id}`}
+                          type="number" inputMode="decimal"
+                          value={vals[d.id]}
+                          onChange={(e) => setter({ ...vals, [d.id]: e.target.value })}
+                          placeholder="cm"
+                          style={{
+                            width: 100, background: C.ink3, border: `1px solid ${C.seam}`, color: C.t1,
+                            padding: "8px 10px", fontSize: 14, textAlign: "right",
+                            fontFamily: "'Rajdhani',sans-serif",
+                          }}
+                        />
+                      </div>
+                      {mode === "ai_vision" && conf > 0 && (
+                        <div data-testid={`bar-yb-confidence-${side}-${d.id}`} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <span style={{ fontSize: 9, fontWeight: 700, letterSpacing: 1.4, color: C.t4, textTransform: "uppercase" }}>
+                            AI conf
+                          </span>
+                          <div style={{ flex: 1, height: 3, background: C.ink3 }}>
+                            <div style={{ width: `${conf * 100}%`, height: "100%", background: meta.color }} />
+                          </div>
+                          <span style={{ fontSize: 9, fontWeight: 800, color: C.t3, minWidth: 28, textAlign: "right" }}>
+                            {Math.round(conf * 100)}%
+                          </span>
+                        </div>
+                      )}
                     </div>
-                  ))}
+                  );})}
                 </div>
               </div>
             );

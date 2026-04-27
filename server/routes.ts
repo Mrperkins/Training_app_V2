@@ -3619,19 +3619,30 @@ Use evidence-based exercise selection. Include compound movements first, then is
     notes: z.string().max(2000).optional().default(""),
   }).passthrough();
 
-  const FMS_PATTERNS = [
+  // Canonical FMS pattern IDs (used by current client); legacy display labels
+  // are still accepted so historic records and any older client builds keep
+  // working until the next breaking release.
+  const FMS_PATTERN_IDS = [
+    "deepSquat", "hurdleStep", "inlineLunge", "shoulderMobility",
+    "alr", "trunkPushup", "rotaryStability",
+  ] as const;
+  const FMS_LEGACY_LABELS = [
     "Deep Squat", "Hurdle Step", "Inline Lunge",
     "Shoulder Mobility", "Active Straight-Leg Raise",
     "Trunk Stability Push-up", "Rotary Stability",
   ] as const;
   const fmsScoreSchema = z.number().int().min(0).max(3);
+  const fmsConfSchema = z.number().min(0).max(1);
   const fmsResultSchema = z.object({
     scores: z.record(fmsScoreSchema).refine(
-      (v) => FMS_PATTERNS.every((p) => typeof v[p] === "number"),
+      (v) =>
+        FMS_PATTERN_IDS.every((p) => typeof v[p] === "number") ||
+        FMS_LEGACY_LABELS.every((p) => typeof v[p] === "number"),
       "All 7 FMS patterns must be scored",
     ),
     pain: z.record(z.boolean()),
     total: z.number().int().min(0).max(21).optional(),
+    aiConfidence: z.record(fmsConfSchema).optional(),
   }).passthrough();
 
   // Y-Balance numerics arrive as strings from numeric inputs (incl. ""). Coerce.

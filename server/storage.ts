@@ -517,6 +517,97 @@ export interface IStorage {
   backfillCoachPricing(): Promise<void>;
 }
 
+// Canonical, server-side derivation of contraindication tags + PARQ
+// disqualifier flag from a saved assessment. Client values are advisory; the
+// server is the single source of truth for risk/pathway logic.
+const ROM_NORMS_FOR_DERIVE: Record<string, number> = {
+  shoulderFlexL: 180, shoulderFlexR: 180,
+  shoulderAbdL: 180, shoulderAbdR: 180,
+  hipFlexL: 120, hipFlexR: 120,
+  ankleDorsiL: 20, ankleDorsiR: 20,
+};
+function deriveAssessmentDerived(
+  type: string,
+  resultJson: unknown,
+): { tags: string[]; hasDisqualifier: boolean } {
+  const tags: string[] = [];
+  let hasDisqualifier = false;
+  const r = (resultJson ?? {}) as Record<string, unknown>;
+  switch (type) {
+    case "parq_plus": {
+      const answers = (r.answers ?? {}) as Record<string, unknown>;
+      const flagged = Object.values(answers).filter((v) => v === "yes");
+      if (flagged.length > 0) {
+        tags.push("medical-clearance-required");
+        hasDisqualifier = true;
+      }
+      break;
+    }
+    case "nasm_opt": {
+      const map: Record<string, string> = {
+        feetTurnOut: "ankle-mobility-deficit",
+        kneesMoveInward: "knee-valgus",
+        excessiveForwardLean: "ankle-mobility-deficit",
+        lowBackArches: "anterior-pelvic-tilt",
+        armsFallForward: "thoracic-mobility-deficit",
+        shouldersElevate: "upper-trap-overactive",
+        headForward: "cervical-forward-head",
+        asymmetricalShift: "lateral-asymmetry",
+      };
+      for (const [k, tag] of Object.entries(map)) {
+        if (r[k] === true && !tags.includes(tag)) tags.push(tag);
+      }
+      break;
+    }
+    case "fms": {
+      const scores = (r.scores ?? {}) as Record<string, unknown>;
+      const pain = (r.pain ?? {}) as Record<string, unknown>;
+      let anyZero = false;
+      let anyPain = false;
+      for (const [k, v] of Object.entries(scores)) {
+        if (v === 0) { anyZero = true; tags.push(`fms-zero-${k}`); }
+      }
+      for (const [k, v] of Object.entries(pain)) {
+        if (v === true) { anyPain = true; tags.push(`fms-pain-${k}`); }
+      }
+      const numeric = Object.values(scores).filter((v): v is number => typeof v === "number");
+      if (numeric.length > 0 && Math.max(...numeric) - Math.min(...numeric) >= 2) {
+        tags.push("unilateral-bias");
+      }
+      if (anyZero || anyPain) tags.push("medical-clearance-needed");
+      break;
+    }
+    case "y_balance": {
+      const comp = (r.composite ?? {}) as Record<string, unknown>;
+      const cl = comp.left;
+      const cr = comp.right;
+      if (typeof cl === "number" && cl > 0 && cl < 94) tags.push("stability-deficit-left");
+      if (typeof cr === "number" && cr > 0 && cr < 94) tags.push("stability-deficit-right");
+      const asym = r.asymmetryCm;
+      if (typeof asym === "number" && asym > 4) tags.push("y-balance-asymmetry");
+      break;
+    }
+    case "rom": {
+      const values = (r.values ?? {}) as Record<string, unknown>;
+      for (const [j, v] of Object.entries(values)) {
+        const norm = ROM_NORMS_FOR_DERIVE[j];
+        if (typeof v === "number" && norm && v < norm * 0.7) {
+          tags.push(`rom-deficit-${j}`);
+        }
+      }
+      break;
+    }
+    case "adaptive": {
+      const cls = r.classification;
+      if (typeof cls === "string" && cls && cls !== "none") {
+        tags.push(`adaptive-${cls}`);
+      }
+      break;
+    }
+  }
+  return { tags, hasDisqualifier };
+}
+
 export class DatabaseStorage implements IStorage {
   async getExercises(): Promise<Exercise[]> {
     return db.select().from(exercises);
@@ -1764,6 +1855,13 @@ export class DatabaseStorage implements IStorage {
   }
 
   async upsertClinicalAssessment(data: InsertClinicalAssessment): Promise<ClinicalAssessment> {
+    const derived = deriveAssessmentDerived(data.assessmentType, data.resultJson);
+    const dataWithCanonicalTags: InsertClinicalAssessment = {
+      ...data,
+      contraindications: derived.tags,
+      hasDisqualifier: data.assessmentType === "parq_plus" ? derived.hasDisqualifier : (data.hasDisqualifier ?? false),
+    };
+    data = dataWithCanonicalTags;
     const existing = await this.getClinicalAssessment(data.userId, data.assessmentType);
     if (existing) {
       return await db.transaction(async (tx) => {
