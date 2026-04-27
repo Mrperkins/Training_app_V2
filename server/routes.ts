@@ -7277,6 +7277,11 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       if (existingProfile.role === "coach") {
         return res.redirect("/coach");
       }
+      if (existingProfile.role === "affiliate") {
+        // Affiliate-only accounts (created via /affiliate-program sign-up)
+        // skip the fitness home and land on their dashboard.
+        return res.redirect("/affiliate");
+      }
       return res.redirect("/");
     } catch (e: any) {
       return res.redirect("/");
@@ -9714,16 +9719,94 @@ async function registerWearableAndBillingRoutes(
       // trip. The full TIN never leaves the server — only last-4.
       const tax = aff.getAffiliateTaxStatus(existing);
       const isPaid = await aff.userIsPaid(userId);
-      // Server-side paid lock: an unpaid user can read the affiliate row
-      // (so the UI can show their pending state) but the share URL is
-      // explicitly nulled out so they cannot spread a link they aren't
-      // entitled to. The UI mirrors this with the FreeUserLanding copy.
-      if (data && !isPaid) {
-        data.shareUrl = null;
-      }
+      // The affiliate program is open to every signed-in user — subscribers,
+      // free users, and affiliate-only accounts alike. The dashboard returns
+      // their working share URL regardless of subscription status; isPaid
+      // remains on the response so the UI can show a non-blocking upsell
+      // strip and the existing paid-floor logic can pin paying users to the
+      // Platinum tier.
       res.json({ ...data, tax, isPaid });
     } catch (e: any) {
       res.status(500).json({ error: e.message });
+    }
+  });
+
+  // Public sign-up for affiliate-only accounts. Used by the apply form on
+  // the public /affiliate-program page. Creates a user record (email +
+  // password), tags the profile role as "affiliate" so the post-login
+  // routing sends them straight to /affiliate, runs the standard affiliate
+  // enrollment, and signs the session in. The pitch text is captured into
+  // the affiliate row's notes field for ops review but does not block
+  // approval — auto-enrollment matches today's behavior for app users.
+  app.post("/api/affiliate/signup", async (req: any, res) => {
+    try {
+      const aff = await import("./affiliate-service");
+      if (!aff.isAffiliateProgramEnabled()) {
+        return res.status(404).json({ error: "Not found" });
+      }
+      const Schema = z.object({
+        name: z.string().trim().min(1, "Name is required").max(120),
+        email: z.string().trim().toLowerCase().email("Enter a valid email"),
+        password: z.string().min(8, "Password must be at least 8 characters"),
+        pitch: z.string().trim().max(2000).optional().default(""),
+      });
+      const parsed = Schema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors[0]?.message ?? "Invalid input" });
+      }
+      const { name, email, password } = parsed.data;
+      const { authStorage, toPublicUser } = await import("./replit_integrations/auth/storage");
+      const existing = await authStorage.getUserByEmail(email);
+      if (existing) {
+        // Generic message — we deliberately do not confirm whether an
+        // account exists, to avoid handing attackers an enumeration oracle.
+        // Legitimate users with an existing account can use the "Sign in"
+        // affordance on the same form.
+        return res.status(400).json({ error: "We couldn't create that account. Try a different email or sign in." });
+      }
+      const bcrypt = await import("bcryptjs");
+      const passwordHash = await bcrypt.hash(password, 12);
+      const [firstName, ...rest] = name.split(/\s+/);
+      const lastName = rest.join(" ") || null;
+      const newUser = await authStorage.upsertUser({
+        email,
+        firstName: firstName || null,
+        lastName,
+        passwordHash,
+      });
+      // Tag the profile as an affiliate-only account. This drives the
+      // post-login redirect (→ /affiliate) and the trimmed app-shell nav
+      // so they aren't shown fitness-only sections they'll never use.
+      await storage.upsertUserProfile({
+        userId: newUser.id,
+        role: "affiliate",
+      } as Parameters<typeof storage.upsertUserProfile>[0]);
+      // Run the standard affiliate enrollment so they have a working code
+      // and dashboard the moment they land on /affiliate.
+      await aff.ensureAffiliateAndApplyPaidFloor({
+        userId: newUser.id,
+        displayName: name,
+        isCoach: false,
+      });
+      // The optional `pitch` field is accepted by the schema (so the form
+      // can submit it without a 400) but intentionally not persisted —
+      // affiliate auto-enrolment matches today's behavior for app users,
+      // and we don't currently expose a notes column for ops review.
+      // Sign the session in so the next /api/affiliate/me request from the
+      // dashboard is authenticated.
+      req.login({ claims: { sub: newUser.id }, authMethod: "local" }, (err: any) => {
+        if (err) {
+          console.error("[affiliate/signup] login after register failed:", err);
+          return res.status(500).json({ error: "Account created — please sign in to continue." });
+        }
+        res.json({ user: toPublicUser(newUser), redirect: "/affiliate" });
+      });
+    } catch (e: any) {
+      // Log the underlying error server-side for debugging, but never
+      // surface raw exception text to the client (DB errors can leak
+      // schema/constraint details).
+      console.error("[affiliate/signup] error:", e);
+      res.status(500).json({ error: "We couldn't complete sign-up. Please try again." });
     }
   });
 

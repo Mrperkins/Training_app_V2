@@ -6,6 +6,25 @@ import { C, Ic, Label, tint } from "@/lib/volt";
 export type NavItem = { label: string; href: string; icon: string; color?: string };
 export type NavGroup = { title: string; items: NavItem[] };
 
+// Trimmed side-menu for affiliate-only accounts (no fitness app access).
+// They land on /affiliate after sign-up/login and only need the surfaces
+// that are useful to a non-athlete partner.
+export const AFFILIATE_NAV_GROUPS: NavGroup[] = [
+  {
+    title: "Earn",
+    items: [
+      { label: "Affiliate Dashboard", href: "/affiliate", icon: "trophy", color: C.volt },
+    ],
+  },
+  {
+    title: "Account",
+    items: [
+      { label: "Profile", href: "/profile", icon: "person" },
+      { label: "Pricing", href: "/pricing", icon: "bolt" },
+    ],
+  },
+];
+
 export const ATHLETE_NAV_GROUPS: NavGroup[] = [
   {
     title: "Train",

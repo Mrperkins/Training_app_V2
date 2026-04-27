@@ -38,10 +38,46 @@ const CHEVL = "M15 18l-6-6 6-6";
 
 export default function AffiliateProgramPage() {
   const [, setLocation] = useLocation();
-  const [affName, setAffName]   = useState("");
-  const [affEmail, setAffEmail] = useState("");
-  const [affHow, setAffHow]     = useState("");
-  const [affDone, setAffDone]   = useState(false);
+  const [affName, setAffName]       = useState("");
+  const [affEmail, setAffEmail]     = useState("");
+  const [affPassword, setAffPassword] = useState("");
+  const [affHow, setAffHow]         = useState("");
+  const [affDone, setAffDone]       = useState(false);
+  const [affBusy, setAffBusy]       = useState(false);
+  const [affError, setAffError]     = useState<string | null>(null);
+
+  const submitAffiliateSignup = async () => {
+    setAffError(null);
+    if (!affName.trim()) { setAffError("Please enter your name."); return; }
+    if (!affEmail.trim()) { setAffError("Please enter your email."); return; }
+    if (affPassword.length < 8) { setAffError("Password must be at least 8 characters."); return; }
+    setAffBusy(true);
+    try {
+      const res = await fetch("/api/affiliate/signup", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: affName.trim(),
+          email: affEmail.trim(),
+          password: affPassword,
+          pitch: affHow.trim(),
+        }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        setAffError(body?.error || "Sign-up failed. Please try again.");
+        setAffBusy(false);
+        return;
+      }
+      setAffDone(true);
+      // Brief confirmation moment, then drop them straight into their dashboard.
+      setTimeout(() => setLocation("/affiliate"), 900);
+    } catch (e: any) {
+      setAffError(e?.message || "Sign-up failed. Please try again.");
+      setAffBusy(false);
+    }
+  };
 
   useEffect(() => {
     document.title = "Affiliate Program — VOLT AI";
@@ -275,9 +311,9 @@ export default function AffiliateProgramPage() {
               <div style={{ padding: "30px 26px" }}>
                 {!affDone ? (
                   <>
-                    <div style={{ color: "#C8FF00", fontSize: 9.5, fontWeight: 700, letterSpacing: 2.5, textTransform: "uppercase", marginBottom: 5 }}>Apply Now</div>
+                    <div style={{ color: "#C8FF00", fontSize: 9.5, fontWeight: 700, letterSpacing: 2.5, textTransform: "uppercase", marginBottom: 5 }}>Create your affiliate account</div>
                     <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 24, fontWeight: 700, color: "#fff", lineHeight: 1, marginBottom: 5 }}>Free to join. Paid monthly.</div>
-                    <div style={{ color: "rgba(255,255,255,0.3)", fontSize: 13, marginBottom: 20 }}>Approval within 24 hours. Affiliate link delivered immediately on approval.</div>
+                    <div style={{ color: "rgba(255,255,255,0.3)", fontSize: 13, marginBottom: 20 }}>Your dashboard, share link, and payout setup are ready the moment you submit.</div>
                     <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 14 }}>
                       <input
                         data-testid="input-aff-name"
@@ -292,43 +328,93 @@ export default function AffiliateProgramPage() {
                         placeholder="Email address"
                         value={affEmail}
                         onChange={e => setAffEmail(e.target.value)}
+                        autoComplete="email"
+                        style={{ width: "100%", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.09)", borderRadius: 7, padding: "12px 14px", color: "#fff", fontSize: 13, outline: "none" }}
+                      />
+                      <input
+                        data-testid="input-aff-password"
+                        type="password"
+                        placeholder="Choose a password (8+ characters)"
+                        value={affPassword}
+                        onChange={e => setAffPassword(e.target.value)}
+                        autoComplete="new-password"
                         style={{ width: "100%", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.09)", borderRadius: 7, padding: "12px 14px", color: "#fff", fontSize: 13, outline: "none" }}
                       />
                       <textarea
                         data-testid="input-aff-how"
-                        placeholder="How will you promote VOLT? Social media, podcast, personal training clients, email list..."
+                        placeholder="How will you promote VOLT? Social media, podcast, personal training clients, email list... (optional)"
                         rows={4}
                         value={affHow}
                         onChange={e => setAffHow(e.target.value)}
                         style={{ width: "100%", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.09)", borderRadius: 7, padding: "12px 14px", color: "#fff", fontSize: 13, outline: "none", resize: "none" }}
                       />
                     </div>
+                    {affError && (
+                      <div
+                        data-testid="text-aff-error"
+                        style={{
+                          background: "rgba(255,77,77,0.08)",
+                          border: "1px solid rgba(255,77,77,0.28)",
+                          borderRadius: 7,
+                          padding: "10px 12px",
+                          color: "#FF8A8A",
+                          fontSize: 12.5,
+                          marginBottom: 12,
+                        }}
+                      >
+                        {affError}
+                      </div>
+                    )}
                     <button
                       data-testid="button-aff-submit"
                       className="avb"
-                      onClick={() => affName && affEmail && setAffDone(true)}
-                      style={{ width: "100%", background: "#C8FF00", border: "none", borderRadius: 7, padding: "13px 0", color: "#000", fontFamily: "'Rajdhani',sans-serif", fontSize: 13, fontWeight: 700, letterSpacing: 1.5, marginBottom: 10 }}
+                      disabled={affBusy}
+                      onClick={submitAffiliateSignup}
+                      style={{
+                        width: "100%",
+                        background: affBusy ? "rgba(200,255,0,0.5)" : "#C8FF00",
+                        border: "none",
+                        borderRadius: 7,
+                        padding: "13px 0",
+                        color: "#000",
+                        fontFamily: "'Rajdhani',sans-serif",
+                        fontSize: 13,
+                        fontWeight: 700,
+                        letterSpacing: 1.5,
+                        marginBottom: 10,
+                        cursor: affBusy ? "not-allowed" : "pointer",
+                      }}
                     >
-                      SUBMIT APPLICATION
+                      {affBusy ? "CREATING ACCOUNT…" : "CREATE AFFILIATE ACCOUNT"}
                     </button>
-                    <div style={{ color: "rgba(255,255,255,0.18)", fontSize: 11, textAlign: "center" }}>Free · Stripe payouts on the 1st · Zero minimums</div>
+                    <div style={{ color: "rgba(255,255,255,0.32)", fontSize: 11, textAlign: "center" }}>
+                      Already have an account?{" "}
+                      <span
+                        data-testid="link-aff-existing-login"
+                        onClick={() => setLocation("/login-choice")}
+                        style={{ color: "#C8FF00", cursor: "pointer", textDecoration: "underline" }}
+                      >
+                        Sign in
+                      </span>{" "}
+                      — the affiliate dashboard is open to every member.
+                    </div>
                   </>
                 ) : (
-                  <div style={{ textAlign: "center", padding: "16px 0" }}>
+                  <div style={{ textAlign: "center", padding: "16px 0" }} data-testid="card-aff-success">
                     <div style={{ width: 52, height: 52, borderRadius: "50%", background: "rgba(0,232,122,0.09)", border: "2px solid rgba(0,232,122,0.22)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 16px" }}>
                       <Ic d={CHK} w={22} h={22} col="#00E87A" sw={2.5} />
                     </div>
-                    <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 24, fontWeight: 700, color: "#fff", marginBottom: 8 }}>Application Submitted</div>
+                    <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 24, fontWeight: 700, color: "#fff", marginBottom: 8 }}>You're in.</div>
                     <div style={{ color: "rgba(255,255,255,0.36)", fontSize: 14, lineHeight: 1.6, marginBottom: 20 }}>
-                      Your link will be sent to <strong style={{ color: "#fff" }}>{affEmail}</strong> within 24 hours.
+                      Opening your dashboard for <strong style={{ color: "#fff" }}>{affEmail}</strong>…
                     </div>
                     <button
-                      data-testid="button-aff-create-account"
+                      data-testid="button-aff-go-to-dashboard"
                       className="avb"
-                      onClick={() => setLocation("/login-choice")}
+                      onClick={() => setLocation("/affiliate")}
                       style={{ background: "#C8FF00", border: "none", borderRadius: 7, padding: "12px 24px", color: "#000", fontFamily: "'Rajdhani',sans-serif", fontSize: 13, fontWeight: 700, letterSpacing: 1.5 }}
                     >
-                      CREATE YOUR ACCOUNT
+                      OPEN DASHBOARD
                     </button>
                   </div>
                 )}

@@ -259,9 +259,37 @@ const TABS: { id: TabId; label: string; icon: string }[] = [
   { id: "resources",   label: "Resources",      icon: "pencil" },
 ];
 
+// Local-storage keys for the "Get set up" onboarding checklist. Step 1
+// (copy link) is the only step we track client-side — steps 2 and 3 are
+// derived from server state (a.payoutsEnabled, data.tax.cleared).
+const LS_COPIED_LINK = "volt_aff_copied_link";
+const LS_UPSELL_DISMISSED = "volt_aff_upsell_dismissed";
+const LS_CHECKLIST_DISMISSED = "volt_aff_checklist_dismissed";
+
 export default function AffiliatePage() {
   const dashQuery = useQuery<DashboardData>({ queryKey: ["/api/affiliate/me"], retry: false });
   const [tab, setTab] = useState<TabId>("overview");
+  const [linkCopied, setLinkCopied] = useState<boolean>(() => {
+    try { return localStorage.getItem(LS_COPIED_LINK) === "1"; } catch { return false; }
+  });
+  const [upsellHidden, setUpsellHidden] = useState<boolean>(() => {
+    try { return localStorage.getItem(LS_UPSELL_DISMISSED) === "1"; } catch { return false; }
+  });
+  const [checklistDismissed, setChecklistDismissed] = useState<boolean>(() => {
+    try { return localStorage.getItem(LS_CHECKLIST_DISMISSED) === "1"; } catch { return false; }
+  });
+  const markLinkCopied = useCallback(() => {
+    setLinkCopied(true);
+    try { localStorage.setItem(LS_COPIED_LINK, "1"); } catch {}
+  }, []);
+  const dismissUpsell = useCallback(() => {
+    setUpsellHidden(true);
+    try { localStorage.setItem(LS_UPSELL_DISMISSED, "1"); } catch {}
+  }, []);
+  const dismissChecklist = useCallback(() => {
+    setChecklistDismissed(true);
+    try { localStorage.setItem(LS_CHECKLIST_DISMISSED, "1"); } catch {}
+  }, []);
   // When the user clicks a commission row in the Activity feed we both
   // switch tabs *and* hand the row id over so CommissionsTab can scroll
   // to and pre-select it. Cleared after consumption.
@@ -333,21 +361,37 @@ export default function AffiliatePage() {
   }
   const a = data.affiliate;
   const tm = tierMeta(a.tier);
+  // The share URL is always available now — non-subscribers spread the same
+  // link as subscribers, just at the lower default tier (paying users get
+  // bumped to Platinum 50% by the server's paid-floor logic).
   const shareUrl = data.shareUrl
     ? (data.shareUrl.startsWith("http") ? data.shareUrl : `${window.location.origin}${data.shareUrl}`)
     : `${window.location.origin}/r/${a.code}`;
   const isPaid = data.isPaid === true;
-
-  // Free users → subscription-gated pitch. No live link until they upgrade.
-  if (!isPaid) {
-    return <FreeUserLanding tm={tm} currentTier={a.tier} />;
-  }
+  const taxCleared = data.tax?.cleared === true;
+  // If a returning user has already cleared payouts + tax (the only steps
+  // that gate getting paid), treat the link-copy step as complete too — we
+  // don't want them stranded at "2/3" forever just because the localStorage
+  // flag predates this release.
+  const linkStepDone = linkCopied || (a.payoutsEnabled && taxCleared);
+  const showChecklist = !checklistDismissed && (!linkStepDone || !a.payoutsEnabled || !taxCleared);
+  const showUpsell = !isPaid && !upsellHidden;
 
   return (
     <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, paddingBottom: 96 }} data-testid="page-affiliate">
       <div style={{ maxWidth: 1100, margin: "0 auto", padding: "20px 16px 0" }}>
+        {showUpsell && <UpsellStrip onDismiss={dismissUpsell} />}
         <Header a={a} tm={tm} isPaid={isPaid} />
-        <ShareCard shareUrl={shareUrl} code={a.code} tm={tm} a={a} />
+        <ShareCard shareUrl={shareUrl} code={a.code} tm={tm} a={a} onCopied={markLinkCopied} />
+        {showChecklist && (
+          <GetSetUpChecklist
+            linkCopied={linkCopied}
+            payoutsConnected={a.payoutsEnabled}
+            taxCleared={taxCleared}
+            onGoToPayouts={() => setTab("payouts")}
+            onDismiss={dismissChecklist}
+          />
+        )}
         <TabNav active={tab} onChange={setTab} />
         <div style={{ marginTop: 12 }}>
           {tab === "overview"    && <OverviewTab data={data} a={a} tm={tm} isPaid={isPaid} />}
@@ -364,822 +408,184 @@ export default function AffiliatePage() {
   );
 }
 
-// ── Free-user landing (subscription-gated pitch) ──────────────────────────────
-// Mobile-first marketing surface for users who haven't yet upgraded. Mirrors
-// the polished pitch design while keeping all real wiring (current tier from
-// `tm`, CTAs into /pricing and /affiliate-program). All custom CSS is scoped
-// under `.aff-pitch` so the slider thumb / keyframes don't leak into the
-// rest of the app.
-const FREE_PITCH_PALETTE = {
-  bg: "#090909",
-  card: "#111",
-  card2: "#161616",
-  border: "#1e1e1e",
-  border2: "#262626",
-  volt: "#C8FF00",
-  white: "#fff",
-  off: "#ccc",
-  muted: "#444",
-  soft: "#666",
-  red: "#FF453A",
-  orange: "#FF9F0A",
-  blue: "#0A84FF",
-  green: "#30D158",
-  purple: "#BF5AF2",
-  gold: "#FFD60A",
-  silver: "#C0C0C0",
-  bronze: "#CD7F32",
-  disp: "'Bebas Neue','Anton',sans-serif",
-  sans: "'DM Sans','Helvetica Neue',sans-serif",
-} as const;
-
-function tierAccent(t: string): string {
-  const D = FREE_PITCH_PALETTE;
-  if (t === "platinum" || t === "gold") return D.gold;
-  if (t === "silver") return D.silver;
-  return D.bronze;
-}
-
-function FreeUserLanding({ tm, currentTier }: { tm: ReturnType<typeof tierMeta>; currentTier: string }) {
-  const D = FREE_PITCH_PALETTE;
-  const accent = tierAccent(currentTier);
+// ── Subscribe upsell strip (non-blocking, dismissible) ────────────────────────
+// Shown to non-subscribers above the dashboard header. Pitches the Platinum
+// 50% rate they unlock by subscribing — but the dashboard underneath is
+// fully usable either way.
+function UpsellStrip({ onDismiss }: { onDismiss: () => void }) {
   return (
     <div
-      className="aff-pitch"
-      data-testid="page-affiliate-free"
+      data-testid="strip-upsell-platinum"
       style={{
-        background: D.bg,
-        color: D.white,
-        fontFamily: D.sans,
-        minHeight: "100vh",
-        paddingBottom: 32,
+        marginBottom: 12,
+        padding: "10px 12px",
+        background: tint(C.volt, 8),
+        border: `1px solid ${tint(C.volt, 22)}`,
+        borderRadius: 10,
+        display: "flex",
+        alignItems: "center",
+        gap: 10,
       }}
     >
-      <style>{`
-        .aff-pitch .hscroll{display:flex;gap:10px;overflow-x:auto;padding-bottom:2px;-webkit-overflow-scrolling:touch;}
-        .aff-pitch .hscroll::-webkit-scrollbar{display:none;}
-        .aff-pitch input[type=range].aff-slider{
-          -webkit-appearance:none;appearance:none;background:transparent;outline:none;cursor:pointer;
-        }
-        .aff-pitch input[type=range].aff-slider::-webkit-slider-thumb{
-          -webkit-appearance:none;appearance:none;width:20px;height:20px;border-radius:50%;
-          background:${D.volt};border:2px solid ${D.bg};cursor:pointer;
-          box-shadow:0 0 10px ${D.volt}80;
-        }
-        .aff-pitch input[type=range].aff-slider::-moz-range-thumb{
-          width:20px;height:20px;border-radius:50%;border:2px solid ${D.bg};background:${D.volt};
-          box-shadow:0 0 10px ${D.volt}80;cursor:pointer;
-        }
-        @keyframes aff-glow{0%,100%{box-shadow:0 4px 22px ${D.volt}32;}50%{box-shadow:0 4px 32px ${D.volt}62;}}
-        @keyframes aff-pulse{0%,100%{opacity:1;}50%{opacity:.4;}}
-      `}</style>
-
-      <div className="max-w-lg mx-auto" style={{ position: "relative" }}>
-        {/* ══ HERO ═══════════════════════════════════════════════ */}
-        <div style={{ position: "relative", overflow: "hidden" }}>
-          <div
-            style={{
-              position: "absolute",
-              inset: 0,
-              background: `
-                radial-gradient(ellipse at 15% 0%, #1c1600 0%, transparent 55%),
-                radial-gradient(ellipse at 90% 70%, #120e00 0%, transparent 50%),
-                linear-gradient(170deg, #141000 0%, #090909 100%)
-              `,
-            }}
-          />
-          <svg
-            style={{ position: "absolute", inset: 0, opacity: 0.05 }}
-            width="100%" height="100%" viewBox="0 0 430 300" preserveAspectRatio="none"
-          >
-            {Array.from({ length: 16 }).map((_, i) => (
-              <line key={i} x1={i * 34 - 180} y1={0} x2={i * 34 + 200} y2={300}
-                stroke={D.volt} strokeWidth={0.8} />
-            ))}
-          </svg>
-          <svg
-            style={{ position: "absolute", right: -10, top: 30, opacity: 0.05 }}
-            width={220} height={220} viewBox="0 0 24 24"
-          >
-            <path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"
-              fill="none" stroke={D.volt} strokeWidth={1.5} strokeLinecap="round" />
-          </svg>
-          <div
-            style={{
-              position: "absolute", left: 0, top: 0, bottom: 0, width: 3,
-              background: `linear-gradient(180deg,transparent,${D.volt},transparent)`,
-            }}
-          />
-
-          <div style={{ position: "relative", padding: "32px 20px 28px" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
-              <div
-                style={{
-                  width: 28, height: 28, borderRadius: 8,
-                  background: `${D.volt}18`, border: `1px solid ${D.volt}30`,
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                }}
-              >
-                <svg width={13} height={13} viewBox="0 0 24 24" fill="none"
-                  stroke={D.volt} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
-                </svg>
-              </div>
-              <span
-                style={{
-                  fontSize: 10, fontWeight: 700, color: D.muted,
-                  textTransform: "uppercase", letterSpacing: 1.6,
-                }}
-              >
-                VOLT Partner Network
-              </span>
-            </div>
-
-            <div style={{ fontFamily: D.disp, fontSize: 52, color: D.white, letterSpacing: 1.5, lineHeight: 0.88 }}>
-              GET PAID
-            </div>
-            <h1
-              data-testid="text-affiliate-title"
-              style={{
-                fontFamily: D.disp, fontSize: 52, color: D.volt,
-                letterSpacing: 1.5, lineHeight: 0.88, marginBottom: 14,
-                fontWeight: 400,
-              }}
-            >
-              FOR LIFE.
-            </h1>
-
-            <div style={{ fontSize: 14, color: D.off, lineHeight: 1.65, marginBottom: 22, maxWidth: 340 }}>
-              Earn <span style={{ color: D.volt, fontWeight: 700 }}>50% recurring commission</span> on every
-              referral — every month, for as long as they stay subscribed.
-              No cap. No expiry.
-            </div>
-
-            <div
-              data-testid="banner-tier-locked"
-              style={{
-                background: "rgba(0,0,0,.55)", backdropFilter: "blur(10px)",
-                border: `1px solid ${D.border2}`, borderRadius: 14,
-                padding: "12px 16px",
-                display: "flex", alignItems: "center", gap: 12,
-              }}
-            >
-              <div
-                style={{
-                  width: 8, height: 8, borderRadius: "50%", background: accent,
-                  animation: "aff-pulse 2s infinite", flexShrink: 0,
-                }}
-              />
-              <div style={{ flex: 1 }}>
-                <span
-                  data-testid="text-affiliate-tier"
-                  style={{ fontSize: 12, fontWeight: 700, color: accent }}
-                >
-                  {tm.label}
-                </span>
-                <span style={{ fontSize: 12, color: D.muted }}> · Link locked until subscribed</span>
-              </div>
-              <Link
-                href="/pricing"
-                data-testid="button-hero-unlock"
-                style={{
-                  background: D.volt, border: "none", borderRadius: 9,
-                  padding: "7px 14px", cursor: "pointer", textDecoration: "none",
-                  fontFamily: D.disp, fontSize: 14, letterSpacing: 1, color: D.bg,
-                  animation: "aff-glow 2.5s ease-in-out infinite",
-                  display: "inline-block",
-                }}
-              >
-                UNLOCK →
-              </Link>
-            </div>
-          </div>
-        </div>
-
-        <div style={{ padding: "20px 20px 0" }}>
-          {/* ══ EARNINGS CALCULATOR ════════════════════════════ */}
-          <div style={{ fontFamily: D.disp, fontSize: 22, letterSpacing: 1, marginBottom: 12 }}>
-            EARNINGS POTENTIAL
-          </div>
-          <Calculator />
-
-          {/* ══ KEY STATS ══════════════════════════════════════ */}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 20 }}>
-            <PitchStatCard
-              label="Commission Rate"
-              value="50%"
-              sub="recurring per paid month"
-              note="Forever, not a one-time fee"
-              color={D.volt}
-              icon="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"
-              testId="stat-commission"
-            />
-            <PitchStatCard
-              label="Cookie Window"
-              value="60d"
-              sub="first-touch attribution"
-              note="Last click wins"
-              color={D.blue}
-              icon="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z M12 6v6l4 2"
-              testId="stat-cookie"
-            />
-            <PitchStatCard
-              label="Sub-Affiliate"
-              value="+5%"
-              sub="override on referrals"
-              note="You earn when they earn"
-              color={D.purple}
-              icon="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2 M9 7a4 4 0 1 0 8 0 4 4 0 0 0-8 0 M23 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75"
-              testId="stat-override"
-            />
-            <PitchStatCard
-              label="Lifetime Bonus"
-              value="$50"
-              sub="per lifetime-plan referral"
-              note="One-time flat bonus"
-              color={D.gold}
-              icon="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"
-              testId="stat-lifetime"
-            />
-          </div>
-
-          {/* ══ TIER SYSTEM ════════════════════════════════════ */}
-          <div style={{ fontFamily: D.disp, fontSize: 22, letterSpacing: 1, marginBottom: 12 }}>
-            PARTNER TIERS
-          </div>
-          <div className="hscroll" style={{ marginBottom: 12 }}>
-            <PitchTierCard
-              name="BRONZE" color={D.bronze} commission="50%" minRefs={0}
-              perks={["Affiliate link", "QR code", "Basic dashboard", "Monthly payouts"]}
-              current={currentTier === "bronze"} locked={false}
-              testId="tier-bronze"
-            />
-            <PitchTierCard
-              name="SILVER" color={D.silver} commission="50%" minRefs={10}
-              perks={["Everything in Bronze", "Priority support", "Custom landing page", "Bi-weekly payouts"]}
-              current={currentTier === "silver"} locked={currentTier !== "silver" && currentTier !== "gold" && currentTier !== "platinum"}
-              testId="tier-silver"
-            />
-            <PitchTierCard
-              name="GOLD" color={D.gold} commission="50%" minRefs={50}
-              perks={["Everything in Silver", "Co-branded assets", "Dedicated partner rep", "Weekly payouts"]}
-              current={currentTier === "gold" || currentTier === "platinum"}
-              locked={currentTier !== "gold" && currentTier !== "platinum"}
-              testId="tier-gold"
-            />
-          </div>
-          <div
-            style={{
-              background: D.card2, border: `1px solid ${D.border}`,
-              borderRadius: 12, padding: "10px 14px", marginBottom: 20,
-              display: "flex", alignItems: "center", gap: 10,
-            }}
-          >
-            <svg width={14} height={14} viewBox="0 0 24 24" fill="none"
-              stroke={D.muted} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="12" cy="12" r="10" />
-              <path d="M12 16v-4M12 8h.01" />
-            </svg>
-            <span style={{ fontSize: 11, color: D.muted }}>
-              Tiers unlock automatically when referral thresholds are met.
-            </span>
-          </div>
-
-          {/* ══ LOCKED SHARE LINK ══════════════════════════════ */}
-          <div style={{ fontFamily: D.disp, fontSize: 22, letterSpacing: 1, marginBottom: 12 }}>
-            YOUR LINK
-          </div>
-          <div
-            style={{
-              background: D.card, border: `1px solid ${D.border}`,
-              borderRadius: 18, padding: 20, marginBottom: 20,
-              position: "relative", overflow: "hidden",
-            }}
-            data-testid="card-locked-link"
-          >
-            <div
-              style={{
-                position: "absolute", inset: 0,
-                background: "rgba(9,9,9,.75)", backdropFilter: "blur(3px)",
-                borderRadius: 18, zIndex: 2,
-                display: "flex", flexDirection: "column",
-                alignItems: "center", justifyContent: "center", gap: 12,
-                padding: 16, textAlign: "center",
-              }}
-            >
-              <div
-                style={{
-                  width: 52, height: 52, borderRadius: 16,
-                  background: `${D.volt}14`, border: `1px solid ${D.volt}30`,
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                }}
-              >
-                <svg width={22} height={22} viewBox="0 0 24 24" fill="none"
-                  stroke={D.volt} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="3" y="11" width="18" height="11" rx="2" />
-                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                </svg>
-              </div>
-              <div>
-                <div style={{ fontFamily: D.disp, fontSize: 18, color: D.white, letterSpacing: 1, marginBottom: 4 }}>
-                  Link Locked
-                </div>
-                <div style={{ fontSize: 12, color: D.muted }}>
-                  Subscribe to activate your affiliate link
-                </div>
-              </div>
-              <Link
-                href="/pricing"
-                data-testid="button-upgrade-pricing"
-                style={{
-                  background: D.volt, border: "none", borderRadius: 12,
-                  padding: "12px 28px", cursor: "pointer", textDecoration: "none",
-                  fontFamily: D.disp, fontSize: 18, letterSpacing: 1.5, color: D.bg,
-                  animation: "aff-glow 2.5s ease-in-out infinite",
-                  display: "inline-block",
-                }}
-              >
-                SUBSCRIBE TO UNLOCK →
-              </Link>
-              <Link
-                href="/affiliate-program"
-                data-testid="link-program-details"
-                style={{
-                  background: "transparent", border: `1px solid ${D.border2}`,
-                  borderRadius: 10, padding: "8px 20px", cursor: "pointer",
-                  fontSize: 12, fontWeight: 700, color: D.muted, textDecoration: "none",
-                  display: "inline-block",
-                }}
-              >
-                See full program terms
-              </Link>
-            </div>
-
-            {/* Blurred preview of what they'll unlock */}
-            <div style={{ filter: "blur(4px)", pointerEvents: "none" }} aria-hidden="true">
-              <div style={{ fontSize: 9, fontWeight: 700, color: D.muted, textTransform: "uppercase", letterSpacing: 1, marginBottom: 8 }}>
-                Your Affiliate Link
-              </div>
-              <div
-                style={{
-                  background: D.card2, border: `1px solid ${D.border2}`,
-                  borderRadius: 12, padding: "12px 16px",
-                  display: "flex", alignItems: "center", gap: 10, marginBottom: 12,
-                }}
-              >
-                <span style={{ flex: 1, fontSize: 13, color: D.soft, fontFamily: "monospace", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                  voltai.app/r/yourusername
-                </span>
-                <span style={{
-                  background: `${D.volt}18`, border: `1px solid ${D.volt}30`,
-                  borderRadius: 8, padding: "6px 12px",
-                  fontSize: 11, fontWeight: 700, color: D.volt,
-                }}>Copy</span>
-              </div>
-              <div style={{ display: "flex", gap: 10 }}>
-                {[
-                  { v: "0", l: "Clicks", c: D.volt },
-                  { v: "$0", l: "Earned", c: D.green },
-                  { v: "0", l: "Signups", c: D.blue },
-                ].map((s) => (
-                  <div key={s.l} style={{
-                    flex: 1, background: D.card2, border: `1px solid ${D.border2}`,
-                    borderRadius: 12, padding: 14, textAlign: "center",
-                  }}>
-                    <div style={{ fontFamily: D.disp, fontSize: 24, color: s.c }}>{s.v}</div>
-                    <div style={{ fontSize: 9, color: D.muted, textTransform: "uppercase", letterSpacing: 0.8 }}>{s.l}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* ══ HOW IT WORKS ═══════════════════════════════════ */}
-          <div style={{ fontFamily: D.disp, fontSize: 22, letterSpacing: 1, marginBottom: 16 }}>
-            HOW IT WORKS
-          </div>
-          <div
-            style={{
-              background: D.card, border: `1px solid ${D.border}`,
-              borderRadius: 18, padding: 20, marginBottom: 20,
-            }}
-            data-testid="card-free-how-it-works"
-          >
-            <div style={{ position: "relative" }}>
-              <div
-                style={{
-                  position: "absolute", left: 17, top: 36, bottom: 36, width: 2,
-                  background: `linear-gradient(180deg,${D.volt}40,${D.volt}20,${D.volt}10)`,
-                }}
-              />
-              <PitchStep n={1} title="Subscribe"
-                body="Pick any paid plan. Your affiliate dashboard, link, and QR code activate the moment payment clears."
-                color={D.volt} />
-              <PitchStep n={2} title="Share your link"
-                body="Drop it on social, in your gym, in DMs. Every click sets a 60-day attribution cookie — first touch wins."
-                color={D.volt} />
-              <PitchStep n={3} title="Get paid every month"
-                body="Commissions clear after a 30-day clawback window, then transfer on the 1st of each month (≥ $25 balance)."
-                color={D.volt} />
-            </div>
-
-            <div style={{ borderTop: `1px solid ${D.border}`, marginTop: 4, paddingTop: 16 }}>
-              <div style={{ fontSize: 9, fontWeight: 700, color: D.muted, textTransform: "uppercase", letterSpacing: 1, marginBottom: 12 }}>
-                Payout Timeline
-              </div>
-              <div style={{ display: "flex", alignItems: "center", position: "relative" }}>
-                <div
-                  style={{
-                    position: "absolute", left: 0, right: 0, top: 5,
-                    height: 1, background: `linear-gradient(90deg,${D.volt}30,${D.volt}10)`,
-                  }}
-                />
-                {[
-                  { day: "Day 1", label: "Referral signs up", color: D.blue },
-                  { day: "Day 30", label: "Commission clears", color: D.orange },
-                  { day: "Month end", label: "Transfer initiated", color: D.green },
-                ].map((t) => (
-                  <div key={t.day} style={{
-                    flex: 1, display: "flex", flexDirection: "column", alignItems: "center",
-                    gap: 6, position: "relative",
-                  }}>
-                    <div style={{
-                      width: 10, height: 10, borderRadius: "50%",
-                      background: t.color, border: `2px solid ${D.bg}`,
-                      boxShadow: `0 0 8px ${t.color}`,
-                    }} />
-                    <div style={{
-                      fontSize: 8, fontWeight: 700, color: t.color,
-                      textTransform: "uppercase", letterSpacing: 0.8,
-                      textAlign: "center", marginTop: 4,
-                    }}>{t.day}</div>
-                    <div style={{ fontSize: 9, color: D.muted, textAlign: "center", lineHeight: 1.3 }}>
-                      {t.label}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* ══ FAQ ════════════════════════════════════════════ */}
-          <div style={{ fontFamily: D.disp, fontSize: 22, letterSpacing: 1, marginBottom: 12 }}>FAQ</div>
-          <div
-            style={{
-              background: D.card, border: `1px solid ${D.border}`,
-              borderRadius: 18, overflow: "hidden", marginBottom: 24,
-            }}
-            data-testid="card-free-faq"
-          >
-            {[
-              { q: "Who can be an affiliate?", a: "Any paying VOLT subscriber. You must have an active plan to access your link and receive payouts." },
-              { q: "When do I get paid?", a: "The 1st of each month for balances ≥ $25. Commissions have a 30-day clawback window to protect against chargebacks." },
-              { q: "What if a referral upgrades?", a: "You earn 50% of whatever they pay — so if they upgrade from monthly to annual, your commission increases too." },
-              { q: "How does sub-affiliate work?", a: "When someone you referred becomes an affiliate and earns commissions, you earn an additional 5% override on top of their earnings." },
-              { q: "Is there a referral cap?", a: "No. There is no cap on how many people you can refer or how much you can earn." },
-            ].map((item, i, arr) => (
-              <PitchFaqItem key={item.q} q={item.q} a={item.a} last={i === arr.length - 1} idx={i} />
-            ))}
-          </div>
-
-          {/* ══ FINAL CTA ══════════════════════════════════════ */}
-          <div
-            style={{
-              background: "linear-gradient(135deg,#1c2200,#111500)",
-              border: `1px solid ${D.volt}25`, borderRadius: 20,
-              padding: 24, marginBottom: 8, textAlign: "center",
-            }}
-          >
-            <div style={{ fontFamily: D.disp, fontSize: 32, color: D.white, letterSpacing: 1, marginBottom: 4 }}>
-              START EARNING
-            </div>
-            <div style={{ fontFamily: D.disp, fontSize: 32, color: D.volt, letterSpacing: 1, marginBottom: 12 }}>
-              TODAY.
-            </div>
-            <div style={{ fontSize: 13, color: D.soft, marginBottom: 20, lineHeight: 1.6 }}>
-              Subscribe to any plan and your affiliate link goes live instantly.
-              Start earning 50% on every referral, forever.
-            </div>
-            <Link
-              href="/pricing"
-              data-testid="button-final-unlock"
-              style={{
-                width: "100%", height: 52, borderRadius: 14,
-                background: D.volt, border: "none", cursor: "pointer", textDecoration: "none",
-                fontFamily: D.disp, fontSize: 22, letterSpacing: 2, color: D.bg,
-                animation: "aff-glow 2.5s ease-in-out infinite",
-                display: "flex", alignItems: "center", justifyContent: "center",
-              }}
-            >
-              SUBSCRIBE TO UNLOCK →
-            </Link>
-            <div style={{ fontSize: 11, color: D.muted, marginTop: 10 }}>
-              Plans from $19.99/month · Cancel anytime
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ── Earnings calculator (local to FreeUserLanding) ───────────────────────────
-function Calculator() {
-  const D = FREE_PITCH_PALETTE;
-  const [refs, setRefs] = useState(10);
-  const PRICE = 19.99;
-  const COMM = 0.5;
-  const monthly = refs * PRICE * COMM;
-  const annual = monthly * 12;
-  const pct = Math.min(refs / 100, 1);
-
-  return (
-    <div
-      data-testid="card-earnings-calculator"
-      style={{
-        background: "linear-gradient(135deg,#111800,#0d1200)",
-        border: `1px solid ${D.volt}25`, borderRadius: 18,
-        padding: 20, marginBottom: 12,
-      }}
-    >
-      <div style={{ fontSize: 9, fontWeight: 700, color: D.volt, textTransform: "uppercase", letterSpacing: 1.4, marginBottom: 4 }}>
-        Earnings Calculator
-      </div>
-      <div style={{ fontSize: 12, color: D.muted, marginBottom: 20 }}>
-        Drag to see your potential monthly income
-      </div>
-
       <div
         style={{
-          background: "rgba(0,0,0,.4)", borderRadius: 14, padding: "16px 20px",
-          marginBottom: 16, textAlign: "center",
-          border: `1px solid ${D.volt}18`,
+          width: 26, height: 26, borderRadius: 6, background: C.volt,
+          display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
         }}
       >
-        <div style={{ fontSize: 10, fontWeight: 700, color: D.muted, textTransform: "uppercase", letterSpacing: 1, marginBottom: 6 }}>
-          Monthly Projection
-        </div>
-        <div
-          data-testid="text-calc-monthly"
+        <Ic n="bolt" sz={13} col="#000" />
+      </div>
+      <div style={{ flex: 1, minWidth: 0, fontSize: 12.5, color: C.t2, lineHeight: 1.45 }}>
+        <strong style={{ color: C.t1 }}>Subscribe to lock in Platinum 50%</strong> on every recurring referral.
+        Your link still works at your current tier until you upgrade.
+      </div>
+      <Link href="/pricing" data-testid="link-upsell-pricing">
+        <span
           style={{
-            fontFamily: D.disp, fontSize: 52, color: D.volt, lineHeight: 1,
-            textShadow: `0 0 30px ${D.volt}60`,
+            ...voltCta,
+            display: "inline-flex", alignItems: "center", padding: "8px 14px",
+            fontSize: 11, textDecoration: "none",
           }}
         >
-          ${monthly.toFixed(0)}
-        </div>
-        <div style={{ fontSize: 11, color: D.soft, marginTop: 4 }}>
-          <span data-testid="text-calc-annual">${annual.toFixed(0)}</span> / year ·{" "}
-          <span data-testid="text-calc-refs">{refs}</span> active referrals
-        </div>
-      </div>
+          See plans
+        </span>
+      </Link>
+      <button
+        data-testid="button-upsell-dismiss"
+        onClick={onDismiss}
+        title="Dismiss"
+        style={{
+          background: "none", border: "none", color: C.t4, cursor: "pointer",
+          padding: 4, display: "flex", alignItems: "center", justifyContent: "center",
+        }}
+      >
+        <Ic n="close" sz={12} col={C.t4} />
+      </button>
+    </div>
+  );
+}
 
-      <div style={{ marginBottom: 12 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-          <span style={{ fontSize: 11, fontWeight: 700, color: D.white }}>{refs} referrals</span>
-          <span style={{ fontSize: 11, color: D.muted }}>of 100+</span>
-        </div>
-        <div style={{ position: "relative", height: 6, background: D.border2, borderRadius: 3, marginBottom: 4 }}>
-          <div
-            style={{
-              position: "absolute", left: 0, top: 0, height: "100%",
-              width: `${pct * 100}%`,
-              background: `linear-gradient(90deg,${D.volt}80,${D.volt})`,
-              borderRadius: 3,
-              boxShadow: `0 0 10px ${D.volt}50`,
-              transition: "width .05s",
-            }}
-          />
-        </div>
-        <input
-          type="range" min={1} max={100} value={refs}
-          onChange={(e) => setRefs(+e.target.value)}
-          className="aff-slider"
-          aria-label="Number of referrals"
-          data-testid="input-calc-refs"
-          style={{ width: "100%", height: 6, marginTop: -10, display: "block" }}
-        />
-      </div>
-
-      <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
-        {[
-          { refs: 5, label: "Starter", color: D.bronze },
-          { refs: 25, label: "Active", color: D.silver },
-          { refs: 100, label: "Elite", color: D.gold },
-        ].map((s) => (
+// ── "Get set up" onboarding checklist ─────────────────────────────────────────
+// Three concrete steps that gate getting paid: copy your link, connect
+// Stripe, file your tax form. Each row is auto-checked from data already on
+// /api/affiliate/me. The card auto-collapses once all three are done; the
+// user can also dismiss it explicitly.
+function GetSetUpChecklist({
+  linkCopied,
+  payoutsConnected,
+  taxCleared,
+  onGoToPayouts,
+  onDismiss,
+}: {
+  linkCopied: boolean;
+  payoutsConnected: boolean;
+  taxCleared: boolean;
+  onGoToPayouts: () => void;
+  onDismiss: () => void;
+}) {
+  const steps = [
+    {
+      key: "copy",
+      done: linkCopied,
+      title: "Copy your referral link",
+      hint: linkCopied ? "Done — keep sharing it." : "Tap Copy on the share card above to grab your link.",
+      action: null as null | { label: string; onClick: () => void },
+    },
+    {
+      key: "stripe",
+      done: payoutsConnected,
+      title: "Connect Stripe for payouts",
+      hint: payoutsConnected
+        ? "Payouts ready — earnings transfer on the 1st of every month."
+        : "Set up where your monthly commission lands. Takes about 2 minutes.",
+      action: payoutsConnected ? null : { label: "Set up payouts", onClick: onGoToPayouts },
+    },
+    {
+      key: "tax",
+      done: taxCleared,
+      title: "Submit your tax form",
+      hint: taxCleared
+        ? "On file — payouts will release on schedule."
+        : "U.S. residents file a W-9; everyone else files a W-8BEN. Required before your first payout.",
+      action: taxCleared ? null : { label: "Open tax form", onClick: onGoToPayouts },
+    },
+  ];
+  const completed = steps.filter(s => s.done).length;
+  return (
+    <div style={{ ...card, marginBottom: 14 }} data-testid="card-get-set-up">
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, gap: 10 }}>
+        <Label>GET SET UP</Label>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <span data-testid="text-checklist-progress" style={{ color: C.t3, fontSize: 11 }}>
+            {completed} / {steps.length} complete
+          </span>
           <button
-            key={s.refs}
-            type="button"
-            onClick={() => setRefs(s.refs)}
-            data-testid={`button-calc-preset-${s.label.toLowerCase()}`}
+            data-testid="button-checklist-dismiss"
+            onClick={onDismiss}
+            title="Hide checklist"
             style={{
-              flex: 1, padding: "8px 4px", borderRadius: 10, cursor: "pointer",
-              background: refs === s.refs ? `${s.color}18` : "transparent",
-              border: `1px solid ${refs === s.refs ? s.color + "50" : D.border2}`,
-              transition: "all .15s",
-              fontFamily: D.sans,
+              background: "none", border: "none", color: C.t4, cursor: "pointer",
+              padding: 4, display: "flex", alignItems: "center", justifyContent: "center",
             }}
           >
-            <div style={{ fontFamily: D.disp, fontSize: 16, color: s.color, lineHeight: 1 }}>
-              ${(s.refs * PRICE * COMM).toFixed(0)}
-            </div>
-            <div style={{ fontSize: 8, fontWeight: 700, color: D.muted, textTransform: "uppercase", letterSpacing: 0.8, marginTop: 2 }}>
-              {s.label}
-            </div>
+            <Ic n="close" sz={12} col={C.t4} />
           </button>
-        ))}
+        </div>
       </div>
-    </div>
-  );
-}
-
-// ── Pitch helpers ─────────────────────────────────────────────────────────────
-function PitchStatCard({
-  label, value, sub, color, icon, note, testId,
-}: {
-  label: string; value: string; sub: string; color: string; icon: string; note: string; testId: string;
-}) {
-  const D = FREE_PITCH_PALETTE;
-  return (
-    <div
-      data-testid={testId}
-      style={{
-        background: D.card, border: `1px solid ${D.border}`,
-        borderRadius: 16, padding: 16,
-        position: "relative", overflow: "hidden",
-      }}
-    >
-      <div style={{
-        position: "absolute", top: 0, left: 0, right: 0, height: 2,
-        background: `linear-gradient(90deg,${color}80,transparent)`,
-      }} />
-      <svg
-        style={{ position: "absolute", right: -8, bottom: -8, opacity: 0.06 }}
-        width={80} height={80} viewBox="0 0 24 24"
-      >
-        <path d={icon} fill="none" stroke={color} strokeWidth={1} />
-      </svg>
-      <div style={{ fontSize: 9, fontWeight: 700, color: D.muted, textTransform: "uppercase", letterSpacing: 1.2, marginBottom: 8 }}>
-        {label}
-      </div>
-      <div style={{ fontFamily: D.disp, fontSize: 36, color, lineHeight: 1, marginBottom: 4 }}>
-        {value}
-      </div>
-      <div style={{ fontSize: 11, color: D.soft, marginBottom: note ? 8 : 0 }}>{sub}</div>
-      {note && (
-        <div style={{
-          background: `${color}12`, border: `1px solid ${color}22`,
-          borderRadius: 8, padding: "4px 8px",
-          fontSize: 9, fontWeight: 700, color, letterSpacing: 0.6,
-          display: "inline-block",
-        }}>{note}</div>
-      )}
-    </div>
-  );
-}
-
-function PitchTierCard({
-  name, color, commission, minRefs, perks, current, locked, testId,
-}: {
-  name: string; color: string; commission: string; minRefs: number;
-  perks: string[]; current: boolean; locked: boolean; testId: string;
-}) {
-  const D = FREE_PITCH_PALETTE;
-  return (
-    <div
-      data-testid={testId}
-      style={{
-        background: current ? `linear-gradient(135deg,${color}18,${color}08)` : D.card,
-        border: `1.5px solid ${current ? color + "50" : D.border}`,
-        borderRadius: 16, padding: 16,
-        position: "relative", overflow: "hidden",
-        flexShrink: 0, width: 200,
-      }}
-    >
-      {current && (
-        <div style={{
-          position: "absolute", top: 0, left: 0, right: 0, height: 2,
-          background: `linear-gradient(90deg,${color},${color}00)`,
-        }} />
-      )}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 12 }}>
-        <div style={{
-          background: `${color}22`, border: `1px solid ${color}40`,
-          borderRadius: 8, padding: "4px 10px",
-          fontSize: 11, fontWeight: 700, color, letterSpacing: 0.8,
-        }}>{name}</div>
-        {current && (
-          <div style={{
-            background: `${color}15`, border: `1px solid ${color}30`,
-            borderRadius: 20, padding: "2px 8px",
-            fontSize: 8, fontWeight: 700, color, letterSpacing: 0.8,
-          }}>CURRENT</div>
-        )}
-        {locked && !current && (
-          <svg width={14} height={14} viewBox="0 0 24 24" fill="none"
-            stroke={D.muted} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-            <rect x="3" y="11" width="18" height="11" rx="2" />
-            <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-          </svg>
-        )}
-      </div>
-
-      <div style={{ fontFamily: D.disp, fontSize: 38, color: locked ? D.muted : color, lineHeight: 1, marginBottom: 2 }}>
-        {commission}
-      </div>
-      <div style={{ fontSize: 10, color: D.muted, marginBottom: 14 }}>commission / month</div>
-
-      <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-        {perks.map((p) => (
-          <div key={p} style={{ display: "flex", gap: 7, alignItems: "flex-start" }}>
-            <div style={{
-              width: 14, height: 14, borderRadius: 4, flexShrink: 0, marginTop: 1,
-              background: locked ? D.border2 : `${color}20`,
-              display: "flex", alignItems: "center", justifyContent: "center",
-            }}>
-              {!locked && (
-                <svg width={8} height={8} viewBox="0 0 24 24" fill="none"
-                  stroke={color} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round">
-                  <polyline points="20 6 9 17 4 12" />
-                </svg>
-              )}
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        {steps.map(s => (
+          <div
+            key={s.key}
+            data-testid={`row-checklist-${s.key}`}
+            style={{
+              display: "flex", alignItems: "flex-start", gap: 10,
+              padding: "10px 12px", background: C.ink3, borderRadius: 8,
+              border: `1px solid ${s.done ? tint(C.emerald, 18) : C.seam}`,
+            }}
+          >
+            <div
+              style={{
+                width: 22, height: 22, borderRadius: "50%",
+                background: s.done ? tint(C.emerald, 18) : C.ink2,
+                border: `1px solid ${s.done ? C.emerald : C.seamB}`,
+                display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+                marginTop: 1,
+              }}
+            >
+              {s.done ? <Ic n="check" sz={12} col={C.emerald} /> : null}
             </div>
-            <span style={{ fontSize: 11, color: locked ? D.muted : D.soft, lineHeight: 1.4 }}>{p}</span>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div
+                style={{
+                  color: s.done ? C.t3 : C.t1,
+                  fontSize: 13, fontWeight: 600,
+                  textDecoration: s.done ? "line-through" : "none",
+                }}
+              >
+                {s.title}
+              </div>
+              <div style={{ color: C.t3, fontSize: 12, marginTop: 2, lineHeight: 1.45 }}>
+                {s.hint}
+              </div>
+            </div>
+            {s.action && (
+              <button
+                data-testid={`button-checklist-${s.key}-action`}
+                onClick={s.action.onClick}
+                style={{
+                  ...ghostBtn, padding: "7px 10px", fontSize: 12, flexShrink: 0,
+                }}
+              >
+                {s.action.label}
+              </button>
+            )}
           </div>
         ))}
       </div>
-
-      {!locked && !current && (
-        <div style={{ marginTop: 12, fontSize: 10, color: D.muted }}>
-          {minRefs}+ referrals to unlock
-        </div>
-      )}
     </div>
   );
 }
 
-function PitchStep({ n, title, body, color }: { n: number; title: string; body: string; color: string }) {
-  const D = FREE_PITCH_PALETTE;
-  return (
-    <div style={{ display: "flex", gap: 14, marginBottom: 16 }}>
-      <div style={{
-        width: 36, height: 36, borderRadius: 11, flexShrink: 0,
-        background: `${color}18`, border: `1px solid ${color}35`,
-        display: "flex", alignItems: "center", justifyContent: "center",
-        boxShadow: `0 0 12px ${color}25`,
-      }}>
-        <span style={{ fontFamily: D.disp, fontSize: 20, color, lineHeight: 1 }}>{n}</span>
-      </div>
-      <div style={{ flex: 1 }}>
-        <div style={{ fontSize: 14, fontWeight: 700, color: D.white, marginBottom: 4 }}>{title}</div>
-        <div style={{ fontSize: 12, color: D.soft, lineHeight: 1.65 }}>{body}</div>
-      </div>
-    </div>
-  );
-}
-
-function PitchFaqItem({ q, a, last, idx }: { q: string; a: string; last: boolean; idx: number }) {
-  const D = FREE_PITCH_PALETTE;
-  const [open, setOpen] = useState(false);
-  return (
-    <div style={{ borderBottom: last ? "none" : `1px solid ${D.border}` }}>
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        data-testid={`button-faq-${idx}`}
-        aria-expanded={open}
-        aria-controls={`aff-faq-panel-${idx}`}
-        id={`aff-faq-trigger-${idx}`}
-        style={{
-          width: "100%", background: "transparent", border: "none",
-          display: "flex", justifyContent: "space-between", alignItems: "center",
-          padding: "14px 16px", cursor: "pointer", textAlign: "left",
-          fontFamily: D.sans,
-        }}
-      >
-        <span style={{ fontSize: 13, fontWeight: 700, color: D.white, paddingRight: 12 }}>{q}</span>
-        <svg
-          width={16} height={16} viewBox="0 0 24 24" fill="none"
-          stroke={D.muted} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round"
-          style={{ transform: open ? "rotate(180deg)" : "none", transition: "transform .2s", flexShrink: 0 }}
-        >
-          <path d="M6 9l6 6 6-6" />
-        </svg>
-      </button>
-      {open && (
-        <div
-          id={`aff-faq-panel-${idx}`}
-          role="region"
-          aria-labelledby={`aff-faq-trigger-${idx}`}
-          data-testid={`text-faq-answer-${idx}`}
-          style={{ padding: "0 16px 14px", fontSize: 12, color: D.soft, lineHeight: 1.7 }}
-        >
-          {a}
-        </div>
-      )}
-    </div>
-  );
-}
 
 // ── Header ────────────────────────────────────────────────────────────────────
 function Header({ a, tm, isPaid }: { a: Affiliate; tm: ReturnType<typeof tierMeta>; isPaid: boolean }) {
@@ -1206,7 +612,7 @@ function Header({ a, tm, isPaid }: { a: Affiliate; tm: ReturnType<typeof tierMet
 }
 
 // ── Share card (always visible) ───────────────────────────────────────────────
-function ShareCard({ shareUrl, code, tm, a }: { shareUrl: string; code: string; tm: ReturnType<typeof tierMeta>; a: Affiliate }) {
+function ShareCard({ shareUrl, code, tm, a, onCopied }: { shareUrl: string; code: string; tm: ReturnType<typeof tierMeta>; a: Affiliate; onCopied?: () => void }) {
   const [copied, setCopied] = useState(false);
   const [showQr, setShowQr] = useState(false);
   const qrSvg = useQrSvg(shareUrl);
@@ -1263,6 +669,7 @@ function ShareCard({ shareUrl, code, tm, a }: { shareUrl: string; code: string; 
             onClick={() => {
               navigator.clipboard.writeText(shareUrl);
               setCopied(true);
+              onCopied?.();
               setTimeout(() => setCopied(false), 1500);
             }}
           >

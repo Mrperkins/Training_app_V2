@@ -83,7 +83,7 @@ import CoachSchedulePage from "@/pages/coach-schedule";
 import { BrandingProvider } from "@/lib/branding";
 import { useEffect, ElementType, useState } from "react";
 import { CoachSlideMenu } from "@/components/coach-slide-menu";
-import { VoltClientHeader, VoltSlideMenu } from "@/components/volt-client-shell";
+import { VoltClientHeader, VoltSlideMenu, AFFILIATE_NAV_GROUPS } from "@/components/volt-client-shell";
 import { C, Ic, Dots, tint } from "@/lib/volt";
 
 function Router() {
@@ -456,23 +456,77 @@ function CoachAppShell({
   );
 }
 
+// Bottom nav for affiliate-only accounts. Two entries — Dashboard and
+// Profile — keep the chrome consistent with the athlete shell without
+// surfacing fitness tabs they have no access to.
+function AffiliateBottomNav() {
+  const [location] = useLocation();
+  const items = [
+    { href: "/affiliate", icon: Zap, label: "Dashboard", testId: "nav-affiliate-dashboard", isActive: location === "/" || location.startsWith("/affiliate") },
+    { href: "/profile",   icon: User, label: "Profile",   testId: "nav-affiliate-profile",   isActive: location.startsWith("/profile") || location.startsWith("/pricing") },
+  ];
+  return (
+    <nav
+      className="fixed bottom-0 left-0 right-0 z-50 safe-area-bottom"
+      style={{
+        background: tint(C.ink, 92),
+        backdropFilter: "blur(24px) saturate(180%)",
+        borderTop: `1px solid ${C.seam}`,
+      }}
+      data-testid="nav-bottom-affiliate"
+    >
+      <div className="max-w-lg mx-auto flex">
+        {items.map((item) => (
+          <Link key={item.testId} href={item.href} className="flex-1">
+            <div
+              className="relative flex flex-col items-center pt-2.5 pb-2 gap-1 cursor-pointer"
+              style={{ color: item.isActive ? C.volt : C.t3 }}
+              data-testid={item.testId}
+            >
+              {item.isActive && (
+                <span
+                  className="absolute top-0 left-1/2 -translate-x-1/2"
+                  style={{ height: 2, width: 32, background: C.volt }}
+                />
+              )}
+              <item.icon className="h-5 w-5" style={{ strokeWidth: item.isActive ? 2.25 : 1.75 }} />
+              <span className="text-[9px] font-bold uppercase" style={{ fontFamily: "var(--font-display)", letterSpacing: "0.18em" }}>
+                {item.label}
+              </span>
+            </div>
+          </Link>
+        ))}
+      </div>
+    </nav>
+  );
+}
+
 function ClientAppShell({
   user,
+  affiliateOnly = false,
 }: {
   user: { firstName?: string | null; profileImageUrl?: string | null };
+  affiliateOnly?: boolean;
 }) {
-  const [location] = useLocation();
+  const [location, navigate] = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => {
     const open = () => setMenuOpen(true);
     window.addEventListener("volt:open-menu", open);
     return () => window.removeEventListener("volt:open-menu", open);
   }, []);
+  // Affiliate-only accounts have no fitness home — bounce them straight to
+  // their dashboard if they ever land on `/`.
+  useEffect(() => {
+    if (affiliateOnly && location === "/") navigate("/affiliate");
+  }, [affiliateOnly, location, navigate]);
   // VOLT home (/) and the workout screen own their own topbars. Skip the
-  // default header on those routes so we don't double-stack.
-  const hideHeader = location === "/" || location === "/workout";
+  // default header on those routes so we don't double-stack. Affiliate-only
+  // users never see the workout screen, so the only special-case is `/`,
+  // which we redirect away from anyway.
+  const hideHeader = !affiliateOnly && (location === "/" || location === "/workout");
   // Workout owns the full viewport — no nav bar so VOLT's chat panel is unobstructed.
-  const hideNav = location === "/workout";
+  const hideNav = !affiliateOnly && location === "/workout";
 
   return (
     <BrandingProvider>
@@ -494,8 +548,12 @@ function ClientAppShell({
             <Router />
           </ErrorBoundary>
         </main>
-        {!hideNav && <ClientBottomNav />}
-        <VoltSlideMenu open={menuOpen} onClose={() => setMenuOpen(false)} />
+        {!hideNav && (affiliateOnly ? <AffiliateBottomNav /> : <ClientBottomNav />)}
+        <VoltSlideMenu
+          open={menuOpen}
+          onClose={() => setMenuOpen(false)}
+          groups={affiliateOnly ? AFFILIATE_NAV_GROUPS : undefined}
+        />
         <PWAInstallPrompt />
       </div>
     </BrandingProvider>
@@ -646,12 +704,10 @@ function AppLayout() {
   }
 
   const isCoach = roleData?.role === "coach";
+  const isAffiliateOnly = roleData?.role === "affiliate";
 
-  return isCoach ? (
-    <CoachAppShell user={user} />
-  ) : (
-    <ClientAppShell user={user} />
-  );
+  if (isCoach) return <CoachAppShell user={user} />;
+  return <ClientAppShell user={user} affiliateOnly={isAffiliateOnly} />;
 }
 
 function DevRoleSwitcher() {
