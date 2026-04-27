@@ -3782,9 +3782,6 @@ Use evidence-based exercise selection. Include compound movements first, then is
         };
       }
 
-      // Disclaimer is a hard requirement for any save. Refuse if the client
-      // didn't capture an explicit acceptance timestamp — we never auto-fill
-      // it server-side because that would defeat the purpose of the audit.
       if (!body.acceptedDisclaimerAt || body.acceptedDisclaimerAt.length === 0) {
         return res.status(400).json({
           message: "Disclaimer acceptance required",

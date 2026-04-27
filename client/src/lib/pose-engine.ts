@@ -1,9 +1,5 @@
-// Reusable MediaPipe pose engine. Lazy-loads @mediapipe/tasks-vision so the
-// hub can render without a 4 MB import on first paint. Mirrors the
-// configuration used in video-coach.tsx (Pose Landmarker Lite, GPU→CPU
-// fallback) so any pose-driven screen behaves consistently.
-
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { PoseLandmarker as PoseLandmarkerT } from "@mediapipe/tasks-vision";
 
 export interface Landmark {
   x: number;
@@ -55,7 +51,6 @@ export function drawSkeleton(
   }
 }
 
-// Standard 2D angle ABC in degrees, where B is the vertex.
 export function angleDeg(a: Landmark, b: Landmark, c: Landmark): number {
   const ab = { x: a.x - b.x, y: a.y - b.y };
   const cb = { x: c.x - b.x, y: c.y - b.y };
@@ -66,20 +61,14 @@ export function angleDeg(a: Landmark, b: Landmark, c: Landmark): number {
   return (Math.acos(cos) * 180) / Math.PI;
 }
 
-// Hook is intentionally small: caller owns the <video>/<canvas> elements,
-// the loop, and any per-frame interpretation. The hook just gives them a
-// pose model + camera lifecycle.
 export function usePoseEngine() {
-  const landmarkerRef = useRef<any>(null);
+  const landmarkerRef = useRef<PoseLandmarkerT | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const unmountedRef = useRef(false);
   const [ready, setReady] = useState(false);
   const [loading, setLoading] = useState(false);
   const [active, setActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  // unmounted flag flips on cleanup so an in-flight init() can dispose the
-  // landmarker it created instead of leaking a WebGL context for a dead view.
-  const unmountedRef = useRef(false);
 
   const init = useCallback(async () => {
     if (landmarkerRef.current) return;
@@ -91,7 +80,7 @@ export function usePoseEngine() {
       );
       const modelAssetPath =
         "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
-      let landmarker;
+      let landmarker: PoseLandmarkerT;
       try {
         landmarker = await PoseLandmarker.createFromOptions(vision, {
           baseOptions: { modelAssetPath, delegate: "GPU" },
@@ -110,15 +99,16 @@ export function usePoseEngine() {
         });
       }
       if (unmountedRef.current) {
-        // Component already torn down — release the model right away so we
-        // don't keep a WebGL/CPU runtime alive in the background.
-        try { landmarker.close?.(); } catch { /* noop */ }
+        landmarker.close();
         return;
       }
       landmarkerRef.current = landmarker;
       setReady(true);
-    } catch (err: any) {
-      if (!unmountedRef.current) setError(err?.message || "Pose model failed to load");
+    } catch (err) {
+      if (!unmountedRef.current) {
+        const message = err instanceof Error ? err.message : "Pose model failed to load";
+        setError(message);
+      }
     } finally {
       if (!unmountedRef.current) setLoading(false);
     }
@@ -139,13 +129,14 @@ export function usePoseEngine() {
       video.srcObject = stream;
       video.muted = true;
       video.playsInline = true;
-      (video as any).webkitPlaysInline = true;
+      (video as HTMLVideoElement & { webkitPlaysInline?: boolean }).webkitPlaysInline = true;
       await video.play();
       setActive(true);
       if (!landmarkerRef.current) await init();
       return true;
-    } catch (err: any) {
-      setError(err?.message || "Could not open camera");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Could not open camera";
+      setError(message);
       return false;
     }
   }, [init]);
@@ -158,18 +149,17 @@ export function usePoseEngine() {
     setActive(false);
   }, []);
 
-  // Caller invokes this every animation frame with their <video> element.
-  // Returns the first detected pose's landmarks, or null.
   const detect = useCallback((video: HTMLVideoElement, t: number): Landmarks33 | null => {
     const lm = landmarkerRef.current;
     if (!lm || video.readyState < 2) return null;
     try {
       const r = lm.detectForVideo(video, t);
-      if (r?.landmarks?.[0] && Array.isArray(r.landmarks[0])) {
-        return r.landmarks[0] as Landmarks33;
+      const first = r?.landmarks?.[0];
+      if (first && Array.isArray(first)) {
+        return first as Landmarks33;
       }
     } catch {
-      /* swallow per-frame errors */
+      return null;
     }
     return null;
   }, []);
@@ -177,7 +167,7 @@ export function usePoseEngine() {
   useEffect(() => () => {
     unmountedRef.current = true;
     stopCamera();
-    try { landmarkerRef.current?.close?.(); } catch { /* ignore */ }
+    landmarkerRef.current?.close();
     landmarkerRef.current = null;
   }, [stopCamera]);
 

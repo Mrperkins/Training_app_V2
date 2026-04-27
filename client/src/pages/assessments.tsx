@@ -65,7 +65,7 @@ const ASSESSMENTS: AssessmentMeta[] = [
     label: "NASM OPT · Postural",
     short: "NASM OPT",
     tagline: "Static & dynamic posture screen",
-    capability: "AI vision spots 6 postural compensations",
+    capability: "AI vision spots 8 postural compensations",
     icon: "person",
     color: C.orchid,
     durationMin: 5,
@@ -207,12 +207,15 @@ function ProgressBar({ pct, color = C.volt }: { pct: number; color?: string }) {
   );
 }
 
-function StatusBadge({ status }: { status: "complete" | "needs_reassessment" | "not_started" }) {
-  const map = {
+type CardStatus = "complete" | "needs_reassessment" | "in_progress" | "not_started";
+
+function StatusBadge({ status }: { status: CardStatus }) {
+  const map: Record<CardStatus, { label: string; color: string }> = {
     complete: { label: "Complete", color: C.emerald },
     needs_reassessment: { label: "Reassess", color: C.amber },
+    in_progress: { label: "In progress", color: C.sapphire },
     not_started: { label: "Not started", color: C.t4 },
-  } as const;
+  };
   const v = map[status];
   return (
     <span
@@ -224,6 +227,19 @@ function StatusBadge({ status }: { status: "complete" | "needs_reassessment" | "
       }}
     >{v.label}</span>
   );
+}
+
+function formatRelative(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const t = new Date(iso).getTime();
+  if (!Number.isFinite(t)) return "";
+  const diff = Date.now() - t;
+  const day = 86_400_000;
+  if (diff < day) return "today";
+  if (diff < 2 * day) return "yesterday";
+  if (diff < 7 * day) return `${Math.round(diff / day)}d ago`;
+  if (diff < 30 * day) return `${Math.round(diff / (7 * day))}w ago`;
+  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -310,9 +326,6 @@ function useSaveAssessment(onDone: (resp: any) => void) {
       onDone(resp);
     },
     onError: (err: any) => {
-      // Map server-side guard codes to friendlier in-app messages so the user
-      // gets actionable guidance instead of a generic "save failed". The
-      // route returns these as JSON in err.message via apiRequest.
       const raw = err?.message ?? "";
       const isParqLock = /PARQ_LOCKED|Medical clearance required/i.test(raw);
       const isDisclaimer = /DISCLAIMER_REQUIRED|Disclaimer acceptance/i.test(raw);
@@ -346,8 +359,7 @@ function recommendPathway(args: {
   adaptive?: ClinicalAssessment;
   current?: PathwayKey | null;
 }): { pathway: PathwayKey; reason: string } | null {
-  const { parq, fms, current } = args;
-  // Strongest trigger: PAR-Q+ disqualifier or any FMS pain/0 score → rehab.
+  const { parq, fms, yBalance, rom, current } = args;
   if (parq?.hasDisqualifier) {
     return { pathway: "rehab", reason: "Your PAR-Q+ surfaced one or more medical risk flags. The Rehab pathway adds a clearance gate and conservative loading." };
   }
@@ -360,7 +372,18 @@ function recommendPathway(args: {
       return { pathway: "rehab", reason: "Your FMS shows a 0-score or pain on a movement pattern. The Rehab pathway prioritizes corrective exercise before adding load." };
     }
   }
-  // Don't bother recommending if user is already on a refined pathway.
+  if (yBalance) {
+    const asym = (yBalance.resultJson as any)?.asymmetryCm;
+    if (typeof asym === "number" && asym > 6) {
+      return { pathway: "rehab", reason: `Your Y-Balance shows ${asym.toFixed(1)} cm of left-right asymmetry, which exceeds the 6 cm injury-risk threshold. The Rehab pathway adds unilateral corrective work.` };
+    }
+  }
+  if (rom) {
+    const flags = Array.isArray(rom.contraindications) ? rom.contraindications : [];
+    if (flags.length >= 3) {
+      return { pathway: "rehab", reason: `Your ROM screen flagged ${flags.length} joints as below-norm. The Rehab pathway emphasizes mobility before loaded movement.` };
+    }
+  }
   if (current === "rehab" || current === "postpartum") return null;
   return null;
 }
@@ -386,8 +409,6 @@ function PathwayModal({
       return resp.json();
     },
     onSuccess: () => {
-      // The dashboard's session-of-the-day depends on pathway, so invalidate
-      // it alongside the profile so the UI reflects the new plan immediately.
       queryClient.invalidateQueries({ queryKey: ["/api/profile"] });
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
       toast({ title: "Pathway updated", description: `Now on ${def.label}.` });
@@ -538,6 +559,7 @@ function AiVisionScan({
 
   return (
     <div style={{ padding: 16, display: "grid", gap: 14 }}>
+      <Disclaimer />
       <p style={{ color: C.t2, fontSize: 13, lineHeight: 1.55, margin: 0 }}>
         {instructions}
       </p>
@@ -790,46 +812,71 @@ function PARQScreen({ existing, current, onSaved, onBack }: {
 const NASM_CHECKS: { id: string; label: string; tag: string }[] = [
   { id: "feetTurnOut", label: "Feet turn out", tag: "feet-turn-out" },
   { id: "kneesMoveInward", label: "Knees move inward (valgus)", tag: "knee-valgus" },
+  { id: "excessiveForwardLean", label: "Excessive forward lean", tag: "excessive-forward-lean" },
   { id: "lowBackArches", label: "Low back arches", tag: "lumbar-extension" },
   { id: "armsFallForward", label: "Arms fall forward (overhead)", tag: "lat-tightness" },
   { id: "shouldersElevate", label: "Shoulders elevate (overhead)", tag: "upper-trap-dominance" },
   { id: "headForward", label: "Head shifts forward", tag: "forward-head-posture" },
+  { id: "asymmetricalShift", label: "Asymmetrical weight shift", tag: "asymmetrical-weight-shift" },
 ];
 
-function nasmFromPose(samples: Landmarks33[]): Record<string, boolean> {
+function nasmFromPose(samples: Landmarks33[]): { flags: Record<string, boolean>; confidence: Record<string, number> } {
   const avg = averagePose(samples);
-  const result: Record<string, boolean> = Object.fromEntries(NASM_CHECKS.map((c) => [c.id, false]));
-  if (!avg) return result;
-  // Knee valgus: knees lateral X relative to ankles (mirrored video — keep raw landmark X).
+  const flags: Record<string, boolean> = Object.fromEntries(NASM_CHECKS.map((c) => [c.id, false]));
+  const confidence: Record<string, number> = Object.fromEntries(NASM_CHECKS.map((c) => [c.id, 0]));
+  if (!avg) return { flags, confidence };
+
   const lKnee = avg[25], rKnee = avg[26], lAnkle = avg[27], rAnkle = avg[28];
   const lHip = avg[23], rHip = avg[24];
   const nose = avg[0];
   const lShoulder = avg[11], rShoulder = avg[12];
+  const lFootIndex = avg[31], rFootIndex = avg[32];
+
   if (lKnee && rKnee && lAnkle && rAnkle) {
-    // Knee distance smaller than ankle distance by >25% suggests valgus.
     const kneeDist = Math.abs(lKnee.x - rKnee.x);
     const ankleDist = Math.abs(lAnkle.x - rAnkle.x);
-    result.kneesMoveInward = kneeDist < ankleDist * 0.75;
+    const ratio = ankleDist > 0 ? kneeDist / ankleDist : 1;
+    flags.kneesMoveInward = ratio < 0.75;
+    confidence.kneesMoveInward = Math.min(1, Math.max(0, (0.85 - ratio) / 0.35));
   }
-  // Forward head: nose X displaced forward of shoulder midpoint by visible margin (sagittal would be ideal,
-  // but in front view we approximate with vertical offset from shoulder line).
+
   if (nose && lShoulder && rShoulder) {
     const shoulderY = (lShoulder.y + rShoulder.y) / 2;
-    result.headForward = nose.y < shoulderY - 0.35;
+    const shoulderMidX = (lShoulder.x + rShoulder.x) / 2;
+    const headOffset = Math.abs(nose.x - shoulderMidX);
+    flags.headForward = headOffset > 0.06 || (shoulderY - nose.y) < 0.08;
+    confidence.headForward = Math.min(1, headOffset / 0.12);
+
+    flags.shouldersElevate = shoulderY - nose.y < 0.12;
+    confidence.shouldersElevate = Math.min(1, Math.max(0, (0.18 - (shoulderY - nose.y)) / 0.12));
   }
-  // Shoulder elevation: shoulders sitting close to ears (small ear-shoulder gap proxy via small Y delta from nose).
-  if (nose && lShoulder && rShoulder) {
-    const shoulderY = (lShoulder.y + rShoulder.y) / 2;
-    result.shouldersElevate = shoulderY - nose.y < 0.12;
-  }
-  // Lumbar extension proxy: large hip-shoulder X offset (anterior pelvic tilt looks like shoulders behind hips
-  // in our front-view approximation — keep this conservative).
+
   if (lHip && rHip && lShoulder && rShoulder) {
     const hipX = (lHip.x + rHip.x) / 2;
     const shoX = (lShoulder.x + rShoulder.x) / 2;
-    result.lowBackArches = Math.abs(hipX - shoX) > 0.07;
+    flags.lowBackArches = Math.abs(hipX - shoX) > 0.07;
+    confidence.lowBackArches = Math.min(1, Math.abs(hipX - shoX) / 0.14);
+
+    const hipY = (lHip.y + rHip.y) / 2;
+    const shoY = (lShoulder.y + rShoulder.y) / 2;
+    const torsoTilt = Math.abs(hipX - shoX) / Math.max(0.001, Math.abs(hipY - shoY));
+    flags.excessiveForwardLean = torsoTilt > 0.45;
+    confidence.excessiveForwardLean = Math.min(1, torsoTilt / 0.9);
+
+    const hipDelta = Math.abs(lHip.y - rHip.y);
+    const shoulderDelta = Math.abs(lShoulder.y - rShoulder.y);
+    flags.asymmetricalShift = hipDelta > 0.04 || shoulderDelta > 0.04;
+    confidence.asymmetricalShift = Math.min(1, Math.max(hipDelta, shoulderDelta) / 0.08);
   }
-  return result;
+
+  if (lFootIndex && rFootIndex && lAnkle && rAnkle) {
+    const lTurn = lFootIndex.x - lAnkle.x;
+    const rTurn = rAnkle.x - rFootIndex.x;
+    flags.feetTurnOut = lTurn > 0.04 || rTurn > 0.04;
+    confidence.feetTurnOut = Math.min(1, Math.max(lTurn, rTurn) / 0.08);
+  }
+
+  return { flags, confidence };
 }
 
 function NASMScreen({ existing, current, onSaved, onBack }: {
@@ -846,6 +893,7 @@ function NASMScreen({ existing, current, onSaved, onBack }: {
     return r;
   }, [existing]);
   const [checks, setChecks] = useState<Record<string, boolean>>(seed);
+  const [aiConfidence, setAiConfidence] = useState<Record<string, number>>({});
   const [notes, setNotes] = useState((existing?.resultJson as any)?.notes ?? "");
   const [aiDone, setAiDone] = useState(false);
   const [accepted, setAccepted] = useState(false);
@@ -887,8 +935,9 @@ function NASMScreen({ existing, current, onSaved, onBack }: {
           color={meta.color}
           instructions="Stand 6 feet from your phone, full body in frame, arms relaxed. We'll watch you for 8 seconds and flag postural compensations. You can override anything before saving."
           onComplete={(samples) => {
-            const r = nasmFromPose(samples);
-            setChecks({ ...checks, ...r });
+            const { flags, confidence } = nasmFromPose(samples);
+            setChecks({ ...checks, ...flags });
+            setAiConfidence(confidence);
             setAiDone(true);
           }}
         />
@@ -915,31 +964,49 @@ function NASMScreen({ existing, current, onSaved, onBack }: {
           <Disclaimer accepted={accepted} onToggle={setAccepted} />
 
           <div style={{ display: "grid", gap: 6 }}>
-            <Eyebrow>Postural compensations</Eyebrow>
-            {NASM_CHECKS.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                data-testid={`toggle-nasm-${c.id}`}
-                onClick={() => setChecks({ ...checks, [c.id]: !checks[c.id] })}
-                style={{
-                  display: "flex", alignItems: "center", gap: 12,
-                  background: C.ink2, border: `1px solid ${C.seam}`,
-                  borderLeft: `3px solid ${checks[c.id] ? meta.color : C.seam}`,
-                  padding: "12px 14px", textAlign: "left", cursor: "pointer",
-                }}
-              >
-                <span style={{
-                  width: 22, height: 22, borderRadius: 3,
-                  background: checks[c.id] ? meta.color : "transparent",
-                  border: `1px solid ${checks[c.id] ? meta.color : C.t4}`,
-                  display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
-                }}>
-                  {checks[c.id] && <Ic n="check" sz={12} col="#000" />}
-                </span>
-                <span style={{ color: C.t1, fontSize: 13, fontWeight: 600, flex: 1 }}>{c.label}</span>
-              </button>
-            ))}
+            <Eyebrow>Postural compensations ({NASM_CHECKS.length} total)</Eyebrow>
+            {NASM_CHECKS.map((c) => {
+              const conf = aiConfidence[c.id] ?? 0;
+              const showConf = mode === "ai_vision" && aiDone && conf > 0;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  data-testid={`toggle-nasm-${c.id}`}
+                  onClick={() => setChecks({ ...checks, [c.id]: !checks[c.id] })}
+                  style={{
+                    display: "flex", alignItems: "center", gap: 12,
+                    background: C.ink2, border: `1px solid ${C.seam}`,
+                    borderLeft: `3px solid ${checks[c.id] ? meta.color : C.seam}`,
+                    padding: "12px 14px", textAlign: "left", cursor: "pointer",
+                  }}
+                >
+                  <span style={{
+                    width: 22, height: 22, borderRadius: 3,
+                    background: checks[c.id] ? meta.color : "transparent",
+                    border: `1px solid ${checks[c.id] ? meta.color : C.t4}`,
+                    display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+                  }}>
+                    {checks[c.id] && <Ic n="check" sz={12} col="#000" />}
+                  </span>
+                  <span style={{ flex: 1, display: "grid", gap: 4 }}>
+                    <span style={{ color: C.t1, fontSize: 13, fontWeight: 600 }}>{c.label}</span>
+                    {showConf && (
+                      <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <span style={{ color: C.t4, fontSize: 10, letterSpacing: 0.5 }}>AI {Math.round(conf * 100)}%</span>
+                        <span style={{ flex: 1, height: 3, background: C.seam, borderRadius: 2, overflow: "hidden" }}>
+                          <span style={{
+                            display: "block", height: "100%",
+                            width: `${Math.round(conf * 100)}%`,
+                            background: conf > 0.6 ? meta.color : C.t4,
+                          }} />
+                        </span>
+                      </span>
+                    )}
+                  </span>
+                </button>
+              );
+            })}
           </div>
 
           <div>
@@ -1767,7 +1834,8 @@ function HubView({
     }
     return m;
   }, [assessments]);
-  const completedCount = ASSESSMENTS.filter((a) => byType[a.type]).length;
+  const completedCount = ASSESSMENTS.filter((a) => byType[a.type]?.status === "complete").length;
+  const aiScreenCount = ASSESSMENTS.filter((a) => a.supportsAi).length;
   const parq = byType.parq_plus;
   const showMedicalBanner = parq?.hasDisqualifier && !parq?.acknowledgedByCoach;
 
@@ -1828,7 +1896,7 @@ function HubView({
               On-device AI Vision
             </div>
             <div style={{ color: C.t1, fontSize: 13, fontWeight: 700, marginTop: 2, lineHeight: 1.4 }}>
-              Camera-based scans for posture, movement, balance, and ROM.
+              {aiScreenCount}/{ASSESSMENTS.length} screens use AI Vision — posture, movement, balance, ROM.
             </div>
             <div style={{ color: C.t4, fontSize: 11, marginTop: 4, lineHeight: 1.5 }}>
               Runs locally, no video leaves your phone. Override anything before saving.
@@ -1866,9 +1934,13 @@ function HubView({
         <div style={{ display: "grid", gap: 1, background: C.seam, border: `1px solid ${C.seam}` }}>
           {ASSESSMENTS.map((a) => {
             const row = byType[a.type];
-            const status: "complete" | "needs_reassessment" | "not_started" =
+            const status: CardStatus =
               row?.status === "needs_reassessment" ? "needs_reassessment"
-                : row ? "complete" : "not_started";
+                : row?.status === "in_progress" ? "in_progress"
+                : row?.status === "complete" || (row && row.completedAt) ? "complete"
+                : row ? "in_progress"
+                : "not_started";
+            const stamp = formatRelative(row?.completedAt ?? row?.updatedAt ?? null);
             return (
               <button
                 key={a.type}
@@ -1904,10 +1976,18 @@ function HubView({
                       )}
                     </div>
                     <div style={{ color: C.t3, fontSize: 11, marginBottom: 3 }}>{a.tagline}</div>
-                    <div style={{ color: C.t4, fontSize: 10, display: "flex", gap: 8 }}>
+                    <div style={{ color: C.t4, fontSize: 10, display: "flex", gap: 8, flexWrap: "wrap" }}>
                       <span>{a.durationMin} min</span>
                       <span style={{ color: C.t5 }}>·</span>
                       <span>{a.capability}</span>
+                      {stamp && (
+                        <>
+                          <span style={{ color: C.t5 }}>·</span>
+                          <span data-testid={`text-card-stamp-${a.type}`} style={{ color: status === "complete" ? C.emerald : C.sapphire }}>
+                            {status === "complete" ? "Done " : "Updated "}{stamp}
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
                   <Ic n="chevR" sz={14} col={C.t4} />

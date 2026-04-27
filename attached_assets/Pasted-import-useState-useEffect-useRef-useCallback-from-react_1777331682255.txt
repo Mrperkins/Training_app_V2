@@ -1,0 +1,1861 @@
+import { useState, useEffect, useRef, useCallback } from “react”;
+
+/* ─── TOKENS ─────────────────────────────────────────────────── */
+const D = {
+bg:”#080808”, card:”#0f0f0f”, card2:”#151515”,
+border:”#1c1c1c”, border2:”#242424”,
+volt:”#C8FF00”, white:”#fff”, off:”#ccc”, muted:”#3a3a3a”, soft:”#666”,
+red:”#FF453A”, orange:”#FF9F0A”, blue:”#0A84FF”,
+green:”#30D158”, purple:”#BF5AF2”,
+disp:”‘Bebas Neue’,‘Anton’,sans-serif”,
+sans:”‘DM Sans’,‘Helvetica Neue’,sans-serif”,
+};
+
+/* ─── WORKOUT DATA ───────────────────────────────────────────── */
+const WARMUP = [
+“5 min light cardio (bike/walk)”,
+“Arm circles — 15 each direction”,
+“Band pull-aparts — 15 reps”,
+“Shoulder dislocates — 10 reps”,
+“Cat-cow stretch — 10 reps”,
+“Wrist circles — 10 each”,
+];
+const EXERCISES = [
+{ name:“Close-Grip Bench Press”, muscle:“Triceps”, sets:4, reps:“8–10”, rpe:7,
+prev:“Last: 155×8, 155×8, 150×8, 150×7”,
+color:D.volt,
+icon:“M6 4v4M6 14v4M4 8h4M4 14h4M18 4v4M18 14v4M16 8h4M16 14h4M10 12h4”,
+accentBg:[”#1a1e00”,”#232a00”],
+},
+{ name:“Pendlay Row”, muscle:“Back”, sets:4, reps:“6–8”, rpe:8,
+prev:“Last: 185×6, 185×6, 180×6, 180×5”,
+color:D.blue,
+icon:“M6 4v4M6 14v4M4 8h4M4 14h4M18 4v4M18 14v4M16 8h4M16 14h4M10 12h4”,
+accentBg:[”#001018”,”#001828”],
+},
+{ name:“Incline Dumbbell Press”, muscle:“Chest”, sets:3, reps:“10–12”, rpe:7,
+prev:“Last: 65×10, 65×10, 60×11”,
+color:D.red,
+icon:“M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78L12 21.23l8.84-8.84a5.5 5.5 0 0 0 0-7.78z”,
+accentBg:[”#1a0008”,”#220010”],
+},
+{ name:“Cable Lateral Raise”, muscle:“Shoulders”, sets:3, reps:“12–15”, rpe:7,
+prev:“Last: 20×12, 20×12, 17.5×14”,
+color:D.orange,
+icon:“M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z”,
+accentBg:[”#160800”,”#200e00”],
+},
+{ name:“Skull Crusher”, muscle:“Triceps”, sets:3, reps:“10–12”, rpe:7,
+prev:“Last: 70×10, 70×10, 65×11”,
+color:D.purple,
+icon:“M13 2L3 14h9l-1 8 10-12h-9l1-8z”,
+accentBg:[”#100014”,”#180018”],
+},
+];
+const FEEDBACK_TAGS = [
+“Felt amazing”,“Hit a PR!”,“Low energy”,“Good pump”,
+“Joints felt tight”,“Weights felt light”,“Cardio was tough”,
+“Skipped a set”,“Great recovery”,“Needs more rest”,
+];
+const MUSCLES_VOL = [
+{m:“Triceps”,  vol:8240, pct:.82, color:D.volt},
+{m:“Back”,     vol:9760, pct:.97, color:D.blue},
+{m:“Chest”,    vol:4680, pct:.47, color:D.red},
+{m:“Shoulders”,vol:3200, pct:.32, color:D.orange},
+{m:“Core”,     vol:1200, pct:.12, color:D.purple},
+];
+
+/* ─── UTILS ──────────────────────────────────────────────────── */
+const fmt = n => n>=1000?`${(n/1000).toFixed(1)}k`:String(n);
+const Ico = ({d,size=16,color=D.muted,sw=1.8,fill=“none”}) => (
+<svg width={size} height={size} viewBox="0 0 24 24"
+fill={fill} stroke={color} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">
+<path d={d}/></svg>
+);
+
+/* ─── FOCUS MODE ─────────────────────────────────────────────── */
+function FocusMode({ex, setNum, totalSets, onLog, onExit, prevSets, restSince}) {
+const [weight, setWeight] = useState(prevSets.length>0 ? +prevSets[prevSets.length-1].w : 0);
+const [reps,   setReps]   = useState(+ex.reps.split(”–”)[0]);
+const [rpe,    setRpe]    = useState(+ex.rpe);
+const [logged, setLogged] = useState(false);
+
+// rest-since timer
+const [restElapsed, setRestElapsed] = useState(restSince||0);
+useEffect(()=>{
+const t=setInterval(()=>setRestElapsed(s=>s+1),1000);
+return ()=>clearInterval(t);
+},[]);
+const rmm=String(Math.floor(restElapsed/60)).padStart(2,“0”);
+const rss=String(restElapsed%60).padStart(2,“0”);
+
+const rpeColor = rpe<=5?D.green:rpe<=7?D.volt:rpe<=9?D.orange:D.red;
+
+const handleLog = () => {
+setLogged(true);
+setTimeout(()=>{ onLog(String(weight),String(reps),String(rpe)); setLogged(false); }, 320);
+};
+
+return (
+<div style={{
+position:“fixed”,inset:0,zIndex:400,
+background:D.bg,
+display:“flex”,flexDirection:“column”,
+fontFamily:D.sans,color:D.white,
+overflow:“hidden”,
+}}>
+{/* atmospheric bg */}
+<div style={{
+position:“absolute”,inset:0,
+background:`radial-gradient(ellipse at 50% 30%,${ex.color}08,transparent 65%)`,
+pointerEvents:“none”,
+}}/>
+<svg style={{position:“absolute”,inset:0,opacity:.03,pointerEvents:“none”}}
+width=“100%” height=“100%” viewBox=“0 0 430 900”>
+{Array.from({length:14}).map((_,i)=>(
+<line key={i} x1={i*36-180} y1={0} x2={i*36+200} y2={900} stroke={ex.color} strokeWidth=".8"/>))}
+</svg>
+
+```
+  {/* ── HEADER ── */}
+  <div style={{
+    padding:"52px 20px 0",flexShrink:0,
+    display:"flex",alignItems:"center",justifyContent:"space-between",
+  }}>
+    <button onClick={onExit} style={{
+      display:"flex",alignItems:"center",gap:6,
+      background:"none",border:"none",cursor:"pointer",padding:0,
+    }}>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+        stroke={D.soft} strokeWidth="2.5" strokeLinecap="round">
+        <path d="M9 18l6-6-6-6"/>
+      </svg>
+      <span style={{fontSize:13,fontWeight:700,color:D.soft}}>Exit Focus</span>
+    </button>
+
+    <div style={{display:"flex",gap:6,alignItems:"center"}}>
+      {/* set dots */}
+      {Array.from({length:totalSets}).map((_,i)=>(
+        <div key={i} style={{
+          width: i===setNum-1?24:8, height:8, borderRadius:4,
+          background: i<setNum-1 ? D.green : i===setNum-1 ? ex.color : D.muted,
+          boxShadow: i===setNum-1?`0 0 8px ${ex.color}`:"none",
+          transition:"all .3s",
+        }}/>
+      ))}
+    </div>
+
+    <div style={{fontFamily:D.disp,fontSize:16,letterSpacing:1,color:ex.color}}>
+      SET {setNum}/{totalSets}
+    </div>
+  </div>
+
+  {/* ── REST SINCE LAST SET ── */}
+  {prevSets.length>0 && (
+    <div style={{
+      textAlign:"center",marginTop:10,flexShrink:0,
+    }}>
+      <div style={{
+        display:"inline-flex",alignItems:"center",gap:6,
+        background:"rgba(255,255,255,.04)",borderRadius:20,padding:"4px 14px",
+      }}>
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none"
+          stroke={D.muted} strokeWidth="2" strokeLinecap="round">
+          <circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>
+        </svg>
+        <span style={{fontSize:11,color:D.muted}}>{rmm}:{rss} since last set</span>
+      </div>
+    </div>
+  )}
+
+  {/* ── EXERCISE NAME ── */}
+  <div style={{
+    flex:1,display:"flex",flexDirection:"column",
+    alignItems:"center",justifyContent:"center",
+    padding:"0 24px",
+  }}>
+    {/* exercise counter */}
+    <div style={{
+      fontSize:10,fontWeight:700,color:D.muted,
+      textTransform:"uppercase",letterSpacing:1.8,marginBottom:6,
+    }}>Focus Mode</div>
+
+    {/* muscle pill */}
+    <div style={{
+      background:`${ex.color}14`,border:`1px solid ${ex.color}28`,
+      borderRadius:20,padding:"3px 12px",marginBottom:12,
+      fontSize:10,fontWeight:700,color:ex.color,letterSpacing:1,textTransform:"uppercase",
+    }}>{ex.muscle}</div>
+
+    <div style={{
+      fontFamily:D.disp,fontSize:36,color:D.white,
+      letterSpacing:.5,textAlign:"center",lineHeight:1.05,marginBottom:8,
+    }}>{ex.name}</div>
+
+    <div style={{fontSize:13,color:D.muted,marginBottom:4}}>
+      Target: <span style={{color:D.off,fontWeight:600}}>{ex.reps} reps</span> @ <span style={{color:D.off,fontWeight:600}}>RPE {ex.rpe}</span>
+    </div>
+
+    {/* prev set ghost */}
+    {prevSets.length>0 && (
+      <div style={{
+        fontSize:11,color:D.muted,
+        padding:"4px 12px",background:"rgba(255,255,255,.04)",
+        borderRadius:20,marginTop:2,
+      }}>
+        Last: {prevSets[prevSets.length-1].w} lb × {prevSets[prevSets.length-1].r}
+      </div>
+    )}
+
+    {/* ── WEIGHT STEPPER ── */}
+    <div style={{marginTop:36,width:"100%"}}>
+      <div style={{
+        fontSize:9,fontWeight:700,color:D.muted,
+        textTransform:"uppercase",letterSpacing:1.4,
+        textAlign:"center",marginBottom:10,
+      }}>Weight (lb)</div>
+
+      <div style={{display:"flex",alignItems:"center",gap:0}}>
+        {/* big minus */}
+        <button onClick={()=>setWeight(w=>Math.max(0,w-5))} style={{
+          width:56,height:72,borderRadius:"14px 0 0 14px",
+          background:D.card2,border:`1px solid ${D.border2}`,
+          borderRight:"none",cursor:"pointer",
+          fontFamily:D.disp,fontSize:28,color:D.muted,
+          display:"flex",alignItems:"center",justifyContent:"center",
+        }}>−</button>
+        <button onClick={()=>setWeight(w=>Math.max(0,w-1))} style={{
+          width:36,height:72,
+          background:D.card2,border:`1px solid ${D.border2}`,
+          borderRight:"none",cursor:"pointer",
+          fontSize:12,fontWeight:700,color:D.muted,
+        }}>−1</button>
+
+        {/* weight display */}
+        <div style={{
+          flex:1,height:72,
+          background:D.card,border:`1px solid ${ex.color}30`,
+          display:"flex",alignItems:"center",justifyContent:"center",
+          flexDirection:"column",
+        }}>
+          <div style={{
+            fontFamily:D.disp,fontSize:46,color:ex.color,lineHeight:1,
+            textShadow:`0 0 20px ${ex.color}40`,
+          }}>{weight}</div>
+        </div>
+
+        <button onClick={()=>setWeight(w=>w+1)} style={{
+          width:36,height:72,
+          background:D.card2,border:`1px solid ${D.border2}`,
+          borderLeft:"none",cursor:"pointer",
+          fontSize:12,fontWeight:700,color:D.muted,
+        }}>+1</button>
+        <button onClick={()=>setWeight(w=>w+5)} style={{
+          width:56,height:72,borderRadius:"0 14px 14px 0",
+          background:D.card2,border:`1px solid ${D.border2}`,
+          borderLeft:"none",cursor:"pointer",
+          fontFamily:D.disp,fontSize:28,color:D.muted,
+          display:"flex",alignItems:"center",justifyContent:"center",
+        }}>+</button>
+      </div>
+    </div>
+
+    {/* ── REPS STEPPER ── */}
+    <div style={{marginTop:16,width:"100%"}}>
+      <div style={{
+        fontSize:9,fontWeight:700,color:D.muted,
+        textTransform:"uppercase",letterSpacing:1.4,
+        textAlign:"center",marginBottom:10,
+      }}>Reps</div>
+
+      <div style={{display:"flex",alignItems:"center",gap:0}}>
+        <button onClick={()=>setReps(r=>Math.max(1,r-1))} style={{
+          width:72,height:62,borderRadius:"12px 0 0 12px",
+          background:D.card2,border:`1px solid ${D.border2}`,
+          borderRight:"none",cursor:"pointer",
+          fontFamily:D.disp,fontSize:32,color:D.muted,
+          display:"flex",alignItems:"center",justifyContent:"center",
+        }}>−</button>
+        <div style={{
+          flex:1,height:62,
+          background:D.card,border:`1px solid ${D.border2}`,
+          display:"flex",alignItems:"center",justifyContent:"center",
+        }}>
+          <div style={{fontFamily:D.disp,fontSize:42,color:D.white,lineHeight:1}}>
+            {reps}
+          </div>
+        </div>
+        <button onClick={()=>setReps(r=>r+1)} style={{
+          width:72,height:62,borderRadius:"0 12px 12px 0",
+          background:D.card2,border:`1px solid ${D.border2}`,
+          borderLeft:"none",cursor:"pointer",
+          fontFamily:D.disp,fontSize:32,color:D.muted,
+          display:"flex",alignItems:"center",justifyContent:"center",
+        }}>+</button>
+      </div>
+    </div>
+
+    {/* ── RPE SELECTOR ── */}
+    <div style={{marginTop:16,width:"100%"}}>
+      <div style={{
+        fontSize:9,fontWeight:700,color:D.muted,
+        textTransform:"uppercase",letterSpacing:1.4,
+        textAlign:"center",marginBottom:10,
+      }}>
+        RPE — <span style={{color:rpeColor}}>
+          {rpe<=5?"Easy":rpe<=6?"Moderate":rpe<=7?"Hard":rpe<=8?"Very Hard":rpe<=9?"Near Max":"Max"}
+        </span>
+      </div>
+      <div style={{display:"flex",gap:5}}>
+        {[1,2,3,4,5,6,7,8,9,10].map(n=>{
+          const c=n<=5?D.green:n<=7?D.volt:n<=9?D.orange:D.red;
+          const active=rpe===n;
+          return (
+            <button key={n} onClick={()=>setRpe(n)} style={{
+              flex:1,height:40,borderRadius:9,cursor:"pointer",
+              background:active?`${c}25`:D.card2,
+              border:`1.5px solid ${active?c+"60":D.border2}`,
+              fontFamily:D.disp,fontSize:18,
+              color:active?c:D.muted,
+              transition:"all .12s",
+              boxShadow:active?`0 0 10px ${c}40`:"none",
+            }}>{n}</button>
+          );
+        })}
+      </div>
+    </div>
+
+    {/* ── LOG SET BUTTON ── */}
+    <div style={{marginTop:24,width:"100%"}}>
+      <button onClick={handleLog} style={{
+        width:"100%",height:60,borderRadius:16,
+        background:logged ? D.green : ex.color,
+        border:"none",cursor:"pointer",
+        fontFamily:D.disp,fontSize:24,letterSpacing:2,
+        color:D.bg,
+        display:"flex",alignItems:"center",justifyContent:"center",gap:10,
+        boxShadow:`0 6px 28px ${logged?D.green:ex.color}45`,
+        transition:"background .25s, box-shadow .25s, transform .1s",
+        transform:logged?"scale(.98)":"scale(1)",
+      }}>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
+          stroke={D.bg} strokeWidth="3" strokeLinecap="round">
+          <polyline points="20 6 9 17 4 12"/>
+        </svg>
+        {logged ? "LOGGED!" : `LOG SET ${setNum}`}
+      </button>
+
+      {/* quick-log all */}
+      {setNum===1 && (
+        <button onClick={()=>{
+          Array.from({length:totalSets}).forEach(()=>onLog(String(weight),String(reps),String(rpe)));
+        }} style={{
+          width:"100%",height:38,borderRadius:11,marginTop:8,
+          background:"transparent",border:`1px solid ${D.border2}`,cursor:"pointer",
+          fontSize:11,fontWeight:700,color:D.muted,
+        }}>
+          Log all {totalSets} sets at these numbers
+        </button>
+      )}
+    </div>
+  </div>
+</div>
+```
+
+);
+}
+
+/* ─── REST TIMER ─────────────────────────────────────────────── */
+function RestTimer({seconds, total, onSkip, onAdjust}) {
+const r=88, circ=2*Math.PI*r;
+const pct=seconds/total;
+const dash=pct*circ;
+const urgent=seconds<=30;
+const color=urgent?D.red:D.volt;
+
+const mm=Math.floor(seconds/60), ss=String(seconds%60).padStart(2,“0”);
+
+return (
+<div style={{
+position:“fixed”,inset:0,zIndex:200,
+background:“rgba(8,8,8,.96)”,backdropFilter:“blur(20px)”,
+display:“flex”,flexDirection:“column”,alignItems:“center”,justifyContent:“center”,
+}}>
+<div style={{fontSize:10,fontWeight:700,color:D.soft,
+textTransform:“uppercase”,letterSpacing:2,marginBottom:32}}>REST PERIOD</div>
+
+```
+  {/* ring */}
+  <div style={{position:"relative",width:220,height:220,marginBottom:28}}>
+    <svg width="220" height="220" viewBox="0 0 220 220">
+      <circle cx="110" cy="110" r={r} fill="none" stroke={D.border2} strokeWidth="6"/>
+      <circle cx="110" cy="110" r={r} fill="none" stroke={color} strokeWidth="6"
+        strokeLinecap="round"
+        strokeDasharray={`${dash} ${circ-dash}`}
+        style={{
+          transformOrigin:"110px 110px",transform:"rotate(-90deg)",
+          transition:"stroke-dasharray .5s linear",
+          filter:`drop-shadow(0 0 12px ${color}80)`,
+        }}/>
+    </svg>
+    {/* time */}
+    <div style={{
+      position:"absolute",inset:0,display:"flex",flexDirection:"column",
+      alignItems:"center",justifyContent:"center",
+    }}>
+      <div style={{
+        fontFamily:D.disp,fontSize:56,color:urgent?D.red:D.white,
+        lineHeight:1,letterSpacing:2,
+        textShadow:urgent?`0 0 30px ${D.red}60`:"none",
+        transition:"color .3s",
+      }}>{mm}:{ss}</div>
+      <div style={{fontSize:11,fontWeight:700,color:D.muted,marginTop:4,
+        textTransform:"uppercase",letterSpacing:1}}>remaining</div>
+    </div>
+  </div>
+
+  {/* adjust buttons */}
+  <div style={{display:"flex",gap:14,marginBottom:24}}>
+    {[-30,-15,15,30].map(adj=>(
+      <button key={adj} onClick={()=>onAdjust(adj)} style={{
+        width:56,height:44,borderRadius:12,
+        background:D.card2,border:`1px solid ${D.border2}`,cursor:"pointer",
+        fontFamily:D.sans,fontSize:13,fontWeight:700,
+        color:adj<0?D.red:D.green,
+        transition:"all .15s",
+      }}>{adj>0?"+":""}{adj}</button>
+    ))}
+  </div>
+
+  {/* skip */}
+  <button onClick={onSkip} style={{
+    background:`${D.volt}18`,border:`1px solid ${D.volt}35`,
+    borderRadius:14,padding:"12px 36px",cursor:"pointer",
+    fontFamily:D.disp,fontSize:17,letterSpacing:1.5,color:D.volt,
+  }}>SKIP REST →</button>
+
+  <div style={{fontSize:11,color:D.muted,marginTop:12}}>
+    Tap anywhere to dismiss
+  </div>
+</div>
+```
+
+);
+}
+
+/* ─── EXERCISE VISUAL ────────────────────────────────────────── */
+function ExerciseHero({ex}) {
+return (
+<div style={{
+position:“relative”,overflow:“hidden”,
+height:180,
+background:`radial-gradient(ellipse at 65% 35%,${ex.accentBg[1]},${ex.accentBg[0]} 70%)`,
+}}>
+{/* diagonal texture */}
+<svg style={{position:“absolute”,inset:0,opacity:.055}} width=“100%” height=“100%”>
+<defs><pattern id="wpt" width="14" height="14" patternUnits="userSpaceOnUse">
+<path d="M14 0L0 14" stroke={ex.color} strokeWidth=".7" fill="none"/>
+</pattern></defs>
+<rect width="100%" height="100%" fill="url(#wpt)"/>
+</svg>
+{/* large icon watermark */}
+<svg style={{position:“absolute”,right:-20,bottom:-20,opacity:.08}}
+width=“200” height=“200” viewBox=“0 0 24 24”>
+<path d={ex.icon} fill="none" stroke={ex.color} strokeWidth=".8" strokeLinecap="round"/>
+</svg>
+{/* left accent */}
+<div style={{position:“absolute”,left:0,top:0,bottom:0,width:3,
+background:`linear-gradient(180deg,transparent,${ex.color},transparent)`}}/>
+{/* bottom gradient */}
+<div style={{position:“absolute”,bottom:0,left:0,right:0,height:“60%”,
+background:`linear-gradient(transparent,rgba(8,8,8,.98))`}}/>
+
+```
+  {/* muscle tag */}
+  <div style={{position:"absolute",top:14,left:14,
+    background:"rgba(0,0,0,.6)",backdropFilter:"blur(8px)",
+    border:`1px solid ${ex.color}28`,borderRadius:20,padding:"3px 10px",
+    fontSize:10,fontWeight:700,color:ex.color,textTransform:"uppercase",letterSpacing:1}}>
+    {ex.muscle}
+  </div>
+
+  {/* swap + form buttons */}
+  <div style={{position:"absolute",top:10,right:12,display:"flex",gap:6}}>
+    {["Swap","Form"].map(l=>(
+      <div key={l} style={{
+        background:"rgba(0,0,0,.6)",backdropFilter:"blur(8px)",
+        border:"1px solid rgba(255,255,255,.1)",borderRadius:9,
+        padding:"5px 10px",
+        fontSize:10,fontWeight:700,color:D.off,cursor:"pointer",
+      }}>{l}</div>
+    ))}
+  </div>
+
+  {/* exercise info */}
+  <div style={{position:"absolute",bottom:14,left:16,right:16}}>
+    <div style={{fontFamily:D.disp,fontSize:28,color:D.white,letterSpacing:.5,lineHeight:1}}>
+      {ex.name}</div>
+    <div style={{fontSize:12,color:"rgba(255,255,255,.5)",marginTop:3}}>
+      {ex.sets} sets × {ex.reps} reps @ RPE {ex.rpe}
+    </div>
+  </div>
+</div>
+```
+
+);
+}
+
+/* ─── SET ROW ─────────────────────────────────────────────────── */
+function SetRow({setNum, total, logged, weight, reps, rpe, color, onLog, onRedo, active}) {
+const [w, setW] = useState(weight||””);
+const [r, setR] = useState(reps||””);
+const [localRpe, setLocalRpe] = useState(rpe||””);
+
+if(logged) return (
+<div style={{
+display:“flex”,alignItems:“center”,gap:12,
+padding:“11px 16px”,
+borderBottom:`1px solid ${D.border}`,
+background:`${D.green}06`,
+}}>
+<div style={{
+width:28,height:28,borderRadius:8,flexShrink:0,
+background:`${D.green}20`,border:`1px solid ${D.green}35`,
+display:“flex”,alignItems:“center”,justifyContent:“center”,
+}}>
+<svg width="12" height="12" viewBox="0 0 24 24" fill="none"
+stroke={D.green} strokeWidth="3" strokeLinecap="round">
+<polyline points="20 6 9 17 4 12"/>
+</svg>
+</div>
+<span style={{flex:1,fontSize:13,fontWeight:600,color:D.green}}>Set {setNum}</span>
+<span style={{fontFamily:D.disp,fontSize:18,color:D.green,lineHeight:1}}>
+{weight} lb × {reps}
+</span>
+<span style={{fontSize:10,color:D.muted}}>RPE {rpe}</span>
+<button onClick={onRedo} style={{
+background:“none”,border:`1px solid ${D.border2}`,borderRadius:8,
+padding:“4px 10px”,cursor:“pointer”,
+fontSize:10,fontWeight:700,color:D.muted,
+}}>Redo</button>
+</div>
+);
+
+if(!active) return (
+<div style={{
+display:“flex”,alignItems:“center”,gap:12,
+padding:“11px 16px”,borderBottom:`1px solid ${D.border}`,
+opacity:.45,
+}}>
+<div style={{
+width:28,height:28,borderRadius:8,flexShrink:0,
+background:D.card2,border:`1px solid ${D.border2}`,
+display:“flex”,alignItems:“center”,justifyContent:“center”,
+}}>
+<span style={{fontFamily:D.disp,fontSize:14,color:D.muted}}>{setNum}</span>
+</div>
+<span style={{flex:1,fontSize:13,color:D.muted}}>Set {setNum}</span>
+<span style={{fontSize:11,color:D.muted}}>{reps} reps · RPE {rpe}</span>
+</div>
+);
+
+return (
+<div style={{
+background:`${color}06`,
+borderBottom:`1px solid ${D.border}`,
+borderLeft:`3px solid ${color}`,
+}}>
+{/* set label */}
+<div style={{display:“flex”,justifyContent:“space-between”,padding:“10px 16px 8px”}}>
+<span style={{fontSize:11,fontWeight:700,color,textTransform:“uppercase”,letterSpacing:1}}>
+Set {setNum} of {total}
+</span>
+{weight && <span style={{fontSize:10,color:D.muted}}>Last: {weight} lb × {reps}</span>}
+</div>
+
+```
+  {/* input grid */}
+  <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8,padding:"0 16px 14px"}}>
+    {/* Weight */}
+    <div style={{background:D.card2,border:`1px solid ${D.border2}`,borderRadius:12}}>
+      <div style={{fontSize:8,fontWeight:700,color:D.muted,
+        textTransform:"uppercase",letterSpacing:.8,padding:"6px 12px 2px"}}>WEIGHT lb</div>
+      <input value={w} onChange={e=>setW(e.target.value)} placeholder="—"
+        style={{
+          width:"100%",background:"none",border:"none",outline:"none",
+          padding:"0 12px 8px",fontFamily:D.disp,fontSize:26,color:color,
+          lineHeight:1,
+        }}/>
+    </div>
+
+    {/* Reps */}
+    <div style={{background:D.card2,border:`1px solid ${D.border2}`,borderRadius:12}}>
+      <div style={{fontSize:8,fontWeight:700,color:D.muted,
+        textTransform:"uppercase",letterSpacing:.8,padding:"6px 12px 2px"}}>REPS</div>
+      <input value={r} onChange={e=>setR(e.target.value)} placeholder="—"
+        style={{
+          width:"100%",background:"none",border:"none",outline:"none",
+          padding:"0 12px 8px",fontFamily:D.disp,fontSize:26,color:D.white,
+          lineHeight:1,
+        }}/>
+    </div>
+
+    {/* RPE */}
+    <div style={{background:D.card2,border:`1px solid ${D.border2}`,borderRadius:12}}>
+      <div style={{fontSize:8,fontWeight:700,color:D.muted,
+        textTransform:"uppercase",letterSpacing:.8,padding:"6px 12px 2px"}}>RPE</div>
+      <input value={localRpe} onChange={e=>setLocalRpe(e.target.value)} placeholder="—"
+        style={{
+          width:"100%",background:"none",border:"none",outline:"none",
+          padding:"0 12px 8px",fontFamily:D.disp,fontSize:26,color:D.orange,
+          lineHeight:1,
+        }}/>
+    </div>
+  </div>
+
+  {/* log button */}
+  <div style={{padding:"0 16px 14px"}}>
+    <button onClick={()=>onLog(w,r,localRpe||rpe)} style={{
+      width:"100%",height:50,borderRadius:13,
+      background:color,border:"none",cursor:"pointer",
+      display:"flex",alignItems:"center",justifyContent:"center",gap:10,
+      boxShadow:`0 4px 20px ${color}40`,
+    }}>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+        stroke={D.bg} strokeWidth="2.5" strokeLinecap="round">
+        <polyline points="20 6 9 17 4 12"/>
+      </svg>
+      <span style={{fontFamily:D.disp,fontSize:18,letterSpacing:1.5,color:D.bg}}>
+        LOG SET {setNum}
+      </span>
+    </button>
+  </div>
+</div>
+```
+
+);
+}
+
+/* ─── ASK VOLT PANEL ─────────────────────────────────────────── */
+function AskVoltPanel({onClose}) {
+const [msg, setMsg] = useState(””);
+const QUICK = [“How do I cue this?”,“Swap suggestion”,“Rest time?”,“Lower the weight?”];
+return (
+<div style={{
+position:“fixed”,bottom:0,left:“50%”,transform:“translateX(-50%)”,
+width:“100%”,maxWidth:430,zIndex:300,
+background:”#141414”,borderRadius:“22px 22px 0 0”,
+border:`1px solid ${D.volt}25`,borderBottom:“none”,
+animation:“sheetUp .22s ease”,
+}}>
+<div style={{display:“flex”,justifyContent:“center”,padding:“10px 0 0”}}>
+<div style={{width:36,height:4,borderRadius:2,background:D.border2}}/>
+</div>
+<div style={{padding:“14px 20px 0”,display:“flex”,alignItems:“center”,gap:10,marginBottom:12}}>
+<div style={{
+width:32,height:32,borderRadius:9,
+background:`${D.volt}14`,border:`1px solid ${D.volt}28`,
+display:“flex”,alignItems:“center”,justifyContent:“center”,flexShrink:0,
+}}>
+<Ico d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" size={14} color={D.volt}/>
+</div>
+<div>
+<div style={{fontSize:12,fontWeight:700,color:D.volt,
+textTransform:“uppercase”,letterSpacing:1}}>Ask VOLT</div>
+<div style={{fontSize:10,color:D.muted}}>Swaps · form cues · pacing · questions</div>
+</div>
+<button onClick={onClose} style={{
+marginLeft:“auto”,width:28,height:28,borderRadius:8,
+background:D.card,border:`1px solid ${D.border2}`,cursor:“pointer”,
+display:“flex”,alignItems:“center”,justifyContent:“center”,
+}}>
+<Ico d="M18 6L6 18M6 6l12 12" size={12} color={D.muted}/>
+</button>
+</div>
+
+```
+  {/* quick prompts */}
+  <div style={{display:"flex",gap:8,overflowX:"auto",padding:"0 20px",marginBottom:12}}>
+    {QUICK.map(q=>(
+      <button key={q} onClick={()=>setMsg(q)} style={{
+        flexShrink:0,background:D.card,border:`1px solid ${D.border2}`,
+        borderRadius:20,padding:"6px 12px",cursor:"pointer",
+        fontSize:11,fontWeight:600,color:D.soft,whiteSpace:"nowrap",
+      }}>{q}</button>
+    ))}
+  </div>
+
+  {/* input */}
+  <div style={{padding:"0 20px 32px",display:"flex",gap:8}}>
+    <input value={msg} onChange={e=>setMsg(e.target.value)}
+      placeholder="Ask anything about this workout..."
+      style={{
+        flex:1,height:44,background:D.card,border:`1px solid ${D.border2}`,
+        borderRadius:12,padding:"0 14px",fontSize:13,color:D.white,
+        fontFamily:D.sans,outline:"none",
+      }}/>
+    <button style={{
+      width:44,height:44,borderRadius:12,background:D.volt,
+      border:"none",cursor:"pointer",
+      display:"flex",alignItems:"center",justifyContent:"center",
+      flexShrink:0,
+    }}>
+      <Ico d="M22 2L11 13M22 2L15 22l-4-9-9-4 20-7z" size={16} color={D.bg} sw={2}/>
+    </button>
+  </div>
+</div>
+```
+
+);
+}
+
+/* ─── ACTIVE WORKOUT ─────────────────────────────────────────── */
+function WorkoutScreen({onEnd}) {
+const [exIdx, setExIdx]           = useState(0);
+const [warmupDone, setWarmupDone] = useState(false);
+const [warmupChecked, setWarmupChecked] = useState({});
+const [setLogs, setSetLogs]       = useState({}); // {exIdx: [{w,r,rpe},…]}
+const [restSecs, setRestSecs]     = useState(null);
+const [restTotal, setRestTotal]   = useState(120);
+const [showAsk, setShowAsk]       = useState(false);
+const [elapsed, setElapsed]       = useState(0);
+const [focusMode, setFocusMode]   = useState(false);
+const [restStart, setRestStart]   = useState(0);
+
+// timer
+useEffect(()=>{
+const t = setInterval(()=>setElapsed(s=>s+1),1000);
+return ()=>clearInterval(t);
+},[]);
+
+// rest countdown
+useEffect(()=>{
+if(restSecs===null||restSecs<=0) return;
+const t = setTimeout(()=>setRestSecs(s=>s-1),1000);
+return ()=>clearTimeout(t);
+},[restSecs]);
+
+const ex = EXERCISES[exIdx];
+const logs = setLogs[exIdx]||[];
+const totalVol = Object.values(setLogs).flat().reduce((s,l)=>s+(+l.w||0)*(+l.r||0),0);
+const totalReps= Object.values(setLogs).flat().reduce((s,l)=>s+(+l.r||0),0);
+
+const logSet = (w,r,rpe) => {
+setSetLogs(p=>({…p,[exIdx]:[…(p[exIdx]||[]),{w,r,rpe}]}));
+const isLast = logs.length+1 >= ex.sets;
+setRestStart(elapsed);
+setFocusMode(false);
+if(!isLast) {
+setRestSecs(120); setRestTotal(120);
+}
+};
+
+const nextEx = () => {
+if(exIdx<EXERCISES.length-1) { setExIdx(i=>i+1); setRestSecs(null); }
+else onEnd(totalVol, totalReps, elapsed);
+};
+
+const mm=String(Math.floor(elapsed/60)).padStart(2,“0”);
+const ss=String(elapsed%60).padStart(2,“0”);
+
+return (
+<div style={{maxWidth:430,margin:“0 auto”,height:“100vh”,
+background:D.bg,display:“flex”,flexDirection:“column”,overflow:“hidden”}}>
+
+```
+  {/* ── TOP BAR ── */}
+  <div style={{
+    background:`${D.bg}f0`,backdropFilter:"blur(16px)",
+    borderBottom:`1px solid ${D.border}`,
+    padding:"10px 16px",
+    display:"flex",alignItems:"center",justifyContent:"space-between",
+    flexShrink:0,
+  }}>
+    <button onClick={()=>onEnd(totalVol,totalReps,elapsed)} style={{
+      background:"none",border:"none",cursor:"pointer",
+      fontSize:13,fontWeight:700,color:D.soft,padding:"4px 0",
+    }}>Exit</button>
+
+    {/* progress dots */}
+    <div style={{display:"flex",gap:5,alignItems:"center"}}>
+      {EXERCISES.map((_,i)=>(
+        <div key={i} style={{
+          width: i===exIdx ? 20 : 6,
+          height:6,borderRadius:3,
+          background: i<exIdx ? D.green : i===exIdx ? D.volt : D.muted,
+          transition:"all .3s",
+          boxShadow:i===exIdx?`0 0 8px ${D.volt}`:i<exIdx?`0 0 6px ${D.green}`:"none",
+        }}/>
+      ))}
+      <span style={{fontSize:11,fontWeight:700,color:D.muted,marginLeft:4}}>
+        {exIdx+1}/{EXERCISES.length}
+      </span>
+    </div>
+
+    <button onClick={()=>onEnd(totalVol,totalReps,elapsed)} style={{
+      background:"none",
+      border:`1px solid ${D.red}50`,
+      borderRadius:8,padding:"5px 10px",cursor:"pointer",
+      fontSize:11,fontWeight:700,color:D.red,
+    }}>END EARLY</button>
+  </div>
+
+  {/* ── LIVE STATS STRIP ── */}
+  <div style={{
+    display:"flex",gap:0,flexShrink:0,
+    background:D.card,borderBottom:`1px solid ${D.border}`,
+  }}>
+    {[
+      {label:"TIME",  val:`${mm}:${ss}`,    color:D.volt},
+      {label:"VOLUME",val:`${fmt(totalVol)} lb`, color:D.blue},
+      {label:"REPS",  val:String(totalReps), color:D.orange},
+    ].map((s,i)=>(
+      <div key={i} style={{
+        flex:1,padding:"10px 0",textAlign:"center",
+        borderRight:i<2?`1px solid ${D.border}`:"none",
+      }}>
+        <div style={{fontSize:8,fontWeight:700,color:D.muted,
+          textTransform:"uppercase",letterSpacing:1.2,marginBottom:3}}>{s.label}</div>
+        <div style={{fontFamily:D.disp,fontSize:22,color:s.color,lineHeight:1}}>{s.val}</div>
+      </div>
+    ))}
+  </div>
+
+  {/* ── SCROLLABLE BODY ── */}
+  <div style={{flex:1,overflowY:"auto"}}>
+
+    {/* WARM-UP (before first exercise logged) */}
+    {!warmupDone && exIdx===0 && logs.length===0 && (
+      <div style={{
+        background:D.card,border:`1px solid ${D.border}`,
+        borderLeft:`3px solid ${D.orange}`,margin:"12px",borderRadius:16,
+        overflow:"hidden",
+      }}>
+        <div style={{
+          display:"flex",justifyContent:"space-between",alignItems:"center",
+          padding:"12px 16px",borderBottom:`1px solid ${D.border}`,
+          background:"rgba(255,159,10,.04)",
+        }}>
+          <div style={{display:"flex",alignItems:"center",gap:8}}>
+            <Ico d="M8.56 2.9A7 7 0 0 1 19 9v4l2 4H3l2-4V9a7 7 0 0 1 3.56-6.1M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2z"
+              size={14} color={D.orange} sw={2}/>
+            <span style={{fontSize:11,fontWeight:700,color:D.orange,
+              textTransform:"uppercase",letterSpacing:1}}>Warm-Up</span>
+            <span style={{fontSize:10,color:D.muted}}>
+              {Object.keys(warmupChecked).length}/{WARMUP.length}
+            </span>
+          </div>
+          <button onClick={()=>setWarmupDone(true)} style={{
+            background:"none",border:"none",cursor:"pointer",
+            fontSize:11,fontWeight:700,color:D.muted,
+          }}>Skip all</button>
+        </div>
+        {WARMUP.map((item,i)=>(
+          <div key={i} onClick={()=>setWarmupChecked(p=>{
+            const n={...p}; n[i]=!n[i];
+            if(Object.values({...n}).filter(Boolean).length===WARMUP.length) setTimeout(()=>setWarmupDone(true),400);
+            return n;
+          })}
+            style={{
+              display:"flex",alignItems:"center",gap:12,
+              padding:"10px 16px",
+              borderBottom:i<WARMUP.length-1?`1px solid ${D.border}`:"none",
+              background:warmupChecked[i]?`${D.green}06`:"transparent",
+              cursor:"pointer",
+            }}>
+            <div style={{
+              width:20,height:20,borderRadius:6,flexShrink:0,
+              background:warmupChecked[i]?D.green:"transparent",
+              border:`1.5px solid ${warmupChecked[i]?D.green:D.border2}`,
+              display:"flex",alignItems:"center",justifyContent:"center",
+              transition:"all .15s",
+            }}>
+              {warmupChecked[i]&&<svg width="10" height="10" viewBox="0 0 24 24" fill="none"
+                stroke={D.bg} strokeWidth="3.5" strokeLinecap="round">
+                <polyline points="20 6 9 17 4 12"/>
+              </svg>}
+            </div>
+            <span style={{fontSize:13,color:warmupChecked[i]?D.muted:D.white,
+              textDecoration:warmupChecked[i]?"line-through":"none",
+              transition:"all .15s"}}>{item}</span>
+          </div>
+        ))}
+      </div>
+    )}
+
+    {/* EXERCISE HERO */}
+    <ExerciseHero ex={ex}/>
+
+    {/* SETS */}
+    <div style={{background:D.card,borderBottom:`1px solid ${D.border}`}}>
+      {/* previous data hint */}
+      {ex.prev && (
+        <div style={{
+          padding:"8px 16px",borderBottom:`1px solid ${D.border}`,
+          display:"flex",alignItems:"center",gap:8,
+        }}>
+          <Ico d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"
+            size={11} color={D.muted}/>
+          <span style={{fontSize:11,color:D.muted}}>{ex.prev}</span>
+        </div>
+      )}
+
+      {/* logged sets */}
+      {logs.map((l,i)=>(
+        <SetRow key={i} setNum={i+1} total={ex.sets}
+          logged={true} weight={l.w} reps={l.r} rpe={l.rpe}
+          color={ex.color} onRedo={()=>{}}/>
+      ))}
+
+      {/* active set */}
+      {logs.length < ex.sets && (
+        <>
+          <SetRow
+            setNum={logs.length+1} total={ex.sets} active={true}
+            weight="" reps={ex.reps.split("–")[0]} rpe={ex.rpe}
+            color={ex.color}
+            onLog={logSet}
+          />
+          {/* Focus Mode entry */}
+          <div style={{padding:"0 16px 12px"}}>
+            <button onClick={()=>setFocusMode(true)} style={{
+              width:"100%",height:38,borderRadius:11,
+              background:`${ex.color}10`,border:`1px solid ${ex.color}28`,
+              cursor:"pointer",display:"flex",alignItems:"center",
+              justifyContent:"center",gap:6,
+            }}>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none"
+                stroke={ex.color} strokeWidth="2" strokeLinecap="round">
+                <circle cx="12" cy="12" r="10"/>
+                <path d="M12 8v4M12 16h.01"/>
+              </svg>
+              <span style={{fontSize:11,fontWeight:700,color:ex.color,letterSpacing:.5}}>
+                ENTER FOCUS MODE
+              </span>
+            </button>
+          </div>
+        </>
+      )}
+
+      {/* upcoming sets */}
+      {Array.from({length:Math.max(0,ex.sets-logs.length-1)}).map((_,i)=>(
+        <SetRow key={`u${i}`} setNum={logs.length+2+i} total={ex.sets}
+          active={false} weight="" reps={ex.reps.split("–")[0]} rpe={ex.rpe}
+          color={ex.color} onLog={()=>{}}/>
+      ))}
+    </div>
+
+    {/* LOG ALL SETS shortcut */}
+    {logs.length===0 && (
+      <div style={{padding:"10px 12px 0"}}>
+        <button onClick={()=>{
+          const auto=Array.from({length:ex.sets},()=>({w:"",r:ex.reps.split("–")[0],rpe:ex.rpe}));
+          setSetLogs(p=>({...p,[exIdx]:auto}));
+        }} style={{
+          width:"100%",height:42,borderRadius:12,
+          background:D.card,border:`1px solid ${D.border2}`,cursor:"pointer",
+          fontSize:12,fontWeight:700,color:D.muted,
+        }}>Log All Sets Without Weight</button>
+      </div>
+    )}
+
+    {/* NEXT EXERCISE + ASK VOLT */}
+    <div style={{padding:"12px"}}>
+      {/* next exercise preview */}
+      {exIdx < EXERCISES.length-1 && (
+        <div style={{
+          background:D.card,border:`1px solid ${D.border}`,
+          borderRadius:14,overflow:"hidden",marginBottom:10,
+        }}>
+          <div style={{padding:"12px 14px",display:"flex",alignItems:"center",gap:12}}>
+            <div style={{
+              width:34,height:34,borderRadius:9,flexShrink:0,
+              background:`${EXERCISES[exIdx+1].color}14`,
+              border:`1px solid ${EXERCISES[exIdx+1].color}25`,
+              display:"flex",alignItems:"center",justifyContent:"center",
+            }}>
+              <Ico d={EXERCISES[exIdx+1].icon} size={14} color={EXERCISES[exIdx+1].color}/>
+            </div>
+            <div style={{flex:1}}>
+              <div style={{fontSize:9,fontWeight:700,color:D.muted,
+                textTransform:"uppercase",letterSpacing:1,marginBottom:2}}>Up Next</div>
+              <div style={{fontSize:13,fontWeight:700,color:D.white}}>
+                {EXERCISES[exIdx+1].name}</div>
+            </div>
+            <button onClick={nextEx} style={{
+              background:`${EXERCISES[exIdx+1].color}15`,
+              border:`1px solid ${EXERCISES[exIdx+1].color}30`,
+              borderRadius:9,padding:"6px 12px",cursor:"pointer",
+              fontSize:11,fontWeight:700,color:EXERCISES[exIdx+1].color,
+            }}>Next →</button>
+          </div>
+        </div>
+      )}
+
+      {exIdx===EXERCISES.length-1 && logs.length===ex.sets && (
+        <button onClick={()=>onEnd(totalVol,totalReps,elapsed)} style={{
+          width:"100%",height:50,borderRadius:13,
+          background:D.green,border:"none",cursor:"pointer",
+          fontFamily:D.disp,fontSize:18,letterSpacing:1.5,color:D.bg,
+          boxShadow:`0 4px 20px ${D.green}40`,marginBottom:10,
+        }}>FINISH WORKOUT</button>
+      )}
+
+      {/* Ask VOLT */}
+      <button onClick={()=>setShowAsk(true)} style={{
+        width:"100%",height:44,borderRadius:12,
+        background:`linear-gradient(135deg,${D.volt}12,${D.volt}06)`,
+        border:`1px solid ${D.volt}25`,cursor:"pointer",
+        display:"flex",alignItems:"center",justifyContent:"center",gap:8,
+      }}>
+        <Ico d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" size={14} color={D.volt}/>
+        <span style={{fontSize:12,fontWeight:700,color:D.volt}}>
+          Ask VOLT — swaps · form cues · questions
+        </span>
+      </button>
+    </div>
+
+    <div style={{height:20}}/>
+  </div>
+
+  {/* focus mode */}
+  {focusMode && (
+    <FocusMode
+      ex={ex}
+      setNum={logs.length+1}
+      totalSets={ex.sets}
+      prevSets={logs}
+      restSince={elapsed-restStart}
+      onLog={logSet}
+      onExit={()=>setFocusMode(false)}
+    />
+  )}
+
+  {/* rest timer overlay */}
+  {restSecs!==null && restSecs>0 && (
+    <RestTimer
+      seconds={restSecs} total={restTotal}
+      onSkip={()=>setRestSecs(0)}
+      onAdjust={adj=>setRestSecs(s=>Math.max(0,s+adj))}
+    />
+  )}
+
+  {/* ask volt panel */}
+  {showAsk && (
+    <>
+      <div onClick={()=>setShowAsk(false)} style={{
+        position:"fixed",inset:0,zIndex:299,background:"rgba(0,0,0,.6)",
+      }}/>
+      <AskVoltPanel onClose={()=>setShowAsk(false)}/>
+    </>
+  )}
+</div>
+```
+
+);
+}
+
+/* ─── POST-WORKOUT SUMMARY ──────────────────────────────────── */
+function SummaryScreen({totalVol, totalReps, elapsed, onDone}) {
+const [rating,    setRating]    = useState(null);
+const [tags,      setTags]      = useState({});
+const [note,      setNote]      = useState(””);
+const [submitted, setSubmitted] = useState(false);
+const [expandedEx,setExpandedEx]= useState(null);
+const [activeMuscle,setActiveMuscle] = useState(null);
+
+const mm=String(Math.floor(elapsed/60)).padStart(2,“0”);
+const ss=String(elapsed%60).padStart(2,“0”);
+const toggleTag = t => setTags(p=>({…p,[t]:!p[t]}));
+
+// Mock per-exercise set logs
+const EX_LOGS = {
+0: [{w:155,r:8,rpe:7},{w:155,r:8,rpe:7},{w:150,r:8,rpe:8},{w:150,r:7,rpe:8}],
+1: [{w:185,r:6,rpe:8},{w:185,r:6,rpe:8},{w:180,r:6,rpe:8},{w:180,r:5,rpe:9}],
+2: [{w:65, r:10,rpe:7},{w:65, r:10,rpe:7},{w:60, r:11,rpe:7}],
+3: [{w:20, r:12,rpe:7},{w:20, r:12,rpe:7},{w:17.5,r:14,rpe:7}],
+4: [{w:70, r:10,rpe:7},{w:70, r:10,rpe:7},{w:65, r:11,rpe:7}],
+};
+
+const MUSCLES_VOL = [
+{m:“Triceps”,  vol:8240, pct:.82},
+{m:“Back”,     vol:9760, pct:.97},
+{m:“Chest”,    vol:4680, pct:.47},
+{m:“Shoulders”,vol:3200, pct:.32},
+{m:“Core”,     vol:1200, pct:.12},
+];
+
+const isActive = m => !activeMuscle || activeMuscle===m;
+
+return (
+<div style={{maxWidth:430,margin:“0 auto”,minHeight:“100vh”,
+background:D.bg,fontFamily:D.sans,color:D.white,overflowX:“hidden”}}>
+
+```
+  {/* ── HERO ── */}
+  <div style={{position:"relative",overflow:"hidden"}}>
+    <div style={{position:"absolute",inset:0,background:`
+      radial-gradient(ellipse at 20% 0%,#1c2400,transparent 55%),
+      linear-gradient(170deg,#141800,#090909)`}}/>
+    <svg style={{position:"absolute",inset:0,opacity:.05}} width="100%" height="100%" viewBox="0 0 430 260">
+      {Array.from({length:16}).map((_,i)=>(
+        <line key={i} x1={i*34-180} y1={0} x2={i*34+200} y2={260} stroke={D.volt} strokeWidth=".8"/>))}
+    </svg>
+    <div style={{position:"absolute",left:0,top:0,bottom:0,width:3,
+      background:`linear-gradient(180deg,transparent,${D.volt},transparent)`}}/>
+
+    <div style={{position:"relative",padding:"52px 20px 28px"}}>
+      <div style={{fontSize:10,fontWeight:700,color:"#363636",
+        letterSpacing:1.8,textTransform:"uppercase",marginBottom:4}}>Session Complete</div>
+      <div style={{fontFamily:D.disp,fontSize:52,color:D.white,letterSpacing:1.5,lineHeight:.88}}>UPPER</div>
+      <div style={{fontFamily:D.disp,fontSize:52,color:D.volt, letterSpacing:1.5,lineHeight:.88,marginBottom:20}}>BODY #1</div>
+
+      {/* 4 stat tiles — all monochrome except primary volt */}
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+        {[
+          {val:`${mm}:${ss}`,   label:"Duration",   accent:true},
+          {val:fmt(totalVol)+" lb",label:"Volume",  accent:false},
+          {val:String(totalReps),  label:"Total Reps",accent:false},
+          {val:`${EXERCISES.length}/${EXERCISES.length}`,label:"Exercises",accent:false},
+        ].map((s,i)=>(
+          <div key={i} style={{
+            background:"rgba(0,0,0,.5)",backdropFilter:"blur(8px)",
+            border:`1px solid ${s.accent?D.volt+"30":D.border2}`,
+            borderRadius:14,padding:"14px",
+            position:"relative",overflow:"hidden",
+          }}>
+            {s.accent&&<div style={{position:"absolute",top:0,left:0,right:0,height:2,
+              background:`linear-gradient(90deg,${D.volt}70,transparent)`}}/>}
+            <div style={{fontFamily:D.disp,fontSize:28,
+              color:s.accent?D.volt:D.white,lineHeight:1,marginBottom:2}}>{s.val}</div>
+            <div style={{fontSize:9,fontWeight:700,color:D.muted,
+              textTransform:"uppercase",letterSpacing:1}}>{s.label}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  </div>
+
+  <div style={{padding:"20px 20px 0"}}>
+
+    {/* ── VOLUME BY MUSCLE — interactive ── */}
+    <div style={{fontFamily:D.disp,fontSize:22,letterSpacing:1,marginBottom:4}}>
+      VOLUME BY MUSCLE
+    </div>
+    <div style={{fontSize:11,color:D.muted,marginBottom:12}}>
+      Tap a muscle to highlight
+    </div>
+    <div style={{
+      background:D.card,border:`1px solid ${D.border}`,
+      borderRadius:18,padding:"16px",marginBottom:20,
+    }}>
+      {MUSCLES_VOL.map((m,i)=>{
+        const selected = activeMuscle===m.m;
+        const dim = activeMuscle && !selected;
+        return (
+          <div key={m.m} onClick={()=>setActiveMuscle(s=>s===m.m?null:m.m)}
+            style={{
+              marginBottom:i<MUSCLES_VOL.length-1?14:0,
+              opacity:dim?.35:1, cursor:"pointer",
+              transition:"opacity .2s",
+            }}>
+            <div style={{display:"flex",justifyContent:"space-between",
+              alignItems:"center",marginBottom:5}}>
+              <span style={{fontSize:13,fontWeight:600,
+                color:selected?D.volt:D.off}}>{m.m}</span>
+              <div style={{display:"flex",gap:8,alignItems:"baseline"}}>
+                <span style={{fontFamily:D.disp,fontSize:18,
+                  color:selected?D.volt:D.white,lineHeight:1}}>
+                  {fmt(m.vol)}</span>
+                <span style={{fontSize:10,fontWeight:700,color:D.muted}}>
+                  {Math.round(m.pct*100)}%</span>
+              </div>
+            </div>
+            <div style={{height:6,background:D.border2,borderRadius:3,overflow:"hidden"}}>
+              <div style={{
+                height:"100%",width:`${m.pct*100}%`,
+                background:selected
+                  ? `linear-gradient(90deg,${D.volt}90,${D.volt})`
+                  : `linear-gradient(90deg,#ffffff18,#ffffff28)`,
+                borderRadius:3,
+                boxShadow:selected?`0 0 10px ${D.volt}60`:"none",
+                transition:"background .2s, box-shadow .2s",
+              }}/>
+            </div>
+            {selected && (
+              <div style={{
+                marginTop:8,fontSize:11,color:D.volt,
+                fontStyle:"italic",
+              }}>
+                {m.pct>=0.9?"🔥 Near weekly target — excellent volume":"Within weekly target range"}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+
+    {/* ── EXERCISES — expandable ── */}
+    <div style={{fontFamily:D.disp,fontSize:22,letterSpacing:1,marginBottom:4}}>EXERCISES</div>
+    <div style={{fontSize:11,color:D.muted,marginBottom:12}}>Tap to see set log</div>
+    <div style={{
+      background:D.card,border:`1px solid ${D.border}`,
+      borderRadius:18,overflow:"hidden",marginBottom:20,
+    }}>
+      {EXERCISES.map((ex,i)=>{
+        const logs   = EX_LOGS[i]||[];
+        const vol    = logs.reduce((s,l)=>(+l.w||0)*(+l.r||0)+s,0);
+        const isExp  = expandedEx===i;
+        const avgRpe = logs.length ? (logs.reduce((s,l)=>s+(+l.rpe||0),0)/logs.length).toFixed(1) : null;
+        const hasPr  = logs.some((l,li)=>li>0 && +l.w > +logs[li-1].w);
+
+        return (
+          <div key={i} style={{borderBottom:i<EXERCISES.length-1?`1px solid ${D.border}`:"none"}}>
+            {/* row */}
+            <div onClick={()=>setExpandedEx(isExp?null:i)}
+              style={{
+                display:"flex",alignItems:"center",gap:12,
+                padding:"14px 16px",cursor:"pointer",
+                background:isExp?`rgba(255,255,255,.03)`:"transparent",
+                transition:"background .15s",
+              }}>
+              {/* index */}
+              <div style={{
+                width:32,height:32,borderRadius:9,flexShrink:0,
+                background:isExp?`${D.volt}15`:`rgba(255,255,255,.05)`,
+                border:`1px solid ${isExp?D.volt+"30":D.border2}`,
+                display:"flex",alignItems:"center",justifyContent:"center",
+                transition:"all .15s",
+              }}>
+                <span style={{fontFamily:D.disp,fontSize:16,
+                  color:isExp?D.volt:D.muted,lineHeight:1}}>{i+1}</span>
+              </div>
+
+              <div style={{flex:1,minWidth:0}}>
+                <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:2}}>
+                  <span style={{fontSize:13,fontWeight:700,color:D.white,
+                    overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{ex.name}</span>
+                  {hasPr&&<span style={{
+                    fontSize:8,fontWeight:700,color:D.volt,
+                    background:`${D.volt}15`,border:`1px solid ${D.volt}25`,
+                    borderRadius:4,padding:"1px 5px",flexShrink:0,
+                  }}>PR</span>}
+                </div>
+                <span style={{fontSize:11,color:D.muted}}>
+                  {ex.muscle} · {logs.length}/{ex.sets} sets
+                </span>
+              </div>
+
+              <div style={{textAlign:"right",flexShrink:0}}>
+                <div style={{fontSize:13,fontWeight:700,
+                  color:isExp?D.volt:D.white}}>{fmt(vol)} lb</div>
+                <div style={{fontSize:9,color:D.muted}}>volume</div>
+              </div>
+
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+                stroke={D.muted} strokeWidth="2.5" strokeLinecap="round"
+                style={{transform:isExp?"rotate(180deg)":"none",transition:"transform .2s",flexShrink:0}}>
+                <path d="M6 9l6 6 6-6"/>
+              </svg>
+            </div>
+
+            {/* expanded set log */}
+            {isExp && (
+              <div style={{
+                borderTop:`1px solid ${D.border}`,
+                background:"rgba(255,255,255,.02)",
+                padding:"12px 16px 14px",
+              }}>
+                {/* set table header */}
+                <div style={{display:"grid",gridTemplateColumns:"40px 1fr 1fr 1fr",
+                  gap:8,marginBottom:8}}>
+                  {["SET","WEIGHT","REPS","RPE"].map(h=>(
+                    <div key={h} style={{fontSize:8,fontWeight:700,color:D.muted,
+                      textTransform:"uppercase",letterSpacing:1,textAlign:"center"}}>{h}</div>
+                  ))}
+                </div>
+                {logs.map((l,li)=>{
+                  const isPr = li>0 && +l.w > +logs[0].w;
+                  const rpeC = +l.rpe>=9?D.red:+l.rpe>=8?D.orange:D.soft;
+                  return (
+                    <div key={li} style={{
+                      display:"grid",gridTemplateColumns:"40px 1fr 1fr 1fr",
+                      gap:8,marginBottom:6,
+                      background:li===logs.length-1?"rgba(255,255,255,.04)":"transparent",
+                      borderRadius:8,padding:"6px 4px",
+                    }}>
+                      <div style={{
+                        display:"flex",alignItems:"center",justifyContent:"center",
+                      }}>
+                        <div style={{
+                          width:22,height:22,borderRadius:6,
+                          background:`${D.green}15`,border:`1px solid ${D.green}28`,
+                          display:"flex",alignItems:"center",justifyContent:"center",
+                        }}>
+                          <svg width="10" height="10" viewBox="0 0 24 24" fill="none"
+                            stroke={D.green} strokeWidth="3" strokeLinecap="round">
+                            <polyline points="20 6 9 17 4 12"/>
+                          </svg>
+                        </div>
+                      </div>
+                      <div style={{textAlign:"center"}}>
+                        <span style={{fontFamily:D.disp,fontSize:18,
+                          color:isPr?D.volt:D.white,lineHeight:1}}>{l.w}</span>
+                        <span style={{fontSize:9,color:D.muted}}> lb</span>
+                      </div>
+                      <div style={{textAlign:"center",fontFamily:D.disp,
+                        fontSize:18,color:D.white,lineHeight:1}}>{l.r}</div>
+                      <div style={{textAlign:"center",fontFamily:D.disp,
+                        fontSize:18,color:rpeC,lineHeight:1}}>{l.rpe}</div>
+                    </div>
+                  );
+                })}
+
+                {/* summary row */}
+                <div style={{
+                  display:"flex",gap:10,marginTop:10,paddingTop:10,
+                  borderTop:`1px solid ${D.border}`,
+                }}>
+                  {[
+                    {k:"Total Volume", v:`${fmt(vol)} lb`},
+                    {k:"Avg RPE",      v:avgRpe},
+                    {k:"Best Set",     v:`${Math.max(...logs.map(l=>+l.w))} × ${Math.max(...logs.map(l=>+l.r))}`},
+                  ].map(s=>(
+                    <div key={s.k} style={{flex:1,textAlign:"center",
+                      background:D.card2,border:`1px solid ${D.border2}`,
+                      borderRadius:10,padding:"8px 4px"}}>
+                      <div style={{fontSize:9,fontWeight:700,color:D.muted,
+                        textTransform:"uppercase",letterSpacing:.7,marginBottom:3}}>{s.k}</div>
+                      <div style={{fontFamily:D.disp,fontSize:16,color:D.volt,lineHeight:1}}>
+                        {s.v}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+
+    {/* ── SESSION RATING ── */}
+    {!submitted ? (
+      <div style={{
+        background:D.card,border:`1px solid ${D.border}`,
+        borderLeft:`3px solid ${D.volt}`,
+        borderRadius:18,padding:"18px",marginBottom:20,
+      }}>
+        <div style={{fontFamily:D.disp,fontSize:22,letterSpacing:.5,marginBottom:4}}>
+          HOW WAS THAT?
+        </div>
+        <div style={{fontSize:12,color:D.muted,marginBottom:16,lineHeight:1.5}}>
+          Rate 0–10. Your feedback trains VOLT to optimize the next session.
+        </div>
+
+        {/* 0–10 buttons — monochrome until selected */}
+        <div style={{display:"flex",gap:5,marginBottom:16}}>
+          {Array.from({length:11},(_,i)=>i).map(n=>{
+            const sel=rating===n;
+            const c=n<=3?D.red:n<=6?D.orange:D.green;
+            return (
+              <button key={n} onClick={()=>setRating(n)} style={{
+                flex:1,height:38,borderRadius:9,cursor:"pointer",
+                background:sel?`${c}18`:D.card2,
+                border:`1.5px solid ${sel?c+"50":D.border2}`,
+                fontFamily:D.disp,fontSize:17,
+                color:sel?c:D.muted,transition:"all .12s",
+                boxShadow:sel?`0 0 10px ${c}35`:"none",
+              }}>{n}</button>
+            );
+          })}
+        </div>
+
+        {rating!==null && (
+          <div style={{
+            textAlign:"center",marginBottom:14,
+            fontSize:13,fontWeight:700,
+            color:rating<=3?D.red:rating<=6?D.orange:D.green,
+          }}>
+            {rating<=3?"Rough one":""}
+            {rating===4||rating===5?"Below average":""}
+            {rating===6||rating===7?"Solid work":""}
+            {rating===8?"Great session":""}
+            {rating>=9?"Perfect session 🔥":""}
+          </div>
+        )}
+
+        {/* tags — monochrome chip grid */}
+        <div style={{display:"flex",gap:7,flexWrap:"wrap",marginBottom:14}}>
+          {FEEDBACK_TAGS.map(t=>{
+            const sel=tags[t];
+            return (
+              <button key={t} onClick={()=>toggleTag(t)} style={{
+                background:sel?`${D.volt}14`:"transparent",
+                border:`1px solid ${sel?D.volt+"40":D.border2}`,
+                borderRadius:20,padding:"6px 12px",cursor:"pointer",
+                fontSize:11,fontWeight:600,
+                color:sel?D.volt:D.soft,transition:"all .15s",
+              }}>{t}</button>
+            );
+          })}
+        </div>
+
+        <textarea value={note} onChange={e=>setNote(e.target.value)}
+          placeholder="Anything else? (optional)"
+          style={{
+            width:"100%",minHeight:68,background:D.card2,
+            border:`1px solid ${D.border2}`,borderRadius:12,
+            padding:"12px 14px",fontSize:13,color:D.white,
+            fontFamily:D.sans,resize:"none",outline:"none",
+            lineHeight:1.6,marginBottom:14,
+          }}/>
+
+        <button onClick={()=>{ if(rating!==null) setSubmitted(true); }}
+          disabled={rating===null}
+          style={{
+            width:"100%",height:50,borderRadius:13,
+            background:rating!==null?D.volt:D.card2,
+            border:"none",cursor:rating!==null?"pointer":"not-allowed",
+            fontFamily:D.disp,fontSize:18,letterSpacing:1.5,
+            color:rating!==null?D.bg:D.muted,
+            display:"flex",alignItems:"center",justifyContent:"center",gap:8,
+            transition:"all .2s",
+            boxShadow:rating!==null?`0 4px 20px ${D.volt}40`:"none",
+          }}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+            stroke={rating!==null?D.bg:D.muted} strokeWidth="2" strokeLinecap="round">
+            <rect x="2" y="3" width="20" height="14" rx="2"/>
+            <path d="M8 21h8M12 17v4"/><circle cx="12" cy="10" r="3"/>
+          </svg>
+          SUBMIT & GET AI INSIGHTS
+        </button>
+        {rating===null&&(
+          <div style={{textAlign:"center",fontSize:11,color:D.muted,marginTop:8}}>
+            Select a score to submit
+          </div>
+        )}
+      </div>
+    ) : (
+      /* AI INSIGHTS */
+      <div style={{
+        background:`linear-gradient(135deg,#0f1400,#0a0f00)`,
+        border:`1px solid ${D.volt}22`,borderRadius:18,
+        padding:"18px",marginBottom:20,
+      }}>
+        <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:14}}>
+          <div style={{width:34,height:34,borderRadius:10,
+            background:`${D.volt}14`,border:`1px solid ${D.volt}28`,
+            display:"flex",alignItems:"center",justifyContent:"center"}}>
+            <Ico d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" size={14} color={D.volt}/>
+          </div>
+          <div>
+            <div style={{fontSize:10,fontWeight:700,color:D.volt,
+              textTransform:"uppercase",letterSpacing:1.3}}>VOLT AI · Insights</div>
+            <div style={{fontSize:10,color:D.muted,marginTop:1}}>Based on today + your history</div>
+          </div>
+        </div>
+        {[
+          {label:"Volume",  text:`Upper body up 12% vs last week. Tricep volume at 82% of weekly target — add a set next session.`},
+          {label:"Recovery",text:`You rated ${rating}/10. HRV at 42 suggests light work tomorrow — no heavy compounds.`},
+          {label:"Next",    text:`Lower body day recommended. Squat + hinge focus. Reduce load 10–15% given today's readiness.`},
+          {label:"PR Watch",text:`Close-Grip Bench trending up 2.5% over 4 weeks. Hold this load for 2 more sessions.`},
+        ].map((ins,i)=>(
+          <div key={i} style={{
+            display:"flex",gap:12,marginBottom:i<3?10:0,
+            padding:"10px 12px",background:"rgba(0,0,0,.3)",
+            borderRadius:12,border:`1px solid ${D.volt}10`,
+          }}>
+            <div style={{width:3,borderRadius:2,background:D.volt,flexShrink:0,opacity:.7}}/>
+            <div>
+              <div style={{fontSize:10,fontWeight:700,color:D.volt,
+                textTransform:"uppercase",letterSpacing:.8,marginBottom:3}}>{ins.label}</div>
+              <div style={{fontSize:12,color:D.soft,lineHeight:1.65}}>{ins.text}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+    )}
+
+    {/* DONE */}
+    <div style={{display:"flex",gap:10,marginBottom:36}}>
+      <button onClick={()=>{}} style={{
+        flex:1,height:44,borderRadius:12,
+        background:D.card,border:`1px solid ${D.border2}`,cursor:"pointer",
+        fontSize:12,fontWeight:700,color:D.soft,
+        display:"flex",alignItems:"center",justifyContent:"center",gap:6,
+      }}>
+        <Ico d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M16 6l-4-4-4 4M12 2v13"
+          size={13} color={D.muted}/>
+        Share
+      </button>
+      <button onClick={onDone} style={{
+        flex:2,height:44,borderRadius:12,
+        background:D.volt,border:"none",cursor:"pointer",
+        fontFamily:D.disp,fontSize:17,letterSpacing:1.5,color:D.bg,
+      }}>DONE</button>
+    </div>
+  </div>
+</div>
+```
+
+);
+}
+const [rating, setRating]     = useState(null);
+const [tags, setTags]         = useState({});
+const [note, setNote]         = useState(””);
+const [submitted, setSubmitted] = useState(false);
+
+const mm=String(Math.floor(elapsed/60)).padStart(2,“0”);
+const ss=String(elapsed%60).padStart(2,“0”);
+
+const toggleTag = t => setTags(p=>({…p,[t]:!p[t]}));
+const selectedTags = Object.keys(tags).filter(k=>tags[k]);
+
+return (
+<div style={{maxWidth:430,margin:“0 auto”,minHeight:“100vh”,
+background:D.bg,fontFamily:D.sans,color:D.white,overflowX:“hidden”}}>
+
+```
+  {/* ── CELEBRATION HERO ── */}
+  <div style={{position:"relative",overflow:"hidden"}}>
+    <div style={{position:"absolute",inset:0,background:`
+      radial-gradient(ellipse at 20% 0%,#1c2400,transparent 55%),
+      radial-gradient(ellipse at 85% 70%,#101800,transparent 50%),
+      linear-gradient(170deg,#141800,#090909)`}}/>
+    <svg style={{position:"absolute",inset:0,opacity:.05}} width="100%" height="100%" viewBox="0 0 430 280">
+      {Array.from({length:16}).map((_,i)=>(
+        <line key={i} x1={i*34-180} y1={0} x2={i*34+200} y2={280} stroke={D.volt} strokeWidth=".8"/>))}
+    </svg>
+    <div style={{position:"absolute",left:0,top:0,bottom:0,width:3,
+      background:`linear-gradient(180deg,transparent,${D.volt},transparent)`}}/>
+    {/* large checkmark watermark */}
+    <svg style={{position:"absolute",right:-10,top:20,opacity:.06}} width="200" height="200" viewBox="0 0 24 24">
+      <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" fill="none" stroke={D.green} strokeWidth="1.5" strokeLinecap="round"/>
+      <polyline points="22 4 12 14.01 9 11.01" fill="none" stroke={D.volt} strokeWidth="1.5" strokeLinecap="round"/>
+    </svg>
+
+    <div style={{position:"relative",padding:"52px 20px 28px"}}>
+      <div style={{fontSize:10,fontWeight:700,color:"#383838",
+        letterSpacing:1.8,textTransform:"uppercase",marginBottom:6}}>
+        Session Complete
+      </div>
+      <div style={{fontFamily:D.disp,fontSize:52,color:D.white,letterSpacing:1.5,lineHeight:.88}}>
+        UPPER
+      </div>
+      <div style={{fontFamily:D.disp,fontSize:52,color:D.volt,letterSpacing:1.5,lineHeight:.88,marginBottom:20}}>
+        BODY #1
+      </div>
+
+      {/* stat strip */}
+      <div style={{
+        display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,
+      }}>
+        {[
+          {val:`${mm}:${ss}`, label:"Duration",  color:D.volt},
+          {val:fmt(totalVol)+" lb", label:"Volume",   color:D.blue},
+          {val:String(totalReps),   label:"Total Reps",color:D.orange},
+          {val:`${EXERCISES.length}/${EXERCISES.length}`, label:"Exercises", color:D.green},
+        ].map((s,i)=>(
+          <div key={i} style={{
+            background:"rgba(0,0,0,.45)",backdropFilter:"blur(8px)",
+            border:`1px solid ${D.border2}`,borderRadius:14,
+            padding:"14px",position:"relative",overflow:"hidden",
+          }}>
+            <div style={{position:"absolute",top:0,left:0,right:0,height:2,
+              background:`linear-gradient(90deg,${s.color}60,transparent)`}}/>
+            <div style={{fontFamily:D.disp,fontSize:28,color:s.color,lineHeight:1,marginBottom:2}}>
+              {s.val}</div>
+            <div style={{fontSize:9,fontWeight:700,color:D.muted,
+              textTransform:"uppercase",letterSpacing:1}}>{s.label}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  </div>
+
+  <div style={{padding:"20px 20px 0"}}>
+
+    {/* VOLUME BY MUSCLE */}
+    <div style={{fontFamily:D.disp,fontSize:22,letterSpacing:1,marginBottom:12}}>
+      VOLUME BY MUSCLE
+    </div>
+    <div style={{
+      background:D.card,border:`1px solid ${D.border}`,
+      borderRadius:18,padding:"16px",marginBottom:20,
+    }}>
+      {MUSCLES_VOL.map((m,i)=>(
+        <div key={m.m} style={{marginBottom:i<MUSCLES_VOL.length-1?12:0}}>
+          <div style={{display:"flex",justifyContent:"space-between",
+            alignItems:"center",marginBottom:5}}>
+            <span style={{fontSize:12,fontWeight:600,color:D.off}}>{m.m}</span>
+            <div style={{display:"flex",gap:8,alignItems:"center"}}>
+              <span style={{fontFamily:D.disp,fontSize:16,color:m.color}}>
+                {fmt(m.vol)} lb
+              </span>
+              <span style={{fontSize:9,fontWeight:700,color:D.muted}}>
+                {Math.round(m.pct*100)}%
+              </span>
+            </div>
+          </div>
+          <div style={{height:7,background:D.border2,borderRadius:4,overflow:"hidden"}}>
+            <div style={{
+              height:"100%",width:`${m.pct*100}%`,
+              background:`linear-gradient(90deg,${m.color}80,${m.color})`,
+              borderRadius:4,
+              boxShadow:`0 0 8px ${m.color}50`,
+              transition:"width 1.2s ease",
+            }}/>
+          </div>
+        </div>
+      ))}
+    </div>
+
+    {/* EXERCISE BREAKDOWN */}
+    <div style={{fontFamily:D.disp,fontSize:22,letterSpacing:1,marginBottom:12}}>
+      EXERCISES
+    </div>
+    <div style={{
+      background:D.card,border:`1px solid ${D.border}`,
+      borderRadius:18,overflow:"hidden",marginBottom:20,
+    }}>
+      {EXERCISES.map((ex,i)=>(
+        <div key={i} style={{
+          display:"flex",alignItems:"center",gap:12,padding:"13px 16px",
+          borderBottom:i<EXERCISES.length-1?`1px solid ${D.border}`:"none",
+        }}>
+          <div style={{
+            width:36,height:36,borderRadius:10,flexShrink:0,
+            background:`${ex.color}14`,border:`1px solid ${ex.color}25`,
+            display:"flex",alignItems:"center",justifyContent:"center",
+          }}>
+            <Ico d={ex.icon} size={14} color={ex.color}/>
+          </div>
+          <div style={{flex:1}}>
+            <div style={{fontSize:13,fontWeight:700,color:D.white}}>{ex.name}</div>
+            <div style={{fontSize:11,color:D.muted,marginTop:1}}>
+              {ex.muscle} · {ex.sets}/{ex.sets} sets
+            </div>
+          </div>
+          <div style={{textAlign:"right"}}>
+            <div style={{fontSize:11,fontWeight:700,color:ex.color}}>
+              {fmt(Math.round(ex.sets * 8 * 140))} lb
+            </div>
+            <div style={{fontSize:10,color:D.muted}}>volume</div>
+          </div>
+        </div>
+      ))}
+    </div>
+
+    {/* HOW WAS THAT SESSION */}
+    {!submitted ? (
+      <div style={{
+        background:D.card,border:`1px solid ${D.border}`,
+        borderLeft:`3px solid ${D.volt}`,borderRadius:18,
+        padding:"18px",marginBottom:20,
+      }}>
+        <div style={{fontFamily:D.disp,fontSize:22,letterSpacing:.5,marginBottom:4}}>
+          HOW WAS THAT?
+        </div>
+        <div style={{fontSize:12,color:D.muted,marginBottom:16}}>
+          Rate 0–10. Your feedback trains VOLT to optimize your next session.
+        </div>
+
+        {/* 0–10 rating */}
+        <div style={{display:"flex",gap:5,marginBottom:16}}>
+          {Array.from({length:11},(_,i)=>i).map(n=>(
+            <button key={n} onClick={()=>setRating(n)} style={{
+              flex:1,height:36,borderRadius:9,
+              background: rating===n
+                ? (n<=3?D.red:n<=6?D.orange:D.green)
+                : D.card2,
+              border:`1.5px solid ${rating===n
+                ? (n<=3?D.red+"60":n<=6?D.orange+"60":D.green+"60")
+                : D.border2}`,
+              cursor:"pointer",fontFamily:D.disp,fontSize:16,
+              color: rating===n
+                ? (n<=3?D.red:n<=6?D.orange:D.green)
+                : D.muted,
+              transition:"all .15s",
+              boxShadow:rating===n?`0 0 10px ${n<=3?D.red:n<=6?D.orange:D.green}40`:"none",
+            }}>{n}</button>
+          ))}
+        </div>
+
+        {/* rating label */}
+        {rating!==null && (
+          <div style={{
+            textAlign:"center",marginBottom:14,
+            fontFamily:D.disp,fontSize:18,letterSpacing:.5,
+            color:rating<=3?D.red:rating<=6?D.orange:D.green,
+          }}>
+            {rating<=3?"Rough session"
+              :rating<=5?"Below average"
+              :rating<=7?"Solid work"
+              :rating<=8?"Great session"
+              :"Perfect session"}
+          </div>
+        )}
+
+        {/* tags */}
+        <div style={{display:"flex",gap:7,flexWrap:"wrap",marginBottom:14}}>
+          {FEEDBACK_TAGS.map(t=>{
+            const sel=tags[t];
+            const isPositive=["Felt amazing","Hit a PR!","Good pump","Great recovery","Weights felt light"].includes(t);
+            const c=isPositive?D.green:D.orange;
+            return (
+              <button key={t} onClick={()=>toggleTag(t)} style={{
+                background:sel?`${c}18`:"transparent",
+                border:`1px solid ${sel?c+"40":D.border2}`,
+                borderRadius:20,padding:"6px 12px",cursor:"pointer",
+                fontSize:11,fontWeight:600,
+                color:sel?c:D.soft,
+                transition:"all .15s",
+              }}>{t}</button>
+            );
+          })}
+        </div>
+
+        {/* note */}
+        <textarea value={note} onChange={e=>setNote(e.target.value)}
+          placeholder="Anything else? (optional)"
+          style={{
+            width:"100%",minHeight:72,background:D.card2,
+            border:`1px solid ${D.border2}`,borderRadius:12,
+            padding:"12px 14px",fontSize:13,color:D.white,
+            fontFamily:D.sans,resize:"none",outline:"none",
+            lineHeight:1.6,marginBottom:14,
+          }}/>
+
+        {/* submit */}
+        <button
+          onClick={()=>{ if(rating!==null) setSubmitted(true); }}
+          disabled={rating===null}
+          style={{
+            width:"100%",height:50,borderRadius:13,
+            background:rating!==null?D.volt:D.card2,
+            border:"none",cursor:rating!==null?"pointer":"not-allowed",
+            fontFamily:D.disp,fontSize:18,letterSpacing:1.5,
+            color:rating!==null?D.bg:D.muted,
+            display:"flex",alignItems:"center",justifyContent:"center",gap:8,
+            transition:"all .2s",
+            boxShadow:rating!==null?`0 4px 20px ${D.volt}40`:"none",
+          }}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+            stroke={rating!==null?D.bg:D.muted} strokeWidth="2" strokeLinecap="round">
+            <rect x="2" y="3" width="20" height="14" rx="2"/>
+            <path d="M8 21h8M12 17v4"/>
+            <circle cx="12" cy="10" r="3"/>
+          </svg>
+          SUBMIT & GET AI INSIGHTS
+        </button>
+        {rating===null&&(
+          <div style={{textAlign:"center",fontSize:11,color:D.muted,marginTop:8}}>
+            Select a score above to submit
+          </div>
+        )}
+      </div>
+    ) : (
+      /* AI INSIGHTS */
+      <div style={{
+        background:`linear-gradient(135deg,#0f1400,#0a0f00)`,
+        border:`1px solid ${D.volt}25`,borderRadius:18,
+        padding:"18px",marginBottom:20,
+      }}>
+        <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:14}}>
+          <div style={{
+            width:36,height:36,borderRadius:10,
+            background:`${D.volt}14`,border:`1px solid ${D.volt}28`,
+            display:"flex",alignItems:"center",justifyContent:"center",
+          }}>
+            <Ico d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" size={15} color={D.volt}/>
+          </div>
+          <div>
+            <div style={{fontSize:10,fontWeight:700,color:D.volt,
+              textTransform:"uppercase",letterSpacing:1.3}}>VOLT AI · Session Insights</div>
+            <div style={{fontSize:10,color:D.muted,marginTop:1}}>Based on today's data + your history</div>
+          </div>
+        </div>
+
+        {[
+          {label:"Volume Trend",
+           text:`Upper body volume up 12% vs last week. Tricep volume at 82% of weekly target — could add a set next session.`,
+           color:D.volt},
+          {label:"Recovery Signal",
+           text:`You rated ${rating}/10. HRV at 42 today suggests light recovery work tomorrow — no heavy compound movements.`,
+           color:rating<=5?D.orange:D.green},
+          {label:"Next Session",
+           text:`Lower body day recommended. Prioritize squat and hinge patterns. Reduce load 10–15% given today's readiness score.`,
+           color:D.blue},
+          {label:"PR Watch",
+           text:`Close-Grip Bench is 2.5% above your 4-week trend line. Maintain this load for 2 more sessions before adding weight.`,
+           color:D.purple},
+        ].map(ins=>(
+          <div key={ins.label} style={{
+            display:"flex",gap:12,marginBottom:12,
+            padding:"10px 12px",
+            background:"rgba(0,0,0,.3)",borderRadius:12,
+            border:`1px solid ${ins.color}16`,
+          }}>
+            <div style={{
+              width:4,borderRadius:2,background:ins.color,flexShrink:0,
+              opacity:.8,
+            }}/>
+            <div>
+              <div style={{fontSize:10,fontWeight:700,color:ins.color,
+                textTransform:"uppercase",letterSpacing:.8,marginBottom:4}}>{ins.label}</div>
+              <div style={{fontSize:12,color:D.soft,lineHeight:1.65}}>{ins.text}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+    )}
+
+    {/* DONE */}
+    <div style={{display:"flex",gap:10,marginBottom:32}}>
+      <button onClick={()=>{}} style={{
+        flex:1,height:44,borderRadius:12,
+        background:D.card,border:`1px solid ${D.border2}`,cursor:"pointer",
+        fontSize:12,fontWeight:700,color:D.soft,
+        display:"flex",alignItems:"center",justifyContent:"center",gap:6,
+      }}>
+        <Ico d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M16 6l-4-4-4 4M12 2v13"
+          size={14} color={D.muted}/>
+        Share Summary
+      </button>
+      <button onClick={onDone} style={{
+        flex:2,height:44,borderRadius:12,
+        background:D.volt,border:"none",cursor:"pointer",
+        fontFamily:D.disp,fontSize:16,letterSpacing:1.5,color:D.bg,
+      }}>DONE</button>
+    </div>
+  </div>
+</div>
+```
+
+);
+}
+
+/* ─── ROOT ───────────────────────────────────────────────────── */
+export default function WorkoutApp() {
+const [screen, setScreen] = useState(“workout”);
+const [summary, setSummary] = useState({vol:0,reps:0,elapsed:0});
+
+return (
+<>
+<style>{`@import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:wght@400;500;600;700&display=swap'); *{box-sizing:border-box;margin:0;padding:0;} body{background:${D.bg};} ::-webkit-scrollbar{display:none;} button{font-family:${D.sans};cursor:pointer;border:none;} button:active{transform:scale(.97);transition:transform .1s;} input{font-family:${D.disp};} input::placeholder{color:${D.muted};} textarea::placeholder{color:${D.muted};} @keyframes sheetUp{from{transform:translateX(-50%) translateY(100%);}to{transform:translateX(-50%) translateY(0);}} @keyframes fadeIn{from{opacity:0;}to{opacity:1;}}`}</style>
+
+```
+  {screen==="workout" && (
+    <WorkoutScreen onEnd={(vol,reps,elapsed)=>{
+      setSummary({vol,reps,elapsed});
+      setScreen("summary");
+    }}/>
+  )}
+  {screen==="summary" && (
+    <SummaryScreen {...summary} onDone={()=>setScreen("workout")}/>
+  )}
+</>
+```
+
+);
+}

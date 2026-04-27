@@ -1765,14 +1765,16 @@ export class DatabaseStorage implements IStorage {
 
   async upsertClinicalAssessment(data: InsertClinicalAssessment): Promise<ClinicalAssessment> {
     const existing = await this.getClinicalAssessment(data.userId, data.assessmentType);
-    // Snapshot the prior live row to history before we overwrite it. We always
-    // snapshot when there's an existing row — even on the very first save — so
-    // history shows the full timeline of submissions, not just changes.
     if (existing) {
-      // The history-version read + write + live-row update all run inside a
-      // single transaction so a concurrent upsert from another tab can't
-      // assign duplicate versions or commit a stale snapshot.
       return await db.transaction(async (tx) => {
+        const [locked] = await tx.select()
+          .from(clinicalAssessments)
+          .where(and(
+            eq(clinicalAssessments.userId, data.userId),
+            eq(clinicalAssessments.assessmentType, data.assessmentType),
+          ))
+          .for("update");
+        const live = locked ?? existing;
         const prior = await tx.select({ v: clinicalAssessmentHistory.version })
           .from(clinicalAssessmentHistory)
           .where(and(
@@ -1783,15 +1785,15 @@ export class DatabaseStorage implements IStorage {
           .limit(1);
         const nextVersion = (prior[0]?.v ?? 0) + 1;
         await tx.insert(clinicalAssessmentHistory).values({
-          userId: existing.userId,
-          assessmentType: existing.assessmentType,
+          userId: live.userId,
+          assessmentType: live.assessmentType,
           version: nextVersion,
-          resultJson: existing.resultJson,
-          contraindications: existing.contraindications ?? [],
-          hasDisqualifier: existing.hasDisqualifier,
-          status: existing.status,
-          capturedVia: existing.capturedVia,
-          acceptedDisclaimerAt: existing.acceptedDisclaimerAt,
+          resultJson: live.resultJson,
+          contraindications: live.contraindications ?? [],
+          hasDisqualifier: live.hasDisqualifier,
+          status: live.status,
+          capturedVia: live.capturedVia,
+          acceptedDisclaimerAt: live.acceptedDisclaimerAt,
         });
         const [updated] = await tx.update(clinicalAssessments)
           .set({
