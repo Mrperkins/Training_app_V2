@@ -71,8 +71,12 @@ export default function AffiliateProgramPage() {
         return;
       }
       setAffDone(true);
-      // Brief confirmation moment, then drop them straight into their dashboard.
-      setTimeout(() => setLocation("/affiliate"), 900);
+      // Use a full-page navigation rather than SPA-level wouter routing so
+      // the freshly-issued session cookie is attached on the next request
+      // and `useAuth` re-fetches `/api/auth/user` from scratch. SPA-level
+      // navigation could leave the cached `user=null` value in place,
+      // which would bounce the new affiliate back to the landing page.
+      setTimeout(() => { window.location.href = "/affiliate"; }, 700);
     } catch (e: any) {
       setAffError(e?.message || "Sign-up failed. Please try again.");
       setAffBusy(false);
