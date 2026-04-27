@@ -6,6 +6,7 @@ import NotFound from "@/pages/not-found";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { C, Ic, Label, Num, ThinBar, Rule, tint } from "@/lib/volt";
+import { AFFILIATE_TIERS } from "@shared/schema";
 
 // ── Types — mirror server contracts in server/affiliate-service.ts ────────────
 interface Affiliate {
@@ -834,12 +835,16 @@ function Sparkline({ rows }: { rows: TimeseriesRow[] }) {
 }
 
 // ── Tier ladder ───────────────────────────────────────────────────────────────
-const TIERS = [
-  { id: "bronze",   label: "Bronze",   rate: 30, min: 0 },
-  { id: "silver",   label: "Silver",   rate: 35, min: 5 },
-  { id: "gold",     label: "Gold",     rate: 40, min: 15 },
-  { id: "platinum", label: "Platinum", rate: 50, min: 50 },
-] as const;
+// Threshold and rate values come from the backend authority in
+// `shared/schema.ts` so the ladder, attribution copy, and recompute logic
+// can never drift. We project the shared shape into the local rendering
+// shape (`label`, `rate`, `min`) once here.
+const TIERS = AFFILIATE_TIERS.map(t => ({
+  id: t.id,
+  label: t.name,
+  rate: t.ratePct,
+  min: t.minReferrals,
+}));
 
 function TierLadder({ a, nextTier }: { a: Affiliate; nextTier: { id: string; minReferrals: number; ratePct: number } | null }) {
   return (

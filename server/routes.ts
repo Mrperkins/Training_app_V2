@@ -9832,15 +9832,22 @@ async function registerWearableAndBillingRoutes(
       }
       const a = await storage.getAffiliateByUserId(userId);
       if (!a) return res.json({ rows: [], total: 0 });
-      const allowedStatus = new Set(["pending", "paid", "clawed_back"]);
-      const allowedKind = new Set(["recurring", "lifetime", "trial_bonus", "override", "adjustment"]);
+      // Strict typed unions — listing the values once, then narrowing via
+      // type predicates so the filter object satisfies CommissionFilter
+      // without any `as any` escape hatches.
+      const STATUSES = ["pending", "paid", "clawed_back"] as const;
+      const KINDS = ["recurring", "lifetime", "trial_bonus", "override", "adjustment"] as const;
+      type CommissionStatus = typeof STATUSES[number];
+      type CommissionKind = typeof KINDS[number];
+      const isStatus = (s: string): s is CommissionStatus => (STATUSES as readonly string[]).includes(s);
+      const isKind = (s: string): s is CommissionKind => (KINDS as readonly string[]).includes(s);
       const rawStatus = String(req.query.status || "").trim();
       const rawKind = String(req.query.kind || "").trim();
       const fromIso = String(req.query.from || "").trim();
       const toIso = String(req.query.to || "").trim();
       const filter = {
-        status: allowedStatus.has(rawStatus) ? rawStatus as any : undefined,
-        kind: allowedKind.has(rawKind) ? rawKind as any : undefined,
+        status: isStatus(rawStatus) ? rawStatus : undefined,
+        kind: isKind(rawKind) ? rawKind : undefined,
         from: fromIso ? new Date(fromIso) : undefined,
         to: toIso ? new Date(toIso) : undefined,
         limit: Math.max(1, Math.min(500, Number(req.query.limit) || 100)),
