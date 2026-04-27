@@ -1,7 +1,7 @@
 import type { IStorage } from "./storage";
 import { EXERCISE_DESCRIPTIONS } from "./exercise-data";
 import { db } from "./db";
-import { programs } from "@shared/schema";
+import { programs, exercises } from "@shared/schema";
 import { eq, and, isNull } from "drizzle-orm";
 
 // Backfill `programs.pathway` for catalog rows seeded before task #225
@@ -27,6 +27,61 @@ async function backfillProgramPathways(): Promise<void> {
     if (updated.length > 0) {
       console.log(
         `[seed] backfilled pathway=${pathway} on ${updated.length} program(s) of type=${type}`,
+      );
+    }
+  }
+}
+
+// ── Task #226: clinician-reviewed pathway flag seed ───────────────────
+// Each entry mirrors a real coach review against the contraindications
+// listed in shared/pathways.ts (rehab → loaded spinal flexion / max
+// effort / ballistic plyo; postpartum → heavy axial load / high-impact
+// jumping / deep abdominal compression). Exercises absent from this
+// table fall through to the keyword scan, so this list is allowed to
+// be partial — we only insert what a clinician has explicitly signed
+// off on. Bodyweight squats / lunges / push-ups are intentionally
+// *not* in the postpartum list because load is the harm, not the
+// movement.
+const CURATED_CONTRAINDICATIONS: Record<string, ("rehab" | "postpartum")[]> = {
+  // Heavy axial load + spinal hinge — flagged for both clinical pathways.
+  "Back Squat": ["postpartum", "rehab"],
+  "Low-Bar Back Squat": ["postpartum", "rehab"],
+  "Pause High-Bar Squat": ["postpartum", "rehab"],
+  "Sumo Box Squat": ["postpartum", "rehab"],
+  "Deadlift": ["postpartum", "rehab"],
+  "Pause Deadlift": ["postpartum", "rehab"],
+  "Romanian Deadlift": ["postpartum", "rehab"],
+  "Snatch-Grip Romanian Deadlift": ["postpartum", "rehab"],
+  "Block Pull": ["postpartum", "rehab"],
+  // "Good Morning" is the canonical example from the task brief — a
+  // heavy hip hinge under load that the keyword scan misses by name.
+  "Good Morning": ["postpartum", "rehab"],
+  // Standing barbell pressing transmits load straight down the spine.
+  "Overhead Press": ["postpartum", "rehab"],
+  "Barbell Overhead Press": ["postpartum", "rehab"],
+  "Military Press": ["postpartum", "rehab"],
+  // Loaded spinal flexion / deep abdominal compression — both clinical
+  // pathways treat these as elevated risk.
+  "V Sit-Up": ["postpartum", "rehab"],
+  "Hanging Leg Raise": ["postpartum", "rehab"],
+  "Cable Crunch": ["postpartum", "rehab"],
+  "Crunch": ["postpartum", "rehab"],
+  "Bicycle Crunch": ["postpartum"],
+};
+
+async function backfillExerciseContraindications(): Promise<void> {
+  for (const [name, tags] of Object.entries(CURATED_CONTRAINDICATIONS)) {
+    // Only stamp rows that have not been reviewed yet (column is null).
+    // This way a coach can later override our seed via the admin UI
+    // without the next deploy stomping their decision.
+    const updated = await db
+      .update(exercises)
+      .set({ contraindicatedFor: tags })
+      .where(and(eq(exercises.name, name), isNull(exercises.contraindicatedFor)))
+      .returning({ id: exercises.id });
+    if (updated.length > 0) {
+      console.log(
+        `[seed] tagged contraindicatedFor=${tags.join(",")} on exercise "${name}"`,
       );
     }
   }
@@ -253,6 +308,7 @@ export async function seedDatabase(storage: IStorage) {
     // Always run idempotent backfills so deployed environments pick up
     // new column defaults without a fresh seed.
     await backfillProgramPathways();
+    await backfillExerciseContraindications();
 
     const allExercises = await storage.getExercises();
     const needsUpdate = allExercises.some(e => !e.description || !e.instructions);
@@ -268,6 +324,7 @@ export async function seedDatabase(storage: IStorage) {
   console.log("Seeding exercises...");
   const exerciseMap = await createExercises(storage);
   console.log(`Created ${exerciseMap.size} exercises`);
+  await backfillExerciseContraindications();
 
   // ==================== POWERBUILDING 4x/Week ====================
   console.log("Seeding Powerbuilding 4x/Week program...");

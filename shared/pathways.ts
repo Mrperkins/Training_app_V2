@@ -107,6 +107,10 @@ export const PATHWAY_KEYS: PathwayKey[] = [
   "postpartum",
 ];
 
+export const CLINICAL_PATHWAY_KEYS: PathwayKey[] = PATHWAY_KEYS.filter(
+  k => PATHWAYS[k].clinical && PATHWAYS[k].contraindications.length > 0,
+);
+
 export type AdaptedSessionType =
   | "proceed"
   | "reduce_volume"
@@ -318,13 +322,29 @@ export interface ExerciseLike {
   name?: string | null;
   muscleGroup?: string | null;
   description?: string | null;
+  // Curated, clinician-reviewed pathway flags. See `exercises.contraindicatedFor`
+  // in shared/schema.ts for the three-state semantics (null → unreviewed
+  // → fall back to keyword scan; [] → reviewed safe; [...] → flagged for
+  // those pathways only).
+  contraindicatedFor?: string[] | null;
 }
 
 /**
  * Returns the matched contraindication phrase (from
- * PATHWAYS[pathway].contraindications) if the exercise's name, muscle
- * group, or description contains a keyword associated with one of the
- * pathway's contraindications. Word-aware. Returns null when no conflict.
+ * PATHWAYS[pathway].contraindications) if the exercise conflicts with the
+ * supplied pathway. Decision order:
+ *   1. If the exercise has a non-null curated `contraindicatedFor` list
+ *      (clinician-reviewed), trust it absolutely. Returns the first
+ *      pathway-specific contraindication phrase when the user's pathway
+ *      is on the list, otherwise null — even if the keyword scan would
+ *      have flagged the exercise. This eliminates over-flagging (e.g. a
+ *      bodyweight squat for a postpartum athlete) and under-flagging
+ *      (e.g. "Good Morning" missed by the "back squat / deadlift"
+ *      keyword set) once a clinician has signed off on the row.
+ *   2. Otherwise (column is null → not yet reviewed) fall back to the
+ *      legacy keyword scan against name / muscleGroup / description so
+ *      unseeded exercises still surface a best-effort warning.
+ * Word-aware and case-insensitive in the fallback path.
  */
 export function exerciseConflictsWithPathway(
   pathway: PathwayKey | null | undefined,
@@ -332,7 +352,27 @@ export function exerciseConflictsWithPathway(
 ): string | null {
   if (!pathway) return null;
   const def = PATHWAYS[pathway];
-  if (!def || def.contraindications.length === 0) return null;
+  if (!def) return null;
+
+  // ── 1. Curated-tag path (preferred when present) ────────────────
+  // Drizzle returns text[] columns as `string[] | null`. Treat
+  // `[]` as "reviewed, no flags" (returns null below) and only fall
+  // through to the keyword scan when the column is genuinely null
+  // (i.e. nobody has reviewed this row yet).
+  if (Array.isArray(exercise.contraindicatedFor)) {
+    if (!exercise.contraindicatedFor.includes(pathway)) return null;
+    // Return a phrase the UI banner / chip can render. Prefer the
+    // pathway's first listed contraindication so the copy stays
+    // pathway-appropriate (e.g. "heavy axial loading" for postpartum,
+    // "loaded spinal flexion" for rehab). Fall back to a generic
+    // clinical label for non-clinical pathways with no listed phrases
+    // (we still want the UI to render *something* if a clinician
+    // tagged it).
+    return def.contraindications[0] ?? `${def.label.toLowerCase()} caution`;
+  }
+
+  // ── 2. Keyword-scan fallback (unreviewed exercises) ─────────────
+  if (def.contraindications.length === 0) return null;
   const haystack = [
     exercise.name || "",
     exercise.muscleGroup || "",

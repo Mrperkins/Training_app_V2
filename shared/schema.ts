@@ -16,6 +16,15 @@ export const exercises = pgTable("exercises", {
   notes: text("notes"),
   alternatives: text("alternatives").array(),
   gifUrl: text("gif_url"),
+  // Curated, clinician-reviewed pathway flags (PathwayKey[] from
+  // shared/pathways.ts). Treated as a sentinel three-state column:
+  //   • null               → not yet reviewed; UI falls back to the
+  //                          keyword-scan heuristic.
+  //   • []                 → reviewed; explicitly safe for every pathway
+  //                          (overrides any false-positive keyword match).
+  //   • ["postpartum",…]   → reviewed; raise a caution chip / banner only
+  //                          for the listed pathways.
+  contraindicatedFor: text("contraindicated_for").array(),
 });
 
 export const programs = pgTable("programs", {

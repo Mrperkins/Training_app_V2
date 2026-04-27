@@ -98,6 +98,12 @@ export interface IStorage {
   updateExercise(id: number, data: Partial<Exercise>): Promise<Exercise>;
   getExerciseByName(name: string): Promise<Exercise | undefined>;
   updateExerciseGifUrl(id: number, gifUrl: string | null): Promise<void>;
+  // Curated, clinician-reviewed pathway flags. Pass `null` to mark the
+  // exercise unreviewed (UI re-enables the keyword fallback). Pass `[]`
+  // to mark it reviewed-and-safe. Pass `["postpartum","rehab"]` to flag
+  // it for those pathways only. See `exercises.contraindicatedFor` in
+  // shared/schema.ts for the full three-state contract.
+  setExerciseContraindications(id: number, tags: string[] | null): Promise<Exercise | undefined>;
 
   getPrograms(): Promise<Program[]>;
   getProgram(id: number): Promise<Program | undefined>;
@@ -536,6 +542,15 @@ export class DatabaseStorage implements IStorage {
 
   async updateExerciseGifUrl(id: number, gifUrl: string | null): Promise<void> {
     await db.update(exercises).set({ gifUrl }).where(eq(exercises.id, id));
+  }
+
+  async setExerciseContraindications(id: number, tags: string[] | null): Promise<Exercise | undefined> {
+    const [updated] = await db
+      .update(exercises)
+      .set({ contraindicatedFor: tags })
+      .where(eq(exercises.id, id))
+      .returning();
+    return updated;
   }
 
   async getPrograms(): Promise<Program[]> {

@@ -28,6 +28,12 @@ const COACH_GROUPS: Group[] = [
     ],
   },
   {
+    title: "Library",
+    items: [
+      { label: "Exercise Tags", href: "/coach/exercise-tags", icon: "ruler", color: C.emerald },
+    ],
+  },
+  {
     title: "Account",
     items: [
       { label: "Profile", href: "/coach/profile", icon: "person", color: C.t2 },

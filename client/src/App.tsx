@@ -62,6 +62,7 @@ import CoachBroadcast from "@/pages/coach-broadcast";
 import CoachClientDetail from "@/pages/coach-client-detail";
 import CoachAiReport from "@/pages/coach-ai-report";
 import CoachSettings from "@/pages/coach-settings";
+import CoachExerciseTagsPage from "@/pages/coach-exercise-tags";
 import CoachProfilePage from "@/pages/coach-profile";
 import ConnectionsPage from "@/pages/connections";
 import CoachBillingPage from "@/pages/coach-billing";
@@ -144,6 +145,7 @@ function Router() {
       <Route path="/coach/schedule" component={CoachSchedulePage} />
       <Route path="/coach/revenue" component={RevenuePage} />
       <Route path="/coach/settings" component={CoachSettings} />
+      <Route path="/coach/exercise-tags" component={CoachExerciseTagsPage} />
       <Route path="/coach/profile" component={CoachProfilePage} />
       <Route path="/coach/billing" component={CoachBillingPage} />
       <Route path="/coach/ai-usage" component={CoachAiUsage} />

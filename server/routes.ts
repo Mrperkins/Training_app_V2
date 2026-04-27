@@ -27,7 +27,7 @@ import { buildSingleSessionIcs, buildSessionsFeedIcs } from "./calendar-ics";
 import { z } from "zod";
 import { listModalities, listTests, runTest, buildZones, generateVo2Program } from "./cardio-engine";
 import { simulateCreatineSaturation, buildDailyDosesFromLogs, makeLoadingPlan, getCreatineStatus } from "./creatine-engine";
-import { computeAdaptation, type PathwayKey, PATHWAY_KEYS, PATHWAYS } from "@shared/pathways";
+import { computeAdaptation, type PathwayKey, PATHWAY_KEYS, CLINICAL_PATHWAY_KEYS, PATHWAYS } from "@shared/pathways";
 import {
   ensemble1RM,
   rpeToLoad,
@@ -5085,6 +5085,42 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       const ok = await storage.deleteCoachRate(id, userId);
       if (!ok) return res.status(404).json({ message: "Rate not found" });
       res.json({ ok: true });
+    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+  });
+
+  // -- Exercise pathway tags (Task #226) ------------------------------------
+  // Lets a coach attach clinician-reviewed pathway flags to any exercise
+  // in the shared library. Body shape:
+  //   { contraindicatedFor: PathwayKey[] | null }
+  //     null  → mark unreviewed (UI re-enables keyword fallback)
+  //     []    → reviewed safe (clears any false-positive keyword flag)
+  //     [...] → flagged for those pathways only
+  // The library is global today (no per-coach copies) so any coach can
+  // edit. Auth gate keeps random athletes out.
+  // Only clinical pathways (rehab, postpartum) carry contraindications today —
+  // restrict accepted tags to those keys so a coach can't accidentally tag an
+  // exercise against a non-clinical pathway like "fatLoss" where the warning
+  // copy in PATHWAYS[…].contraindications is empty.
+  const exercisePathwayTagsSchema = z.object({
+    contraindicatedFor: z.union([
+      z.null(),
+      z.array(z.enum(CLINICAL_PATHWAY_KEYS as [PathwayKey, ...PathwayKey[]])).max(CLINICAL_PATHWAY_KEYS.length),
+    ]),
+  });
+  app.patch("/api/coach/exercises/:id/pathway-tags", isAuthenticated, async (req, res) => {
+    try {
+      const userId = await requireCoach(req, res); if (!userId) return;
+      const id = parseInt(req.params.id, 10);
+      if (isNaN(id)) return res.status(400).json({ message: "Invalid id" });
+      const parsed = exercisePathwayTagsSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      // Dedupe to keep the row tidy if a client submits duplicates.
+      const tags = parsed.data.contraindicatedFor === null
+        ? null
+        : Array.from(new Set(parsed.data.contraindicatedFor));
+      const updated = await storage.setExerciseContraindications(id, tags);
+      if (!updated) return res.status(404).json({ message: "Exercise not found" });
+      res.json(updated);
     } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
   });
 
