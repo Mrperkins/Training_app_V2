@@ -62,6 +62,29 @@ const PROGRAM_ACCENT: Record<string, string> = {
   fundamentals_bodypart: D.orange,
 };
 
+// Typed, client-side program-type → pathway affinity map. The `programs`
+// table doesn't carry a pathway column today (kept out of scope per
+// task #224), so we ship the affinity for the seeded program types here.
+// When a future task adds a `pathway` column to programs (or AI-generated
+// programs land in the same listing), `programMatchesPathway` should
+// prefer the per-row tag and fall back to this affinity table.
+const PROGRAM_PATHWAY_AFFINITY: Record<string, PathwayKey[]> = {
+  powerbuilding: ["hypertrophy", "recomp"],
+  fundamentals_fullbody: ["fatLoss", "recomp"],
+  fundamentals_upper_lower: ["hypertrophy", "recomp"],
+  fundamentals_bodypart: ["hypertrophy", "fatLoss"],
+  recomp: ["recomp", "fatLoss"],
+  hypertrophy: ["hypertrophy", "recomp"],
+};
+
+function programMatchesPathway(
+  program: Program,
+  pathway: PathwayKey | null,
+): boolean {
+  if (!pathway) return false;
+  return (PROGRAM_PATHWAY_AFFINITY[program.type] ?? []).includes(pathway);
+}
+
 // ─── Backend types ─────────────────────────────────────────────────────
 interface EnrichedAssignment {
   id: number;
@@ -1124,21 +1147,13 @@ export default function Programs() {
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               {(() => {
-                // Sort: pathway-tagged matches for the user first, then the
-                // rest. Stable within each bucket. The `pathway` field on
-                // programs is a forward-compatible hook (not yet in the
-                // schema) — `programPathway` reads it defensively so when
-                // the catalog grows to include tagged programs (or
-                // AI-generated programs lands in the same listing), the
-                // sort and the "Matches your pathway" pill light up
-                // automatically without further changes here.
+                // Sort: programs whose type has affinity for the user's
+                // pathway come first, the rest preserve catalog order.
                 const list = (programs || []).slice();
                 if (userPathway) {
                   list.sort((a, b) => {
-                    const ap = (a as { pathway?: string | null }).pathway ?? null;
-                    const bp = (b as { pathway?: string | null }).pathway ?? null;
-                    const am = ap === userPathway ? 0 : 1;
-                    const bm = bp === userPathway ? 0 : 1;
+                    const am = programMatchesPathway(a, userPathway) ? 0 : 1;
+                    const bm = programMatchesPathway(b, userPathway) ? 0 : 1;
                     return am - bm;
                   });
                 }
@@ -1151,14 +1166,11 @@ export default function Programs() {
                   PROGRAM_SUBTITLE[program.type] || program.description || "";
                 const accent = isActive ? D.volt : PROGRAM_ACCENT[program.type] || D.volt;
                 // Pathway awareness:
-                //  - matchesPathway → program is explicitly tagged for the user's pathway
+                //  - matchesPathway → program type has affinity for the user's pathway
                 //  - clinicalConflict → for clinical pathways, the program's name/description
                 //    contains a contraindicated movement keyword (word-aware match against
                 //    PATHWAYS[pathway].contraindications via pathwayMatchesText).
-                const programPathway =
-                  (program as { pathway?: string | null }).pathway ?? null;
-                const matchesPathway =
-                  !!userPathway && programPathway === userPathway;
+                const matchesPathway = programMatchesPathway(program, userPathway);
                 const clinicalConflict =
                   !matchesPathway &&
                   !!userPathwayDef?.clinical &&
