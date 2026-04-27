@@ -290,9 +290,40 @@ export default function AffiliatePage() {
   }
   const data = dashQuery.data;
   if (!data.affiliate) {
+    // Auto-enrollment normally guarantees an affiliate row on first
+    // /api/affiliate/me hit. If we still don't have one, the most likely
+    // causes are (a) a race where the row was created on the server but
+    // the cached response predates it, or (b) a transient DB hiccup
+    // during ensureAffiliateAndApplyPaidFloor. Either way we render a
+    // recoverable state — never a dead end — with an explicit retry
+    // that triggers the enrollment path again.
     return (
-      <div style={{ padding: 24, color: C.t2 }} data-testid="state-error">
-        Unable to load affiliate program.
+      <div style={{
+        minHeight: "100vh", background: C.ink, color: C.t2, padding: 24,
+        fontFamily: "'DM Sans',sans-serif", display: "flex",
+        flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 16,
+      }} data-testid="state-enrollment-retry">
+        <div style={{ ...card, maxWidth: 420, textAlign: "center" }}>
+          <div style={{ color: C.volt, fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 28, letterSpacing: 2 }}>FINISHING ENROLLMENT</div>
+          <div style={{ marginTop: 12, color: C.t3, fontSize: 13, lineHeight: 1.5 }}>
+            We're setting up your affiliate account. This usually takes a second — tap below if it's still stuck.
+          </div>
+          <button
+            type="button"
+            onClick={() => dashQuery.refetch()}
+            data-testid="button-retry-enrollment"
+            disabled={dashQuery.isFetching}
+            style={{
+              marginTop: 16, padding: "10px 20px", background: C.volt, color: C.ink1,
+              border: "none", borderRadius: 8, fontSize: 14, fontWeight: 700,
+              fontFamily: "'Rajdhani',sans-serif", letterSpacing: 1,
+              cursor: dashQuery.isFetching ? "wait" : "pointer", opacity: dashQuery.isFetching ? 0.6 : 1,
+            }}
+          >{dashQuery.isFetching ? "RETRYING…" : "RETRY ENROLLMENT"}</button>
+          <div style={{ marginTop: 12, color: C.t4, fontSize: 11 }}>
+            Still stuck? Email <a href="mailto:partners@volt.fit" style={{ color: C.volt, textDecoration: "none" }}>partners@volt.fit</a> and we'll spin it up by hand.
+          </div>
+        </div>
       </div>
     );
   }
@@ -356,7 +387,7 @@ function FreeUserLanding({ tm }: { tm: ReturnType<typeof tierMeta> }) {
           <div style={{ position: "relative" }}>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 12 }}>
               <PitchStat label="Commission" value="50%" sub="recurring per paid month" testId="stat-platinum" highlight />
-              <PitchStat label="Cookie window" value="60 days" sub="last-touch attribution" testId="stat-cookie" />
+              <PitchStat label="Cookie window" value="60 days" sub="first-touch attribution" testId="stat-cookie" />
               <PitchStat label="Sub-affiliate" value="+5%" sub="override on their commissions" testId="stat-override" />
               <PitchStat label="Lifetime bonus" value="$50" sub="for any lifetime-plan referral" testId="stat-lifetime" />
             </div>
@@ -1916,7 +1947,7 @@ function ResourcesTab() {
     { q: "How do I get to Platinum?", a: `Either subscribe to any paid VOLT plan (instant Platinum floor — no minimum referrals) or refer ${platinumMin} active paying users, whichever happens first.` },
     { q: "What if a referral cancels?", a: "Recurring commissions stop on the next billing cycle. Refunded invoices generate a clawback line on your ledger that nets against your pending balance." },
     { q: "Are sub-affiliate overrides limited?", a: "No cap on how many sub-affiliates you can have, but the override is one level deep — you only earn 5% on your direct referrals' direct commissions, not on their sub-affiliates." },
-    { q: "How long is the cookie window?", a: "60 days, first-party. We re-attribute on every click, so the most recent affiliate link wins if a user clicks multiple links during the window." },
+    { q: "How long is the cookie window?", a: "60 days, first-party. We use first-touch attribution — the first affiliate link a user clicks gets credit for any signup or paid conversion within that window, even if they click someone else's link later." },
     { q: "Do I earn on the discount my referral gets?", a: "Yes — your commission is calculated on the actual amount the customer pays. The 20% off-3-months coupon is auto-applied at checkout to boost conversion." },
     { q: "What's the hold-back period?", a: "Net-30 — pending commissions become payable 30 days after they're earned, which protects against refunds and chargebacks. You can see the exact unlock date on each line in the Commissions tab." },
     { q: "Why is my customer column hashed?", a: "We anonymize referred customers as 'Member #ABC123' (a stable hash) for privacy and to comply with GDPR/CCPA. You can still tell repeat purchases apart but can't identify individuals." },
