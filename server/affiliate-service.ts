@@ -1107,6 +1107,11 @@ export async function getAffiliateDashboard(userId: string): Promise<{
     nextTier: { id: AffiliateTierId; minReferrals: number; ratePct: number } | null;
   };
   subAffiliates: Affiliate[];
+  // Per-sub rollups so the SubAffiliatesTab can show "this person made you
+  // $X in overrides this quarter" rather than just listing names. Trailing
+  // 30d MRR (the basis the override fires on) is paired with the override
+  // amount the parent has actually been credited for.
+  subAffiliateStats: { id: number; mrrGeneratedCents: number; overrideEarnedCents: number }[];
   recentCommissions: CommissionEvent[];
   payouts: Awaited<ReturnType<typeof storage.listAffiliatePayouts>>;
   payable: { rows: CommissionEvent[]; totalCents: number };
@@ -1173,6 +1178,58 @@ export async function getAffiliateDashboard(userId: string): Promise<{
   const tierIdx = AFFILIATE_TIERS.findIndex(t => t.id === a.tier);
   const next = tierIdx >= 0 && tierIdx < AFFILIATE_TIERS.length - 1 ? AFFILIATE_TIERS[tierIdx + 1] : null;
   const origin = process.env.PUBLIC_APP_URL || "";
+
+  // Per-sub rollups. Two parallel queries:
+  //   * subMrrRows — basis (the underlying recurring charge) the sub
+  //     generated in the trailing 30d. This is what the parent's
+  //     override fires against.
+  //   * subOverrideRows — actual override commissions credited to the
+  //     parent that flow from each sub's signups (lifetime, not just
+  //     30d, because override earnings are a relationship-level metric).
+  const subIds = subs.map(s => s.id);
+  const subMrrMap = new Map<number, number>();
+  const subOverrideMap = new Map<number, number>();
+  if (subIds.length > 0) {
+    const subMrrRows = await db
+      .select({
+        subId: commissionEvents.affiliateId,
+        mrr: sql<number>`coalesce(sum(${commissionEvents.basisCents}), 0)::int`,
+      })
+      .from(commissionEvents)
+      .where(and(
+        inArray(commissionEvents.affiliateId, subIds),
+        eq(commissionEvents.kind, "recurring"),
+        gte(commissionEvents.createdAt, since),
+      ))
+      .groupBy(commissionEvents.affiliateId);
+    for (const r of subMrrRows) subMrrMap.set(r.subId, Number(r.mrr));
+
+    // Override rows credited to the parent (a.id) that originate from a
+    // sub's attributed signup. We join via attributed_signups so we don't
+    // need a column on commission_events that points back at the sub
+    // directly — `attributed_signups.affiliate_id` is the sub.
+    const subOverrideRows = await db
+      .select({
+        subId: attributedSignups.affiliateId,
+        earned: sql<number>`coalesce(sum(${commissionEvents.amountCents}), 0)::int`,
+      })
+      .from(commissionEvents)
+      .innerJoin(attributedSignups, eq(commissionEvents.attributedSignupId, attributedSignups.id))
+      .where(and(
+        eq(commissionEvents.affiliateId, a.id),
+        eq(commissionEvents.kind, "override"),
+        ne(commissionEvents.status, "clawed_back"),
+        inArray(attributedSignups.affiliateId, subIds),
+      ))
+      .groupBy(attributedSignups.affiliateId);
+    for (const r of subOverrideRows) subOverrideMap.set(r.subId, Number(r.earned));
+  }
+  const subAffiliateStats = subs.map(s => ({
+    id: s.id,
+    mrrGeneratedCents: subMrrMap.get(s.id) ?? 0,
+    overrideEarnedCents: subOverrideMap.get(s.id) ?? 0,
+  }));
+
   return {
     affiliate: a,
     shareUrl: origin ? `${origin}/r/${a.code}` : `/r/${a.code}`,
@@ -1188,6 +1245,7 @@ export async function getAffiliateDashboard(userId: string): Promise<{
       nextTier: next ? { id: next.id as AffiliateTierId, minReferrals: next.minReferrals, ratePct: next.ratePct } : null,
     },
     subAffiliates: subs,
+    subAffiliateStats,
     recentCommissions: recent,
     payouts,
     payable: { rows: payableRows, totalCents: payableTotal },
@@ -1579,122 +1637,171 @@ export interface AffiliateCreative {
   asin?: string;        // optional asset identifier
 }
 
-function brandedSquareSvg(headline: string, sub: string): string {
-  // Self-contained SVG: dark canvas, volt-green wordmark, headline.
-  // Encoded as a data URI so the client just renders <img src=...>.
-  const safe = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+// ── Brand kit (single source of truth shared with /api/affiliate/creatives) ──
+// Affiliates get the same dark canvas + volt-green wordmark stack the rest
+// of the product uses, so anything they post still feels native to VOLT.
+export const VOLT_BRAND_KIT = {
+  colors: {
+    ink:   "#0a0a0a",
+    seam:  "#1f1f1f",
+    text:  "#fafafa",
+    muted: "#9a9a9a",
+    volt:  "#d6ff3d",
+  },
+  fonts: {
+    display: "Rajdhani, sans-serif",
+    body:    "DM Sans, sans-serif",
+  },
+  // Tiny inline VOLT wordmark glyph — same lockup we use on the splash.
+  // Kept as an SVG string (not data URI) so consumers can re-render at
+  // any size without DPI loss.
+  wordmarkSvg:
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 80" width="360" height="80"><text x="180" y="60" text-anchor="middle" font-family="Rajdhani, sans-serif" font-weight="700" font-size="64" fill="#d6ff3d" letter-spacing="14">VOLT</text><line x1="80" y1="74" x2="280" y2="74" stroke="#d6ff3d" stroke-width="4"/></svg>`,
+} as const;
+
+const safeXml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+
+// Personalization stamp: a small ribbon at the bottom of every banner that
+// burns in the affiliate's code so people screenshotting the asset can't
+// strip the attribution. Empty `code` (the unbranded template path) just
+// renders nothing extra.
+function codeRibbon(code: string, x: number, y: number, fontSize: number): string {
+  if (!code) return "";
+  const text = `CODE ${safeXml(code.toUpperCase())}`;
+  return `<text x="${x}" y="${y}" text-anchor="middle" font-family="Rajdhani, sans-serif" font-weight="600" font-size="${fontSize}" fill="#9a9a9a" letter-spacing="3">${text}</text>`;
+}
+
+function brandedSquareSvg(headline: string, sub: string, code: string = ""): string {
+  // Self-contained SVG: dark canvas, volt-green wordmark, headline,
+  // optional affiliate-code ribbon. Encoded as a data URI so the client
+  // just renders <img src=...>.
   const svg = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080">
   <rect width="1080" height="1080" fill="#0a0a0a"/>
   <rect x="40" y="40" width="1000" height="1000" fill="none" stroke="#1f1f1f" stroke-width="2"/>
   <text x="540" y="180" text-anchor="middle" font-family="Rajdhani, sans-serif" font-weight="700" font-size="56" fill="#d6ff3d" letter-spacing="14">VOLT</text>
   <line x1="380" y1="220" x2="700" y2="220" stroke="#d6ff3d" stroke-width="3"/>
-  <text x="540" y="500" text-anchor="middle" font-family="Rajdhani, sans-serif" font-weight="700" font-size="84" fill="#fafafa">${safe(headline)}</text>
-  <text x="540" y="600" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="32" fill="#9a9a9a">${safe(sub)}</text>
+  <text x="540" y="500" text-anchor="middle" font-family="Rajdhani, sans-serif" font-weight="700" font-size="84" fill="#fafafa">${safeXml(headline)}</text>
+  <text x="540" y="600" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="32" fill="#9a9a9a">${safeXml(sub)}</text>
   <rect x="380" y="780" width="320" height="80" fill="#d6ff3d" rx="8"/>
   <text x="540" y="833" text-anchor="middle" font-family="Rajdhani, sans-serif" font-weight="700" font-size="32" fill="#0a0a0a" letter-spacing="4">JOIN VOLT</text>
+  ${codeRibbon(code, 540, 1000, 22)}
 </svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
 // 9:16 IG / TikTok story banner — same brand language, vertical layout.
-function brandedStorySvg(headline: string, sub: string): string {
-  const safe = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+function brandedStorySvg(headline: string, sub: string, code: string = ""): string {
   const svg = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1920">
   <rect width="1080" height="1920" fill="#0a0a0a"/>
   <rect x="40" y="40" width="1000" height="1840" fill="none" stroke="#1f1f1f" stroke-width="2"/>
   <text x="540" y="240" text-anchor="middle" font-family="Rajdhani, sans-serif" font-weight="700" font-size="72" fill="#d6ff3d" letter-spacing="18">VOLT</text>
   <line x1="360" y1="290" x2="720" y2="290" stroke="#d6ff3d" stroke-width="4"/>
-  <text x="540" y="940" text-anchor="middle" font-family="Rajdhani, sans-serif" font-weight="700" font-size="110" fill="#fafafa">${safe(headline)}</text>
-  <text x="540" y="1060" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="40" fill="#9a9a9a">${safe(sub)}</text>
+  <text x="540" y="940" text-anchor="middle" font-family="Rajdhani, sans-serif" font-weight="700" font-size="110" fill="#fafafa">${safeXml(headline)}</text>
+  <text x="540" y="1060" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="40" fill="#9a9a9a">${safeXml(sub)}</text>
   <rect x="340" y="1500" width="400" height="100" fill="#d6ff3d" rx="10"/>
   <text x="540" y="1568" text-anchor="middle" font-family="Rajdhani, sans-serif" font-weight="700" font-size="42" fill="#0a0a0a" letter-spacing="6">JOIN VOLT</text>
+  ${codeRibbon(code, 540, 1820, 28)}
 </svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
 // 1200×628 OG / Facebook / LinkedIn landscape banner.
-function brandedLandscapeSvg(headline: string, sub: string): string {
-  const safe = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+function brandedLandscapeSvg(headline: string, sub: string, code: string = ""): string {
   const svg = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 628">
   <rect width="1200" height="628" fill="#0a0a0a"/>
   <rect x="32" y="32" width="1136" height="564" fill="none" stroke="#1f1f1f" stroke-width="2"/>
   <text x="80" y="120" font-family="Rajdhani, sans-serif" font-weight="700" font-size="44" fill="#d6ff3d" letter-spacing="10">VOLT</text>
   <line x1="80" y1="148" x2="280" y2="148" stroke="#d6ff3d" stroke-width="3"/>
-  <text x="80" y="320" font-family="Rajdhani, sans-serif" font-weight="700" font-size="68" fill="#fafafa">${safe(headline)}</text>
-  <text x="80" y="380" font-family="DM Sans, sans-serif" font-size="26" fill="#9a9a9a">${safe(sub)}</text>
+  <text x="80" y="320" font-family="Rajdhani, sans-serif" font-weight="700" font-size="68" fill="#fafafa">${safeXml(headline)}</text>
+  <text x="80" y="380" font-family="DM Sans, sans-serif" font-size="26" fill="#9a9a9a">${safeXml(sub)}</text>
   <rect x="80" y="460" width="260" height="68" fill="#d6ff3d" rx="8"/>
   <text x="210" y="506" text-anchor="middle" font-family="Rajdhani, sans-serif" font-weight="700" font-size="28" fill="#0a0a0a" letter-spacing="4">JOIN VOLT</text>
+  ${code ? `<text x="1120" y="588" text-anchor="end" font-family="Rajdhani, sans-serif" font-weight="600" font-size="20" fill="#9a9a9a" letter-spacing="3">CODE ${safeXml(code.toUpperCase())}</text>` : ""}
 </svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
-export const AFFILIATE_CREATIVES: AffiliateCreative[] = [
-  {
-    id: "graphic-strength-square",
-    category: "graphic",
-    title: "Strength Square",
-    description: "1080×1080 IG / FB feed graphic with wordmark + CTA.",
-    size: "1080×1080",
-    copy: "Train smarter. Lift heavier. The AI coach that actually programs for you.",
-    asset: brandedSquareSvg("TRAIN SMARTER", "AI-built programs that adapt to you"),
-  },
-  {
-    id: "graphic-recovery-square",
-    category: "graphic",
-    title: "Recovery Square",
-    description: "Soft-launch creative for recovery / wellness audiences.",
-    size: "1080×1080",
-    copy: "Recovery is the workout. Track readiness, sleep, and load — all in one app.",
-    asset: brandedSquareSvg("RECOVERY FIRST", "Readiness, sleep, load — one app"),
-  },
-  {
-    id: "graphic-coach-square",
-    category: "graphic",
-    title: "Coach Pitch Square",
-    description: "For coach-to-coach pitches in DM groups and forums.",
-    size: "1080×1080",
-    copy: "Run your coaching business in one app — programs, billing, AI form review.",
-    asset: brandedSquareSvg("COACH OS", "Programs · billing · form audits"),
-  },
-  {
-    id: "graphic-train-story",
-    category: "graphic",
-    title: "Train Smarter — Story",
-    description: "9:16 IG / TikTok story banner. Tap-through ready.",
-    size: "1080×1920",
-    copy: "Train smarter. Lift heavier. Link in bio.",
-    asset: brandedStorySvg("TRAIN SMARTER", "AI-built programs that adapt"),
-  },
-  {
-    id: "graphic-recovery-story",
-    category: "graphic",
-    title: "Recovery — Story",
-    description: "9:16 vertical banner for recovery / wellness storytellers.",
-    size: "1080×1920",
-    copy: "Recovery is the workout. Track readiness, sleep, load.",
-    asset: brandedStorySvg("RECOVER BETTER", "Readiness · sleep · load"),
-  },
-  {
-    id: "graphic-train-landscape",
-    category: "graphic",
-    title: "Train Smarter — Landscape",
-    description: "1200×628 OG / Facebook / LinkedIn share card.",
-    size: "1200×628",
-    copy: "The AI training app that actually programs for you.",
-    asset: brandedLandscapeSvg("TRAIN SMARTER", "AI-built programs that adapt to you"),
-  },
-  {
-    id: "graphic-coach-landscape",
-    category: "graphic",
-    title: "Coach OS — Landscape",
-    description: "1200×628 share card for coach pitches and blog headers.",
-    size: "1200×628",
-    copy: "Run your coaching business in one app.",
-    asset: brandedLandscapeSvg("COACH OS", "Programs · billing · form audits"),
-  },
+// `buildAffiliateCreatives(code)` returns the same template list with
+// banner SVGs server-personalized to stamp the affiliate's code, so the
+// downloaded asset itself carries attribution even if the surrounding
+// copy gets stripped on the way to the platform. Pass an empty `code`
+// for the unbranded template (admin/preview surfaces).
+export function buildAffiliateCreatives(code: string = ""): AffiliateCreative[] {
+  return [
+    {
+      id: "graphic-strength-square",
+      category: "graphic",
+      title: "Strength Square",
+      description: "1080×1080 IG / FB feed graphic with wordmark + CTA.",
+      size: "1080×1080",
+      copy: "Train smarter. Lift heavier. The AI coach that actually programs for you.",
+      asset: brandedSquareSvg("TRAIN SMARTER", "AI-built programs that adapt to you", code),
+    },
+    {
+      id: "graphic-recovery-square",
+      category: "graphic",
+      title: "Recovery Square",
+      description: "Soft-launch creative for recovery / wellness audiences.",
+      size: "1080×1080",
+      copy: "Recovery is the workout. Track readiness, sleep, and load — all in one app.",
+      asset: brandedSquareSvg("RECOVERY FIRST", "Readiness, sleep, load — one app", code),
+    },
+    {
+      id: "graphic-coach-square",
+      category: "graphic",
+      title: "Coach Pitch Square",
+      description: "For coach-to-coach pitches in DM groups and forums.",
+      size: "1080×1080",
+      copy: "Run your coaching business in one app — programs, billing, AI form review.",
+      asset: brandedSquareSvg("COACH OS", "Programs · billing · form audits", code),
+    },
+    {
+      id: "graphic-train-story",
+      category: "graphic",
+      title: "Train Smarter — Story",
+      description: "9:16 IG / TikTok story banner. Tap-through ready.",
+      size: "1080×1920",
+      copy: "Train smarter. Lift heavier. Link in bio.",
+      asset: brandedStorySvg("TRAIN SMARTER", "AI-built programs that adapt", code),
+    },
+    {
+      id: "graphic-recovery-story",
+      category: "graphic",
+      title: "Recovery — Story",
+      description: "9:16 vertical banner for recovery / wellness storytellers.",
+      size: "1080×1920",
+      copy: "Recovery is the workout. Track readiness, sleep, load.",
+      asset: brandedStorySvg("RECOVER BETTER", "Readiness · sleep · load", code),
+    },
+    {
+      id: "graphic-train-landscape",
+      category: "graphic",
+      title: "Train Smarter — Landscape",
+      description: "1200×628 OG / Facebook / LinkedIn share card.",
+      size: "1200×628",
+      copy: "The AI training app that actually programs for you.",
+      asset: brandedLandscapeSvg("TRAIN SMARTER", "AI-built programs that adapt to you", code),
+    },
+    {
+      id: "graphic-coach-landscape",
+      category: "graphic",
+      title: "Coach OS — Landscape",
+      description: "1200×628 share card for coach pitches and blog headers.",
+      size: "1200×628",
+      copy: "Run your coaching business in one app.",
+      asset: brandedLandscapeSvg("COACH OS", "Programs · billing · form audits", code),
+    },
+    ...AFFILIATE_TEXT_CREATIVES,
+  ];
+}
+
+// Text-only creatives don't need personalization at the asset level —
+// the {{shareUrl}} placeholder is swapped client-side. Kept separate so
+// the banner builder above stays focused.
+const AFFILIATE_TEXT_CREATIVES: AffiliateCreative[] = [
   {
     id: "email-launch",
     category: "email",

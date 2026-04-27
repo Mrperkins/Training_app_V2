@@ -9714,6 +9714,13 @@ async function registerWearableAndBillingRoutes(
       // trip. The full TIN never leaves the server — only last-4.
       const tax = aff.getAffiliateTaxStatus(existing);
       const isPaid = await aff.userIsPaid(userId);
+      // Server-side paid lock: an unpaid user can read the affiliate row
+      // (so the UI can show their pending state) but the share URL is
+      // explicitly nulled out so they cannot spread a link they aren't
+      // entitled to. The UI mirrors this with the FreeUserLanding copy.
+      if (data && !isPaid) {
+        data.shareUrl = null;
+      }
       res.json({ ...data, tax, isPaid });
     } catch (e: any) {
       res.status(500).json({ error: e.message });
@@ -9807,15 +9814,22 @@ async function registerWearableAndBillingRoutes(
     }
   });
 
-  // Static creatives manifest. Same payload for everyone — UI personalises
-  // the {{shareUrl}} placeholder with the affiliate's own link client-side.
+  // Creatives manifest + brand kit. Banner SVGs are personalised
+  // server-side with the requesting affiliate's code so the asset itself
+  // carries attribution if the surrounding copy gets stripped on the way
+  // to a social platform. Text creatives still use the {{shareUrl}}
+  // placeholder which the UI swaps client-side.
   app.get("/api/affiliate/creatives", isAuthenticated, async (req, res) => {
     try {
+      const userId = getUserId(req);
       const aff = await import("./affiliate-service");
-      if (!aff.isAffiliateProgramEnabled() && !aff.isAffiliateAdmin(getUserId(req))) {
+      if (!aff.isAffiliateProgramEnabled() && !aff.isAffiliateAdmin(userId)) {
         return res.status(404).json({ error: "Not found" });
       }
-      res.json({ creatives: aff.AFFILIATE_CREATIVES });
+      const a = await storage.getAffiliateByUserId(userId);
+      // Empty code → unbranded preview (admin / not-yet-enrolled paths).
+      const creatives = aff.buildAffiliateCreatives(a?.code ?? "");
+      res.json({ creatives, brand: aff.VOLT_BRAND_KIT });
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }

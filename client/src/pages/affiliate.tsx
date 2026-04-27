@@ -74,6 +74,7 @@ interface DashboardData {
     nextTier: { id: string; minReferrals: number; ratePct: number } | null;
   };
   subAffiliates: Affiliate[];
+  subAffiliateStats?: { id: number; mrrGeneratedCents: number; overrideEarnedCents: number }[];
   recentCommissions: CommissionEvent[];
   payouts: AffiliatePayout[];
   payable?: { rows: CommissionEvent[]; totalCents: number };
@@ -320,7 +321,7 @@ export default function AffiliatePage() {
           {tab === "activity"    && <ActivityTab onCommissionClick={() => setTab("commissions")} />}
           {tab === "commissions" && <CommissionsTab />}
           {tab === "payouts"     && <PayoutsTab data={data} a={a} />}
-          {tab === "subs"        && <SubAffiliatesTab subs={data.subAffiliates} />}
+          {tab === "subs"        && <SubAffiliatesTab subs={data.subAffiliates} stats={data.subAffiliateStats || []} shareUrl={data.shareUrl} />}
           {tab === "resources"   && <ResourcesTab />}
         </div>
       </div>
@@ -1783,48 +1784,136 @@ function PayoutsTab({ data, a }: { data: DashboardData; a: Affiliate }) {
 }
 
 // ── Sub-affiliates tab ────────────────────────────────────────────────────────
-function SubAffiliatesTab({ subs }: { subs: Affiliate[] }) {
+function SubAffiliatesTab({
+  subs,
+  stats,
+  shareUrl,
+}: {
+  subs: Affiliate[];
+  stats: { id: number; mrrGeneratedCents: number; overrideEarnedCents: number }[];
+  shareUrl: string | null;
+}) {
+  const { toast } = useToast();
+  // Recruitment-flavored variant of the share link. Same destination,
+  // but `?sid=sub_invite` so any clicks/conversions show up under their
+  // own bucket on the Campaigns table — making it easy to see whether
+  // your "join the program" pitch is actually working.
+  const inviteUrl = useMemo(() => {
+    if (!shareUrl) return null;
+    const sep = shareUrl.includes("?") ? "&" : "?";
+    return `${shareUrl}${sep}sid=sub_invite`;
+  }, [shareUrl]);
+  const statById = useMemo(() => {
+    const m = new Map<number, { mrrGeneratedCents: number; overrideEarnedCents: number }>();
+    for (const s of stats) m.set(s.id, { mrrGeneratedCents: s.mrrGeneratedCents, overrideEarnedCents: s.overrideEarnedCents });
+    return m;
+  }, [stats]);
+  const totalOverrideEarned = stats.reduce((acc, s) => acc + s.overrideEarnedCents, 0);
+  const totalMrr30d = stats.reduce((acc, s) => acc + s.mrrGeneratedCents, 0);
+  const copyInvite = async () => {
+    if (!inviteUrl) return;
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      toast({ title: "Invite link copied", description: "Tagged as sub_invite — track recruitment in Campaigns." });
+    } catch {
+      toast({ title: "Copy failed", description: "Long-press the link to copy.", variant: "destructive" });
+    }
+  };
   return (
-    <div style={card} data-testid="tab-content-subs">
-      <Label>SUB-AFFILIATES (5% OVERRIDE)</Label>
-      <div style={{ marginTop: 8, color: C.t3, fontSize: 12, lineHeight: 1.5 }}>
-        Anyone you refer who themselves becomes an affiliate earns you a <strong style={{ color: C.volt }}>5%</strong> override on their commissions for life. Build a network, multiply your income.
-      </div>
-      {subs.length === 0 ? (
-        <div style={{ color: C.t4, fontSize: 13, marginTop: 14, padding: 12, background: C.ink3, borderRadius: 8 }}>
-          No sub-affiliates yet. Refer a coach or athlete who joins the program and they'll appear here automatically.
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }} data-testid="tab-content-subs">
+      <div style={card}>
+        <Label>SUB-AFFILIATES (5% OVERRIDE)</Label>
+        <div style={{ marginTop: 8, color: C.t3, fontSize: 12, lineHeight: 1.5 }}>
+          Anyone you refer who themselves becomes an affiliate earns you a <strong style={{ color: C.volt }}>5%</strong> override on their commissions for life. Build a network, multiply your income.
         </div>
-      ) : (
-        <div style={{ marginTop: 12, display: "flex", flexDirection: "column" }}>
-          {subs.map((s, idx) => {
-            const subTm = tierMeta(s.tier);
-            return (
-              <div key={s.id} data-testid={`row-subaffiliate-${s.id}`} style={{
-                display: "flex", justifyContent: "space-between", alignItems: "center",
-                padding: "10px 0", gap: 10, flexWrap: "wrap",
-                borderBottom: idx === subs.length - 1 ? "none" : `1px solid ${C.seam}`,
-              }}>
-                <div>
-                  <div style={{ color: C.t1, fontWeight: 600, fontFamily: "monospace", fontSize: 13 }}>{s.code}</div>
-                  <div style={{ color: C.t4, fontSize: 11, marginTop: 2 }}>{subTm.label} · {s.activeReferralCount} active</div>
-                </div>
-                <div style={{ color: C.volt, fontWeight: 700, fontFamily: "'Rajdhani',sans-serif", fontSize: 16 }}>{fmt(s.totalEarningsCents)}</div>
-              </div>
-            );
-          })}
+        {/* Headline rollup so the number jumps out before you scroll the table. */}
+        <div style={{
+          display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 12,
+        }}>
+          <div style={{ padding: 10, background: C.ink3, borderRadius: 8 }}>
+            <div style={{ color: C.t4, fontSize: 10, letterSpacing: 1 }}>OVERRIDE EARNED</div>
+            <div data-testid="text-sub-override-total" style={{ color: C.volt, fontWeight: 700, fontFamily: "'Rajdhani',sans-serif", fontSize: 22, marginTop: 2 }}>{fmt(totalOverrideEarned)}</div>
+          </div>
+          <div style={{ padding: 10, background: C.ink3, borderRadius: 8 }}>
+            <div style={{ color: C.t4, fontSize: 10, letterSpacing: 1 }}>SUBS' MRR (30d)</div>
+            <div data-testid="text-sub-mrr-total" style={{ color: C.t1, fontWeight: 700, fontFamily: "'Rajdhani',sans-serif", fontSize: 22, marginTop: 2 }}>{fmt(totalMrr30d)}</div>
+          </div>
+        </div>
+      </div>
+
+      {/* Recruitment invite link — the actual mechanism by which someone
+          ends up on this list. Pre-tagged so the parent can attribute
+          recruit-funnel performance independently from product sales. */}
+      {inviteUrl && (
+        <div style={card}>
+          <Label>RECRUIT NEW SUB-AFFILIATES</Label>
+          <div style={{ marginTop: 8, color: C.t3, fontSize: 12, lineHeight: 1.5 }}>
+            Share this tagged link with coaches and creators. Anyone who clicks and joins the program gets bucketed under your "sub_invite" campaign.
+          </div>
+          <div style={{
+            marginTop: 10, padding: 10, background: C.ink3, borderRadius: 8,
+            display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap",
+          }}>
+            <code data-testid="text-sub-invite-url" style={{ color: C.t1, fontSize: 12, fontFamily: "monospace", wordBreak: "break-all", flex: 1, minWidth: 0 }}>{inviteUrl}</code>
+            <button
+              type="button"
+              onClick={copyInvite}
+              data-testid="button-copy-sub-invite"
+              style={{
+                padding: "6px 12px", background: C.volt, color: C.ink1,
+                border: "none", borderRadius: 6, fontSize: 12, fontWeight: 700,
+                fontFamily: "'Rajdhani',sans-serif", letterSpacing: 1, cursor: "pointer",
+              }}
+            >COPY</button>
+          </div>
         </div>
       )}
+
+      <div style={card}>
+        <Label>YOUR NETWORK</Label>
+        {subs.length === 0 ? (
+          <div style={{ color: C.t4, fontSize: 13, marginTop: 14, padding: 12, background: C.ink3, borderRadius: 8 }}>
+            No sub-affiliates yet. Refer a coach or athlete who joins the program and they'll appear here automatically.
+          </div>
+        ) : (
+          <div style={{ marginTop: 12, display: "flex", flexDirection: "column" }}>
+            {subs.map((s, idx) => {
+              const subTm = tierMeta(s.tier);
+              const st = statById.get(s.id) ?? { mrrGeneratedCents: 0, overrideEarnedCents: 0 };
+              return (
+                <div key={s.id} data-testid={`row-subaffiliate-${s.id}`} style={{
+                  display: "flex", justifyContent: "space-between", alignItems: "center",
+                  padding: "10px 0", gap: 10, flexWrap: "wrap",
+                  borderBottom: idx === subs.length - 1 ? "none" : `1px solid ${C.seam}`,
+                }}>
+                  <div style={{ minWidth: 0, flex: "1 1 auto" }}>
+                    <div style={{ color: C.t1, fontWeight: 600, fontFamily: "monospace", fontSize: 13 }}>{s.code}</div>
+                    <div style={{ color: C.t4, fontSize: 11, marginTop: 2 }}>{subTm.label} · {s.activeReferralCount} active · {fmt(st.mrrGeneratedCents)} MRR (30d)</div>
+                  </div>
+                  <div style={{ textAlign: "right" }}>
+                    <div data-testid={`text-sub-override-${s.id}`} style={{ color: C.volt, fontWeight: 700, fontFamily: "'Rajdhani',sans-serif", fontSize: 16 }}>{fmt(st.overrideEarnedCents)}</div>
+                    <div style={{ color: C.t4, fontSize: 10, marginTop: 1 }}>your override</div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
 
 // ── Resources tab ─────────────────────────────────────────────────────────────
 function ResourcesTab() {
+  // Pull the Platinum minimum straight from the shared tier config so the
+  // FAQ never drifts from what the unlock logic actually checks.
+  const platinumMin = AFFILIATE_TIERS.find(t => t.id === "platinum")?.minReferrals ?? 75;
   const items = [
     { q: "How does attribution work?", a: "When someone clicks your link, a 60-day first-party cookie is set. Any signup or paid conversion within that window is attributed to you — even if they bounce and come back later." },
     { q: "When do I get paid?", a: "Payouts run automatically on the 1st of each month for balances ≥ $25. You'll need a connected Stripe account and a tax form on file (W-9 or W-8BEN)." },
     { q: "What's a sub-ID?", a: "An optional campaign tag appended to your link (e.g. ?sid=spring2026). It lets you measure which campaigns convert best — see the Campaigns table on the Links tab." },
-    { q: "How do I get to Platinum?", a: "Either subscribe to any paid VOLT plan (instant Platinum floor — no minimum referrals) or refer 50 active paying users, whichever happens first." },
+    { q: "How do I get to Platinum?", a: `Either subscribe to any paid VOLT plan (instant Platinum floor — no minimum referrals) or refer ${platinumMin} active paying users, whichever happens first.` },
     { q: "What if a referral cancels?", a: "Recurring commissions stop on the next billing cycle. Refunded invoices generate a clawback line on your ledger that nets against your pending balance." },
     { q: "Are sub-affiliate overrides limited?", a: "No cap on how many sub-affiliates you can have, but the override is one level deep — you only earn 5% on your direct referrals' direct commissions, not on their sub-affiliates." },
     { q: "How long is the cookie window?", a: "60 days, first-party. We re-attribute on every click, so the most recent affiliate link wins if a user clicks multiple links during the window." },
