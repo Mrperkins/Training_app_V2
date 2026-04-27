@@ -3816,23 +3816,127 @@ Use evidence-based exercise selection. Include compound movements first, then is
   });
 
   // ─── Supplements CRUD ───
+  // UTC-day helpers used to compute adherence stats consistently with `logDate`
+  // strings (which are written as `new Date().toISOString().split("T")[0]`).
+  const ymdUTC = (d: Date) => d.toISOString().split("T")[0];
+  const todayUTC = () => {
+    const t = new Date();
+    t.setUTCHours(0, 0, 0, 0);
+    return t;
+  };
+  const addDaysUTC = (base: Date, delta: number) => {
+    const d = new Date(base);
+    d.setUTCDate(d.getUTCDate() + delta);
+    return d;
+  };
+  // Walks back from today (or yesterday if today not yet logged) and counts
+  // consecutive days of doses. Yesterday-fallback prevents the streak from
+  // resetting before the athlete has logged today.
+  const computeSupplementStreak = (taken: Set<string>): number => {
+    const today = todayUTC();
+    const todayStr = ymdUTC(today);
+    let cursor: Date;
+    if (taken.has(todayStr)) {
+      cursor = today;
+    } else {
+      const yesterday = addDaysUTC(today, -1);
+      if (taken.has(ymdUTC(yesterday))) cursor = yesterday;
+      else return 0;
+    }
+    let streak = 0;
+    while (taken.has(ymdUTC(cursor))) {
+      streak++;
+      cursor = addDaysUTC(cursor, -1);
+    }
+    return streak;
+  };
+  const countTakenInWindow = (taken: Set<string>, days: number): number => {
+    const today = todayUTC();
+    let n = 0;
+    for (let i = 0; i < days; i++) {
+      if (taken.has(ymdUTC(addDaysUTC(today, -i)))) n++;
+    }
+    return n;
+  };
+  const buildHistoryWindow = (taken: Set<string>, days: number) => {
+    const today = todayUTC();
+    const out: { date: string; taken: boolean }[] = [];
+    for (let i = days - 1; i >= 0; i--) {
+      const d = addDaysUTC(today, -i);
+      const s = ymdUTC(d);
+      out.push({ date: s, taken: taken.has(s) });
+    }
+    return out;
+  };
+
+  // We compute streak from a 2-year lookup so the value isn't artificially
+  // clipped by the 7-day / 30-day / 90-day adherence-window choices. Anything
+  // beyond 2 years rolls up into "730+" on the frontend — vanishingly rare in
+  // practice and still cheap (one supplement = at most ~730 rows).
+  const STREAK_LOOKUP_DAYS = 730;
+
   app.get("/api/supplements", isAuthenticated, async (req, res) => {
     const userId = getUserId(req);
     const items = await storage.getUserSupplements(userId);
-    const today = new Date().toISOString().split("T")[0];
-    // Last 7 days inclusive of today, used by the back-log picker on /supplements
-    const windowStart = new Date(Date.now() - 6 * 24 * 60 * 60 * 1000)
-      .toISOString().split("T")[0];
+    // Pull the streak-lookup window per supplement so we can surface today,
+    // last-7 adherence, the back-log picker's recentLogDates (last 7 days),
+    // and the current (unclipped) streak in a single round-trip per row.
+    const today = todayUTC();
+    const sinceDate = ymdUTC(addDaysUTC(today, -(STREAK_LOOKUP_DAYS - 1)));
+    const todayStr = ymdUTC(today);
+    const sevenAgoStr = ymdUTC(addDaysUTC(today, -6));
     const enriched = await Promise.all(items.map(async (s) => {
-      const recentLogs = await storage.getSupplementLogs(s.id, windowStart);
-      const recentLogDates = Array.from(new Set(recentLogs.map((l) => l.logDate)));
+      // Pull the full streak-lookup window once per supplement; from it we
+      // derive `takenToday`, `last7Taken`, and an unclipped `currentStreak`
+      // without any extra round-trips.
+      const logs = await storage.getSupplementLogs(s.id, sinceDate);
+      const takenSet = new Set(logs.map(l => l.logDate));
+      const recentLogDates = Array.from(takenSet)
+        .filter(d => d >= sevenAgoStr)
+        .sort();
       return {
         ...s,
-        takenToday: recentLogDates.includes(today),
+        takenToday: takenSet.has(todayStr),
         recentLogDates,
+        last7Taken: countTakenInWindow(takenSet, 7),
+        currentStreak: computeSupplementStreak(takenSet),
       };
     }));
     res.json(enriched);
+  });
+
+  // Per-supplement adherence history: returns one entry per UTC day for the
+  // requested window so the client can render a calendar / sparkline. Always
+  // ordered oldest → newest. `days` is clamped to [7, 365]. Streak is always
+  // computed from the wider STREAK_LOOKUP_DAYS window so it isn't truncated
+  // when the user picks a shorter visual range.
+  app.get("/api/supplements/:id/history", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
+    const existing = await storage.getUserSupplement(id);
+    if (!existing || existing.userId !== userId) {
+      return res.status(404).json({ message: "Not found" });
+    }
+    const rawDays = Number(req.query.days ?? 90);
+    const days = Math.min(365, Math.max(7, Number.isFinite(rawDays) ? Math.floor(rawDays) : 90));
+    const today = todayUTC();
+    const lookupDays = Math.max(days, STREAK_LOOKUP_DAYS);
+    const sinceDate = ymdUTC(addDaysUTC(today, -(lookupDays - 1)));
+    const logs = await storage.getSupplementLogs(id, sinceDate);
+    const takenSet = new Set(logs.map(l => l.logDate));
+    const window = buildHistoryWindow(takenSet, days);
+    res.json({
+      supplementId: id,
+      days,
+      windowStart: window[0]?.date ?? sinceDate,
+      windowEnd: window[window.length - 1]?.date ?? ymdUTC(today),
+      takenInWindow: window.filter(d => d.taken).length,
+      currentStreak: computeSupplementStreak(takenSet),
+      last7Taken: countTakenInWindow(takenSet, 7),
+      last30Taken: countTakenInWindow(takenSet, 30),
+      history: window,
+    });
   });
 
   app.post("/api/supplements", isAuthenticated, async (req, res) => {

@@ -21,7 +21,25 @@ const V = {
   sans: "'DM Sans','Helvetica Neue',sans-serif",
 };
 
-type Row = UserSupplement & { takenToday: boolean; recentLogDates?: string[] };
+type Row = UserSupplement & {
+  takenToday: boolean;
+  recentLogDates?: string[];
+  last7Taken: number;
+  currentStreak: number;
+};
+
+type HistoryDay = { date: string; taken: boolean };
+type HistoryResponse = {
+  supplementId: number;
+  days: number;
+  windowStart: string;
+  windowEnd: string;
+  takenInWindow: number;
+  currentStreak: number;
+  last7Taken: number;
+  last30Taken: number;
+  history: HistoryDay[];
+};
 
 // Build the last `n` UTC dates as YYYY-MM-DD (matches server which uses UTC).
 // Index 0 is today, index 6 is six days ago.
@@ -196,6 +214,7 @@ export default function SupplementsPage() {
   const [form, setForm] = useState<FormState>(blankForm());
   const [formError, setFormError] = useState<string | null>(null);
   const [rowError, setRowError] = useState<{ id: number; message: string } | null>(null);
+  const [detailRow, setDetailRow] = useState<Row | null>(null);
 
   const openCreate = () => {
     setEditingId(null);
@@ -218,13 +237,13 @@ export default function SupplementsPage() {
     setFormError(null);
   };
 
-  // Lock scroll while modal is open
+  // Lock scroll while either modal is open
   useEffect(() => {
-    if (!editorOpen) return;
+    if (!editorOpen && !detailRow) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => { document.body.style.overflow = prev; };
-  }, [editorOpen]);
+  }, [editorOpen, detailRow]);
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -485,6 +504,7 @@ export default function SupplementsPage() {
             onDeactivate={() => toggleActiveMutation.mutate({ id: row.id, isActive: false })}
             onActivate={() => toggleActiveMutation.mutate({ id: row.id, isActive: true })}
             onDelete={() => handleDelete(row)}
+            onOpenDetail={() => setDetailRow(row)}
           />
         ))}
 
@@ -510,9 +530,17 @@ export default function SupplementsPage() {
             onDeactivate={() => toggleActiveMutation.mutate({ id: row.id, isActive: false })}
             onActivate={() => toggleActiveMutation.mutate({ id: row.id, isActive: true })}
             onDelete={() => handleDelete(row)}
+            onOpenDetail={() => setDetailRow(row)}
           />
         ))}
       </div>
+
+      {detailRow && (
+        <SupplementDetailModal
+          row={detailRow}
+          onClose={() => setDetailRow(null)}
+        />
+      )}
 
       {editorOpen && (
         <div
@@ -698,7 +726,7 @@ function SectionTitle({ label }: { label: string }) {
 
 function SupplementRow({
   row, error, logging, pendingLogDate, toggling, deleting,
-  onLog, onLogDate, onClearError, onEdit, onDeactivate, onActivate, onDelete,
+  onLog, onLogDate, onClearError, onEdit, onDeactivate, onActivate, onDelete, onOpenDetail,
 }: {
   row: Row;
   error: string | null;
@@ -713,6 +741,7 @@ function SupplementRow({
   onDeactivate: () => void;
   onActivate: () => void;
   onDelete: () => void;
+  onOpenDetail: () => void;
 }) {
   const taken = row.takenToday;
   const active = row.isActive !== false;
@@ -738,6 +767,13 @@ function SupplementRow({
     (s): s is string => !!s && s.trim().length > 0,
   );
 
+  const last7 = Math.max(0, Math.min(7, row.last7Taken ?? 0));
+  const streak = Math.max(0, row.currentStreak ?? 0);
+  // Backend looks back 730 days for streak math; only clip the label when we
+  // actually hit the lookup ceiling.
+  const streakLabel = streak >= 730 ? "730+ day streak" : `${streak}-day streak`;
+  const showStreak = streak > 0;
+
   return (
     <div
       data-testid={`row-supplement-${row.id}`}
@@ -758,7 +794,17 @@ function SupplementRow({
         }}>
           <Ico d={I.bolt} size={18} color={accent} />
         </div>
-        <div style={{ flex: 1, minWidth: 0 }}>
+        <button
+          type="button"
+          onClick={onOpenDetail}
+          aria-label={`Open ${row.name} adherence history`}
+          data-testid={`button-supplement-open-${row.id}`}
+          style={{
+            flex: 1, minWidth: 0, textAlign: "left",
+            background: "transparent", border: "none", padding: 0,
+            color: "inherit", font: "inherit", cursor: "pointer",
+          }}
+        >
           <div
             data-testid={`text-supplement-name-${row.id}`}
             style={{
@@ -797,7 +843,35 @@ function SupplementRow({
               {row.insightText}
             </div>
           )}
-        </div>
+          <div
+            data-testid={`text-supplement-adherence-${row.id}`}
+            style={{
+              display: "flex", alignItems: "center", gap: 8,
+              flexWrap: "wrap", marginTop: 6,
+              fontSize: 10, fontWeight: 700, letterSpacing: 0.8,
+              textTransform: "uppercase",
+            }}
+          >
+            <span style={{ color: V.muted }}>
+              Taken {last7}/7 last week
+            </span>
+            {showStreak && (
+              <span
+                data-testid={`text-supplement-streak-${row.id}`}
+                style={{
+                  display: "inline-flex", alignItems: "center", gap: 4,
+                  color: V.volt,
+                }}
+              >
+                <Ico d={I.bolt} size={11} color={V.volt} sw={2.4} />
+                {streakLabel}
+              </span>
+            )}
+            <span style={{ color: V.muted, opacity: 0.7 }}>
+              · View history
+            </span>
+          </div>
+        </button>
 
         {active ? (
           <button
@@ -1054,6 +1128,400 @@ function SupplementRow({
           <Ico d={I.trash} size={12} color={V.red} />
           {deleting ? "…" : "Delete"}
         </button>
+      </div>
+    </div>
+  );
+}
+
+const HISTORY_RANGES: { label: string; days: number }[] = [
+  { label: "30D", days: 30 },
+  { label: "60D", days: 60 },
+  { label: "90D", days: 90 },
+];
+
+function SupplementDetailModal({
+  row, onClose,
+}: {
+  row: Row;
+  onClose: () => void;
+}) {
+  const [days, setDays] = useState<number>(90);
+  const { data, isLoading, isError, error } = useQuery<HistoryResponse>({
+    queryKey: ["/api/supplements", row.id, "history", days],
+    queryFn: async () => {
+      const res = await fetch(
+        `/api/supplements/${row.id}/history?days=${days}`,
+        { credentials: "include" },
+      );
+      if (!res.ok) {
+        const text = await res.text().catch(() => "");
+        throw new Error(text || `Request failed (${res.status})`);
+      }
+      return res.json();
+    },
+  });
+
+  const history = data?.history ?? [];
+  const takenInWindow = data?.takenInWindow ?? 0;
+  const adherencePct = history.length > 0
+    ? Math.round((takenInWindow / history.length) * 100)
+    : 0;
+  const streak = data?.currentStreak ?? row.currentStreak ?? 0;
+  const streakLabel = streak >= 730 ? "730+" : String(streak);
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${row.name} adherence history`}
+      data-testid="modal-supplement-detail"
+      onClick={onClose}
+      style={{
+        position: "fixed", inset: 0, zIndex: 110,
+        background: "rgba(0,0,0,0.65)",
+        display: "flex", alignItems: "flex-end", justifyContent: "center",
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          width: "100%", maxWidth: 560,
+          background: V.card,
+          borderTopLeftRadius: 20, borderTopRightRadius: 20,
+          padding: "18px 20px 24px",
+          borderTop: `1px solid ${V.border}`,
+          maxHeight: "92vh",
+          overflowY: "auto",
+        }}
+      >
+        <div style={{
+          display: "flex", alignItems: "flex-start", justifyContent: "space-between",
+          gap: 10, marginBottom: 14,
+        }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{
+              fontSize: 10, fontWeight: 700, color: V.muted,
+              letterSpacing: 1.4, textTransform: "uppercase", marginBottom: 4,
+            }}>
+              Adherence history
+            </div>
+            <div
+              data-testid="text-detail-supplement-name"
+              style={{
+                fontFamily: V.display, fontSize: 24, letterSpacing: 1.2,
+                color: V.white, lineHeight: 1.05,
+              }}
+            >
+              {row.name.toUpperCase()}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            data-testid="button-supplement-detail-close"
+            style={{
+              flexShrink: 0,
+              width: 32, height: 32, borderRadius: 8,
+              background: "transparent", border: `1px solid ${V.border}`,
+              display: "flex", alignItems: "center", justifyContent: "center",
+              cursor: "pointer",
+            }}
+          >
+            <Ico d={I.close} size={14} color={V.white} />
+          </button>
+        </div>
+
+        {/* Stat tiles */}
+        <div style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(3, 1fr)",
+          gap: 8, marginBottom: 14,
+        }}>
+          <StatTile
+            label="Streak"
+            value={streakLabel}
+            unit={streak === 1 ? "day" : "days"}
+            accent={V.volt}
+            testId="stat-detail-streak"
+          />
+          <StatTile
+            label="Last 7 days"
+            value={`${data?.last7Taken ?? row.last7Taken ?? 0}`}
+            unit="of 7"
+            accent={V.green}
+            testId="stat-detail-last7"
+          />
+          <StatTile
+            label={`Last ${history.length || days}d`}
+            value={`${adherencePct}%`}
+            unit={`${takenInWindow}/${history.length || days}`}
+            accent={V.blue}
+            testId="stat-detail-adherence"
+          />
+        </div>
+
+        {/* Range picker */}
+        <div
+          role="tablist"
+          aria-label="History range"
+          style={{
+            display: "flex", gap: 6, marginBottom: 14,
+          }}
+        >
+          {HISTORY_RANGES.map((r) => {
+            const selected = r.days === days;
+            return (
+              <button
+                key={r.days}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => setDays(r.days)}
+                data-testid={`button-history-range-${r.days}`}
+                style={{
+                  flex: 1,
+                  background: selected ? V.volt : "transparent",
+                  color: selected ? "#000" : V.white,
+                  border: `1px solid ${selected ? V.volt : V.border}`,
+                  borderRadius: 999,
+                  padding: "8px 10px",
+                  fontSize: 11, fontWeight: 700, letterSpacing: 1,
+                  textTransform: "uppercase", cursor: "pointer",
+                }}
+              >
+                {r.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Calendar */}
+        {isLoading && !data && (
+          <div
+            data-testid="text-detail-loading"
+            style={{ color: V.muted, fontSize: 13, padding: "20px 4px" }}
+          >
+            Loading history…
+          </div>
+        )}
+        {isError && (
+          <div
+            role="alert"
+            data-testid="text-detail-error"
+            style={{
+              background: `${V.red}18`,
+              border: `1px solid ${V.red}40`,
+              color: "#ff8a8a",
+              borderRadius: 10,
+              padding: "10px 12px",
+              fontSize: 12,
+            }}
+          >
+            {error instanceof Error ? error.message : "Could not load history"}
+          </div>
+        )}
+        {data && history.length > 0 && (
+          <HistoryCalendar history={history} />
+        )}
+        {data && history.length === 0 && (
+          <div
+            data-testid="empty-detail-history"
+            style={{ color: V.muted, fontSize: 13, padding: "20px 4px" }}
+          >
+            No history yet — log this supplement to start your streak.
+          </div>
+        )}
+
+        {/* Legend */}
+        <div style={{
+          display: "flex", alignItems: "center", gap: 14,
+          marginTop: 14, fontSize: 10, color: V.muted,
+          letterSpacing: 1, textTransform: "uppercase", fontWeight: 700,
+        }}>
+          <LegendDot color={V.green} label="Taken" />
+          <LegendDot color={V.dim} label="Missed" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function StatTile({
+  label, value, unit, accent, testId,
+}: {
+  label: string; value: string; unit?: string; accent: string; testId: string;
+}) {
+  return (
+    <div
+      data-testid={testId}
+      style={{
+        background: V.cardAlt,
+        border: `1px solid ${accent}25`,
+        borderRadius: 12,
+        padding: "10px 12px",
+        minWidth: 0,
+      }}
+    >
+      <div style={{
+        fontSize: 9, fontWeight: 700, color: V.muted,
+        letterSpacing: 1, textTransform: "uppercase",
+      }}>
+        {label}
+      </div>
+      <div style={{
+        fontFamily: V.display, fontSize: 26, color: accent,
+        lineHeight: 1.05, marginTop: 2, letterSpacing: 0.5,
+      }}>
+        {value}
+      </div>
+      {unit && (
+        <div style={{ fontSize: 10, color: V.muted, marginTop: 2 }}>
+          {unit}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LegendDot({ color, label }: { color: string; label: string }) {
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+      <span style={{
+        width: 10, height: 10, borderRadius: 3,
+        background: color, display: "inline-block",
+        border: `1px solid ${color}50`,
+      }} />
+      {label}
+    </span>
+  );
+}
+
+// Calendar grid: columns are weeks, rows are weekdays (Sun→Sat). The window
+// is right-aligned so the last column always ends with today; leading blank
+// cells fill the first column when the window doesn't start on a Sunday.
+function HistoryCalendar({ history }: { history: HistoryDay[] }) {
+  if (history.length === 0) return null;
+  // Determine weekday of the first day so we know how many leading blanks to add.
+  const firstDate = new Date(`${history[0].date}T00:00:00Z`);
+  const leading = firstDate.getUTCDay(); // 0..6 Sun..Sat
+  const cells: (HistoryDay | null)[] = [
+    ...Array.from({ length: leading }, () => null),
+    ...history,
+  ];
+  // Pad to a full week at the end.
+  while (cells.length % 7 !== 0) cells.push(null);
+  // Build column-major weeks.
+  const weeks: (HistoryDay | null)[][] = [];
+  for (let i = 0; i < cells.length; i += 7) {
+    weeks.push(cells.slice(i, i + 7));
+  }
+
+  const monthLabel = (d: HistoryDay | null) => {
+    if (!d) return "";
+    const dt = new Date(`${d.date}T00:00:00Z`);
+    return dt.toLocaleString("en-US", { month: "short", timeZone: "UTC" });
+  };
+
+  // Per-week month label (only when the month changes vs previous week's first day).
+  const monthHeaders = weeks.map((week, i) => {
+    const firstReal = week.find((c): c is HistoryDay => !!c);
+    if (!firstReal) return "";
+    const label = monthLabel(firstReal);
+    if (i === 0) return label;
+    const prev = weeks[i - 1].find((c): c is HistoryDay => !!c);
+    if (prev && monthLabel(prev) === label) return "";
+    return label;
+  });
+
+  const dayLabels = ["S", "M", "T", "W", "T", "F", "S"];
+
+  return (
+    <div
+      data-testid="grid-supplement-history"
+      style={{
+        background: V.cardAlt,
+        border: `1px solid ${V.border}`,
+        borderRadius: 12,
+        padding: "12px",
+        overflowX: "auto",
+      }}
+    >
+      {/* Month header row */}
+      <div style={{
+        display: "grid",
+        gridTemplateColumns: `18px repeat(${weeks.length}, 14px)`,
+        gap: 4, marginBottom: 6,
+        fontSize: 9, color: V.muted, letterSpacing: 0.5,
+      }}>
+        <div />
+        {monthHeaders.map((m, i) => (
+          <div
+            key={i}
+            style={{
+              gridColumn: `${i + 2} / span 1`,
+              whiteSpace: "nowrap",
+              minWidth: 0,
+              fontWeight: 700, textTransform: "uppercase",
+            }}
+          >
+            {m}
+          </div>
+        ))}
+      </div>
+      {/* Body: weekday axis + week columns */}
+      <div style={{
+        display: "grid",
+        gridTemplateColumns: `18px repeat(${weeks.length}, 14px)`,
+        gap: 4,
+      }}>
+        {/* Weekday axis */}
+        <div style={{
+          display: "grid", gridTemplateRows: "repeat(7, 14px)", gap: 4,
+        }}>
+          {dayLabels.map((d, i) => (
+            <div
+              key={i}
+              style={{
+                fontSize: 9, color: V.muted, lineHeight: "14px",
+                textAlign: "right", paddingRight: 2,
+                visibility: i % 2 === 1 ? "visible" : "hidden",
+              }}
+            >
+              {d}
+            </div>
+          ))}
+        </div>
+        {/* Week columns */}
+        {weeks.map((week, wi) => (
+          <div
+            key={wi}
+            style={{
+              display: "grid", gridTemplateRows: "repeat(7, 14px)", gap: 4,
+            }}
+          >
+            {week.map((cell, di) => {
+              if (!cell) {
+                return <div key={di} />;
+              }
+              const bg = cell.taken ? V.green : V.dim;
+              const border = cell.taken ? `${V.green}80` : V.border;
+              return (
+                <div
+                  key={di}
+                  data-testid={`cell-history-${cell.date}`}
+                  data-taken={cell.taken ? "true" : "false"}
+                  title={`${cell.date} — ${cell.taken ? "Taken" : "Missed"}`}
+                  style={{
+                    width: 14, height: 14, borderRadius: 3,
+                    background: bg,
+                    border: `1px solid ${border}`,
+                  }}
+                />
+              );
+            })}
+          </div>
+        ))}
       </div>
     </div>
   );
