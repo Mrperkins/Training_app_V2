@@ -235,7 +235,7 @@ function ClientBottomNav() {
         <NavItem href="/exercises" icon={Dumbbell} label="Exercises" match={["/exercises"]} testId="nav-exercises" />
         <NavItem href="/programs" icon={BookOpen} label="Library" match={["/programs", "/program-builder", "/ai-program", "/import-program"]} testId="nav-library" />
         <NavItem href="/analytics" icon={BarChart3} label="Progress" match={["/analytics", "/body", "/activity", "/volume", "/records", "/report-card", "/nutrition", "/challenges", "/recomp"]} testId="nav-progress" />
-        <NavItem href="/profile" icon={User} label="Profile" match={["/profile", "/pricing", "/recovery", "/recovery-score", "/cardio", "/creatine", "/workout-music"]} testId="nav-profile" />
+        <NavItem href="/profile" icon={User} label="Profile" match={["/profile", "/pricing", "/recovery", "/recovery-score", "/cardio", "/creatine", "/workout-music", "/assessments"]} testId="nav-profile" />
       </div>
     </nav>
   );

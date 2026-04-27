@@ -21,11 +21,64 @@ import { PATHWAYS, type PathwayKey } from "@shared/pathways";
 
 type AssessmentType = "parq_plus" | "nasm_opt" | "fms" | "y_balance" | "rom" | "adaptive";
 
-interface ClinicalAssessment {
+type FmsPattern = "deepSquat" | "hurdleStep" | "inlineLunge" | "shoulderMobility" | "alr" | "trunkPushup" | "rotaryStability";
+
+interface ParqResult {
+  answers: Record<string, "yes" | "no">;
+  notes?: string;
+}
+interface NasmResult {
+  feetTurnOut?: boolean;
+  kneesMoveInward?: boolean;
+  excessiveForwardLean?: boolean;
+  lowBackArches?: boolean;
+  armsFallForward?: boolean;
+  shouldersElevate?: boolean;
+  headForward?: boolean;
+  asymmetricalShift?: boolean;
+  notes?: string;
+}
+interface FmsResult {
+  scores: Partial<Record<FmsPattern, number>>;
+  pain: Partial<Record<FmsPattern, boolean>>;
+  total?: number;
+  notes?: string;
+}
+type NumOrEmpty = number | "";
+interface YBalanceResult {
+  left: { anterior?: NumOrEmpty; posteromedial?: NumOrEmpty; posterolateral?: NumOrEmpty };
+  right: { anterior?: NumOrEmpty; posteromedial?: NumOrEmpty; posterolateral?: NumOrEmpty };
+  limbLengthCm?: NumOrEmpty;
+  asymmetryCm?: number | null;
+  composite?: { left: number; right: number };
+}
+interface RomResult {
+  values: Record<string, number | "">;
+  notes?: string;
+}
+interface AdaptiveResult {
+  classification: string;
+  accommodations?: string;
+  equipment?: string;
+  contraindications?: string;
+}
+
+type ResultJsonByType = {
+  parq_plus: ParqResult;
+  nasm_opt: NasmResult;
+  fms: FmsResult;
+  y_balance: YBalanceResult;
+  rom: RomResult;
+  adaptive: AdaptiveResult;
+};
+
+type AnyResultJson = ResultJsonByType[AssessmentType];
+
+interface ClinicalAssessment<T extends AssessmentType = AssessmentType> {
   id: number;
   userId: string;
-  assessmentType: AssessmentType;
-  resultJson: Record<string, any>;
+  assessmentType: T;
+  resultJson: ResultJsonByType[T];
   contraindications: string[];
   hasDisqualifier: boolean;
   acknowledgedByCoach: boolean;
@@ -34,6 +87,18 @@ interface ClinicalAssessment {
   acceptedDisclaimerAt: string | null;
   completedAt: string | null;
   updatedAt: string | null;
+}
+
+interface SaveAssessmentBody {
+  resultJson: AnyResultJson;
+  contraindications?: string[];
+  hasDisqualifier?: boolean;
+  capturedVia?: "manual" | "ai_vision";
+  acceptedDisclaimerAt: string;
+}
+
+interface ApiError extends Error {
+  message: string;
 }
 
 interface AssessmentMeta {
@@ -314,19 +379,19 @@ function AssessmentHero({
 // Save mutation hook used by every screen
 // ──────────────────────────────────────────────────────────────────────────────
 
-function useSaveAssessment(onDone: (resp: any) => void) {
+function useSaveAssessment(onDone: (resp: ClinicalAssessment) => void) {
   const { toast } = useToast();
-  return useMutation({
-    mutationFn: async ({ type, body }: { type: AssessmentType; body: any }) => {
+  return useMutation<ClinicalAssessment, Error, { type: AssessmentType; body: SaveAssessmentBody }>({
+    mutationFn: async ({ type, body }) => {
       const resp = await apiRequest("PUT", `/api/assessments/${type}`, body);
-      return resp.json();
+      return (await resp.json()) as ClinicalAssessment;
     },
     onSuccess: (resp) => {
       queryClient.invalidateQueries({ queryKey: ["/api/assessments"] });
       onDone(resp);
     },
-    onError: (err: any) => {
-      const raw = err?.message ?? "";
+    onError: (err) => {
+      const raw = err instanceof Error ? err.message : String(err ?? "");
       const isParqLock = /PARQ_LOCKED|Medical clearance required/i.test(raw);
       const isDisclaimer = /DISCLAIMER_REQUIRED|Disclaimer acceptance/i.test(raw);
       toast({
@@ -364,8 +429,9 @@ function recommendPathway(args: {
     return { pathway: "rehab", reason: "Your PAR-Q+ surfaced one or more medical risk flags. The Rehab pathway adds a clearance gate and conservative loading." };
   }
   if (fms) {
-    const scores = (fms.resultJson as any)?.scores ?? {};
-    const pain = (fms.resultJson as any)?.pain ?? {};
+    const fmsResult = fms.resultJson as FmsResult;
+    const scores = fmsResult.scores ?? {};
+    const pain = fmsResult.pain ?? {};
     const anyZero = Object.values(scores).some((v) => v === 0);
     const anyPain = Object.values(pain).some((v) => v === true);
     if (anyZero || anyPain) {
@@ -373,9 +439,10 @@ function recommendPathway(args: {
     }
   }
   if (yBalance) {
-    const asym = (yBalance.resultJson as any)?.asymmetryCm;
-    if (typeof asym === "number" && asym > 6) {
-      return { pathway: "rehab", reason: `Your Y-Balance shows ${asym.toFixed(1)} cm of left-right asymmetry, which exceeds the 6 cm injury-risk threshold. The Rehab pathway adds unilateral corrective work.` };
+    const yResult = yBalance.resultJson as YBalanceResult;
+    const asym = yResult.asymmetryCm;
+    if (typeof asym === "number" && asym > 4) {
+      return { pathway: "rehab", reason: `Your Y-Balance shows ${asym.toFixed(1)} cm of left-right asymmetry, which exceeds the 4 cm injury-risk threshold. The Rehab pathway adds unilateral corrective work.` };
     }
   }
   if (rom) {
@@ -414,8 +481,9 @@ function PathwayModal({
       toast({ title: "Pathway updated", description: `Now on ${def.label}.` });
       onClose(true);
     },
-    onError: (err: any) => {
-      toast({ title: "Couldn't change pathway", description: err?.message ?? "Try again from your profile.", variant: "destructive" });
+    onError: (err: unknown) => {
+      const msg = err instanceof Error ? err.message : "Try again from your profile.";
+      toast({ title: "Couldn't change pathway", description: msg, variant: "destructive" });
     },
   });
 
@@ -663,15 +731,16 @@ function PARQScreen({ existing, current, onSaved, onBack }: {
   onBack: () => void;
 }) {
   const meta = ASSESSMENT_BY_TYPE.parq_plus;
+  const existingParq = existing?.resultJson as ParqResult | undefined;
   const [answers, setAnswers] = useState<Record<string, "yes" | "no" | undefined>>(() => {
     const seed: Record<string, "yes" | "no" | undefined> = {};
     PARQ_QUESTIONS.forEach((q) => {
-      const v = (existing?.resultJson as any)?.[q.id];
+      const v = existingParq?.answers?.[q.id];
       seed[q.id] = v === "yes" || v === "no" ? v : undefined;
     });
     return seed;
   });
-  const [notes, setNotes] = useState((existing?.resultJson as any)?.notes ?? "");
+  const [notes, setNotes] = useState<string>(existingParq?.notes ?? "");
   const [accepted, setAccepted] = useState(false);
   const allAnswered = PARQ_QUESTIONS.every((q) => answers[q.id]);
   const flagged = PARQ_QUESTIONS.filter((q) => answers[q.id] === "yes");
@@ -679,7 +748,7 @@ function PARQScreen({ existing, current, onSaved, onBack }: {
 
   const save = useSaveAssessment((resp) => {
     const rec = recommendPathway({
-      parq: { ...resp, hasDisqualifier: flagged.length > 0 } as any,
+      parq: { ...resp, hasDisqualifier: flagged.length > 0 },
       current,
     });
     onSaved(rec);
@@ -886,15 +955,18 @@ function NASMScreen({ existing, current, onSaved, onBack }: {
   onBack: () => void;
 }) {
   const meta = ASSESSMENT_BY_TYPE.nasm_opt;
+  const existingNasm = existing?.resultJson as NasmResult | undefined;
   const [mode, setMode] = useState<"manual" | "ai_vision" | null>(null);
   const seed = useMemo<Record<string, boolean>>(() => {
     const r: Record<string, boolean> = {};
-    NASM_CHECKS.forEach((c) => { r[c.id] = !!(existing?.resultJson as any)?.[c.id]; });
+    NASM_CHECKS.forEach((c) => {
+      r[c.id] = !!(existingNasm as Record<string, unknown> | undefined)?.[c.id];
+    });
     return r;
-  }, [existing]);
+  }, [existingNasm]);
   const [checks, setChecks] = useState<Record<string, boolean>>(seed);
   const [aiConfidence, setAiConfidence] = useState<Record<string, number>>({});
-  const [notes, setNotes] = useState((existing?.resultJson as any)?.notes ?? "");
+  const [notes, setNotes] = useState<string>(existingNasm?.notes ?? "");
   const [aiDone, setAiDone] = useState(false);
   const [accepted, setAccepted] = useState(false);
 
@@ -1143,18 +1215,23 @@ function FMSScreen({ existing, current, onSaved, onBack }: {
   onBack: () => void;
 }) {
   const meta = ASSESSMENT_BY_TYPE.fms;
+  const existingFms = existing?.resultJson as FmsResult | undefined;
   const [mode, setMode] = useState<"manual" | "ai_vision" | null>(null);
   const [scores, setScores] = useState<Record<string, number>>(() => {
     const seed: Record<string, number> = {};
-    FMS_PATTERNS.forEach((p) => { seed[p] = (existing?.resultJson as any)?.scores?.[p] ?? 2; });
+    FMS_PATTERNS.forEach((p) => {
+      seed[p] = existingFms?.scores?.[p as FmsPattern] ?? 2;
+    });
     return seed;
   });
   const [pain, setPain] = useState<Record<string, boolean>>(() => {
     const seed: Record<string, boolean> = {};
-    FMS_PATTERNS.forEach((p) => { seed[p] = !!(existing?.resultJson as any)?.pain?.[p]; });
+    FMS_PATTERNS.forEach((p) => {
+      seed[p] = !!existingFms?.pain?.[p as FmsPattern];
+    });
     return seed;
   });
-  const [notes, setNotes] = useState((existing?.resultJson as any)?.notes ?? "");
+  const [notes, setNotes] = useState<string>(existingFms?.notes ?? "");
   const [aiDone, setAiDone] = useState(false);
   const [accepted, setAccepted] = useState(false);
 
@@ -1327,17 +1404,20 @@ function YBalanceScreen({ existing, current, onSaved, onBack }: {
   onBack: () => void;
 }) {
   const meta = ASSESSMENT_BY_TYPE.y_balance;
+  const existingY = existing?.resultJson as YBalanceResult | undefined;
   const [mode, setMode] = useState<"manual" | "ai_vision" | null>(null);
-  const [limb, setLimb] = useState<string>(((existing?.resultJson as any)?.limbLengthCm ?? "").toString());
+  const [limb, setLimb] = useState<string>(
+    existingY?.limbLengthCm != null ? String(existingY.limbLengthCm) : "",
+  );
   const [left, setLeft] = useState<Record<string, string>>(() => ({
-    anterior: ((existing?.resultJson as any)?.left?.anterior ?? "").toString(),
-    posteromedial: ((existing?.resultJson as any)?.left?.posteromedial ?? "").toString(),
-    posterolateral: ((existing?.resultJson as any)?.left?.posterolateral ?? "").toString(),
+    anterior: existingY?.left?.anterior != null ? String(existingY.left.anterior) : "",
+    posteromedial: existingY?.left?.posteromedial != null ? String(existingY.left.posteromedial) : "",
+    posterolateral: existingY?.left?.posterolateral != null ? String(existingY.left.posterolateral) : "",
   }));
   const [right, setRight] = useState<Record<string, string>>(() => ({
-    anterior: ((existing?.resultJson as any)?.right?.anterior ?? "").toString(),
-    posteromedial: ((existing?.resultJson as any)?.right?.posteromedial ?? "").toString(),
-    posterolateral: ((existing?.resultJson as any)?.right?.posterolateral ?? "").toString(),
+    anterior: existingY?.right?.anterior != null ? String(existingY.right.anterior) : "",
+    posteromedial: existingY?.right?.posteromedial != null ? String(existingY.right.posteromedial) : "",
+    posterolateral: existingY?.right?.posterolateral != null ? String(existingY.right.posterolateral) : "",
   }));
   const [accepted, setAccepted] = useState(false);
 
@@ -1386,7 +1466,7 @@ function YBalanceScreen({ existing, current, onSaved, onBack }: {
           limbLengthCm: numOrEmpty(limb),
           left: Object.fromEntries(YB_DIRS.map((d) => [d.id, numOrEmpty(left[d.id])])),
           right: Object.fromEntries(YB_DIRS.map((d) => [d.id, numOrEmpty(right[d.id])])),
-          composite: { left: compL, right: compR },
+          composite: { left: compL ?? 0, right: compR ?? 0 },
           asymmetryCm: asymmetry,
         },
         contraindications: tagsFor(),
@@ -1542,12 +1622,13 @@ function ROMScreen({ existing, current, onSaved, onBack }: {
   onBack: () => void;
 }) {
   const meta = ASSESSMENT_BY_TYPE.rom;
+  const existingRom = existing?.resultJson as RomResult | undefined;
   const [mode, setMode] = useState<"manual" | "ai_vision" | null>(null);
   const [vals, setVals] = useState<Record<string, string>>(() => {
     const seed: Record<string, string> = {};
     ROM_JOINTS.forEach((j) => {
-      const v = (existing?.resultJson as any)?.values?.[j.id];
-      seed[j.id] = (v ?? "").toString();
+      const v = existingRom?.values?.[j.id];
+      seed[j.id] = typeof v === "number" ? String(v) : "";
     });
     return seed;
   });
@@ -1558,8 +1639,9 @@ function ROMScreen({ existing, current, onSaved, onBack }: {
   const save = useSaveAssessment((resp) => onSaved(recommendPathway({ rom: resp, current })));
 
   const submit = () => {
-    const numOrEmpty = (s: string) => s === "" ? "" : Number(s);
-    const numericValues = Object.fromEntries(ROM_JOINTS.map((j) => [j.id, numOrEmpty(vals[j.id])]));
+    const numOrEmpty = (s: string): number | "" => s === "" ? "" : Number(s);
+    const numericValues: Record<string, number | ""> = {};
+    ROM_JOINTS.forEach((j) => { numericValues[j.id] = numOrEmpty(vals[j.id]); });
     const tags: string[] = [];
     ROM_JOINTS.forEach((j) => {
       const v = numericValues[j.id];
@@ -1693,10 +1775,11 @@ function AdaptiveScreen({ existing, current, onSaved, onBack }: {
   onBack: () => void;
 }) {
   const meta = ASSESSMENT_BY_TYPE.adaptive;
-  const [classification, setClassification] = useState<string>((existing?.resultJson as any)?.classification ?? "none");
-  const [accommodations, setAccommodations] = useState((existing?.resultJson as any)?.accommodations ?? "");
-  const [equipment, setEquipment] = useState((existing?.resultJson as any)?.equipment ?? "");
-  const [contraindications, setContraindications] = useState((existing?.resultJson as any)?.contraindications ?? "");
+  const existingAdaptive = existing?.resultJson as AdaptiveResult | undefined;
+  const [classification, setClassification] = useState<string>(existingAdaptive?.classification ?? "none");
+  const [accommodations, setAccommodations] = useState<string>(existingAdaptive?.accommodations ?? "");
+  const [equipment, setEquipment] = useState<string>(existingAdaptive?.equipment ?? "");
+  const [contraindications, setContraindications] = useState<string>(existingAdaptive?.contraindications ?? "");
   const [accepted, setAccepted] = useState(false);
 
   const save = useSaveAssessment((resp) => onSaved(recommendPathway({ adaptive: resp, current })));
