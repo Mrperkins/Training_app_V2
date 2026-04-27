@@ -21,7 +21,50 @@ const V = {
   sans: "'DM Sans','Helvetica Neue',sans-serif",
 };
 
-type Row = UserSupplement & { takenToday: boolean };
+type Row = UserSupplement & { takenToday: boolean; recentLogDates?: string[] };
+
+// Build the last `n` UTC dates as YYYY-MM-DD (matches server which uses UTC).
+// Index 0 is today, index 6 is six days ago.
+function lastNDatesUtc(n: number): string[] {
+  const out: string[] = [];
+  const now = Date.now();
+  for (let i = 0; i < n; i++) {
+    out.push(new Date(now - i * 24 * 60 * 60 * 1000).toISOString().split("T")[0]);
+  }
+  return out;
+}
+
+// `apiRequest` rejects with `Error("${status}: ${rawBody}")` where rawBody is
+// the JSON the server sent. Pull the human-readable `message` out so inline
+// row errors don't render as `{"message":"…"}`.
+function extractServerMessage(err: unknown, fallback: string): string {
+  if (!(err instanceof Error)) return fallback;
+  const stripped = err.message.replace(/^\d+:\s*/, "").trim();
+  if (!stripped) return fallback;
+  if (stripped.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(stripped) as { message?: unknown };
+      if (typeof parsed.message === "string" && parsed.message.trim()) {
+        return parsed.message;
+      }
+    } catch {
+      // fall through to raw stripped string
+    }
+  }
+  return stripped || fallback;
+}
+
+function formatDateChip(dateStr: string, todayStr: string): { primary: string; secondary: string } {
+  if (dateStr === todayStr) return { primary: "Today", secondary: "" };
+  // Parse as UTC to match server semantics
+  const d = new Date(dateStr + "T00:00:00Z");
+  const weekday = d.toLocaleDateString(undefined, { weekday: "short", timeZone: "UTC" });
+  const day = d.toLocaleDateString(undefined, { day: "numeric", timeZone: "UTC" });
+  const today = new Date(todayStr + "T00:00:00Z");
+  const diffDays = Math.round((today.getTime() - d.getTime()) / (24 * 60 * 60 * 1000));
+  const primary = diffDays === 1 ? "Yesterday" : weekday;
+  return { primary, secondary: day };
+}
 
 type FormState = {
   name: string;
@@ -220,20 +263,28 @@ export default function SupplementsPage() {
   };
 
   const logMutation = useMutation({
-    mutationFn: async (id: number) => {
-      const res = await apiRequest("POST", `/api/supplements/${id}/log`, {});
-      return (await res.json()) as { logged: boolean; alreadyLogged?: boolean; message?: string };
+    mutationFn: async ({ id, logDate }: { id: number; logDate?: string }) => {
+      const body = logDate ? { logDate } : {};
+      const res = await apiRequest("POST", `/api/supplements/${id}/log`, body);
+      return (await res.json()) as {
+        logged: boolean;
+        alreadyLogged?: boolean;
+        logDate?: string;
+        message?: string;
+      };
     },
     onMutate: () => { setRowError(null); },
-    onSuccess: (data, id) => {
+    onSuccess: (data, vars) => {
       queryClient.invalidateQueries({ queryKey: ["/api/supplements"] });
       if (data.alreadyLogged) {
-        setRowError({ id, message: "Already logged today" });
+        setRowError({
+          id: vars.id,
+          message: data.message ?? "Already logged",
+        });
       }
     },
-    onError: (err: unknown, id) => {
-      const msg = err instanceof Error ? err.message.replace(/^\d+:\s*/, "") : "Could not log";
-      setRowError({ id, message: msg || "Could not log" });
+    onError: (err: unknown, vars) => {
+      setRowError({ id: vars.id, message: extractServerMessage(err, "Could not log") });
     },
   });
 
@@ -416,13 +467,20 @@ export default function SupplementsPage() {
             key={row.id}
             row={row}
             error={rowError?.id === row.id ? rowError.message : null}
-            logging={logMutation.isPending && logMutation.variables === row.id}
+            logging={logMutation.isPending && logMutation.variables?.id === row.id}
+            pendingLogDate={
+              logMutation.isPending && logMutation.variables?.id === row.id
+                ? logMutation.variables.logDate ?? null
+                : null
+            }
             toggling={
               toggleActiveMutation.isPending &&
               toggleActiveMutation.variables?.id === row.id
             }
             deleting={deleteMutation.isPending && deleteMutation.variables === row.id}
-            onLog={() => logMutation.mutate(row.id)}
+            onLog={() => logMutation.mutate({ id: row.id })}
+            onLogDate={(logDate) => logMutation.mutate({ id: row.id, logDate })}
+            onClearError={() => setRowError(null)}
             onEdit={() => openEdit(row)}
             onDeactivate={() => toggleActiveMutation.mutate({ id: row.id, isActive: false })}
             onActivate={() => toggleActiveMutation.mutate({ id: row.id, isActive: true })}
@@ -439,12 +497,15 @@ export default function SupplementsPage() {
             row={row}
             error={rowError?.id === row.id ? rowError.message : null}
             logging={false}
+            pendingLogDate={null}
             toggling={
               toggleActiveMutation.isPending &&
               toggleActiveMutation.variables?.id === row.id
             }
             deleting={deleteMutation.isPending && deleteMutation.variables === row.id}
             onLog={() => {}}
+            onLogDate={() => {}}
+            onClearError={() => setRowError(null)}
             onEdit={() => openEdit(row)}
             onDeactivate={() => toggleActiveMutation.mutate({ id: row.id, isActive: false })}
             onActivate={() => toggleActiveMutation.mutate({ id: row.id, isActive: true })}
@@ -636,15 +697,18 @@ function SectionTitle({ label }: { label: string }) {
 }
 
 function SupplementRow({
-  row, error, logging, toggling, deleting,
-  onLog, onEdit, onDeactivate, onActivate, onDelete,
+  row, error, logging, pendingLogDate, toggling, deleting,
+  onLog, onLogDate, onClearError, onEdit, onDeactivate, onActivate, onDelete,
 }: {
   row: Row;
   error: string | null;
   logging: boolean;
+  pendingLogDate: string | null;
   toggling: boolean;
   deleting: boolean;
   onLog: () => void;
+  onLogDate: (logDate: string) => void;
+  onClearError: () => void;
   onEdit: () => void;
   onDeactivate: () => void;
   onActivate: () => void;
@@ -653,6 +717,22 @@ function SupplementRow({
   const taken = row.takenToday;
   const active = row.isActive !== false;
   const accent = !active ? V.muted : taken ? V.green : V.blue;
+  const [pickerOpen, setPickerOpen] = useState(false);
+
+  const recentDates = useMemo(() => lastNDatesUtc(7), []);
+  const todayStr = recentDates[0];
+  const loggedSet = useMemo(
+    () => new Set(row.recentLogDates ?? []),
+    [row.recentLogDates],
+  );
+
+  const togglePicker = () => {
+    setPickerOpen((v) => {
+      // Clear any prior error when opening the picker so old messages don't linger.
+      if (!v) onClearError();
+      return !v;
+    });
+  };
 
   const detailParts = [row.dose, row.schedule, row.timing].filter(
     (s): s is string => !!s && s.trim().length > 0,
@@ -789,10 +869,123 @@ function SupplementRow({
         </div>
       )}
 
+      {active && pickerOpen && (
+        <div
+          data-testid={`picker-supplement-backlog-${row.id}`}
+          style={{
+            marginTop: 12,
+            paddingTop: 12,
+            borderTop: `1px solid ${V.border}`,
+          }}
+        >
+          <div style={{
+            fontSize: 10, fontWeight: 700, color: V.muted,
+            letterSpacing: 1.2, textTransform: "uppercase", marginBottom: 8,
+          }}>
+            Log for a different day
+          </div>
+          <div style={{
+            display: "flex", gap: 6, overflowX: "auto",
+            paddingBottom: 4, marginRight: -16, paddingRight: 16,
+          }}>
+            {recentDates.map((d) => {
+              const isLogged = loggedSet.has(d);
+              const isPending = logging && pendingLogDate === d;
+              const { primary, secondary } = formatDateChip(d, todayStr);
+              const isToday = d === todayStr;
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => onLogDate(d)}
+                  disabled={isLogged || logging}
+                  aria-label={
+                    isLogged
+                      ? `Already logged on ${d}`
+                      : `Log ${row.name} for ${d}`
+                  }
+                  data-testid={`button-supplement-log-date-${row.id}-${d}`}
+                  style={{
+                    flexShrink: 0,
+                    minWidth: 60,
+                    padding: "8px 10px",
+                    borderRadius: 12,
+                    background: isLogged
+                      ? `${V.green}18`
+                      : isToday ? `${V.volt}10` : "transparent",
+                    border: `1px solid ${
+                      isLogged
+                        ? `${V.green}50`
+                        : isToday ? `${V.volt}40` : V.border
+                    }`,
+                    color: isLogged ? V.green : V.white,
+                    cursor: isLogged ? "default" : logging ? "progress" : "pointer",
+                    opacity: isPending ? 0.6 : 1,
+                    display: "flex", flexDirection: "column",
+                    alignItems: "center", gap: 2,
+                  }}
+                >
+                  <span style={{
+                    fontSize: 10, fontWeight: 700, letterSpacing: 0.6,
+                    textTransform: "uppercase",
+                    color: isLogged ? V.green : isToday ? V.volt : V.muted,
+                  }}>
+                    {primary}
+                  </span>
+                  {secondary ? (
+                    <span style={{
+                      fontSize: 14, fontWeight: 700,
+                      color: isLogged ? V.green : V.white,
+                      lineHeight: 1,
+                    }}>
+                      {secondary}
+                    </span>
+                  ) : null}
+                  {isLogged && (
+                    <Ico d={I.check} size={12} color={V.green} sw={3} />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          <div style={{
+            fontSize: 10, color: V.muted, marginTop: 8,
+            letterSpacing: 0.4,
+          }}>
+            Last 7 days · already-logged days are checked
+          </div>
+        </div>
+      )}
+
       <div style={{
         display: "flex", gap: 8, marginTop: 12,
         paddingTop: 12, borderTop: `1px solid ${V.border}`,
       }}>
+        {active && (
+          <button
+            type="button"
+            onClick={togglePicker}
+            aria-expanded={pickerOpen}
+            aria-controls={`picker-supplement-backlog-${row.id}`}
+            data-testid={`button-supplement-log-for-${row.id}`}
+            style={{
+              display: "flex", alignItems: "center", gap: 6,
+              background: pickerOpen ? `${V.volt}18` : "transparent",
+              color: pickerOpen ? V.volt : V.white,
+              border: `1px solid ${pickerOpen ? `${V.volt}50` : V.border}`,
+              borderRadius: 8,
+              padding: "6px 10px", fontSize: 11, fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            <Ico
+              d="M8 2v4 M16 2v4 M3 10h18 M5 6h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"
+              size={12}
+              color={pickerOpen ? V.volt : V.white}
+            />
+            {pickerOpen ? "Close" : "Log for…"}
+          </button>
+        )}
         <button
           type="button"
           onClick={onEdit}

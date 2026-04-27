@@ -3820,9 +3820,17 @@ Use evidence-based exercise selection. Include compound movements first, then is
     const userId = getUserId(req);
     const items = await storage.getUserSupplements(userId);
     const today = new Date().toISOString().split("T")[0];
+    // Last 7 days inclusive of today, used by the back-log picker on /supplements
+    const windowStart = new Date(Date.now() - 6 * 24 * 60 * 60 * 1000)
+      .toISOString().split("T")[0];
     const enriched = await Promise.all(items.map(async (s) => {
-      const logs = await storage.getSupplementLogs(s.id, today);
-      return { ...s, takenToday: logs.length > 0 };
+      const recentLogs = await storage.getSupplementLogs(s.id, windowStart);
+      const recentLogDates = Array.from(new Set(recentLogs.map((l) => l.logDate)));
+      return {
+        ...s,
+        takenToday: recentLogDates.includes(today),
+        recentLogDates,
+      };
     }));
     res.json(enriched);
   });
@@ -3866,11 +3874,44 @@ Use evidence-based exercise selection. Include compound movements first, then is
     if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
     const existing = await storage.getUserSupplement(id);
     if (!existing || existing.userId !== userId) return res.status(404).json({ message: "Not found" });
+
     const today = new Date().toISOString().split("T")[0];
+    // Allow back-logging up to 6 days before today (7-day window inclusive of today).
+    const earliest = new Date(Date.now() - 6 * 24 * 60 * 60 * 1000)
+      .toISOString().split("T")[0];
+
+    const bodySchema = z.object({
+      logDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date").optional(),
+    });
+    const parsed = bodySchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({ message: "Invalid date" });
+    }
+    const logDate = parsed.data.logDate ?? today;
+    // Verify the YYYY-MM-DD string corresponds to a real calendar date
+    // (e.g. rejects 2026-02-30) by round-tripping through UTC.
+    const parsedDate = new Date(`${logDate}T00:00:00Z`);
+    if (Number.isNaN(parsedDate.getTime()) ||
+        parsedDate.toISOString().split("T")[0] !== logDate) {
+      return res.status(400).json({ message: "Invalid date" });
+    }
+    if (logDate > today) {
+      return res.status(400).json({ message: "Cannot log a future date" });
+    }
+    if (logDate < earliest) {
+      return res.status(400).json({ message: "Can only back-log within the last 7 days" });
+    }
+
     try {
-      const log = await storage.logSupplementTaken({ userSupplementId: id, userId, logDate: today });
-      if (log) return res.json({ logged: true });
-      return res.status(200).json({ logged: false, alreadyLogged: true, message: "Already logged today" });
+      const log = await storage.logSupplementTaken({ userSupplementId: id, userId, logDate });
+      if (log) return res.json({ logged: true, logDate });
+      const isToday = logDate === today;
+      return res.status(200).json({
+        logged: false,
+        alreadyLogged: true,
+        logDate,
+        message: isToday ? "Already logged today" : `Already logged on ${logDate}`,
+      });
     } catch (e) {
       const message = e instanceof Error ? e.message : "Failed to log supplement";
       res.status(500).json({ message });
