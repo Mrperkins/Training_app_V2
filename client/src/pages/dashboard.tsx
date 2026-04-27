@@ -612,6 +612,34 @@ export default function Dashboard() {
                     }}>
                       {ex.muscleGroup}
                     </div>
+                    {/* "Swapped" indicator — non-interactive pill that only
+                        renders when the effective exercise differs from the
+                        program default. Positioned below the swap button so it
+                        never collides with the muscle-group chip on the left
+                        and never reserves space on un-swapped cards. */}
+                    {ex.isSwapped && (
+                      <div
+                        aria-label="Swapped from program default"
+                        data-testid={`badge-swapped-${ex.id}`}
+                        style={{
+                          position: "absolute",
+                          top: 48, right: 10,
+                          background: "rgba(0,0,0,.55)",
+                          backdropFilter: "blur(8px)",
+                          border: `1px solid ${V.volt}40`,
+                          borderRadius: 14,
+                          padding: "2px 8px",
+                          fontSize: 9,
+                          fontWeight: 700,
+                          color: V.volt,
+                          letterSpacing: 1,
+                          textTransform: "uppercase",
+                          pointerEvents: "none",
+                        }}
+                      >
+                        Swapped
+                      </div>
+                    )}
                     {/* Swap affordance — clickable area is wrapped in a div
                         that swallows propagation so the parent card-tap doesn't
                         navigate to /workout when the dialog opens. */}
