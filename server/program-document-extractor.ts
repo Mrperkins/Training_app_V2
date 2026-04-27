@@ -1,9 +1,18 @@
 import Anthropic from "@anthropic-ai/sdk";
 import mammoth from "mammoth";
-// pdf-parse has no proper ESM default export; require it via createRequire so it works under tsx/ESM.
-import { createRequire } from "module";
-const require_ = createRequire(import.meta.url);
-const pdfParse: (buf: Buffer) => Promise<{ text: string }> = require_("pdf-parse");
+
+// pdf-parse has no proper ESM default export. Lazy-load it via dynamic import()
+// so the same code works under tsx/ESM in dev and esbuild's CJS bundle in prod
+// (avoids the `import.meta` reference that esbuild can't emit for `format: "cjs"`).
+type PdfParseFn = (buf: Buffer) => Promise<{ text: string }>;
+let _pdfParse: PdfParseFn | null = null;
+async function pdfParse(buf: Buffer): Promise<{ text: string }> {
+  if (!_pdfParse) {
+    const mod: any = await import("pdf-parse");
+    _pdfParse = (mod.default ?? mod) as PdfParseFn;
+  }
+  return _pdfParse(buf);
+}
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
