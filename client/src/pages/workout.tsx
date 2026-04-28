@@ -883,14 +883,26 @@ export default function Workout() {
   // Clears the feedback-driven set reduction from local state and appends any
   // sets that were removed by the adaptation — without touching existing entries
   // so in-progress weights, reps, and completion flags are fully preserved.
+  //
+  // Task #278 — During an active wedding peaking block, "full session"
+  // means *the full peaked session*, NOT the original program template.
+  // We iterate `sorted` (which is already wedding-modulated, including
+  // accessory pruning in event week) and clamp any coach-override count
+  // to the wedding-cut `pe.sets` so the athlete cannot use this CTA to
+  // reinflate volume past the forced peak. Outside an active wedding
+  // block, behavior is unchanged.
   const handleUseFullSession = () => {
     setFeedbackAdaptationOverridden(true);
     setAdaptationCardCollapsed(true);
     setSets(prev => {
       const updated = { ...prev };
-      sortedRaw.forEach(pe => {
+      const baseList = (weddingActive && weddingPrep) ? sorted : sortedRaw;
+      baseList.forEach(pe => {
         const ov = activeOverrides?.[String(pe.id)];
-        const fullSetCount = ov?.sets ?? pe.sets;
+        const rawFull = ov?.sets ?? pe.sets;
+        const fullSetCount = (weddingActive && weddingPrep)
+          ? Math.min(rawFull, pe.sets)
+          : rawFull;
         const existing = prev[pe.id] ?? [];
         if (existing.length >= fullSetCount) return; // already at or above full count
         // Append only the sets that the adaptation had removed.
