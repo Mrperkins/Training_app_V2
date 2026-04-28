@@ -123,6 +123,89 @@ const updateSetLogSchema = z.object({
   completed: z.boolean().optional(),
 });
 
+// Welcome email sent on the false→true onboardingComplete transition.
+// Mirrors the Resend-or-log pattern used by affiliate-service.ts so we
+// don't pull in a separate mailer dependency. Fire-and-forget — callers
+// must catch any rejection so a transient email failure never blocks the
+// coach finishing the wizard.
+async function sendCoachWelcomeEmail(opts: {
+  coachUserId: string;
+  profile: { slug?: string | null; businessName?: string | null };
+  origin: string;
+}): Promise<void> {
+  let email: string | null = null;
+  let firstName: string | null = null;
+  try {
+    const { authStorage } = await import("./replit_integrations/auth/storage");
+    const u = await authStorage.getUser(opts.coachUserId);
+    email = u?.email ?? null;
+    firstName = u?.firstName ?? null;
+  } catch {
+    // Ignore — fall through to the no-email branch below.
+  }
+
+  const greetingName = (opts.profile.businessName || firstName || "Coach").toString().trim() || "Coach";
+  const publicUrl = opts.profile.slug
+    ? `${opts.origin}/c/${opts.profile.slug}`
+    : null;
+
+  // 60-second quick-start checklist. Kept short and concrete — these are
+  // the same three actions the post-onboarding "You're Live" screen lists,
+  // so the coach has them in their inbox if they close the tab.
+  const checklist = [
+    publicUrl
+      ? `1. Bookmark your public page → ${publicUrl}`
+      : `1. Pick a URL slug from Coach Settings so we can give you a public page link`,
+    `2. Send your first invite from the Connections page (${opts.origin}/coach/roster)`,
+    `3. Check tomorrow morning's AI Daily Briefing at ${opts.origin}/coach`,
+  ].join("\n");
+
+  const subject = "[VOLT] Welcome to VOLT Coach — your page is live";
+  const text = [
+    `Hi ${greetingName},`,
+    ``,
+    `Welcome to VOLT Coach. Your account is fully set up.`,
+    publicUrl ? `` : null,
+    publicUrl ? `Your public coaching page:` : null,
+    publicUrl ? publicUrl : null,
+    ``,
+    `60-second quick start:`,
+    checklist,
+    ``,
+    `Need a hand? Just reply to this email.`,
+    ``,
+    `— Team VOLT`,
+  ].filter((l) => l !== null).join("\n");
+
+  if (!email) {
+    console.log(`[coach-welcome] no email on file for coach=${opts.coachUserId} — preview only`);
+    return;
+  }
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey) {
+    console.log(`[coach-welcome] RESEND_API_KEY not set — preview to=${email} subject="${subject}"`);
+    return;
+  }
+  try {
+    const resp = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        from: process.env.RESEND_FROM || "VOLT <coaches@volt.app>",
+        to: email,
+        subject,
+        text,
+      }),
+    });
+    if (!resp.ok) {
+      const body = await resp.text().catch(() => "");
+      console.error(`[coach-welcome] send failed status=${resp.status} body=${body.slice(0, 200)}`);
+    }
+  } catch (e) {
+    console.error(`[coach-welcome] send threw: ${(e as Error).message}`);
+  }
+}
+
 // Best-effort server-side affiliate attribution from the 60-day `volt_ref`
 // cookie. Used as a fallback right before checkout creation so we still
 // honor the referral even if the client never managed to call
@@ -5540,6 +5623,27 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       const userId = getUserId(req);
       const userProfile = await storage.getUserProfile(userId);
       if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      // Atomic conditional update: returns the row only if THIS call was
+      // the one that flipped onboardingComplete false→true. Concurrent
+      // requests, double-clicks, and React strict-mode double-mounts will
+      // therefore receive `null` and skip the welcome email entirely.
+      const flipped = await storage.completeCoachOnboardingIfPending(userId);
+      if (flipped) {
+        // Fire-and-forget — mailer hiccups must never block the redirect to
+        // the command center. Errors are logged inside the helper.
+        sendCoachWelcomeEmail({
+          coachUserId: userId,
+          profile: flipped,
+          // Canonical origin: prefer APP_URL/PUBLIC_APP_URL so links resolve
+          // to the public domain in production rather than the internal
+          // proxy host. Falls back to the request host for local dev.
+          origin: process.env.PUBLIC_APP_URL || process.env.APP_URL || `${req.protocol}://${req.get("host")}`,
+        }).catch(() => undefined);
+        return res.json(flipped);
+      }
+      // Already complete (or no profile row yet — extremely unlikely since
+      // the wizard creates one on Step 2). Idempotent upsert keeps prior
+      // behavior of always returning a coach profile to the client.
       const profile = await storage.upsertCoachProfile({ coachUserId: userId, onboardingComplete: true });
       res.json(profile);
     } catch (e: unknown) {

@@ -117,7 +117,11 @@ export default function CoachLanding() {
     joinMutation.mutate();
   };
 
-  const accent = data?.brandColorHex || C.volt;
+  // Prefer the explicit `accentColorHex` (the wizard / settings "Accent
+  // Color" picker) for chrome — header bar + badges. Fall back to
+  // brandColorHex (the app theme color) and finally Volt yellow so coaches
+  // who never picked anything still get a sensible accent.
+  const accent = data?.accentColorHex || data?.brandColorHex || C.volt;
 
   // Prefer structured rates for "from $X" — fall back to legacy sessionRateCents.
   const activeRates = data?.rates?.filter((r) => r.isActive) ?? [];

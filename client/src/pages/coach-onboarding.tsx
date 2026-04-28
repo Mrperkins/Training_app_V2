@@ -1,4 +1,4 @@
-import { useState, useEffect, type ReactNode, type CSSProperties } from "react";
+import { useState, useEffect, useRef, type ReactNode, type CSSProperties } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -15,9 +15,25 @@ import { CoachPricingCredentials } from "@/components/coach-pricing-credentials"
 import {
   Check, Copy, ExternalLink, ChevronRight, ChevronLeft,
   Users, Zap, BarChart3, Megaphone, Brain, Video, AlertTriangle,
+  Upload, Image as ImageIcon,
 } from "lucide-react";
 
-const TOTAL_STEPS = 6;
+const TOTAL_STEPS = 7;
+
+// Fixed palette for the onboarding accent picker. Kept in sync with the
+// PRESET_COLORS array on the settings page so coaches see the same swatches
+// in both places. The settings page color picker can also accept any custom
+// hex via <input type="color">; we reuse that affordance below.
+const ACCENT_PRESETS: ReadonlyArray<{ hex: string; label: string }> = [
+  { hex: "#eab308", label: "Volt Yellow" },
+  { hex: "#f97316", label: "Sunset Orange" },
+  { hex: "#ef4444", label: "Crimson" },
+  { hex: "#ec4899", label: "Magenta" },
+  { hex: "#a855f7", label: "Orchid" },
+  { hex: "#3b82f6", label: "Sapphire" },
+  { hex: "#06b6d4", label: "Cyan" },
+  { hex: "#10b981", label: "Emerald" },
+];
 
 // Popular tier ids — avoids (t as any) casts
 const POPULAR_TIERS: ReadonlySet<CoachTierId> = new Set<CoachTierId>(["studio"]);
@@ -401,6 +417,219 @@ function Step2Brand({ onBack, onNext }: { onBack: () => void; onNext: () => void
   );
 }
 
+// Step 3 — optional photo + accent colour. Both fields exist on coachProfiles
+// already (logoUrl + accentColorHex) and are surfaced as the public profile's
+// avatar / chrome accent. Coaches can skip entirely; they can backfill from
+// /coach/settings (Brand tab) at any time.
+function Step3PhotoAccent({ onBack, onNext }: { onBack: () => void; onNext: () => void }) {
+  const { toast } = useToast();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const { data: profile } = useQuery<{
+    logoUrl?: string | null;
+    accentColorHex?: string | null;
+    businessName?: string | null;
+  } | null>({
+    queryKey: ["/api/coach/profile"],
+  });
+
+  const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  const [accent, setAccent] = useState<string | null>(null);
+
+  // Hydrate local state from the saved profile so coaches who navigate back
+  // to this step keep their selections instead of seeing the form reset.
+  useEffect(() => {
+    if (profile) {
+      setLogoUrl(profile.logoUrl ?? null);
+      setAccent(profile.accentColorHex ?? null);
+    }
+  }, [profile]);
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      // Send null for cleared fields so the database stores NULL rather than
+      // the empty string (matches the settings-page mutation contract).
+      const res = await apiRequest("PATCH", "/api/coach/profile", {
+        logoUrl: logoUrl || null,
+        accentColorHex: accent || null,
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error((err as { message?: string }).message || "Failed to save");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/profile"] });
+      onNext();
+    },
+    onError: (e: unknown) => {
+      toast({ title: e instanceof Error ? e.message : "Failed to save", variant: "destructive" });
+    },
+  });
+
+  const handlePhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      toast({ title: "Invalid file", description: "Please upload an image.", variant: "destructive" });
+      return;
+    }
+    if (file.size > 500 * 1024) {
+      toast({ title: "File too large", description: "Photo must be under 500 KB.", variant: "destructive" });
+      return;
+    }
+    // Same data-URI approach the settings page uses — keeps storage simple
+    // and avoids introducing a new server endpoint just for the wizard.
+    const reader = new FileReader();
+    reader.onload = (ev) => setLogoUrl((ev.target?.result as string) ?? null);
+    reader.readAsDataURL(file);
+    // Reset the input so the same file can be re-picked after a remove.
+    e.target.value = "";
+  };
+
+  const labelStyle: CSSProperties = {
+    color: C.t3, fontSize: 11, fontWeight: 600, letterSpacing: 2,
+    textTransform: "uppercase", fontFamily: "'Rajdhani',sans-serif",
+    display: "block", marginBottom: 8,
+  };
+
+  const previewAccent = accent || C.volt;
+  const initial = (profile?.businessName ?? "C").trim().charAt(0).toUpperCase() || "C";
+
+  return (
+    <div>
+      <StepHeader
+        step={3}
+        title="Photo & Accent"
+        sub="Optional, but it makes your public page feel like yours. You can change both any time from Settings."
+      />
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
+        {/* Photo */}
+        <div>
+          <label style={labelStyle}>Profile Photo or Logo</label>
+          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+            <div
+              style={{
+                width: 72, height: 72, borderRadius: 14,
+                background: logoUrl ? "transparent" : tint(previewAccent, 18),
+                border: `1px solid ${C.seam}`,
+                display: "flex", alignItems: "center", justifyContent: "center",
+                overflow: "hidden", flexShrink: 0,
+              }}
+              data-testid="preview-coach-photo"
+            >
+              {logoUrl ? (
+                <img src={logoUrl} alt="Coach photo preview" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+              ) : (
+                <span style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 28, color: previewAccent }}>
+                  {initial}
+                </span>
+              )}
+            </div>
+            <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6 }}>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                data-testid="button-upload-photo"
+                style={{
+                  background: C.ink3, border: `1px solid ${C.seam}`, color: C.t2,
+                  borderRadius: 8, padding: "10px 14px", cursor: "pointer",
+                  display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8,
+                  fontSize: 13, fontWeight: 600, fontFamily: "'DM Sans',sans-serif",
+                }}
+              >
+                {logoUrl ? <ImageIcon size={14} /> : <Upload size={14} />}
+                {logoUrl ? "Replace photo" : "Upload photo"}
+              </button>
+              {logoUrl && (
+                <button
+                  type="button"
+                  onClick={() => setLogoUrl(null)}
+                  data-testid="button-remove-photo"
+                  style={{ background: "none", border: "none", color: C.t4, fontSize: 12, cursor: "pointer", padding: 0, textAlign: "left" }}
+                >
+                  Remove
+                </button>
+              )}
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handlePhoto}
+                data-testid="input-photo-file"
+                style={{ display: "none" }}
+              />
+            </div>
+          </div>
+          <p style={{ color: C.t4, fontSize: 11, margin: "8px 0 0" }}>
+            JPG or PNG, square works best, under 500 KB.
+          </p>
+        </div>
+
+        {/* Accent color */}
+        <div>
+          <label style={labelStyle}>Accent Color</label>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+            {ACCENT_PRESETS.map((c) => {
+              const selected = accent?.toLowerCase() === c.hex.toLowerCase();
+              return (
+                <button
+                  key={c.hex}
+                  type="button"
+                  onClick={() => setAccent(c.hex)}
+                  title={c.label}
+                  aria-label={c.label}
+                  data-testid={`button-accent-${c.hex.replace("#", "")}`}
+                  style={{
+                    width: 36, height: 36, borderRadius: "50%",
+                    background: c.hex,
+                    border: selected ? `2px solid ${C.t1}` : `2px solid transparent`,
+                    boxShadow: selected ? `0 0 0 2px ${c.hex}` : "none",
+                    cursor: "pointer", padding: 0,
+                  }}
+                />
+              );
+            })}
+            <label
+              style={{
+                width: 36, height: 36, borderRadius: "50%",
+                border: `2px dashed ${C.t5}`,
+                display: "flex", alignItems: "center", justifyContent: "center",
+                cursor: "pointer", color: C.t4, fontSize: 14, position: "relative",
+              }}
+              title="Pick a custom color"
+            >
+              <input
+                type="color"
+                value={accent || "#eab308"}
+                onChange={(e) => setAccent(e.target.value)}
+                data-testid="input-custom-accent"
+                style={{ position: "absolute", opacity: 0, pointerEvents: "auto", width: "100%", height: "100%", cursor: "pointer" }}
+              />
+              +
+            </label>
+          </div>
+          {accent && (
+            <p style={{ color: C.t4, fontSize: 11, margin: "10px 0 0", fontFamily: "'DM Sans',sans-serif" }}>
+              Selected: <span style={{ color: accent, fontWeight: 600 }}>{accent.toUpperCase()}</span>
+            </p>
+          )}
+        </div>
+      </div>
+
+      <NavRow
+        onBack={onBack}
+        onNext={() => saveMutation.mutate()}
+        nextLabel="Save & Continue"
+        nextLoading={saveMutation.isPending}
+        skipLabel="Skip for now"
+        onSkip={onNext}
+      />
+    </div>
+  );
+}
+
 function Step3Pricing({ onBack, onNext }: { onBack: () => void; onNext: () => void }) {
   // Gate: at least one ACTIVE rate must exist before the coach can continue.
   // Accolades / certifications / promos remain optional (no extra blocking).
@@ -413,7 +642,7 @@ function Step3Pricing({ onBack, onNext }: { onBack: () => void; onNext: () => vo
   return (
     <div>
       <StepHeader
-        step={3}
+        step={4}
         title="PRICING & CREDENTIALS"
         sub="Add at least one rate so athletes can book you. Promo banner, discount codes, accolades, and certifications are optional — you can add them now or later from settings."
       />
@@ -482,7 +711,7 @@ function Step4Plan({ onBack, onNext }: { onBack: () => void; onNext: () => void 
 
   return (
     <div>
-      <StepHeader step={4} title="Choose Your Plan" sub="Start free with Solo (5 clients). Upgrade any time — or pick a plan now to unlock the full platform." />
+      <StepHeader step={5} title="Choose Your Plan" sub="Start free with Solo (5 clients). Upgrade any time — or pick a plan now to unlock the full platform." />
 
       <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
         {(["month", "year"] as const).map((i) => (
@@ -646,7 +875,7 @@ function Step5Invite({ onBack, onNext }: { onBack: () => void; onNext: () => voi
 
   return (
     <div>
-      <StepHeader step={5} title="Invite Your First Client" sub="Share a unique invite link. Clients click it, sign up, and land straight on your roster." />
+      <StepHeader step={6} title="Invite Your First Client" sub="Share a unique invite link. Clients click it, sign up, and land straight on your roster." />
 
       {!invite ? (
         <button
@@ -846,10 +1075,11 @@ export default function CoachOnboarding() {
       <div style={{ flex: 1, maxWidth: 480, width: "100%", margin: "0 auto", padding: "24px 20px 40px" }}>
         {step === 1 && <Step1Welcome onNext={next} />}
         {step === 2 && <Step2Brand onBack={back} onNext={next} />}
-        {step === 3 && <Step3Pricing onBack={back} onNext={next} />}
-        {step === 4 && <Step4Plan onBack={back} onNext={next} />}
-        {step === 5 && <Step5Invite onBack={back} onNext={next} />}
-        {step === 6 && (
+        {step === 3 && <Step3PhotoAccent onBack={back} onNext={next} />}
+        {step === 4 && <Step3Pricing onBack={back} onNext={next} />}
+        {step === 5 && <Step4Plan onBack={back} onNext={next} />}
+        {step === 6 && <Step5Invite onBack={back} onNext={next} />}
+        {step === 7 && (
           <Step6Live
             onBack={back}
             onFinish={() => finishMutation.mutate()}

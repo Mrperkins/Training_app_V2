@@ -216,6 +216,7 @@ export interface IStorage {
   getCoachProfileBySlug(slug: string): Promise<CoachProfile | undefined>;
   getCoachForClient(clientUserId: string): Promise<CoachProfile | undefined>;
   upsertCoachProfile(data: InsertCoachProfile): Promise<CoachProfile>;
+  completeCoachOnboardingIfPending(coachUserId: string): Promise<CoachProfile | null>;
   backfillCoachOnboarding(): Promise<void>;
   hasRanMigration(key: string): Promise<boolean>;
   markMigrationRan(key: string): Promise<void>;
@@ -1205,6 +1206,19 @@ export class DatabaseStorage implements IStorage {
     }
     const [created] = await db.insert(coachProfiles).values(data).returning();
     return created;
+  }
+
+  // Flip onboardingComplete from false→true atomically. Returns the profile
+  // if THIS call performed the flip (so the caller can fire the welcome
+  // email), and `null` if the row was already complete or missing. Used by
+  // PATCH /api/coach/onboarding-complete so concurrent requests cannot
+  // both trigger duplicate welcome emails.
+  async completeCoachOnboardingIfPending(coachUserId: string): Promise<CoachProfile | null> {
+    const [updated] = await db.update(coachProfiles)
+      .set({ onboardingComplete: true, updatedAt: new Date() })
+      .where(and(eq(coachProfiles.coachUserId, coachUserId), eq(coachProfiles.onboardingComplete, false)))
+      .returning();
+    return updated ?? null;
   }
 
   async backfillCoachOnboarding(): Promise<void> {
