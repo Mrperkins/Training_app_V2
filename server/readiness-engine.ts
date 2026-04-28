@@ -12,6 +12,7 @@
 // "deload"), which the coach UI inspects for a distinct chip.
 
 import { storage } from "./storage";
+import { db } from "./db";
 import {
   computeReadiness,
   type HrvSample,
@@ -166,4 +167,180 @@ export async function emitReadinessDeload(opts: {
   }
 
   return { suggestionsCreated, alertCreated };
+}
+
+// ── Task #280 — Daily HRV × ACWR auto-deload scan ──────────────────────────
+// Spec: "When low-HRV × high-ACWR co-occur, automatically schedule a deload
+// week and notify the athlete." This is the autonomous trigger. The existing
+// `emitReadinessDeload` is the manual coach path; here we re-use it whenever
+// the verdict is "stop" AND the absolute ACWR is in the danger zone (>1.5,
+// the canonical injury-spike threshold). Idempotency: skip athletes who
+// already have a pending hrv_acwr_deload progression suggestion OR who got
+// one in the last 7 days, so the scheduler is safe to re-run hourly/daily.
+
+const AUTO_DELOAD_ACWR_THRESHOLD = 1.5;
+const AUTO_DELOAD_COOLDOWN_DAYS = 7;
+const AUTO_DELOAD_NOTIFICATION_TYPE = "hrv_auto_deload";
+
+/**
+ * Returns true when this athlete already has either an open hrv_acwr_deload
+ * suggestion OR a recent (≤7d) one — meaning we should NOT emit again.
+ * Coachless athletes (no suggestions exist for them) always pass this gate;
+ * cooldown for them is enforced via the client-notification side instead.
+ */
+async function hasRecentAutoDeload(clientUserId: string, today: Date): Promise<boolean> {
+  // The progression-suggestion table has a unique constraint on
+  // (clientUserId, exerciseId, status='pending') — so as long as a
+  // pending hrv_acwr_deload row exists for any exercise, we treat the
+  // athlete as already-deloaded and skip. We sample one coach link to
+  // look up suggestions. If the athlete is coachless, fall through.
+  const coachRel = await storage.getClientCoach(clientUserId);
+  if (!coachRel) return false;
+  const recent = await storage.getProgressionSuggestionsForCoach(coachRel.coachUserId, {
+    clientUserId,
+    limit: 50,
+  });
+  const cutoffMs = today.getTime() - AUTO_DELOAD_COOLDOWN_DAYS * DAY_MS;
+  return recent.some(r => {
+    if (r.suggestionType !== "hrv_acwr_deload") return false;
+    if (r.status === "pending") return true;
+    const created = r.createdAt ? new Date(r.createdAt).getTime() : 0;
+    return created >= cutoffMs;
+  });
+}
+
+/**
+ * Notification cooldown for coachless athletes (and as a belt-and-braces
+ * second layer for coached ones too). Looks at recent client_notifications
+ * of type "hrv_auto_deload" and returns true if any was emitted in the last
+ * AUTO_DELOAD_COOLDOWN_DAYS days.
+ */
+async function hasRecentAutoDeloadNotification(userId: string, today: Date): Promise<boolean> {
+  try {
+    const notifs = await storage.getClientNotifications(userId, { limit: 30 });
+    const cutoffMs = today.getTime() - AUTO_DELOAD_COOLDOWN_DAYS * DAY_MS;
+    return notifs.some(n => {
+      if (n.type !== AUTO_DELOAD_NOTIFICATION_TYPE) return false;
+      const created = n.createdAt ? new Date(n.createdAt).getTime() : 0;
+      return created >= cutoffMs;
+    });
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Scans every athlete profile, computes readiness, and triggers an auto
+ * deload + athlete notification when the low-HRV × high-ACWR co-occurrence
+ * threshold is hit. Returns the count of athletes processed and triggered.
+ * Designed to be called from a daily scheduler — must be idempotent.
+ */
+export async function scanAllAthletesForAutoDeload(today: Date = new Date()): Promise<{
+  scanned: number;
+  triggered: number;
+}> {
+  const { userProfiles } = await import("@shared/schema");
+  // Only scan profiles that have actually onboarded (heuristic: a pathway
+  // is set). HRV-vacuum profiles get null verdicts anyway, so this is a
+  // pure perf filter — never a correctness one.
+  const all = await db.select().from(userProfiles);
+  let scanned = 0;
+  let triggered = 0;
+  for (const profile of all) {
+    if (!profile?.userId) continue;
+    scanned++;
+    try {
+      const readiness = await computeReadinessForUser(profile.userId, today);
+      if (readiness.verdict !== "stop") continue;
+      if (readiness.acwr == null || readiness.acwr <= AUTO_DELOAD_ACWR_THRESHOLD) continue;
+
+      // Idempotency gates — both must clear.
+      if (await hasRecentAutoDeload(profile.userId, today)) {
+        continue;
+      }
+      if (await hasRecentAutoDeloadNotification(profile.userId, today)) {
+        continue;
+      }
+
+      // Coach side-effects only when the athlete actually has a coach.
+      // Coachless athletes still get the client notification + suggestion
+      // skipped (no coach FK to attach to).
+      const coachRel = await storage.getClientCoach(profile.userId);
+      let coachDeloadScheduled = false;
+      if (coachRel) {
+        try {
+          await emitReadinessDeload({
+            coachUserId: coachRel.coachUserId,
+            clientUserId: profile.userId,
+            triggeredBy: profile.userId,  // self-attributed to the athlete (system actor)
+            readiness,
+            volumeReductionPct: 30,
+          });
+          coachDeloadScheduled = true;
+        } catch (deloadErr) {
+          console.error(`[readiness/auto-deload] emit failed for ${profile.userId}:`, (deloadErr as Error).message);
+          // Bail out without sending the athlete notification — the copy
+          // would falsely claim a deload was scheduled. Neither the
+          // suggestion nor the notification was written, so the next
+          // scheduled scan will retry cleanly.
+          continue;
+        }
+      }
+
+      // Athlete-facing notification — fires for both coached and coachless
+      // athletes. Copy reflects what actually happened: "scheduled" when
+      // the coach-side suggestion was written; "recommended" when the
+      // athlete is coachless and the system has no surface to schedule on.
+      try {
+        const acwrFmt = readiness.acwr != null ? readiness.acwr.toFixed(2) : "n/a";
+        const message = coachDeloadScheduled
+          ? `Recovery is trending low while training load is spiking (ACWR ${acwrFmt}). We've scheduled a deload week to keep you progressing safely.`
+          : `Recovery is trending low while training load is spiking (ACWR ${acwrFmt}). We recommend a deload week — drop volume ~30% for the next 7 days to keep progressing safely.`;
+        await storage.createClientNotification({
+          userId: profile.userId,
+          type: AUTO_DELOAD_NOTIFICATION_TYPE,
+          message,
+          link: "/recovery-score",
+          payload: {
+            verdict: readiness.verdict,
+            acwr: readiness.acwr,
+            lnRmssdZ: readiness.lnRmssdZ,
+            reasons: readiness.reasons,
+            coached: !!coachRel,
+            coachDeloadScheduled,
+          },
+        } as any);
+        triggered++;
+        console.log(`[readiness/auto-deload] triggered for ${profile.userId} (acwr=${acwrFmt}, coached=${!!coachRel}, scheduled=${coachDeloadScheduled})`);
+      } catch (notifErr) {
+        console.error(`[readiness/auto-deload] notification failed for ${profile.userId}:`, (notifErr as Error).message);
+      }
+    } catch (err) {
+      console.error(`[readiness/auto-deload] scan failed for ${profile.userId}:`, (err as Error).message);
+    }
+  }
+  return { scanned, triggered };
+}
+
+let autoDeloadIntervalHandle: NodeJS.Timeout | null = null;
+
+/**
+ * Boots the daily scan. Skipped under NODE_ENV=test. Initial run is delayed
+ * 60s to let the rest of the server warm up; subsequent runs follow
+ * `intervalMs` (default 24h).
+ */
+export function startReadinessAutoDeloadScheduler(intervalMs: number = 24 * 60 * 60 * 1000): void {
+  if (process.env.NODE_ENV === "test") return;
+  if (autoDeloadIntervalHandle) return;
+  setTimeout(() => {
+    scanAllAthletesForAutoDeload()
+      .then(r => console.log(`[readiness/auto-deload] initial scan: ${r.triggered}/${r.scanned} triggered`))
+      .catch(e => console.error("[readiness/auto-deload] initial scan failed:", (e as Error).message));
+  }, 60_000);
+  autoDeloadIntervalHandle = setInterval(() => {
+    scanAllAthletesForAutoDeload()
+      .then(r => console.log(`[readiness/auto-deload] scheduled scan: ${r.triggered}/${r.scanned} triggered`))
+      .catch(e => console.error("[readiness/auto-deload] scheduled scan failed:", (e as Error).message));
+  }, intervalMs);
+  console.log(`[readiness/auto-deload] Scheduler started (every ${Math.round(intervalMs / 3600000)}h)`);
 }

@@ -1214,17 +1214,23 @@ export class DatabaseStorage implements IStorage {
   // posting from the recovery page. Conflict target matches the unique index
   // declared on the table.
   async upsertMenstrualCycleLog(data: InsertMenstrualCycleLog): Promise<MenstrualCycleLog> {
+    // Build a coalesced update set so partial updates (e.g. severity-only
+    // patches from /api/check-in/adapt) don't wipe an existing day's
+    // flowLevel/symptoms/notes/etc. Use sql`coalesce(EXCLUDED, table)` so
+    // explicit nulls on the incoming row preserve the prior value.
+    const setExpr: Record<string, any> = {
+      periodStartDate: sql`coalesce(excluded.period_start_date, ${menstrualCycleLogs.periodStartDate})`,
+      cycleLengthDays: sql`coalesce(excluded.cycle_length_days, ${menstrualCycleLogs.cycleLengthDays})`,
+      flowLevel: sql`coalesce(excluded.flow_level, ${menstrualCycleLogs.flowLevel})`,
+      symptoms: sql`coalesce(excluded.symptoms, ${menstrualCycleLogs.symptoms})`,
+      notes: sql`coalesce(excluded.notes, ${menstrualCycleLogs.notes})`,
+      lutealSymptomSeverity: sql`coalesce(excluded.luteal_symptom_severity, ${menstrualCycleLogs.lutealSymptomSeverity})`,
+      updatedAt: new Date(),
+    };
     const [created] = await db.insert(menstrualCycleLogs).values(data)
       .onConflictDoUpdate({
         target: [menstrualCycleLogs.userId, menstrualCycleLogs.logDate],
-        set: {
-          periodStartDate: data.periodStartDate ?? null,
-          cycleLengthDays: data.cycleLengthDays ?? 28,
-          flowLevel: data.flowLevel ?? null,
-          symptoms: data.symptoms ?? null,
-          notes: data.notes ?? null,
-          updatedAt: new Date(),
-        },
+        set: setExpr,
       })
       .returning();
     return created;

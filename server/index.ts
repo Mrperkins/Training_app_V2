@@ -101,6 +101,9 @@ app.use((req, res, next) => {
       log(`serving on port ${port}`);
       import("./coach-alert-engine").then(m => m.startAlertEngineScheduler()).catch(e => log(`alert-engine bootstrap failed: ${e.message}`));
       import("./progression-engine").then(m => m.startProgressionEngineScheduler()).catch(e => log(`progression-engine bootstrap failed: ${e.message}`));
+      // Task #280 — Daily HRV × ACWR auto-deload scan. Runs every 24h after
+      // an initial 60s warm-up. Skipped under NODE_ENV=test by the helper.
+      import("./readiness-engine").then(m => m.startReadinessAutoDeloadScheduler()).catch(e => log(`readiness-auto-deload bootstrap failed: ${e.message}`));
       import("./supplement-correlation").then(m => m.startSupplementCorrelationScheduler(7 * 24 * 60 * 60 * 1000)).catch(e => log(`supplement-correlation bootstrap failed: ${e.message}`));
       import("./wearables-service").then(m => m.startWearablePoller()).catch(e => log(`wearables bootstrap failed: ${e.message}`));
       import("./stripe-service").then(m => m.startDunningScheduler()).catch(e => log(`dunning bootstrap failed: ${e.message}`));

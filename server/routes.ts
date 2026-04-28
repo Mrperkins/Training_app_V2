@@ -514,6 +514,20 @@ export async function registerRoutes(
     console.error("[migration] task #270 FAILED:", msg);
   }
 
+  // Task #280 — Luteal symptom severity capture column. Drives the AI
+  // adaptive engine to route athletes with high luteal-phase symptom load
+  // into reduce_volume / mobility sessions. Idempotent ALTER.
+  try {
+    await db.execute(sql`
+      ALTER TABLE menstrual_cycle_logs
+        ADD COLUMN IF NOT EXISTS luteal_symptom_severity integer
+    `);
+    console.log("[migration] task #280: luteal_symptom_severity column ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] task #280 FAILED:", msg);
+  }
+
   // Task #279 — Postpartum lactation capture + DRA doming flag log.
   // Idempotent ALTER + CREATE; we avoid `npm run db:push` because it prompts
   // interactively on the existing biometrics table.
@@ -2872,8 +2886,56 @@ export async function registerRoutes(
     // estimated 1RM and the target RPE + rep count for this exercise.
     let rpeBasedSuggestedWeight: number | null = null;
     const e1RMResult = ensemble1RM(lastBestSet.weight || 0, lastBestSet.reps || 1);
-    if (e1RMResult) {
-      rpeBasedSuggestedWeight = rpeToLoad(e1RMResult.estimated1RM, effectiveTargetRpe, Math.round(effectiveTargetReps));
+    let baseE1RmLb = e1RMResult ? e1RMResult.estimated1RM : null;
+    if (baseE1RmLb != null) {
+      rpeBasedSuggestedWeight = rpeToLoad(baseE1RmLb, effectiveTargetRpe, Math.round(effectiveTargetReps));
+    }
+
+    // Task #280 — VBT auto-rescale on Hypertrophy / Recomp pathways. When
+    // the athlete has a fresh, confident load-velocity profile for this
+    // exercise, swap the rep-extrapolated 1RM for the LVP-derived daily
+    // e1RM (extrapolated to MVT). The athlete still sees the rep-based
+    // estimate elsewhere; this only changes the prescribed working weight
+    // for two pathways where bar speed × load is the source of truth.
+    let vbtBlock: {
+      e1RmLb: number;
+      mvtMps: number;
+      rSquared: number;
+      confidence: "high" | "medium" | "low";
+      ageDays: number | null;
+      fresh: boolean;
+      source: "vbt" | "rep_estimate";
+      reason: string;
+    } | null = null;
+    try {
+      const profile = await storage.getUserProfile(userId);
+      const pathway = profile?.pathway ?? null;
+      if (pathway === "hypertrophy" || pathway === "recomp") {
+        const lvpRow = await storage.getLoadVelocityProfile(userId, exerciseId);
+        const { vbtFreshE1Rm } = await import("./algorithms");
+        const fresh = vbtFreshE1Rm(lvpRow ?? null);
+        if (fresh) {
+          if (fresh.fresh) {
+            // Override the rep-based prescription with the VBT-derived load.
+            rpeBasedSuggestedWeight = rpeToLoad(fresh.e1RmLb, effectiveTargetRpe, Math.round(effectiveTargetReps));
+            baseE1RmLb = fresh.e1RmLb;
+          }
+          vbtBlock = {
+            e1RmLb: Math.round(fresh.e1RmLb * 10) / 10,
+            mvtMps: fresh.mvtMps,
+            rSquared: fresh.rSquared,
+            confidence: fresh.confidence,
+            ageDays: fresh.ageDays,
+            fresh: fresh.fresh,
+            source: fresh.fresh ? "vbt" : "rep_estimate",
+            reason: fresh.reason,
+          };
+        }
+      }
+    } catch (err) {
+      // Don't break progression if VBT lookup errors — just keep the
+      // rep-extrapolated prescription as-is.
+      console.error("[vbt/auto-rescale] lookup failed:", (err as Error).message);
     }
 
     res.json({
@@ -2888,6 +2950,7 @@ export async function registerRoutes(
       },
       progressionReason,
       rpeBasedSuggestedWeight,
+      vbt: vbtBlock,
     });
   });
 
@@ -3000,19 +3063,93 @@ export async function registerRoutes(
       mood: z.number().int().min(1).max(5).nullable().optional(),
       painLocation: z.string().max(120).nullable().optional(),
       notes: z.string().max(500).nullable().optional(),
+      // Task #280 — Optional luteal-phase symptom score (1=mild → 5=debilitating).
+      // Only honored when the athlete has cycle tracking on AND today's phase
+      // is luteal; otherwise it's ignored and not persisted. Phase-agnostic
+      // values are intentionally not driven from check-in.
+      lutealSymptomSeverity: z.number().int().min(1).max(5).nullable().optional(),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
 
     const profile = await storage.getUserProfile(userId);
     const pathway = (profile?.pathway as PathwayKey | null | undefined) ?? null;
+
+    // Task #280 — Cycle context for adaptive engine. Only when athlete has
+    // tracking on; coach-share opt-in is irrelevant here (athlete-private).
+    let cyclePhaseForCheckIn: "menstrual" | "follicular" | "ovulatory" | "luteal" | "unknown" | null = null;
+    let lutealSymptomSeverityForEngine: number | null = null;
+    const cycleTrackingOnCheckIn = !!profile?.cycleTrackingOptIn && profile?.sex === "female";
+    if (cycleTrackingOnCheckIn) {
+      try {
+        const { computeCyclePhase } = await import("@shared/cycle-phase");
+        const latestStart = await storage.getLatestMenstrualPeriodStart(userId);
+        const phaseResult = computeCyclePhase({
+          periodStartDate: latestStart?.periodStartDate ?? null,
+          cycleLengthDays: latestStart?.cycleLengthDays ?? null,
+        });
+        cyclePhaseForCheckIn = phaseResult.phase;
+        // Resolve symptom severity in this priority order:
+        //   1. Payload (athlete is reporting it right now)
+        //   2. Today's existing cycle log row (already logged earlier today)
+        // Severity from days other than today is intentionally NOT used —
+        // the engine only cares about *today's* state.
+        if (typeof parsed.data.lutealSymptomSeverity === "number") {
+          lutealSymptomSeverityForEngine = parsed.data.lutealSymptomSeverity;
+        } else {
+          const todayStr = new Date().toISOString().slice(0, 10);
+          const recent = await storage.getMenstrualCycleLogs(userId, { limit: 3 });
+          const todaysLog = (recent ?? []).find(l => l?.logDate === todayStr) ?? null;
+          if (todaysLog && typeof todaysLog.lutealSymptomSeverity === "number") {
+            lutealSymptomSeverityForEngine = todaysLog.lutealSymptomSeverity;
+          }
+        }
+      } catch (cycleErr) {
+        console.error("[check-in/adapt] cycle context lookup failed", cycleErr);
+      }
+    }
+
     const adaptation = computeAdaptation({
       pathway,
       sleepHours: parsed.data.sleepHours ?? null,
       energy: parsed.data.energy ?? null,
       sorenessLevel: parsed.data.sorenessLevel ?? null,
       painLocation: parsed.data.painLocation ?? null,
+      cyclePhase: cyclePhaseForCheckIn,
+      lutealSymptomSeverity: lutealSymptomSeverityForEngine,
     });
+
+    // Task #280 — Persist severity onto today's cycle log when the athlete
+    // (a) opted into tracking, (b) supplied a value, AND (c) is actually in
+    // luteal phase today. Severity is a luteal-only construct; recording it
+    // outside that window would be meaningless and could mis-trigger
+    // downstream "elevated symptom load" branches on later days.
+    //
+    // The upsert in storage now uses sql`coalesce(excluded, table)` for the
+    // optional fields, so passing nulls for flow/symptoms/notes preserves
+    // any prior values the athlete logged earlier today.
+    if (
+      cycleTrackingOnCheckIn &&
+      typeof parsed.data.lutealSymptomSeverity === "number" &&
+      cyclePhaseForCheckIn === "luteal"
+    ) {
+      try {
+        const todayStr = new Date().toISOString().slice(0, 10);
+        const latestStart = await storage.getLatestMenstrualPeriodStart(userId);
+        await storage.upsertMenstrualCycleLog({
+          userId,
+          logDate: todayStr,
+          periodStartDate: latestStart?.periodStartDate ?? null,
+          cycleLengthDays: latestStart?.cycleLengthDays ?? 28,
+          flowLevel: null,
+          symptoms: null,
+          notes: null,
+          lutealSymptomSeverity: parsed.data.lutealSymptomSeverity,
+        } as any);
+      } catch (logErr) {
+        console.error("[check-in/adapt] persist symptom severity failed", logErr);
+      }
+    }
 
     // Idempotency: one adaptive check-in per user per local day. If today's
     // row already exists, reject so the client must explicitly re-open the
@@ -5294,6 +5431,52 @@ Use evidence-based exercise selection. Include compound movements first, then is
         fatG: profile.recommendedFatG ?? null,
       };
 
+      // Task #280 — Phase-aware cycle modulator. Computed ONCE here and then
+      // layered onto whichever mode wins (standard / recomp / postpartum /
+      // fatLoss). Read-only: never mutates persisted recommendedCarbsG.
+      // Always computed against the *winning mode's* base carbs so the
+      // delta is proportional to the actual prescription. Returns null
+      // when tracking is off, phase is unknown, or sex is not female.
+      let cycleAdjustment: {
+        phase: "menstrual" | "follicular" | "ovulatory" | "luteal" | "unknown";
+        carbsDeltaG: number;
+        intensityBias: "increase" | "maintain" | "reduce";
+        rationale: string;
+      } | null = null;
+      const cycleTrackingOn = !!profile.cycleTrackingOptIn && profile.sex === "female";
+      let cyclePhaseForAdjustment: "menstrual" | "follicular" | "ovulatory" | "luteal" | "unknown" = "unknown";
+      if (cycleTrackingOn) {
+        try {
+          const { computeCyclePhase } = await import("@shared/cycle-phase");
+          const latestStart = await storage.getLatestMenstrualPeriodStart(userId);
+          const phaseResult = computeCyclePhase({
+            periodStartDate: latestStart?.periodStartDate ?? null,
+            cycleLengthDays: latestStart?.cycleLengthDays ?? null,
+          });
+          cyclePhaseForAdjustment = phaseResult.phase;
+        } catch (cycleErr) {
+          console.error("[nutrition/targets] cycle phase lookup failed", cycleErr);
+        }
+      }
+      // Helper: returns the cycleAdjustment block for a given winning carb
+      // base. Null when phase is unknown or no carb base is available.
+      const buildCycleAdjustment = (winningCarbsG: number | null | undefined) => {
+        if (!cycleTrackingOn) return null;
+        if (cyclePhaseForAdjustment === "unknown") return null;
+        if (!winningCarbsG || !Number.isFinite(Number(winningCarbsG))) return null;
+        const { cycleCarbAdjustmentG } = require("@shared/cycle-phase") as typeof import("@shared/cycle-phase");
+        const carb = cycleCarbAdjustmentG(cyclePhaseForAdjustment, Number(winningCarbsG));
+        let intensityBias: "increase" | "maintain" | "reduce" = "maintain";
+        if (cyclePhaseForAdjustment === "follicular" || cyclePhaseForAdjustment === "ovulatory") intensityBias = "increase";
+        else if (cyclePhaseForAdjustment === "luteal" || cyclePhaseForAdjustment === "menstrual") intensityBias = "reduce";
+        return {
+          phase: cyclePhaseForAdjustment,
+          carbsDeltaG: carb.deltaG,
+          intensityBias,
+          rationale: carb.rationale || "Phase-aware modulator applied to today's macros.",
+        };
+      };
+
       // Task #274 — Fat Loss block. Computed BEFORE the mode-specific
       // returns so it layers onto every nutrition mode (standard / recomp /
       // postpartum). Coach-configured modes still drive the daily macro
@@ -5375,6 +5558,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
             weightKg: profile.currentWeightLb * 0.453592,
             trainingDayPattern,
           });
+          cycleAdjustment = buildCycleAdjustment(result?.trainingDayCarbsG ?? result?.carbsG ?? baseStandard.carbsG);
           return res.json({
             mode,
             configured: true,
@@ -5382,11 +5566,13 @@ Use evidence-based exercise selection. Include compound movements first, then is
             standard: baseStandard,
             recomp: result,
             fatLoss,
+            cycleAdjustment,
           });
         }
         // Mode is coach-configured but profile is missing inputs needed
         // to compute recomp targets — preserve the selected mode and
         // surface the reason rather than collapsing to "standard".
+        cycleAdjustment = buildCycleAdjustment(baseStandard.carbsG);
         return res.json({
           mode,
           configured: false,
@@ -5394,6 +5580,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
           trainingDayPattern,
           standard: baseStandard,
           fatLoss,
+          cycleAdjustment,
         });
       }
 
@@ -5403,6 +5590,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
         // (Mifflin-St Jeor uses a -161 constant). Surface a clear advisory
         // rather than silently computing male-baseline targets.
         if (profile.sex && profile.sex !== "female") {
+          cycleAdjustment = buildCycleAdjustment(baseStandard.carbsG);
           return res.json({
             mode,
             configured: false,
@@ -5410,6 +5598,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
             lactationStage: stage,
             standard: baseStandard,
             fatLoss,
+            cycleAdjustment,
           });
         }
         if (haveBasics) {
@@ -5428,6 +5617,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
             isBreastfeeding: profile.isBreastfeeding ?? null,
             baselineProteinG: profile.recommendedProteinG ?? null,
           });
+          cycleAdjustment = buildCycleAdjustment(result?.carbsG ?? baseStandard.carbsG);
           return res.json({
             mode,
             configured: true,
@@ -5438,8 +5628,10 @@ Use evidence-based exercise selection. Include compound movements first, then is
             standard: baseStandard,
             postpartum: result,
             fatLoss,
+            cycleAdjustment,
           });
         }
+        cycleAdjustment = buildCycleAdjustment(baseStandard.carbsG);
         return res.json({
           mode,
           configured: false,
@@ -5447,15 +5639,18 @@ Use evidence-based exercise selection. Include compound movements first, then is
           lactationStage: stage,
           standard: baseStandard,
           fatLoss,
+          cycleAdjustment,
         });
       }
 
+      cycleAdjustment = buildCycleAdjustment(fatLoss?.carbsG ?? baseStandard.carbsG);
       return res.json({
         mode: "standard",
         configured: !!profile.recommendedCalories,
         trainingDayPattern,
         standard: baseStandard,
         fatLoss,
+        cycleAdjustment,
       });
     } catch (e: any) {
       res.status(500).json({ message: e?.message || "Failed to compute targets" });
@@ -13676,7 +13871,23 @@ async function registerWearableAndBillingRoutes(
         periodStartDate: latestStart?.periodStartDate ?? null,
         cycleLengthDays: latestStart?.cycleLengthDays ?? null,
       });
-      res.json({ trackingOptIn, coachShareOptIn, phase, latestLog, recentLogs });
+      // Task #280 — Surface today's symptom severity if a row exists for
+      // today; the athlete UI uses this to pre-fill the slider on the
+      // Luteal-day check-in card.
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayLog = (recentLogs ?? []).find((l: any) => l?.logDate === todayStr) ?? null;
+      const todayLutealSymptomSeverity =
+        todayLog && typeof todayLog.lutealSymptomSeverity === "number"
+          ? todayLog.lutealSymptomSeverity
+          : null;
+      res.json({
+        trackingOptIn,
+        coachShareOptIn,
+        phase,
+        latestLog,
+        recentLogs,
+        todayLutealSymptomSeverity,
+      });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }

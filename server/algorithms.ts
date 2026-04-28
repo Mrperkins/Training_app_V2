@@ -1922,6 +1922,77 @@ export interface VbtVelocityDropResult {
  *   10–15% → "watch"— approaching junk-volume territory.
  *   >15%   → "stop" — terminate remaining sets to avoid junk volume.
  */
+// Task #280 — VBT freshness gate. Returns the daily e1RM from a stored LVP
+// row only when the fit is recent enough AND confident enough to drive load
+// prescription on Hypertrophy / Recomp pathways. Caller passes the LVP row
+// (storage.getLoadVelocityProfile) and "today"; we treat anything older than
+// `maxAgeDays` (default 14) or `confidence: low` as not fresh enough.
+export interface VbtFreshnessResult {
+  e1RmLb: number;
+  fresh: boolean;
+  ageDays: number | null;
+  confidence: "high" | "medium" | "low";
+  rSquared: number;
+  mvtMps: number;
+  reason: string;
+}
+export function vbtFreshE1Rm(
+  lvp: {
+    e1RmLb?: number | null;
+    rSquared?: number | null;
+    mvtMps?: number | null;
+    sampleCount?: number | null;
+    lastComputedAt?: Date | string | null;
+    updatedAt?: Date | string | null;
+  } | null | undefined,
+  today: Date = new Date(),
+  maxAgeDays: number = 14,
+): VbtFreshnessResult | null {
+  if (!lvp) return null;
+  const e1RmLb = Number(lvp.e1RmLb);
+  if (!Number.isFinite(e1RmLb) || e1RmLb <= 0) return null;
+  const rSquared = Number(lvp.rSquared) || 0;
+  const samples = Number(lvp.sampleCount) || 0;
+  let confidence: "high" | "medium" | "low";
+  if (rSquared >= 0.85 && samples >= 6) confidence = "high";
+  else if (rSquared >= 0.7 && samples >= 4) confidence = "medium";
+  else confidence = "low";
+  // Don't drive prescriptions off a low-confidence fit — fall back to the
+  // rep-extrapolated estimate. The data is still surfaced to the athlete
+  // for visibility, just not used as the source of truth.
+  if (confidence === "low") {
+    return {
+      e1RmLb,
+      fresh: false,
+      ageDays: null,
+      confidence,
+      rSquared,
+      mvtMps: Number(lvp.mvtMps) || 0.15,
+      reason: `LVP fit is low-confidence (r²=${rSquared.toFixed(2)}, ${samples} samples). Falling back to rep-extrapolated 1RM until more clean reps are logged.`,
+    };
+  }
+  let ageDays: number | null = null;
+  const tsRaw = lvp.lastComputedAt ?? lvp.updatedAt ?? null;
+  if (tsRaw) {
+    const updated = tsRaw instanceof Date ? tsRaw : new Date(tsRaw);
+    if (!Number.isNaN(updated.getTime())) {
+      ageDays = Math.floor((today.getTime() - updated.getTime()) / (24 * 60 * 60 * 1000));
+    }
+  }
+  const fresh = ageDays != null && ageDays <= maxAgeDays;
+  return {
+    e1RmLb,
+    fresh,
+    ageDays,
+    confidence,
+    rSquared,
+    mvtMps: Number(lvp.mvtMps) || 0.15,
+    reason: fresh
+      ? `Fresh LVP (${ageDays}d old, r²=${rSquared.toFixed(2)}, ${samples} samples). Prescribing against e1RM ${e1RmLb.toFixed(1)} lb.`
+      : `LVP is ${ageDays ?? "unknown"}d old — outside the ${maxAgeDays}-day freshness window. Falling back to rep-extrapolated 1RM.`,
+  };
+}
+
 export function vbtVelocityDropCheck(
   currentMps: number,
   baselineMps: number,

@@ -2147,6 +2147,22 @@ interface ProgressionData {
   plateauWeeks: number;
   lastSessionSummary: { weight: number; reps: number; rpe: number; date: string | null } | null;
   progressionReason: string;
+  rpeBasedSuggestedWeight?: number | null;
+  // Task #280 — VBT auto-rescale block. Present only when the athlete is
+  // on Hypertrophy / Recomp AND a load-velocity profile exists for this
+  // exercise. `source === "vbt"` means the prescription was overridden
+  // with the daily LVP-derived e1RM at MVT; "rep_estimate" means the LVP
+  // exists but isn't fresh / confident enough to drive the prescription.
+  vbt?: {
+    e1RmLb: number;
+    mvtMps: number;
+    rSquared: number;
+    confidence: "high" | "medium" | "low";
+    ageDays: number | null;
+    fresh: boolean;
+    source: "vbt" | "rep_estimate";
+    reason: string;
+  } | null;
 }
 
 function SuggestedSection({ exerciseId, targetReps, targetRpe }: {
@@ -2218,6 +2234,8 @@ function SuggestedSection({ exerciseId, targetReps, targetRpe }: {
           <div className="flex items-center flex-wrap gap-1.5">
             {progression.plateauWeeks >= 3 &&
               chip(C.amber, "activity", `Plateau (${progression.plateauWeeks} sessions)`, "badge-plateau-warning")}
+            {progression.vbt && progression.vbt.source === "vbt" &&
+              chip(C.sapphire, "activity", `VBT-derived · e1RM ${progression.vbt.e1RmLb} lb`, "badge-vbt-derived")}
             {chip(config.color, config.iconName, config.label, "badge-suggested-action")}
           </div>
         </div>

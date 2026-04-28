@@ -209,3 +209,45 @@ export function coachTrainingEmphasisFor(phase: CyclePhase): CoachTrainingEmphas
   if (phase === "unknown") return null;
   return COACH_NEUTRAL[phase];
 }
+
+// ── Task #280 — Phase-aware carbohydrate modulator ──────────────────────────
+// Spec: Follicular phase increases carb tolerance and glycogen storage —
+// athletes train hardest here. Layer +10–30 g of carbohydrate on top of the
+// athlete's mode-specific base, scaled to the magnitude of the base so a
+// small/cutting athlete gets +10g and a heavy bulking athlete gets +30g.
+// Late luteal can run a small carb bump too (cravings + slightly elevated
+// thermogenesis) but the spec is conservative — we keep that at 0 today.
+//
+// Returns 0 for any non-Follicular phase (or unknown), so callers can layer
+// the result unconditionally. The delta is always a non-negative integer.
+export function cycleCarbAdjustmentG(
+  phase: CyclePhase,
+  baseCarbsG: number | null | undefined,
+): { deltaG: number; rationale: string } {
+  const base = Number(baseCarbsG);
+  if (!Number.isFinite(base) || base <= 0) {
+    return { deltaG: 0, rationale: "" };
+  }
+  if (phase === "follicular") {
+    // Three-tier ramp anchored on common base-carb ranges:
+    //   • base ≤ 200g  → +10g  (small/cutting athlete)
+    //   • 200 < base ≤ 350g → +20g (mid-range build)
+    //   • base > 350g  → +30g  (high-output / bulking athlete)
+    let deltaG = 10;
+    if (base > 350) deltaG = 30;
+    else if (base > 200) deltaG = 20;
+    return {
+      deltaG,
+      rationale: `Follicular build phase: +${deltaG}g carbs to support higher training capacity and glycogen replenishment.`,
+    };
+  }
+  if (phase === "ovulatory") {
+    return {
+      deltaG: 10,
+      rationale: "Ovulatory peak: +10g carbs to fuel the high-intensity window.",
+    };
+  }
+  // Menstrual / luteal / unknown — no upward delta. Coaches/athletes can
+  // still manually adjust; we deliberately don't push down from base here.
+  return { deltaG: 0, rationale: "" };
+}

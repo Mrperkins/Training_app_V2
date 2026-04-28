@@ -129,6 +129,15 @@ export interface CheckInInputs {
   energy: number | null;
   sorenessLevel: number | null;
   painLocation: string | null;
+  // Task #280 — Optional cycle context. Only consumed when both fields are
+  // present AND the athlete has opted into cycle tracking (the caller is
+  // responsible for that gate). When the phase is luteal and severity is
+  // elevated, the engine prefers a regression-friendly session rather than
+  // pushing through. The engine intentionally never says "menstrual" or
+  // "luteal" in its reason text — those are athlete-private data points; the
+  // adaptation reason simply references "elevated symptom load".
+  cyclePhase?: "menstrual" | "follicular" | "ovulatory" | "luteal" | "unknown" | null;
+  lutealSymptomSeverity?: number | null;
 }
 
 /**
@@ -136,7 +145,7 @@ export interface CheckInInputs {
  * Pure function — used both by the server route and any client-side preview.
  */
 export function computeAdaptation(inputs: CheckInInputs): AdaptationResult {
-  const { pathway, sleepHours, energy, sorenessLevel, painLocation } = inputs;
+  const { pathway, sleepHours, energy, sorenessLevel, painLocation, cyclePhase, lutealSymptomSeverity } = inputs;
   const isClinical =
     pathway === "rehab" || pathway === "postpartum";
   const hasPain = !!(painLocation && painLocation.trim().length > 0);
@@ -164,6 +173,26 @@ export function computeAdaptation(inputs: CheckInInputs): AdaptationResult {
       adaptedSessionType: "lighter",
       adaptationReason: `Pain reported (${painLocation}). Today's session is lightened and any movement loading the affected area is swapped out.`,
     };
+  }
+  // Task #280 — Luteal-phase symptom routing. Sits AFTER pain (always wins)
+  // but BEFORE sleep / energy / soreness so the cycle context can pre-empt
+  // a borderline check-in into a recovery session before any other heuristic
+  // does it for the wrong reason. Only fires when the caller supplied both a
+  // luteal phase and a numeric severity ≥ 3. Reason text is deliberately
+  // phase-agnostic so the dashboard / coach view stays cycle-private.
+  if (cyclePhase === "luteal" && typeof lutealSymptomSeverity === "number" && Number.isFinite(lutealSymptomSeverity)) {
+    if (lutealSymptomSeverity >= 4) {
+      return {
+        adaptedSessionType: "mobility",
+        adaptationReason: `Elevated symptom load (${lutealSymptomSeverity}/5) reported today. Routed to an active recovery / mobility flow — better long-term progress than pushing through.`,
+      };
+    }
+    if (lutealSymptomSeverity >= 3) {
+      return {
+        adaptedSessionType: "reduce_volume",
+        adaptationReason: `Moderate symptom load (${lutealSymptomSeverity}/5) reported today. Top sets held, accessory volume trimmed ~25%.`,
+      };
+    }
   }
   if (sleepHours != null && sleepHours < 5) {
     return {

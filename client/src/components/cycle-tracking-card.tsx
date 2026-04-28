@@ -171,6 +171,10 @@ export function CycleLogCard() {
   const [flowLevel, setFlowLevel] = useState<MenstrualFlowLevel | "">("");
   const [symptoms, setSymptoms] = useState<MenstrualSymptom[]>([]);
   const [notes, setNotes] = useState<string>("");
+  // Task #280 — Luteal symptom severity (1=mild → 5=debilitating). Only
+  // surfaced on Luteal-phase days; the value drives the daily adaptive
+  // engine to route the athlete into reduce_volume / mobility automatically.
+  const [lutealSymptomSeverity, setLutealSymptomSeverity] = useState<number | null>(null);
 
   // Initialise once from server data — including pulling forward the most
   // recent period start date so the athlete doesn't have to retype it.
@@ -182,8 +186,21 @@ export function CycleLogCard() {
     setFlowLevel((todaysLog?.flowLevel as MenstrualFlowLevel | undefined) ?? "");
     setSymptoms((todaysLog?.symptoms as MenstrualSymptom[] | undefined) ?? []);
     setNotes(todaysLog?.notes ?? "");
+    setLutealSymptomSeverity(
+      typeof (todaysLog as any)?.lutealSymptomSeverity === "number"
+        ? (todaysLog as any).lutealSymptomSeverity
+        : (typeof (data as any).todayLutealSymptomSeverity === "number" ? (data as any).todayLutealSymptomSeverity : null)
+    );
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data?.latestLog?.id, todaysLog?.id]);
+
+  // Task #280 — Today's nutrition adjustment (read-only callout). Pulled
+  // from /api/nutrition/targets which layers a phase-aware carb delta on
+  // top of the athlete's mode-specific base. Failures are silent — the
+  // panel just doesn't render the adjustment line.
+  const { data: nutrition } = useQuery<{ cycleAdjustment?: { phase: string; carbsDeltaG: number; intensityBias: string; rationale: string } | null }>({
+    queryKey: ["/api/nutrition/targets"],
+  });
 
   const saveLog = useMutation({
     mutationFn: () => apiRequest("POST", "/api/cycle/logs", {
@@ -193,6 +210,7 @@ export function CycleLogCard() {
       flowLevel: flowLevel || null,
       symptoms: symptoms.length ? symptoms : null,
       notes: notes || null,
+      lutealSymptomSeverity: lutealSymptomSeverity ?? null,
     }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/cycle/me"] });
@@ -233,6 +251,17 @@ export function CycleLogCard() {
       {phase && phase.phase !== "unknown" && (
         <div style={{ marginBottom: 12, padding: 10, background: C.ink3, border: `1px solid ${C.seam}`, borderRadius: 6 }}>
           <div style={{ fontSize: 11, color: C.t2 }} data-testid="text-phase-emphasis">{phase.trainingEmphasis}</div>
+          {nutrition?.cycleAdjustment && (nutrition.cycleAdjustment.carbsDeltaG > 0 || nutrition.cycleAdjustment.intensityBias !== "maintain") && (
+            <div
+              style={{ fontSize: 10, color: tone, marginTop: 6, fontWeight: 600, letterSpacing: 0.4, textTransform: "uppercase" }}
+              data-testid="text-cycle-adjustments"
+            >
+              Today's adjustments:
+              {nutrition.cycleAdjustment.carbsDeltaG > 0 ? ` +${nutrition.cycleAdjustment.carbsDeltaG}g carbs` : ""}
+              {nutrition.cycleAdjustment.carbsDeltaG > 0 && nutrition.cycleAdjustment.intensityBias !== "maintain" ? " · " : " "}
+              {nutrition.cycleAdjustment.intensityBias !== "maintain" ? `intensity ${nutrition.cycleAdjustment.intensityBias}` : ""}
+            </div>
+          )}
           {phase.daysUntilNextPeriod != null && (
             <div style={{ fontSize: 10, color: C.t4, marginTop: 4 }} data-testid="text-phase-days-until">
               {phase.daysUntilNextPeriod === 1 ? "1 day" : `${phase.daysUntilNextPeriod} days`} until predicted next period.
@@ -312,6 +341,47 @@ export function CycleLogCard() {
           })}
         </div>
       </div>
+
+      {phase?.phase === "luteal" && (
+        <div className="mb-3" style={{ padding: 10, background: C.ink3, border: `1px solid ${C.seam}`, borderRadius: 6 }}>
+          <FieldHeader>Today's symptom load</FieldHeader>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <input
+              type="range"
+              min={1}
+              max={5}
+              step={1}
+              value={lutealSymptomSeverity ?? 1}
+              onChange={(e) => setLutealSymptomSeverity(parseInt(e.target.value, 10))}
+              data-testid="slider-luteal-severity"
+              style={{ flex: 1 }}
+            />
+            <div
+              style={{ minWidth: 32, textAlign: "center", fontSize: 13, fontWeight: 700, color: tone }}
+              data-testid="text-luteal-severity-value"
+            >
+              {lutealSymptomSeverity ?? "—"}
+            </div>
+            {lutealSymptomSeverity != null && (
+              <button
+                type="button"
+                onClick={() => setLutealSymptomSeverity(null)}
+                data-testid="button-clear-luteal-severity"
+                style={{
+                  fontSize: 10, color: C.t4, background: "transparent",
+                  border: `1px solid ${C.seam}`, borderRadius: 6,
+                  padding: "4px 8px", cursor: "pointer",
+                }}
+              >
+                Clear
+              </button>
+            )}
+          </div>
+          <div style={{ fontSize: 10, color: C.t4, marginTop: 6 }}>
+            1 = mild · 5 = debilitating. The AI will route your session to active recovery if symptoms are high.
+          </div>
+        </div>
+      )}
 
       <button
         onClick={() => saveLog.mutate()}

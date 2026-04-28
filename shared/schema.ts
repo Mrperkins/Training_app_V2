@@ -431,6 +431,12 @@ export const menstrualCycleLogs = pgTable("menstrual_cycle_logs", {
   flowLevel: text("flow_level"),                       // null when no flow
   symptoms: text("symptoms").array(),                  // text[] of MenstrualSymptom keys
   notes: text("notes"),
+  // Task #280 — Luteal-phase symptom severity (1=mild, 5=debilitating). Drives
+  // the AI adaptive engine to swap today's session into reduce_volume / mobility
+  // when the score is high during the luteal window. Nullable on every other
+  // phase day so the field never forces athlete input outside the relevant
+  // window.
+  lutealSymptomSeverity: integer("luteal_symptom_severity"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 }, (t) => [
