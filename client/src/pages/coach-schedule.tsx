@@ -4,7 +4,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Link } from "wouter";
-import { Calendar, Video, MapPin, X, ChevronLeft, ChevronRight, Plus, User, Pencil, CalendarClock } from "lucide-react";
+import { Calendar, Video, MapPin, X, ChevronLeft, ChevronRight, Plus, User, Pencil, CalendarClock, Settings, Trash2 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
@@ -220,6 +220,7 @@ export default function CoachSchedulePage() {
   const [selectedSessionId, setSelectedSessionId] = useState<number | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [createPrefillDate, setCreatePrefillDate] = useState<Date | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   // Deep-link support: /coach/schedule?session=<id> from the command-center
   // inbox should auto-open that session's modal so the coach lands directly
@@ -376,31 +377,51 @@ export default function CoachSchedulePage() {
               CALENDAR
             </h1>
           </div>
-          <button
-            type="button"
-            onClick={() => { setCreatePrefillDate(selected); setCreateOpen(true); }}
-            data-testid="button-new-event"
-            style={{
-              background: C.volt,
-              color: C.ink,
-              border: "none",
-              borderRadius: 8,
-              padding: "10px 14px",
-              fontFamily: "'Rajdhani',sans-serif",
-              fontWeight: 700,
-              fontSize: 12,
-              letterSpacing: "0.06em",
-              textTransform: "uppercase",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-              marginTop: 4,
-            }}
-          >
-            <Plus style={{ width: 14, height: 14, strokeWidth: 2.4 }} />
-            New Event
-          </button>
+          <div style={{ display: "flex", gap: 6, marginTop: 4, alignItems: "center" }}>
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              data-testid="button-open-schedule-settings"
+              title="Schedule settings"
+              style={{
+                background: C.ink2,
+                color: C.t2,
+                border: `1px solid ${C.seam}`,
+                borderRadius: 8,
+                padding: "10px",
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Settings style={{ width: 14, height: 14, strokeWidth: 2.2 }} />
+            </button>
+            <button
+              type="button"
+              onClick={() => { setCreatePrefillDate(selected); setCreateOpen(true); }}
+              data-testid="button-new-event"
+              style={{
+                background: C.volt,
+                color: C.ink,
+                border: "none",
+                borderRadius: 8,
+                padding: "10px 14px",
+                fontFamily: "'Rajdhani',sans-serif",
+                fontWeight: 700,
+                fontSize: 12,
+                letterSpacing: "0.06em",
+                textTransform: "uppercase",
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+              }}
+            >
+              <Plus style={{ width: 14, height: 14, strokeWidth: 2.4 }} />
+              New Event
+            </button>
+          </div>
         </div>
 
         {/* View toggle */}
@@ -564,6 +585,11 @@ export default function CoachSchedulePage() {
           prefillDate={createPrefillDate}
           onClose={() => setCreateOpen(false)}
         />
+      )}
+
+      {/* Schedule Settings (Task #260) */}
+      {settingsOpen && (
+        <ScheduleSettingsSheet onClose={() => setSettingsOpen(false)} />
       )}
     </div>
   );
@@ -2118,4 +2144,338 @@ function formLabelStyle() {
     color: C.t4,
     fontFamily: "'DM Sans',sans-serif",
   };
+}
+
+// ─── Schedule Settings sheet (Task #260) ────────────────────────────────────
+// Bottom-sheet that lets a coach set their weekly availability windows
+// alongside two new scheduling preferences: buffer between sessions and
+// minimum lead time. Saves wire to the existing /api/coach/availability and
+// /api/coach/profile endpoints; both query keys are invalidated on success
+// so the booking modal picks up new windows immediately.
+const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+interface AvailabilityWindow {
+  dayOfWeek: number;
+  startHour: number;
+  endHour: number;
+}
+
+interface CoachProfileSettings {
+  defaultBufferMinutes?: number | null;
+  minLeadHours?: number | null;
+}
+
+function ScheduleSettingsSheet({ onClose }: { onClose: () => void }) {
+  const { toast } = useToast();
+  const availQ = useQuery<AvailabilityWindow[]>({
+    queryKey: ["/api/coach/availability"],
+  });
+  const profileQ = useQuery<CoachProfileSettings | null>({
+    queryKey: ["/api/coach/profile"],
+  });
+
+  const [windows, setWindows] = useState<AvailabilityWindow[]>([]);
+  const [bufferMinutes, setBufferMinutes] = useState<string>("0");
+  const [minLeadHours, setMinLeadHours] = useState<string>("0");
+  const [hydrated, setHydrated] = useState(false);
+
+  useEffect(() => {
+    if (hydrated) return;
+    if (availQ.data && profileQ.data !== undefined) {
+      setWindows(
+        [...availQ.data]
+          .sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.startHour - b.startHour)
+          .map((w) => ({ dayOfWeek: w.dayOfWeek, startHour: w.startHour, endHour: w.endHour })),
+      );
+      setBufferMinutes(String(profileQ.data?.defaultBufferMinutes ?? 0));
+      setMinLeadHours(String(profileQ.data?.minLeadHours ?? 0));
+      setHydrated(true);
+    }
+  }, [availQ.data, profileQ.data, hydrated]);
+
+  const saveAvail = useMutation({
+    mutationFn: async (slots: AvailabilityWindow[]) => {
+      const res = await apiRequest("POST", "/api/coach/availability", { slots });
+      return res.json();
+    },
+  });
+  const saveProfile = useMutation({
+    mutationFn: async (body: CoachProfileSettings) => {
+      const res = await apiRequest("PATCH", "/api/coach/profile", body);
+      return res.json();
+    },
+  });
+
+  function addWindow(day: number) {
+    setWindows((prev) => [...prev, { dayOfWeek: day, startHour: 9, endHour: 17 }]);
+  }
+  function removeWindow(idx: number) {
+    setWindows((prev) => prev.filter((_, i) => i !== idx));
+  }
+  function updateWindow(idx: number, patch: Partial<AvailabilityWindow>) {
+    setWindows((prev) => prev.map((w, i) => i === idx ? { ...w, ...patch } : w));
+  }
+
+  async function handleSave() {
+    // Validate all windows: end > start
+    for (const w of windows) {
+      if (w.endHour <= w.startHour) {
+        toast({
+          title: "Invalid availability",
+          description: `${DOW[w.dayOfWeek]}: end time must be after start time.`,
+          variant: "destructive",
+        });
+        return;
+      }
+    }
+    const buffer = Math.max(0, Math.min(180, parseInt(bufferMinutes, 10) || 0));
+    const lead = Math.max(0, Math.min(168, parseInt(minLeadHours, 10) || 0));
+    try {
+      await Promise.all([
+        saveAvail.mutateAsync(windows),
+        saveProfile.mutateAsync({ defaultBufferMinutes: buffer, minLeadHours: lead }),
+      ]);
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/availability"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/profile"] });
+      toast({ title: "Settings saved", description: "Your scheduling preferences are live." });
+      onClose();
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "Couldn't save settings.";
+      toast({ title: "Save failed", description: msg, variant: "destructive" });
+    }
+  }
+
+  const isLoading = availQ.isLoading || profileQ.isLoading;
+  const isSaving = saveAvail.isPending || saveProfile.isPending;
+
+  // Group windows by day for display
+  const windowsByDay = useMemo(() => {
+    const map = new Map<number, Array<{ idx: number; w: AvailabilityWindow }>>();
+    windows.forEach((w, idx) => {
+      const arr = map.get(w.dayOfWeek) ?? [];
+      arr.push({ idx, w });
+      map.set(w.dayOfWeek, arr);
+    });
+    return map;
+  }, [windows]);
+
+  return (
+    <div
+      onClick={onClose}
+      data-testid="modal-schedule-settings"
+      style={{
+        position: "fixed", inset: 0, background: "rgba(0,0,0,0.72)",
+        zIndex: 200, display: "flex", alignItems: "flex-end", justifyContent: "center",
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          width: "100%", maxWidth: 560, background: C.ink2,
+          borderRadius: "16px 16px 0 0", padding: "20px 18px 28px",
+          display: "flex", flexDirection: "column", gap: 14,
+          borderTop: `1px solid ${C.seam}`, maxHeight: "92vh", overflowY: "auto",
+        }}
+      >
+        <div style={{ display: "flex", justifyContent: "center" }}>
+          <div style={{ width: 36, height: 3, borderRadius: 2, background: C.seam }} />
+        </div>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <div>
+            <Label color={C.volt}>Schedule Settings</Label>
+            <h2 style={{
+              fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+              fontSize: 22, color: C.t1, marginTop: 2, letterSpacing: "0.02em",
+            }}>
+              YOUR AVAILABILITY
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            data-testid="button-close-settings"
+            style={{ background: "none", border: "none", cursor: "pointer", padding: 4 }}
+          >
+            <X style={{ width: 18, height: 18, color: C.t3 }} />
+          </button>
+        </div>
+
+        {isLoading ? (
+          <Skeleton className="h-64 w-full rounded-xl" />
+        ) : (
+          <>
+            {/* Weekly availability windows */}
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <Label style={{ marginBottom: 2 }}>Weekly Availability</Label>
+              <p style={{ fontSize: 11, color: C.t5, marginBottom: 4 }}>
+                Add hours when athletes can request sessions.
+              </p>
+              {DOW.map((dayName, dayIdx) => {
+                const dayWins = windowsByDay.get(dayIdx) ?? [];
+                return (
+                  <div
+                    key={dayIdx}
+                    data-testid={`row-availability-day-${dayIdx}`}
+                    style={{
+                      background: C.ink3, border: `1px solid ${C.seam}`,
+                      borderRadius: 10, padding: "10px 12px",
+                      display: "flex", flexDirection: "column", gap: 6,
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                      <span style={{
+                        fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+                        fontSize: 13, letterSpacing: "0.08em",
+                        color: dayWins.length > 0 ? C.t1 : C.t4,
+                        textTransform: "uppercase",
+                      }}>
+                        {dayName}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => addWindow(dayIdx)}
+                        data-testid={`button-add-window-${dayIdx}`}
+                        style={{
+                          background: "transparent", border: `1px solid ${tint(C.volt, 30)}`,
+                          color: C.volt, borderRadius: 6, padding: "3px 8px",
+                          fontSize: 10, fontWeight: 700, letterSpacing: "0.08em",
+                          textTransform: "uppercase", cursor: "pointer",
+                          fontFamily: "'DM Sans',sans-serif",
+                        }}
+                      >
+                        + Add
+                      </button>
+                    </div>
+                    {dayWins.length === 0 ? (
+                      <span style={{ fontSize: 11, color: C.t5, fontStyle: "italic" }}>
+                        Closed
+                      </span>
+                    ) : (
+                      dayWins.map(({ idx, w }) => (
+                        <div
+                          key={idx}
+                          style={{ display: "flex", alignItems: "center", gap: 6 }}
+                          data-testid={`row-window-${idx}`}
+                        >
+                          <Select
+                            value={String(w.startHour)}
+                            onValueChange={(v) => updateWindow(idx, { startHour: parseInt(v, 10) })}
+                          >
+                            <SelectTrigger
+                              data-testid={`select-start-hour-${idx}`}
+                              style={{ flex: 1, background: C.ink, border: `1px solid ${C.seam}`, color: C.t2 }}
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {Array.from({ length: 24 }, (_, h) => (
+                                <SelectItem key={h} value={String(h)}>{fmtHourLabel(h)}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <span style={{ color: C.t4, fontSize: 12 }}>to</span>
+                          <Select
+                            value={String(w.endHour)}
+                            onValueChange={(v) => updateWindow(idx, { endHour: parseInt(v, 10) })}
+                          >
+                            <SelectTrigger
+                              data-testid={`select-end-hour-${idx}`}
+                              style={{ flex: 1, background: C.ink, border: `1px solid ${C.seam}`, color: C.t2 }}
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {Array.from({ length: 24 }, (_, h) => h + 1).map((h) => (
+                                <SelectItem key={h} value={String(h)}>{fmtHourLabel(h)}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <button
+                            type="button"
+                            onClick={() => removeWindow(idx)}
+                            data-testid={`button-remove-window-${idx}`}
+                            title="Remove window"
+                            style={{
+                              background: "transparent", border: `1px solid ${C.seam}`,
+                              borderRadius: 6, padding: 6, cursor: "pointer",
+                              display: "flex", alignItems: "center", justifyContent: "center",
+                            }}
+                          >
+                            <Trash2 style={{ width: 12, height: 12, color: C.t4 }} />
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Buffer + lead time */}
+            <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 4 }}>
+              <Label>Booking Rules</Label>
+              <div style={{ display: "flex", gap: 10 }}>
+                <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 4 }}>
+                  <span style={formLabelStyle()}>Buffer (min)</span>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={180}
+                    value={bufferMinutes}
+                    onChange={(e) => setBufferMinutes(e.target.value)}
+                    data-testid="input-buffer-minutes"
+                    style={{ background: C.ink3, border: `1px solid ${C.seam}`, color: C.t1 }}
+                  />
+                  <span style={{ fontSize: 10, color: C.t5 }}>
+                    Time between back-to-back sessions.
+                  </span>
+                </div>
+                <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 4 }}>
+                  <span style={formLabelStyle()}>Lead time (hr)</span>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={168}
+                    value={minLeadHours}
+                    onChange={(e) => setMinLeadHours(e.target.value)}
+                    data-testid="input-min-lead-hours"
+                    style={{ background: C.ink3, border: `1px solid ${C.seam}`, color: C.t1 }}
+                  />
+                  <span style={{ fontSize: 10, color: C.t5 }}>
+                    Minimum notice required before a booking.
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleSave}
+              disabled={isSaving}
+              data-testid="button-save-schedule-settings"
+              style={{
+                width: "100%", padding: "12px 0", borderRadius: 8, border: "none",
+                background: isSaving ? C.ink4 : C.volt,
+                color: isSaving ? C.t4 : C.ink,
+                fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+                fontSize: 14, letterSpacing: "0.06em", textTransform: "uppercase",
+                cursor: isSaving ? "not-allowed" : "pointer",
+                display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
+                marginTop: 4,
+              }}
+            >
+              {isSaving ? <Dots color={C.t3} /> : "Save Settings"}
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function fmtHourLabel(h: number): string {
+  if (h === 0) return "12 AM";
+  if (h === 12) return "12 PM";
+  if (h === 24) return "12 AM (next)";
+  return h < 12 ? `${h} AM` : `${h - 12} PM`;
 }

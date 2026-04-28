@@ -337,6 +337,35 @@ export async function registerRoutes(
     console.error("[migration] coach_pricing_backfill_v1 failed:", e instanceof Error ? e.message : e);
   }
 
+  // ── Task #260: scheduling polish columns ─────────────────────────────────
+  // Two new coach-level scheduling preferences gate booking-info and the
+  // POST /api/sessions overlap check. Ship them idempotently here so envs
+  // that haven't run db:push since this commit don't 500 on profile load.
+  try {
+    await db.execute(sql`
+      ALTER TABLE coach_profiles
+        ADD COLUMN IF NOT EXISTS default_buffer_minutes integer DEFAULT 0 NOT NULL,
+        ADD COLUMN IF NOT EXISTS min_lead_hours integer DEFAULT 0 NOT NULL
+    `);
+    // Also ensure the coach_availability table exists. The schema declares
+    // it but environments that pre-date this migration may be missing the
+    // table entirely (booking-info would 500 otherwise).
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS coach_availability (
+        id SERIAL PRIMARY KEY,
+        coach_user_id VARCHAR NOT NULL,
+        day_of_week INTEGER NOT NULL,
+        start_hour INTEGER NOT NULL,
+        end_hour INTEGER NOT NULL,
+        created_at TIMESTAMP DEFAULT NOW()
+      )
+    `);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS coach_availability_coach_idx ON coach_availability (coach_user_id)`);
+    console.log("[migration] coach scheduling polish columns + availability table ensured");
+  } catch (e: unknown) {
+    console.error("[migration] coach scheduling polish FAILED:", e instanceof Error ? e.message : e);
+  }
+
   // ── Affiliate v2 column ensures ────────────────────────────────────────────
   // The v2 portal added sub-ID tracking on click + signup ledgers and
   // Stripe transfer / failure receipts on payouts. These columns ship via
@@ -5139,6 +5168,10 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         specialties: z.array(z.string().max(60)).max(6).nullable().optional(),
         certifications: z.array(z.string().max(60)).max(20).nullable().optional(),
         yearsExperience: z.number().int().min(0).max(80).nullable().optional(),
+        // Task #260 — scheduling preferences. Coerce so number inputs from
+        // the settings sheet are accepted as strings or numbers.
+        defaultBufferMinutes: z.coerce.number().int().min(0).max(180).optional(),
+        minLeadHours: z.coerce.number().int().min(0).max(168).optional(),
       }).safeParse(bodyRest);
       if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
       const profile = await storage.upsertCoachProfile({ ...parsed.data, coachUserId: userId });
@@ -5553,11 +5586,14 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
 
       // Pull pricing & credentials added in task #195. Fail-soft: if any one
       // table is empty/missing, we still render the rest of the profile.
-      const [rates, activePromo, accolades, certifications] = await Promise.all([
+      // Task #260 also includes weekly availability windows so the public
+      // landing page can show prospective athletes when this coach is free.
+      const [rates, activePromo, accolades, certifications, availability] = await Promise.all([
         storage.listCoachRates(profile.coachUserId).catch(() => []),
         storage.getActiveCoachPromo(profile.coachUserId).catch(() => undefined),
         storage.listCoachAccolades(profile.coachUserId).catch(() => []),
         storage.listCoachCertifications(profile.coachUserId).catch(() => []),
+        storage.getCoachAvailability(profile.coachUserId).catch(() => []),
       ]);
 
       res.json({
@@ -5585,6 +5621,10 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         promo: activePromo ?? null,
         accolades,
         certifications,
+        // Task #260 — public scheduling info for landing-page display
+        availability,
+        defaultBufferMinutes: profile.defaultBufferMinutes ?? 0,
+        minLeadHours: profile.minLeadHours ?? 0,
       });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
@@ -5791,27 +5831,71 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         } catch { /* non-blocking */ }
       }
 
-      // Validate scheduledAt against coach availability if provided
+      // Validate scheduledAt against coach availability + Task #260 buffer
+      // and minimum-lead-time. Reject (don't silently strip) when the
+      // requested time would violate either, so the athlete gets a clear
+      // 409 instead of silently submitting a time-less request.
       let resolvedScheduledAt: Date | undefined;
       if (scheduledAt) {
         const requestedDate = new Date(scheduledAt);
-        if (!isNaN(requestedDate.getTime())) {
-          const coachSlots = await storage.getCoachAvailability(coachUserId);
-          if (coachSlots.length === 0) {
-            // Coach has no availability set — accept the provided time as-is
-            resolvedScheduledAt = requestedDate;
-          } else {
-            // Verify the requested time falls within a valid availability window
-            const dayOfWeek = requestedDate.getDay();
-            const hour = requestedDate.getHours();
-            const validWindow = coachSlots.find(
-              (s) => s.dayOfWeek === dayOfWeek && hour >= s.startHour && hour < s.endHour
-            );
-            if (validWindow) {
-              resolvedScheduledAt = requestedDate;
-            }
-            // If time doesn't match availability, omit it — coach will set a time on confirmation
+        if (isNaN(requestedDate.getTime())) {
+          return res.status(400).json({ message: "Invalid scheduledAt" });
+        }
+
+        const minLeadHours = coachProfile.minLeadHours ?? 0;
+        const bufferMinutes = coachProfile.defaultBufferMinutes ?? 0;
+        const minLeadMs = minLeadHours * 60 * 60 * 1000;
+        const earliest = Date.now() + minLeadMs;
+        if (requestedDate.getTime() < earliest) {
+          return res.status(409).json({
+            message: minLeadHours > 0
+              ? `This coach requires at least ${minLeadHours} hour${minLeadHours === 1 ? "" : "s"} lead time before booking.`
+              : "Requested time is in the past.",
+          });
+        }
+
+        const coachSlots = await storage.getCoachAvailability(coachUserId);
+        if (coachSlots.length === 0) {
+          // Coach has no availability set — accept the provided time as-is
+          resolvedScheduledAt = requestedDate;
+        } else {
+          // Verify the requested time falls within a valid availability window
+          const dayOfWeek = requestedDate.getDay();
+          const hour = requestedDate.getHours();
+          const validWindow = coachSlots.find(
+            (s) => s.dayOfWeek === dayOfWeek && hour >= s.startHour && hour < s.endHour
+          );
+          if (!validWindow) {
+            return res.status(409).json({ message: "Requested time is outside the coach's availability." });
           }
+          resolvedScheduledAt = requestedDate;
+        }
+
+        // Buffer-aware overlap check: treat each existing live session as
+        // occupying [scheduledAt - buffer, scheduledAt + duration + buffer]
+        // so we never book an athlete back-to-back when the coach wants
+        // breathing room between sessions.
+        const requestedEndMs = requestedDate.getTime() + 60 * 60 * 1000; // assume 60-min request
+        const liveSessions = await storage.getSessionsForCoachInRange(
+          coachUserId,
+          new Date(requestedDate.getTime() - 6 * 60 * 60 * 1000),
+          new Date(requestedDate.getTime() + 6 * 60 * 60 * 1000),
+        );
+        const conflict = liveSessions.find((s) => {
+          if (!s.scheduledAt) return false;
+          if (s.status === "cancelled" || s.status === "declined") return false;
+          const start = new Date(s.scheduledAt).getTime() - bufferMinutes * 60 * 1000;
+          const end = new Date(s.scheduledAt).getTime()
+            + (s.durationMinutes ?? 60) * 60 * 1000
+            + bufferMinutes * 60 * 1000;
+          return requestedDate.getTime() < end && requestedEndMs > start;
+        });
+        if (conflict) {
+          return res.status(409).json({
+            message: bufferMinutes > 0
+              ? `That time conflicts with another session (this coach keeps a ${bufferMinutes}-minute buffer between sessions).`
+              : "That time is already booked.",
+          });
         }
       }
 
@@ -6029,6 +6113,27 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       if (existing.status !== "requested") return res.status(409).json({ message: "Only pending (requested) sessions can be cancelled" });
 
       await storage.updateCoachSession(id, { status: "cancelled" });
+
+      // Task #260 — surface athlete-initiated cancellation in the coach's
+      // command-center inbox so the coach knows the slot freed up. We don't
+      // emit an alert when the cancellation was already coach-driven; this
+      // path is athlete-only by the role check above.
+      try {
+        const athleteUser = await authStorage.getUser(userId);
+        const athleteName = athleteUser?.firstName
+          ? `${athleteUser.firstName} ${athleteUser.lastName || ""}`.trim()
+          : "Your athlete";
+        await storage.createCoachAlert({
+          coachUserId: existing.coachUserId,
+          clientUserId: userId,
+          type: "session_cancelled",
+          severity: "info",
+          message: `${athleteName} cancelled their pending session request.`,
+          suggestedAction: "No action needed — the slot is free again.",
+          payload: { sessionId: id },
+        });
+      } catch { /* non-blocking */ }
+
       res.json({ ok: true });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
@@ -6849,6 +6954,25 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
               payload: { sessionId: id, status },
             });
           }
+        } else if (
+          // Task #260 — coach moved a still-confirmed session in time or
+          // changed its duration without changing status. Without this the
+          // athlete had no way to know the meeting time had moved.
+          !status &&
+          timeOrDurationChanged &&
+          existing.status === "confirmed" &&
+          updated.scheduledAt
+        ) {
+          const friendly = new Date(updated.scheduledAt).toLocaleDateString("en-US", {
+            weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+          });
+          await storage.createClientNotification({
+            userId: existing.athleteUserId,
+            type: "session_update",
+            message: `${coachName} rescheduled your session to ${friendly}.`,
+            link: "/sessions",
+            payload: { sessionId: id, status: existing.status, rescheduled: true },
+          });
         }
       } catch { /* non-blocking */ }
 
@@ -6904,6 +7028,48 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
     try {
       const slots = await storage.getCoachAvailability(req.params.coachUserId);
       res.json(slots);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // GET /api/coach/:coachUserId/booking-info — single fetch the athlete
+  // booking modal uses to render the week/day calendar (Task #260). Returns
+  // weekly availability windows, busy intervals for the next 28 days
+  // (PII-stripped — only scheduledAt + durationMinutes), and the coach's
+  // buffer + lead-time preferences so the client can color-code slots
+  // green=open / grey=booked without leaking other athletes' identities.
+  app.get("/api/coach/:coachUserId/booking-info", isAuthenticated, async (req, res) => {
+    try {
+      const coachUserId = req.params.coachUserId;
+      const profile = await storage.getCoachProfile(coachUserId);
+      if (!profile) return res.status(404).json({ message: "Coach not found" });
+
+      const from = new Date();
+      const to = new Date(Date.now() + 28 * 24 * 60 * 60 * 1000);
+      const [availability, sessions] = await Promise.all([
+        storage.getCoachAvailability(coachUserId),
+        storage.getSessionsForCoachInRange(coachUserId, from, to).catch(() => []),
+      ]);
+
+      const bookedSlots = sessions
+        .filter(
+          (s) =>
+            s.scheduledAt &&
+            s.status !== "cancelled" &&
+            s.status !== "declined",
+        )
+        .map((s) => ({
+          scheduledAt: s.scheduledAt!.toISOString(),
+          durationMinutes: s.durationMinutes ?? 60,
+        }));
+
+      res.json({
+        availability,
+        bookedSlots,
+        bufferMinutes: profile.defaultBufferMinutes ?? 0,
+        minLeadHours: profile.minLeadHours ?? 0,
+      });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }

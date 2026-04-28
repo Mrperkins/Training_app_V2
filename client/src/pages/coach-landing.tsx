@@ -33,6 +33,19 @@ interface CoachLandingData {
   promo: CoachPromo | null;
   accolades: CoachAccolade[];
   certifications: CoachCertification[];
+  // Task #260 — public weekly availability windows
+  availability?: Array<{ dayOfWeek: number; startHour: number; endHour: number }>;
+  defaultBufferMinutes?: number;
+  minLeadHours?: number;
+}
+
+const LANDING_DOW = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+function fmtLandingHour(h: number): string {
+  if (h === 0) return "12 AM";
+  if (h === 12) return "12 PM";
+  if (h === 24) return "12 AM";
+  return h < 12 ? `${h} AM` : `${h - 12} PM`;
 }
 
 const CADENCE_LABEL: Record<string, string> = {
@@ -408,6 +421,75 @@ export default function CoachLanding() {
             </button>
           )}
         </div>
+
+        {/* Weekly Availability — Task #260 */}
+        {data.availability && data.availability.length > 0 && (
+          <div style={{ marginBottom: 24 }} data-testid="section-availability">
+            <Label color={accent} style={{ marginBottom: 10, display: "block", textAlign: "center" }}>
+              Weekly Availability
+            </Label>
+            <div
+              style={{
+                background: C.ink2,
+                border: `1px solid ${C.seam}`,
+                borderRadius: 12,
+                padding: 14,
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+              }}
+            >
+              {LANDING_DOW.map((dayName, dayIdx) => {
+                const wins = data.availability!
+                  .filter((w) => w.dayOfWeek === dayIdx)
+                  .sort((a, b) => a.startHour - b.startHour);
+                const hasWins = wins.length > 0;
+                return (
+                  <div
+                    key={dayIdx}
+                    data-testid={`row-public-availability-${dayIdx}`}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      padding: "6px 4px",
+                      borderBottom: dayIdx < 6 ? `1px solid ${tint(C.seam, -10)}` : "none",
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontFamily: "'Rajdhani',sans-serif",
+                        fontWeight: 700,
+                        fontSize: 12,
+                        letterSpacing: "0.08em",
+                        textTransform: "uppercase",
+                        color: hasWins ? C.t1 : C.t5,
+                        minWidth: 90,
+                      }}
+                    >
+                      {dayName}
+                    </span>
+                    <span
+                      style={{
+                        fontSize: 12,
+                        color: hasWins ? C.t2 : C.t5,
+                        fontStyle: hasWins ? "normal" : "italic",
+                        textAlign: "right",
+                        flex: 1,
+                      }}
+                    >
+                      {hasWins
+                        ? wins
+                            .map((w) => `${fmtLandingHour(w.startHour)}–${fmtLandingHour(w.endHour)}`)
+                            .join(", ")
+                        : "Closed"}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Pricing & Packages — Task #195 */}
         {activeRates.length > 0 && (

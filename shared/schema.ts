@@ -441,6 +441,14 @@ export const coachProfiles = pgTable("coach_profiles", {
   pronouns: text("pronouns"),
   // Years of coaching experience (display-only).
   yearsExperience: integer("years_experience"),
+  // ── Scheduling preferences (Task #260) ─────────────────────────────────
+  // Buffer in minutes the coach wants between sessions. Slot computation
+  // (athlete booking modal + server-side validation) treats every live
+  // session as occupying scheduledAt - buffer .. scheduledAt + duration + buffer.
+  defaultBufferMinutes: integer("default_buffer_minutes").notNull().default(0),
+  // Minimum lead time, in hours, an athlete must give before a booking.
+  // Slots earlier than now + minLeadHours are hidden / rejected.
+  minLeadHours: integer("min_lead_hours").notNull().default(0),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });

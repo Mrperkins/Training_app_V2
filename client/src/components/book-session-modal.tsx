@@ -1,10 +1,10 @@
 import { useState, useMemo } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Textarea } from "@/components/ui/textarea";
 import { C, Ic, Label, Dots, tint } from "@/lib/volt";
-import type { CoachAvailability } from "@shared/schema";
 
 interface BookSessionModalProps {
   coachUserId: string;
@@ -46,45 +46,132 @@ const RADIO_ROW: React.CSSProperties = {
   gap: 8,
 };
 
-const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const DAY_NAMES_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const SLOT_DURATION_MIN = 60;
+
+// Task #260 — booking-info envelope returned by GET /api/coach/:coachUserId/booking-info.
+// Bundles the coach's weekly availability with already-booked sessions and the two
+// new scheduling rules so the calendar can compute green/grey slots locally.
+interface BookedSlot {
+  scheduledAt: string;
+  durationMinutes: number;
+}
+interface AvailabilityWindow {
+  dayOfWeek: number;
+  startHour: number;
+  endHour: number;
+}
+interface BookingInfo {
+  availability: AvailabilityWindow[];
+  bookedSlots: BookedSlot[];
+  bufferMinutes: number;
+  minLeadHours: number;
+}
 
 function fmtHour(h: number) {
   if (h === 0) return "12:00 AM";
   if (h === 12) return "12:00 PM";
+  if (h === 24) return "12:00 AM";
   return h < 12 ? `${h}:00 AM` : `${h - 12}:00 PM`;
 }
 
-interface TimeSlot {
-  date: Date;
-  label: string;
-  isoString: string;
+function startOfDay(d: Date): Date {
+  const x = new Date(d);
+  x.setHours(0, 0, 0, 0);
+  return x;
 }
 
-function generateUpcomingSlots(availability: CoachAvailability[], daysAhead = 21): TimeSlot[] {
-  const slots: TimeSlot[] = [];
-  const now = new Date();
-  now.setSeconds(0, 0);
+function startOfWeek(d: Date): Date {
+  const x = startOfDay(d);
+  x.setDate(x.getDate() - x.getDay());
+  return x;
+}
 
-  for (let d = 0; d < daysAhead; d++) {
-    const date = new Date(now);
-    date.setDate(now.getDate() + d);
-    const dow = date.getDay();
-    const windowsForDay = availability.filter((a) => a.dayOfWeek === dow);
-    for (const window of windowsForDay) {
-      for (let h = window.startHour; h < window.endHour; h++) {
-        const slotDate = new Date(date);
-        slotDate.setHours(h, 0, 0, 0);
-        if (slotDate <= now) continue;
-        const dayLabel = d === 0 ? "Today" : d === 1 ? "Tomorrow" : `${DAY_NAMES[dow]}, ${MONTH_NAMES[slotDate.getMonth()]} ${slotDate.getDate()}`;
-        slots.push({
-          date: slotDate,
-          label: `${dayLabel} · ${fmtHour(h)}`,
-          isoString: slotDate.toISOString(),
-        });
+function addDays(d: Date, n: number): Date {
+  const x = new Date(d);
+  x.setDate(x.getDate() + n);
+  return x;
+}
+
+function sameDay(a: Date, b: Date): boolean {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
+interface DaySlot {
+  hour: number;
+  isoString: string;
+  available: boolean;
+  reason?: "past" | "lead" | "booked" | "buffer";
+}
+
+// Build the full list of slots for `day`, applying availability windows,
+// minLeadHours, and bufferMinutes vs. bookedSlots. A slot is `available`
+// only when ALL three checks pass.
+function buildDaySlots(
+  day: Date,
+  info: BookingInfo,
+): DaySlot[] {
+  const dow = day.getDay();
+  const windows = info.availability.filter((w) => w.dayOfWeek === dow);
+  if (windows.length === 0) return [];
+
+  const now = new Date();
+  const leadCutoff = new Date(now.getTime() + info.minLeadHours * 60 * 60 * 1000);
+  const bufferMs = info.bufferMinutes * 60 * 1000;
+
+  const booked = info.bookedSlots.map((b) => {
+    const start = new Date(b.scheduledAt);
+    const end = new Date(start.getTime() + b.durationMinutes * 60 * 1000);
+    return { start, end };
+  });
+
+  const slots: DaySlot[] = [];
+  const seen = new Set<number>();
+  for (const w of windows) {
+    for (let h = w.startHour; h < w.endHour; h++) {
+      if (seen.has(h)) continue;
+      seen.add(h);
+      const slotStart = new Date(day);
+      slotStart.setHours(h, 0, 0, 0);
+      const slotEnd = new Date(slotStart.getTime() + SLOT_DURATION_MIN * 60 * 1000);
+
+      let reason: DaySlot["reason"] | undefined;
+      if (slotEnd <= now) {
+        reason = "past";
+      } else if (slotStart < leadCutoff) {
+        reason = "lead";
+      } else {
+        // Buffer-aware overlap. A slot overlaps a booking if the booking
+        // starts before slotEnd+buffer AND ends after slotStart-buffer.
+        for (const b of booked) {
+          if (
+            b.start.getTime() < slotEnd.getTime() + bufferMs &&
+            b.end.getTime() > slotStart.getTime() - bufferMs
+          ) {
+            // Direct overlap (no buffer applied) is "booked"; otherwise "buffer".
+            const directOverlap =
+              b.start.getTime() < slotEnd.getTime() &&
+              b.end.getTime() > slotStart.getTime();
+            reason = directOverlap ? "booked" : "buffer";
+            break;
+          }
+        }
       }
+
+      slots.push({
+        hour: h,
+        isoString: slotStart.toISOString(),
+        available: !reason,
+        reason,
+      });
     }
   }
+  slots.sort((a, b) => a.hour - b.hour);
   return slots;
 }
 
@@ -114,16 +201,59 @@ export function BookSessionModal({
   const [discountInput, setDiscountInput] = useState("");
   const [appliedDiscount, setAppliedDiscount] = useState<ValidatedDiscount | null>(null);
 
-  const { data: availabilityData, isLoading: availLoading } = useQuery<CoachAvailability[]>({
-    queryKey: ["/api/availability", coachUserId],
+  // Week strip state — `weekStart` always points at Sunday of the visible week.
+  // Initialize to the current week so today is in view by default.
+  const today = useMemo(() => startOfDay(new Date()), []);
+  const [weekStart, setWeekStart] = useState<Date>(() => startOfWeek(new Date()));
+  const [selectedDay, setSelectedDay] = useState<Date>(() => startOfDay(new Date()));
+
+  // Cap how far ahead athletes can browse to align with the server's 28d
+  // booking-info window.
+  const MAX_DAYS_AHEAD = 28;
+  const maxDay = useMemo(() => addDays(today, MAX_DAYS_AHEAD - 1), [today]);
+
+  const { data: bookingInfo, isLoading: bookingLoading } = useQuery<BookingInfo>({
+    queryKey: ["/api/coach", coachUserId, "booking-info"],
   });
 
-  const upcomingSlots = useMemo(
-    () => (availabilityData ? generateUpcomingSlots(availabilityData) : []),
-    [availabilityData]
-  );
+  const hasAvailability = !!bookingInfo && bookingInfo.availability.length > 0;
 
-  const hasAvailability = availabilityData && availabilityData.length > 0;
+  const daySlots = useMemo(() => {
+    if (!bookingInfo) return [];
+    return buildDaySlots(selectedDay, bookingInfo);
+  }, [bookingInfo, selectedDay]);
+
+  // Days in the visible week (Sun..Sat). Each day reports whether it has any
+  // availability window so the strip can dim closed days.
+  const weekDays = useMemo(() => {
+    return Array.from({ length: 7 }, (_, i) => {
+      const d = addDays(weekStart, i);
+      const dow = d.getDay();
+      const hasWindow = !!bookingInfo?.availability.some((w) => w.dayOfWeek === dow);
+      const inRange = d >= today && d <= maxDay;
+      return { date: d, hasWindow, inRange };
+    });
+  }, [weekStart, bookingInfo, today, maxDay]);
+
+  const canPrevWeek = addDays(weekStart, -7) >= startOfWeek(today);
+  const canNextWeek = addDays(weekStart, 7) <= maxDay;
+
+  // Helper: when the visible week changes via prev/next, the previously
+  // selected day is no longer in the strip. Auto-select the first in-range
+  // day of the new week (preferring one with availability) so the slot grid
+  // below stays in sync with the week the user is looking at.
+  const goToWeek = (newWeekStart: Date) => {
+    setWeekStart(newWeekStart);
+    const candidates = Array.from({ length: 7 }, (_, i) => addDays(newWeekStart, i))
+      .filter((d) => d >= today && d <= maxDay);
+    if (candidates.length === 0) return;
+    const dow = (d: Date) => d.getDay();
+    const open = candidates.find((d) =>
+      bookingInfo?.availability.some((w) => w.dayOfWeek === dow(d))
+    );
+    setSelectedDay(open ?? candidates[0]);
+    setSelectedSlot(null);
+  };
 
   const validateDiscount = useMutation({
     mutationFn: async (rawCode: string) => {
@@ -228,8 +358,14 @@ export function BookSessionModal({
     );
   }
 
-  // Allow submission if: not disabled, AND (no availability set OR no upcoming slots exist OR a slot is chosen)
-  const canSubmit = !disabled && (!hasAvailability || upcomingSlots.length === 0 || selectedSlot !== null);
+  // Allow submission if not disabled AND (no availability set OR a slot is chosen).
+  const canSubmit = !disabled && (!hasAvailability || selectedSlot !== null);
+
+  const selectedSlotLabel = useMemo(() => {
+    if (!selectedSlot) return null;
+    const d = new Date(selectedSlot);
+    return `${DAY_NAMES_SHORT[d.getDay()]}, ${MONTH_NAMES[d.getMonth()]} ${d.getDate()} · ${fmtHour(d.getHours())}`;
+  }, [selectedSlot]);
 
   return (
     <div style={OVERLAY} onClick={onClose} data-testid="modal-book-session">
@@ -282,12 +418,12 @@ export function BookSessionModal({
           </div>
         </div>
 
-        {/* Time slot picker */}
+        {/* Week/day calendar — Task #260 */}
         <div>
           <Label style={{ marginBottom: 8 }}>
-            {hasAvailability ? "Pick a time slot" : "Available times"}
+            {hasAvailability ? "Pick a time" : "Available times"}
           </Label>
-          {availLoading ? (
+          {bookingLoading ? (
             <div style={{ display: "flex", justifyContent: "center", padding: 12 }}>
               <Dots color={C.t4} />
             </div>
@@ -305,61 +441,251 @@ export function BookSessionModal({
             >
               This coach hasn't set their schedule yet. They'll confirm a time when they accept your request.
             </div>
-          ) : upcomingSlots.length === 0 ? (
-            <div
-              style={{
-                padding: "10px 14px",
-                borderRadius: 8,
-                background: C.ink3,
-                border: `1px solid ${C.seam}`,
-                fontSize: 12,
-                color: C.t4,
-              }}
-              data-testid="text-no-slots"
-            >
-              No available slots in the next 3 weeks. The coach can still confirm a custom time.
-            </div>
           ) : (
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: 6,
-                maxHeight: 200,
-                overflowY: "auto",
-                paddingRight: 4,
-              }}
-              data-testid="list-time-slots"
-            >
-              {upcomingSlots.map((slot) => {
-                const active = selectedSlot === slot.isoString;
-                return (
-                  <button
-                    key={slot.isoString}
-                    type="button"
-                    onClick={() => setSelectedSlot(active ? null : slot.isoString)}
-                    data-testid={`slot-option-${slot.isoString}`}
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {/* Week navigation */}
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  padding: "4px 2px",
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => canPrevWeek && goToWeek(addDays(weekStart, -7))}
+                  disabled={!canPrevWeek}
+                  data-testid="button-prev-week"
+                  style={{
+                    background: "transparent",
+                    border: `1px solid ${C.seam}`,
+                    borderRadius: 6,
+                    padding: 6,
+                    cursor: canPrevWeek ? "pointer" : "not-allowed",
+                    opacity: canPrevWeek ? 1 : 0.4,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <ChevronLeft style={{ width: 14, height: 14, color: C.t3, strokeWidth: 2 }} />
+                </button>
+                <span
+                  style={{
+                    fontFamily: "'Rajdhani',sans-serif",
+                    fontWeight: 700,
+                    fontSize: 12,
+                    letterSpacing: "0.08em",
+                    textTransform: "uppercase",
+                    color: C.t2,
+                  }}
+                  data-testid="text-week-range"
+                >
+                  {MONTH_NAMES[weekStart.getMonth()]} {weekStart.getDate()} – {MONTH_NAMES[addDays(weekStart, 6).getMonth()]} {addDays(weekStart, 6).getDate()}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => canNextWeek && goToWeek(addDays(weekStart, 7))}
+                  disabled={!canNextWeek}
+                  data-testid="button-next-week"
+                  style={{
+                    background: "transparent",
+                    border: `1px solid ${C.seam}`,
+                    borderRadius: 6,
+                    padding: 6,
+                    cursor: canNextWeek ? "pointer" : "not-allowed",
+                    opacity: canNextWeek ? 1 : 0.4,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <ChevronRight style={{ width: 14, height: 14, color: C.t3, strokeWidth: 2 }} />
+                </button>
+              </div>
+
+              {/* Day strip */}
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(7, 1fr)",
+                  gap: 4,
+                }}
+                data-testid="strip-week-days"
+              >
+                {weekDays.map(({ date, hasWindow, inRange }) => {
+                  const isSelected = sameDay(date, selectedDay);
+                  const tappable = inRange;
+                  const looksOpen = hasWindow && inRange;
+                  return (
+                    <button
+                      key={date.toISOString()}
+                      type="button"
+                      onClick={() => tappable && setSelectedDay(date)}
+                      disabled={!tappable}
+                      data-testid={`day-${date.toISOString().slice(0, 10)}`}
+                      style={{
+                        padding: "6px 0",
+                        borderRadius: 8,
+                        border: `1.5px solid ${isSelected ? accent : C.seam}`,
+                        background: isSelected
+                          ? tint(accent, 14)
+                          : looksOpen
+                            ? C.ink3
+                            : C.ink4,
+                        color: isSelected ? accent : looksOpen ? C.t2 : C.t5,
+                        cursor: tappable ? "pointer" : "not-allowed",
+                        opacity: tappable ? 1 : 0.5,
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "center",
+                        gap: 2,
+                      }}
+                    >
+                      <span
+                        style={{
+                          fontSize: 9,
+                          fontWeight: 700,
+                          letterSpacing: "0.08em",
+                          textTransform: "uppercase",
+                          fontFamily: "'Rajdhani',sans-serif",
+                        }}
+                      >
+                        {DAY_NAMES_SHORT[date.getDay()]}
+                      </span>
+                      <span
+                        style={{
+                          fontFamily: "'Rajdhani',sans-serif",
+                          fontWeight: 700,
+                          fontSize: 16,
+                          lineHeight: 1,
+                        }}
+                      >
+                        {date.getDate()}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Day's hourly slots */}
+              {daySlots.length === 0 ? (
+                <div
+                  style={{
+                    padding: "10px 14px",
+                    borderRadius: 8,
+                    background: C.ink3,
+                    border: `1px solid ${C.seam}`,
+                    fontSize: 12,
+                    color: C.t4,
+                  }}
+                  data-testid="text-day-closed"
+                >
+                  {coachName.split(" ")[0] || "This coach"} isn't available on{" "}
+                  {DAY_NAMES_SHORT[selectedDay.getDay()]}, {MONTH_NAMES[selectedDay.getMonth()]} {selectedDay.getDate()}.
+                </div>
+              ) : (
+                <>
+                  <div
                     style={{
-                      padding: "9px 14px",
-                      borderRadius: 8,
-                      border: `1.5px solid ${active ? accent : C.seam}`,
-                      background: active ? tint(accent, 12) : C.ink3,
-                      color: active ? accent : C.t2,
-                      fontFamily: "'DM Sans',sans-serif",
-                      fontSize: 13,
-                      fontWeight: active ? 600 : 400,
-                      cursor: "pointer",
-                      textAlign: "left",
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 8,
+                      display: "grid",
+                      gridTemplateColumns: "repeat(3, 1fr)",
+                      gap: 6,
+                      maxHeight: 200,
+                      overflowY: "auto",
+                      paddingRight: 2,
                     }}
+                    data-testid="grid-day-slots"
                   >
-                    <Ic n="calendar" sz={12} col={active ? accent : C.t4} />
-                    {slot.label}
-                  </button>
-                );
-              })}
+                    {daySlots.map((slot) => {
+                      const isSelected = selectedSlot === slot.isoString;
+                      const open = slot.available;
+                      const bg = isSelected
+                        ? tint(accent, 18)
+                        : open
+                          ? "rgba(34,197,94,0.10)"  // soft green
+                          : C.ink3;
+                      const border = isSelected
+                        ? accent
+                        : open
+                          ? "rgba(34,197,94,0.55)"
+                          : C.seam;
+                      const color = isSelected
+                        ? accent
+                        : open
+                          ? "rgb(132,225,166)"
+                          : C.t5;
+                      const label = fmtHour(slot.hour).replace(":00 ", " ");
+                      const title = open
+                        ? "Available"
+                        : slot.reason === "past"
+                          ? "Time has passed"
+                          : slot.reason === "lead"
+                            ? `Below the coach's ${bookingInfo?.minLeadHours ?? 0}h lead time`
+                            : slot.reason === "booked"
+                              ? "Already booked"
+                              : "Buffer between sessions";
+                      return (
+                        <button
+                          key={slot.isoString}
+                          type="button"
+                          disabled={!open}
+                          onClick={() => open && setSelectedSlot(isSelected ? null : slot.isoString)}
+                          title={title}
+                          data-testid={`slot-${slot.isoString}`}
+                          style={{
+                            padding: "10px 0",
+                            borderRadius: 8,
+                            border: `1.5px solid ${border}`,
+                            background: bg,
+                            color,
+                            fontFamily: "'Rajdhani',sans-serif",
+                            fontWeight: 700,
+                            fontSize: 12,
+                            letterSpacing: "0.04em",
+                            cursor: open ? "pointer" : "not-allowed",
+                            textAlign: "center",
+                            textDecoration: !open && slot.reason !== "past" ? "line-through" : "none",
+                          }}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {/* Legend */}
+                  <div
+                    style={{
+                      display: "flex",
+                      gap: 12,
+                      fontSize: 10,
+                      color: C.t5,
+                      marginTop: 2,
+                    }}
+                    data-testid="legend-slots"
+                  >
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                      <span
+                        style={{
+                          width: 8, height: 8, borderRadius: 2,
+                          background: "rgba(34,197,94,0.55)",
+                        }}
+                      />
+                      Open
+                    </span>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                      <span
+                        style={{
+                          width: 8, height: 8, borderRadius: 2,
+                          background: C.seam,
+                        }}
+                      />
+                      Booked or unavailable
+                    </span>
+                  </div>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -497,7 +823,7 @@ export function BookSessionModal({
           ) : (
             <>
               <Ic n={rateCents ? "scale" : "calendar"} sz={15} col={!canSubmit ? C.t4 : C.ink} />
-              {hasAvailability && upcomingSlots.length > 0 && !selectedSlot
+              {hasAvailability && !selectedSlot
                 ? "Select a Time Slot"
                 : rateCents
                 ? `Pay $${(effectiveCents / 100).toFixed(2)} & Request`
@@ -509,8 +835,8 @@ export function BookSessionModal({
         <p style={{ fontSize: 10, color: C.t5, textAlign: "center" }}>
           {rateCents
             ? `You'll be redirected to secure checkout to pay $${(effectiveCents / 100).toFixed(2)}${appliedDiscount ? ` (${appliedDiscount.code} applied)` : ""}. ${coachName} confirms once payment clears.`
-            : selectedSlot
-            ? `Requesting ${upcomingSlots.find((s) => s.isoString === selectedSlot)?.label ?? "selected slot"} — ${coachName} will confirm.`
+            : selectedSlotLabel
+            ? `Requesting ${selectedSlotLabel} — ${coachName} will confirm.`
             : `${coachName} will confirm your request with a time and details.`}
         </p>
       </div>
