@@ -246,11 +246,33 @@ export async function evaluateUser(
     };
   }
 
+  // Self-heal a stale active key that no longer appears in the graph
+  // (pathway-graph rewrites between releases can otherwise strand
+  // athletes on a key with no transitions). Reset the active key on
+  // userPrograms and write a "self_heal" audit row so the coach feed
+  // shows the recovery, then continue evaluation against the fresh key.
+  if (!findSubProgram(graph.pathway, currentKey)) {
+    const fromKey = currentKey;
+    currentKey = graph.initialKey;
+    await db
+      .update(userPrograms)
+      .set({
+        activeSubProgramKey: currentKey,
+        subProgramStartedAt: now,
+        subProgramTrigger: "self_heal",
+      })
+      .where(eq(userPrograms.id, ctx.program.id));
+    await writeTransition({
+      userId,
+      userProgramId: ctx.program.id,
+      fromKey,
+      toKey: currentKey,
+      trigger: "self_heal",
+      reason: `Active key "${fromKey}" not registered in pathway "${graph.pathway}" — reset to initial`,
+      applied: true,
+    });
+  }
   const subProgram = findSubProgram(graph.pathway, currentKey)
-    // Tolerate a stale key that no longer appears in the graph by falling
-    // back to the initial sub-program's transition list — this prevents
-    // a pathway-graph rewrite from stranding athletes.
-    ?? findSubProgram(graph.pathway, graph.initialKey)
     ?? graph.subPrograms[0];
 
   const triggerCtx: TriggerContext = {

@@ -1483,6 +1483,52 @@ function RecentTransitionsSection({
                 >
                   Block
                 </button>
+                <button
+                  type="button"
+                  data-testid={`button-unblock-transitions-${t.userId}`}
+                  disabled={overrideMutation.isPending}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    overrideMutation.mutate({ clientUserId: t.userId, blockTransitions: false });
+                  }}
+                  style={{
+                    background: "transparent",
+                    border: `1px solid ${C.seam}`,
+                    color: C.t2,
+                    fontSize: 9,
+                    fontWeight: 700,
+                    letterSpacing: 0.6,
+                    textTransform: "uppercase",
+                    padding: "4px 8px",
+                    borderRadius: 6,
+                    cursor: "pointer",
+                  }}
+                >
+                  Unblock
+                </button>
+                <button
+                  type="button"
+                  data-testid={`button-clear-pin-${t.userId}`}
+                  disabled={overrideMutation.isPending}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    overrideMutation.mutate({ clientUserId: t.userId, subProgramKey: null });
+                  }}
+                  style={{
+                    background: "transparent",
+                    border: `1px solid ${C.seam}`,
+                    color: C.t2,
+                    fontSize: 9,
+                    fontWeight: 700,
+                    letterSpacing: 0.6,
+                    textTransform: "uppercase",
+                    padding: "4px 8px",
+                    borderRadius: 6,
+                    cursor: "pointer",
+                  }}
+                >
+                  Clear pin
+                </button>
               </div>
             </div>
           );

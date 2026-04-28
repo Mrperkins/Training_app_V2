@@ -2226,6 +2226,22 @@ export async function registerRoutes(
         .where(dAnd(dEq(userPrograms.userId, clientUserId), dEq(userPrograms.isActive, true)))
         .limit(1);
       if (!program) return res.status(404).json({ message: "Athlete has no active program" });
+      // If pinning to a key, validate it against the athlete's pathway
+      // graph so the coach can't accidentally strand the athlete on a
+      // sub-program the engine doesn't know about. Null is always
+      // allowed (clears the pin).
+      if (subProgramKey) {
+        const { getPathwayGraph } = await import("./state-machine/registry");
+        const clientProfile = await storage.getUserProfile(clientUserId);
+        const graph = getPathwayGraph(clientProfile?.pathway);
+        const known = graph.subPrograms.some((s) => s.key === subProgramKey);
+        if (!known) {
+          return res.status(400).json({
+            message: `Sub-program "${subProgramKey}" is not registered for pathway "${graph.pathway}"`,
+            knownKeys: graph.subPrograms.map((s) => s.key),
+          });
+        }
+      }
       const updates: Record<string, unknown> = {};
       if (subProgramKey !== undefined) updates.coachOverrideSubProgramKey = subProgramKey;
       if (blockTransitions !== undefined) updates.coachBlockedTransitions = blockTransitions;
