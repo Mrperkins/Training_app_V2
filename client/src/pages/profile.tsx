@@ -275,6 +275,18 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
 
   const handleFinish = () => {
     if (!macroResult) return;
+    // Task #279 — Without a delivery date the engine has no way to compute
+    // months postpartum, so the lactation banding + weeks 0-6 core lock
+    // both silently fall through to the "no add" branch. Require it now
+    // so banding is deterministic from the moment the profile is saved.
+    if (pathway === "postpartum" && !postpartumStartDate) {
+      toast({
+        title: "Add your delivery date",
+        description: "We need your delivery date to stage postpartum nutrition and the weeks 0-6 core return.",
+        variant: "destructive",
+      });
+      return;
+    }
     const wt = parseFloat(weight);
     const bf = bodyFat ? parseFloat(bodyFat) : undefined;
     const leanMass = (wt && bf) ? +(wt * (1 - bf / 100)).toFixed(1) : undefined;

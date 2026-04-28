@@ -58,10 +58,15 @@ export function lactationAdjustment(
   baselineProteinG: number,
 ): LactationAdjustment {
   if (!isBreastfeeding || monthsPp == null || monthsPp >= 12) {
+    // Preserve the athlete's existing baseline protein when it's already
+    // higher than 1.6 g/kg (e.g. recomp goal) — without this max, the
+    // postpartum branch would silently downgrade their target.
+    const fromKg = weightKg * LACTATION_KCAL_BANDS.none.proteinPerKg;
+    const proteinFloorG = Math.round(Math.max(fromKg, baselineProteinG));
     return {
       kcalAdd: 0,
       proteinPerKg: LACTATION_KCAL_BANDS.none.proteinPerKg,
-      proteinFloorG: Math.round(weightKg * LACTATION_KCAL_BANDS.none.proteinPerKg),
+      proteinFloorG,
       band: "none",
       note: monthsPp != null && monthsPp >= 12
         ? "More than 12 months postpartum — no lactation calorie add. Standard protein floor applies."

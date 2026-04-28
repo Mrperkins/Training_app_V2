@@ -4951,6 +4951,14 @@ Use evidence-based exercise selection. Include compound movements first, then is
       const parsed = domingFlagSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
       const { workoutLogId, exerciseId, exerciseName, notes } = parsed.data;
+      // Defense-in-depth — only postpartum-pathway athletes should be able
+      // to record a doming/sinking flag at all. The athlete UI already
+      // gates the button on /api/postpartum/doming-candidates, but a
+      // direct POST from anyone else would otherwise pollute the table.
+      const callerProfile = await storage.getUserProfile(userId);
+      if (callerProfile?.pathway !== "postpartum") {
+        return res.status(403).json({ message: "Doming flag is only available on the postpartum pathway." });
+      }
       // IDOR guard — if the client sent a workoutLogId, it must belong to
       // the caller (or to a user_program the caller owns). Without this,
       // any authenticated user could attribute a doming flag to another
