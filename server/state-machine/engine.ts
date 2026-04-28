@@ -655,10 +655,12 @@ async function evaluateUserSerialized(
           await emitCoachAlert(userId, "pain_rule_regression", "high", evalResult);
         }
       }
-      // Hold/advance with no key change → write an informational row but
-      // don't change the active key. Skip if we already wrote a hold row
-      // for the same pain check-in (cheap idempotency: same trigger +
-      // payload painScore in the last hour).
+      // Hold/advance with no key change → write a deduped informational
+      // row but don't change the active key, and CONTINUE the loop so
+      // later cross-cutting triggers (lowEa, weightLossPlateau,
+      // mesocycleComplete) can still fire on the same evaluation. Only
+      // pain regressions are top-priority early-returns; routine pain
+      // check-ins must not starve RED-S / plateau detection.
       if (decision !== "regress") {
         const dup = await db
           .select()
@@ -671,38 +673,24 @@ async function evaluateUserSerialized(
             ),
           )
           .limit(1);
-        if (dup.length > 0) {
-          return {
+        if (dup.length === 0) {
+          await writeTransition({
             userId,
-            experienceTier: tier,
-            activeSubProgramKey: currentKey,
-            changed: false,
-            reason: "Duplicate pain24h within last hour",
-          };
+            userProgramId: ctx.program.id,
+            fromKey: currentKey,
+            toKey: currentKey,
+            trigger: triggerKey,
+            reason: evalResult.reason,
+            applied: true,
+          });
+          if (decision === "hold") {
+            await db
+              .update(userPrograms)
+              .set({ subProgramTrigger: "pain_hold" })
+              .where(eq(userPrograms.id, ctx.program.id));
+          }
         }
-        const row = await writeTransition({
-          userId,
-          userProgramId: ctx.program.id,
-          fromKey: currentKey,
-          toKey: currentKey,
-          trigger: triggerKey,
-          reason: evalResult.reason,
-          applied: true,
-        });
-        if (decision === "hold") {
-          await db
-            .update(userPrograms)
-            .set({ subProgramTrigger: "pain_hold" })
-            .where(eq(userPrograms.id, ctx.program.id));
-        }
-        return {
-          userId,
-          experienceTier: tier,
-          activeSubProgramKey: currentKey,
-          changed: false,
-          transitionId: row.id,
-          reason: evalResult.reason,
-        };
+        continue;
       }
       // Regress: pain decisions take priority over every other signal,
       // so we must return early here even when the regression target
