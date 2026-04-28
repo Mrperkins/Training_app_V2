@@ -340,6 +340,7 @@ export interface IStorage {
   updateProgressionSuggestion(id: number, coachUserId: string, data: Partial<ProgressionSuggestion>): Promise<ProgressionSuggestion>;
   findOpenSuggestion(coachUserId: string, clientUserId: string, programExerciseId: number | null, exerciseId: number): Promise<ProgressionSuggestion | undefined>;
   getActiveOverridesForUser(userId: string): Promise<ProgressionSuggestion[]>;
+  getLastAppliedApreSuggestion(clientUserId: string, programExerciseId: number): Promise<ProgressionSuggestion | undefined>;
   markSuggestionApplied(id: number): Promise<void>;
 
   upsertClientProgramTarget(data: InsertClientProgramTarget): Promise<ClientProgramTarget>;
