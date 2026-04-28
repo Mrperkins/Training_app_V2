@@ -3181,7 +3181,11 @@ function PostpartumTriageCard({ clientId, profile }: { clientId: string; profile
   const isBf = !!profile?.isBreastfeeding;
   const startDate = profile?.postpartumStartDate as string | null | undefined;
   const weightKg = profile?.currentWeightLb != null ? profile.currentWeightLb * 0.453592 : null;
-  const baselineProteinG = profile?.recommendedProteinG ?? null;
+  // Mirror the server-side default — when an older client profile lacks a
+  // recommendedProteinG (legacy nutrition_engine path) we use weight*1.6 as
+  // the implicit baseline so the triage card never shows a misleading "no
+  // adjustment" line for a breastfeeding athlete.
+  const baselineProteinG = profile?.recommendedProteinG ?? (weightKg != null ? Math.round(weightKg * 1.6) : null);
   const weeksPp = weeksPostpartum(startDate ?? null);
   const monthsPp = monthsPostpartum(startDate ?? null);
   const lact = (weightKg != null && baselineProteinG != null)

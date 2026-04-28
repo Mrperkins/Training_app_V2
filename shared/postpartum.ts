@@ -195,14 +195,18 @@ const CORE_BLOCK_ALLOW_PREFIXES = [
 ];
 
 // True when an exercise is locked during the weeks 0-6 protected window.
-// Allow-list approach: any drill whose lowercased name contains a verb
-// phrase from CORE_BLOCK_ALLOW_PREFIXES passes; everything else with a
-// core-ish muscle group or a known IAP-driving compound name is blocked.
-// Used by both the dashboard explainer and the server-side set-log gate so
-// the rule lives in exactly one place.
+// Spec scope is the *core block* (crunches/planks/sit-ups/leg-raises and
+// any explicitly core-tagged movement), NOT loaded compounds. Loaded
+// compounds (squat/deadlift/press/row) still receive the in-session
+// doming self-check via isDomingPromptCandidate, but they are not locked
+// out of the program. Allow-list of approved drills (DEEP_TRA_DRILLS
+// prefixes + safe regression targets) overrides the block so the
+// dashboard's recommended drills always pass.
 export function isCoreLockedExercise(exerciseName: string, muscleGroup: string | null): boolean {
   const n = exerciseName.trim().toLowerCase();
   if (!n) return false;
   if (CORE_BLOCK_ALLOW_PREFIXES.some((a) => a && n.includes(a))) return false;
-  return isDomingPromptCandidate(exerciseName, muscleGroup);
+  const mg = (muscleGroup || "").toLowerCase();
+  if (mg.includes("core") || mg.includes("abs") || mg.includes("abdom")) return true;
+  return /\b(plank|crunch|sit[-\s]?up|leg raise|wood ?chop|russian twist|hanging knee)\b/.test(n);
 }
