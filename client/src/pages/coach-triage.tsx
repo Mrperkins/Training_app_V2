@@ -7,6 +7,7 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { ArrowLeft, Inbox, Sparkles, AlertTriangle, CheckCircle2, MessageCircle, User } from "lucide-react";
 import { C, Ic, Label, Dots, tint } from "@/lib/volt";
+import { CoachEmptyState } from "@/components/coach-empty-state";
 
 type ThreadStatus = "escalated" | "auto_handled" | "resolved";
 
@@ -398,12 +399,31 @@ export default function CoachTriage() {
               (t.lastMessage?.body?.toLowerCase().includes(q) ?? false);
           });
           if (threadsQ.isLoading) return [1, 2, 3].map(i => <Skeleton key={i} className="h-20 w-full rounded-lg" />);
-          if (filtered.length === 0) return (
-            <div style={{ ...cardStyle, padding: 32, textAlign: "center" }} data-testid="card-triage-empty">
-              <Inbox style={{ width: 36, height: 36, color: C.t5, margin: "0 auto 8px", strokeWidth: 1.4 }} />
-              <p style={{ fontSize: 13, color: C.t4 }}>{search.trim() ? "No matches." : "Inbox zero. Nothing in this lane."}</p>
-            </div>
-          );
+          if (filtered.length === 0) {
+            const filterActive = search.trim().length > 0;
+            return (
+              <CoachEmptyState
+                testId="card-triage-empty"
+                icon="menu"
+                iconColor={C.t5}
+                title={filterActive ? "No matches" : "Inbox zero"}
+                description={
+                  filterActive
+                    ? "No threads match this search in this lane."
+                    : "Nothing in this lane right now. Check back when a client pings you."
+                }
+                cta={
+                  filterActive
+                    ? {
+                        label: "Clear search",
+                        onClick: () => setSearch(""),
+                        testId: "button-clear-triage-search",
+                      }
+                    : undefined
+                }
+              />
+            );
+          }
           return filtered.map(t => {
             const accent = statusAccent(t.status, t.classification);
             return (

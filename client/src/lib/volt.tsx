@@ -26,6 +26,8 @@ export const C = {
   emeraldD: "var(--emerald-dim)",
   amber: "var(--amber)",
   amberD: "var(--amber-dim)",
+  orange: "var(--orange)",
+  orangeD: "var(--orange-dim)",
   crimson: "var(--crimson)",
   crimsonD: "var(--crimson-dim)",
   sapphire: "var(--sapphire)",

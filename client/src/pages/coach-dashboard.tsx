@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { C, Ic, Label, Num, ThinBar, Dots, tint } from "@/lib/volt";
+import { CoachEmptyState } from "@/components/coach-empty-state";
 import { Briefcase, Users, UserPlus, Copy, ChevronRight, Dumbbell, Clock, Activity, CheckCircle2, Link2, User as UserIcon } from "lucide-react";
 import { PATHWAYS, type PathwayKey, ADAPTED_SESSION_LABELS, type AdaptedSessionType } from "@shared/pathways";
 
@@ -558,23 +559,43 @@ export default function CoachDashboard() {
             })}
           </div>
         ) : (
-          <div
-            data-testid="card-no-clients"
-            style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderRadius: 12 }}
-            className="p-8 text-center"
-          >
-            <div className="flex justify-center mb-3">
-              <Activity className="h-10 w-10" style={{ color: C.t4, strokeWidth: 1.6 }} />
-            </div>
-            <p className="text-sm mb-1" style={{ color: C.t2, fontWeight: 600 }}>
-              {clients && clients.length > 0 ? "No clients match" : "No clients yet"}
-            </p>
-            <p className="text-xs" style={{ color: C.t4 }}>
-              {clients && clients.length > 0
-                ? "Try a different filter or search term."
-                : "Generate an invite link above and share it with your clients to get started."}
-            </p>
-          </div>
+          (() => {
+            const hasAnyClients = (clients?.length ?? 0) > 0;
+            const filterActive = hasAnyClients && (filter !== "all" || search.trim().length > 0);
+            return (
+              <CoachEmptyState
+                testId="card-no-clients"
+                icon={filterActive ? "menu" : "person"}
+                iconColor={C.t4}
+                title={
+                  !hasAnyClients
+                    ? "No clients yet"
+                    : filterActive
+                    ? "No clients match"
+                    : "Roster is empty"
+                }
+                description={
+                  !hasAnyClients
+                    ? "Generate an invite link above and share it with your clients to get started."
+                    : filterActive
+                    ? "Try a different filter or search term to find the client you're looking for."
+                    : undefined
+                }
+                cta={
+                  filterActive
+                    ? {
+                        label: "Clear filters",
+                        onClick: () => {
+                          setFilter("all");
+                          setSearch("");
+                        },
+                        testId: "button-clear-roster-filters",
+                      }
+                    : undefined
+                }
+              />
+            );
+          })()
         )}
       </div>
     </div>

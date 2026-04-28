@@ -334,6 +334,8 @@ h1, h2, h3 {
   --emerald-dim: rgba(0,232,122,0.08);
   --amber: #E8A000;
   --amber-dim: rgba(232,160,0,0.08);
+  --orange: #F26B1F;
+  --orange-dim: rgba(242,107,31,0.08);
   --crimson: #E83333;
   --crimson-dim: rgba(232,51,51,0.08);
   --sapphire: #3388FF;

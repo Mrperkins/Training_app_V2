@@ -273,6 +273,11 @@ export interface IStorage {
   markCoachAlertSeen(id: number, coachUserId: string): Promise<CoachAlert>;
   resolveCoachAlert(id: number, coachUserId: string, resolution?: string): Promise<CoachAlert>;
   snoozeCoachAlert(id: number, coachUserId: string, until: Date): Promise<CoachAlert>;
+  bulkUpdateCoachAlerts(
+    coachUserId: string,
+    alertIds: number[],
+    action: { type: "snooze"; until: Date } | { type: "resolve"; resolution?: string },
+  ): Promise<CoachAlert[]>;
   findOpenAlertByTypeClient(coachUserId: string, clientUserId: string, type: string): Promise<CoachAlert | undefined>;
   findOpenAlertBySessionId(coachUserId: string, sessionId: number, type: string): Promise<CoachAlert | undefined>;
 
@@ -1507,6 +1512,40 @@ export class DatabaseStorage implements IStorage {
       .where(and(eq(coachAlerts.id, id), eq(coachAlerts.coachUserId, coachUserId)))
       .returning();
     return updated;
+  }
+
+  // Task #257: bulk snooze/resolve runs in a single transaction. We first
+  // verify every requested alert id belongs to this coach (so a malicious
+  // client can't sneak another coach's id into the list); if any verification
+  // or update fails the whole batch is rolled back so the UI never sees a
+  // half-applied state.
+  async bulkUpdateCoachAlerts(
+    coachUserId: string,
+    alertIds: number[],
+    action: { type: "snooze"; until: Date } | { type: "resolve"; resolution?: string },
+  ): Promise<CoachAlert[]> {
+    if (alertIds.length === 0) return [];
+    const ids = Array.from(new Set(alertIds));
+    return await db.transaction(async (tx) => {
+      const owned = await tx.select({ id: coachAlerts.id }).from(coachAlerts)
+        .where(and(eq(coachAlerts.coachUserId, coachUserId), inArray(coachAlerts.id, ids)));
+      if (owned.length !== ids.length) {
+        throw new Error("One or more alerts not found for this coach");
+      }
+      const now = new Date();
+      const setPayload =
+        action.type === "snooze"
+          ? { snoozedUntil: action.until, seenAt: now }
+          : { resolved: true, resolvedAt: now, resolution: action.resolution || null, seenAt: now };
+      const updated = await tx.update(coachAlerts)
+        .set(setPayload)
+        .where(and(eq(coachAlerts.coachUserId, coachUserId), inArray(coachAlerts.id, ids)))
+        .returning();
+      if (updated.length !== ids.length) {
+        throw new Error("Bulk update affected unexpected row count");
+      }
+      return updated;
+    });
   }
 
   async findOpenAlertByTypeClient(coachUserId: string, clientUserId: string, type: string): Promise<CoachAlert | undefined> {

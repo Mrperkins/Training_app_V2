@@ -1532,6 +1532,55 @@ export async function registerRoutes(
     }
   });
 
+  // Task #257: bulk snooze/resolve endpoint. Single round-trip + single
+  // transaction so the floating action bar can no longer leave the roster in
+  // a half-applied state. Replaces the old per-row sequential apiRequest loop.
+  app.post("/api/coach/alerts/bulk", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const profile = await storage.getUserProfile(coachId);
+      if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const rawIds: unknown = req.body?.alertIds;
+      const action = req.body?.action;
+      if (!Array.isArray(rawIds) || rawIds.length === 0) {
+        return res.status(400).json({ message: "alertIds must be a non-empty array" });
+      }
+      const ids: number[] = [];
+      for (const v of rawIds) {
+        const n = Number(v);
+        if (!Number.isInteger(n) || n <= 0) {
+          return res.status(400).json({ message: "alertIds must be positive integers" });
+        }
+        ids.push(n);
+      }
+      if (ids.length > 200) {
+        return res.status(400).json({ message: "Too many alertIds (max 200 per call)" });
+      }
+      if (action !== "snooze" && action !== "resolve") {
+        return res.status(400).json({ message: "action must be 'snooze' or 'resolve'" });
+      }
+      try {
+        const updated =
+          action === "snooze"
+            ? await storage.bulkUpdateCoachAlerts(coachId, ids, {
+                type: "snooze",
+                until: new Date(Date.now() + (Number(req.body?.hours) || 24) * 60 * 60 * 1000),
+              })
+            : await storage.bulkUpdateCoachAlerts(coachId, ids, {
+                type: "resolve",
+                resolution: typeof req.body?.resolution === "string" ? req.body.resolution : undefined,
+              });
+        res.json({ updated: updated.length, alerts: updated });
+      } catch (txErr: any) {
+        // Rollback already happened inside the transaction; surface a single
+        // error so the UI can show one toast instead of N partial-failure ones.
+        return res.status(409).json({ message: txErr?.message || "Bulk update failed" });
+      }
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
   app.post("/api/coach/alerts/scan", isAuthenticated, async (req, res) => {
     try {
       const coachId = getUserId(req);

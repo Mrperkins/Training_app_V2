@@ -5,6 +5,7 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { C, Ic, Label, Num, Dots, tint } from "@/lib/volt";
 import { COACH_TIERS } from "@shared/schema";
+import { CoachEmptyState } from "@/components/coach-empty-state";
 
 interface CoachAlert {
   id: number;
@@ -134,7 +135,17 @@ function buildAlertGroups(
     (a) => !a.resolved && (!a.snoozedUntil || new Date(a.snoozedUntil).getTime() < now),
   );
 
-  // Missed Sessions: clients with last workout 9+ days ago AND who have logged at least one workout
+  // Missed Sessions: tiered (Task #257) — yellow at 4-6d (Slipping), orange at
+  // 7-8d (At Risk), red at 9d+ (Churn Risk). Mirrors the server-side severity
+  // tiers in coach-alert-engine.ts so the chip and engine never disagree.
+  // We try to attach the live coach_alert id when one exists for that client
+  // so bulk snooze/resolve has something to act on; otherwise the row is a
+  // derived view-only signal (no alertId).
+  const missedAlertByClient = new Map<string, CoachAlert>();
+  for (const a of openAlerts) {
+    if (a.type !== "missed") continue;
+    if (!missedAlertByClient.has(a.clientUserId)) missedAlertByClient.set(a.clientUserId, a);
+  }
   const missed: AlertRow[] = [];
   // Never Started: clients with totalWorkouts === 0
   const never: AlertRow[] = [];
@@ -156,15 +167,19 @@ function buildAlertGroups(
       continue;
     }
     const since = daysSince(c.lastWorkout);
-    if (since >= 9 && since !== Infinity) {
-      const chip = since >= 13
-        ? { label: "Churn Risk", color: C.crimson }
-        : { label: "Watch", color: C.crimson };
+    if (since >= 4 && since !== Infinity) {
+      const chip =
+        since >= 9
+          ? { label: "Churn Risk", color: C.crimson }
+          : since >= 7
+          ? { label: "At Risk", color: C.orange }
+          : { label: "Slipping", color: C.amber };
+      const backing = missedAlertByClient.get(c.clientUserId);
       missed.push({
         rowKey: `missed:${c.clientUserId}`,
         clientUserId: c.clientUserId,
         clientName: name,
-        alertId: null,
+        alertId: backing?.id ?? null,
         riskChip: chip,
         subline: `${since}d since last workout`,
       });
@@ -350,6 +365,13 @@ export default function CoachCommandCenter() {
   const [selectedRows, setSelectedRows] = useState<Set<string>>(new Set());
   const [pendingRowAction, setPendingRowAction] = useState<string | null>(null);
   const [briefingOpen, setBriefingOpen] = useState(true);
+  // Tick once a minute so the "X min ago" briefing-freshness pill stays current
+  // without forcing a refetch.
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNowTick(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, []);
 
   // Derive groups + stats from real data
   const groups = useMemo(
@@ -548,61 +570,58 @@ export default function CoachCommandCenter() {
     }
   }
 
-  async function bulkSnooze() {
+  // Task #257: bulk snooze/resolve now goes through a single transactional
+  // endpoint. Either every backed alert is updated or none of them are, so the
+  // UI can show a single success/failure toast instead of N partial-failure
+  // toasts and a half-applied roster.
+  async function bulkAction(action: "snooze" | "resolve") {
     const rows = selectedRowsList();
     const backed = rows.filter((r) => r.alertId != null);
+    const ids = backed.map((r) => r.alertId as number);
+    const derived = rows.length - backed.length;
+    if (ids.length === 0) {
+      toast({
+        title: action === "snooze" ? "Nothing to snooze" : "Nothing to resolve",
+        description: "Selected rows are derived signals without underlying alerts.",
+        variant: "destructive",
+      });
+      return;
+    }
     setBulkBusy(true);
     try {
-      let snoozed = 0;
-      for (const r of backed) {
-        try {
-          await apiRequest("POST", `/api/coach/alerts/${r.alertId}/snooze`, { hours: 24 });
-          snoozed += 1;
-        } catch {
-          /* per-alert failure ignored — toast summary follows */
-        }
-      }
-      const derived = rows.length - backed.length;
-      const description =
-        derived > 0
-          ? `${snoozed} alerts snoozed · ${derived} derived row${derived === 1 ? "" : "s"} skipped (no underlying alert)`
-          : `${snoozed} alert${snoozed === 1 ? "" : "s"} snoozed for 24h`;
-      toast({ title: "Snooze complete", description });
+      const body: Record<string, unknown> = { alertIds: ids, action };
+      if (action === "snooze") body.hours = 24;
+      else body.resolution = "resolved";
+      const res = await apiRequest("POST", "/api/coach/alerts/bulk", body);
+      const json = (await res.json()) as { updated?: number };
+      const count = json.updated ?? ids.length;
+      const tail = derived > 0
+        ? ` · ${derived} derived row${derived === 1 ? "" : "s"} cleared from view`
+        : "";
+      toast({
+        title: action === "snooze" ? "Snooze complete" : "Resolved",
+        description:
+          action === "snooze"
+            ? `${count} alert${count === 1 ? "" : "s"} snoozed for 24h${tail}`
+            : `${count} alert${count === 1 ? "" : "s"} resolved${tail}`,
+      });
       setSelectedRows(new Set());
       queryClient.invalidateQueries({ queryKey: ["/api/coach/alerts"] });
       queryClient.invalidateQueries({ queryKey: ["/api/coach/clients"] });
+    } catch (err: any) {
+      // Transaction rolled back server-side — nothing changed, single toast.
+      toast({
+        title: action === "snooze" ? "Snooze failed" : "Resolve failed",
+        description: err?.message || "No changes were applied. Please try again.",
+        variant: "destructive",
+      });
     } finally {
       setBulkBusy(false);
     }
   }
 
-  async function bulkResolve() {
-    const rows = selectedRowsList();
-    const backed = rows.filter((r) => r.alertId != null);
-    setBulkBusy(true);
-    try {
-      let resolved = 0;
-      for (const r of backed) {
-        try {
-          await apiRequest("POST", `/api/coach/alerts/${r.alertId}/resolve`, { resolution: "resolved" });
-          resolved += 1;
-        } catch {
-          /* per-alert failure ignored — toast summary follows */
-        }
-      }
-      const derived = rows.length - backed.length;
-      const description =
-        derived > 0
-          ? `${resolved} alerts resolved · ${derived} derived row${derived === 1 ? "" : "s"} cleared from view`
-          : `${resolved} alert${resolved === 1 ? "" : "s"} resolved`;
-      toast({ title: "Resolved", description });
-      setSelectedRows(new Set());
-      queryClient.invalidateQueries({ queryKey: ["/api/coach/alerts"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/coach/clients"] });
-    } finally {
-      setBulkBusy(false);
-    }
-  }
+  const bulkSnooze = () => bulkAction("snooze");
+  const bulkResolve = () => bulkAction("resolve");
 
   // Quick actions
   const quickActions = [
@@ -638,6 +657,57 @@ export default function CoachCommandCenter() {
   ];
 
   const suggestions = (suggestionsQuery.data ?? []).slice(0, 5);
+
+  // Briefing freshness (Task #257). Three states:
+  //  • fresh — generated in the last 30 min, no newer client activity
+  //  • stale — either older than 30 min OR a client has logged a workout (or
+  //    a new alert has fired) since the briefing was generated
+  //  • unknown — no briefing yet (loading or first-fetch)
+  const briefingFreshness = useMemo(() => {
+    const generated = briefingQuery.data?.generatedAt
+      ? new Date(briefingQuery.data.generatedAt).getTime()
+      : null;
+    if (!generated || Number.isNaN(generated)) {
+      return { state: "unknown" as const, ageMin: null as number | null, reason: null as string | null };
+    }
+    const ageMs = Math.max(0, nowTick - generated);
+    const ageMin = Math.floor(ageMs / 60_000);
+
+    let newestActivity = 0;
+    for (const c of clientsQuery.data ?? []) {
+      if (!c.lastWorkout) continue;
+      const t = new Date(c.lastWorkout).getTime();
+      if (Number.isFinite(t) && t > newestActivity) newestActivity = t;
+    }
+    for (const a of alertsQuery.data ?? []) {
+      if (!a.createdAt) continue;
+      const t = new Date(a.createdAt).getTime();
+      if (Number.isFinite(t) && t > newestActivity) newestActivity = t;
+    }
+
+    const activitySinceBriefing = newestActivity > generated;
+    const olderThan30Min = ageMin >= 30;
+    const stale = activitySinceBriefing || olderThan30Min;
+    return {
+      state: stale ? ("stale" as const) : ("fresh" as const),
+      ageMin,
+      reason: activitySinceBriefing
+        ? "New client activity since briefing"
+        : olderThan30Min
+        ? "More than 30 min old"
+        : null,
+    };
+  }, [briefingQuery.data?.generatedAt, clientsQuery.data, alertsQuery.data, nowTick]);
+
+  function freshnessLabel(): string {
+    if (briefingFreshness.state === "unknown") return "—";
+    const m = briefingFreshness.ageMin ?? 0;
+    if (m < 1) return "just now";
+    if (m < 60) return `${m}m ago`;
+    const h = Math.floor(m / 60);
+    if (h < 24) return `${h}h ago`;
+    return `${Math.floor(h / 24)}d ago`;
+  }
 
   return (
     <div style={{ background: C.ink, minHeight: "100%" }}>
@@ -734,23 +804,86 @@ export default function CoachCommandCenter() {
                   sx={{ transition: "transform 0.2s", transform: briefingOpen ? "none" : "rotate(-90deg)" }}
                 />
               </button>
-              <button
-                type="button"
-                onClick={() => regenerateBriefing.mutate()}
-                disabled={regenerateBriefing.isPending}
-                data-testid="button-regenerate-briefing"
-                style={{
-                  background: "transparent",
-                  border: "none",
-                  cursor: "pointer",
-                  padding: 4,
-                  color: C.volt,
-                  opacity: regenerateBriefing.isPending ? 0.5 : 1,
-                }}
-                aria-label="Refresh briefing"
-              >
-                {regenerateBriefing.isPending ? <Dots size={5} /> : <Ic n="refresh" sz={13} col={C.volt} />}
-              </button>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                {briefingFreshness.state !== "unknown" && (
+                  <span
+                    data-testid="badge-briefing-freshness"
+                    title={briefingFreshness.reason ?? "Up to date"}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                      background:
+                        briefingFreshness.state === "stale" ? tint(C.amber, 13) : tint(C.emerald, 13),
+                      border: `1px solid ${tint(
+                        briefingFreshness.state === "stale" ? C.amber : C.emerald,
+                        28,
+                      )}`,
+                      color: briefingFreshness.state === "stale" ? C.amber : C.emerald,
+                      borderRadius: 999,
+                      padding: "2px 8px",
+                      fontFamily: "'DM Sans',sans-serif",
+                      fontWeight: 700,
+                      fontSize: 9,
+                      letterSpacing: "0.1em",
+                      textTransform: "uppercase",
+                      lineHeight: 1.2,
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 5,
+                        height: 5,
+                        borderRadius: 999,
+                        background: briefingFreshness.state === "stale" ? C.amber : C.emerald,
+                        boxShadow: `0 0 6px ${tint(
+                          briefingFreshness.state === "stale" ? C.amber : C.emerald,
+                          50,
+                        )}`,
+                      }}
+                    />
+                    {briefingFreshness.state === "stale" ? "Stale" : "Fresh"} · {freshnessLabel()}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => regenerateBriefing.mutate()}
+                  disabled={regenerateBriefing.isPending}
+                  data-testid="button-regenerate-briefing"
+                  title={
+                    briefingFreshness.state === "stale"
+                      ? `Refresh briefing — ${briefingFreshness.reason ?? "out of date"}`
+                      : "Refresh briefing"
+                  }
+                  style={{
+                    background:
+                      briefingFreshness.state === "stale" ? tint(C.amber, 13) : "transparent",
+                    border:
+                      briefingFreshness.state === "stale"
+                        ? `1px solid ${tint(C.amber, 38)}`
+                        : "none",
+                    borderRadius: briefingFreshness.state === "stale" ? 8 : 0,
+                    cursor: "pointer",
+                    padding: briefingFreshness.state === "stale" ? "4px 8px" : 4,
+                    color: briefingFreshness.state === "stale" ? C.amber : C.volt,
+                    opacity: regenerateBriefing.isPending ? 0.5 : 1,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
+                  }}
+                  aria-label="Refresh briefing"
+                >
+                  {regenerateBriefing.isPending ? (
+                    <Dots size={5} />
+                  ) : (
+                    <Ic
+                      n="refresh"
+                      sz={13}
+                      col={briefingFreshness.state === "stale" ? C.amber : C.volt}
+                    />
+                  )}
+                </button>
+              </div>
             </div>
             {briefingOpen && (
               <div
@@ -810,15 +943,14 @@ export default function CoachCommandCenter() {
               <Dots />
             </div>
           ) : totalRows === 0 ? (
-            <div
-              style={{ ...cardStyle, padding: 16, display: "flex", alignItems: "center", gap: 10 }}
-              data-testid="empty-alerts"
-            >
-              <Ic n="check" sz={14} col={C.emerald} />
-              <span style={{ color: C.t3, fontSize: 13, fontFamily: "'DM Sans',sans-serif" }}>
-                Roster is steady — no auto-regulation flags right now.
-              </span>
-            </div>
+            <CoachEmptyState
+              testId="empty-alerts"
+              icon="check"
+              iconColor={C.emerald}
+              title="Roster is steady"
+              description="No auto-regulation flags right now. We'll surface anything new the moment a client slips."
+              compact
+            />
           ) : (
             groups.map((g) => (
               <AlertGroupCard

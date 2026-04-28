@@ -7,6 +7,7 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { ArrowLeft, MessageCircle, Sparkles, Send, Megaphone } from "lucide-react";
 import { C, Ic, Label, Dots, tint } from "@/lib/volt";
+import { CoachEmptyState } from "@/components/coach-empty-state";
 
 interface Thread {
   id: number;
@@ -452,9 +453,14 @@ function Inbox({
           {threadsQ.isLoading ? (
             [1, 2].map(i => <Skeleton key={i} className="h-16 w-full rounded-lg" />)
           ) : (threadsQ.data?.length ?? 0) === 0 ? (
-            <p style={{ fontSize: 12, color: C.t4, padding: "12px 0", textAlign: "center" }}>
-              No conversations yet.
-            </p>
+            <CoachEmptyState
+              testId="card-inbox-empty"
+              icon="menu"
+              iconColor={C.t4}
+              title="No conversations yet"
+              description="Send your coach a message above to start a thread."
+              compact
+            />
           ) : (
             threadsQ.data!.map(t => {
               const isUnread = t.status === "open";

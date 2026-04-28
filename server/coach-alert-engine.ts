@@ -14,12 +14,16 @@ async function ruleMissedSessions(clientUserId: string): Promise<RuleResult | nu
   const lastTs = last?.completedAt ? new Date(last.completedAt).getTime() : 0;
   const daysSince = lastTs ? Math.floor((now - lastTs) / DAY_MS) : 999;
   if (daysSince >= 4) {
+    // Tiered severity (Task #257): yellow at 4-6d, orange at 7-8d, red at 9d+.
+    // Mirrored visually in the coach command center risk chip + roster card.
+    const severity: "low" | "medium" | "high" =
+      daysSince >= 9 ? "high" : daysSince >= 7 ? "medium" : "low";
     return {
       type: "missed",
-      severity: daysSince >= 7 ? "high" : "medium",
+      severity,
       message: `No completed sessions in ${daysSince === 999 ? "the last 30+" : daysSince} days`,
       suggestedAction: "Send a check-in message and confirm scheduling",
-      payload: { daysSince },
+      payload: { daysSince, tier: severity },
       resolved: false,
     };
   }
