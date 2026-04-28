@@ -1359,6 +1359,16 @@ export async function registerRoutes(
   });
 
   app.get("/api/program-workouts/:id/exercises", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    // Task #299 — forced-rest gate on the SERVE path. Returning the
+    // exercise list during a forced-rest window would let the workout
+    // screen render and effectively coach the athlete through a session
+    // the substrate is meant to block. 423 Locked carries the structured
+    // payload (`code`, `restedUntil`) so the UI can deterministically
+    // route to the rest banner instead of the workout view. The dashboard
+    // also reads /api/state-machine/me, so the banner is shown regardless
+    // of whether the athlete first hits this route.
+    if (!(await assertNotInForcedRest(userId, res))) return;
     const exercises = await storage.getProgramExercises(Number(req.params.id));
     // Task #276 — Athlete-side automatic Low-EA volume cap. When the
     // requesting user is on the Recomp pathway and their latest EA
@@ -1371,7 +1381,6 @@ export async function registerRoutes(
     // helper returns null and we pass through unchanged). Endpoint is
     // gated by isAuthenticated so we always have a user context to
     // evaluate against.
-    const userId = getUserId(req);
     const cap = await getActiveLowEaCapForUser(userId);
     if (cap) {
       const capped = exercises.map((e) => ({ ...e, sets: applyLowEaCapToSets(e.sets ?? 0, cap) }));
@@ -1466,20 +1475,58 @@ export async function registerRoutes(
     res.json(logs);
   });
 
+  // Task #299 — forced-rest gate. The pain-rule trigger (≥6/10) sets
+  // user_profiles.forced_rest_until = now+48h. This helper is the hard
+  // server-side enforcement point: any workout-execution path consults
+  // it and is hard-blocked while the window is open. The substrate-level
+  // requirement is "force 2-day rest" — without this gate, the column is
+  // observational only and athletes can still serve / log sessions.
+  // Returns true when free to proceed; otherwise sends a 423 Locked
+  // payload (chosen over 403 because it semantically describes a
+  // temporary lock with a known expiry, and the UI can deterministically
+  // render the rest banner from `restedUntil`) and returns false.
+  // Pathway-agnostic on purpose: rehab, wedding, postpartum, recomp all
+  // funnel through the same column.
+  async function assertNotInForcedRest(userId: string, res: any): Promise<boolean> {
+    if (!userId) return true;
+    const profile = await storage.getUserProfile(userId);
+    if (!profile?.forcedRestUntil) return true;
+    const until = new Date(profile.forcedRestUntil);
+    if (!Number.isFinite(until.getTime()) || until.getTime() <= Date.now()) return true;
+    res.status(423).json({
+      code: "forced_rest",
+      message:
+        "Forced rest period active — a pain check-in of 6/10 or higher triggered a 48-hour training block. The pathway will resume automatically once the window expires.",
+      restedUntil: until.toISOString(),
+    });
+    return false;
+  }
+
   app.post("/api/workout-logs", isAuthenticated, async (req, res) => {
     const parsed = insertWorkoutLogSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    // Task #299 — derive owner once: needed both for the forced-rest gate
+    // (below) and the post-create state-machine evaluation. Owner is the
+    // log's userId for freeform sessions, or the linked user_program owner
+    // for program-linked sessions.
+    const ownerId =
+      parsed.data.userId
+      ?? (parsed.data.userProgramId
+        ? (await storage.getUserProgram(parsed.data.userProgramId))?.userId
+        : null)
+      ?? null;
+    // Hard enforcement: if the athlete is inside a forced-rest window, the
+    // server refuses to create the log no matter which UI surface attempted
+    // it. Closes the gap where `forced_rest_until` was set but never
+    // consulted by the workout-execution path.
+    if (ownerId && !(await assertNotInForcedRest(ownerId, res))) return;
     const created = await storage.createWorkoutLog(parsed.data);
-    // Task #299 — fire-and-forget state-machine evaluation. Re-evaluates the
-    // athlete's active sub-program after every logged workout so anchor-date
-    // pathways (wedding peak roll-over), mesocycle completion, and pain-rule
-    // signals route into transitions without waiting for the daily sweep.
+    // Fire-and-forget state-machine evaluation. Re-evaluates the athlete's
+    // active sub-program after every logged workout so anchor-date pathways
+    // (wedding peak roll-over), mesocycle completion, and pain-rule signals
+    // route into transitions without waiting for the daily sweep.
     try {
       const { scheduleEvaluation } = await import("./state-machine/scheduler");
-      const ownerId = parsed.data.userId
-        ?? (parsed.data.userProgramId
-          ? (await storage.getUserProgram(parsed.data.userProgramId))?.userId
-          : null);
       if (ownerId) scheduleEvaluation(ownerId);
     } catch (err) { console.error("[state-machine] schedule on workout-log failed:", err); }
     res.json(created);
