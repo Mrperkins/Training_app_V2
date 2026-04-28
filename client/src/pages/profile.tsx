@@ -2171,7 +2171,14 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
           </button>
         );
 
-        const completedAssessments = Array.isArray(assessmentsList) ? assessmentsList.length : 0;
+        const ASSESSMENT_TYPES = ["parq_plus", "nasm_opt", "fms", "y_balance", "rom", "adaptive"];
+        const completedAssessments = Array.isArray(assessmentsList)
+          ? new Set(
+              assessmentsList
+                .filter((a) => ASSESSMENT_TYPES.includes(a.assessmentType))
+                .map((a) => a.assessmentType),
+            ).size
+          : 0;
         const assessmentBadge = (
           <span
             data-testid="badge-assessments-ai"

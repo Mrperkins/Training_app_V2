@@ -1,11 +1,3 @@
-// VOLT Self Assessment hub — task #243.
-// Six screens (PAR-Q+, NASM OPT, FMS, Y-Balance, ROM, Adaptive) plus a hub
-// view styled in the VOLT design system. AI-vision flows reuse the shared
-// MediaPipe pose engine; manual flows let the athlete capture their own
-// numbers. Every save records an explicit disclaimer acknowledgment and may
-// surface a pathway-recommendation modal that the user must confirm before
-// the profile changes.
-
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -15,9 +7,6 @@ import { C, Ic, tint } from "@/lib/volt";
 import { usePoseEngine, drawSkeleton, angleDeg, type Landmarks33 } from "@/lib/pose-engine";
 import { PATHWAYS, type PathwayKey } from "@shared/pathways";
 
-// ──────────────────────────────────────────────────────────────────────────────
-// Types & metadata
-// ──────────────────────────────────────────────────────────────────────────────
 
 type AssessmentType = "parq_plus" | "nasm_opt" | "fms" | "y_balance" | "rom" | "adaptive";
 
@@ -188,9 +177,6 @@ const ASSESSMENT_BY_TYPE: Record<AssessmentType, AssessmentMeta> = ASSESSMENTS.r
   {} as Record<AssessmentType, AssessmentMeta>,
 );
 
-// ──────────────────────────────────────────────────────────────────────────────
-// Shared low-level UI atoms (kept local, all VOLT tokens)
-// ──────────────────────────────────────────────────────────────────────────────
 
 function Eyebrow({ children, color = C.t4, style }: { children: ReactNode; color?: string; style?: React.CSSProperties }) {
   return (
@@ -308,9 +294,6 @@ function formatRelative(iso: string | null | undefined): string {
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-// ──────────────────────────────────────────────────────────────────────────────
-// Hero banner used inside every assessment screen
-// ──────────────────────────────────────────────────────────────────────────────
 
 function AssessmentHero({
   meta, step, totalSteps, mode, onBack,
@@ -376,9 +359,6 @@ function AssessmentHero({
   );
 }
 
-// ──────────────────────────────────────────────────────────────────────────────
-// Save mutation hook used by every screen
-// ──────────────────────────────────────────────────────────────────────────────
 
 function useSaveAssessment(onDone: (resp: ClinicalAssessment) => void) {
   const { toast } = useToast();
@@ -412,9 +392,6 @@ function useSaveAssessment(onDone: (resp: ClinicalAssessment) => void) {
   });
 }
 
-// ──────────────────────────────────────────────────────────────────────────────
-// Pathway recommendation engine — purely client-side from assessment results
-// ──────────────────────────────────────────────────────────────────────────────
 
 function recommendPathway(args: {
   parq?: ClinicalAssessment;
@@ -425,40 +402,22 @@ function recommendPathway(args: {
   adaptive?: ClinicalAssessment;
   current?: PathwayKey | null;
 }): { pathway: PathwayKey; reason: string } | null {
-  const { parq, fms, yBalance, rom, current } = args;
+  const { parq, fms, current } = args;
+  if (current === "rehab" || current === "postpartum") return null;
   if (parq?.hasDisqualifier) {
     return { pathway: "rehab", reason: "Your PAR-Q+ surfaced one or more medical risk flags. The Rehab pathway adds a clearance gate and conservative loading." };
   }
   if (fms) {
     const fmsResult = fms.resultJson as FmsResult;
     const scores = fmsResult.scores ?? {};
-    const pain = fmsResult.pain ?? {};
     const anyZero = Object.values(scores).some((v) => v === 0);
-    const anyPain = Object.values(pain).some((v) => v === true);
-    if (anyZero || anyPain) {
-      return { pathway: "rehab", reason: "Your FMS shows a 0-score or pain on a movement pattern. The Rehab pathway prioritizes corrective exercise before adding load." };
+    if (anyZero) {
+      return { pathway: "rehab", reason: "Your FMS shows a 0-score on a movement pattern. The Rehab pathway prioritizes corrective exercise before adding load." };
     }
   }
-  if (yBalance) {
-    const yResult = yBalance.resultJson as YBalanceResult;
-    const asym = yResult.asymmetryCm;
-    if (typeof asym === "number" && asym > 4) {
-      return { pathway: "rehab", reason: `Your Y-Balance shows ${asym.toFixed(1)} cm of left-right asymmetry, which exceeds the 4 cm injury-risk threshold. The Rehab pathway adds unilateral corrective work.` };
-    }
-  }
-  if (rom) {
-    const flags = Array.isArray(rom.contraindications) ? rom.contraindications : [];
-    if (flags.length >= 3) {
-      return { pathway: "rehab", reason: `Your ROM screen flagged ${flags.length} joints as below-norm. The Rehab pathway emphasizes mobility before loaded movement.` };
-    }
-  }
-  if (current === "rehab" || current === "postpartum") return null;
   return null;
 }
 
-// ──────────────────────────────────────────────────────────────────────────────
-// Pathway recommendation modal
-// ──────────────────────────────────────────────────────────────────────────────
 
 function PathwayModal({
   rec, currentPathway, onClose,
@@ -558,9 +517,6 @@ function PathwayModal({
   );
 }
 
-// ──────────────────────────────────────────────────────────────────────────────
-// AI Vision shell — owns the camera/canvas/scan progress and emits a result.
-// ──────────────────────────────────────────────────────────────────────────────
 
 function AiVisionScan({
   color, instructions, scanSeconds = 8, countdownSeconds = 3, instructionSteps,
@@ -829,7 +785,6 @@ function AiVisionScan({
   );
 }
 
-// Average a sequence of poses; useful for stable-pose heuristics.
 function averagePose(samples: Landmarks33[]): Landmarks33 | null {
   if (samples.length === 0) return null;
   const len = samples[0].length;
@@ -845,9 +800,6 @@ function averagePose(samples: Landmarks33[]): Landmarks33 | null {
   return out;
 }
 
-// ──────────────────────────────────────────────────────────────────────────────
-// PAR-Q+ screen
-// ──────────────────────────────────────────────────────────────────────────────
 
 const PARQ_QUESTIONS: { id: string; q: string }[] = [
   { id: "heartCondition", q: "Has a doctor ever said you have a heart condition or that you should only do physical activity recommended by a doctor?" },
@@ -1009,9 +961,6 @@ function PARQScreen({ existing, current, onSaved, onBack }: {
   );
 }
 
-// ──────────────────────────────────────────────────────────────────────────────
-// NASM OPT Postural screen — AI vision (front view) + manual override
-// ──────────────────────────────────────────────────────────────────────────────
 
 const NASM_CHECKS: { id: string; label: string; tag: string }[] = [
   { id: "feetTurnOut", label: "Feet turn out", tag: "feet-turn-out" },
@@ -1306,9 +1255,6 @@ function ModeChooser({ meta, onChoose }: { meta: AssessmentMeta; onChoose: (mode
   );
 }
 
-// ──────────────────────────────────────────────────────────────────────────────
-// FMS screen — 7 patterns scored 0-3, AI for Deep Squat, manual otherwise
-// ──────────────────────────────────────────────────────────────────────────────
 
 const FMS_PATTERN_DEFS: { id: FmsPattern; label: string; instruction: string }[] = [
   { id: "deepSquat", label: "Deep Squat", instruction: "Stand with feet shoulder-width, hold hands overhead, squat as low as possible" },
@@ -1323,10 +1269,6 @@ const FMS_PATTERNS = FMS_PATTERN_DEFS.map((d) => d.id) as FmsPattern[];
 
 interface FmsAiResult { score: number; confidence: number }
 
-// Per-pattern heuristic scoring from the segment of samples for that pattern.
-// All heuristics are conservative; confidence reflects how reliable a single
-// front-camera estimate can be for that pattern (some patterns require
-// side/top views and are flagged with low confidence so the user overrides).
 function fmsAiFromSamples(pattern: FmsPattern, samples: Landmarks33[]): FmsAiResult {
   if (samples.length < 4) return { score: 0, confidence: 0.1 };
   switch (pattern) {
@@ -1647,9 +1589,6 @@ function FMSScreen({ existing, current, onSaved, onBack }: {
   );
 }
 
-// ──────────────────────────────────────────────────────────────────────────────
-// Y-Balance screen — left/right reach in cm, composite + asymmetry
-// ──────────────────────────────────────────────────────────────────────────────
 
 const YB_DIRS = [
   { id: "anterior", label: "Anterior" },
@@ -1670,11 +1609,6 @@ const YB_SCAN_STEPS: { side: YbSide; dir: YbDirId; label: string; instruction: s
 
 interface YbAiReach { cm: number; confidence: number }
 
-// Per-direction reach heuristic — measures the peak displacement of the
-// reaching ankle from the support hip across the segment, expressed in cm
-// using the user-provided limb length as a body-frame scale (so we don't need
-// physical calibration). Confidence reflects whether enough samples saw the
-// reaching foot away from the support stance.
 function ybReachFromSamples(
   side: YbSide,
   dir: YbDirId,
@@ -1955,9 +1889,6 @@ function YBalanceScreen({ existing, current, onSaved, onBack }: {
   );
 }
 
-// ──────────────────────────────────────────────────────────────────────────────
-// ROM screen — 8 joints (4 bilateral) in degrees + clinical norms
-// ──────────────────────────────────────────────────────────────────────────────
 
 const ROM_JOINTS: { id: string; label: string; norm: number }[] = [
   { id: "shoulderFlexL", label: "Shoulder flexion · Left", norm: 180 },
@@ -2107,9 +2038,6 @@ function ROMScreen({ existing, current, onSaved, onBack }: {
   );
 }
 
-// ──────────────────────────────────────────────────────────────────────────────
-// Adaptive screen — manual classification + accommodations
-// ──────────────────────────────────────────────────────────────────────────────
 
 const ADAPTIVE_OPTIONS = [
   { id: "none", label: "None / not applicable" },
@@ -2225,9 +2153,6 @@ function AdaptiveScreen({ existing, current, onSaved, onBack }: {
   );
 }
 
-// ──────────────────────────────────────────────────────────────────────────────
-// Hub view
-// ──────────────────────────────────────────────────────────────────────────────
 
 function CompletionRing({ done, total, size = 96 }: { done: number; total: number; size?: number }) {
   const stroke = 6;
@@ -2461,9 +2386,6 @@ function HubView({
   );
 }
 
-// ──────────────────────────────────────────────────────────────────────────────
-// Page entry
-// ──────────────────────────────────────────────────────────────────────────────
 
 export default function AssessmentsPage() {
   const [, setLocation] = useLocation();
