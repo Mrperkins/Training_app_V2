@@ -170,6 +170,11 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
   const [weddingEventDate, setWeddingEventDate] = useState<string>(
     existingProfile?.weddingEventDate ?? "",
   );
+  // Task #300 — Intrapartum (prenatal) due date (EDD, YYYY-MM-DD). Drives
+  // the trimester trigger and only forwarded when pathway === intrapartum.
+  const [dueDate, setDueDate] = useState<string>(
+    (existingProfile as { dueDate?: string | null })?.dueDate ?? "",
+  );
 
   // Enhanced goal state
   const [goalSliders, setGoalSliders] = useState<GoalSlidersValue>({
@@ -355,6 +360,10 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
       weddingEventDate: pathway === "wedding" && weddingEventDate
         ? weddingEventDate
         : null,
+      // Task #300 — Only forward the EDD when the intrapartum pathway is
+      // selected. Switching pathways nulls it so we don't accidentally
+      // route a non-pregnant athlete through the trimester trigger.
+      dueDate: pathway === "intrapartum" && dueDate ? dueDate : null,
     });
   };
 
@@ -625,6 +634,45 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
                 >
                   {isBreastfeeding ? "Yes" : "No"}
                 </button>
+              </div>
+            </div>
+          )}
+          {/* Task #300 — Intrapartum (prenatal) onboarding card. The
+              trimester trigger reads dueDate to route the athlete between
+              T1 base, T2/T3 modifications, and the pelvic biomechanics
+              block in the last 4 weeks. */}
+          {pathway === "intrapartum" && (
+            <div
+              className="space-y-3"
+              style={{
+                background: C.ink2,
+                border: `1px solid ${C.seam}`,
+                borderLeft: `2px solid ${PATHWAYS.intrapartum?.color ?? C.volt}`,
+                padding: 16,
+              }}
+              data-testid="card-intrapartum-onboarding"
+            >
+              <VLabel>Pregnancy Details</VLabel>
+              <p className="text-xs text-muted-foreground">
+                We use your due date to stage trimester-specific
+                modifications — supine position changes, balance work,
+                and a final pelvic biomechanics block in the last 4
+                weeks. Your coach will see ACOG screening prompts before
+                each phase auto-progresses.
+              </p>
+              <div className="space-y-2">
+                <label className="text-xs font-medium" htmlFor="input-due-date">
+                  Estimated due date (EDD)
+                </label>
+                <input
+                  id="input-due-date"
+                  type="date"
+                  value={dueDate}
+                  onChange={(e) => setDueDate(e.target.value)}
+                  min={new Date().toISOString().slice(0, 10)}
+                  className="w-full bg-background border border-border rounded px-3 py-2 text-sm"
+                  data-testid="input-due-date"
+                />
               </div>
             </div>
           )}

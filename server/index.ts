@@ -2,15 +2,15 @@ import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
-// Task #299 — Static import so the bundled wedding pathway graph is
+// Task #299 + #300 — Static import so all seven pathway graphs are
 // registered at module evaluation, BEFORE any route or scheduler can
-// invoke evaluateUser(). With the previous async import inside the
-// listen callback, very early requests (or the boot-time scheduler
-// kick-off) could briefly hit getPathwayGraph() before pathway-default
-// finished registering, falling back to the default graph behavior.
-// Importing for side effect only — registration happens at top-level
-// in pathway-default.ts.
-import "./state-machine/pathway-default";
+// invoke evaluateUser(). With an async import inside the listen
+// callback, very early requests (or the boot-time scheduler kick-off)
+// could briefly hit getPathwayGraph() before the registry was
+// populated, falling back to the default graph behavior. Importing for
+// side effect only — registration happens at top-level in each pathway
+// file under server/state-machine/pathways/*.
+import "./state-machine/pathways";
 
 const app = express();
 const httpServer = createServer(app);

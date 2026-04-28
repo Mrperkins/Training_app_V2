@@ -4,6 +4,7 @@ export type PathwayKey =
   | "recomp"
   | "rehab"
   | "wedding"
+  | "intrapartum"
   | "postpartum";
 
 export interface PathwayDefinition {
@@ -80,6 +81,24 @@ export const PATHWAYS: Record<PathwayKey, PathwayDefinition> = {
     contraindications: [],
     redFlags: [],
   },
+  intrapartum: {
+    key: "intrapartum",
+    label: "Intrapartum (Prenatal)",
+    color: "#FFB347",
+    tagline: "ACOG-aligned prenatal training, week-by-week.",
+    description: "Trimester-aware programming with supine and balance lockouts after week 16, plus pelvic biomechanics work for delivery prep.",
+    idealFor: "Pregnant athletes cleared by their care provider to continue training.",
+    badge: "Clinical",
+    clinical: true,
+    contraindications: [
+      "supine after 16 weeks",
+      "high-impact jumping",
+      "extreme balance",
+      "valsalva",
+      "loaded spinal flexion",
+    ],
+    redFlags: ["bleeding", "leaking fluid", "contractions", "dizziness", "calf pain"],
+  },
   postpartum: {
     key: "postpartum",
     label: "Postpartum",
@@ -104,6 +123,7 @@ export const PATHWAY_KEYS: PathwayKey[] = [
   "recomp",
   "rehab",
   "wedding",
+  "intrapartum",
   "postpartum",
 ];
 

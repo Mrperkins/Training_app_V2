@@ -8,6 +8,7 @@ import { PATHWAYS, type PathwayKey, ADAPTED_SESSION_LABELS, type AdaptedSessionT
 import { Silhouette, muscleToSilhouette } from "@/components/dashboard/silhouette";
 import { Ring } from "@/components/dashboard/ring";
 import { ExerciseSwapDialog } from "@/components/exercise-swap-dialog";
+import { SubProgramCard } from "@/components/sub-program-card";
 // Task #270 — Cycle phase chip (renders only when athlete has opted in).
 import { DashboardCyclePhaseChip } from "@/components/cycle-tracking-card";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -279,7 +280,17 @@ export default function Dashboard() {
     experienceTier: "novice" | "intermediate" | "advanced" | null;
     activeSubProgramKey: string | null;
     activeSubProgramLabel: string | null;
+    // Task #300 — rich UI metadata embedded in /me response.
+    activeSubProgramRationale: string | null;
+    activeSubProgramLockedExercises: string[];
+    activeSubProgramIntensityBand: string | null;
+    activeSubProgramVolumeBand: string | null;
+    activeSubProgramGates: string[];
+    activeSubProgramTags: string[];
     subProgramStartedAt: string | null;
+    subProgramTrigger: string | null;
+    coachOverrideSubProgramKey: string | null;
+    coachBlockedTransitions: boolean;
     forcedRestUntil: string | null;
   }>({ queryKey: ["/api/state-machine/me"] });
 
@@ -985,35 +996,14 @@ export default function Dashboard() {
           </div>
         )}
 
-        {/* Task #299 — Active sub-program chip. Renders for every active
-            key, including "base", so the athlete always sees where the
-            engine has placed them in the pathway (parity with the
-            "always visible sub-program" requirement — no phantom gaps
-            when the pathway happens to be in its default block). Sits
-            above the existing pathway band as a tighter "where in
-            the pathway am I right now" hint. */}
+        {/* Task #299 + #300 — Active sub-program card. Replaces the
+            slim chip with a richer card carrying the rationale, intensity
+            / volume bands, locked-out exercises, and the last engine
+            transition. Renders for every active key (including "base")
+            so the athlete always knows where the engine has placed them. */}
         {stateMachine?.activeSubProgramKey && (
-          <div
-            data-testid="chip-active-sub-program"
-            style={{
-              margin: "12px 20px 0",
-              display: "inline-flex",
-              alignSelf: "flex-start",
-              alignItems: "center",
-              gap: 8,
-              background: "rgba(0,0,0,.55)",
-              border: `1px solid ${V.border}`,
-              borderRadius: 999,
-              padding: "5px 10px",
-              fontSize: 11,
-              color: V.muted,
-            }}
-          >
-            <span style={{ width: 6, height: 6, borderRadius: 3, background: V.volt }} />
-            <span style={{ color: V.muted, fontWeight: 600 }}>Active block:</span>
-            <span style={{ color: V.white, fontWeight: 800, letterSpacing: 0.3 }}>
-              {stateMachine.activeSubProgramLabel ?? stateMachine.activeSubProgramKey}
-            </span>
+          <div style={{ margin: "12px 20px 0" }}>
+            <SubProgramCard snapshot={stateMachine} />
           </div>
         )}
 

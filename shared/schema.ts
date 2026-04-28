@@ -452,6 +452,18 @@ export const userProfiles = pgTable("user_profiles", {
   // automatically rebases the whole timeline. Null on every non-Wedding
   // pathway and on Wedding athletes who haven't yet entered their date.
   weddingEventDate: text("wedding_event_date"),
+  // Task #300 — Intrapartum pathway anchor date (YYYY-MM-DD estimated due
+  // date, EDD). Drives the trimester transition trigger that moves athletes
+  // through the three intrapartum sub-programs as the pregnancy progresses
+  // (T1 < 14 wks gestational, T2/T3 14+ wks, Pelvic Biomechanics 36+ wks).
+  // Gestational age = 40 - weeksUntilDue. Null on every non-Intrapartum
+  // pathway and on prenatal athletes who haven't entered their EDD.
+  dueDate: text("due_date"),
+  // Task #300 — Optional surgery / event date (YYYY-MM-DD) for Rehab
+  // sub-pathways that need post-op week tracking (e.g. Rotator Cuff ERAS
+  // phase progression). Coach-entered. Phase math is computed at read
+  // time from this anchor + today.
+  surgeryDate: text("surgery_date"),
   // Task #299 — Dynamic programming state machine substrate.
   //   • yearsTraining       — athlete training-age in years (decimal allowed,
   //                           e.g. 0.5 = six months). The classifier in
@@ -1233,12 +1245,18 @@ export const domingFlags = pgTable("doming_flags", {
   regressedToExerciseId: integer("regressed_to_exercise_id").references(() => exercises.id),
   regressedToExerciseName: text("regressed_to_exercise_name"),
   notes: text("notes"),
+  // Task #300 — distinguishes vision-detected (MediaPipe trunk-curvature)
+  // from athlete self-report. Defaults to "self_report" so existing rows
+  // are preserved. The state-machine `domingDetected` trigger fires on
+  // both, but the coach feed uses this to colour-code the timeline.
+  source: text("source").default("self_report"),
   recordedAt: timestamp("recorded_at").defaultNow(),
 });
 export const insertDomingFlagSchema = createInsertSchema(domingFlags)
   .omit({ id: true, recordedAt: true })
   .extend({
     action: z.enum(["regressed", "acknowledged"]),
+    source: z.enum(["self_report", "vision"]).optional(),
   });
 export type DomingFlag = typeof domingFlags.$inferSelect;
 export type InsertDomingFlag = z.infer<typeof insertDomingFlagSchema>;

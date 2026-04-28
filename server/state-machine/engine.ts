@@ -1030,11 +1030,26 @@ export async function getStateMachineSnapshot(userId: string) {
   const sub = program?.activeSubProgramKey
     ? findSubProgram(profile?.pathway, program.activeSubProgramKey)
     : null;
+  // Task #300 — pull rich UI metadata (rationale, locked exercises,
+  // intensity / volume bands, gate hints, tags) from the shared registry
+  // so the dashboard sub-program card renders without an extra round-trip.
+  // Lazy-import keeps server startup graph free of the shared pathways
+  // import surface.
+  const { SUB_PROGRAM_METADATA } = await import("@shared/sub-programs");
+  const meta = program?.activeSubProgramKey
+    ? SUB_PROGRAM_METADATA[program.activeSubProgramKey] ?? null
+    : null;
   return {
     experienceTier: profile?.experienceTier ?? null,
     pathway: profile?.pathway ?? null,
     activeSubProgramKey: program?.activeSubProgramKey ?? null,
-    activeSubProgramLabel: sub?.label ?? null,
+    activeSubProgramLabel: meta?.label ?? sub?.label ?? null,
+    activeSubProgramRationale: meta?.rationale ?? null,
+    activeSubProgramLockedExercises: meta?.lockedExercises ?? [],
+    activeSubProgramIntensityBand: meta?.intensityBand ?? null,
+    activeSubProgramVolumeBand: meta?.volumeBand ?? null,
+    activeSubProgramGates: meta?.gates ?? [],
+    activeSubProgramTags: meta?.tags ?? [],
     subProgramStartedAt: program?.subProgramStartedAt ?? null,
     subProgramTrigger: program?.subProgramTrigger ?? null,
     coachOverrideSubProgramKey: program?.coachOverrideSubProgramKey ?? null,

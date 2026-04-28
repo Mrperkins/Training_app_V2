@@ -654,6 +654,22 @@ export async function registerRoutes(
     console.error("[migration] task #299 state-machine FAILED:", msg);
   }
 
+  // Task #300 — Intrapartum (prenatal) anchor-date column + Rehab post-op
+  // surgery date column. Both feed pathway-specific triggers (trimester
+  // transitions for Intrapartum; post-op week phase progression for the
+  // Rotator Cuff ERAS rehab sub-program). Idempotent ALTER.
+  try {
+    await db.execute(sql`
+      ALTER TABLE user_profiles
+        ADD COLUMN IF NOT EXISTS due_date text,
+        ADD COLUMN IF NOT EXISTS surgery_date text
+    `);
+    console.log("[migration] task #300: user_profiles.due_date + surgery_date columns ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] task #300 due_date/surgery_date FAILED:", msg);
+  }
+
   // Task #279 — Postpartum lactation capture + DRA doming flag log.
   // Idempotent ALTER + CREATE; we avoid `npm run db:push` because it prompts
   // interactively on the existing biometrics table.
@@ -708,6 +724,20 @@ export async function registerRoutes(
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("[migration] task #279 FAILED:", msg);
+  }
+
+  // Task #300 — doming_flags.source so vision-detected (MediaPipe) reports
+  // can be distinguished from athlete self-reports on the coach feed.
+  // MUST run AFTER Task #279 creates the doming_flags table on a fresh DB.
+  try {
+    await db.execute(sql`
+      ALTER TABLE doming_flags
+        ADD COLUMN IF NOT EXISTS source text DEFAULT 'self_report'
+    `);
+    console.log("[migration] task #300: doming_flags.source column ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] task #300 doming_flags.source FAILED:", msg);
   }
 
   // Task #271 — Cardiometabolic safety flags on user_profiles. Drives the
@@ -6550,6 +6580,10 @@ Use evidence-based exercise selection. Include compound movements first, then is
     exerciseId: z.number().int().positive().nullable().optional(),
     exerciseName: z.string().min(1).max(200),
     notes: z.string().max(2000).optional(),
+    // Task #300 — vision-detected reports come from the client-side
+    // MediaPipe trunk-curvature detector. Default to self_report when
+    // omitted so legacy callers keep working.
+    source: z.enum(["self_report", "vision"]).optional(),
   });
   app.post("/api/postpartum/doming-flag", isAuthenticated, async (req, res) => {
     try {
@@ -6605,7 +6639,18 @@ Use evidence-based exercise selection. Include compound movements first, then is
         regressedToExerciseId,
         regressedToExerciseName: regression?.regressionName ?? null,
         notes: notes ?? null,
+        source: parsed.data.source ?? "self_report",
       });
+      // Task #300 — kick the state machine so a doming flag immediately
+      // shows up in the engine's transition feed (and regresses Phase 2 →
+      // Phase 1 if applicable). Best-effort; we don't want a transient
+      // engine error to fail the user's flag write.
+      try {
+        const { evaluateUser } = await import("./state-machine/engine");
+        await evaluateUser(userId);
+      } catch (engineErr: unknown) {
+        console.warn("[doming-flag] state-machine evaluate failed:", (engineErr as Error)?.message);
+      }
       res.json({
         ok: true,
         flag,
@@ -6635,6 +6680,22 @@ Use evidence-based exercise selection. Include compound movements first, then is
       res.json({ enabled, pathway: profile?.pathway ?? null });
     } catch (e: any) {
       res.status(500).json({ message: e?.message || "Failed to load doming candidate state" });
+    }
+  });
+
+  // Task #300 — Coach-side read of the state-machine snapshot for one of
+  // their clients. Mirrors the athlete-side /api/state-machine/me payload
+  // exactly so the coach client-detail page can re-use the same shape.
+  // Roster-guarded — coach can only read clients on their roster.
+  app.get("/api/coach/clients/:clientId/state-machine", isAuthenticated, async (req, res) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const coachId = await authorizeCoachForClient(req, res, clientId);
+      if (!coachId) return;
+      const { getStateMachineSnapshot } = await import("./state-machine/engine");
+      res.json(await getStateMachineSnapshot(clientId));
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to load state-machine snapshot" });
     }
   });
 

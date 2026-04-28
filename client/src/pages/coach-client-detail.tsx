@@ -706,6 +706,126 @@ function WorkoutBreakdownPanel({ workoutLogId, clientId }: { workoutLogId: numbe
 
 const EMPTY_EXERCISE: CustomExercise = { name: "", sets: 3, reps: "8-10", rpe: 7 };
 
+// Task #300 — Coach-side state-machine snapshot for the active client.
+// Reads the same /api/state-machine/me payload the athlete dashboard uses
+// (server resolves user from cookie); coach views need to call a coach-
+// scoped version that takes a clientId. We use the dedicated
+// /api/coach/clients/:clientId/state-machine endpoint here so a coach can
+// see what the engine has decided WITHOUT impersonating the athlete.
+interface CoachClientStateMachineSnapshot {
+  activeSubProgramKey: string | null;
+  activeSubProgramLabel: string | null;
+  activeSubProgramRationale: string | null;
+  activeSubProgramLockedExercises: string[];
+  activeSubProgramIntensityBand: string | null;
+  activeSubProgramVolumeBand: string | null;
+  activeSubProgramGates: string[];
+  activeSubProgramTags: string[];
+  subProgramTrigger: string | null;
+  coachOverrideSubProgramKey: string | null;
+  coachBlockedTransitions: boolean;
+}
+
+function CoachClientSubProgramBlock({ clientId }: { clientId: string }) {
+  const { data, isLoading } = useQuery<CoachClientStateMachineSnapshot | null>({
+    queryKey: ["/api/coach/clients", clientId, "state-machine"],
+    queryFn: async () => {
+      const res = await fetch(`/api/coach/clients/${clientId}/state-machine`, { credentials: "include" });
+      if (!res.ok) return null;
+      return res.json();
+    },
+  });
+  if (isLoading) {
+    return (
+      <div
+        className="text-[11px] text-muted-foreground"
+        data-testid="text-coach-sub-program-loading"
+      >
+        Loading state-machine snapshot…
+      </div>
+    );
+  }
+  if (!data?.activeSubProgramKey) return null;
+  return (
+    <div data-testid="block-coach-sub-program">
+      <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)] mb-2">
+        State Machine — Active Block
+      </h3>
+      <div
+        style={{
+          background: "var(--ink2, #111)",
+          border: "1px solid var(--seam, #333)",
+          borderLeft: "3px solid var(--volt, #d4ff00)",
+          padding: 12,
+        }}
+      >
+        <div className="flex items-start justify-between gap-3 mb-2">
+          <div>
+            <div className="text-sm font-bold" data-testid="text-coach-sub-program-label">
+              {data.activeSubProgramLabel ?? data.activeSubProgramKey}
+            </div>
+            <div className="text-[10px] text-muted-foreground" data-testid="text-coach-sub-program-key">
+              {data.activeSubProgramKey}
+            </div>
+          </div>
+          <div className="flex flex-col items-end gap-1">
+            {data.coachOverrideSubProgramKey && (
+              <span
+                className="text-[10px] px-1.5 py-0.5 rounded border"
+                data-testid="badge-coach-override-pinned"
+              >
+                Pinned by you
+              </span>
+            )}
+            {data.coachBlockedTransitions && (
+              <span
+                className="text-[10px] px-1.5 py-0.5 rounded border"
+                data-testid="badge-coach-transitions-blocked"
+              >
+                Transitions paused
+              </span>
+            )}
+          </div>
+        </div>
+        {data.activeSubProgramRationale && (
+          <p
+            className="text-xs leading-relaxed text-muted-foreground mb-2"
+            data-testid="text-coach-sub-program-rationale"
+          >
+            {data.activeSubProgramRationale}
+          </p>
+        )}
+        <div className="grid grid-cols-2 gap-2 text-[11px] mb-2">
+          {data.activeSubProgramIntensityBand && (
+            <div data-testid="text-coach-sub-program-intensity">
+              <span className="text-muted-foreground">Intensity:</span>{" "}
+              <span className="font-medium">{data.activeSubProgramIntensityBand}</span>
+            </div>
+          )}
+          {data.activeSubProgramVolumeBand && (
+            <div data-testid="text-coach-sub-program-volume">
+              <span className="text-muted-foreground">Volume:</span>{" "}
+              <span className="font-medium">{data.activeSubProgramVolumeBand}</span>
+            </div>
+          )}
+        </div>
+        {data.activeSubProgramGates.length > 0 && (
+          <div className="text-[11px] mb-1.5" data-testid="list-coach-sub-program-gates">
+            <span className="text-muted-foreground">Gates: </span>
+            <span className="font-medium">{data.activeSubProgramGates.join(", ")}</span>
+          </div>
+        )}
+        {data.activeSubProgramLockedExercises.length > 0 && (
+          <div className="text-[11px]" data-testid="list-coach-sub-program-locked">
+            <span className="text-muted-foreground">Locked: </span>
+            <span className="font-medium">{data.activeSubProgramLockedExercises.join(", ")}</span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function Sparkline({ values, color, width = 80, height = 24 }: { values: (number | null)[]; color: string; width?: number; height?: number }) {
   const pts = values.filter((v): v is number => v != null);
   if (pts.length < 2) return <span style={{ color: C.t5, fontSize: 10 }}>—</span>;
@@ -2375,6 +2495,12 @@ export default function CoachClientDetail() {
 
       {activeTab === "plan" && (
       <div className="space-y-4 mt-0">
+        {/* Task #300 — State machine sub-program block. Surfaces the
+            engine's current key, label, rationale, gates, and tags so
+            the coach sees exactly what auto-routing has done before
+            they assign new work. Pulled from the same /api/state-machine/me
+            endpoint the athlete dashboard uses, fetched per-client. */}
+        <CoachClientSubProgramBlock clientId={clientId} />
       <div>
         <div className="flex items-center justify-between mb-3">
           <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)]">Assignments</h3>

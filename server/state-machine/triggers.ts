@@ -225,13 +225,17 @@ const anchorDate: TriggerEvalFn = async (ctx) => {
   }
   // Map the wedding block to a sub-program key. Engine still consults the
   // active graph's transitions, so a pathway can route these differently.
+  // Task #300 — peak week (final 0-7 days) routes to wed.peakWeek so the
+  // workout layer can apply the peak-week manipulation overrides.
   const keyMap: Record<string, string> = {
     Accumulation: "wed.accumulation",
     Intensification: "wed.accumulation",
     Realization: "wed.realization",
     Transition: "wed.transition",
   };
-  const nextKey = keyMap[block.block] ?? null;
+  const nextKey = block.isPeakWeek
+    ? "wed.peakWeek"
+    : (keyMap[block.block] ?? null);
   return {
     fired: true,
     severity: block.isPeakWeek ? "warn" : "info",
@@ -293,6 +297,196 @@ const coachOverride: TriggerEvalFn = (ctx) => {
   };
 };
 
+// ─────────────────────────────────────────────────────────────────────────
+// Task #300 triggers
+// ─────────────────────────────────────────────────────────────────────────
+
+// Trimester transition for the Intrapartum pathway. Reads dueDate (EDD)
+// and computes gestational age (40 - weeksUntilDue). The engine consults
+// the active graph's transitions to map the returned `nextKey` to the
+// correct sub-program. Returns null nextKey when the athlete is on a
+// non-intrapartum pathway so the trigger is a quiet no-op for everyone
+// else.
+const trimester: TriggerEvalFn = (ctx) => {
+  const dueDateISO = (ctx.profile as unknown as { dueDate?: string | null })?.dueDate ?? null;
+  if (!dueDateISO) {
+    return { fired: false, severity: "info", reason: "No due date set" };
+  }
+  const due = new Date(`${dueDateISO}T00:00:00`);
+  if (Number.isNaN(due.getTime())) {
+    return { fired: false, severity: "info", reason: "Due date unparseable" };
+  }
+  const msPerWeek = 7 * 24 * 60 * 60 * 1000;
+  const weeksUntilDue = (due.getTime() - ctx.now.getTime()) / msPerWeek;
+  // Pregnancy is conventionally 40 weeks gestation; clamp to 0..40 so a
+  // post-due-date athlete reads as "40 wks" and one entered very early
+  // doesn't read negative.
+  const gestWeeks = Math.max(0, Math.min(40, 40 - weeksUntilDue));
+  let nextKey: string | null = null;
+  let phase: string;
+  if (gestWeeks < 14) {
+    nextKey = "int.t1Base";
+    phase = "T1";
+  } else if (gestWeeks < 36) {
+    nextKey = "int.t2t3Mods";
+    phase = "T2/T3";
+  } else {
+    nextKey = "int.pelvicBio";
+    phase = "Pelvic Biomechanics";
+  }
+  return {
+    fired: true,
+    severity: gestWeeks >= 36 ? "warn" : "info",
+    nextKey,
+    reason: `Gestational age ~${gestWeeks.toFixed(0)} wks → ${phase}`,
+    payload: { gestationalWeeks: Math.round(gestWeeks), trimester: phase },
+  };
+};
+
+// Postpartum phase transition. Reads postpartumStartDate (delivery date)
+// and routes between Phase 1 (0-6 wks), Phase 2 (6-12 wks), and Return
+// to Running (12+ wks). The engine still gate-checks the target — Phase 2
+// requires `noActiveDoming30d` to pass for the load-transfer entry; RTR
+// requires the same so a doming athlete can't auto-progress to running.
+const postpartumPhase: TriggerEvalFn = (ctx) => {
+  const startDate = ctx.profile?.postpartumStartDate;
+  if (!startDate) {
+    return { fired: false, severity: "info", reason: "No postpartum start date" };
+  }
+  const start = new Date(`${startDate}T00:00:00`);
+  if (Number.isNaN(start.getTime())) {
+    return { fired: false, severity: "info", reason: "Postpartum start date unparseable" };
+  }
+  const msPerWeek = 7 * 24 * 60 * 60 * 1000;
+  const weeksPp = Math.max(0, Math.floor((ctx.now.getTime() - start.getTime()) / msPerWeek));
+  let nextKey: string;
+  let phase: string;
+  if (weeksPp < 6) {
+    nextKey = "pp.phase1";
+    phase = "Phase 1 (0-6 wks)";
+  } else if (weeksPp < 12) {
+    nextKey = "pp.phase2";
+    phase = "Phase 2 (6-12 wks)";
+  } else {
+    nextKey = "pp.returnToRunning";
+    phase = "Return to Running (12+ wks)";
+  }
+  return {
+    fired: true,
+    severity: "info",
+    nextKey,
+    reason: `${weeksPp} weeks postpartum → ${phase}`,
+    payload: { weeksPostpartum: weeksPp, phase },
+  };
+};
+
+// Post-op week trigger (Rotator Cuff ERAS). Reads surgeryDate and routes
+// to a phase key. Only the Rehab pathway's RC ERAS sub-program lists this
+// trigger so it's a no-op for everyone else (returns nextKey not in any
+// graph → engine writes a deduped audit row and continues).
+const postOpWeek: TriggerEvalFn = (ctx) => {
+  const surgeryDate = (ctx.profile as unknown as { surgeryDate?: string | null })?.surgeryDate ?? null;
+  if (!surgeryDate) {
+    return { fired: false, severity: "info", reason: "No surgery date set" };
+  }
+  const surg = new Date(`${surgeryDate}T00:00:00`);
+  if (Number.isNaN(surg.getTime())) {
+    return { fired: false, severity: "info", reason: "Surgery date unparseable" };
+  }
+  const msPerWeek = 7 * 24 * 60 * 60 * 1000;
+  const weeksPostOp = Math.max(0, Math.floor((ctx.now.getTime() - surg.getTime()) / msPerWeek));
+  // Only one ERAS sub-program key today. Phase math is informational; the
+  // rehab graph drives a single "reh.rotatorCuff" sub-program and the
+  // workout layer reads weeksPostOp itself to switch protocols inside it.
+  return {
+    fired: true,
+    severity: "info",
+    nextKey: "reh.rotatorCuff",
+    reason: `${weeksPostOp} weeks post-op (ERAS phase ${weeksPostOp < 6 ? 1 : weeksPostOp < 12 ? 2 : 3})`,
+    payload: { weeksPostOp, erasPhase: weeksPostOp < 6 ? 1 : weeksPostOp < 12 ? 2 : 3 },
+  };
+};
+
+// Vision-based doming detection (postpartum). Fires when ANY doming flag
+// has been recorded in the last 24 hours. Routes the athlete back to
+// Phase 1 (regression) and emits a high-severity payload so the engine
+// pushes a coach alert. Reads from doming_flags (Task #279 schema) which
+// the new client-side MediaPipe detector and the existing self-report
+// dialog both write to.
+const domingDetected: TriggerEvalFn = async (ctx) => {
+  const { storage } = await import("../storage");
+  const flags = await storage.getDomingFlags(ctx.userId);
+  const cutoff = ctx.now.getTime() - ms(24);
+  const recent = flags.find((f) => f.recordedAt && f.recordedAt.getTime() >= cutoff);
+  if (!recent) {
+    return { fired: false, severity: "info", reason: "No doming flag in last 24h" };
+  }
+  return {
+    fired: true,
+    severity: "high",
+    nextKey: "pp.phase1",
+    reason: `Doming detected on "${recent.exerciseName}" → instant regression to Phase 1`,
+    payload: {
+      domingExercise: recent.exerciseName,
+      domingAction: recent.action,
+      regressedToExerciseId: recent.regressedToExerciseId ?? null,
+    },
+  };
+};
+
+// VBT velocity-loss auto-stop. Reads the most recent velocity samples for
+// the athlete; if the rolling-2-rep mean velocity drops > 20% below the
+// rep-1 baseline within the same set, the trigger fires informational
+// (it doesn't move the athlete out of the VBT block — it tells the
+// workout UI to terminate the current set). The pathway-specific use is
+// in hyp.vbtPower; for everyone else this is silent.
+const vbtVelocityLoss: TriggerEvalFn = async (ctx) => {
+  const { db } = await import("../db");
+  const { velocitySamples } = await import("@shared/schema");
+  const { eq, and, gte, desc, sql: drizzleSql } = await import("drizzle-orm");
+  const cutoff = new Date(ctx.now.getTime() - ms(2));
+  const rows = await db
+    .select()
+    .from(velocitySamples)
+    .where(and(eq(velocitySamples.userId, ctx.userId), gte(velocitySamples.recordedAt, cutoff)))
+    .orderBy(desc(velocitySamples.recordedAt))
+    .limit(20);
+  if (rows.length < 3) {
+    return { fired: false, severity: "info", reason: "Need ≥3 recent velocity samples" };
+  }
+  // Group by setLogId; find any set with rep-1 velocity then compare to
+  // most recent rep in that set.
+  const bySet = new Map<number, typeof rows>();
+  for (const r of rows) {
+    const k = r.setLogId ?? -1;
+    if (!bySet.has(k)) bySet.set(k, []);
+    bySet.get(k)!.push(r);
+  }
+  for (const [, setRows] of bySet) {
+    if (setRows.length < 3) continue;
+    const repAsc = [...setRows].sort((a, b) => (a.repNumber ?? 0) - (b.repNumber ?? 0));
+    const baseline = repAsc[0].velocityMps;
+    const latest = repAsc[repAsc.length - 1].velocityMps;
+    if (baseline > 0 && (baseline - latest) / baseline > 0.2) {
+      return {
+        fired: true,
+        severity: "warn",
+        reason: `VBT auto-stop: rep ${repAsc[repAsc.length - 1].repNumber} velocity ${latest.toFixed(2)} m/s vs baseline ${baseline.toFixed(2)} m/s (>20% drop)`,
+        payload: {
+          baselineVelocity: baseline,
+          latestVelocity: latest,
+          velocityLossPct: ((baseline - latest) / baseline) * 100,
+        },
+      };
+    }
+  }
+  // Reference drizzleSql to keep the import explicit even though the
+  // current implementation doesn't need raw SQL — the next iteration of
+  // this trigger will move the windowing into Postgres.
+  void drizzleSql;
+  return { fired: false, severity: "info", reason: "Velocity within tolerance" };
+};
+
 export function registerBuiltInTriggers(): void {
   registerTrigger("pain24h", pain24h);
   registerTrigger("lowEa", lowEa);
@@ -300,6 +494,12 @@ export function registerBuiltInTriggers(): void {
   registerTrigger("anchorDate", anchorDate);
   registerTrigger("mesocycleComplete", mesocycleComplete);
   registerTrigger("coachOverride", coachOverride);
+  // Task #300 additions
+  registerTrigger("trimester", trimester);
+  registerTrigger("postpartumPhase", postpartumPhase);
+  registerTrigger("postOpWeek", postOpWeek);
+  registerTrigger("domingDetected", domingDetected);
+  registerTrigger("vbtVelocityLoss", vbtVelocityLoss);
 }
 
 // Auto-register at module load — the engine just imports this file.

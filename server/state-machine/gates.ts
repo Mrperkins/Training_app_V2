@@ -132,11 +132,68 @@ const acogScreen: GateEvalFn = async (ctx) => {
   return { pass: false, reason: "ACOG screen has open flags awaiting coach clearance" };
 };
 
+// ─────────────────────────────────────────────────────────────────────────
+// Task #300 gates
+// ─────────────────────────────────────────────────────────────────────────
+
+const ms = (h: number) => h * 60 * 60 * 1000;
+
+function weeksPostpartum(profile: { postpartumStartDate?: string | null } | null, now: Date): number | null {
+  if (!profile?.postpartumStartDate) return null;
+  const d = new Date(`${profile.postpartumStartDate}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return null;
+  return Math.max(0, Math.floor((now.getTime() - d.getTime()) / (7 * 24 * 60 * 60 * 1000)));
+}
+
+// 0-6 weeks postpartum gate. Fail-closed when no start date is on file —
+// the postpartum sub-program graph won't seed without it anyway, so this
+// never blocks legitimate athletes; it only prevents the graph from
+// putting someone in Phase 1 when we don't yet know they're postpartum.
+const weeks0to6Postpartum: GateEvalFn = (ctx) => {
+  const w = weeksPostpartum(ctx.profile, ctx.now);
+  if (w == null) return { pass: false, reason: "No postpartum start date" };
+  if (w < 6) return { pass: true, reason: `${w} weeks postpartum (<6)` };
+  return { pass: false, reason: `${w} weeks postpartum (≥6) — past Phase 1 window` };
+};
+
+const weeks6to12Postpartum: GateEvalFn = (ctx) => {
+  const w = weeksPostpartum(ctx.profile, ctx.now);
+  if (w == null) return { pass: false, reason: "No postpartum start date" };
+  if (w >= 6 && w < 12) return { pass: true, reason: `${w} weeks postpartum (6-12)` };
+  return { pass: false, reason: `${w} weeks postpartum — outside Phase 2 window` };
+};
+
+const weeks12PlusPostpartum: GateEvalFn = (ctx) => {
+  const w = weeksPostpartum(ctx.profile, ctx.now);
+  if (w == null) return { pass: false, reason: "No postpartum start date" };
+  if (w >= 12) return { pass: true, reason: `${w} weeks postpartum (≥12)` };
+  return { pass: false, reason: `${w} weeks postpartum (<12) — RTR not yet open` };
+};
+
+// "No active doming in last 30 days" gate. Hard requirement before the
+// engine can promote a postpartum athlete from Phase 2 → Return to Running:
+// any doming flag (self-report OR vision-detected) in the recent window
+// blocks the promotion until the regression window passes.
+const noActiveDoming30d: GateEvalFn = async (ctx) => {
+  const { storage } = await import("../storage");
+  const flags = await storage.getDomingFlags(ctx.userId);
+  const cutoff = ctx.now.getTime() - ms(24 * 30);
+  const recent = flags.find((f) => f.recordedAt && f.recordedAt.getTime() >= cutoff);
+  if (!recent) return { pass: true, reason: "No doming flag in last 30 days" };
+  const days = Math.floor((ctx.now.getTime() - (recent.recordedAt?.getTime() ?? 0)) / (24 * 60 * 60 * 1000));
+  return { pass: false, reason: `Doming flag ${days}d ago on "${recent.exerciseName}" — 30-day clear required` };
+};
+
 export function registerBuiltInGates(): void {
   registerGate("parqCleared", parqCleared);
   registerGate("aclLsi90", aclLsi90);
   registerGate("hqRatio60", hqRatio60);
   registerGate("acogScreen", acogScreen);
+  // Task #300 additions
+  registerGate("weeks0to6Postpartum", weeks0to6Postpartum);
+  registerGate("weeks6to12Postpartum", weeks6to12Postpartum);
+  registerGate("weeks12PlusPostpartum", weeks12PlusPostpartum);
+  registerGate("noActiveDoming30d", noActiveDoming30d);
 }
 
 registerBuiltInGates();
