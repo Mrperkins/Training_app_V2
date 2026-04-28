@@ -1647,6 +1647,7 @@ function FMSScreen({ existing, current, onSaved, onBack }: {
     FMS_PATTERNS.forEach((p) => { seed[p] = !!existingFms?.pain?.[p]; });
     return seed;
   });
+  const [aiScores, setAiScores] = useState<Partial<Record<FmsPattern, number>>>({});
   const [aiConf, setAiConf] = useState<Record<FmsPattern, number>>(() => {
     const seed = {} as Record<FmsPattern, number>;
     FMS_PATTERNS.forEach((p) => { seed[p] = existingFms?.aiConfidence?.[p] ?? 0; });
@@ -1694,14 +1695,17 @@ function FMSScreen({ existing, current, onSaved, onBack }: {
           onComplete={(_, stepSamples) => {
             const nextScores = { ...scores };
             const nextConf = { ...aiConf };
+            const aiSnapshot: Partial<Record<FmsPattern, number>> = {};
             FMS_PATTERN_DEFS.forEach((def, i) => {
               const seg = stepSamples[i] ?? [];
               const r = fmsAiFromSamples(def.id, seg);
               nextScores[def.id] = r.score;
               nextConf[def.id] = r.confidence;
+              aiSnapshot[def.id] = r.score;
             });
             setScores(nextScores);
             setAiConf(nextConf);
+            setAiScores(aiSnapshot);
             setAiDone(true);
           }}
         />
@@ -1774,8 +1778,16 @@ function FMSScreen({ existing, current, onSaved, onBack }: {
                   borderRadius: 14, padding: 14,
                 }}
               >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-                  <span style={{ color: C.t1, fontSize: 13, fontWeight: 700 }}>{def.label}</span>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, gap: 8 }}>
+                  <span style={{ color: C.t1, fontSize: 13, fontWeight: 700, flex: 1 }}>{def.label}</span>
+                  {mode === "ai_vision" && aiScores[p] !== undefined && aiScores[p] !== scores[p] && (
+                    <span data-testid={`marker-fms-override-${p}`} style={{
+                      fontSize: 8, fontWeight: 800, letterSpacing: 1.2, textTransform: "uppercase",
+                      color: C.amber, background: tint(C.amber, 16),
+                      border: `1px solid ${tint(C.amber, 30)}`,
+                      borderRadius: 6, padding: "2px 6px",
+                    }}>Override · AI {aiScores[p]}</span>
+                  )}
                   <button
                     type="button"
                     data-testid={`toggle-fms-pain-${p}`}
