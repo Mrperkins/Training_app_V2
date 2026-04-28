@@ -1190,32 +1190,45 @@ export function carbCyclingScheduler(input: CarbCyclingInput): CarbCycleDay[] {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 16b. BODY RECOMPOSITION TARGETS  (Task #265)
+// 16b. BODY RECOMPOSITION TARGETS  (Task #265 / Task #276)
 // ─────────────────────────────────────────────────────────────────────────────
 //
 // Recomp = simultaneous fat loss + lean-mass preservation/gain. Evidence base:
-//  * Slight calorie deficit (≈ −10% of TDEE) on rest days, near-maintenance on
-//    training days (Helms et al., 2014; Slater & Phillips, 2011).
-//  * Protein elevated to 2.2 g/kg to preserve LBM in deficit.
-//  * Carbs cycled high-on-train / low-on-rest to fuel sessions and partition
-//    the surplus toward muscle.
-//
-// We compose the existing macroPartitioning + carbCyclingScheduler so all
-// downstream consumers (routes, UI) see one consistent shape.
+//  * Slight calorie deficit (≈ −10% of TDEE) anchors the weekly average; the
+//    daily macros come from bodyweight-anchored formulas, not the TDEE figure
+//    (Helms et al., 2014; Slater & Phillips, 2011; Aragon & Schoenfeld 2017).
+//  * Carb-cycling: training days ≈ 1.5 g carbs / lb BW to fuel resistance work
+//    and post-workout glycogen replenishment; rest days ≈ 0.35 g / lb BW to
+//    open the deficit gap without compromising training-day performance.
+//  * Protein BW-anchor: 1.5 g / lb BW supports LBM preservation in a deficit
+//    (Helms et al., 2014; Phillips & Van Loon 2011) — slightly above the
+//    2.2 g/kg figure used in the standard partitioner.
+//  * Protein LBM-anchor (Task #276): for very lean athletes where 1.5 g/lb BW
+//    over-prescribes, we anchor to lean body mass at 1 g/lb LBM. We then cap
+//    the result at 1.4 g/lb total BW so an athlete in a deficit still gets
+//    enough protein to defend lean tissue.
+//  * Fat fills the calorie remainder, with a 0.4 g/lb BW floor to protect
+//    sex-hormone production during a deficit.
 
 export interface RecompTargetInput {
   tdee: number;
-  weightKg: number;
+  weightLb: number;
   trainingDayPattern: boolean[];
   /** Optional override; defaults to 10% deficit baseline. */
   weeklyDeficitPct?: number;
+  /** Task #276 — anchor protein to LBM instead of BW. Requires fatFreeMassLb. */
+  useLbmAnchor?: boolean;
+  /** Task #276 — coach-entered FFM/LBM. Required when useLbmAnchor is true. */
+  fatFreeMassLb?: number | null;
 }
+
+export type RecompProteinAnchor = "bodyweight" | "lbm";
 
 export interface RecompTargetResult {
   baseCalories: number;          // weekly-average target (TDEE − deficit)
   proteinG: number;              // grams/day (constant across the week)
-  carbsG: number;                // base carbs before cycling
-  fatG: number;                  // base fat before cycling
+  carbsG: number;                // weekly-average carbs (informational)
+  fatG: number;                  // weekly-average fat (informational)
   trainingDayCalories: number;   // single representative training day
   restDayCalories: number;       // single representative rest day
   trainingDayCarbsG: number;
@@ -1224,28 +1237,93 @@ export interface RecompTargetResult {
   restDayFatG: number;
   weekPlan: CarbCycleDay[];      // per-weekday plan (Mon..Sun convention)
   rationale: string;
+  proteinAnchor: RecompProteinAnchor;
+  proteinAnchorReason: string;
 }
 
+const RECOMP_TRAIN_CARBS_PER_LB = 1.5;
+const RECOMP_REST_CARBS_PER_LB = 0.35;
+const RECOMP_PROTEIN_BW_PER_LB = 1.5;
+const RECOMP_PROTEIN_LBM_PER_LB = 1.0;
+const RECOMP_PROTEIN_LBM_BW_CAP = 1.4;
+const RECOMP_FAT_FLOOR_PER_LB = 0.4;
+
 export function recompTargets(input: RecompTargetInput): RecompTargetResult {
-  const { tdee, weightKg, trainingDayPattern } = input;
+  const { tdee, weightLb, trainingDayPattern } = input;
   const deficitPct = input.weeklyDeficitPct ?? 0.10;
   const baseCalories = Math.max(1200, Math.round(tdee * (1 - deficitPct)));
 
-  const macros = macroPartitioning(baseCalories, weightKg, "recomp");
-  const weekPlan = carbCyclingScheduler({
-    trainingDayPattern,
-    proteinG: macros.proteinG,
-    carbsG: macros.carbsG,
-    fatG: macros.fatG,
-  });
+  // Protein:
+  //   • Default = BW anchor: 1.5 g/lb BW. Standard Recomp prescription that
+  //     reliably preserves LBM in a slight deficit.
+  //   • LBM anchor (Task #276 lean-athlete variant) = 1.0 g/lb LBM with a
+  //     1.4 g/lb BW UPPER CAP, per spec: "1 g/lb LBM, capped at 1.4 g/lb
+  //     BW". Used when the athlete carries less fat than the BW formula
+  //     assumes — anchoring to lean mass under-prescribes a few grams of
+  //     protein vs. the default but matches the metabolic mass that
+  //     actually needs to be preserved. The 1.4 g/lb BW cap is a
+  //     protective ceiling for the rare profile where 1.0 × LBM would
+  //     exceed it (only possible if FFM/BW > 1.4 — anatomically
+  //     impossible, so the cap is a defensive guardrail, not an
+  //     active-path rule). The active reason text reflects which branch
+  //     (LBM target vs cap) drove the prescription.
+  let proteinAnchor: RecompProteinAnchor = "bodyweight";
+  let proteinAnchorReason = `1.5 g/lb BW × ${weightLb} lb = ${Math.round(weightLb * RECOMP_PROTEIN_BW_PER_LB)} g — supports LBM preservation in a slight deficit.`;
+  let proteinG = Math.round(weightLb * RECOMP_PROTEIN_BW_PER_LB);
+  if (input.useLbmAnchor && input.fatFreeMassLb && input.fatFreeMassLb > 0) {
+    const lbm = input.fatFreeMassLb;
+    const lbmTargetG = lbm * RECOMP_PROTEIN_LBM_PER_LB;             // 1.0 × LBM
+    const bwCapG = weightLb * RECOMP_PROTEIN_LBM_BW_CAP;            // 1.4 × BW (upper cap)
+    proteinG = Math.round(Math.min(lbmTargetG, bwCapG));
+    proteinAnchor = "lbm";
+    if (lbmTargetG > bwCapG) {
+      // Defensive cap branch (anatomically rare): clamp down to 1.4 × BW.
+      proteinAnchorReason = `LBM anchor 1.0 g/lb × ${Math.round(lbm)} lb LBM = ${Math.round(lbmTargetG)} g exceeded the safe 1.4 g/lb BW upper cap; held to ${proteinG} g to prevent over-prescription.`;
+    } else {
+      proteinAnchorReason = `1 g/lb LBM × ${Math.round(lbm)} lb LBM = ${proteinG} g — anchored to lean mass (you carry less fat than the BW formula assumes); within the 1.4 g/lb BW safety cap.`;
+    }
+  }
+
+  // Build the per-day plan: BW-anchored carbs + protein, fat fills the
+  // calorie remainder while respecting a 0.4 g/lb BW floor for hormonal
+  // health. Calories per day are then the sum of the macros.
+  const pattern = trainingDayPattern.length === 7
+    ? trainingDayPattern
+    : Array(7).fill(false).map((_, i) => trainingDayPattern[i] ?? false);
+  const fatFloorG = Math.round(weightLb * RECOMP_FAT_FLOOR_PER_LB);
+
+  const weekPlan: CarbCycleDay[] = [];
+  for (let i = 0; i < 7; i++) {
+    const isTraining = pattern[i];
+    const dayCarbs = Math.round(weightLb * (isTraining ? RECOMP_TRAIN_CARBS_PER_LB : RECOMP_REST_CARBS_PER_LB));
+    const proteinKcal = proteinG * 4;
+    const carbsKcal = dayCarbs * 4;
+    const remainderKcal = baseCalories - proteinKcal - carbsKcal;
+    const fatFromRemainderG = Math.max(0, Math.round(remainderKcal / 9));
+    const dayFat = Math.max(fatFloorG, fatFromRemainderG);
+    const dayCals = Math.round(proteinG * 4 + dayCarbs * 4 + dayFat * 9);
+    weekPlan.push({
+      dayIndex: i,
+      isTrainingDay: isTraining,
+      calories: dayCals,
+      proteinG,
+      carbsG: dayCarbs,
+      fatG: dayFat,
+    });
+  }
+
   const train = weekPlan.find(d => d.isTrainingDay) ?? weekPlan[0];
   const rest  = weekPlan.find(d => !d.isTrainingDay) ?? weekPlan[weekPlan.length - 1];
+  const trainCount = pattern.filter(Boolean).length || 1;
+  const restCount = 7 - trainCount;
+  const weekCarbsAvg = Math.round((trainCount * train.carbsG + restCount * rest.carbsG) / 7);
+  const weekFatAvg = Math.round((trainCount * train.fatG + restCount * rest.fatG) / 7);
 
   return {
     baseCalories,
-    proteinG: macros.proteinG,
-    carbsG: macros.carbsG,
-    fatG: macros.fatG,
+    proteinG,
+    carbsG: weekCarbsAvg,
+    fatG: weekFatAvg,
     trainingDayCalories: train.calories,
     restDayCalories: rest.calories,
     trainingDayCarbsG: train.carbsG,
@@ -1253,7 +1331,9 @@ export function recompTargets(input: RecompTargetInput): RecompTargetResult {
     trainingDayFatG: train.fatG,
     restDayFatG: rest.fatG,
     weekPlan,
-    rationale: `Recomp baseline = TDEE × ${(1 - deficitPct).toFixed(2)} (${baseCalories} kcal). Protein held at ${macros.proteinG} g (~2.2 g/kg) to preserve LBM. Carbs cycled +40% on training days / −40% on rest days; fat inverse-scaled to keep weekly kcal constant.`,
+    proteinAnchor,
+    proteinAnchorReason,
+    rationale: `Recomp baseline = TDEE × ${(1 - deficitPct).toFixed(2)} (${baseCalories} kcal/day weekly average). Carbs cycled at ${RECOMP_TRAIN_CARBS_PER_LB} g/lb BW on training days (${train.carbsG} g) and ${RECOMP_REST_CARBS_PER_LB} g/lb BW on rest days (${rest.carbsG} g). ${proteinAnchorReason} Fat fills the calorie remainder with a ${fatFloorG} g floor to protect hormonal health.`,
   };
 }
 

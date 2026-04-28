@@ -147,7 +147,9 @@ type AlertRow = {
 type AlertGroup = {
   // Task #266 added "biomarker" — surfaces clients whose latest lab panel
   // landed in an alertable Free T:C tier (orange/red/hard_stop).
-  key: "missed" | "never" | "lowReadiness" | "wearableSync" | "biomarker";
+  // Task #276 added "lowEa" — surfaces clients whose 7-day rolling Energy
+  // Availability dropped into the clinical Low band (<30 kcal/kg FFM/day).
+  key: "missed" | "never" | "lowReadiness" | "wearableSync" | "biomarker" | "lowEa";
   label: string;
   color: string;
   rows: AlertRow[];
@@ -304,11 +306,40 @@ function buildAlertGroups(
     });
   }
 
+  // Task #276: Low Energy Availability (RED-S) triage. One row per athlete
+  // whose 7-day rolling EA dropped below 30 kcal/kg FFM/day. Severity is
+  // already encoded on the alert ("high" when EA <25, "medium" otherwise),
+  // and the payload carries the volume-cap pct on Recomp pathway so the
+  // coach sees the auto-prescription at a glance.
+  const lowEaSeen = new Set<string>();
+  const lowEa: AlertRow[] = [];
+  for (const a of openAlerts) {
+    if (a.type !== "low_ea") continue;
+    if (lowEaSeen.has(a.clientUserId)) continue;
+    lowEaSeen.add(a.clientUserId);
+    const client = clients.find((c) => c.clientUserId === a.clientUserId);
+    const name = client?.displayName || `Client #${a.clientUserId.slice(0, 6)}`;
+    const payload = (a.payload as { ea?: number; volumeCapPct?: number | null } | null) ?? null;
+    const eaTxt = typeof payload?.ea === "number" ? `EA ${payload.ea.toFixed(1)} kcal/kg FFM` : "EA below 30 kcal/kg FFM";
+    const capTxt = payload?.volumeCapPct ? ` · volume capped ${payload.volumeCapPct}%` : "";
+    const chipColor = a.severity === "high" ? C.crimson : C.amber;
+    const chipLabel = a.severity === "high" ? "RED-S High" : "Low EA";
+    lowEa.push({
+      rowKey: `lowea:${a.id}`,
+      clientUserId: a.clientUserId,
+      clientName: name,
+      alertId: a.id,
+      riskChip: { label: chipLabel, color: chipColor },
+      subline: `${eaTxt}${capTxt}`,
+    });
+  }
+
   return [
     { key: "missed", label: "Missed Sessions", color: C.crimson, rows: missed },
     { key: "never", label: "Never Started", color: C.amber, rows: never },
     { key: "lowReadiness", label: "Low Readiness", color: C.orchid, rows: lowReadiness },
     { key: "biomarker", label: "Biomarker Triage", color: C.crimson, rows: biomarker },
+    { key: "lowEa", label: "Low Energy Availability", color: C.crimson, rows: lowEa },
     { key: "wearableSync", label: "Wearable Sync Failing", color: C.amber, rows: wearableSync },
   ];
 }

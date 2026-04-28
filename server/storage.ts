@@ -90,6 +90,7 @@ import {
   type CoachCheckin, type InsertCoachCheckin,
   type CoachCheckinResponse, type InsertCoachCheckinResponse,
   churnRiskSnapshots, type ChurnRiskSnapshot, type InsertChurnRiskSnapshot,
+  energyAvailabilitySnapshots, type EnergyAvailabilitySnapshot, type InsertEnergyAvailabilitySnapshot,
   rehabPainCheckins, type RehabPainCheckin, type InsertRehabPainCheckin,
   aclTestResults, type AclTestResult, type InsertAclTestResult,
   draPhaseRecords, type DraPhaseRecord, type InsertDraPhaseRecord,
@@ -321,6 +322,14 @@ export interface IStorage {
   upsertChurnRiskSnapshot(data: InsertChurnRiskSnapshot): Promise<ChurnRiskSnapshot>;
   getChurnRiskSnapshotsForCoach(coachUserId: string): Promise<ChurnRiskSnapshot[]>;
   getChurnRiskSnapshot(coachUserId: string, clientUserId: string): Promise<ChurnRiskSnapshot | undefined>;
+
+  // Task #276 — Energy Availability rolling-window snapshots (one row per
+  // user per local calendar date). Persisted by the EA service so the alert
+  // engine, coach trend chart, and downstream rules can read historical
+  // tier without recomputing 7 days of intake.
+  upsertEnergyAvailabilitySnapshot(data: InsertEnergyAvailabilitySnapshot): Promise<EnergyAvailabilitySnapshot>;
+  getEnergyAvailabilitySnapshots(userId: string, limit?: number): Promise<EnergyAvailabilitySnapshot[]>;
+  getLatestEnergyAvailabilitySnapshot(userId: string): Promise<EnergyAvailabilitySnapshot | undefined>;
 
   createCoachAlert(data: InsertCoachAlert): Promise<CoachAlert>;
   getCoachAlerts(coachUserId: string, opts?: { unseenOnly?: boolean; openOnly?: boolean; limit?: number }): Promise<CoachAlert[]>;
@@ -1888,6 +1897,45 @@ export class DatabaseStorage implements IStorage {
         eq(churnRiskSnapshots.coachUserId, coachUserId),
         eq(churnRiskSnapshots.clientUserId, clientUserId),
       )).limit(1);
+    return row;
+  }
+
+  // Task #276 — Energy Availability snapshots: idempotent upsert keyed on
+  // (user_id, snapshot_date). Re-running EA computation on the same day
+  // overwrites the previous row so the latest intake/exercise totals are
+  // always reflected without inflating the table.
+  async upsertEnergyAvailabilitySnapshot(data: InsertEnergyAvailabilitySnapshot): Promise<EnergyAvailabilitySnapshot> {
+    const [row] = await db
+      .insert(energyAvailabilitySnapshots)
+      .values(data)
+      .onConflictDoUpdate({
+        target: [energyAvailabilitySnapshots.userId, energyAvailabilitySnapshots.snapshotDate],
+        set: {
+          ea: data.ea ?? null,
+          tier: data.tier,
+          daysCounted: data.daysCounted ?? 0,
+          fatFreeMassKg: data.fatFreeMassKg ?? 0,
+          avgIntakeKcal: data.avgIntakeKcal ?? 0,
+          avgExerciseKcal: data.avgExerciseKcal ?? 0,
+          computedAt: new Date(),
+        },
+      })
+      .returning();
+    return row;
+  }
+
+  async getEnergyAvailabilitySnapshots(userId: string, limit = 30): Promise<EnergyAvailabilitySnapshot[]> {
+    return db.select().from(energyAvailabilitySnapshots)
+      .where(eq(energyAvailabilitySnapshots.userId, userId))
+      .orderBy(desc(energyAvailabilitySnapshots.snapshotDate))
+      .limit(limit);
+  }
+
+  async getLatestEnergyAvailabilitySnapshot(userId: string): Promise<EnergyAvailabilitySnapshot | undefined> {
+    const [row] = await db.select().from(energyAvailabilitySnapshots)
+      .where(eq(energyAvailabilitySnapshots.userId, userId))
+      .orderBy(desc(energyAvailabilitySnapshots.snapshotDate))
+      .limit(1);
     return row;
   }
 

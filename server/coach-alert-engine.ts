@@ -3,6 +3,11 @@ import { log } from "./index";
 import type { InsertCoachAlert } from "@shared/schema";
 import { muscleBalanceAnalyzer, weakPointIdentifier, inferPattern, type MusclePatternSets } from "./algorithms";
 import { buildTriageResult, ALERTABLE_TIERS, tierToAlertSeverity } from "./biomarker-triage";
+import {
+  computeEnergyAvailabilityForUser,
+  recompVolumeCapForLowEa,
+  RECOMP_LOW_EA_VOLUME_CAP_PCT,
+} from "./energy-availability-service";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -341,6 +346,54 @@ async function ruleBiomarkerTier(clientUserId: string): Promise<RuleResult | nul
   };
 }
 
+// Task #276 — Low Energy Availability (RED-S) clinical alert. Fires when the
+// 7-day rolling EA drops below 30 kcal/kg FFM/day (the "low_clinical" tier
+// per Loucks 2007 / IOC RED-S consensus 2018). On the Recomp pathway the
+// payload also carries the recommended weekly volume cap so the coach can
+// see the engine's auto-prescription at a glance.
+async function ruleLowEnergyAvailability(clientUserId: string): Promise<RuleResult | null> {
+  let snap;
+  try {
+    snap = await computeEnergyAvailabilityForUser(clientUserId);
+  } catch (e) {
+    log(`alert-engine: EA snapshot failed for ${clientUserId}: ${(e as Error).message}`, "alert-engine");
+    return null;
+  }
+  if (snap.tier !== "low_clinical" || snap.ea == null) return null;
+
+  const profile = await storage.getUserProfile(clientUserId);
+  const cap = recompVolumeCapForLowEa(profile?.pathway, snap.tier);
+
+  // Severity bands: very low (<25 kcal/kg) is "high" (immediate clinical
+  // attention); 25-30 is still alertable but rated "medium" so it doesn't
+  // crowd out red-line alerts on the coach roster.
+  const severity: "low" | "medium" | "high" = snap.ea < 25 ? "high" : "medium";
+
+  const capCopy = cap
+    ? ` Weekly resistance volume auto-capped ${cap.pct}% on the Recomp pathway until EA recovers.`
+    : "";
+  const message = `Low Energy Availability — EA ${snap.ea.toFixed(1)} kcal/kg FFM/day (RED-S risk).${capCopy}`;
+  const suggestedAction = "Review intake immediately: pause further restriction, prioritize carbs around training, and rebuild EA toward 45 kcal/kg FFM/day.";
+
+  return {
+    type: "low_ea",
+    severity,
+    message,
+    suggestedAction,
+    payload: {
+      ea: snap.ea,
+      tier: snap.tier,
+      avgIntakeKcal: snap.avgIntakeKcal,
+      avgExerciseKcal: snap.avgExerciseKcal,
+      fatFreeMassKg: snap.fatFreeMassKg,
+      pathway: profile?.pathway ?? null,
+      volumeCapPct: cap?.pct ?? null,
+      recommendation: snap.recommendation,
+    },
+    resolved: false,
+  };
+}
+
 async function emitIfNew(coachUserId: string, clientUserId: string, rule: RuleResult): Promise<boolean> {
   const existing = await storage.findOpenAlertByTypeClient(coachUserId, clientUserId, rule.type);
   if (existing) return false;
@@ -364,6 +417,7 @@ export async function scanCoachRoster(coachUserId: string): Promise<{ scanned: n
       ruleMuscleImbalance(cid),
       ruleWeakPoints(coachUserId, cid),
       ruleBiomarkerTier(cid),
+      ruleLowEnergyAvailability(cid),
     ];
     const results = await Promise.all(rules);
     for (const r of results) {

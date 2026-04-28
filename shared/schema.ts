@@ -270,6 +270,12 @@ export const userProfiles = pgTable("user_profiles", {
   // Per-weekday training-day flags (Mon..Sun) feeding the carb-cycling scheduler.
   // 7-element bool array; null falls back to a 4-on / 3-off default.
   trainingDayPattern: boolean("training_day_pattern").array(),
+  // Task #276 — Recomp pathway: when true, anchor protein to lean body mass
+  // (≈ FFM, sourced from fatFreeMassLb) instead of total bodyweight. Intended
+  // for very lean athletes where 1.5 g/lb BW would over-prescribe protein.
+  // Falls back to BW-anchor when fatFreeMassLb is null even if this flag is
+  // true, so the engine never returns under-prescribed protein.
+  useLbmAnchorProtein: boolean("use_lbm_anchor_protein").notNull().default(false),
   // Lactation stage for postpartum/lactating mode: exclusive | partial | weaning | null
   lactationStage: text("lactation_stage"),
   recommendedCalories: integer("recommended_calories"),
@@ -936,6 +942,42 @@ export const insertChurnRiskSnapshotSchema = createInsertSchema(churnRiskSnapsho
 }).omit({ id: true, computedAt: true });
 export type ChurnRiskSnapshot = typeof churnRiskSnapshots.$inferSelect;
 export type InsertChurnRiskSnapshot = z.infer<typeof insertChurnRiskSnapshotSchema>;
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Task #276 — Energy Availability daily snapshots (RED-S triage history)
+// ──────────────────────────────────────────────────────────────────────────────
+// Daily-resolution rolling 7-day EA snapshot per athlete. Persisted by the
+// EA service every time it computes (athlete-side and engine-side) so the
+// alert engine, coach trend chart, and any downstream rules can read
+// historical tier without recomputing 7 days of intake/exercise on each
+// query. UNIQUE(user_id, snapshot_date) so the upsert path collapses
+// repeated computations on the same calendar day.
+export const energyAvailabilitySnapshots = pgTable("energy_availability_snapshots", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  // YYYY-MM-DD local date the snapshot represents (the "today" of the
+  // rolling 7-day window). Stored as text so we don't get UTC drift.
+  snapshotDate: text("snapshot_date").notNull(),
+  // EA in kcal/kg FFM/day, rounded to 1 dp. Null when daysCounted < 4 or
+  // FFM is missing — keeps the row so we know we tried, but the engine
+  // treats null as "insufficient data".
+  ea: real("ea"),
+  tier: text("tier").notNull(),
+  daysCounted: integer("days_counted").notNull().default(0),
+  fatFreeMassKg: real("fat_free_mass_kg").notNull().default(0),
+  avgIntakeKcal: integer("avg_intake_kcal").notNull().default(0),
+  avgExerciseKcal: integer("avg_exercise_kcal").notNull().default(0),
+  computedAt: timestamp("computed_at").defaultNow(),
+}, (t) => [
+  unique("energy_availability_unique_per_day").on(t.userId, t.snapshotDate),
+]);
+
+export const insertEnergyAvailabilitySnapshotSchema = createInsertSchema(energyAvailabilitySnapshots).omit({
+  id: true,
+  computedAt: true,
+});
+export type EnergyAvailabilitySnapshot = typeof energyAvailabilitySnapshots.$inferSelect;
+export type InsertEnergyAvailabilitySnapshot = z.infer<typeof insertEnergyAvailabilitySnapshotSchema>;
 
 // ──────────────────────────────────────────────────────────────────────────────
 // Task #266 — Coach-facing biomarker triage

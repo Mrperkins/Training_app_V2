@@ -52,6 +52,7 @@ import {
   adaptiveCalorieAdjuster,
   recompTargets,
   energyAvailability,
+  type EnergyAvailabilityResult,
   postpartumNutrition,
   type LactationStage,
   computeFatLossTarget,
@@ -67,6 +68,14 @@ import {
   isDomingPromptCandidate,
   isCoreLockedExercise,
 } from "@shared/postpartum";
+import {
+  computeEnergyAvailabilityForUser,
+  getActiveLowEaCapForUser,
+  applyLowEaCapToSets,
+  recompVolumeCapForLowEa,
+  RECOMP_LOW_EA_VOLUME_CAP_PCT,
+  type RecompVolumeCap,
+} from "./energy-availability-service";
 import {
   sleepDebtAdjuster,
   injuryRiskStratifier,
@@ -678,6 +687,46 @@ export async function registerRoutes(
     console.error("[migration] task #273 FAILED:", msg);
   }
 
+  // Task #276 — Recomp pathway: opt athlete into LBM-anchored protein
+  // (1 g/lb LBM, capped at 1.4 g/lb BW) when fat-free mass is known.
+  // Default false so existing athletes continue on the BW-anchored
+  // 1.5 g/lb protein floor.
+  try {
+    await db.execute(sql`
+      ALTER TABLE user_profiles
+        ADD COLUMN IF NOT EXISTS use_lbm_anchor_protein boolean NOT NULL DEFAULT false
+    `);
+    console.log("[migration] task #276: use_lbm_anchor_protein ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] task #276 FAILED:", msg);
+  }
+
+  // Task #276 — Energy Availability daily snapshots. Holds rolling-window
+  // EA per user per local date so the alert engine, coach trend chart, and
+  // downstream rules can read history without recomputing from logs.
+  try {
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS energy_availability_snapshots (
+        id SERIAL PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        snapshot_date TEXT NOT NULL,
+        ea REAL,
+        tier TEXT NOT NULL,
+        days_counted INTEGER NOT NULL DEFAULT 0,
+        fat_free_mass_kg REAL NOT NULL DEFAULT 0,
+        avg_intake_kcal INTEGER NOT NULL DEFAULT 0,
+        avg_exercise_kcal INTEGER NOT NULL DEFAULT 0,
+        computed_at TIMESTAMP DEFAULT NOW(),
+        CONSTRAINT energy_availability_unique_per_day UNIQUE (user_id, snapshot_date)
+      )
+    `);
+    console.log("[migration] task #276: energy_availability_snapshots ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] task #276 EA snapshots FAILED:", msg);
+  }
+
   if (process.env.NODE_ENV === "development") {
     await authStorage.upsertUser({ id: DEV_USER_ID, email: DEV_USER.email, firstName: DEV_USER.firstName, lastName: DEV_USER.lastName, profileImageUrl: null });
     const existingProfile = await storage.getUserProfile(DEV_USER_ID);
@@ -1226,8 +1275,26 @@ export async function registerRoutes(
     res.json(workouts);
   });
 
-  app.get("/api/program-workouts/:id/exercises", async (req, res) => {
+  app.get("/api/program-workouts/:id/exercises", isAuthenticated, async (req, res) => {
     const exercises = await storage.getProgramExercises(Number(req.params.id));
+    // Task #276 — Athlete-side automatic Low-EA volume cap. When the
+    // requesting user is on the Recomp pathway and their latest EA
+    // snapshot is in the clinical low band, every program exercise has
+    // its prescribed `sets` reduced by the cap pct (default 25%, floor
+    // 1) BEFORE leaving the API. This is the no-coach-needed enforcement
+    // path: athletes hitting their workout, video-coach, or program
+    // detail screens automatically see lower set counts the moment EA
+    // drops, then automatically see them restored when EA recovers (the
+    // helper returns null and we pass through unchanged). Endpoint is
+    // gated by isAuthenticated so we always have a user context to
+    // evaluate against.
+    const userId = getUserId(req);
+    const cap = await getActiveLowEaCapForUser(userId);
+    if (cap) {
+      const capped = exercises.map((e) => ({ ...e, sets: applyLowEaCapToSets(e.sets ?? 0, cap) }));
+      res.json(capped);
+      return;
+    }
     res.json(exercises);
   });
 
@@ -4219,6 +4286,11 @@ export async function registerRoutes(
             : [];
           const swapByPe = new Map<number, number>();
           for (const s of activeSwaps) swapByPe.set(s.programExerciseId, s.replacementExerciseId);
+          // Task #276 — Apply Low-EA volume cap to home preview so the
+          // athlete sees the SAME reduced set count on the home card as
+          // they will when they tap into the workout. Single lookup per
+          // dashboard load (uses the latest persisted EA snapshot).
+          const lowEaCap = await getActiveLowEaCapForUser(userId);
           todayExercises = sorted.map(pe => {
             const effectiveExerciseId = swapByPe.get(pe.id) ?? pe.exerciseId;
             const ex = exMap.get(effectiveExerciseId);
@@ -4229,7 +4301,7 @@ export async function registerRoutes(
               isSwapped: swapByPe.has(pe.id),
               name: ex?.name || "Exercise",
               muscleGroup: ex?.muscleGroup || "",
-              sets: pe.sets,
+              sets: applyLowEaCapToSets(pe.sets ?? 0, lowEaCap),
               reps: pe.reps,
             };
           });
@@ -5554,56 +5626,11 @@ Use evidence-based exercise selection. Include compound movements first, then is
   });
 
   // ─── Task #265: Energy Availability + extended nutrition targets ───
-  // Helper: compute the EA snapshot for any user. Reused by the athlete EA
-  // endpoint, the coach client-detail payload, and the EA-risk badge.
-  async function computeEnergyAvailability(userId: string) {
-    const profile = await storage.getUserProfile(userId);
-    const ffmLb = profile?.fatFreeMassLb ?? null;
-
-    // Use server-local YYYY-MM-DD keys so workout completion dates align
-    // with nutrition logs (which are already stored as local YYYY-MM-DD
-    // strings). UTC bucketing would drift across midnight for athletes in
-    // negative-offset timezones.
-    const localDateKey = (d: Date) => {
-      const y = d.getFullYear();
-      const m = String(d.getMonth() + 1).padStart(2, "0");
-      const day = String(d.getDate()).padStart(2, "0");
-      return `${y}-${m}-${day}`;
-    };
-    const today = new Date();
-    const days: { date: string; intakeKcal: number; exerciseKcal: number }[] = [];
-    const dayMap = new Map<string, { intake: number; exercise: number }>();
-    for (let i = 0; i < 7; i++) {
-      const d = new Date(today);
-      d.setDate(d.getDate() - i);
-      dayMap.set(localDateKey(d), { intake: 0, exercise: 0 });
-    }
-
-    const allLogs = await storage.getAllNutritionLogs(userId);
-    for (const l of allLogs) {
-      if (!l.logDate) continue;
-      const slot = dayMap.get(l.logDate);
-      if (slot) slot.intake += l.calories || 0;
-    }
-
-    // Exercise expenditure ≈ duration_min × KCAL_PER_MIN_RESISTANCE (6).
-    const KCAL_PER_MIN_RESISTANCE = 6;
-    const workouts = await storage.getAllWorkoutLogs(userId);
-    for (const w of workouts) {
-      if (!w.completedAt) continue;
-      const slot = dayMap.get(localDateKey(new Date(w.completedAt)));
-      if (slot) slot.exercise += (w.duration ?? 0) * KCAL_PER_MIN_RESISTANCE;
-    }
-
-    Array.from(dayMap.entries()).forEach(([date, v]) => {
-      days.push({ date, intakeKcal: v.intake, exerciseKcal: v.exercise });
-    });
-
-    return energyAvailability({
-      days,
-      fatFreeMassLb: ffmLb ?? 0,
-    });
-  }
+  // The EA snapshot computation lives in `energy-availability-service.ts`
+  // so it can be reused by the coach-alert-engine without depending on
+  // the request layer. Aliased locally so the existing call sites read the
+  // same way they did before.
+  const computeEnergyAvailability = computeEnergyAvailabilityForUser;
 
   app.get("/api/nutrition/energy-availability", isAuthenticated, async (req, res) => {
     try {
@@ -5787,6 +5814,31 @@ Use evidence-based exercise selection. Include compound movements first, then is
         return out as T;
       };
 
+      // Task #276 — Energy Availability snapshot + Recomp volume cap.
+      // Computed once here and layered onto every mode response so the
+      // athlete sees the Low EA banner regardless of which nutrition mode
+      // their coach has configured. The volume cap is Recomp-specific
+      // (other pathways have their own deload mechanics).
+      let lowEaBlock: {
+        tier: string;
+        ea: number | null;
+        recommendation: string;
+        volumeCap: RecompVolumeCap | null;
+      } | null = null;
+      try {
+        const eaSnap = await computeEnergyAvailability(userId);
+        if (eaSnap.tier === "low_clinical") {
+          lowEaBlock = {
+            tier: eaSnap.tier,
+            ea: eaSnap.ea,
+            recommendation: eaSnap.recommendation,
+            volumeCap: recompVolumeCapForLowEa(profile.pathway, eaSnap.tier),
+          };
+        }
+      } catch (eaErr) {
+        console.warn("[nutrition/targets] EA snapshot failed", eaErr);
+      }
+
       // Task #274 — Fat Loss block. Computed BEFORE the mode-specific
       // returns so it layers onto every nutrition mode (standard / recomp /
       // postpartum). Coach-configured modes still drive the daily macro
@@ -5863,10 +5915,14 @@ Use evidence-based exercise selection. Include compound movements first, then is
 
       if (mode === "recomp") {
         if (tdee && profile.currentWeightLb) {
+          const useLbmAnchor = !!profile.useLbmAnchorProtein
+            && (profile.fatFreeMassLb ?? 0) > 0;
           const result = recompTargets({
             tdee,
-            weightKg: profile.currentWeightLb * 0.453592,
+            weightLb: profile.currentWeightLb,
             trainingDayPattern,
+            useLbmAnchor,
+            fatFreeMassLb: profile.fatFreeMassLb ?? null,
           });
           // Recomp returns separate trainingDay/restDay carb fields (and
           // a flat carbsG fallback). Build the adjustment off the higher
@@ -5891,10 +5947,13 @@ Use evidence-based exercise selection. Include compound movements first, then is
             mode,
             configured: true,
             trainingDayPattern,
+            useLbmAnchorProtein: !!profile.useLbmAnchorProtein,
+            fatFreeMassLb: profile.fatFreeMassLb ?? null,
             standard: applyCycleCarbsToBlock(baseStandard, "carbsG", cycleAdjustment),
             recomp: adjustedRecomp,
             fatLoss,
             cycleAdjustment,
+            lowEnergyAvailability: lowEaBlock,
           });
         }
         // Mode is coach-configured but profile is missing inputs needed
@@ -5906,9 +5965,12 @@ Use evidence-based exercise selection. Include compound movements first, then is
           configured: false,
           reason: "Add age, sex, height, and weight to compute recomp targets.",
           trainingDayPattern,
+          useLbmAnchorProtein: !!profile.useLbmAnchorProtein,
+          fatFreeMassLb: profile.fatFreeMassLb ?? null,
           standard: applyCycleCarbsToBlock(baseStandard, "carbsG", cycleAdjustment),
           fatLoss,
           cycleAdjustment,
+          lowEnergyAvailability: lowEaBlock,
         });
       }
 
@@ -5927,6 +5989,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
             standard: baseStandard,
             fatLoss,
             cycleAdjustment,
+            lowEnergyAvailability: lowEaBlock,
           });
         }
         if (haveBasics) {
@@ -5959,6 +6022,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
               : result,
             fatLoss,
             cycleAdjustment,
+            lowEnergyAvailability: lowEaBlock,
           });
         }
         cycleAdjustment = buildCycleAdjustment(baseStandard.carbsG);
@@ -5970,6 +6034,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
           standard: applyCycleCarbsToBlock(baseStandard, "carbsG", cycleAdjustment),
           fatLoss,
           cycleAdjustment,
+          lowEnergyAvailability: lowEaBlock,
         });
       }
 
@@ -5984,6 +6049,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
         standard: applyCycleCarbsToBlock(baseStandard, "carbsG", cycleAdjustment),
         fatLoss: adjustedFatLoss,
         cycleAdjustment,
+        lowEnergyAvailability: lowEaBlock,
       });
     } catch (e: any) {
       res.status(500).json({ message: e?.message || "Failed to compute targets" });
@@ -6008,6 +6074,8 @@ Use evidence-based exercise selection. Include compound movements first, then is
         fatFreeMassLb: z.number().min(40).max(400).nullable().optional(),
         trainingDayPattern: z.array(z.boolean()).length(7).optional(),
         lactationStage: z.enum(["exclusive", "partial", "weaning"]).nullable().optional(),
+        // Task #276 — opt the athlete into LBM-anchored protein on Recomp.
+        useLbmAnchorProtein: z.boolean().optional(),
       });
       const parsed = schema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ message: parsed.error.message });

@@ -4,6 +4,14 @@ import { programExercises } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import type { SetLog, ProgressionSuggestion, InsertProgressionSuggestion } from "@shared/schema";
 import { doubleProgressionDecision, deloadTrigger, type DeloadWeekSnapshot } from "./algorithms";
+import { computeEnergyAvailabilityForUser, recompVolumeCapForLowEa } from "./energy-availability-service";
+
+// Task #276 — All progression suggestions emitted with weekly volume reduced
+// for low Energy Availability are tagged with this prefix in the reasoning
+// string. The marker enables (a) the coach UI to render a "Low EA volume
+// cap" badge and (b) automatic recovery dismissal when EA returns to a
+// safe band — see the recovery sweep in `evaluateClient` below.
+const LOW_EA_CAP_REASONING_TAG = "[Low EA volume cap]";
 
 const UPPER_BODY_GROUPS = new Set(["chest", "back", "shoulders", "arms", "biceps", "triceps"]);
 const MIN_SESSIONS_REQUIRED = 3;
@@ -164,6 +172,53 @@ export async function evaluateClient(coachUserId: string, clientUserId: string):
   const allLogs = await storage.getAllWorkoutLogs(clientUserId);
   if (allLogs.length < MIN_SESSIONS_REQUIRED) return 0;
 
+  // ── Task #276 — Low Energy Availability volume cap (Recomp pathway) ──
+  //
+  // 1. Compute EA + read pathway up front. `recompVolumeCapForLowEa`
+  //    returns null unless pathway==="recomp" AND tier==="low_clinical".
+  // 2. When the cap is active, every progression suggestion emitted in
+  //    this scan has its proposedSets reduced by the cap pct (default
+  //    25%, floored at 1) and is tagged with LOW_EA_CAP_REASONING_TAG so
+  //    the coach UI can highlight it AND so we can find these rows again
+  //    when EA recovers.
+  // 3. When the cap is NOT active, we sweep any pending Low-EA-tagged
+  //    suggestions for this client and dismiss them automatically — the
+  //    rationale ("EA in clinical alert") no longer holds, so the coach
+  //    shouldn't be asked to approve a stale volume reduction. New
+  //    suggestions emitted afterwards use full prescribed sets.
+  const profile = await storage.getUserProfile(clientUserId);
+  let lowEaCap: ReturnType<typeof recompVolumeCapForLowEa> = null;
+  let lowEaValue: number | null = null;
+  try {
+    const eaSnap = await computeEnergyAvailabilityForUser(clientUserId);
+    lowEaValue = eaSnap.ea;
+    lowEaCap = recompVolumeCapForLowEa(profile?.pathway, eaSnap.tier);
+  } catch (err) {
+    console.error("[progression] EA lookup failed for", clientUserId, err);
+  }
+
+  if (!lowEaCap) {
+    // Recovery sweep: drop any open volume-cap suggestions still pending
+    // for this client. They were issued under a low-EA prescription that
+    // is no longer in force.
+    try {
+      const pending = await storage.getProgressionSuggestionsForCoach(coachUserId, {
+        status: "pending",
+        clientUserId,
+      });
+      for (const s of pending) {
+        if (s.reasoning && s.reasoning.startsWith(LOW_EA_CAP_REASONING_TAG)) {
+          await storage.updateProgressionSuggestion(s.id, coachUserId, {
+            status: "dismissed",
+            reasoning: `${s.reasoning}\n\nAuto-dismissed: Energy Availability has recovered above the clinical threshold; volume cap no longer applies.`,
+          });
+        }
+      }
+    } catch (err) {
+      console.error("[progression] EA-cap recovery sweep failed for", clientUserId, err);
+    }
+  }
+
   // Pull a wide window so split programs (each lift hit ~once/week) still
   // accumulate the last 3 sessions per lift. We then per-lift down-select
   // to the most recent MIN_SESSIONS_REQUIRED below.
@@ -288,20 +343,38 @@ export async function evaluateClient(coachUserId: string, clientUserId: string):
     if (recentDismiss) continue;
 
     const last = aggs[0];
+
+    // Apply the Low-EA volume cap (Task #276) to the proposed prescription
+    // before persistence. We reduce sets, never weight or reps — the goal
+    // is to lower weekly tonnage during the energy crisis without
+    // sacrificing the load skill the athlete already owns. Floor at 1 set
+    // so the lift remains in the program and recovers naturally once EA
+    // returns and the cap is lifted.
+    let proposedSets = decision.proposedSets;
+    let reasoning = decision.reasoning;
+    let suggestionType: string = decision.type;
+    if (lowEaCap && proposedSets != null) {
+      const capped = Math.max(1, Math.floor(proposedSets * (1 - lowEaCap.pct / 100)));
+      const eaText = lowEaValue != null ? `${lowEaValue.toFixed(1)} kcal/kg FFM/day` : "<30 kcal/kg FFM/day";
+      reasoning = `${LOW_EA_CAP_REASONING_TAG} ${proposedSets} → ${capped} sets (−${lowEaCap.pct}%). EA ${eaText} (clinical alert) — protecting recovery while intake is restored.\n\n${decision.reasoning}`;
+      proposedSets = capped;
+      suggestionType = "volume_cap";
+    }
+
     const payload: InsertProgressionSuggestion = {
       coachUserId,
       clientUserId,
       programExerciseId,
       exerciseId,
       liftLabel: exercise.name,
-      suggestionType: decision.type,
+      suggestionType,
       currentWeight: last.topWeight,
       currentReps: targetReps,
       currentSets: targetSets,
       proposedWeight: decision.proposedWeight,
       proposedReps: decision.proposedReps,
-      proposedSets: decision.proposedSets,
-      reasoning: decision.reasoning,
+      proposedSets,
+      reasoning,
       confidence: decision.confidence,
       status: "pending",
       edited: false,

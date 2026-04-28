@@ -61,6 +61,12 @@ interface RecompCycle {
   restDayFatG: number;
   rationale: string;
   weekPlan: { dayIndex: number; isTrainingDay: boolean; calories: number; carbsG: number; fatG: number; proteinG: number }[];
+  // Task #276 — surfaces which protein anchor is in play so the athlete
+  // sees why their protein number is what it is. The reason string
+  // indicates whether the BW cap (1.4 g/lb) was applied on top of the LBM
+  // anchor.
+  proteinAnchor?: "bodyweight" | "lbm";
+  proteinAnchorReason?: string;
 }
 
 interface PostpartumPlan {
@@ -106,6 +112,10 @@ interface NutritionTargets {
   reason?: string;
   trainingDayPattern?: boolean[];
   lactationStage?: "exclusive" | "partial" | "weaning";
+  // Task #276 — surfaced on Recomp responses so the LBM-anchor toggle in the
+  // RecompCycleCard reflects current state.
+  useLbmAnchorProtein?: boolean;
+  fatFreeMassLb?: number | null;
   standard?: { calories: number | null; proteinG: number | null; carbsG: number | null; fatG: number | null };
   recomp?: RecompCycle;
   postpartum?: PostpartumPlan;
@@ -114,6 +124,16 @@ interface NutritionTargets {
   // payload — coach-configured nutrition modes still take precedence for
   // the daily macro display.
   fatLoss?: FatLossPlan | null;
+  // Task #276 — RED-S triage. Present only when the athlete's rolling 7-day
+  // EA falls into the clinical low band (<30 kcal/kg FFM/day). On Recomp
+  // pathway the response also carries a `volumeCap` block describing the
+  // 25% weekly resistance volume cap auto-applied by the engine.
+  lowEnergyAvailability?: {
+    tier: string;
+    ea: number | null;
+    recommendation: string;
+    volumeCap: { pct: number; reason: string; appliesUntilEaRecovers: true } | null;
+  } | null;
 }
 
 interface ClientNotification {
@@ -252,6 +272,8 @@ function LowEABanner({ recommendation }: { recommendation: string }) {
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 function RecompCycleCard({ data }: { data: RecompCycle }) {
+  const anchor = data.proteinAnchor ?? "bodyweight";
+  const anchorLabel = anchor === "lbm" ? "LBM-anchored protein" : "BW-anchored protein";
   return (
     <div className="rounded-xl border bg-card p-4" data-testid="card-recomp-cycle">
       <div className="mb-2 flex items-center justify-between">
@@ -262,6 +284,20 @@ function RecompCycleCard({ data }: { data: RecompCycle }) {
         <Badge variant="outline" className="border-[hsl(73,100%,50%)]/40 text-[9px] text-[hsl(73,100%,50%)]">
           {data.baseCalories} kcal base
         </Badge>
+      </div>
+      <div className="mb-2 flex flex-wrap items-center gap-1.5">
+        <Badge
+          variant="outline"
+          className="border-[hsl(73,100%,50%)]/40 text-[9px] uppercase tracking-wider text-[hsl(73,100%,50%)]"
+          data-testid="badge-protein-anchor"
+        >
+          {anchorLabel}
+        </Badge>
+        {data.proteinAnchorReason && (
+          <span className="text-[10px] text-muted-foreground" data-testid="text-protein-anchor-reason">
+            {data.proteinAnchorReason}
+          </span>
+        )}
       </div>
       <div className="mb-3 grid grid-cols-2 gap-2">
         <div className="rounded-lg border border-[hsl(73,100%,50%)]/30 bg-[hsl(73,100%,50%)]/5 p-3" data-testid="card-train-day">
@@ -750,6 +786,27 @@ export default function NutritionPage() {
 
       {/* Task #265: LEA banner — surfaces above the fold when a coach review is needed */}
       {ea?.tier === "low_clinical" && <LowEABanner recommendation={ea.recommendation} />}
+
+      {/* Task #276 — Recomp pathway volume-cap banner. Shown only when EA is
+          in the clinical Low band AND the athlete is on Recomp. Surfaced
+          above the pathway card so the cap is the first thing they see. */}
+      {targets?.lowEnergyAvailability?.volumeCap && (
+        <div
+          className="flex items-start gap-3 rounded-2xl border p-4"
+          style={{ borderColor: "hsl(0 84% 60% / 0.5)", background: "hsl(0 84% 60% / 0.05)" }}
+          data-testid="banner-recomp-volume-cap"
+        >
+          <AlertTriangle className="h-5 w-5 shrink-0" style={{ color: "hsl(0 84% 60%)" }} strokeWidth={1.8} />
+          <div className="text-[12px] leading-relaxed">
+            <div className="mb-0.5 font-semibold" style={{ color: "hsl(0 84% 60%)" }} data-testid="text-volume-cap-headline">
+              Weekly volume capped {targets.lowEnergyAvailability.volumeCap.pct}% — Low Energy Availability
+            </div>
+            <div className="text-muted-foreground" data-testid="text-volume-cap-reason">
+              {targets.lowEnergyAvailability.volumeCap.reason}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Task #265: pathway-specific target cards */}
       {targets?.mode === "recomp" && targets.recomp && <RecompCycleCard data={targets.recomp} />}
