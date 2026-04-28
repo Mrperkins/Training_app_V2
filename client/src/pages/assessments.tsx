@@ -313,6 +313,81 @@ function AIBadge({ size = "sm" }: { size?: "sm" | "lg" }) {
   );
 }
 
+function AiResultHeader({
+  title, subtitle, onRetake, onAcceptAll, acceptDisabled,
+}: {
+  title: string; subtitle: string;
+  onRetake: () => void;
+  onAcceptAll: () => void;
+  acceptDisabled?: boolean;
+}) {
+  return (
+    <div data-testid="card-ai-result-header" style={{
+      background: `linear-gradient(135deg, ${tint(C.sapphire, 14)}, ${tint(C.orchid, 8)})`,
+      border: `1px solid ${tint(C.sapphire, 32)}`, borderRadius: 14, padding: 14,
+      display: "grid", gap: 12,
+    }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <Ic n="cpu" sz={20} col={C.sapphire} />
+        <div style={{ flex: 1 }}>
+          <div style={{ color: C.t1, fontSize: 13, fontWeight: 800 }}>{title}</div>
+          <div style={{ color: C.t3, fontSize: 11, marginTop: 2 }}>{subtitle}</div>
+        </div>
+      </div>
+      <div style={{ display: "flex", gap: 8 }}>
+        <button
+          type="button"
+          data-testid="button-ai-retake"
+          onClick={onRetake}
+          style={{
+            flex: 1, background: tint(C.sapphire, 12), border: `1px solid ${tint(C.sapphire, 32)}`,
+            borderRadius: 10, color: C.sapphire, padding: "10px 14px",
+            fontSize: 11, fontWeight: 800, letterSpacing: 1, textTransform: "uppercase", cursor: "pointer",
+          }}
+        >↻ Retake</button>
+        <button
+          type="button"
+          data-testid="button-ai-accept-all"
+          onClick={onAcceptAll}
+          disabled={acceptDisabled}
+          style={{
+            flex: 2, background: C.sapphire, border: "none",
+            borderRadius: 10, color: "#fff", padding: "10px 14px",
+            fontSize: 11, fontWeight: 800, letterSpacing: 1, textTransform: "uppercase",
+            cursor: acceptDisabled ? "not-allowed" : "pointer",
+            opacity: acceptDisabled ? 0.55 : 1,
+          }}
+        >✓ Accept All Results</button>
+      </div>
+    </div>
+  );
+}
+
+function SaveBtn({
+  color, label, onClick, disabled, pending,
+}: {
+  color: string; label: string;
+  onClick: () => void;
+  disabled?: boolean; pending?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      data-testid="button-save"
+      onClick={onClick}
+      disabled={disabled || pending}
+      style={{
+        background: color, color: "#000", padding: "16px",
+        border: "none", borderRadius: 12,
+        fontSize: 13, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase",
+        cursor: disabled || pending ? "not-allowed" : "pointer",
+        opacity: disabled ? 0.5 : 1,
+        boxShadow: !disabled && !pending ? `0 0 0 1px ${tint(color, 30)}` : "none",
+      }}
+    >{pending ? "Saving…" : label}</button>
+  );
+}
+
 function AssessmentHero({
   meta, step, totalSteps, mode, onBack,
 }: {
@@ -1144,7 +1219,7 @@ function NASMScreen({ existing, current, onSaved, onBack }: {
       {mode === null && (
         <div style={{ padding: 16, display: "grid", gap: 12 }}>
           <Disclaimer />
-          <ModeChooser meta={meta} onChoose={setMode} />
+          <ModeChooser meta={meta} onChoose={setMode} recommended />
         </div>
       )}
 
@@ -1164,19 +1239,15 @@ function NASMScreen({ existing, current, onSaved, onBack }: {
       {((mode === "ai_vision" && aiDone) || mode === "manual") && (
         <div style={{ padding: 16, display: "grid", gap: 14, paddingBottom: 80 }}>
           {mode === "ai_vision" && (
-            <div style={{
-              background: tint(meta.color, 10), border: `1px solid ${tint(meta.color, 24)}`,
-              padding: 12, display: "flex", gap: 10, alignItems: "center",
-            }}>
-              <Ic n="check" sz={16} col={meta.color} />
-              <div style={{ flex: 1 }}>
-                <div style={{ color: meta.color, fontSize: 12, fontWeight: 800, marginBottom: 2 }}>AI scan complete</div>
-                <div style={{ color: C.t3, fontSize: 11 }}>
-                  {flagged.length === 0 ? "No compensations detected. Override anything below if needed." :
-                    `${flagged.length} compensation${flagged.length === 1 ? "" : "s"} flagged. Tap to override.`}
-                </div>
-              </div>
-            </div>
+            <AiResultHeader
+              title="AI scan complete"
+              subtitle={flagged.length === 0
+                ? "No compensations detected. Override anything below if needed."
+                : `${flagged.length} compensation${flagged.length === 1 ? "" : "s"} flagged. Override or accept the analysis below.`}
+              onRetake={() => setAiDone(false)}
+              onAcceptAll={submit}
+              acceptDisabled={!accepted || save.isPending}
+            />
           )}
 
           <Disclaimer accepted={accepted} onToggle={setAccepted} />
@@ -1300,7 +1371,7 @@ function NASMScreen({ existing, current, onSaved, onBack }: {
   );
 }
 
-function ModeChooser({ meta, onChoose }: { meta: AssessmentMeta; onChoose: (mode: "manual" | "ai_vision") => void }) {
+function ModeChooser({ meta, onChoose, recommended }: { meta: AssessmentMeta; onChoose: (mode: "manual" | "ai_vision") => void; recommended?: boolean }) {
   return (
     <div style={{ display: "grid", gap: 10 }}>
       <Eyebrow style={{ marginBottom: 2 }}>Choose method</Eyebrow>
@@ -1334,11 +1405,13 @@ function ModeChooser({ meta, onChoose }: { meta: AssessmentMeta; onChoose: (mode
               </div>
               <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
                 <AIBadge />
-                <span style={{
-                  background: tint(C.emerald, 16), border: `1px solid ${tint(C.emerald, 28)}`,
-                  borderRadius: 20, padding: "2px 8px", lineHeight: 1,
-                  fontSize: 8, fontWeight: 800, color: C.emerald, letterSpacing: 0.8,
-                }}>RECOMMENDED</span>
+                {recommended && (
+                  <span data-testid="badge-recommended" style={{
+                    background: tint(C.emerald, 16), border: `1px solid ${tint(C.emerald, 28)}`,
+                    borderRadius: 20, padding: "2px 8px", lineHeight: 1,
+                    fontSize: 8, fontWeight: 800, color: C.emerald, letterSpacing: 0.8,
+                  }}>RECOMMENDED</span>
+                )}
               </div>
             </div>
           </div>
@@ -1607,29 +1680,13 @@ function FMSScreen({ existing, current, onSaved, onBack }: {
         return (
         <div style={{ padding: 16, display: "grid", gap: 14, paddingBottom: 80 }}>
           {mode === "ai_vision" && (
-            <div style={{
-              background: `linear-gradient(135deg, ${tint(C.sapphire, 14)}, ${tint(C.orchid, 8)})`,
-              border: `1px solid ${tint(C.sapphire, 32)}`, borderRadius: 14, padding: 14,
-              display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10,
-            }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <Ic n="cpu" sz={20} col={C.sapphire} />
-                <div>
-                  <div style={{ color: C.t1, fontSize: 13, fontWeight: 800 }}>AI Movement Analysis</div>
-                  <div style={{ color: C.t3, fontSize: 11, marginTop: 2 }}>All 7 patterns scored — override any value below.</div>
-                </div>
-              </div>
-              <button
-                type="button"
-                data-testid="button-fms-retake"
-                onClick={() => setAiDone(false)}
-                style={{
-                  background: tint(C.sapphire, 16), border: `1px solid ${tint(C.sapphire, 32)}`,
-                  borderRadius: 8, color: C.sapphire, padding: "6px 10px",
-                  fontSize: 10, fontWeight: 800, letterSpacing: 1, textTransform: "uppercase", cursor: "pointer",
-                }}
-              >↻ Retake</button>
-            </div>
+            <AiResultHeader
+              title="AI Movement Analysis"
+              subtitle="All 7 patterns scored — accept the AI verdict or override any value below."
+              onRetake={() => setAiDone(false)}
+              onAcceptAll={submit}
+              acceptDisabled={!accepted || save.isPending}
+            />
           )}
 
           <Disclaimer accepted={accepted} onToggle={setAccepted} />
@@ -1874,6 +1931,7 @@ function YBalanceScreen({ existing, current, onSaved, onBack }: {
   const [accepted, setAccepted] = useState(false);
   const [aiConfL, setAiConfL] = useState<Record<YbDirId, number>>({ anterior: 0, posteromedial: 0, posterolateral: 0 });
   const [aiConfR, setAiConfR] = useState<Record<YbDirId, number>>({ anterior: 0, posteromedial: 0, posterolateral: 0 });
+  const [aiDone, setAiDone] = useState(false);
 
   const totalSteps = mode === "ai_vision" ? 2 : 2;
   const step = mode === null ? 1 : 2;
@@ -1941,7 +1999,7 @@ function YBalanceScreen({ existing, current, onSaved, onBack }: {
         </div>
       )}
 
-      {mode === "ai_vision" && (
+      {mode === "ai_vision" && !aiDone && (
         <AiVisionScan
           color={meta.color}
           instructions={`Enter your limb length first (above), then stand 6 feet from your phone. Reach in each of the 6 directions as the on-screen prompt advances — about 8 seconds each. AI will estimate cm reach per direction; refine values below.`}
@@ -1969,12 +2027,23 @@ function YBalanceScreen({ existing, current, onSaved, onBack }: {
             setRight(nextRight);
             setAiConfL(nextConfL);
             setAiConfR(nextConfR);
+            setAiDone(true);
           }}
         />
       )}
 
-      {mode !== null && (
+      {((mode === "ai_vision" && aiDone) || mode === "manual") && (
         <div style={{ padding: 16, display: "grid", gap: 14, paddingBottom: 80 }}>
+          {mode === "ai_vision" && (
+            <AiResultHeader
+              title="AI Reach Analysis"
+              subtitle="6 directional reaches captured for both limbs — refine cm values below or accept the AI verdict."
+              onRetake={() => setAiDone(false)}
+              onAcceptAll={submit}
+              acceptDisabled={!accepted || save.isPending}
+            />
+          )}
+
           <Disclaimer accepted={accepted} onToggle={setAccepted} />
 
           <div>
@@ -1987,97 +2056,125 @@ function YBalanceScreen({ existing, current, onSaved, onBack }: {
               placeholder="e.g. 90"
               style={{
                 width: "100%", background: C.ink2, border: `1px solid ${C.seam}`, color: C.t1,
+                borderRadius: 12,
                 padding: 12, fontSize: 14, fontFamily: "'Rajdhani',sans-serif",
               }}
             />
           </div>
 
-          {(["left", "right"] as const).map((side) => {
-            const vals = side === "left" ? left : right;
-            const setter = side === "left" ? setLeft : setRight;
-            const comp = side === "left" ? compL : compR;
-            return (
-              <div key={side} style={{ background: C.ink2, border: `1px solid ${C.seam}`, padding: 14 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-                  <Eyebrow color={meta.color}>{side === "left" ? "Left stance leg" : "Right stance leg"}</Eyebrow>
-                  {comp !== null && (
-                    <div style={{
-                      color: comp >= 94 ? C.emerald : comp >= 89 ? C.amber : C.crimson,
-                      fontFamily: "'Rajdhani',sans-serif", fontSize: 22, fontWeight: 800,
+          <div data-testid="grid-yb-limbs" style={{
+            display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10,
+          }}>
+            {(["left", "right"] as const).map((side) => {
+              const vals = side === "left" ? left : right;
+              const setter = side === "left" ? setLeft : setRight;
+              const comp = side === "left" ? compL : compR;
+              const compColor = comp == null ? C.t4 : comp >= 94 ? C.emerald : comp >= 89 ? C.amber : C.crimson;
+              return (
+                <div key={side} data-testid={`card-yb-limb-${side}`} style={{
+                  position: "relative", overflow: "hidden",
+                  background: `linear-gradient(180deg, ${tint(meta.color, 8)}, ${C.ink2})`,
+                  border: `1px solid ${tint(meta.color, 22)}`, borderRadius: 16, padding: 14,
+                  display: "grid", gap: 10,
+                }}>
+                  <div style={{
+                    position: "absolute", top: 0, left: 0, right: 0, height: 3,
+                    background: `linear-gradient(90deg, ${meta.color}, transparent)`,
+                  }} />
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
+                    <Eyebrow color={meta.color}>{side === "left" ? "L Limb" : "R Limb"}</Eyebrow>
+                    <div data-testid={`text-yb-composite-${side}`} style={{
+                      fontFamily: "'Bebas Neue','Rajdhani',sans-serif",
+                      fontSize: 32, color: compColor, lineHeight: 0.9,
                     }}>
-                      {comp}<span style={{ fontSize: 10, color: C.t4, marginLeft: 4 }}>composite</span>
+                      {comp ?? "—"}<span style={{ fontSize: 10, color: C.t4, marginLeft: 4, letterSpacing: 1 }}>COMP</span>
                     </div>
-                  )}
-                </div>
-                <div style={{ display: "grid", gap: 8 }}>
-                  {YB_DIRS.map((d) => {
-                    const conf = (side === "left" ? aiConfL : aiConfR)[d.id];
-                    return (
-                    <div key={d.id} style={{ display: "grid", gap: 4 }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                        <label style={{ flex: 1, color: C.t2, fontSize: 12 }}>{d.label}</label>
-                        <input
-                          data-testid={`input-yb-${side}-${d.id}`}
-                          type="number" inputMode="decimal"
-                          value={vals[d.id]}
-                          onChange={(e) => setter({ ...vals, [d.id]: e.target.value })}
-                          placeholder="cm"
-                          style={{
-                            width: 100, background: C.ink3, border: `1px solid ${C.seam}`, color: C.t1,
-                            padding: "8px 10px", fontSize: 14, textAlign: "right",
-                            fontFamily: "'Rajdhani',sans-serif",
-                          }}
-                        />
-                      </div>
-                      {mode === "ai_vision" && conf > 0 && (
-                        <div data-testid={`bar-yb-confidence-${side}-${d.id}`} style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                          <span style={{ fontSize: 9, fontWeight: 700, letterSpacing: 1.4, color: C.t4, textTransform: "uppercase" }}>
-                            AI conf
-                          </span>
-                          <div style={{ flex: 1, height: 3, background: C.ink3 }}>
-                            <div style={{ width: `${conf * 100}%`, height: "100%", background: meta.color }} />
+                  </div>
+                  <div style={{ display: "grid", gap: 10 }}>
+                    {YB_DIRS.map((d) => {
+                      const conf = (side === "left" ? aiConfL : aiConfR)[d.id];
+                      const v = parseFloat(vals[d.id]);
+                      const lenCm = parseFloat(limb);
+                      const pct = isFinite(v) && isFinite(lenCm) && lenCm > 0
+                        ? Math.min(140, (v / lenCm) * 100)
+                        : 0;
+                      return (
+                        <div key={d.id} style={{ display: "grid", gap: 4 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                            <label style={{ flex: 1, color: C.t2, fontSize: 11, fontWeight: 700 }}>{d.label.split("·")[0].trim()}</label>
+                            <input
+                              data-testid={`input-yb-${side}-${d.id}`}
+                              type="number" inputMode="decimal"
+                              value={vals[d.id]}
+                              onChange={(e) => setter({ ...vals, [d.id]: e.target.value })}
+                              placeholder="cm"
+                              style={{
+                                width: 64, background: C.ink3, border: `1px solid ${C.seam}`, color: C.t1,
+                                borderRadius: 8,
+                                padding: "6px 8px", fontSize: 13, textAlign: "right",
+                                fontFamily: "'Rajdhani',sans-serif",
+                              }}
+                            />
                           </div>
-                          <span style={{ fontSize: 9, fontWeight: 800, color: C.t3, minWidth: 28, textAlign: "right" }}>
-                            {Math.round(conf * 100)}%
-                          </span>
+                          <div data-testid={`bar-yb-direction-${side}-${d.id}`} style={{
+                            height: 6, background: C.ink3, borderRadius: 4, overflow: "hidden",
+                          }}>
+                            <div style={{
+                              width: `${pct}%`, height: "100%",
+                              background: `linear-gradient(90deg, ${meta.color}, ${tint(meta.color, 60)})`,
+                              transition: "width 200ms ease",
+                            }} />
+                          </div>
+                          {mode === "ai_vision" && conf > 0 && (
+                            <div data-testid={`bar-yb-confidence-${side}-${d.id}`} style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                              <span style={{ fontSize: 8, fontWeight: 700, letterSpacing: 1, color: C.t4, textTransform: "uppercase" }}>AI</span>
+                              <div style={{ flex: 1, height: 2, background: C.ink3 }}>
+                                <div style={{ width: `${conf * 100}%`, height: "100%", background: C.sapphire }} />
+                              </div>
+                              <span style={{ fontSize: 8, fontWeight: 800, color: C.t3, minWidth: 22, textAlign: "right" }}>
+                                {Math.round(conf * 100)}%
+                              </span>
+                            </div>
+                          )}
                         </div>
-                      )}
-                    </div>
-                  );})}
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
 
           {asymmetry !== null && (
             <div
               data-testid="text-yb-asymmetry"
               style={{
-                background: asymmetry > 4 ? tint(C.crimson, 10) : tint(C.emerald, 8),
+                background: asymmetry > 4 ? tint(C.crimson, 14) : tint(C.emerald, 10),
                 border: `1px solid ${asymmetry > 4 ? tint(C.crimson, 30) : tint(C.emerald, 24)}`,
-                padding: 12, display: "flex", justifyContent: "space-between", alignItems: "center",
+                borderRadius: 14, padding: 14,
+                display: "flex", justifyContent: "space-between", alignItems: "center",
               }}
             >
-              <Eyebrow color={asymmetry > 4 ? C.crimson : C.emerald}>L–R asymmetry</Eyebrow>
+              <div>
+                <Eyebrow color={asymmetry > 4 ? C.crimson : C.emerald}>Anterior Asymmetry</Eyebrow>
+                <div style={{ color: C.t3, fontSize: 11, marginTop: 4 }}>
+                  {asymmetry > 4 ? "Above 4 cm threshold — corrective work recommended." : "Within 4 cm threshold — bilateral balance is acceptable."}
+                </div>
+              </div>
               <div style={{
                 color: asymmetry > 4 ? C.crimson : C.emerald,
-                fontFamily: "'Rajdhani',sans-serif", fontSize: 22, fontWeight: 800,
-              }}>{asymmetry.toFixed(1)} cm</div>
+                fontFamily: "'Bebas Neue','Rajdhani',sans-serif", fontSize: 32, lineHeight: 1,
+              }}>{asymmetry.toFixed(1)}<span style={{ fontSize: 11, color: C.t4, marginLeft: 4 }}>CM</span></div>
             </div>
           )}
 
-          <button
-            type="button"
-            data-testid="button-save"
+          <SaveBtn
+            color={meta.color}
+            label="Save Y-Balance"
             onClick={submit}
-            disabled={!accepted || save.isPending}
-            style={{
-              background: meta.color, color: "#000", padding: "16px",
-              border: "none", fontSize: 13, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase",
-              cursor: !accepted || save.isPending ? "not-allowed" : "pointer",
-              opacity: !accepted ? 0.5 : 1,
-            }}
-          >{save.isPending ? "Saving…" : "Save Y-Balance"}</button>
+            disabled={!accepted}
+            pending={save.isPending}
+          />
         </div>
       )}
     </div>
@@ -2114,6 +2211,7 @@ function ROMScreen({ existing, current, onSaved, onBack }: {
     return seed;
   });
   const [accepted, setAccepted] = useState(false);
+  const [aiDone, setAiDone] = useState(false);
   const totalSteps = mode === "ai_vision" ? 2 : 2;
   const step = mode === null ? 1 : 2;
 
@@ -2152,7 +2250,7 @@ function ROMScreen({ existing, current, onSaved, onBack }: {
         </div>
       )}
 
-      {mode === "ai_vision" && (
+      {mode === "ai_vision" && !aiDone && (
         <AiVisionScan
           color={meta.color}
           instructions="Stand side-on. Slowly raise both arms overhead, then bring left knee to chest, then right knee. AI will estimate joint angles — refine in degrees below."
@@ -2176,63 +2274,120 @@ function ROMScreen({ existing, current, onSaved, onBack }: {
               if (rKnee && rAnkle) setIfMore("ankleDorsiR", Math.max(0, 25 - Math.abs(rKnee.x - rAnkle.x) * 100));
             }
             setVals(next);
+            setAiDone(true);
           }}
         />
       )}
 
-      {mode !== null && (
+      {((mode === "ai_vision" && aiDone) || mode === "manual") && (
         <div style={{ padding: 16, display: "grid", gap: 14, paddingBottom: 80 }}>
+          {mode === "ai_vision" && (
+            <AiResultHeader
+              title="AI Goniometry"
+              subtitle="Joint angles estimated from your scan — refine degrees below or accept the AI verdict."
+              onRetake={() => setAiDone(false)}
+              onAcceptAll={submit}
+              acceptDisabled={!accepted || save.isPending}
+            />
+          )}
+
           <Disclaimer accepted={accepted} onToggle={setAccepted} />
-          <div style={{ display: "grid", gap: 6 }}>
-            <Eyebrow>Joint range (degrees)</Eyebrow>
-            {ROM_JOINTS.map((j) => {
-              const v = parseFloat(vals[j.id]);
-              const ratio = isFinite(v) ? v / j.norm : null;
-              const col = ratio === null ? C.t4 : ratio >= 0.85 ? C.emerald : ratio >= 0.7 ? C.amber : C.crimson;
-              return (
-                <div key={j.id} style={{
-                  background: C.ink2, border: `1px solid ${C.seam}`,
-                  borderLeft: `3px solid ${col}`,
-                  padding: 12, display: "flex", alignItems: "center", gap: 10,
-                }}>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ color: C.t1, fontSize: 13, fontWeight: 700 }}>{j.label}</div>
-                    <div style={{ color: C.t4, fontSize: 10, marginTop: 2 }}>Norm {j.norm}°</div>
+          <div style={{ display: "grid", gap: 10 }}>
+            <Eyebrow>Bilateral joint range (degrees)</Eyebrow>
+            {(() => {
+              const pairs: { name: string; left: typeof ROM_JOINTS[number]; right: typeof ROM_JOINTS[number] }[] = [];
+              for (let i = 0; i < ROM_JOINTS.length; i += 2) {
+                const a = ROM_JOINTS[i], b = ROM_JOINTS[i + 1];
+                if (!a || !b) continue;
+                const baseName = a.label.split("·")[0].trim();
+                pairs.push({ name: baseName, left: a, right: b });
+              }
+              const renderJoint = (j: typeof ROM_JOINTS[number], side: "L" | "R") => {
+                const v = parseFloat(vals[j.id]);
+                const ratio = isFinite(v) ? v / j.norm : null;
+                const col = ratio === null ? C.t4 : ratio >= 0.85 ? C.emerald : ratio >= 0.7 ? C.amber : C.crimson;
+                const pct = ratio === null ? 0 : Math.min(100, Math.max(0, ratio * 100));
+                return (
+                  <div data-testid={`card-rom-side-${j.id}`} style={{
+                    background: C.ink3, border: `1px solid ${C.seam}`,
+                    borderTop: `2px solid ${col}`, borderRadius: 10, padding: 10,
+                    display: "grid", gap: 6,
+                  }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+                      <span style={{
+                        fontSize: 9, fontWeight: 800, letterSpacing: 1.4, color: C.t4, textTransform: "uppercase",
+                      }}>{side}</span>
+                      <span style={{ fontSize: 9, color: C.t4 }}>norm {j.norm}°</span>
+                    </div>
+                    <input
+                      data-testid={`input-rom-${j.id}`}
+                      type="number" inputMode="decimal"
+                      value={vals[j.id]}
+                      onChange={(e) => setVals({ ...vals, [j.id]: e.target.value })}
+                      placeholder="°"
+                      style={{
+                        width: "100%", background: C.ink2, border: `1px solid ${C.seam}`, color: C.t1,
+                        borderRadius: 8,
+                        padding: "8px 10px", fontSize: 18, textAlign: "right", fontWeight: 800,
+                        fontFamily: "'Rajdhani',sans-serif",
+                      }}
+                    />
+                    <div data-testid={`bar-rom-band-${j.id}`} style={{
+                      position: "relative", height: 4, background: `linear-gradient(90deg, ${tint(C.crimson,18)} 0%, ${tint(C.crimson,18)} 70%, ${tint(C.amber,18)} 70%, ${tint(C.amber,18)} 85%, ${tint(C.emerald,18)} 85%, ${tint(C.emerald,18)} 100%)`,
+                      borderRadius: 2, overflow: "hidden",
+                    }}>
+                      <div style={{
+                        position: "absolute", top: -2, bottom: -2, left: `calc(${pct}% - 1px)`,
+                        width: 2, background: col,
+                      }} />
+                    </div>
                   </div>
-                  <input
-                    data-testid={`input-rom-${j.id}`}
-                    type="number" inputMode="decimal"
-                    value={vals[j.id]}
-                    onChange={(e) => setVals({ ...vals, [j.id]: e.target.value })}
-                    placeholder="°"
-                    style={{
-                      width: 90, background: C.ink3, border: `1px solid ${C.seam}`, color: C.t1,
-                      padding: "8px 10px", fontSize: 14, textAlign: "right",
-                      fontFamily: "'Rajdhani',sans-serif",
-                    }}
-                  />
+                );
+              };
+              return pairs.map((p) => (
+                <div key={p.name} data-testid={`card-rom-pair-${p.name.replace(/\s+/g, "-").toLowerCase()}`} style={{
+                  background: C.ink2, border: `1px solid ${C.seam}`, borderRadius: 14, padding: 12,
+                  display: "grid", gap: 10,
+                }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <div style={{ color: C.t1, fontSize: 13, fontWeight: 800 }}>{p.name}</div>
+                    {(() => {
+                      const lv = parseFloat(vals[p.left.id]);
+                      const rv = parseFloat(vals[p.right.id]);
+                      if (!isFinite(lv) || !isFinite(rv)) return null;
+                      const diff = Math.abs(lv - rv);
+                      const asym = (diff / Math.max(lv, rv)) > 0.1;
+                      return (
+                        <span data-testid={`text-rom-asym-${p.name.replace(/\s+/g, "-").toLowerCase()}`} style={{
+                          fontSize: 9, fontWeight: 800, letterSpacing: 1, textTransform: "uppercase",
+                          color: asym ? C.crimson : C.emerald,
+                          background: asym ? tint(C.crimson, 18) : tint(C.emerald, 14),
+                          border: `1px solid ${asym ? tint(C.crimson, 30) : tint(C.emerald, 24)}`,
+                          padding: "2px 6px", borderRadius: 6,
+                        }}>{asym ? `Δ ${Math.round(diff)}°` : "Symmetric"}</span>
+                      );
+                    })()}
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                    {renderJoint(p.left, "L")}
+                    {renderJoint(p.right, "R")}
+                  </div>
                 </div>
-              );
-            })}
+              ));
+            })()}
           </div>
-          <button
-            type="button"
-            data-testid="button-save"
+          <SaveBtn
+            color={meta.color}
+            label="Save ROM"
             onClick={submit}
-            disabled={!accepted || save.isPending}
-            style={{
-              background: meta.color, color: "#000", padding: "16px",
-              border: "none", fontSize: 13, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase",
-              cursor: !accepted || save.isPending ? "not-allowed" : "pointer",
-              opacity: !accepted ? 0.5 : 1,
-            }}
-          >{save.isPending ? "Saving…" : "Save ROM"}</button>
+            disabled={!accepted}
+            pending={save.isPending}
+          />
         </div>
       )}
     </div>
   );
 }
-
 
 const ADAPTIVE_OPTIONS = [
   { id: "none", label: "None / not applicable" },
