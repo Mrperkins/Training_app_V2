@@ -330,6 +330,9 @@ async function evaluateUserSerialized(
     now,
   };
   const gateCtx: GateContext = { userId, profile: ctx.profile, now };
+  // Mutated below per target sub-program so the tierAllowed gate can read
+  // SUB_PROGRAM_METADATA[targetSubProgramKey].tierRequirement without
+  // baking the lookup into every gate.
 
   // Coach block: when set, we still EVALUATE every trigger and persist a
   // blocked-transition row for each commit-style decision so the coach
@@ -866,7 +869,13 @@ async function evaluateUserSerialized(
         blockedReason: row.blockedReason ?? undefined,
       };
     }
-    const gateCheck = await checkGates(target.gates, gateCtx);
+    // Task #300 — Always run the tier gate alongside the explicit graph
+     // gates so an advanced-only sub-program (e.g. hyp.vbtPower) can't be
+     // entered by a novice/intermediate even if the pathway author forgot
+     // to list "tierAllowed" on the node.
+    const gateCtxForTarget = { ...gateCtx, targetSubProgramKey: targetKey };
+    const gatesWithTier = Array.from(new Set([...(target.gates ?? []), "tierAllowed"]));
+    const gateCheck = await checkGates(gatesWithTier, gateCtxForTarget);
     if (!gateCheck.pass) {
       const row = await writeTransition({
         userId,

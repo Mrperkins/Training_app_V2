@@ -249,6 +249,27 @@ const anchorDate: TriggerEvalFn = async (ctx) => {
 // (≈3/wk for a month) with a current sub-program that's been active for
 // 28+ days. Pathways that need stricter ACWR/RPE math will register their
 // own.
+// Task #300 — Per-pathway sub-program progression map. When a mesocycle
+// completes, the engine consults this map to pick the next key. Pathways
+// that need branching logic (e.g. tier-dependent next step) can register
+// their own dedicated trigger and skip this one.
+const MESO_NEXT: Record<string, string> = {
+  // Fat-loss: medBase (novice) → medMaintenance (post-loss); intermediate/
+  // advanced jump from medBase → apre10 once meso completes (gated on
+  // tierAllowed so novices can't accidentally enter apre10).
+  "fl.medBase": "fl.apre10",
+  "fl.apre10": "fl.medMaintenance",
+  // Hypertrophy: classic accumulation → intensification → vbtPower (advanced
+  // only — tierAllowed gate blocks lower tiers from entering vbtPower).
+  "hyp.accumulation": "hyp.intensification",
+  "hyp.intensification": "hyp.vbtPower",
+  "hyp.vbtPower": "hyp.deload",
+  "hyp.deload": "hyp.accumulation",
+  // Recomp mirrors hypertrophy but with the recomp deload back to base.
+  "rec.baseline": "rec.dup",
+  "rec.dup": "rec.baseline",
+};
+
 const mesocycleComplete: TriggerEvalFn = (ctx) => {
   const program = ctx.program;
   const startedAt = program?.subProgramStartedAt;
@@ -273,10 +294,15 @@ const mesocycleComplete: TriggerEvalFn = (ctx) => {
       reason: `~${monthly} workouts/mo (<12) — meso not complete`,
     };
   }
+  const currentKey = program?.activeSubProgramKey ?? null;
+  const nextKey = currentKey ? (MESO_NEXT[currentKey] ?? null) : null;
   return {
     fired: true,
     severity: "info",
-    reason: `Sub-program ${ageDays.toFixed(0)}d old + ~${monthly} workouts/mo — meso complete`,
+    nextKey,
+    reason: nextKey
+      ? `Meso complete — advancing ${currentKey} → ${nextKey}`
+      : `Meso complete (no next-step mapping for ${currentKey ?? "n/a"})`,
     payload: { ageDays: Math.round(ageDays), monthlyWorkouts: monthly },
   };
 };

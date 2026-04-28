@@ -17,6 +17,12 @@ export interface GateContext {
   userId: string;
   profile: UserProfile | null;
   now: Date;
+  /**
+   * Task #300 — target sub-program the engine is trying to enter. Allows
+   * cross-cutting gates (tier, locked-exercise availability) to look up
+   * the SUB_PROGRAM_METADATA row without each gate having to be specialised.
+   */
+  targetSubProgramKey?: string;
 }
 
 export type GateEvalFn = (
@@ -184,6 +190,30 @@ const noActiveDoming30d: GateEvalFn = async (ctx) => {
   return { pass: false, reason: `Doming flag ${days}d ago on "${recent.exerciseName}" — 30-day clear required` };
 };
 
+// Task #300 — Experience-tier gate. Reads SUB_PROGRAM_METADATA's
+// tierRequirement for the target sub-program and checks the athlete's
+// recomputed tier on user_profiles. Empty/undefined tierRequirement = any.
+// Missing target key or missing tier defaults to PASS (don't block on
+// metadata holes); missing-from-allowed list = FAIL.
+const tierAllowed: GateEvalFn = async (ctx) => {
+  if (!ctx.targetSubProgramKey) return { pass: true, reason: "No target key" };
+  const { SUB_PROGRAM_METADATA } = await import("@shared/sub-programs");
+  const meta = SUB_PROGRAM_METADATA[ctx.targetSubProgramKey];
+  const required = meta?.tierRequirement;
+  if (!required || required.length === 0) {
+    return { pass: true, reason: "No tier requirement on target" };
+  }
+  const tier = ctx.profile?.experienceTier;
+  if (!tier) return { pass: true, reason: "No tier yet — allow (fresh user)" };
+  if (required.includes(tier as "novice" | "intermediate" | "advanced")) {
+    return { pass: true, reason: `Tier ${tier} ∈ {${required.join(",")}}` };
+  }
+  return {
+    pass: false,
+    reason: `Tier ${tier} not in required {${required.join(",")}}`,
+  };
+};
+
 export function registerBuiltInGates(): void {
   registerGate("parqCleared", parqCleared);
   registerGate("aclLsi90", aclLsi90);
@@ -194,6 +224,7 @@ export function registerBuiltInGates(): void {
   registerGate("weeks6to12Postpartum", weeks6to12Postpartum);
   registerGate("weeks12PlusPostpartum", weeks12PlusPostpartum);
   registerGate("noActiveDoming30d", noActiveDoming30d);
+  registerGate("tierAllowed", tierAllowed);
 }
 
 registerBuiltInGates();

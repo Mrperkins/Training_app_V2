@@ -874,6 +874,13 @@ export default function VideoCoach() {
 
   // Refs the rAF loop reads each frame.
   const phaseRef = useRef<"up" | "down" | "neutral">("neutral");
+  // Task #300 — Vision-based abdominal-doming detector for postpartum
+  // athletes. Lazily constructed on first frame so we don't pay the cost
+  // for athletes outside the postpartum pathway. Detection POSTs a
+  // doming flag with source: "vision" which kicks the state machine to
+  // re-evaluate the noActiveDoming30d gate.
+  const domingDetectorRef = useRef<import("@/lib/doming-detection").DomingDetector | null>(null);
+  const lastDomingPostRef = useRef<number>(0);
   const repCountRef = useRef(0);
   const dwellStartRef = useRef<number>(0);
   const trackingRef = useRef(false);
@@ -1244,6 +1251,35 @@ export default function VideoCoach() {
         }
         const angles = getJointAngles(mirroredLm);
         setCurrentAngles(angles);
+
+        // Task #300 — Vision doming detection. Lazy-init the detector and
+        // ingest every frame; on a positive detection, dedupe to one POST
+        // per 30 s and tag source:"vision" so the coach feed can tell
+        // self-reports apart from camera-detected events.
+        if (!domingDetectorRef.current) {
+          import("@/lib/doming-detection").then(m => {
+            if (!domingDetectorRef.current) {
+              domingDetectorRef.current = new m.DomingDetector();
+            }
+          }).catch(() => {});
+        }
+        const detector = domingDetectorRef.current;
+        if (detector) {
+          const det = detector.ingest(mirroredLm as unknown as import("@/lib/pose-engine").Landmarks33);
+          if (det.detected && now - lastDomingPostRef.current > 30_000) {
+            lastDomingPostRef.current = now;
+            void fetch("/api/postpartum/doming-flag", {
+              method: "POST",
+              credentials: "include",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                exerciseName: selectedExercise,
+                source: "vision",
+                notes: `auto-detected curvature=${det.curvatureNorm.toFixed(3)}`,
+              }),
+            }).catch(() => {});
+          }
+        }
 
         if (trackingRef.current) {
           const config = getExerciseConfig(selectedExercise);

@@ -25,6 +25,12 @@ interface TodayCheckInResponse {
 
 import { getMuscleGroupImageUrl } from "@shared/muscle-groups";
 import { AutoregPanel } from "@/components/workout/autoreg-panel";
+// Task #300 — VBT pairing UI lives next to AutoregPanel so an athlete on
+// a velocity-based or APRE block can pair their bar-mounted sensor (or
+// fall back to the camera bar-speed estimator) directly inside the
+// active workout. Samples received are POSTed to /api/workout/vbt/sample
+// which kicks the state-machine to evaluate vbtVelocityLoss in real time.
+import { VbtPairingCard } from "@/components/vbt-pairing-card";
 
 interface SetEntry {
   setNumber: number;
@@ -1971,6 +1977,33 @@ export default function Workout() {
                 activeWeightLb={parseFloat((sets[currentPE.id] || [])[currentSets.findIndex((x) => !x.completed)]?.weight || "0") || 0}
                 workoutLogId={workoutLogId}
               />
+              {/* Task #300 — VBT pairing for the active exercise. Only shown
+                  on velocity-based / APRE blocks (same gate as AutoregPanel)
+                  since those are the only modes that consume velocity loss
+                  to drive autoregulation + state-machine transitions. */}
+              <div className="mt-3">
+                <VbtPairingCard
+                  onSample={(s) => {
+                    void fetch("/api/workout/vbt/sample", {
+                      method: "POST",
+                      credentials: "include",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        programExerciseId: currentPE.id,
+                        workoutLogId: workoutLogId ?? null,
+                        meanConcentricVelocity: s.meanConcentricVelocity,
+                        peakVelocity: s.peakVelocity ?? null,
+                        repNumber: s.repNumber ?? null,
+                        source: s.source ?? "ble",
+                      }),
+                    }).catch(() => {
+                      // Network glitch swallowed — pairing card itself
+                      // surfaces connection state; we don't want a dropped
+                      // sample to interrupt the lift.
+                    });
+                  }}
+                />
+              </div>
             </div>
           )}
 
