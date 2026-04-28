@@ -394,9 +394,9 @@ export async function registerRoutes(
       )
     `);
     console.log("[migration] task #275: creatine_protocols ensured");
-  } catch (e: unknown) {
+  } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    console.error("[migration] APRE/VBT FAILED:", msg);
+    console.error("[migration] creatine_protocols FAILED:", msg);
   }
 
   // Defensive boot ensure for the user_profiles.acl_protocol column

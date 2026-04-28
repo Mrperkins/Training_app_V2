@@ -451,6 +451,12 @@ export const creatineProtocols = pgTable("creatine_protocols", {
 export const insertCreatineProtocolSchema = createInsertSchema(creatineProtocols)
   .omit({ updatedAt: true })
   .extend({
+    // Strict YYYY-MM-DD validation — the phase classifier does date math
+    // (`new Date(startDate)`) so a malformed value would propagate NaN
+    // through to phase computation and crash the athlete creatine view.
+    startDate: z.string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "startDate must be YYYY-MM-DD")
+      .refine((s) => !Number.isNaN(new Date(`${s}T00:00:00Z`).getTime()), "startDate is not a valid calendar date"),
     loadingDays: z.number().int().min(5).max(7).default(7),
     loadingDoseG: z.number().min(20).max(25).default(20),
     maintenanceDoseG: z.number().min(3).max(5).default(5),
