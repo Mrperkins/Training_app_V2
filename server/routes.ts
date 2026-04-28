@@ -5003,6 +5003,21 @@ Use evidence-based exercise selection. Include compound movements first, then is
       const parsed = painCheckinSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
 
+      // Ownership check: if the athlete is anchoring this check-in to a
+      // specific workout log, that log must belong to them. Without this,
+      // any authenticated user could write a check-in tagged with another
+      // athlete's workoutLogId and corrupt the unique-key timeline.
+      if (parsed.data.workoutLogId != null) {
+        const log = await storage.getWorkoutLog(parsed.data.workoutLogId);
+        if (!log) return res.status(404).json({ message: "Workout log not found" });
+        let ownerId = log.userId ?? null;
+        if (!ownerId && log.userProgramId) {
+          const up = await storage.getUserProgram(log.userProgramId);
+          ownerId = up?.userId ?? null;
+        }
+        if (ownerId !== userId) return res.status(403).json({ message: "Forbidden" });
+      }
+
       // Defensive: the unique index on (userId, workoutLogId) only fires
       // when workoutLogId is non-null. For ad-hoc entries we still allow
       // multiple inserts so coaches can backfill several missed days.
