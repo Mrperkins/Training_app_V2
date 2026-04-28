@@ -881,6 +881,43 @@ export async function registerRoutes(
     const parsed = insertUserProgramSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
     const userId = getUserId(req);
+
+    // ACL return-to-sport gate: if the athlete is on the ACL protocol and
+    // the gate is unmet, refuse to assign a prebuilt program that contains
+    // any jump/run/agility movement. Mirrors the /api/custom-program guard.
+    const profile = await storage.getUserProfile(userId);
+    if (profile?.aclProtocol && parsed.data.programId) {
+      const { computeAclGate, isAclLockedMovement } = await import("./rehab-progression");
+      const tests = await storage.getAclTestResults(userId);
+      const gate = computeAclGate(true, tests);
+      if (!gate.unlocked) {
+        const workouts = await storage.getProgramWorkouts(parsed.data.programId);
+        const programExercises = (
+          await Promise.all(workouts.map((w) => storage.getProgramExercises(w.id)))
+        ).flat();
+        const lockedHits: Array<{ exerciseId: number; name: string; keyword: string }> = [];
+        for (const pe of programExercises) {
+          const ex = await storage.getExercise(pe.exerciseId);
+          if (!ex) continue;
+          const kw = isAclLockedMovement({
+            name: ex.name,
+            muscleGroup: ex.muscleGroup,
+            description: ex.description,
+          });
+          if (kw) lockedHits.push({ exerciseId: ex.id, name: ex.name, keyword: kw });
+        }
+        if (lockedHits.length > 0) {
+          return res.status(409).json({
+            message:
+              "ACL return-to-sport gate not yet cleared — this program contains jump/run/agility movements that are locked. Record a hop-test LSI ≥ 90% and an isokinetic H:Q ≥ 60% to unlock.",
+            code: "acl_gate_locked",
+            blocked: lockedHits,
+            gate,
+          });
+        }
+      }
+    }
+
     await storage.deactivateAllUserPrograms(userId);
     const created = await storage.createUserProgram({ ...parsed.data, userId });
     res.json(created);
@@ -3262,7 +3299,10 @@ export async function registerRoutes(
     // Constrain pathway at the API boundary so an arbitrary client can't
     // persist a free-form value into the text column.
     const parsed = insertUserProfileSchema
-      .omit({ role: true })
+      // `aclProtocol` is a coach-managed clinical flag — athletes must
+      // not be able to disable their own ACL return-to-sport gate by
+      // posting a profile update.
+      .omit({ role: true, aclProtocol: true })
       .extend({ pathway: z.enum(PATHWAY_KEYS as [PathwayKey, ...PathwayKey[]]).nullable().optional() })
       .safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
