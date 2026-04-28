@@ -19,11 +19,15 @@ import type { RehabPainCheckin, AclTestResult } from "@shared/schema";
 export type RehabDecision = "advance" | "hold" | "regress";
 
 // Task #269 — Traffic-light tier driving the next-session prescription.
-//   • green  — ≤ 3/10  worst score, no in-session pain → advance +7.5%
+//   • green  — ≤ 3/10  worst score → advance +7.5%
 //   • yellow — 4-5/10 worst score → hold load (0%)
 //   • red    — ≥ 6/10 worst score → -10% + 2 active recovery days
-// `painDuringSession` (the legacy bool) escalates one tier (e.g. green→yellow)
-// because mid-session symptoms are more diagnostic than 24-h reports.
+// Worst score = max(painLevel from 24-h follow-up, painDuringSessionLevel
+// from in-session NPRS). The legacy `painDuringSession` boolean only
+// contributes when an explicit in-session level is *not* on file — in
+// that legacy case it acts as a Yellow-tier baseline (4/10). Once an
+// explicit numeric in-session level exists, that number is authoritative
+// and the bool no longer escalates.
 export type RehabTrafficLight = "green" | "yellow" | "red";
 
 export interface TrafficLightDecision {

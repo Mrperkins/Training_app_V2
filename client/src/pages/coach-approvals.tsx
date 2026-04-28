@@ -278,7 +278,14 @@ export default function CoachApprovals() {
                       }}
                     >
                       <span>
-                        {s.liftLabel}: {s.currentWeight ?? "—"} → {s.proposedWeight ?? "—"} lbs ({s.proposedReps} reps)
+                        {/* Task #269 — pain_rule_* rows have no weight /
+                            rep prescription (the engine prescribes
+                            hold/regress + active recovery, not a load
+                            target), so render the rehab summary line
+                            instead of the generic "— → — lbs" template. */}
+                        {(s.suggestionType === "pain_rule_yellow" || s.suggestionType === "pain_rule_red")
+                          ? `${s.liftLabel} — review next session`
+                          : `${s.liftLabel}: ${s.currentWeight ?? "—"} → ${s.proposedWeight ?? "—"} lbs (${s.proposedReps ?? "—"} reps)`}
                       </span>
                       {s.edited && (
                         <span
