@@ -1505,29 +1505,64 @@ export async function registerRoutes(
   app.post("/api/workout-logs", isAuthenticated, async (req, res) => {
     const parsed = insertWorkoutLogSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
-    // Task #299 — derive owner once: needed both for the forced-rest gate
-    // (below) and the post-create state-machine evaluation. Owner is the
-    // log's userId for freeform sessions, or the linked user_program owner
-    // for program-linked sessions.
-    const ownerId =
-      parsed.data.userId
-      ?? (parsed.data.userProgramId
-        ? (await storage.getUserProgram(parsed.data.userProgramId))?.userId
-        : null)
-      ?? null;
-    // Hard enforcement: if the athlete is inside a forced-rest window, the
-    // server refuses to create the log no matter which UI surface attempted
-    // it. Closes the gap where `forced_rest_until` was set but never
-    // consulted by the workout-execution path.
-    if (ownerId && !(await assertNotInForcedRest(ownerId, res))) return;
-    const created = await storage.createWorkoutLog(parsed.data);
+    // Task #299 — owner-resolution + ownership authorization. Two
+    // requirements compose here:
+    //
+    //   (a) The forced-rest gate (assertNotInForcedRest) must run
+    //       against the OWNER, not the caller. A coach legitimately
+    //       creating a log for an athlete must still be blocked when
+    //       the athlete is in their pain-rule rest window.
+    //
+    //   (b) The owner must be derived from AUTHORITATIVE sources only.
+    //       Trusting a body-supplied `userId` would let any caller
+    //       bypass the gate (and create logs for arbitrary athletes)
+    //       by spoofing the field. The architect flagged this as a
+    //       broken trust boundary on the safety-enforcement path.
+    //
+    // Resolution order, all server-side:
+    //   1. user_programs.user_id when userProgramId is supplied (DB-truth).
+    //   2. authenticated caller's id otherwise (freeform self-log).
+    //
+    // The body-supplied userId is then validated to match the resolved
+    // owner; if the caller is not the owner, they must be a coach with
+    // an active client relationship — same model as authorizeWorkoutLogAccess.
+    const callerId = getUserId(req);
+    let ownerId: string;
+    if (parsed.data.userProgramId != null) {
+      const up = await storage.getUserProgram(parsed.data.userProgramId);
+      if (!up) return res.status(404).json({ message: "User program not found" });
+      ownerId = up.userId;
+    } else {
+      ownerId = callerId;
+    }
+    if (ownerId !== callerId) {
+      const callerProfile = await storage.getUserProfile(callerId);
+      if (callerProfile?.role !== "coach") return res.status(403).json({ message: "Forbidden" });
+      const rel = await storage.getCoachClient(callerId, ownerId);
+      if (!rel) return res.status(403).json({ message: "Forbidden" });
+    }
+    // Defense-in-depth: refuse to honor a body-supplied userId that
+    // disagrees with the resolved owner. Prevents a coach (legitimately
+    // authorized for athlete A via userProgramId) from accidentally or
+    // maliciously stamping the log with athlete B's id.
+    if (parsed.data.userId != null && parsed.data.userId !== ownerId) {
+      return res.status(400).json({ message: "Body userId does not match resolved program owner" });
+    }
+    // Hard enforcement: if the OWNER is inside a forced-rest window, the
+    // server refuses to create the log no matter which UI / caller / role
+    // attempted it. Closes the gap where `forced_rest_until` was set but
+    // never consulted by the workout-execution path.
+    if (!(await assertNotInForcedRest(ownerId, res))) return;
+    // Stamp the persisted log with the resolved owner so storage never
+    // sees the (now-validated-equal) body userId as the source of truth.
+    const created = await storage.createWorkoutLog({ ...parsed.data, userId: ownerId });
     // Fire-and-forget state-machine evaluation. Re-evaluates the athlete's
     // active sub-program after every logged workout so anchor-date pathways
     // (wedding peak roll-over), mesocycle completion, and pain-rule signals
     // route into transitions without waiting for the daily sweep.
     try {
       const { scheduleEvaluation } = await import("./state-machine/scheduler");
-      if (ownerId) scheduleEvaluation(ownerId);
+      scheduleEvaluation(ownerId);
     } catch (err) { console.error("[state-machine] schedule on workout-log failed:", err); }
     res.json(created);
   });
