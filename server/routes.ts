@@ -4674,25 +4674,33 @@ export async function registerRoutes(
       .extend({ pathway: z.enum(PATHWAY_KEYS as [PathwayKey, ...PathwayKey[]]).nullable().optional() })
       .safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
-    // Task #278 — server-side guard for the wedding pathway. Onboarding
-    // already enforces this in the UI, but non-UI clients (or a future
-    // PATCH) must not be able to persist `pathway:"wedding"` without a
-    // valid event date — that would silently disable the entire peaking
-    // calendar (the timeline endpoint and progression modulators all
-    // self-gate on `weddingEventDate` being a valid date). Reuse the
-    // helper's strict round-trip parser so impossible dates like
-    // 2026-02-31 are rejected here too.
-    if (parsed.data.pathway === "wedding") {
+    const userId = getUserId(req);
+    const existingProfile = await storage.getUserProfile(userId);
+    // Task #278 — server-side guard for the wedding pathway. Evaluate
+    // the *effective* pathway/date state after merging the request body
+    // with the existing profile. Onboarding enforces this in the UI,
+    // but a non-UI client could otherwise leave an existing
+    // `pathway:"wedding"` row in place and PATCH `weddingEventDate:null`
+    // without re-sending `pathway`, which would silently disable the
+    // entire peaking calendar (the timeline endpoint and progression
+    // modulators all self-gate on `weddingEventDate` being a valid
+    // date). Reuse the helper's strict round-trip parser so impossible
+    // dates like 2026-02-31 are rejected here too.
+    const effectivePathway = parsed.data.pathway !== undefined
+      ? parsed.data.pathway
+      : existingProfile?.pathway ?? null;
+    if (effectivePathway === "wedding") {
+      const effectiveDate = parsed.data.weddingEventDate !== undefined
+        ? parsed.data.weddingEventDate
+        : existingProfile?.weddingEventDate ?? null;
       const { parseEventDate } = await import("@shared/wedding-prep");
-      const dt = parseEventDate(parsed.data.weddingEventDate ?? null);
+      const dt = parseEventDate(effectiveDate);
       if (!dt) {
         return res.status(400).json({
           message: "Wedding pathway requires a valid event date (YYYY-MM-DD).",
         });
       }
     }
-    const userId = getUserId(req);
-    const existingProfile = await storage.getUserProfile(userId);
     // Protect Day-0 snapshot: only write starting* fields when they are not yet set.
     // This prevents re-running onboarding from overwriting the baseline measurements.
     // Destructure then conditionally re-include — avoids 'any' casts.

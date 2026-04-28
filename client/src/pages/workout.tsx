@@ -853,7 +853,18 @@ export default function Workout() {
         // Coach-approved progression overrides the program template until
         // the client actually completes a set at the new target — see
         // server hook on POST /api/set-logs that flips status to "applied".
-        const targetSets = ov?.sets ?? pe.sets;
+        // Task #278 — During an active wedding peaking block, clamp the
+        // override count to the wedding-modulated program count
+        // (`pe.sets` here is already the cut value from the `sorted`
+        // memo). A coach-approved progression that pre-dated the peak
+        // window (or simply happens to prescribe more sets than the
+        // peak permits) must NOT push the athlete back above the
+        // forced volume cut — the peak is non-negotiable in the final
+        // 1–2 weeks per Task #278's "force" requirement.
+        const rawTargetSets = ov?.sets ?? pe.sets;
+        const targetSets = (weddingActive && weddingPrep)
+          ? Math.min(rawTargetSets, pe.sets)
+          : rawTargetSets;
         const targetReps = ov?.reps != null ? String(ov.reps) : pe.reps;
         const prefilledWeight = ov?.weight != null ? String(ov.weight) : "";
         initial[pe.id] = Array.from({ length: targetSets }, (_, i) => ({
