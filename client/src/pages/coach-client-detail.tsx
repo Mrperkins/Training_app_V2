@@ -17,6 +17,7 @@ import {
 import { C, Dots, Label, Num, tint } from "@/lib/volt";
 import type { Program, BiomarkerPanel, BiomarkerTier } from "@shared/schema";
 import { PATHWAYS, type PathwayKey, ADAPTED_SESSION_LABELS, type AdaptedSessionType } from "@shared/pathways";
+import { weeksPostpartum, monthsPostpartum, lactationAdjustment } from "@shared/postpartum";
 
 // Task #266: shape returned by /api/coach/clients/:id/biomarker-triage. Mirrors
 // `BiomarkerTriageResult` in server/biomarker-triage.ts but lives here so the
@@ -2297,6 +2298,15 @@ export default function CoachClientDetail() {
         </div>
       )}
 
+      {/* Task #279 — Lactation & DRA triage card. Surfaces breastfeeding
+          status, months postpartum, lactation kcal/protein add, and the
+          last 5 doming/sinking flags so the coach can see where the
+          athlete is sitting in the postpartum return. Only renders for
+          athletes on the postpartum pathway. */}
+      {pathway === "postpartum" && (
+        <PostpartumTriageCard clientId={clientId} profile={profile} />
+      )}
+
       {/* Task #265: Nutrition mode + EA snapshot card */}
       <div>
         <div className="flex items-center justify-between mb-3">
@@ -3126,6 +3136,144 @@ function ClientNsvStrip({ clientId }: { clientId: string }) {
               )}
             </div>
           ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Task #279 — Lactation & DRA triage card for the coach client view.
+// Pulls the athlete's nutrition targets (which already includes the new
+// lactation band/note from the postpartum engine) and the last N doming
+// flags so the coach can see at a glance what's happening in the
+// postpartum return without leaving the client detail page.
+interface CoachDomingFlag {
+  id: number;
+  exerciseName: string;
+  action: "regressed" | "acknowledged";
+  regressedToExerciseName: string | null;
+  notes: string | null;
+  recordedAt: string | null;
+}
+function PostpartumTriageCard({ clientId, profile }: { clientId: string; profile: any }) {
+  // Doming flag history pulled from the dedicated coach route (last 5).
+  const flagsQ = useQuery<{ flags: CoachDomingFlag[] }>({
+    queryKey: ["/api/coach/clients", clientId, "doming-flags"],
+    queryFn: async () => {
+      const res = await fetch(`/api/coach/clients/${clientId}/doming-flags?limit=5`, { credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+  });
+
+  // Lactation kcal/protein numbers are derived right here using the shared
+  // helpers — the inputs (weight, breastfeeding, delivery date, baseline
+  // protein) all live on the profile the coach detail endpoint already
+  // returns, so we don't need an extra round trip.
+  const isBf = !!profile?.isBreastfeeding;
+  const startDate = profile?.postpartumStartDate as string | null | undefined;
+  const weightKg = profile?.currentWeightLb != null ? profile.currentWeightLb * 0.453592 : null;
+  const baselineProteinG = profile?.recommendedProteinG ?? null;
+  const weeksPp = weeksPostpartum(startDate ?? null);
+  const monthsPp = monthsPostpartum(startDate ?? null);
+  const lact = (weightKg != null && baselineProteinG != null)
+    ? lactationAdjustment(isBf, monthsPp, weightKg, baselineProteinG)
+    : null;
+  const flags = flagsQ.data?.flags ?? [];
+
+  return (
+    <div data-testid="card-postpartum-triage">
+      <div className="flex items-center justify-between mb-3">
+        <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)]">Lactation & DRA Triage</h3>
+      </div>
+      <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `3px solid ${C.volt}` }}>
+        <div className="p-4 space-y-3">
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <p className="text-[10px] uppercase tracking-widest text-[var(--t4)]">Breastfeeding</p>
+              <p className="text-sm font-bold" data-testid="text-triage-breastfeeding">{isBf ? "Yes" : "No"}</p>
+            </div>
+            <div>
+              <p className="text-[10px] uppercase tracking-widest text-[var(--t4)]">Months PP</p>
+              <p className="text-sm font-bold tabular-nums" data-testid="text-triage-months">
+                {monthsPp != null ? monthsPp : "—"}
+              </p>
+              {startDate && (
+                <p className="text-[9px] text-[var(--t4)]" data-testid="text-triage-start-date">since {startDate}</p>
+              )}
+            </div>
+            <div>
+              <p className="text-[10px] uppercase tracking-widest text-[var(--t4)]">Weeks PP</p>
+              <p className="text-sm font-bold tabular-nums" data-testid="text-triage-weeks">
+                {weeksPp != null ? weeksPp : "—"}
+              </p>
+            </div>
+          </div>
+
+          <div className="border-t pt-3 grid grid-cols-3 gap-3" style={{ borderColor: C.seam }}>
+            <div>
+              <p className="text-[10px] uppercase tracking-widest text-[var(--t4)]">Lactation kcal add</p>
+              <p className="text-sm font-bold tabular-nums" data-testid="text-triage-kcal-add">
+                {lact ? `+${lact.kcalAdd}` : "+0"}
+                <span className="text-[10px] text-[var(--t4)] ml-1">({lact?.band ?? "none"})</span>
+              </p>
+            </div>
+            <div>
+              <p className="text-[10px] uppercase tracking-widest text-[var(--t4)]">Protein floor</p>
+              <p className="text-sm font-bold tabular-nums" data-testid="text-triage-protein-floor">
+                {lact?.proteinFloorG != null ? `${lact.proteinFloorG} g` : (baselineProteinG != null ? `${Math.round(baselineProteinG)} g` : "—")}
+              </p>
+            </div>
+            <div>
+              <p className="text-[10px] uppercase tracking-widest text-[var(--t4)]">Daily target</p>
+              <p className="text-sm font-bold tabular-nums" data-testid="text-triage-calories">
+                {profile?.recommendedCalories != null
+                  ? `${Math.round(profile.recommendedCalories + (lact?.kcalAdd ?? 0))} kcal`
+                  : "—"}
+              </p>
+            </div>
+          </div>
+
+          {lact?.note && (
+            <div className="border-t pt-3" style={{ borderColor: C.seam }}>
+              <p className="text-[11px] leading-snug text-[var(--t2)]" data-testid="text-triage-lactation-note">{lact.note}</p>
+            </div>
+          )}
+
+          <div className="border-t pt-3" style={{ borderColor: C.seam }}>
+            <div className="flex items-center justify-between mb-2">
+              <p className="text-[10px] uppercase tracking-widest text-[var(--t4)]">Recent doming/sinking flags</p>
+              <span className="text-[10px] text-[var(--t4)] tabular-nums" data-testid="text-triage-flag-count">{flags.length}</span>
+            </div>
+            {flagsQ.isLoading ? (
+              <Skeleton className="h-12 w-full" data-testid="skeleton-triage-flags" />
+            ) : flags.length === 0 ? (
+              <p className="text-[11px] text-[var(--t4)]" data-testid="text-triage-no-flags">No core/loaded-compound flags logged.</p>
+            ) : (
+              <ul className="space-y-1.5" data-testid="list-triage-flags">
+                {flags.map(f => (
+                  <li
+                    key={f.id}
+                    className="text-[11px] leading-snug flex items-start justify-between gap-2"
+                    data-testid={`row-triage-flag-${f.id}`}
+                  >
+                    <div className="min-w-0">
+                      <span className="font-bold" data-testid={`text-triage-flag-exercise-${f.id}`}>{f.exerciseName}</span>
+                      <span className="text-[var(--t4)]"> · </span>
+                      {f.action === "regressed" && f.regressedToExerciseName ? (
+                        <span data-testid={`text-triage-flag-regressed-${f.id}`}>swapped → {f.regressedToExerciseName}</span>
+                      ) : (
+                        <span data-testid={`text-triage-flag-acknowledged-${f.id}`}>acknowledged (set stopped)</span>
+                      )}
+                    </div>
+                    <span className="text-[10px] text-[var(--t4)] shrink-0 tabular-nums" data-testid={`text-triage-flag-date-${f.id}`}>
+                      {f.recordedAt ? formatDate(f.recordedAt) : "—"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </div>
       </div>
     </div>

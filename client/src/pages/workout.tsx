@@ -10,6 +10,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import type { ProgramWorkout, ProgramExercise, Exercise, SetLog, ExerciseSwap, UserProfile } from "@shared/schema";
 import { ADAPTED_SESSION_LABELS, type AdaptedSessionType, PATHWAYS, type PathwayKey, exerciseConflictsWithPathway } from "@shared/pathways";
+import { isDomingPromptCandidate } from "@shared/postpartum";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { CelebrateBurst } from "@/components/celebrate-burst";
@@ -1711,6 +1712,22 @@ export default function Workout() {
                     }}
                   />
                 )}
+                {currentPE && currentExercise && (
+                  <DomingCheckButton
+                    exerciseId={currentExercise.id}
+                    exerciseName={currentExercise.name}
+                    muscleGroup={currentExercise.muscleGroup}
+                    workoutLogId={workoutLogId}
+                    onRegress={(replacementExerciseId) => {
+                      swapMutation.mutate({
+                        programExerciseId: currentPE.id,
+                        originalExerciseId: currentPE.exerciseId,
+                        replacementExerciseId,
+                        reason: "doming_self_check",
+                      });
+                    }}
+                  />
+                )}
                 <ExerciseGuideDialog exercise={currentExercise} />
               </div>
             </div>
@@ -2251,6 +2268,111 @@ function PreviousPerformance({ exerciseId }: { exerciseId: number }) {
       <p data-testid="text-prev-weight">{lastWeight} lb x {lastReps} reps</p>
       {lastRpe > 0 && <p data-testid="text-prev-rpe">RPE {lastRpe}</p>}
     </div>
+  );
+}
+
+// Task #279 — Postpartum doming/sinking self-check button. Only renders for
+// athletes with the postpartum pathway and only on candidate exercises (core
+// + loaded compounds). On confirm we POST a flag, then if the server returns
+// a regression we ask the parent to swap the program slot to that exercise.
+function DomingCheckButton({
+  exerciseId, exerciseName, muscleGroup, workoutLogId, onRegress,
+}: {
+  exerciseId: number;
+  exerciseName: string;
+  muscleGroup: string | null;
+  workoutLogId: number | null;
+  onRegress: (replacementExerciseId: number) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const { toast } = useToast();
+  const { data: gate } = useQuery<{ enabled: boolean; pathway: string | null }>({
+    queryKey: ["/api/postpartum/doming-candidates"],
+  });
+  const flagMutation = useMutation({
+    mutationFn: async () => {
+      return apiRequest("POST", "/api/postpartum/doming-flag", {
+        workoutLogId: workoutLogId ?? null,
+        exerciseId,
+        exerciseName,
+      });
+    },
+    onSuccess: async (raw: any) => {
+      const data = raw?.json ? await raw.json() : raw;
+      const reg = data?.regression as { id: number | null; name: string; rationale: string } | null;
+      setOpen(false);
+      if (reg && reg.id) {
+        onRegress(reg.id);
+        toast({
+          title: `Swapped to ${reg.name}`,
+          description: `${reg.rationale} Logged for your coach.`,
+        });
+      } else if (reg) {
+        toast({
+          title: `Logged — try ${reg.name}`,
+          description: `${reg.rationale} We couldn't auto-swap; pick it from the swap menu.`,
+        });
+      } else {
+        toast({
+          title: "Doming flagged for your coach",
+          description: "Stop the set and switch to a regression. We logged this so your coach can review.",
+        });
+      }
+      queryClient.invalidateQueries({ queryKey: ["/api/postpartum/doming-flags"] });
+    },
+    onError: (e: any) => {
+      toast({ title: "Couldn't log doming flag", description: e?.message || "Try again", variant: "destructive" });
+    },
+  });
+
+  if (!gate?.enabled) return null;
+  if (!isDomingPromptCandidate(exerciseName, muscleGroup ?? null)) return null;
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8"
+          title="Doming / sinking check"
+          data-testid={`button-doming-check-${exerciseId}`}
+        >
+          <Ic n="activity" sz={16} col={C.amber} />
+        </Button>
+      </DialogTrigger>
+      <DialogContent data-testid="dialog-doming-check">
+        <DialogHeader>
+          <DialogTitle>Doming or sinking?</DialogTitle>
+        </DialogHeader>
+        <p className="text-sm text-muted-foreground">
+          Brace, exhale, and look down at your midline. Do you see a ridge bulging
+          along the linea alba (doming) or a valley sinking in (sinking)?
+        </p>
+        <p className="text-xs text-muted-foreground">
+          If yes, we'll log it for your coach and swap to a safer regression for
+          the rest of this set.
+        </p>
+        <div className="flex gap-2 mt-2">
+          <Button
+            variant="outline"
+            className="flex-1"
+            onClick={() => setOpen(false)}
+            data-testid="button-doming-no"
+          >
+            No, I'm flat
+          </Button>
+          <Button
+            className="flex-1"
+            onClick={() => flagMutation.mutate()}
+            disabled={flagMutation.isPending}
+            data-testid="button-doming-yes"
+          >
+            {flagMutation.isPending ? "Logging..." : "Yes — swap"}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 

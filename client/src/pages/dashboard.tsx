@@ -183,6 +183,22 @@ export default function Dashboard() {
   }>({
     queryKey: ["/api/rehab/dra-phase"],
   });
+
+  // Task #279 — Postpartum core-block lock state. Returns weeks PP +
+  // allowed drills + explainer; when there's no postpartum start date the
+  // server returns `locked: false` with a prompt-style explainer so this
+  // query is cheap to call for every athlete (we only render when locked).
+  const coreBlockQ = useQuery<{
+    weeksPostpartum: number | null;
+    locked: boolean;
+    allowedDrills: string[];
+    explainer: string;
+    monthsPostpartum: number | null;
+    postpartumStartDate: string | null;
+    isBreastfeeding: boolean | null;
+  }>({
+    queryKey: ["/api/postpartum/core-block"],
+  });
   const [painLevelInput, setPainLevelInput] = useState<number>(0);
   const [painDuringInput, setPainDuringInput] = useState<boolean>(false);
   const submitPain = useMutation({
@@ -996,10 +1012,15 @@ export default function Dashboard() {
           const decision = rehabDecisionQ.data;
           const gate = aclGateQ.data?.gate;
           const dra = draPhaseAthleteQ.data;
+          const cb = coreBlockQ.data;
           const isRehab = decision?.isRehab;
           const aclEnabled = !!gate?.enabled;
           const draEnrolled = !!dra?.enrolled;
-          if (!isRehab && !aclEnabled && !draEnrolled) return null;
+          // Task #279 — Show the core-block card whenever the athlete is
+          // inside the protected 0-6 week postpartum window (server returns
+          // locked: true). Pathway gating happens at the engine level.
+          const coreBlockLocked = !!cb?.locked;
+          if (!isRehab && !aclEnabled && !draEnrolled && !coreBlockLocked) return null;
 
           const cardBase = {
             margin: "12px 20px 0",
@@ -1134,6 +1155,32 @@ export default function Dashboard() {
                       </ul>
                     </div>
                   </div>
+                </div>
+              )}
+
+              {/* Task #279 — Postpartum core-block lock (weeks 0-6).
+                  Renders the diaphragmatic + deep-TrA drill list and
+                  explains why standard crunches/planks/loaded compounds
+                  are locked. The lock state is derived server-side from
+                  the postpartum start date. */}
+              {coreBlockLocked && (
+                <div data-testid="card-postpartum-core-block" style={{ ...cardBase, borderLeft: `2px solid ${V.volt}` }}>
+                  <div style={{ ...labelStyle, color: V.volt }}>
+                    Postpartum core block · Week {cb?.weeksPostpartum ?? "—"} of 6
+                  </div>
+                  <div data-testid="text-core-block-explainer" style={{ color: V.white, fontSize: 13, marginTop: 6, lineHeight: 1.5 }}>
+                    {cb?.explainer}
+                  </div>
+                  {(cb?.allowedDrills?.length ?? 0) > 0 && (
+                    <div style={{ marginTop: 10 }}>
+                      <div style={{ ...labelStyle, fontSize: 9, color: V.green }}>Do only</div>
+                      <ul data-testid="list-core-block-drills" style={{ marginTop: 4, paddingLeft: 16, color: "#ddd", fontSize: 12, lineHeight: 1.5 }}>
+                        {cb!.allowedDrills.map((d, i) => (
+                          <li key={i} data-testid={`text-core-block-drill-${i}`}>{d}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </div>
               )}
 

@@ -6,6 +6,8 @@
  * persisting results.
  */
 
+import { lactationAdjustment } from "@shared/postpartum";
+
 // ─────────────────────────────────────────────────────────────────────────────
 // 1. ONE-REP MAX ESTIMATOR — Epley + Brzycki Ensemble
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1243,6 +1245,20 @@ export interface PostpartumNutritionInput {
   heightCm: number;
   age: number;
   lactationStage: LactationStage;
+  // Task #279 — Months postpartum drives the kcal band when present
+  // (+500 kcal 0-6 mo, +400 kcal 6-12 mo, 0 thereafter). When omitted we
+  // fall back to the legacy LactationStage map so callers without the new
+  // capture (older profiles) keep working.
+  monthsPostpartum?: number | null;
+  // Task #279 — Whether the athlete is currently breastfeeding. When false,
+  // the lactation kcal/protein add is suppressed regardless of monthsPostpartum.
+  // Defaults to true if omitted to preserve backwards-compatible behaviour
+  // (the legacy code path treated stage = exclusive/partial as breastfeeding).
+  isBreastfeeding?: boolean | null;
+  // Task #279 — Standard-mode protein recommendation in grams. Used to
+  // enforce the "max(weightKg * 1.7-1.9, baselineProteinG + 20)" floor so a
+  // recomp athlete who's already eating high protein doesn't get stepped down.
+  baselineProteinG?: number | null;
 }
 
 export interface PostpartumNutritionResult {
@@ -1253,26 +1269,40 @@ export interface PostpartumNutritionResult {
   carbsG: number;
   fatG: number;
   lactationKcalAdd: number;
+  // Task #279 — Surfaces the band ("0-6mo" | "6-12mo" | "none") so the UI
+  // can render an explainer chip without re-deriving from monthsPostpartum.
+  lactationBand: "0-6mo" | "6-12mo" | "none";
   notes: string;
 }
 
-const LACTATION_KCAL_ADD: Record<LactationStage, number> = {
-  exclusive: 500,  // 0–6 mo, ~780 mL/d milk
-  partial:   330,  // 6–12 mo, mixed feeding
-  weaning:    0,   // <250 mL/d
+// Legacy LactationStage → monthsPostpartum-equivalent so callers without the
+// new field still get a sensible band: exclusive ≈ early months (<6),
+// partial ≈ later months (6-12), weaning ≈ no add.
+const LEGACY_STAGE_TO_MONTHS: Record<LactationStage, number | null> = {
+  exclusive: 3,
+  partial:   9,
+  weaning:   null, // null + isBreastfeeding undefined-or-true triggers `none` band
 };
 
 export function postpartumNutrition(input: PostpartumNutritionInput): PostpartumNutritionResult {
-  const { weightKg, heightCm, age, lactationStage } = input;
+  const { weightKg, heightCm, age, lactationStage, baselineProteinG } = input;
   // Mifflin-St Jeor for female (postpartum mode is female-specific).
   const bmr = Math.round(10 * weightKg + 6.25 * heightCm - 5 * age - 161);
   // 1.4× BMR is "lightly active" — appropriate baseline for postpartum return
   // to training without over-stating activity in early weeks.
   const floorCalories = Math.round(bmr * 1.4);
-  const lactationKcalAdd = LACTATION_KCAL_ADD[lactationStage] ?? 0;
+
+  // Resolve the effective months-postpartum + breastfeeding flag. New
+  // capture (postpartumStartDate + isBreastfeeding) wins; legacy callers
+  // get the LactationStage-derived month band so nothing breaks.
+  const monthsPp = input.monthsPostpartum ?? LEGACY_STAGE_TO_MONTHS[lactationStage] ?? null;
+  const isBf = input.isBreastfeeding ?? (lactationStage !== "weaning");
+
+  const adj = lactationAdjustment(isBf, monthsPp, weightKg, baselineProteinG ?? Math.round(weightKg * 1.6));
+  const lactationKcalAdd = adj.kcalAdd;
   const calories = floorCalories + lactationKcalAdd;
 
-  const proteinG = Math.round(weightKg * 1.9);             // 1.9 g/kg, mid-band
+  const proteinG = adj.proteinFloorG;
   const fatG     = Math.max(Math.round(weightKg * 1.0),    // floor 1.0 g/kg
                             Math.round((calories * 0.30) / 9));
   const remaining = Math.max(0, calories - proteinG * 4 - fatG * 9);
@@ -1281,7 +1311,7 @@ export function postpartumNutrition(input: PostpartumNutritionInput): Postpartum
   const stageLabel = lactationStage === "exclusive" ? "Exclusively breastfeeding" :
                       lactationStage === "partial"   ? "Partial / mixed feeding" :
                       "Weaning / not lactating";
-  const notes = `${stageLabel}. Floor = BMR × 1.4 (${floorCalories} kcal); lactation add = ${lactationKcalAdd} kcal. Protein 1.9 g/kg for tissue repair; fat floor 1.0 g/kg to support hormonal recovery. Do not drop below the floor — postpartum dieting impairs milk supply and recovery.`;
+  const notes = `${stageLabel}. ${adj.note} Floor = BMR × 1.4 (${floorCalories} kcal). Fat floor 1.0 g/kg to support hormonal recovery. Do not drop below the floor — postpartum dieting impairs milk supply and recovery.`;
 
   return {
     bmr,
@@ -1291,6 +1321,7 @@ export function postpartumNutrition(input: PostpartumNutritionInput): Postpartum
     fatG,
     carbsG,
     lactationKcalAdd,
+    lactationBand: adj.band,
     notes,
   };
 }

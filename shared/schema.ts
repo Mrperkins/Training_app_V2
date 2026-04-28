@@ -328,6 +328,19 @@ export const userProfiles = pgTable("user_profiles", {
   femurLengthIn: real("femur_length_in"),
   torsoLengthIn: real("torso_length_in"),
   tibiaLengthIn: real("tibia_length_in"),
+  // Task #279 — Postpartum onboarding capture. Used by both the nutrition
+  // engine (lactation kcal/protein add) and the rehab progression engine
+  // (weeks 0-6 deep-TrA core lock). Set during the postpartum-pathway
+  // onboarding step OR by a coach via the nutrition-mode dialog.
+  //   • isBreastfeeding — true when nursing; gates the kcal/protein add.
+  //     null during onboarding before the question is answered (treated as
+  //     "unknown" → no add).
+  //   • postpartumStartDate — YYYY-MM-DD of delivery. Drives derived
+  //     weeksPostpartum / monthsPostpartum used by the lactation band logic
+  //     (+500 kcal 0-6 mo, +400 kcal 6-12 mo, 0 thereafter) and the
+  //     weeks 0-6 core block lock.
+  isBreastfeeding: boolean("is_breastfeeding"),
+  postpartumStartDate: text("postpartum_start_date"),
   // Task #270 — Athlete opt-in to menstrual cycle tracking. When false (the
   // default), no cycle UI surfaces on the dashboard, the phase API returns
   // null for this user, and the coach sees nothing related to cycle on the
@@ -928,6 +941,39 @@ export const insertDraPhaseRecordSchema = createInsertSchema(draPhaseRecords)
   .omit({ id: true, recordedAt: true });
 export type DraPhaseRecord = typeof draPhaseRecords.$inferSelect;
 export type InsertDraPhaseRecord = z.infer<typeof insertDraPhaseRecordSchema>;
+
+// ── Task #279 — Postpartum DRA doming self-check log ──────────────────────
+// One row per in-session "doming/sinking?" affirmation. Athlete-driven; the
+// workout UI prompts on core / loaded-core movements when pathway === postpartum
+// and writes a row when she answers yes. The row records both the original
+// movement and the regressed substitute the engine swapped to (null when no
+// regression existed and she only acknowledged the symptom). Coach surfaces a
+// rolling 30-day list on the client-detail page so they can spot trends and
+// adjust DRA phase / programming.
+export const domingFlags = pgTable("doming_flags", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  // Workout the prompt fired in. Nullable so an ad-hoc "I felt doming during
+  // a non-tracked movement" report from the dashboard still records cleanly.
+  workoutLogId: integer("workout_log_id").references(() => workoutLogs.id),
+  exerciseId: integer("exercise_id").references(() => exercises.id),
+  exerciseName: text("exercise_name").notNull(),
+  // "regressed" — engine swapped to a safer variation (regressedTo* set);
+  // "acknowledged" — no regression mapping existed, athlete just logged the
+  // symptom and was instructed to stop the set.
+  action: text("action").notNull(),
+  regressedToExerciseId: integer("regressed_to_exercise_id").references(() => exercises.id),
+  regressedToExerciseName: text("regressed_to_exercise_name"),
+  notes: text("notes"),
+  recordedAt: timestamp("recorded_at").defaultNow(),
+});
+export const insertDomingFlagSchema = createInsertSchema(domingFlags)
+  .omit({ id: true, recordedAt: true })
+  .extend({
+    action: z.enum(["regressed", "acknowledged"]),
+  });
+export type DomingFlag = typeof domingFlags.$inferSelect;
+export type InsertDomingFlag = z.infer<typeof insertDomingFlagSchema>;
 
 export const coachBriefings = pgTable("coach_briefings", {
   id: serial("id").primaryKey(),

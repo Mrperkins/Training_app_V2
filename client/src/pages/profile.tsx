@@ -150,6 +150,15 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
   const [goalType, setGoalType] = useState(existingProfile?.goalType || "");
   const [targetWeight, setTargetWeight] = useState(existingProfile?.targetWeightLb?.toString() || "");
   const [macroResult, setMacroResult] = useState<MacroResult | null>(null);
+  // Task #279 — Postpartum-only capture. Not persisted at all when pathway
+  // is anything else; the save mutation only forwards the fields when the
+  // postpartum pathway is selected.
+  const [isBreastfeeding, setIsBreastfeeding] = useState<boolean>(
+    (existingProfile as any)?.isBreastfeeding ?? true,
+  );
+  const [postpartumStartDate, setPostpartumStartDate] = useState<string>(
+    (existingProfile as any)?.postpartumStartDate ?? "",
+  );
 
   // Enhanced goal state
   const [goalSliders, setGoalSliders] = useState<GoalSlidersValue>({
@@ -299,6 +308,13 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
       startingWeightLb: wt,
       startingBodyFatPercent: bf,
       startingLeanMassLb: leanMass,
+      // Task #279 — Only forward postpartum fields when the pathway matches.
+      // For any other pathway we explicitly null them so a pathway switch
+      // clears stale lactation flags rather than silently leaving them set.
+      isBreastfeeding: pathway === "postpartum" ? isBreastfeeding : null,
+      postpartumStartDate: pathway === "postpartum" && postpartumStartDate
+        ? postpartumStartDate
+        : null,
     });
   };
 
@@ -490,6 +506,55 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
             value={goalSliders}
             onChange={setGoalSliders}
           />
+          {pathway === "postpartum" && (
+            <div
+              className="space-y-3"
+              style={{
+                background: C.ink2,
+                border: `1px solid ${C.seam}`,
+                borderLeft: `2px solid ${C.volt}`,
+                padding: 16,
+              }}
+              data-testid="card-postpartum-onboarding"
+            >
+              <VLabel>Postpartum Details</VLabel>
+              <p className="text-xs text-muted-foreground">
+                We use these to stage your core return and to add the right
+                lactation calories &amp; protein floor to your plan.
+              </p>
+              <div className="space-y-2">
+                <label className="text-xs font-medium" htmlFor="input-postpartum-start-date">
+                  Delivery date
+                </label>
+                <input
+                  id="input-postpartum-start-date"
+                  type="date"
+                  value={postpartumStartDate}
+                  onChange={(e) => setPostpartumStartDate(e.target.value)}
+                  max={new Date().toISOString().slice(0, 10)}
+                  className="w-full bg-background border border-border rounded px-3 py-2 text-sm"
+                  data-testid="input-postpartum-start-date"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-3 pt-1">
+                <div>
+                  <div className="text-sm font-medium">Currently breastfeeding</div>
+                  <div className="text-xs text-muted-foreground">
+                    Adds +500 kcal (0–6 mo) or +400 kcal (6–12 mo) and lifts the protein floor.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsBreastfeeding((v) => !v)}
+                  className={`px-3 py-1.5 text-xs rounded border ${isBreastfeeding ? "bg-primary text-primary-foreground border-primary" : "bg-background border-border"}`}
+                  data-testid="button-toggle-breastfeeding"
+                  aria-pressed={isBreastfeeding}
+                >
+                  {isBreastfeeding ? "Yes" : "No"}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

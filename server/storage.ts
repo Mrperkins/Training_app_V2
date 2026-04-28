@@ -92,6 +92,7 @@ import {
   rehabPainCheckins, type RehabPainCheckin, type InsertRehabPainCheckin,
   aclTestResults, type AclTestResult, type InsertAclTestResult,
   draPhaseRecords, type DraPhaseRecord, type InsertDraPhaseRecord,
+  domingFlags, type DomingFlag, type InsertDomingFlag,
 } from "@shared/schema";
 
 // First-of-month UTC anchor (YYYY-MM-DD) used by coach pooled-AI billing
@@ -321,6 +322,11 @@ export interface IStorage {
   setDraPhase(userId: string, toPhase: number): Promise<UserProfile | undefined>;
   recordDraPhaseChange(data: InsertDraPhaseRecord): Promise<DraPhaseRecord>;
   getDraPhaseHistory(userId: string, opts?: { limit?: number }): Promise<DraPhaseRecord[]>;
+  // Task #279 — Postpartum doming/sinking self-check log. Append-only;
+  // coach view reads the last N. Always include the human-readable
+  // exerciseName so the coach can read the log without joining exercises.
+  recordDomingFlag(data: InsertDomingFlag): Promise<DomingFlag>;
+  getRecentDomingFlags(userId: string, limit?: number): Promise<DomingFlag[]>;
 
   getCoachBriefingForDate(coachUserId: string, briefingDate: string): Promise<CoachBriefing | undefined>;
   upsertCoachBriefing(data: InsertCoachBriefing): Promise<CoachBriefing>;
@@ -1868,6 +1874,18 @@ export class DatabaseStorage implements IStorage {
       .orderBy(desc(draPhaseRecords.recordedAt), desc(draPhaseRecords.id));
     if (opts?.limit) return q.limit(opts.limit);
     return q;
+  }
+
+  async recordDomingFlag(data: InsertDomingFlag): Promise<DomingFlag> {
+    const [created] = await db.insert(domingFlags).values(data).returning();
+    return created;
+  }
+
+  async getRecentDomingFlags(userId: string, limit = 10): Promise<DomingFlag[]> {
+    return db.select().from(domingFlags)
+      .where(eq(domingFlags.userId, userId))
+      .orderBy(desc(domingFlags.recordedAt), desc(domingFlags.id))
+      .limit(limit);
   }
 
   async getCoachBriefingForDate(coachUserId: string, briefingDate: string): Promise<CoachBriefing | undefined> {

@@ -47,6 +47,15 @@ import {
   energyAvailability,
   postpartumNutrition,
   type LactationStage,
+} from "./algorithms";
+import {
+  monthsPostpartum,
+  weeksPostpartum,
+  coreBlockLockState,
+  domingRegressionFor,
+  isDomingPromptCandidate,
+} from "@shared/postpartum";
+import {
   sleepDebtAdjuster,
   injuryRiskStratifier,
   dupScheduler,
@@ -456,6 +465,39 @@ export async function registerRoutes(
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("[migration] task #270 FAILED:", msg);
+  }
+
+  // Task #279 — Postpartum lactation capture + DRA doming flag log.
+  // Idempotent ALTER + CREATE; we avoid `npm run db:push` because it prompts
+  // interactively on the existing biometrics table.
+  try {
+    await db.execute(sql`
+      ALTER TABLE user_profiles
+        ADD COLUMN IF NOT EXISTS is_breastfeeding boolean,
+        ADD COLUMN IF NOT EXISTS postpartum_start_date text
+    `);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS doming_flags (
+        id serial PRIMARY KEY,
+        user_id text NOT NULL,
+        workout_log_id integer REFERENCES workout_logs(id),
+        exercise_id integer REFERENCES exercises(id),
+        exercise_name text NOT NULL,
+        action text NOT NULL,
+        regressed_to_exercise_id integer REFERENCES exercises(id),
+        regressed_to_exercise_name text,
+        notes text,
+        recorded_at timestamp DEFAULT now()
+      )
+    `);
+    await db.execute(sql`
+      CREATE INDEX IF NOT EXISTS doming_flags_user_recorded_idx
+        ON doming_flags (user_id, recorded_at DESC)
+    `);
+    console.log("[migration] task #279: postpartum capture + doming_flags ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] task #279 FAILED:", msg);
   }
 
   if (process.env.NODE_ENV === "development") {
@@ -4744,16 +4786,28 @@ Use evidence-based exercise selection. Include compound movements first, then is
           });
         }
         if (haveBasics) {
+          // Task #279 — derive months postpartum + breastfeeding flag from
+          // the new profile fields (fall back to legacy stage map inside
+          // postpartumNutrition when null). Pass the standard-mode protein
+          // recommendation as the baseline so the floor never dips below
+          // baseline + 20 g.
+          const monthsPp = monthsPostpartum(profile.postpartumStartDate ?? null);
           const result = postpartumNutrition({
             weightKg: profile.currentWeightLb! * 0.453592,
             heightCm: profile.heightInches! * 2.54,
             age: profile.age!,
             lactationStage: stage,
+            monthsPostpartum: monthsPp,
+            isBreastfeeding: profile.isBreastfeeding ?? null,
+            baselineProteinG: profile.recommendedProteinG ?? null,
           });
           return res.json({
             mode,
             configured: true,
             lactationStage: stage,
+            isBreastfeeding: profile.isBreastfeeding ?? null,
+            postpartumStartDate: profile.postpartumStartDate ?? null,
+            monthsPostpartum: monthsPp,
             standard: baseStandard,
             postpartum: result,
           });
@@ -4810,6 +4864,114 @@ Use evidence-based exercise selection. Include compound movements first, then is
       res.json(updated);
     } catch (e: any) {
       res.status(500).json({ message: e?.message || "Failed to update nutrition mode" });
+    }
+  });
+
+  // ─── Task #279 — Postpartum core-block lock + doming self-check ───
+  // Returns the weeks-postpartum derived lock state for the current user so
+  // the dashboard / workout pages can render the explainer + allowed drills
+  // for weeks 0-6 without re-deriving the math on the client.
+  app.get("/api/postpartum/core-block", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const profile = await storage.getUserProfile(userId);
+      const weeks = weeksPostpartum(profile?.postpartumStartDate ?? null);
+      const months = monthsPostpartum(profile?.postpartumStartDate ?? null);
+      const state = coreBlockLockState(weeks);
+      res.json({
+        ...state,
+        monthsPostpartum: months,
+        postpartumStartDate: profile?.postpartumStartDate ?? null,
+        isBreastfeeding: profile?.isBreastfeeding ?? null,
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to load core-block state" });
+    }
+  });
+
+  // Athlete logs a "doming/sinking?" self-check during a set. We look up
+  // the regression dictionary, persist the flag (so the coach can review
+  // it later), and return the regression name. The client uses this to
+  // immediately swap the exercise card and toast the user.
+  const domingFlagSchema = z.object({
+    workoutLogId: z.number().int().positive().nullable().optional(),
+    exerciseId: z.number().int().positive().nullable().optional(),
+    exerciseName: z.string().min(1).max(200),
+    notes: z.string().max(2000).optional(),
+  });
+  app.post("/api/postpartum/doming-flag", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const parsed = domingFlagSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      const { workoutLogId, exerciseId, exerciseName, notes } = parsed.data;
+      const regression = domingRegressionFor(exerciseName);
+      // When we have a regression match we resolve it to an exercise row by
+      // name (best-effort) so the coach can deep-link. If no match, we fall
+      // back to acknowledged-only and tell the UI to stop the set.
+      let regressedToExerciseId: number | null = null;
+      if (regression) {
+        try {
+          const match = await storage.getExerciseByName(regression.regressionName);
+          regressedToExerciseId = match?.id ?? null;
+        } catch {
+          regressedToExerciseId = null;
+        }
+      }
+      const flag = await storage.recordDomingFlag({
+        userId,
+        workoutLogId: workoutLogId ?? null,
+        exerciseId: exerciseId ?? null,
+        exerciseName,
+        action: regression ? "regressed" : "acknowledged",
+        regressedToExerciseId,
+        regressedToExerciseName: regression?.regressionName ?? null,
+        notes: notes ?? null,
+      });
+      res.json({
+        ok: true,
+        flag,
+        regression: regression
+          ? {
+              id: regressedToExerciseId,
+              name: regression.regressionName,
+              rationale: regression.rationale,
+            }
+          : null,
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to log doming flag" });
+    }
+  });
+
+  // Athlete-side feature gate: tells the workout UI which exercises in the
+  // current session should expose the doming-check button. Centralised so
+  // we only have to update the rule list in one place.
+  app.get("/api/postpartum/doming-candidates", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const profile = await storage.getUserProfile(userId);
+      const enabled = profile?.pathway === "postpartum";
+      // Resolve the pathway so the client doesn't have to re-fetch the
+      // profile to gate the button.
+      res.json({ enabled, pathway: profile?.pathway ?? null });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to load doming candidate state" });
+    }
+  });
+
+  // Coach reads recent doming flags for one of their clients. Roster guard
+  // mirrors the other coach-only routes (authorizeCoachForClient).
+  app.get("/api/coach/clients/:clientId/doming-flags", isAuthenticated, async (req, res) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const coachId = await authorizeCoachForClient(req, res, clientId);
+      if (!coachId) return;
+      const limit = Math.min(50, Math.max(1, parseInt(String(req.query.limit ?? "10"), 10) || 10));
+      const flags = await storage.getRecentDomingFlags(clientId, limit);
+      res.json({ flags });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to load doming flags" });
     }
   });
 
