@@ -123,7 +123,7 @@ export function coreBlockLockState(weeksPp: number | null): CoreBlockLockState {
       weeksPostpartum: weeksPp,
       locked: true,
       allowedDrills: [...DEEP_TRA_DRILLS],
-      explainer: `Week ${weeksPp} postpartum — core block is locked to diaphragmatic breathing + deep transverse abdominis activation. Standard crunches, planks, and loaded compound work remain off-limits through the end of week 6.`,
+      explainer: `Week ${weeksPp} postpartum — the core block is locked to diaphragmatic breathing + deep transverse abdominis activation. Standard crunches, planks, sit-ups, and leg raises are off-limits through the end of week 6. Loaded compounds (squat, deadlift, press, row) stay in the program but every set fires the in-session doming/sinking self-check.`,
     };
   }
   return {
