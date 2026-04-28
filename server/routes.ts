@@ -5,7 +5,7 @@ import { type Server } from "http";
 import { storage } from "./storage";
 import { seedDatabase } from "./seed";
 import { seedDummyClients, seedDevPayments } from "./seed-dev-clients";
-import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, insertCoachRateSchema, type ProgressionSuggestion, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS } from "@shared/schema";
+import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, insertCoachRateSchema, type ProgressionSuggestion, type InsertUserProfile, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS } from "@shared/schema";
 import { buildTriageResult, ALERTABLE_TIERS, tierToAlertSeverity } from "./biomarker-triage";
 import { openai } from "./replit_integrations/image/client";
 import Anthropic from "@anthropic-ai/sdk";
@@ -5059,12 +5059,17 @@ Use evidence-based exercise selection. Include compound movements first, then is
       if (!coachId) return;
       const enabled = !!req.body?.enabled;
       // upsertUserProfile preserves the rest of the profile (it loads
-      // existing → spreads new fields). Pass userId so the upsert keys
-      // correctly when the row already exists.
+      // existing → spreads new fields). Drop the auto-generated columns
+      // so the spread matches InsertUserProfile's shape.
       const existing = await storage.getUserProfile(clientId);
+      const base: InsertUserProfile = existing
+        ? (() => {
+            const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = existing;
+            return { ...rest, userId: clientId };
+          })()
+        : { userId: clientId };
       const updated = await storage.upsertUserProfile({
-        ...(existing || { userId: clientId } as any),
-        userId: clientId,
+        ...base,
         aclProtocol: enabled,
       });
       res.json({ ok: true, aclProtocol: updated?.aclProtocol ?? enabled });
@@ -5573,7 +5578,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
       if (profile?.aclProtocol) {
         const { computeAclGate, isAclLockedMovement } = await import("./rehab-progression");
         const tests = await storage.getAclTestResults(userId);
-        const gate = computeAclGate(tests[0] ?? null);
+        const gate = computeAclGate(true, tests);
         if (!gate.unlocked) {
           const allExerciseIds = Array.from(
             new Set(days.flatMap((d) => d.exercises.map((e) => e.exerciseId))),
