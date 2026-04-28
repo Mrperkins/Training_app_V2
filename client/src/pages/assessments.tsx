@@ -791,6 +791,32 @@ function AiVisionScan({
           );
         })}
 
+        {/* Dim pose-guide silhouette */}
+        {(phase === "idle" || phase === "countdown") && (
+          <svg
+            data-testid="overlay-pose-silhouette"
+            viewBox="0 0 100 200"
+            preserveAspectRatio="xMidYMid meet"
+            style={{
+              position: "absolute", inset: 0, width: "100%", height: "100%",
+              pointerEvents: "none", opacity: 0.18,
+            }}
+          >
+            <g stroke={color} strokeWidth={1.4} strokeLinecap="round" fill="none">
+              <circle cx="50" cy="28" r="9" />
+              <line x1="50" y1="38" x2="50" y2="105" />
+              <line x1="50" y1="50" x2="28" y2="78" />
+              <line x1="50" y1="50" x2="72" y2="78" />
+              <line x1="28" y1="78" x2="22" y2="108" />
+              <line x1="72" y1="78" x2="78" y2="108" />
+              <line x1="50" y1="105" x2="38" y2="155" />
+              <line x1="50" y1="105" x2="62" y2="155" />
+              <line x1="38" y1="155" x2="36" y2="190" />
+              <line x1="62" y1="155" x2="64" y2="190" />
+            </g>
+          </svg>
+        )}
+
         {/* Scan-line sweep */}
         {phase === "scanning" && (
           <div
@@ -805,24 +831,26 @@ function AiVisionScan({
           />
         )}
 
-        {/* REC indicator */}
+        {/* RECORDING badge */}
         {phase === "scanning" && (
           <div
             data-testid="indicator-recording"
             style={{
-              position: "absolute", top: 8, left: 8,
-              display: "flex", alignItems: "center", gap: 6,
-              background: "rgba(0,0,0,0.55)", padding: "4px 8px",
-              border: `1px solid ${tint(C.crimson, 24)}`,
+              position: "absolute", top: 12, left: 12,
+              display: "flex", alignItems: "center", gap: 8,
+              background: C.crimson, padding: "6px 12px",
+              borderRadius: 999,
+              boxShadow: `0 0 0 1px ${tint(C.crimson, 40)}, 0 4px 16px rgba(220,38,38,0.45)`,
             }}
           >
             <div style={{
-              width: 8, height: 8, borderRadius: 4, background: C.crimson,
+              width: 9, height: 9, borderRadius: 5, background: "#fff",
               animation: "voltRecPulse 1s ease-in-out infinite",
             }} />
             <span style={{
-              fontSize: 9, fontWeight: 800, letterSpacing: 1.4, color: C.t1,
-            }}>REC · {remainingSec}s</span>
+              fontSize: 10, fontWeight: 900, letterSpacing: 1.6, color: "#fff",
+              textTransform: "uppercase",
+            }}>Recording · {remainingSec}s</span>
           </div>
         )}
 
@@ -1058,41 +1086,55 @@ function PARQScreen({ existing, current, onSaved, onBack }: {
           <div
             data-testid={`verdict-parq-${verdict}`}
             style={{
-              background: verdict === "cleared" ? tint(C.emerald, 8) : tint(C.crimson, 10),
-              border: `1px solid ${verdict === "cleared" ? tint(C.emerald, 28) : tint(C.crimson, 32)}`,
-              borderLeft: `3px solid ${verdict === "cleared" ? C.emerald : C.crimson}`,
-              padding: 14, display: "flex", gap: 12, alignItems: "flex-start",
+              position: "relative", overflow: "hidden",
+              background: verdict === "cleared"
+                ? `linear-gradient(135deg, ${tint(C.emerald, 18)}, ${C.ink2})`
+                : `linear-gradient(135deg, ${tint(C.crimson, 20)}, ${C.ink2})`,
+              border: `1px solid ${verdict === "cleared" ? tint(C.emerald, 30) : tint(C.crimson, 34)}`,
+              borderRadius: 16, padding: 18,
             }}
           >
-            <Ic n={verdict === "cleared" ? "check" : "activity"} sz={18} col={verdict === "cleared" ? C.emerald : C.crimson} />
-            <div>
+            <div style={{
+              position: "absolute", top: 0, left: 0, right: 0, height: 3,
+              background: `linear-gradient(90deg, ${verdict === "cleared" ? C.emerald : C.crimson}, transparent)`,
+            }} />
+            <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
               <div style={{
-                color: verdict === "cleared" ? C.emerald : C.crimson,
-                fontSize: 13, fontWeight: 800, marginBottom: 4,
+                width: 40, height: 40, borderRadius: 12, flexShrink: 0,
+                background: verdict === "cleared" ? tint(C.emerald, 22) : tint(C.crimson, 24),
+                border: `1px solid ${verdict === "cleared" ? tint(C.emerald, 36) : tint(C.crimson, 38)}`,
+                display: "flex", alignItems: "center", justifyContent: "center",
               }}>
-                {verdict === "cleared" ? "Cleared, no risk flags" : `${flagged.length} risk flag${flagged.length === 1 ? "" : "s"} identified`}
+                <Ic n={verdict === "cleared" ? "check" : "activity"} sz={20} col={verdict === "cleared" ? C.emerald : C.crimson} />
               </div>
-              <div style={{ color: C.t2, fontSize: 12, lineHeight: 1.5 }}>
-                {verdict === "cleared"
-                  ? "You're cleared to start training. Your coach can still review and request a reassessment any time."
-                  : "Your coach will review and acknowledge medical clearance before your plan can change. Until then a Rehab pathway is recommended."}
+              <div style={{ flex: 1 }}>
+                <div style={{
+                  color: C.t4, fontSize: 9, fontWeight: 800, letterSpacing: 1.4, textTransform: "uppercase", marginBottom: 4,
+                }}>PAR-Q+ Result</div>
+                <div data-testid="text-parq-banner-headline" style={{
+                  color: verdict === "cleared" ? C.emerald : C.crimson,
+                  fontFamily: "'Bebas Neue','Rajdhani',sans-serif",
+                  fontSize: 22, lineHeight: 1, letterSpacing: 1, marginBottom: 8,
+                }}>
+                  {verdict === "cleared" ? "You're Cleared to Train" : "Medical Clearance Recommended"}
+                </div>
+                <div style={{ color: C.t2, fontSize: 12, lineHeight: 1.5 }}>
+                  {verdict === "cleared"
+                    ? "No risk flags identified. Your coach can still request a reassessment any time."
+                    : `${flagged.length} risk flag${flagged.length === 1 ? "" : "s"} identified. Your coach will review and acknowledge medical clearance before your plan can change. Until then a Rehab pathway is recommended.`}
+                </div>
               </div>
             </div>
           </div>
         )}
 
-        <button
-          type="button"
-          data-testid="button-save"
+        <SaveBtn
+          color={meta.color}
+          label="Save PAR-Q+"
           onClick={submit}
-          disabled={!allAnswered || !accepted || save.isPending}
-          style={{
-            background: meta.color, color: "#000", padding: "16px",
-            border: "none", fontSize: 13, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase",
-            cursor: !allAnswered || !accepted || save.isPending ? "not-allowed" : "pointer",
-            opacity: !allAnswered || !accepted ? 0.5 : 1,
-          }}
-        >{save.isPending ? "Saving…" : "Save PAR-Q+"}</button>
+          disabled={!allAnswered || !accepted}
+          pending={save.isPending}
+        />
       </div>
     </div>
   );
@@ -1353,18 +1395,13 @@ function NASMScreen({ existing, current, onSaved, onBack }: {
             />
           </div>
 
-          <button
-            type="button"
-            data-testid="button-save"
+          <SaveBtn
+            color={meta.color}
+            label="Save NASM OPT"
             onClick={submit}
-            disabled={!accepted || save.isPending}
-            style={{
-              background: meta.color, color: "#000", padding: "16px",
-              border: "none", fontSize: 13, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase",
-              cursor: !accepted || save.isPending ? "not-allowed" : "pointer",
-              opacity: !accepted ? 0.5 : 1,
-            }}
-          >{save.isPending ? "Saving…" : "Save NASM OPT"}</button>
+            disabled={!accepted}
+            pending={save.isPending}
+          />
         </div>
       )}
     </div>
@@ -1822,18 +1859,13 @@ function FMSScreen({ existing, current, onSaved, onBack }: {
             />
           </div>
 
-          <button
-            type="button"
-            data-testid="button-save"
+          <SaveBtn
+            color={meta.color}
+            label="Save FMS"
             onClick={submit}
-            disabled={!accepted || save.isPending}
-            style={{
-              background: meta.color, color: "#000", padding: "16px",
-              border: "none", fontSize: 13, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase",
-              cursor: !accepted || save.isPending ? "not-allowed" : "pointer",
-              opacity: !accepted ? 0.5 : 1,
-            }}
-          >{save.isPending ? "Saving…" : "Save FMS"}</button>
+            disabled={!accepted}
+            pending={save.isPending}
+          />
         </div>
         );
       })()}
@@ -2486,18 +2518,13 @@ function AdaptiveScreen({ existing, current, onSaved, onBack }: {
           </div>
         ))}
 
-        <button
-          type="button"
-          data-testid="button-save"
+        <SaveBtn
+          color={meta.color}
+          label="Save Adaptive profile"
           onClick={submit}
-          disabled={!accepted || save.isPending}
-          style={{
-            background: meta.color, color: "#000", padding: "16px",
-            border: "none", fontSize: 13, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase",
-            cursor: !accepted || save.isPending ? "not-allowed" : "pointer",
-            opacity: !accepted ? 0.5 : 1,
-          }}
-        >{save.isPending ? "Saving…" : "Save Adaptive profile"}</button>
+          disabled={!accepted}
+          pending={save.isPending}
+        />
       </div>
     </div>
   );
