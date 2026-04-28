@@ -5602,6 +5602,16 @@ Use evidence-based exercise selection. Include compound movements first, then is
       const parsed = inSessionPainSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
 
+      // Task #269 — Defensive pathway guard. The in-session NPRS prompt
+      // is only rendered for athletes on the Rehab pathway, but a user
+      // who switches off the rehab pathway between starting + finishing
+      // a session could otherwise persist an orphan check-in that would
+      // never feed back into a (now non-existent) traffic-light flow.
+      const profile = await storage.getUserProfile(userId);
+      if (profile?.pathway !== "rehab") {
+        return res.status(409).json({ message: "In-session pain logging is only available on the Rehab pathway." });
+      }
+
       const log = await storage.getWorkoutLog(parsed.data.workoutLogId);
       if (!log) return res.status(404).json({ message: "Workout log not found" });
       let ownerId = log.userId ?? null;

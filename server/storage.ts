@@ -309,7 +309,7 @@ export interface IStorage {
   // (transactional via two writes — acceptable because the audit table
   // is append-only and the worst-case is an orphaned phase change with
   // no log entry, which the UI surfaces as "no history yet").
-  upsertRehabPathway(userId: string, pathway: string, opts?: { aclProtocol?: boolean }): Promise<UserProfile | undefined>;
+  upsertRehabPathway(userId: string, pathway: string, opts?: { aclProtocol?: boolean }): Promise<UserProfile>;
   setDraPhase(userId: string, toPhase: number): Promise<UserProfile | undefined>;
   recordDraPhaseChange(data: InsertDraPhaseRecord): Promise<DraPhaseRecord>;
   getDraPhaseHistory(userId: string, opts?: { limit?: number }): Promise<DraPhaseRecord[]>;
@@ -1742,11 +1742,18 @@ export class DatabaseStorage implements IStorage {
   // Task #269 — Coach-facing pathway/phase mutations. upsertRehabPathway
   // also keeps aclProtocol in sync when caller is "post-acl" (server
   // contract — we never want a "post-acl" pathway WITHOUT the gate on).
-  async upsertRehabPathway(userId: string, pathway: string, opts?: { aclProtocol?: boolean }): Promise<UserProfile | undefined> {
+  // Throws when no profile row exists so a typo'd / unknown clientId is
+  // caught at the route layer instead of silently no-op'ing — without
+  // this guard the previous .update().returning() returned an empty
+  // array and the caller would have proceeded as if the write succeeded.
+  async upsertRehabPathway(userId: string, pathway: string, opts?: { aclProtocol?: boolean }): Promise<UserProfile> {
     const patch: Partial<UserProfile> = { rehabPathway: pathway, updatedAt: new Date() };
     if (opts?.aclProtocol !== undefined) patch.aclProtocol = opts.aclProtocol;
     else if (pathway === "post-acl") patch.aclProtocol = true;
     const [row] = await db.update(userProfiles).set(patch).where(eq(userProfiles.userId, userId)).returning();
+    if (!row) {
+      throw new Error(`upsertRehabPathway: no user profile for userId=${userId}`);
+    }
     return row;
   }
 
