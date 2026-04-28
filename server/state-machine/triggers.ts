@@ -106,7 +106,19 @@ const pain24h: TriggerEvalFn = (ctx) => {
     fired: true,
     severity: "high",
     reason: `Pain ${score}/10 (≥6) — force regress + 48h forced rest`,
-    payload: { painScore: score, decision: "regress", forceRestHours: 48 },
+    // checkInAt anchors the forcedRestUntil write in engine.ts to the
+    // qualifying pain check-in's recordedAt, NOT to the evaluation
+    // wall-clock. This makes the rest window a fixed (recordedAt + 48h)
+    // value: re-evaluating the same check-in across multiple sweeps /
+    // event hooks produces the same target and is therefore idempotent
+    // (no rolling extension). A genuinely new high-severity check-in
+    // has a later recordedAt and so correctly extends the lock.
+    payload: {
+      painScore: score,
+      decision: "regress",
+      forceRestHours: 48,
+      checkInAt: recent.recordedAt ? recent.recordedAt.toISOString() : null,
+    },
   };
 };
 

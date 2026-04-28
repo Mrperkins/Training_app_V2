@@ -411,11 +411,33 @@ export async function evaluateUser(
       const decision = (evalResult.payload?.decision as string) ?? "advance";
       const restHours = Number(evalResult.payload?.forceRestHours ?? 0);
       if (restHours > 0) {
-        await db
-          .update(userProfiles)
-          .set({ forcedRestUntil: new Date(now.getTime() + ms(restHours)) })
-          .where(eq(userProfiles.userId, userId));
-        await emitCoachAlert(userId, "pain_rule_regression", "high", evalResult);
+        // Anchor forcedRestUntil to the qualifying check-in's recordedAt
+        // (carried in payload.checkInAt by the pain24h trigger). This makes
+        // the write idempotent: re-evaluating the same check-in across
+        // multiple sweeps and event hooks (workout-log, check-in, biometric
+        // POST) computes the same target value and skips the UPDATE if the
+        // column is already at that value, so the 48h lock is NEVER
+        // re-extended past the original (recordedAt + 48h). A genuinely
+        // new high-severity check-in has a later recordedAt and so
+        // correctly extends the lock; a missing checkInAt (legacy rows
+        // without recordedAt) falls back to wall-clock with the same
+        // idempotency guard so we still don't roll forward.
+        const checkInAtRaw = evalResult.payload?.checkInAt;
+        const checkInAt = typeof checkInAtRaw === "string" ? new Date(checkInAtRaw) : null;
+        const anchor = checkInAt && Number.isFinite(checkInAt.getTime()) ? checkInAt : now;
+        const target = new Date(anchor.getTime() + ms(restHours));
+        const currentRest = ctx.profile?.forcedRestUntil
+          ? new Date(ctx.profile.forcedRestUntil)
+          : null;
+        const alreadyAtTarget =
+          currentRest != null && currentRest.getTime() === target.getTime();
+        if (!alreadyAtTarget) {
+          await db
+            .update(userProfiles)
+            .set({ forcedRestUntil: target })
+            .where(eq(userProfiles.userId, userId));
+          await emitCoachAlert(userId, "pain_rule_regression", "high", evalResult);
+        }
       }
       // Hold/advance with no key change → write an informational row but
       // don't change the active key. Skip if we already wrote a hold row

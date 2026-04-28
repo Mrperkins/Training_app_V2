@@ -48,15 +48,17 @@ export function _resetGateRegistryForTests(): void {
 
 // PAR-Q+ clearance — coach must have acknowledged the disqualifier risk on
 // the most recent assessment before the athlete can enter any sub-program
-// gated by `parqCleared`. We treat "no PAR-Q on file" as cleared because
-// non-medical pathways don't require one — only sub-programs that *opt in*
-// to this gate require an actual cleared assessment.
+// gated by `parqCleared`. Gates are OPT-IN at the pathway level: only sub-
+// programs that explicitly declare this gate consult it, so the absence of
+// a PAR-Q on file when the gate IS declared is a hard fail (fail-closed).
+// Pathways that don't require medical clearance simply don't attach the
+// gate to their sub-programs.
 const parqCleared: GateEvalFn = async (ctx) => {
   const { storage } = await import("../storage");
   const all = await storage.getClinicalAssessments(ctx.userId);
   const parq = all.find((a) => a.assessmentType === "parq");
   if (!parq) {
-    return { pass: true, reason: "No PAR-Q+ on file (gate non-applicable)" };
+    return { pass: false, reason: "No PAR-Q+ on file — gate not cleared" };
   }
   // The clearance audit columns added in routes.ts ensure-block expose
   // acknowledgedAt + clearance_note as part of clinical_assessments. We
@@ -101,13 +103,16 @@ const hqRatio60: GateEvalFn = async (ctx) => {
 };
 
 // ACOG pregnancy screen — postpartum/prenatal pathways require a passed
-// screen. Like PAR-Q+, we treat "no screen on file" as non-applicable so
-// non-pregnant athletes aren't blocked.
+// screen. Like PAR-Q+, this gate is OPT-IN at the pathway level: only sub-
+// programs that explicitly declare it consult it, so the absence of a
+// screen on file when the gate IS declared is a hard fail (fail-closed).
+// Non-pregnant athletes never see this gate because their pathway doesn't
+// attach it.
 const acogScreen: GateEvalFn = async (ctx) => {
   const { storage } = await import("../storage");
   const all = await storage.getClinicalAssessments(ctx.userId);
   const acog = all.find((a) => a.assessmentType === "acog");
-  if (!acog) return { pass: true, reason: "No ACOG screen on file (gate non-applicable)" };
+  if (!acog) return { pass: false, reason: "No ACOG screen on file — gate not cleared" };
   const row = acog as unknown as Record<string, unknown>;
   const flagsRaw = row.flags ?? row.disqualifierFlags ?? null;
   const hasFlags = Array.isArray(flagsRaw) ? flagsRaw.length > 0 : false;
