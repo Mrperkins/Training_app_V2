@@ -1849,7 +1849,7 @@ function FMSScreen({ existing, current, onSaved, onBack }: {
                       borderLeft: `2px solid ${C.sapphire}`, borderRadius: 4,
                       color: C.sapphire, fontSize: 11, fontStyle: "italic", lineHeight: 1.4,
                     }}>
-                      AI: scored {scores[p]}/3 from on-device pose analysis — adjust if you observed differently.
+                      AI: scored {aiScores[p] ?? scores[p]}/3 from on-device pose analysis — adjust if you observed differently.
                     </div>
                   </>
                 )}
