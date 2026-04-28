@@ -4,7 +4,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Link } from "wouter";
-import { Calendar, Video, MapPin, X, ChevronLeft, ChevronRight, Plus, User, Pencil, CalendarClock, Settings, Trash2 } from "lucide-react";
+import { Calendar, Video, MapPin, X, ChevronLeft, ChevronRight, Plus, User, Pencil, CalendarClock, Settings, Trash2, Heart, AlertTriangle, ShieldAlert } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
@@ -569,6 +569,11 @@ export default function CoachSchedulePage() {
         )}
 
         <CalendarSubscribeCard />
+
+        {/* Task #271 — Weekly aerobic minutes (MICT 150–300 floor/ceil)
+            with diabetic-gap warnings. Coaches can spot under-volume
+            clients and HTN/T2D safety caps directly from the schedule. */}
+        <AerobicOverviewCard />
       </div>
 
       {/* Detail modal */}
@@ -1011,6 +1016,245 @@ function EmptyState({ onCreate }: { onCreate: () => void }) {
         <Plus style={{ width: 13, height: 13, strokeWidth: 2.4 }} />
         Schedule Event
       </button>
+    </div>
+  );
+}
+
+// ─── Task #271 — Aerobic Overview ───────────────────────────────────────────
+// Coach-facing rollup of weekly MICT minutes per client. Sources data from
+// /api/coach/aerobic-overview which folds the active cardio plan through
+// summarizeWeeklyAerobic() so the floor (150 min) and ceiling (300 min)
+// match the single source of truth in cardio-engine. T2D clients also
+// surface a 48-hour gap warning when the plan leaves them with too few
+// scattered sessions to keep glycemic control between bouts.
+type AerobicWeek = {
+  weekIndex: number;
+  totalMinutes: number;
+  sessionCount: number;
+  meetsFloor: boolean;
+  exceedsCeiling: boolean;
+  diabeticGapRisk: boolean;
+};
+type AerobicClientRow = {
+  clientUserId: string;
+  displayName: string;
+  hasHypertension: boolean;
+  hasType2Diabetes: boolean;
+  hrCapBpm: number | null;
+  currentWeek: AerobicWeek | null;
+  weeks: AerobicWeek[];
+  hasActivePlan: boolean;
+};
+type AerobicOverview = {
+  mictFloor: number;
+  mictCeil: number;
+  clients: AerobicClientRow[];
+};
+
+function AerobicOverviewCard() {
+  const { data, isLoading } = useQuery<AerobicOverview>({
+    queryKey: ["/api/coach/aerobic-overview"],
+  });
+
+  if (isLoading) {
+    return <Skeleton className="h-40 w-full rounded-xl" />;
+  }
+  if (!data || data.clients.length === 0) return null;
+
+  const flagged = data.clients.filter(c =>
+    c.currentWeek && (
+      !c.currentWeek.meetsFloor || c.currentWeek.diabeticGapRisk || c.hasHypertension || c.hasType2Diabetes
+    )
+  );
+  const ordered = [
+    ...flagged,
+    ...data.clients.filter(c => !flagged.includes(c)),
+  ];
+
+  return (
+    <div
+      data-testid="card-aerobic-overview"
+      style={{
+        background: C.ink2,
+        border: `1px solid ${C.seam}`,
+        borderRadius: 12,
+        padding: 14,
+        display: "flex",
+        flexDirection: "column",
+        gap: 12,
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <Heart style={{ width: 14, height: 14, color: C.emerald, strokeWidth: 1.8 }} />
+          <span
+            style={{
+              fontSize: 11,
+              color: C.t3,
+              letterSpacing: "0.14em",
+              textTransform: "uppercase",
+              fontWeight: 700,
+              fontFamily: "'DM Sans',sans-serif",
+            }}
+            data-testid="text-aerobic-overview-heading"
+          >
+            Aerobic Volume · This Week
+          </span>
+        </div>
+        <span style={{ fontSize: 10, color: C.t4, letterSpacing: "0.06em" }} data-testid="text-aerobic-mict-band">
+          MICT {data.mictFloor}–{data.mictCeil} min
+        </span>
+      </div>
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        {ordered.map(c => (
+          <AerobicClientRowView key={c.clientUserId} row={c} floor={data.mictFloor} ceil={data.mictCeil} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function AerobicClientRowView({ row, floor, ceil }: {
+  row: AerobicClientRow;
+  floor: number;
+  ceil: number;
+}) {
+  const wk = row.currentWeek;
+  const minutes = wk?.totalMinutes ?? 0;
+  const sessions = wk?.sessionCount ?? 0;
+  const pct = Math.min(100, Math.round((minutes / ceil) * 100));
+  const belowFloor = wk ? !wk.meetsFloor : true;
+  const aboveCeil = wk?.exceedsCeiling ?? false;
+  const barColor = belowFloor ? C.amber : aboveCeil ? C.orange : C.emerald;
+
+  return (
+    <div
+      data-testid={`row-aerobic-client-${row.clientUserId}`}
+      style={{
+        background: C.ink3,
+        border: `1px solid ${C.seam}`,
+        borderRadius: 10,
+        padding: 10,
+        display: "flex",
+        flexDirection: "column",
+        gap: 6,
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+          <span
+            style={{
+              fontFamily: "'DM Sans',sans-serif",
+              fontSize: 13,
+              fontWeight: 600,
+              color: C.t1,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+            data-testid={`text-aerobic-client-name-${row.clientUserId}`}
+          >
+            {row.displayName}
+          </span>
+          {row.hasHypertension && (
+            <span
+              title="Hypertension flag"
+              style={{
+                background: tint(C.amber, 14),
+                color: C.amber,
+                fontSize: 9,
+                fontWeight: 700,
+                letterSpacing: "0.08em",
+                padding: "2px 5px",
+                borderRadius: 4,
+              }}
+              data-testid={`badge-flag-htn-${row.clientUserId}`}
+            >
+              HTN
+            </span>
+          )}
+          {row.hasType2Diabetes && (
+            <span
+              title="Type 2 diabetes flag"
+              style={{
+                background: tint(C.amber, 14),
+                color: C.amber,
+                fontSize: 9,
+                fontWeight: 700,
+                letterSpacing: "0.08em",
+                padding: "2px 5px",
+                borderRadius: 4,
+              }}
+              data-testid={`badge-flag-t2d-${row.clientUserId}`}
+            >
+              T2D
+            </span>
+          )}
+        </div>
+        <span
+          style={{ fontSize: 12, color: C.t2, fontVariantNumeric: "tabular-nums" }}
+          data-testid={`text-aerobic-minutes-${row.clientUserId}`}
+        >
+          {row.hasActivePlan ? `${minutes} min · ${sessions}×` : "no plan"}
+        </span>
+      </div>
+
+      {row.hasActivePlan && (
+        <div style={{ position: "relative", height: 4, background: C.ink, borderRadius: 2, overflow: "hidden" }}>
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: `${pct}%`,
+              background: barColor,
+              transition: "width 200ms ease",
+            }}
+            data-testid={`bar-aerobic-progress-${row.clientUserId}`}
+          />
+          {/* Floor threshold marker — 150 / ceil  */}
+          <div
+            style={{
+              position: "absolute",
+              top: 0,
+              bottom: 0,
+              left: `${(floor / ceil) * 100}%`,
+              width: 1,
+              background: C.t4,
+              opacity: 0.7,
+            }}
+          />
+        </div>
+      )}
+
+      {(belowFloor && row.hasActivePlan) && (
+        <div
+          style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: C.amber }}
+          data-testid={`text-aerobic-below-floor-${row.clientUserId}`}
+        >
+          <AlertTriangle style={{ width: 11, height: 11 }} />
+          Below {floor}-min MICT floor
+        </div>
+      )}
+      {wk?.diabeticGapRisk && (
+        <div
+          style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: C.amber }}
+          data-testid={`text-aerobic-diabetic-gap-${row.clientUserId}`}
+        >
+          <ShieldAlert style={{ width: 11, height: 11 }} />
+          48-hour aerobic gap risk — schedule ≥4 sessions/week
+        </div>
+      )}
+      {row.hrCapBpm && (
+        <div
+          style={{ fontSize: 10, color: C.t3, letterSpacing: "0.04em" }}
+          data-testid={`text-aerobic-hr-cap-${row.clientUserId}`}
+        >
+          HR cap ≤ {row.hrCapBpm} bpm (75% HRmax)
+        </div>
+      )}
     </div>
   );
 }

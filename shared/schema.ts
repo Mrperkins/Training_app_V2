@@ -355,6 +355,13 @@ export const userProfiles = pgTable("user_profiles", {
   // training change attributed to the platform's AI. The athlete's tracking
   // UI is unaffected by this flag.
   cycleCoachShareOptIn: boolean("cycle_coach_share_opt_in").notNull().default(false),
+  // Task #271 — Cardiometabolic safety flags. When set, the cardio engine
+  // caps prescribed intensity at 55–75% HRmax (and a matching VO2 cap) and
+  // surfaces the cap on the prescription card. The diabetic flag also
+  // drives a "no >48h aerobic gap" warning on the coach schedule
+  // weekly-aerobic overview. Athlete- and coach-editable. Default false.
+  hasHypertension: boolean("has_hypertension").notNull().default(false),
+  hasType2Diabetes: boolean("has_type_2_diabetes").notNull().default(false),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });

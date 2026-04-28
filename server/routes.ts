@@ -26,7 +26,11 @@ import { sql, and, eq, isNull } from "drizzle-orm";
 import { coachSessions } from "@shared/schema";
 import { buildSingleSessionIcs, buildSessionsFeedIcs } from "./calendar-ics";
 import { z } from "zod";
-import { listModalities, listTests, runTest, buildZones, generateVo2Program } from "./cardio-engine";
+import {
+  listModalities, listTests, runTest, buildZones, generateVo2Program,
+  prescribeCardio, safetyGuardrails, summarizeWeeklyAerobic,
+  MICT_MIN_PER_WEEK_FLOOR, MICT_MIN_PER_WEEK_CEIL,
+} from "./cardio-engine";
 import { simulateCreatineSaturation, buildDailyDosesFromLogs, makeLoadingPlan, getCreatineStatus } from "./creatine-engine";
 import { computeAdaptation, type PathwayKey, PATHWAY_KEYS, CLINICAL_PATHWAY_KEYS, PATHWAYS } from "@shared/pathways";
 import { analyzeSquatAudit, isSquatPatternExercise, type SquatFrameSample } from "@shared/squat-anthropometry";
@@ -522,6 +526,21 @@ export async function registerRoutes(
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("[migration] task #279 FAILED:", msg);
+  }
+
+  // Task #271 — Cardiometabolic safety flags on user_profiles. Drives the
+  // ACSM-based cardio prescription HR cap (55–75% HRmax) and the diabetic
+  // 48h aerobic-gap warning surfaced on the coach schedule.
+  try {
+    await db.execute(sql`
+      ALTER TABLE user_profiles
+        ADD COLUMN IF NOT EXISTS has_hypertension boolean NOT NULL DEFAULT false,
+        ADD COLUMN IF NOT EXISTS has_type_2_diabetes boolean NOT NULL DEFAULT false
+    `);
+    console.log("[migration] task #271: cardiometabolic flags ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] task #271 FAILED:", msg);
   }
 
   if (process.env.NODE_ENV === "development") {
@@ -3852,6 +3871,122 @@ export async function registerRoutes(
     res.json(buildZones({ hrMax: profile.hrMax, hrRest: profile.hrRest }));
   });
 
+  // Task #271 — ACSM-derived treadmill / leg-ergometer prescription.
+  // Athlete or coach posts a target intensity; we return the matching
+  // speed + grade (or watts), HR cap when HTN/T2D flags are set, and the
+  // estimated kcal expenditure for the prescribed duration.
+  const prescribeBodySchema = z.object({
+    targetVo2Pct: z.number().min(0.4).max(1.0),
+    durationMinutes: z.number().int().min(5).max(180),
+    modalityId: z.enum(["treadmill", "walkingPad", "outdoorWalkRun", "bike", "assaultBike"]).optional(),
+    preferGradePct: z.number().min(0).max(15).nullable().optional(),
+    // Coach can run a what-if for any client by passing clientUserId.
+    // The route enforces the coach↔client relationship via authorizeCoachForClient.
+    clientUserId: z.string().optional(),
+  });
+  app.post("/api/cardio/prescribe", isAuthenticated, async (req, res) => {
+    const parsed = prescribeBodySchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    const callerId = getUserId(req);
+    let targetUserId = callerId;
+    if (parsed.data.clientUserId && parsed.data.clientUserId !== callerId) {
+      const rel = await storage.getCoachClient(callerId, parsed.data.clientUserId);
+      if (!rel) return res.status(403).json({ message: "Not your client" });
+      targetUserId = parsed.data.clientUserId;
+    }
+
+    const cardio = await storage.getCardioProfile(targetUserId);
+    const userProfile = await storage.getUserProfile(targetUserId);
+    const currentVo2 = cardio?.currentVo2 ?? null;
+    if (!currentVo2) {
+      return res.status(400).json({
+        message: "No VO2max on file — run a fitness test first to enable speed/grade prescription.",
+      });
+    }
+
+    // Narrow the free-form `preferredModality` text column to the engine's
+    // typed union so we can pass it without weakening type-safety.
+    type SupportedModalityId = "treadmill" | "walkingPad" | "outdoorWalkRun" | "bike" | "assaultBike";
+    const SUPPORTED_MODALITIES: readonly SupportedModalityId[] = [
+      "treadmill", "walkingPad", "outdoorWalkRun", "bike", "assaultBike",
+    ];
+    const isSupportedModality = (v: string | null | undefined): v is SupportedModalityId =>
+      !!v && (SUPPORTED_MODALITIES as readonly string[]).includes(v);
+    const preferred = cardio?.preferredModality ?? null;
+    const modalityId: SupportedModalityId = parsed.data.modalityId
+      ?? (isSupportedModality(preferred) ? preferred : "treadmill");
+
+    const result = prescribeCardio({
+      modalityId,
+      targetVo2Pct: parsed.data.targetVo2Pct,
+      durationMinutes: parsed.data.durationMinutes,
+      currentVo2,
+      weightLb: cardio?.weightLb ?? userProfile?.currentWeightLb ?? null,
+      hrMax: cardio?.hrMax ?? null,
+      hasHypertension: !!userProfile?.hasHypertension,
+      hasType2Diabetes: !!userProfile?.hasType2Diabetes,
+      preferGradePct: parsed.data.preferGradePct ?? null,
+    });
+
+    res.json(result);
+  });
+
+  // Returns the per-client weekly aerobic-minute breakdown for the active
+  // cardio plan: total minutes vs MICT 150–300 window, plus a diabetic-gap
+  // flag for any week prescribing fewer than 4 cardio sessions for a T2D
+  // client. Powers the coach schedule's MICT panel.
+  app.get("/api/coach/aerobic-overview", isAuthenticated, async (req, res) => {
+    const coachUserId = getUserId(req);
+    const meProfile = await storage.getUserProfile(coachUserId);
+    if (meProfile?.role !== "coach") {
+      return res.status(403).json({ message: "Coach only" });
+    }
+    const clients = await storage.getCoachClients(coachUserId);
+    const out = await Promise.all(clients.map(async (c) => {
+      const [profile, cardio, plan, clientUser] = await Promise.all([
+        storage.getUserProfile(c.clientUserId),
+        storage.getCardioProfile(c.clientUserId),
+        storage.getActiveCardioPlan(c.clientUserId),
+        authStorage.getUser(c.clientUserId),
+      ]);
+      const hasType2Diabetes = !!profile?.hasType2Diabetes;
+      const hasHypertension = !!profile?.hasHypertension;
+      const guard = safetyGuardrails({
+        hasHypertension, hasType2Diabetes,
+        hrMax: cardio?.hrMax ?? null,
+        currentVo2: cardio?.currentVo2 ?? null,
+      });
+      // The engine returns `status: "below"|"in_range"|"above"`; map to
+      // explicit `meetsFloor` / `exceedsCeiling` booleans here so the
+      // coach UI can render against a stable, self-documenting contract.
+      const rawWeeks = plan ? summarizeWeeklyAerobic({ plan: plan.plan, hasType2Diabetes }) : [];
+      const weeks = rawWeeks.map(w => ({
+        ...w,
+        meetsFloor: w.status !== "below",
+        exceedsCeiling: w.status === "above",
+      }));
+      const currentWeek = weeks[0] ?? null;
+      const displayName = profile?.name
+        || (clientUser?.firstName ? `${clientUser.firstName} ${clientUser.lastName || ""}`.trim() : null)
+        || "Client";
+      return {
+        clientUserId: c.clientUserId,
+        displayName,
+        hasHypertension,
+        hasType2Diabetes,
+        hrCapBpm: guard.hrCapBpm,
+        currentWeek,
+        weeks,
+        hasActivePlan: !!plan,
+      };
+    }));
+    res.json({
+      mictFloor: MICT_MIN_PER_WEEK_FLOOR,
+      mictCeil: MICT_MIN_PER_WEEK_CEIL,
+      clients: out,
+    });
+  });
+
   app.get("/api/creatine/logs", isAuthenticated, async (req, res) => {
     const userId = getUserId(req);
     const logs = await storage.getCreatineLogs(userId);
@@ -6056,6 +6191,104 @@ Use evidence-based exercise selection. Include compound movements first, then is
     femurLengthIn: z.number().min(8).max(40).nullable().optional(),
     torsoLengthIn: z.number().min(8).max(40).nullable().optional(),
     tibiaLengthIn: z.number().min(8).max(40).nullable().optional(),
+  });
+
+  // Task #271 — Coach-side editor for cardiometabolic safety flags. Mirrors
+  // the anthropometry PATCH pattern: re-spread the existing profile so the
+  // upsert doesn't blank unrelated columns. The athlete sets these from the
+  // Cardio settings panel; coaches need to be able to set them during
+  // intake before the athlete logs in.
+  const healthFlagsSchema = z.object({
+    hasHypertension: z.boolean().optional(),
+    hasType2Diabetes: z.boolean().optional(),
+  });
+  // Athlete-self health flags (Task #271). Dedicated PATCH so the cardio
+  // settings page can update HTN/T2D without round-tripping the entire
+  // user-profile row — the prior approach (POST /api/profile with a
+  // re-spread payload) created a clobber risk if local state hadn't
+  // hydrated from /api/profile before the user clicked Save.
+  app.get("/api/profile/health-flags", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user?.claims?.sub;
+      if (!userId) return res.status(401).json({ message: "Unauthenticated" });
+      const profile = await storage.getUserProfile(userId);
+      res.json({
+        hasHypertension: !!profile?.hasHypertension,
+        hasType2Diabetes: !!profile?.hasType2Diabetes,
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to load health flags" });
+    }
+  });
+  app.patch("/api/profile/health-flags", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user?.claims?.sub;
+      if (!userId) return res.status(401).json({ message: "Unauthenticated" });
+      const parsed = healthFlagsSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      const existing = await storage.getUserProfile(userId);
+      const base: InsertUserProfile = existing
+        ? (() => {
+            const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = existing;
+            return { ...rest, userId };
+          })()
+        : { userId };
+      const updated = await storage.upsertUserProfile({
+        ...base,
+        ...(parsed.data.hasHypertension !== undefined ? { hasHypertension: parsed.data.hasHypertension } : {}),
+        ...(parsed.data.hasType2Diabetes !== undefined ? { hasType2Diabetes: parsed.data.hasType2Diabetes } : {}),
+      });
+      res.json({
+        ok: true,
+        hasHypertension: !!updated.hasHypertension,
+        hasType2Diabetes: !!updated.hasType2Diabetes,
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to save health flags" });
+    }
+  });
+
+  app.get("/api/coach/clients/:clientId/health-flags", isAuthenticated, async (req, res) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const coachId = await authorizeCoachForClient(req, res, clientId);
+      if (!coachId) return;
+      const profile = await storage.getUserProfile(clientId);
+      res.json({
+        hasHypertension: !!profile?.hasHypertension,
+        hasType2Diabetes: !!profile?.hasType2Diabetes,
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to load health flags" });
+    }
+  });
+  app.patch("/api/coach/clients/:clientId/health-flags", isAuthenticated, async (req, res) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const coachId = await authorizeCoachForClient(req, res, clientId);
+      if (!coachId) return;
+      const parsed = healthFlagsSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      const existing = await storage.getUserProfile(clientId);
+      const base: InsertUserProfile = existing
+        ? (() => {
+            const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = existing;
+            return { ...rest, userId: clientId };
+          })()
+        : { userId: clientId };
+      const updated = await storage.upsertUserProfile({
+        ...base,
+        ...(parsed.data.hasHypertension !== undefined ? { hasHypertension: parsed.data.hasHypertension } : {}),
+        ...(parsed.data.hasType2Diabetes !== undefined ? { hasType2Diabetes: parsed.data.hasType2Diabetes } : {}),
+      });
+      res.json({
+        ok: true,
+        hasHypertension: !!updated.hasHypertension,
+        hasType2Diabetes: !!updated.hasType2Diabetes,
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to save health flags" });
+    }
   });
 
   app.get("/api/coach/clients/:clientId/anthropometry", isAuthenticated, async (req, res) => {

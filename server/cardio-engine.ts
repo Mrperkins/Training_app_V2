@@ -11,6 +11,349 @@ function lbsFromKg(kg: number): number {
   return kg * 2.2046226218;
 }
 
+function kgFromLb(lb: number): number {
+  return lb / 2.2046226218;
+}
+
+// ─── ACSM metabolic equations (task #271) ───────────────────────────────
+// All VO2 returned in mL/kg/min. Inputs use the units listed inline.
+//   Walking:       VO2 = 0.1 * speed_m_min + 1.8 * speed_m_min * grade + 3.5
+//   Running:       VO2 = 0.2 * speed_m_min + 0.9 * speed_m_min * grade + 3.5
+//   Leg ergometer: VO2 = (1.8 * work_rate_kgm_min) / mass_kg + 7
+// Walking is valid up to ~3.7 mph (100 m/min); above that, use running.
+// Running is valid down to ~5.0 mph for true running (or ≥3.0 mph if the
+// athlete is jogging). We use 5.0 mph as the walk/run crossover threshold
+// for prescription so we never recommend a "run" speed someone would walk.
+const MPH_TO_M_MIN = 26.8224;       // 1 mph = 26.8224 m/min
+const WALK_MAX_MPH = 3.7;           // ACSM walking equation upper bound
+const RUN_MIN_MPH = 5.0;            // Below this we prefer the walking eq
+
+export function vo2WalkingMlKgMin({
+  speedMph, gradePct,
+}: { speedMph: number; gradePct: number }): number {
+  const s = speedMph * MPH_TO_M_MIN;
+  const g = gradePct / 100;
+  return 0.1 * s + 1.8 * s * g + 3.5;
+}
+
+export function vo2RunningMlKgMin({
+  speedMph, gradePct,
+}: { speedMph: number; gradePct: number }): number {
+  const s = speedMph * MPH_TO_M_MIN;
+  const g = gradePct / 100;
+  return 0.2 * s + 0.9 * s * g + 3.5;
+}
+
+// Leg cycle ergometer. Work rate in watts (W). Mass in kg.
+//   1 W = 6.12 kgm/min, so work_rate_kgm_min = watts * 6.12.
+export function vo2LegErgMlKgMin({
+  watts, massKg,
+}: { watts: number; massKg: number }): number {
+  if (massKg <= 0) return 7;
+  const wr = watts * 6.12;
+  return (1.8 * wr) / massKg + 7;
+}
+
+// METs from VO2 (mL/kg/min). 1 MET ≡ 3.5 mL/kg/min.
+export function metsFromVo2(vo2: number): number {
+  return vo2 / 3.5;
+}
+
+// Energy expenditure for a steady session.
+//   kcal = METs * 3.5 * weight_kg / 200 * minutes
+export function kcalForSession({
+  vo2, weightKg, minutes,
+}: { vo2: number; weightKg: number; minutes: number }): number {
+  const mets = metsFromVo2(vo2);
+  return (mets * 3.5 * weightKg / 200) * minutes;
+}
+
+// Reverse the ACSM walking equation for a target VO2 at a fixed grade.
+// Returns the speed in mph (positive). Falls back to walking-pace floor if
+// the target is below resting cost at that grade.
+export function speedFromTargetVo2Walk({
+  targetVo2, gradePct,
+}: { targetVo2: number; gradePct: number }): number {
+  const g = gradePct / 100;
+  // VO2 - 3.5 = s * (0.1 + 1.8 * g)  (s in m/min)
+  const denom = 0.1 + 1.8 * g;
+  if (denom <= 0) return 1.5; // pathological grade — bail
+  const sMmin = Math.max(0, (targetVo2 - 3.5) / denom);
+  return clamp(sMmin / MPH_TO_M_MIN, 1.5, WALK_MAX_MPH);
+}
+
+export function speedFromTargetVo2Run({
+  targetVo2, gradePct,
+}: { targetVo2: number; gradePct: number }): number {
+  const g = gradePct / 100;
+  const denom = 0.2 + 0.9 * g;
+  if (denom <= 0) return RUN_MIN_MPH;
+  const sMmin = Math.max(0, (targetVo2 - 3.5) / denom);
+  return clamp(sMmin / MPH_TO_M_MIN, RUN_MIN_MPH, 12.0);
+}
+
+// Reverse leg-ergometer to find watts for a target VO2 at given body mass.
+export function wattsFromTargetVo2LegErg({
+  targetVo2, massKg,
+}: { targetVo2: number; massKg: number }): number {
+  if (massKg <= 0) return 50;
+  // (targetVo2 - 7) * massKg = 1.8 * wr,  wr = watts * 6.12
+  const wr = Math.max(0, (targetVo2 - 7) * massKg / 1.8);
+  return clamp(wr / 6.12, 25, 400);
+}
+
+// ─── Cardiometabolic safety guardrails (task #271) ──────────────────────
+// HTN/T2D clients are capped at 75% HRmax. The lower bound (55%) defines
+// the floor of the working zone; use 0.75 as the ceiling for prescription.
+const SAFETY_HR_FLOOR_PCT = 0.55;
+const SAFETY_HR_CEIL_PCT = 0.75;
+// VO2 ceiling derived from %HRmax via Karvonen (HRR ≈ %VO2R). With a
+// resting metabolic baseline of 3.5 mL/kg/min this maps roughly to 60-70%
+// of VO2max for the 75% HRmax cap. We use 0.70 as a conservative match.
+const SAFETY_VO2_CEIL_PCT = 0.70;
+// MICT weekly aerobic-minute window (ACSM/AHA).
+export const MICT_MIN_PER_WEEK_FLOOR = 150;
+export const MICT_MIN_PER_WEEK_CEIL = 300;
+// Diabetic gap-of-concern. Glycemic control benefits decay past 48h.
+export const DIABETIC_MAX_GAP_HOURS = 48;
+
+export interface SafetyGuardrails {
+  hrCapBpm: number | null;
+  hrFloorBpm: number | null;
+  vo2CapPct: number | null;     // fraction of VO2max
+  vo2CapMlKgMin: number | null; // absolute cap (computed from currentVo2)
+  reasons: string[];            // human-readable conditions that triggered the cap
+}
+
+export function safetyGuardrails({
+  hasHypertension = false,
+  hasType2Diabetes = false,
+  hrMax = null,
+  currentVo2 = null,
+}: {
+  hasHypertension?: boolean;
+  hasType2Diabetes?: boolean;
+  hrMax?: number | null;
+  currentVo2?: number | null;
+}): SafetyGuardrails {
+  const reasons: string[] = [];
+  if (hasHypertension) reasons.push("Hypertension");
+  if (hasType2Diabetes) reasons.push("Type 2 Diabetes");
+  if (reasons.length === 0) {
+    return { hrCapBpm: null, hrFloorBpm: null, vo2CapPct: null, vo2CapMlKgMin: null, reasons: [] };
+  }
+  const hrCapBpm = hrMax ? Math.round(hrMax * SAFETY_HR_CEIL_PCT) : null;
+  const hrFloorBpm = hrMax ? Math.round(hrMax * SAFETY_HR_FLOOR_PCT) : null;
+  const vo2CapMlKgMin = currentVo2 ? round(currentVo2 * SAFETY_VO2_CEIL_PCT, 1) : null;
+  return {
+    hrCapBpm,
+    hrFloorBpm,
+    vo2CapPct: SAFETY_VO2_CEIL_PCT,
+    vo2CapMlKgMin,
+    reasons,
+  };
+}
+
+// ─── Treadmill / leg-ergometer prescription ─────────────────────────────
+// Picks a reasonable grade for the requested intensity (Z2 → flat to 1%,
+// Tempo → 1–2%, VO2 → 2–3%) and reverses the ACSM equation to find the
+// matching speed. Caps applied if the client has HTN/T2D flags.
+export interface PrescriptionInput {
+  modalityId: "treadmill" | "walkingPad" | "outdoorWalkRun" | "bike" | "assaultBike";
+  targetVo2Pct: number;          // 0..1
+  currentVo2: number;            // mL/kg/min, from latest test
+  weightLb?: number | null;
+  hrMax?: number | null;
+  durationMinutes: number;
+  hasHypertension?: boolean;
+  hasType2Diabetes?: boolean;
+  preferGradePct?: number | null; // coach can pin a grade
+}
+
+export interface PrescriptionResult {
+  modalityId: string;
+  modalityDisplay: string;
+  targetVo2Pct: number;
+  targetVo2: number;
+  achievedVo2: number;
+  achievedVo2Pct: number;
+  speedMph: number | null;
+  gradePct: number | null;
+  watts: number | null;
+  gait: "walk" | "run" | "cycle";
+  hrCapBpm: number | null;
+  hrFloorBpm: number | null;
+  hrTargetBpm: number | null;     // midpoint of safe band when capped
+  kcalEstimate: number;
+  durationMinutes: number;
+  capped: boolean;
+  capReasons: string[];
+  notes: string[];
+}
+
+function defaultGradeForIntensity(pct: number): number {
+  if (pct <= 0.65) return 1.0;
+  if (pct <= 0.80) return 2.0;
+  return 2.5;
+}
+
+export function prescribeCardio(input: PrescriptionInput): PrescriptionResult {
+  const {
+    modalityId, targetVo2Pct, currentVo2,
+    weightLb = null, hrMax = null,
+    durationMinutes,
+    hasHypertension = false, hasType2Diabetes = false,
+    preferGradePct = null,
+  } = input;
+
+  const guard = safetyGuardrails({ hasHypertension, hasType2Diabetes, hrMax, currentVo2 });
+
+  // 1. Resolve effective target intensity, applying VO2 cap if flagged.
+  const requestedPct = clamp(targetVo2Pct, 0.4, 1.0);
+  const effectivePct = (guard.vo2CapPct != null)
+    ? Math.min(requestedPct, guard.vo2CapPct)
+    : requestedPct;
+  const capped = effectivePct < requestedPct - 1e-6;
+  const targetVo2 = currentVo2 * effectivePct;
+
+  // 2. Pick a grade (coach pin wins, otherwise heuristic by intensity).
+  const gradePct = preferGradePct != null
+    ? clamp(preferGradePct, 0, 15)
+    : defaultGradeForIntensity(effectivePct);
+
+  // 3. Solve the right ACSM equation for speed (or watts for cycling).
+  const isCycle = modalityId === "bike" || modalityId === "assaultBike";
+  const massKg = weightLb ? kgFromLb(weightLb) : 75;
+
+  let speedMph: number | null = null;
+  let watts: number | null = null;
+  let gait: "walk" | "run" | "cycle" = "walk";
+  let achievedVo2 = targetVo2;
+
+  if (isCycle) {
+    gait = "cycle";
+    watts = round(wattsFromTargetVo2LegErg({ targetVo2, massKg }), 0);
+    achievedVo2 = vo2LegErgMlKgMin({ watts, massKg });
+  } else {
+    // Try walking first; if the required walking speed exceeds the walk cap
+    // (3.7 mph) and the gait is not "walking pad" only, switch to running.
+    const tryWalk = speedFromTargetVo2Walk({ targetVo2, gradePct });
+    const wouldNeedRun =
+      tryWalk >= WALK_MAX_MPH - 0.05 &&
+      modalityId !== "walkingPad" &&
+      vo2WalkingMlKgMin({ speedMph: WALK_MAX_MPH, gradePct }) < targetVo2;
+
+    if (wouldNeedRun) {
+      gait = "run";
+      speedMph = round(speedFromTargetVo2Run({ targetVo2, gradePct }), 1);
+      achievedVo2 = vo2RunningMlKgMin({ speedMph, gradePct });
+    } else {
+      gait = "walk";
+      speedMph = round(tryWalk, 1);
+      achievedVo2 = vo2WalkingMlKgMin({ speedMph, gradePct });
+    }
+  }
+
+  // 4. Energy expenditure from the achieved VO2.
+  const kcalEstimate = round(kcalForSession({ vo2: achievedVo2, weightKg: massKg, minutes: durationMinutes }), 0);
+
+  // 5. HR target = midpoint of safe band when guard rails apply, otherwise
+  //    derive a single-point HR from %HRmax to give the athlete a number.
+  let hrTargetBpm: number | null = null;
+  if (hrMax) {
+    if (guard.hrCapBpm != null && guard.hrFloorBpm != null) {
+      hrTargetBpm = Math.round((guard.hrCapBpm + guard.hrFloorBpm) / 2);
+    } else {
+      // Karvonen-lite mapping: %VO2max ≈ %HRmax for prescription purposes.
+      hrTargetBpm = Math.round(hrMax * effectivePct);
+    }
+  }
+
+  const notes: string[] = [];
+  if (capped) {
+    notes.push(`Intensity capped at ${Math.round(effectivePct * 100)}% VO2max for ${guard.reasons.join(" + ")}.`);
+  }
+  if (guard.hrCapBpm) {
+    notes.push(`Stay under ${guard.hrCapBpm} bpm (${Math.round(SAFETY_HR_CEIL_PCT * 100)}% HRmax).`);
+  }
+  if (gait === "walk" && (speedMph ?? 0) >= WALK_MAX_MPH - 0.05) {
+    notes.push("Walking equation pinned at upper bound — increase grade or switch to running for higher VO2.");
+  }
+
+  const modalityDisplay = getModality(modalityId).displayName;
+
+  return {
+    modalityId,
+    modalityDisplay,
+    targetVo2Pct: round(effectivePct, 2),
+    targetVo2: round(targetVo2, 1),
+    achievedVo2: round(achievedVo2, 1),
+    achievedVo2Pct: round(achievedVo2 / currentVo2, 2),
+    speedMph,
+    gradePct: round(gradePct, 1),
+    watts,
+    gait,
+    hrCapBpm: guard.hrCapBpm,
+    hrFloorBpm: guard.hrFloorBpm,
+    hrTargetBpm,
+    kcalEstimate,
+    durationMinutes,
+    capped,
+    capReasons: guard.reasons,
+    notes,
+  };
+}
+
+// ─── Weekly aerobic-minute aggregation (task #271) ──────────────────────
+// A cardio plan stores week×session JSON; sum the planned aerobic minutes
+// per week and label each against the MICT 150–300 min/wk window.
+export interface AerobicWeekTotal {
+  weekIndex: number;        // 1-based week number (matches cardio-plan.week)
+  totalMinutes: number;
+  sessionCount: number;
+  status: "below" | "in_range" | "above";
+  diabeticGapRisk: boolean; // true if the week has fewer than 4 sessions and the athlete is diabetic
+}
+
+function totalMinutesForSession(session: any): number {
+  if (!session || typeof session !== "object") return 0;
+  const s = session.structure || {};
+  const warm = Number(s.warmupMin || 0);
+  const cool = Number(s.cooldownMin || 0);
+  const steady = Number(s.steadyMin || 0);
+  const intervals = s.intervals
+    ? Number(s.intervals.reps || 0) * (Number(s.intervals.workMin || 0) + Number(s.intervals.recoveryMin || 0))
+    : 0;
+  return warm + cool + steady + intervals;
+}
+
+export function summarizeWeeklyAerobic({
+  plan, hasType2Diabetes = false,
+}: { plan: any; hasType2Diabetes?: boolean }): AerobicWeekTotal[] {
+  if (!plan) return [];
+  const weeks: any[] = Array.isArray(plan) ? plan : Array.isArray(plan?.plan) ? plan.plan : [];
+  return weeks.map((wk, idx) => {
+    const sessions: any[] = Array.isArray(wk?.sessions) ? wk.sessions : [];
+    const totalMinutes = sessions.reduce((sum, s) => sum + totalMinutesForSession(s), 0);
+    const status: AerobicWeekTotal["status"] =
+      totalMinutes < MICT_MIN_PER_WEEK_FLOOR ? "below"
+      : totalMinutes > MICT_MIN_PER_WEEK_CEIL ? "above"
+      : "in_range";
+    // 4 sessions across 7 days guarantees at most a 2-day gap (rest pattern
+    // M/T/W/Th/F can fit 4 with a max single 1-day gap; 3 sessions over 7
+    // days inevitably opens a 2-day stretch somewhere). For diabetic
+    // clients this >48h aerobic-free window is the documented risk.
+    const diabeticGapRisk = hasType2Diabetes && sessions.length > 0 && sessions.length < 4;
+    return {
+      weekIndex: Number(wk?.week ?? idx + 1),
+      totalMinutes: Math.round(totalMinutes),
+      sessionCount: sessions.length,
+      status,
+      diabeticGapRisk,
+    };
+  });
+}
+
 const RPE_BANDS = {
   Z1: { min: 2, max: 3, cue: "Very easy (full conversation)" },
   Z2: { min: 3, max: 5, cue: "Easy-moderate (talk in full sentences)" },

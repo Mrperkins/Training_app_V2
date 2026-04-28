@@ -12,7 +12,7 @@ import {
   ArrowLeft, Dumbbell, Moon, Flame, Heart, BarChart2, Users,
   Plus, Trash2, ClipboardList, CheckCircle2, Check, X, Brain, Sparkles,
   TrendingUp, TrendingDown, Minus, AlertTriangle, Lightbulb, Link2,
-  ChevronDown, ChevronUp, Trophy, Calendar, Pencil, Ruler, type LucideIcon
+  ChevronDown, ChevronUp, Trophy, Calendar, Pencil, Ruler, ShieldAlert, type LucideIcon
 } from "lucide-react";
 import { C, Dots, Label, Num, tint } from "@/lib/volt";
 import type { Program, BiomarkerPanel, BiomarkerTier } from "@shared/schema";
@@ -1411,6 +1411,7 @@ export default function CoachClientDetail() {
         <ClientTrainingEmphasisCard clientId={clientId} />
         <ClientBiometricsCard clientId={clientId} />
         <ClientAnthropometryCard clientId={clientId} />
+        <ClientHealthFlagsCard clientId={clientId} />
         <ClientAssessmentsSection clientId={clientId} />
       {/* Task #266: Biomarker Triage card. Coach manually enters Free T,
           cortisol, ferritin, 25(OH)D, hs-CRP and hemoglobin per date. The
@@ -3916,6 +3917,149 @@ function ClientAnthropometryCard({ clientId }: { clientId: string }) {
                   }}
                   style={{ padding: "6px 12px", fontSize: 11 }}
                   data-testid="button-cancel-anthropometry"
+                >
+                  Cancel
+                </GhostBtn>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ── Task #271 — Coach-side cardiometabolic safety flags ──────────────────────
+// Coaches can flip the HTN / T2D flags on a client during intake without
+// waiting for the athlete to log in. The flags drive the cardio engine's
+// 75% HRmax safety cap on speed/grade prescriptions and surface the
+// 48-hour aerobic-gap risk on the schedule. The athlete sees the same
+// state from the Cardio settings panel — last write wins, since both
+// surfaces edit the same `userProfiles` row.
+type CoachHealthFlagsResp = { hasHypertension: boolean; hasType2Diabetes: boolean };
+
+function ClientHealthFlagsCard({ clientId }: { clientId: string }) {
+  const { toast } = useToast();
+  const { data, isLoading } = useQuery<CoachHealthFlagsResp>({
+    queryKey: ["/api/coach/clients", clientId, "health-flags"],
+    queryFn: async () => {
+      const res = await fetch(`/api/coach/clients/${clientId}/health-flags`, { credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+  });
+
+  const [htn, setHtn] = useState(false);
+  const [t2d, setT2d] = useState(false);
+  const [editing, setEditing] = useState(false);
+
+  useEffect(() => {
+    if (editing || !data) return;
+    setHtn(!!data.hasHypertension);
+    setT2d(!!data.hasType2Diabetes);
+  }, [editing, data]);
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      return apiRequest("PATCH", `/api/coach/clients/${clientId}/health-flags`, {
+        hasHypertension: htn,
+        hasType2Diabetes: t2d,
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/clients", clientId, "health-flags"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/aerobic-overview"] });
+      setEditing(false);
+      toast({
+        title: "Health flags saved",
+        description: htn || t2d ? "Cardio prescriptions will respect the 75% HRmax cap." : "Cardio prescriptions will run uncapped.",
+      });
+    },
+    onError: (err: any) => {
+      toast({ title: "Couldn't save", description: err?.message || "Try again.", variant: "destructive" });
+    },
+  });
+
+  const dirty = data ? (htn !== !!data.hasHypertension || t2d !== !!data.hasType2Diabetes) : false;
+  const anyFlag = htn || t2d;
+
+  return (
+    <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }} data-testid="card-health-flags">
+      <div className="p-4">
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-1.5">
+            <ShieldAlert className="h-3.5 w-3.5" style={{ color: anyFlag ? C.amber : C.t3 }} />
+            <h4 className="text-xs font-bold uppercase tracking-wider">Cardiometabolic Flags</h4>
+          </div>
+          {anyFlag && (
+            <span
+              className="text-[10px] font-bold uppercase tracking-wider"
+              style={{ color: C.amber }}
+              data-testid="text-health-flag-cap"
+            >
+              ≤ 75% HRmax cap
+            </span>
+          )}
+        </div>
+
+        {isLoading ? (
+          <div className="text-xs text-[var(--t4)] inline-flex items-center gap-2"><Dots /> Loading…</div>
+        ) : (
+          <>
+            <p className="text-[11px] text-[var(--t4)] mb-3">
+              When set, the cardio prescription engine caps target intensity at
+              75% of HRmax for safety, and the schedule surfaces a 48-hour
+              aerobic-gap risk for diabetic clients training fewer than 4
+              days/week.
+            </p>
+            <div className="grid grid-cols-2 gap-2 mb-3">
+              <button
+                type="button"
+                onClick={() => { setEditing(true); setHtn(v => !v); }}
+                data-testid="button-coach-flag-hypertension"
+                className="text-xs font-semibold rounded-md px-3 py-2 inline-flex items-center justify-between gap-2"
+                style={{
+                  background: htn ? tint(C.amber, 14) : C.ink3,
+                  border: `1px solid ${htn ? tint(C.amber, 30) : C.seam}`,
+                  color: htn ? C.amber : C.t2,
+                }}
+              >
+                <span>Hypertension</span>
+                {htn && <Check className="h-3 w-3" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => { setEditing(true); setT2d(v => !v); }}
+                data-testid="button-coach-flag-t2-diabetes"
+                className="text-xs font-semibold rounded-md px-3 py-2 inline-flex items-center justify-between gap-2"
+                style={{
+                  background: t2d ? tint(C.amber, 14) : C.ink3,
+                  border: `1px solid ${t2d ? tint(C.amber, 30) : C.seam}`,
+                  color: t2d ? C.amber : C.t2,
+                }}
+              >
+                <span>Type 2 Diabetes</span>
+                {t2d && <Check className="h-3 w-3" />}
+              </button>
+            </div>
+            <div className="flex items-center gap-2">
+              <VoltBtn
+                onClick={() => saveMutation.mutate()}
+                disabled={saveMutation.isPending || !dirty}
+                style={{ padding: "6px 14px", fontSize: 11 }}
+                data-testid="button-save-health-flags"
+              >
+                {saveMutation.isPending ? "Saving…" : "Save flags"}
+              </VoltBtn>
+              {editing && dirty && (
+                <GhostBtn
+                  onClick={() => {
+                    setEditing(false);
+                    setHtn(!!data?.hasHypertension);
+                    setT2d(!!data?.hasType2Diabetes);
+                  }}
+                  style={{ padding: "6px 12px", fontSize: 11 }}
+                  data-testid="button-cancel-health-flags"
                 >
                   Cancel
                 </GhostBtn>

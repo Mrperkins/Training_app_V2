@@ -1,5 +1,5 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,7 +13,7 @@ import {
   Heart, Zap, Timer, ChevronDown, ChevronUp,
   Play, Activity, Target, TrendingUp, Bike, Footprints,
   Waves, ArrowRight, Info, RefreshCw, Settings, FlaskConical,
-  Check
+  Check, ShieldAlert, Flame, Gauge, AlertTriangle
 } from "lucide-react";
 
 interface Modality {
@@ -98,6 +98,35 @@ interface CardioPlan {
   plan: WeekPlan[];
   meta: Record<string, unknown>;
   isActive: boolean;
+}
+
+// Cardiometabolic flags live on user_profiles. Wired in via /api/profile so
+// the cardio engine can apply the 55–75% HRmax cap when prescribing.
+interface UserProfileLite {
+  id: number;
+  hasHypertension: boolean;
+  hasType2Diabetes: boolean;
+}
+
+interface Prescription {
+  modalityId: string;
+  modalityDisplay: string;
+  targetVo2Pct: number;
+  targetVo2: number;
+  achievedVo2: number;
+  achievedVo2Pct: number;
+  speedMph: number | null;
+  gradePct: number | null;
+  watts: number | null;
+  gait: "walk" | "run" | "cycle";
+  hrCapBpm: number | null;
+  hrFloorBpm: number | null;
+  hrTargetBpm: number | null;
+  kcalEstimate: number;
+  durationMinutes: number;
+  capped: boolean;
+  capReasons: string[];
+  notes: string[];
 }
 
 const EQUIPMENT_OPTIONS: { id: string; label: string; icon: typeof Bike }[] = [
@@ -342,6 +371,246 @@ function SessionCard({ session, dayNumber }: { session: CardioSession; dayNumber
       </CardContent>
       </div>
     </Card>
+  );
+}
+
+// ─── Task #271 — ACSM speed/grade prescription widget ───────────────────
+// Athlete picks a target intensity (% of VO2max) and duration. The server
+// reverses the ACSM walking/running/leg-ergometer equation to a concrete
+// speed + grade (or watts), surfaces the HR cap when HTN/T2D flags are
+// on, and returns the kcal estimate for the prescribed duration.
+function PrescribeWidget({ profile, healthFlags }: {
+  profile: CardioProfile | null;
+  healthFlags: { hasHypertension: boolean; hasType2Diabetes: boolean };
+}) {
+  const { toast } = useToast();
+  const [intensity, setIntensity] = useState<"Z2" | "TEMPO" | "VO2">("Z2");
+  const [duration, setDuration] = useState("30");
+  const [modalityId, setModalityId] = useState<string>("");
+  const [grade, setGrade] = useState<string>("");
+  const [result, setResult] = useState<Prescription | null>(null);
+
+  const intensityToPct: Record<string, number> = { Z2: 0.65, TEMPO: 0.78, VO2: 0.90 };
+
+  const supportedModalities: { id: string; label: string }[] = [
+    { id: "treadmill", label: "Treadmill" },
+    { id: "walkingPad", label: "Walking Pad" },
+    { id: "outdoorWalkRun", label: "Outdoor" },
+    { id: "bike", label: "Bike" },
+    { id: "assaultBike", label: "Air Bike" },
+  ];
+
+  const effectiveModality = modalityId
+    || (profile?.preferredModality && supportedModalities.find(m => m.id === profile.preferredModality)?.id)
+    || "treadmill";
+
+  const prescribeMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/cardio/prescribe", {
+        targetVo2Pct: intensityToPct[intensity],
+        durationMinutes: parseInt(duration) || 30,
+        modalityId: effectiveModality,
+        preferGradePct: grade ? parseFloat(grade) : null,
+      });
+      return res.json() as Promise<Prescription>;
+    },
+    onSuccess: (data) => {
+      setResult(data);
+    },
+    onError: (e: any) => {
+      toast({
+        title: "Couldn't prescribe",
+        description: e?.message || "Make sure you've recorded a VO2max test.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  if (!profile) return null;
+
+  const noVo2 = !profile.currentVo2;
+  const hasFlags = healthFlags.hasHypertension || healthFlags.hasType2Diabetes;
+  const isCycle = effectiveModality === "bike" || effectiveModality === "assaultBike";
+
+  return (
+    <div className="space-y-3" data-testid="section-prescribe">
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-bold uppercase tracking-wider" data-testid="text-prescribe-heading">
+          Speed / Grade Prescription
+        </h2>
+        <Badge variant="outline" className="text-[10px]" data-testid="badge-prescribe-source">ACSM</Badge>
+      </div>
+
+      {noVo2 && (
+        <Card className="border-dashed">
+          <CardContent className="p-4 flex items-start gap-2">
+            <Info className="h-4 w-4 text-muted-foreground shrink-0 mt-0.5" />
+            <p className="text-xs text-muted-foreground" data-testid="text-prescribe-needs-vo2">
+              Run a VO2max test below to unlock specific treadmill speed and grade prescriptions.
+            </p>
+          </CardContent>
+        </Card>
+      )}
+
+      {!noVo2 && (
+        <Card data-testid="card-prescribe-form">
+          <CardContent className="p-4 space-y-4">
+            {hasFlags && (
+              <div className="flex items-start gap-2 p-2.5 bg-amber-500/10 border border-amber-500/20 rounded-lg" data-testid="banner-prescribe-cap">
+                <ShieldAlert className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
+                <p className="text-[11px] text-amber-700 dark:text-amber-400">
+                  Safety cap active — intensity will be limited to ≤ 75% HRmax for {[
+                    healthFlags.hasHypertension && "hypertension",
+                    healthFlags.hasType2Diabetes && "type 2 diabetes",
+                  ].filter(Boolean).join(" + ")}.
+                </p>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <Label className="text-xs text-muted-foreground">Target Intensity</Label>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(["Z2", "TEMPO", "VO2"] as const).map(z => (
+                  <Button
+                    key={z}
+                    variant={intensity === z ? "secondary" : "outline"}
+                    size="sm"
+                    className={intensity === z ? "ring-1 ring-primary/30" : ""}
+                    onClick={() => setIntensity(z)}
+                    data-testid={`button-prescribe-intensity-${z}`}
+                  >
+                    {z === "Z2" ? "Zone 2 · 65%" : z === "TEMPO" ? "Tempo · 78%" : "VO2 · 90%"}
+                  </Button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3">
+              <div className="space-y-1.5">
+                <Label className="text-xs text-muted-foreground">Modality</Label>
+                <Select value={effectiveModality} onValueChange={setModalityId}>
+                  <SelectTrigger className="h-9" data-testid="select-prescribe-modality">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {supportedModalities.map(m => (
+                      <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs text-muted-foreground">Duration (min)</Label>
+                <Input
+                  type="number"
+                  value={duration}
+                  onChange={e => setDuration(e.target.value)}
+                  className="h-9"
+                  data-testid="input-prescribe-duration"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs text-muted-foreground">{isCycle ? "n/a" : "Grade %"}</Label>
+                <Input
+                  type="number"
+                  step="0.5"
+                  value={grade}
+                  onChange={e => setGrade(e.target.value)}
+                  placeholder="auto"
+                  disabled={isCycle}
+                  className="h-9"
+                  data-testid="input-prescribe-grade"
+                />
+              </div>
+            </div>
+
+            <Button
+              className="w-full"
+              onClick={() => prescribeMutation.mutate()}
+              disabled={prescribeMutation.isPending}
+              data-testid="button-prescribe"
+            >
+              {prescribeMutation.isPending ? "Calculating..." : "Get Speed + Grade"}
+            </Button>
+
+            {result && (
+              <div className="space-y-3 pt-2 border-t border-border" data-testid="card-prescribe-result">
+                <div className="grid grid-cols-3 gap-2">
+                  {result.speedMph != null ? (
+                    <div className="bg-muted/50 rounded-lg p-2.5 text-center">
+                      <p className="text-lg font-bold tabular-nums" data-testid="text-prescribe-speed">{result.speedMph.toFixed(1)}</p>
+                      <p className="text-[10px] text-muted-foreground uppercase">mph {result.gait}</p>
+                    </div>
+                  ) : (
+                    <div className="bg-muted/50 rounded-lg p-2.5 text-center">
+                      <p className="text-lg font-bold tabular-nums" data-testid="text-prescribe-watts">{result.watts}</p>
+                      <p className="text-[10px] text-muted-foreground uppercase">watts</p>
+                    </div>
+                  )}
+                  {result.gradePct != null && !isCycle && (
+                    <div className="bg-muted/50 rounded-lg p-2.5 text-center">
+                      <p className="text-lg font-bold tabular-nums" data-testid="text-prescribe-grade">{result.gradePct.toFixed(1)}%</p>
+                      <p className="text-[10px] text-muted-foreground uppercase">grade</p>
+                    </div>
+                  )}
+                  <div className="bg-muted/50 rounded-lg p-2.5 text-center">
+                    <p className="text-lg font-bold tabular-nums flex items-center justify-center gap-1" data-testid="text-prescribe-kcal">
+                      <Flame className="h-3.5 w-3.5 text-orange-500" />{result.kcalEstimate}
+                    </p>
+                    <p className="text-[10px] text-muted-foreground uppercase">kcal</p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="bg-muted/30 rounded-lg p-2 flex items-center gap-2">
+                    <Gauge className="h-4 w-4 text-muted-foreground" />
+                    <div>
+                      <p className="text-xs font-semibold tabular-nums" data-testid="text-prescribe-vo2">
+                        {result.achievedVo2.toFixed(1)} mL/kg/min
+                      </p>
+                      <p className="text-[10px] text-muted-foreground">{Math.round(result.achievedVo2Pct * 100)}% VO2max</p>
+                    </div>
+                  </div>
+                  <div className={`${result.hrCapBpm ? "bg-amber-500/10 border-amber-500/20 border" : "bg-muted/30"} rounded-lg p-2 flex items-center gap-2`}>
+                    <Heart className={`h-4 w-4 ${result.hrCapBpm ? "text-amber-500" : "text-muted-foreground"}`} />
+                    <div>
+                      {result.hrCapBpm ? (
+                        <>
+                          <p className="text-xs font-semibold tabular-nums" data-testid="text-prescribe-hr-cap">
+                            ≤ {result.hrCapBpm} bpm cap
+                          </p>
+                          <p className="text-[10px] text-muted-foreground">target ~{result.hrTargetBpm}</p>
+                        </>
+                      ) : result.hrTargetBpm ? (
+                        <>
+                          <p className="text-xs font-semibold tabular-nums" data-testid="text-prescribe-hr-target">
+                            ~{result.hrTargetBpm} bpm
+                          </p>
+                          <p className="text-[10px] text-muted-foreground">target HR</p>
+                        </>
+                      ) : (
+                        <p className="text-[10px] text-muted-foreground">No HRmax set</p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {result.notes.length > 0 && (
+                  <ul className="space-y-1">
+                    {result.notes.map((n, i) => (
+                      <li key={i} className="flex items-start gap-1.5 text-[11px] text-muted-foreground" data-testid={`text-prescribe-note-${i}`}>
+                        <Info className="h-3 w-3 shrink-0 mt-0.5" />
+                        {n}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+    </div>
   );
 }
 
@@ -672,6 +941,9 @@ function SettingsSection() {
   const { data: modalities } = useQuery<Modality[]>({
     queryKey: ["/api/cardio/modalities"],
   });
+  const { data: userProfile } = useQuery<UserProfileLite | null>({
+    queryKey: ["/api/profile"],
+  });
 
   const { toast } = useToast();
   const [isOpen, setIsOpen] = useState(false);
@@ -686,6 +958,13 @@ function SettingsSection() {
   const [age, setAge] = useState("");
   const [sex, setSex] = useState("");
   const [weightLb, setWeightLb] = useState("");
+  const [hasHypertension, setHasHypertension] = useState(false);
+  const [hasType2Diabetes, setHasType2Diabetes] = useState(false);
+  // Track whether the user has interacted with the flag toggles since the
+  // section mounted. This prevents a delayed `/api/profile` response from
+  // overwriting an active edit, while still allowing the flags to hydrate
+  // even if `/api/profile` resolves later than `/api/cardio/profile`.
+  const [flagsTouched, setFlagsTouched] = useState(false);
   const [initialized, setInitialized] = useState(false);
 
   if (!initialized && profile && !isLoading) {
@@ -707,6 +986,16 @@ function SettingsSection() {
     setIsOpen(true);
   }
 
+  // Hydrate cardiometabolic flags whenever a fresh /api/profile arrives —
+  // independent of `initialized` so the cardio profile load order can't
+  // strand the flag state at default `false` (which would silently disable
+  // the HTN/T2D HRmax cap on save). Skipped once the user starts editing.
+  useEffect(() => {
+    if (flagsTouched || !userProfile) return;
+    setHasHypertension(!!userProfile.hasHypertension);
+    setHasType2Diabetes(!!userProfile.hasType2Diabetes);
+  }, [userProfile, flagsTouched]);
+
   const saveMutation = useMutation({
     mutationFn: async () => {
       await apiRequest("POST", "/api/cardio/profile", {
@@ -721,10 +1010,23 @@ function SettingsSection() {
         sex: sex || null,
         weightLb: weightLb ? parseFloat(weightLb) : null,
       });
+      // Persist cardiometabolic flags via the dedicated PATCH endpoint so
+      // we never round-trip the entire user-profile row from cached state
+      // (which used to risk silently clobbering server-side flags if the
+      // local copy hadn't hydrated yet). The server merges only these two
+      // booleans onto the existing profile.
+      await apiRequest("PATCH", "/api/profile/health-flags", {
+        hasHypertension,
+        hasType2Diabetes,
+      });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/cardio/profile"] });
       queryClient.invalidateQueries({ queryKey: ["/api/cardio/zones"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/profile"] });
+      // Allow the next /api/profile response to re-hydrate the flag state
+      // — the server is now the source of truth again until the user edits.
+      setFlagsTouched(false);
       toast({ title: "Profile saved" });
     },
     onError: () => {
@@ -867,6 +1169,47 @@ function SettingsSection() {
             </div>
           </div>
 
+          {/* Task #271 — Cardiometabolic safety flags. Drives the HR cap
+              applied by the prescribe endpoint and the 48-hour aerobic-gap
+              warning surfaced on the coach schedule. */}
+          <div className="space-y-2 pt-1 border-t border-border">
+            <Label className="text-xs text-muted-foreground flex items-center gap-1.5">
+              <ShieldAlert className="h-3.5 w-3.5" />
+              Cardiometabolic Conditions
+            </Label>
+            <p className="text-[10px] text-muted-foreground -mt-1">
+              When set, the cardio engine caps prescribed intensity at 75% HRmax for safety.
+            </p>
+            <div className="grid grid-cols-2 gap-1.5">
+              <Button
+                variant={hasHypertension ? "secondary" : "outline"}
+                size="sm"
+                className={`text-xs gap-1.5 ${hasHypertension ? "ring-1 ring-amber-500/40" : ""}`}
+                onClick={() => { setFlagsTouched(true); setHasHypertension(v => !v); }}
+                data-testid="button-flag-hypertension"
+              >
+                Hypertension
+                {hasHypertension && <Check className="h-3 w-3" />}
+              </Button>
+              <Button
+                variant={hasType2Diabetes ? "secondary" : "outline"}
+                size="sm"
+                className={`text-xs gap-1.5 ${hasType2Diabetes ? "ring-1 ring-amber-500/40" : ""}`}
+                onClick={() => { setFlagsTouched(true); setHasType2Diabetes(v => !v); }}
+                data-testid="button-flag-t2-diabetes"
+              >
+                Type 2 Diabetes
+                {hasType2Diabetes && <Check className="h-3 w-3" />}
+              </Button>
+            </div>
+            {hasType2Diabetes && parseInt(daysPerWeek) < 4 && (
+              <p className="text-[10px] text-amber-600 dark:text-amber-400 flex items-start gap-1" data-testid="text-diabetic-gap-warning">
+                <AlertTriangle className="h-3 w-3 shrink-0 mt-0.5" />
+                Fewer than 4 cardio days/week may leave a 48-hour gap that is risky for glycemic control.
+              </p>
+            )}
+          </div>
+
           <Button
             className="w-full"
             onClick={() => saveMutation.mutate()}
@@ -888,6 +1231,9 @@ export default function Cardio() {
   const { data: zones } = useQuery<Zones>({
     queryKey: ["/api/cardio/zones"],
   });
+  const { data: userProfile } = useQuery<UserProfileLite | null>({
+    queryKey: ["/api/profile"],
+  });
 
   if (profileLoading) {
     return (
@@ -898,6 +1244,11 @@ export default function Cardio() {
       </div>
     );
   }
+
+  const healthFlags = {
+    hasHypertension: !!userProfile?.hasHypertension,
+    hasType2Diabetes: !!userProfile?.hasType2Diabetes,
+  };
 
   return (
     <div className="pb-24 max-w-lg mx-auto">
@@ -910,6 +1261,8 @@ export default function Cardio() {
         <HeroCard profile={profile || null} />
 
         {zones && <ZoneStrip zones={zones} profile={profile || null} />}
+
+        <PrescribeWidget profile={profile || null} healthFlags={healthFlags} />
 
         <PlanSection />
 
