@@ -7,12 +7,18 @@
 /* ── iOS safe-area helpers ─────────────────────────────────────────────
    Any fixed-bottom interactive element (bottom nav, sticky footers, bulk
    action bars, sheet sheets) must respect `env(safe-area-inset-bottom)` so
-   it doesn't sit beneath the iPhone home indicator on real devices. */
+   it doesn't sit beneath the iPhone home indicator on real devices.
+
+   `pb-safe` is intentionally additive: it preserves the existing 2rem
+   bottom padding used throughout the app and *adds* the safe-area inset
+   on devices that report one. This keeps non-notched layouts visually
+   identical while protecting notched iPhones. Requires
+   `viewport-fit=cover` in the viewport meta (see client/index.html). */
 .safe-area-bottom {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 .pb-safe {
-  padding-bottom: max(env(safe-area-inset-bottom, 0px), 12px);
+  padding-bottom: calc(2rem + env(safe-area-inset-bottom, 0px));
 }
 .mb-safe {
   margin-bottom: env(safe-area-inset-bottom, 0px);
