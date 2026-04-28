@@ -846,7 +846,14 @@ export default function Workout() {
     // (Task #278). Without the wedding gate, a slow timeline response
     // would let the UI initialize at the program's pre-peak set count
     // for the entire session, defeating the forced peaking calendar.
-    if (sorted.length > 0 && Object.keys(sets).length === 0 && overridesFetched && feedbackAdaptationFetched && weddingFetched) {
+    // Also wait on `exercises` — the wedding-prep accessory-pruning
+    // branch in `sorted` looks up exercise metadata to decide which
+    // lifts are accessories. If exercises hasn't loaded yet, the
+    // pruning branch is a no-op for that render pass, and without
+    // this gate we'd initialize the set map from an unpruned list and
+    // never re-initialize once exercises arrived (the empty-sets check
+    // would already be false). Gating here makes the prune deterministic.
+    if (sorted.length > 0 && Object.keys(sets).length === 0 && overridesFetched && feedbackAdaptationFetched && weddingFetched && !!exercises) {
       const initial: Record<number, SetEntry[]> = {};
       sorted.forEach(pe => {
         const ov = activeOverrides?.[String(pe.id)];
@@ -877,7 +884,7 @@ export default function Workout() {
       });
       setSets(initial);
     }
-  }, [sorted, activeOverrides, overridesFetched, feedbackAdaptationFetched, weddingFetched]);
+  }, [sorted, activeOverrides, overridesFetched, feedbackAdaptationFetched, weddingFetched, exercises]);
 
   // Called when the athlete taps "Use full session" in the adaptation banner.
   // Clears the feedback-driven set reduction from local state and appends any
