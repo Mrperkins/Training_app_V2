@@ -51,7 +51,15 @@ export function PWAInstallPrompt() {
   if (!showBanner || dismissed) return null;
 
   return (
-    <div className="fixed bottom-20 left-4 right-4 z-50 animate-in slide-in-from-bottom-4 duration-300" data-testid="pwa-install-banner">
+    <div
+      className="fixed left-4 right-4 z-50 animate-in slide-in-from-bottom-4 duration-300"
+      style={{
+        // Float above the iOS home indicator while preserving the 80px (bottom-20)
+        // offset that lifts this banner above the bottom nav.
+        bottom: "calc(5rem + env(safe-area-inset-bottom, 0px))",
+      }}
+      data-testid="pwa-install-banner"
+    >
       <div className="bg-card border border-border/50 rounded-2xl p-4 shadow-xl flex items-center gap-3">
         <div className="w-10 h-10 rounded-xl gradient-primary flex items-center justify-center shrink-0">
           <Download className="h-5 w-5 text-primary-foreground" />

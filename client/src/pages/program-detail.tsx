@@ -293,7 +293,14 @@ export default function ProgramDetail() {
         )}
       </div>
 
-      <div className="fixed bottom-16 left-0 right-0 z-40 px-4 pb-4">
+      <div
+        className="fixed bottom-16 left-0 right-0 z-40 px-4 pb-4"
+        style={{
+          // Add iOS home-indicator inset on top of the existing 16px bottom-nav
+          // offset + 16px pb-4 padding so Start/Restart Program stays tappable.
+          paddingBottom: "calc(1rem + env(safe-area-inset-bottom, 0px))",
+        }}
+      >
         <div className="max-w-lg mx-auto">
           <Button
             className="w-full rounded-full"
