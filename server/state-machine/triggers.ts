@@ -162,6 +162,12 @@ const weightLossPlateau: TriggerEvalFn = async (ctx) => {
     return { fired: false, severity: "info", reason: "No calorie target set" };
   }
   const bodyComp = await storage.getBodyCompositionEntries(ctx.userId);
+  // storage.getBodyCompositionEntries() returns rows in DESCENDING
+  // recordedAt order. Both the span calculation below AND the
+  // adaptiveCalorieAdjuster's trend analysis assume chronological
+  // (ascending) order — without this sort, firstDate would be the newest
+  // entry and lastDate the oldest, yielding a negative span clamped to 0
+  // weeks, which permanently disables the plateau trigger.
   const entries = bodyComp
     .filter((b): b is typeof b & { weight: number; recordedAt: Date } =>
       b.weight != null && b.recordedAt != null,
@@ -169,13 +175,17 @@ const weightLossPlateau: TriggerEvalFn = async (ctx) => {
     .map((b) => ({
       date: b.recordedAt.toISOString().slice(0, 10),
       weightLb: b.weight,
-    }));
+      ts: b.recordedAt.getTime(),
+    }))
+    .sort((a, b) => a.ts - b.ts)
+    .map(({ date, weightLb }) => ({ date, weightLb }));
   if (entries.length < 8) {
     return { fired: false, severity: "info", reason: "Need 8+ weight entries" };
   }
-  // Estimate weeks-in-deficit from the span between the first and last
-  // entry. This is a conservative floor — the nutrition engine has its own
-  // canonical counter elsewhere; we just need enough signal to fire.
+  // Estimate weeks-in-deficit from the span between the first (oldest) and
+  // last (newest) entry. This is a conservative floor — the nutrition
+  // engine has its own canonical counter elsewhere; we just need enough
+  // signal to fire.
   const firstDate = new Date(entries[0].date).getTime();
   const lastDate = new Date(entries[entries.length - 1].date).getTime();
   const weeksInDeficit = Math.max(
