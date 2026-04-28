@@ -2044,36 +2044,74 @@ function YBalanceScreen({ existing, current, onSaved, onBack }: {
       )}
 
       {mode === "ai_vision" && !aiDone && (
-        <AiVisionScan
-          color={meta.color}
-          instructions={`Enter your limb length first (above), then stand 6 feet from your phone. Reach in each of the 6 directions as the on-screen prompt advances — about 8 seconds each. AI will estimate cm reach per direction; refine values below.`}
-          scanSeconds={48}
-          instructionSteps={YB_SCAN_STEPS.map((s) => `${s.label} — ${s.instruction}`)}
-          onComplete={(_, stepSamples) => {
-            const lenCm = parseFloat(limb);
-            if (!isFinite(lenCm) || lenCm <= 0) return;
-            const nextLeft = { ...left };
-            const nextRight = { ...right };
-            const nextConfL = { ...aiConfL };
-            const nextConfR = { ...aiConfR };
-            YB_SCAN_STEPS.forEach((stp, i) => {
-              const seg = stepSamples[i] ?? [];
-              const r = ybReachFromSamples(stp.side, stp.dir, seg, lenCm);
-              if (stp.side === "left") {
-                nextLeft[stp.dir] = String(r.cm);
-                nextConfL[stp.dir] = r.confidence;
-              } else {
-                nextRight[stp.dir] = String(r.cm);
-                nextConfR[stp.dir] = r.confidence;
+        <div style={{ padding: 16, display: "grid", gap: 12 }}>
+          <div>
+            <Eyebrow style={{ marginBottom: 8 }}>Limb length (cm) — required for AI cm conversion</Eyebrow>
+            <input
+              data-testid="input-yb-limb-prescan"
+              type="number" inputMode="decimal"
+              value={limb}
+              onChange={(e) => setLimb(e.target.value)}
+              placeholder="e.g. 90"
+              style={{
+                width: "100%", background: C.ink2, border: `1px solid ${C.seam}`, color: C.t1,
+                borderRadius: 12,
+                padding: 12, fontSize: 14, fontFamily: "'Rajdhani',sans-serif",
+              }}
+            />
+            {(() => {
+              const lenCm = parseFloat(limb);
+              if (!isFinite(lenCm) || lenCm <= 0) {
+                return <div style={{ color: C.amber, fontSize: 11, marginTop: 6 }}>Enter your limb length above to enable AI cm conversion. You can still scan and enter values manually after.</div>;
               }
-            });
-            setLeft(nextLeft);
-            setRight(nextRight);
-            setAiConfL(nextConfL);
-            setAiConfR(nextConfR);
-            setAiDone(true);
-          }}
-        />
+              return null;
+            })()}
+          </div>
+          <button
+            type="button"
+            data-testid="button-yb-ai-skip"
+            onClick={() => setAiDone(true)}
+            style={{
+              alignSelf: "flex-end",
+              background: "transparent", border: `1px solid ${C.seam}`, borderRadius: 8,
+              color: C.t3, padding: "6px 12px", fontSize: 10, fontWeight: 800, letterSpacing: 1,
+              textTransform: "uppercase", cursor: "pointer",
+            }}
+          >Skip scan → enter manually</button>
+          <AiVisionScan
+            color={meta.color}
+            instructions={`Stand 6 feet from your phone. Reach in each of the 6 directions as the on-screen prompt advances — about 8 seconds each. AI will estimate cm reach per direction; refine values below.`}
+            scanSeconds={48}
+            instructionSteps={YB_SCAN_STEPS.map((s) => `${s.label} — ${s.instruction}`)}
+            onComplete={(_, stepSamples) => {
+              const lenCm = parseFloat(limb);
+              if (isFinite(lenCm) && lenCm > 0) {
+                const nextLeft = { ...left };
+                const nextRight = { ...right };
+                const nextConfL = { ...aiConfL };
+                const nextConfR = { ...aiConfR };
+                YB_SCAN_STEPS.forEach((stp, i) => {
+                  const seg = stepSamples[i] ?? [];
+                  const r = ybReachFromSamples(stp.side, stp.dir, seg, lenCm);
+                  if (stp.side === "left") {
+                    nextLeft[stp.dir] = String(r.cm);
+                    nextConfL[stp.dir] = r.confidence;
+                  } else {
+                    nextRight[stp.dir] = String(r.cm);
+                    nextConfR[stp.dir] = r.confidence;
+                  }
+                });
+                setLeft(nextLeft);
+                setRight(nextRight);
+                setAiConfL(nextConfL);
+                setAiConfR(nextConfR);
+              }
+              // Always advance so the user is never stuck — they can fill cm
+              // manually if limb length was missing or AI extraction failed.
+              setAiDone(true);
+            }}
+          />
+        </div>
       )}
 
       {((mode === "ai_vision" && aiDone) || mode === "manual") && (
@@ -2301,23 +2339,26 @@ function ROMScreen({ existing, current, onSaved, onBack }: {
           scanSeconds={10}
           onComplete={(samples) => {
             const avg = averagePose(samples);
-            if (!avg) return;
-            // Conservative estimates (best-observed) so values look plausible.
-            const next = { ...vals };
-            const setIfMore = (key: string, v: number) => {
-              const cur = parseFloat(next[key]);
-              if (!isFinite(cur) || v > cur) next[key] = String(Math.round(v));
-            };
-            for (const s of samples) {
-              const lShoulder = s[11], rShoulder = s[12], lElbow = s[13], rElbow = s[14], lHip = s[23], rHip = s[24], lKnee = s[25], rKnee = s[26], lAnkle = s[27], rAnkle = s[28];
-              if (lShoulder && lElbow && lHip) setIfMore("shoulderFlexL", angleDeg(lHip, lShoulder, lElbow));
-              if (rShoulder && rElbow && rHip) setIfMore("shoulderFlexR", angleDeg(rHip, rShoulder, rElbow));
-              if (lShoulder && lHip && lKnee) setIfMore("hipFlexL", 180 - angleDeg(lShoulder, lHip, lKnee));
-              if (rShoulder && rHip && rKnee) setIfMore("hipFlexR", 180 - angleDeg(rShoulder, rHip, rKnee));
-              if (lKnee && lAnkle) setIfMore("ankleDorsiL", Math.max(0, 25 - Math.abs(lKnee.x - lAnkle.x) * 100));
-              if (rKnee && rAnkle) setIfMore("ankleDorsiR", Math.max(0, 25 - Math.abs(rKnee.x - rAnkle.x) * 100));
+            if (avg) {
+              // Conservative estimates (best-observed) so values look plausible.
+              const next = { ...vals };
+              const setIfMore = (key: string, v: number) => {
+                const cur = parseFloat(next[key]);
+                if (!isFinite(cur) || v > cur) next[key] = String(Math.round(v));
+              };
+              for (const s of samples) {
+                const lShoulder = s[11], rShoulder = s[12], lElbow = s[13], rElbow = s[14], lHip = s[23], rHip = s[24], lKnee = s[25], rKnee = s[26], lAnkle = s[27], rAnkle = s[28];
+                if (lShoulder && lElbow && lHip) setIfMore("shoulderFlexL", angleDeg(lHip, lShoulder, lElbow));
+                if (rShoulder && rElbow && rHip) setIfMore("shoulderFlexR", angleDeg(rHip, rShoulder, rElbow));
+                if (lShoulder && lHip && lKnee) setIfMore("hipFlexL", 180 - angleDeg(lShoulder, lHip, lKnee));
+                if (rShoulder && rHip && rKnee) setIfMore("hipFlexR", 180 - angleDeg(rShoulder, rHip, rKnee));
+                if (lKnee && lAnkle) setIfMore("ankleDorsiL", Math.max(0, 25 - Math.abs(lKnee.x - lAnkle.x) * 100));
+                if (rKnee && rAnkle) setIfMore("ankleDorsiR", Math.max(0, 25 - Math.abs(rKnee.x - rAnkle.x) * 100));
+              }
+              setVals(next);
             }
-            setVals(next);
+            // Always advance so a low-confidence capture doesn't trap the user;
+            // they can fill any blank degrees in the editor below.
             setAiDone(true);
           }}
         />
