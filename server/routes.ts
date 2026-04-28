@@ -2975,6 +2975,62 @@ export async function registerRoutes(
       console.error("[vbt/auto-rescale] lookup failed:", (err as Error).message);
     }
 
+    // Task #280 — Cycle-phase training intensity modifier (server-side
+    // companion to the nutrition/cycleAdjustment intensityBias). Applied
+    // after VBT auto-rescale but BEFORE the forced-deload cap so the
+    // deload always wins. Only fires for athletes who have opted into
+    // cycle tracking; phase=unknown is a no-op so coachless tracking-off
+    // athletes are never modulated. Multipliers are intentionally small
+    // (±3%) to nudge load within a single session — periodisation across
+    // weeks remains the coach's job. The phase is never surfaced to the
+    // coach; the response only carries the resulting multiplier and a
+    // generic bias label so this endpoint cannot leak cycle context.
+    let cycleLoadAdjustment: {
+      phase: "follicular" | "ovulatory" | "luteal" | "menstrual";
+      intensityBias: "increase" | "reduce";
+      multiplier: number;
+    } | null = null;
+    try {
+      const profileForCycle = await storage.getUserProfile(userId);
+      const trackingOn = !!profileForCycle?.cycleTrackingOptIn && profileForCycle?.sex === "female";
+      if (trackingOn) {
+        const latestLog = await storage.getLatestMenstrualCycleLog(userId);
+        if (latestLog?.periodStartDate) {
+          const { computeCyclePhase } = await import("@shared/cycle-phase");
+          const phaseResult = computeCyclePhase({
+            periodStartDate: latestLog.periodStartDate,
+            cycleLengthDays: latestLog.cycleLengthDays ?? 28,
+            today: new Date(),
+          });
+          const phase = phaseResult.phase;
+          let mult: number | null = null;
+          let bias: "increase" | "reduce" | null = null;
+          if (phase === "follicular" || phase === "ovulatory") {
+            mult = 1.03;
+            bias = "increase";
+          } else if (phase === "luteal" || phase === "menstrual") {
+            mult = 0.97;
+            bias = "reduce";
+          }
+          if (mult != null && bias) {
+            if (typeof suggestedWeight === "number" && suggestedWeight > 0) {
+              suggestedWeight = roundWeight(suggestedWeight * mult);
+            }
+            if (rpeBasedSuggestedWeight != null) {
+              rpeBasedSuggestedWeight = roundWeight(rpeBasedSuggestedWeight * mult);
+            }
+            cycleLoadAdjustment = {
+              phase: phase as "follicular" | "ovulatory" | "luteal" | "menstrual",
+              intensityBias: bias,
+              multiplier: mult,
+            };
+          }
+        }
+      }
+    } catch (cycleErr) {
+      console.error("[progression/cycle-load] modulator failed:", (cycleErr as Error).message);
+    }
+
     // Task #280 — Apply the mandatory deload cap LAST, after both
     // rep-extrapolation and any VBT override have settled. Caps both the
     // primary suggestedWeight and the rpeBasedSuggestedWeight at 70% of
@@ -3018,6 +3074,7 @@ export async function registerRoutes(
       rpeBasedSuggestedWeight,
       vbt: vbtBlock,
       forcedDeload: forcedDeloadBlock,
+      cycleLoadAdjustment,
     });
   });
 

@@ -179,6 +179,13 @@ export async function emitReadinessDeload(opts: {
 // one in the last 7 days, so the scheduler is safe to re-run hourly/daily.
 
 const AUTO_DELOAD_ACWR_THRESHOLD = 1.5;
+// Co-occurrence requirement: low HRV is the *autonomic* half of the
+// trigger. lnRmssdZ ≤ -1 matches the `autonomic === "low"` cutoff in
+// computeReadiness, i.e. ≥1σ below the athlete's 7-day baseline. This
+// MUST be checked alongside the ACWR threshold — otherwise an athlete
+// with a one-off severe ACWR spike but normal HRV would be force-
+// deloaded, which is not what the spec mandates.
+const AUTO_DELOAD_LN_RMSSD_Z_THRESHOLD = -1;
 const AUTO_DELOAD_COOLDOWN_DAYS = 7;
 const AUTO_DELOAD_NOTIFICATION_TYPE = "hrv_auto_deload";
 
@@ -251,7 +258,13 @@ export async function scanAllAthletesForAutoDeload(today: Date = new Date()): Pr
     scanned++;
     try {
       const readiness = await computeReadinessForUser(profile.userId, today);
-      if (readiness.verdict !== "stop") continue;
+      // Explicit co-occurrence gate per spec: low HRV AND high ACWR.
+      // We do NOT rely on `verdict === "stop"` here because that verdict
+      // can be reached by ACWR alone (severe spike >1.8) or by HRV alone
+      // (≥2σ drop) — neither of which is the co-occurrence the auto-
+      // deload trigger is meant to catch. Both signals must be present
+      // for this scheduler to take an action against the athlete's plan.
+      if (readiness.lnRmssdZ == null || readiness.lnRmssdZ > AUTO_DELOAD_LN_RMSSD_Z_THRESHOLD) continue;
       if (readiness.acwr == null || readiness.acwr <= AUTO_DELOAD_ACWR_THRESHOLD) continue;
 
       // Idempotency gates — both must clear.
