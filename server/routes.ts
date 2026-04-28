@@ -5875,11 +5875,19 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         // occupying [scheduledAt - buffer, scheduledAt + duration + buffer]
         // so we never book an athlete back-to-back when the coach wants
         // breathing room between sessions.
+        // Window must cover the worst case: an existing session that
+        // started up to (MAX_DURATION + buffer) ago could still extend
+        // into the requested slot, and one starting (60min + buffer)
+        // after the request could still bump it. Using a fixed ±6h
+        // window would miss conflicts for long sessions (up to 480min)
+        // or large buffers (up to 180min).
+        const MAX_SESSION_MS = 8 * 60 * 60 * 1000; // 480-min cap on durationMinutes
+        const bufferMs = bufferMinutes * 60 * 1000;
         const requestedEndMs = requestedDate.getTime() + 60 * 60 * 1000; // assume 60-min request
         const liveSessions = await storage.getSessionsForCoachInRange(
           coachUserId,
-          new Date(requestedDate.getTime() - 6 * 60 * 60 * 1000),
-          new Date(requestedDate.getTime() + 6 * 60 * 60 * 1000),
+          new Date(requestedDate.getTime() - MAX_SESSION_MS - bufferMs),
+          new Date(requestedEndMs + bufferMs),
         );
         const conflict = liveSessions.find((s) => {
           if (!s.scheduledAt) return false;
