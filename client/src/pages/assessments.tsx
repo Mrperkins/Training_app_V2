@@ -1876,14 +1876,89 @@ function ModeChooser({ meta, onChoose, recommended }: { meta: AssessmentMeta; on
 }
 
 
-const FMS_PATTERN_DEFS: { id: FmsPattern; label: string; instruction: string }[] = [
-  { id: "deepSquat", label: "Deep Squat", instruction: "Stand with feet shoulder-width, hold hands overhead, squat as low as possible" },
-  { id: "hurdleStep", label: "Hurdle Step", instruction: "Lift one knee high to chest, then the other (alternate slowly)" },
-  { id: "inlineLunge", label: "Inline Lunge", instruction: "Step forward into a lunge, knee tracking over foot, torso upright" },
-  { id: "shoulderMobility", label: "Shoulder Mobility", instruction: "Reach one hand over shoulder, the other up the back; switch sides" },
-  { id: "alr", label: "Active Straight-Leg Raise", instruction: "Lay supine and raise one leg straight as high as possible (mime if needed)" },
-  { id: "trunkPushup", label: "Trunk Push-up", instruction: "Hold a push-up position; lower and press up keeping body straight" },
-  { id: "rotaryStability", label: "Rotary Stability", instruction: "On hands and knees, extend opposite arm and leg, hold briefly" },
+// FMS_PATTERN_DEFS now also carries per-pattern scoring criteria so the
+// athlete sees exactly what each number means for that movement instead
+// of staring at unlabeled 0/1/2/3 buttons. Score 0 is always "pain
+// during the movement" and is captured by the dedicated Pain toggle in
+// addition to the score.
+const FMS_PATTERN_DEFS: {
+  id: FmsPattern;
+  label: string;
+  instruction: string;
+  // What a "perfect" rep looks like (score 3).
+  perfect: string;
+  // What "compensated" typically looks like (score 2).
+  compensated: string;
+  // What "cannot complete" looks like (score 1).
+  cannot: string;
+}[] = [
+  {
+    id: "deepSquat",
+    label: "Deep Squat",
+    instruction: "Stand with feet shoulder-width, hold hands overhead, squat as low as possible",
+    perfect: "Hips below knees, torso upright, arms stay overhead, heels stay down.",
+    compensated: "Reaches depth but heels lift, knees cave, or chest collapses forward.",
+    cannot: "Can't reach parallel even when heels are propped on a board.",
+  },
+  {
+    id: "hurdleStep",
+    label: "Hurdle Step",
+    instruction: "Lift one knee high to chest, then the other (alternate slowly)",
+    perfect: "Hips, knees, and ankles stay aligned; torso stays vertical; foot clears cleanly.",
+    compensated: "Stance leg wobbles, hips shift, or torso leans to clear the hurdle.",
+    cannot: "Foot contacts the hurdle or balance breaks before clearing.",
+  },
+  {
+    id: "inlineLunge",
+    label: "Inline Lunge",
+    instruction: "Step forward into a lunge, knee tracking over foot, torso upright",
+    perfect: "Front and back foot stay on the line, torso upright, back knee touches behind front heel.",
+    compensated: "Loses balance briefly, torso leans, or back knee misses the floor target.",
+    cannot: "Can't hold the inline stance — feet leave the line or athlete falls.",
+  },
+  {
+    id: "shoulderMobility",
+    label: "Shoulder Mobility",
+    instruction: "Reach one hand over shoulder, the other up the back; switch sides",
+    perfect: "Fists end within one hand-length of each other on both sides.",
+    compensated: "Fists end within ~1.5 hand-lengths — clearly mobile but not symmetric.",
+    cannot: "Fists are more than ~2 hand-lengths apart on either side.",
+  },
+  {
+    id: "alr",
+    label: "Active Straight-Leg Raise",
+    instruction: "Lay supine and raise one leg straight as high as possible (mime if needed)",
+    perfect: "Raised ankle passes the mid-thigh of the down leg with both knees straight.",
+    compensated: "Raised ankle reaches mid-thigh-to-knee range; opposite leg stays flat.",
+    cannot: "Raised ankle stays below the down-leg knee, or down leg lifts off the floor.",
+  },
+  {
+    id: "trunkPushup",
+    label: "Trunk Push-up",
+    instruction: "Hold a push-up position; lower and press up keeping body straight",
+    perfect: "Body lifts as one piece — hands under shoulders (M) / chin (F), no hip sag.",
+    compensated: "Completes a press-up from the easier hand position (under chin / shoulders).",
+    cannot: "Hips lag, body bends, or athlete can't press up from either hand position.",
+  },
+  {
+    id: "rotaryStability",
+    label: "Rotary Stability",
+    instruction: "On hands and knees, extend opposite arm and leg, hold briefly",
+    perfect: "Same-side arm and leg extend and touch elbow-to-knee under the body, no wobble.",
+    compensated: "Completes the diagonal version (opposite arm + opposite leg) cleanly.",
+    cannot: "Loses balance or can't touch elbow-to-knee on either pattern.",
+  },
+];
+
+// Universal FMS scoring legend — same meaning for every movement.
+// `word` is the full label used in the legend + per-pattern criteria
+// strip; `short` is the abbreviated version that has to fit inside the
+// 4-up button row on narrow phones (~320px wide).
+const FMS_SCORE_LEGEND: { score: 0 | 1 | 2 | 3; word: string; short: string; tagline: string; detail: string }[] = [
+  { score: 3, word: "Perfect",      short: "Perfect", tagline: "Clean rep",                detail: "Movement completed with no compensation." },
+  { score: 2, word: "Compensated",  short: "Comp.",   tagline: "Got there, but…",          detail: "Reached the target but with form breakdown." },
+  { score: 1, word: "Couldn't complete", short: "Can't", tagline: "Couldn't complete",   detail: "Unable to reach the position even with effort." },
+  { score: 0, word: "Pain",         short: "Pain",    tagline: "Pain anywhere during it",  detail: "Stop the test and flag for the coach." },
 ];
 const FMS_PATTERNS = FMS_PATTERN_DEFS.map((d) => d.id) as FmsPattern[];
 
@@ -2157,10 +2232,79 @@ function FMSScreen({ existing, current, onSaved, onBack }: {
           </div>
 
           <div style={{ display: "grid", gap: 10 }}>
-            <Eyebrow>Score each pattern (0 = pain, 3 = perfect)</Eyebrow>
+            <Eyebrow>Score each pattern (0 = pain · 3 = perfect)</Eyebrow>
+
+            {/* Universal scoring legend so athletes know what every
+                number means before they tap one. Rendered once at the
+                top of the per-pattern list rather than under every
+                button row to keep the page scannable. */}
+            <div
+              data-testid="card-fms-legend"
+              style={{
+                background: C.ink2, border: `1px solid ${C.seam}`,
+                borderRadius: 14, padding: 14, display: "grid", gap: 8,
+              }}
+            >
+              <div style={{
+                color: C.t4, fontSize: 10, fontWeight: 800,
+                letterSpacing: 1.4, textTransform: "uppercase",
+              }}>
+                What the numbers mean
+              </div>
+              {FMS_SCORE_LEGEND.map((row) => {
+                const col = row.score === 0 ? C.crimson : row.score === 3 ? C.emerald : meta.color;
+                return (
+                  <div
+                    key={row.score}
+                    data-testid={`row-fms-legend-${row.score}`}
+                    style={{ display: "flex", alignItems: "flex-start", gap: 10 }}
+                  >
+                    <div style={{
+                      flex: "0 0 28px", height: 28, borderRadius: 8,
+                      background: tint(col, 14), color: col,
+                      border: `1px solid ${tint(col, 32)}`,
+                      display: "flex", alignItems: "center", justifyContent: "center",
+                      fontWeight: 800, fontSize: 14,
+                    }}>{row.score}</div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ color: C.t1, fontSize: 12, fontWeight: 700 }}>
+                        {row.word} <span style={{ color: C.t4, fontWeight: 500 }}>· {row.tagline}</span>
+                      </div>
+                      <div style={{ color: C.t3, fontSize: 11, lineHeight: 1.4, marginTop: 2 }}>
+                        {row.detail}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+              <div style={{
+                marginTop: 4, padding: "8px 10px",
+                background: tint(C.crimson, 8),
+                borderLeft: `2px solid ${C.crimson}`, borderRadius: 4,
+                color: C.t3, fontSize: 11, lineHeight: 1.4,
+              }}>
+                Any pain during a movement = score 0 <em>and</em> tap the Pain
+                badge so your coach sees the flag, even if you completed the rep.
+              </div>
+            </div>
+
             {FMS_PATTERN_DEFS.map((def) => {
               const p = def.id;
               const conf = aiConf[p] ?? 0;
+              const currentScore = scores[p];
+              // Per-pattern criteria string for the currently-selected
+              // score so the athlete sees "this is what a 2 looks like
+              // for the Deep Squat" right under the buttons.
+              const criteriaText =
+                currentScore === 3 ? def.perfect :
+                currentScore === 2 ? def.compensated :
+                currentScore === 1 ? def.cannot :
+                currentScore === 0 ? "Pain reported during the movement — coach will follow up." :
+                null;
+              const criteriaCol =
+                currentScore === 3 ? C.emerald :
+                currentScore === 0 ? C.crimson :
+                meta.color;
               return (
               <div
                 key={p}
@@ -2193,10 +2337,24 @@ function FMSScreen({ existing, current, onSaved, onBack }: {
                     }}
                   >Pain {pain[p] ? "✓" : ""}</button>
                 </div>
+
+                {/* How-to-perform cue — already had the prose above the
+                    button, surface it inline so manual-mode athletes
+                    don't have to scroll back up to remember the setup. */}
+                <div
+                  data-testid={`text-fms-instruction-${p}`}
+                  style={{
+                    color: C.t3, fontSize: 11, lineHeight: 1.45, marginBottom: 10,
+                  }}
+                >
+                  {def.instruction}.
+                </div>
+
                 <div style={{ display: "flex", gap: 6 }}>
                   {[0, 1, 2, 3].map((s) => {
                     const active = scores[p] === s;
                     const col = s === 0 ? C.crimson : s === 3 ? C.emerald : meta.color;
+                    const word = FMS_SCORE_LEGEND.find((r) => r.score === s)?.short ?? "";
                     return (
                       <button
                         key={s}
@@ -2204,17 +2362,49 @@ function FMSScreen({ existing, current, onSaved, onBack }: {
                         data-testid={`button-fms-${p}-${s}`}
                         onClick={() => setScores({ ...scores, [p]: s })}
                         style={{
-                          flex: 1, padding: "10px 0",
+                          flex: 1, padding: "8px 0 6px",
                           background: active ? col : "transparent",
                           color: active ? "#000" : C.t2,
                           border: `1px solid ${active ? col : C.seam}`,
-                          borderRadius: 10,
-                          fontSize: 14, fontWeight: 800, cursor: "pointer",
+                          borderRadius: 10, cursor: "pointer",
+                          display: "flex", flexDirection: "column",
+                          alignItems: "center", gap: 1,
                         }}
-                      >{s}</button>
+                      >
+                        <span style={{ fontSize: 16, fontWeight: 800, lineHeight: 1 }}>{s}</span>
+                        <span style={{
+                          fontSize: 9, fontWeight: 700, letterSpacing: 0.6,
+                          textTransform: "uppercase",
+                          color: active ? "#000" : C.t4,
+                        }}>{word}</span>
+                      </button>
                     );
                   })}
                 </div>
+
+                {/* Show what the currently-selected score actually
+                    means for THIS movement. Updates live as the
+                    athlete taps a different button. */}
+                {criteriaText && (
+                  <div
+                    data-testid={`text-fms-criteria-${p}`}
+                    style={{
+                      marginTop: 10, padding: "8px 10px",
+                      background: tint(criteriaCol, 8),
+                      borderLeft: `2px solid ${criteriaCol}`, borderRadius: 4,
+                      color: C.t2, fontSize: 11, lineHeight: 1.45,
+                    }}
+                  >
+                    <span style={{
+                      color: criteriaCol, fontWeight: 800, letterSpacing: 0.8,
+                      textTransform: "uppercase", fontSize: 9, marginRight: 6,
+                    }}>
+                      {currentScore} · {FMS_SCORE_LEGEND.find((r) => r.score === currentScore)?.word}
+                    </span>
+                    {criteriaText}
+                  </div>
+                )}
+
                 {mode === "ai_vision" && conf > 0 && (
                   <>
                     <div data-testid={`bar-fms-confidence-${p}`} style={{ marginTop: 10 }}>
