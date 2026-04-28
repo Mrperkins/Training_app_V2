@@ -596,7 +596,7 @@ export default function CoachCommandCenter() {
       const json = (await res.json()) as { updated?: number };
       const count = json.updated ?? ids.length;
       const tail = derived > 0
-        ? ` · ${derived} derived row${derived === 1 ? "" : "s"} cleared from view`
+        ? ` · ${derived} derived row${derived === 1 ? "" : "s"} skipped (no underlying alert)`
         : "";
       toast({
         title: action === "snooze" ? "Snooze complete" : "Resolved",
