@@ -9,6 +9,7 @@ import {
   Flame, Target,
 } from "lucide-react";
 import { C } from "@/lib/volt";
+import { getMuscleGroupLabel } from "@shared/muscle-groups";
 import { CelebrateBurst } from "@/components/celebrate-burst";
 
 interface PRRecord {
@@ -32,21 +33,8 @@ interface PersonalRecord {
   bestVolume: PRRecord | null;
 }
 
-const MUSCLE_GROUP_LABELS: Record<string, string> = {
-  chest: "Chest",
-  back: "Back",
-  shoulders: "Shoulders",
-  quads: "Quads",
-  hamstrings: "Hamstrings",
-  glutes: "Glutes",
-  biceps: "Biceps",
-  triceps: "Triceps",
-  core: "Core",
-  calves: "Calves",
-  traps: "Traps",
-  forearms: "Forearms",
-  full_body: "Full Body",
-};
+// Muscle-group display labels are sourced from `@shared/muscle-groups`
+// (see `getMuscleGroupLabel`) so server and client agree on naming.
 
 function formatDate(d: string) {
   const dt = new Date(d + "T00:00:00");
@@ -239,7 +227,7 @@ export default function RecordsPage() {
             onClick={() => setSelectedMuscle(mg === selectedMuscle ? null : mg)}
             data-testid={`button-filter-${mg}`}
           >
-            {MUSCLE_GROUP_LABELS[mg] || mg}
+            {getMuscleGroupLabel(mg)}
           </Button>
         ))}
       </div>
@@ -282,7 +270,7 @@ export default function RecordsPage() {
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
                       <Badge variant="secondary" data-testid={`badge-muscle-${pr.exercise.id}`}>
-                        {MUSCLE_GROUP_LABELS[pr.exercise.muscleGroup] || pr.exercise.muscleGroup}
+                        {getMuscleGroupLabel(pr.exercise.muscleGroup)}
                       </Badge>
                       <Badge variant="outline" data-testid={`badge-equipment-${pr.exercise.id}`}>
                         {pr.exercise.equipment}

@@ -1169,7 +1169,9 @@ function SessionDetailModal({
           borderTop: `1px solid ${C.seam}`,
           borderTopLeftRadius: 16,
           borderTopRightRadius: 16,
-          padding: 18,
+          // iOS safe-area bottom padding keeps action buttons clear of the
+          // home indicator on iPhones with no hardware home key.
+          padding: "18px 18px calc(18px + env(safe-area-inset-bottom, 0px))",
           display: "flex",
           flexDirection: "column",
           gap: 14,
@@ -1893,7 +1895,9 @@ function CreateEventModal({
           borderTop: `1px solid ${C.seam}`,
           borderTopLeftRadius: 16,
           borderTopRightRadius: 16,
-          padding: 18,
+          // iOS safe-area bottom padding keeps action buttons clear of the
+          // home indicator on iPhones with no hardware home key.
+          padding: "18px 18px calc(18px + env(safe-area-inset-bottom, 0px))",
           animation: "slideInUp 0.24s cubic-bezier(.4,0,.2,1)",
         }}
       >
@@ -2272,7 +2276,10 @@ function ScheduleSettingsSheet({ onClose }: { onClose: () => void }) {
         onClick={(e) => e.stopPropagation()}
         style={{
           width: "100%", maxWidth: 560, background: C.ink2,
-          borderRadius: "16px 16px 0 0", padding: "20px 18px 28px",
+          borderRadius: "16px 16px 0 0",
+          // iOS safe-area bottom padding so the Save button sits above the
+          // home indicator on iPhones.
+          padding: "20px 18px calc(28px + env(safe-area-inset-bottom, 0px))",
           display: "flex", flexDirection: "column", gap: 14,
           borderTop: `1px solid ${C.seam}`, maxHeight: "92vh", overflowY: "auto",
         }}

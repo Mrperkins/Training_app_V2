@@ -7,20 +7,8 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import type { Exercise, SetLog, UserProfile } from "@shared/schema";
 import { C, Ic, Label, tint, Dots } from "@/lib/volt";
 import { PATHWAYS, type PathwayKey, exerciseConflictsWithPathway } from "@shared/pathways";
+import { getMuscleGroupImageUrl, getMuscleGroupLabel } from "@shared/muscle-groups";
 import type { ReactNode } from "react";
-
-import imgChest from "@/assets/images/exercise-chest.webp";
-import imgBack from "@/assets/images/exercise-back.webp";
-import imgShoulders from "@/assets/images/exercise-shoulders.webp";
-import imgQuads from "@/assets/images/exercise-quads.webp";
-import imgHamstrings from "@/assets/images/exercise-hamstrings.webp";
-import imgGlutes from "@/assets/images/exercise-glutes.webp";
-import imgBiceps from "@/assets/images/exercise-biceps.webp";
-import imgTriceps from "@/assets/images/exercise-triceps.webp";
-import imgCore from "@/assets/images/exercise-core.webp";
-import imgCalves from "@/assets/images/exercise-calves.webp";
-import imgTraps from "@/assets/images/exercise-traps.webp";
-import imgDefault from "@/assets/images/exercise-default.webp";
 
 import imgBackSquat from "@/assets/images/exercises/back-squat.jpg";
 import imgBenchPress from "@/assets/images/exercises/barbell-bench-press.jpg";
@@ -89,13 +77,6 @@ function HeroKpi({
     </div>
   );
 }
-
-const MUSCLE_IMAGES: Record<string, string> = {
-  chest: imgChest, back: imgBack, shoulders: imgShoulders,
-  quads: imgQuads, hamstrings: imgHamstrings, glutes: imgGlutes,
-  biceps: imgBiceps, triceps: imgTriceps, core: imgCore,
-  calves: imgCalves, traps: imgTraps, full_body: imgDefault,
-};
 
 // Per-exercise stock photos. Keyed by lowercase exercise name (the same form
 // used in the seed list). The lookup falls back to the muscle-group webp when
@@ -202,27 +183,17 @@ const NAME_TO_IMAGE: Record<string, string> = {
   "hanging leg raise": imgHangingLeg,
   "v sit-up": imgHangingLeg,
   "bicycle crunch": imgHangingLeg,
-  "neck flexion/extension": imgDefault,
 };
 
 function imageForExercise(ex: { name: string; muscleGroup: string }): string {
   const k = ex.name.toLowerCase().trim();
   if (NAME_TO_IMAGE[k]) return NAME_TO_IMAGE[k];
-  const mg = ex.muscleGroup.toLowerCase().replace(/\s+/g, "_");
-  return MUSCLE_IMAGES[mg] || imgDefault;
+  return getMuscleGroupImageUrl(ex.muscleGroup);
 }
 
 function muscleSlug(mg: string): string {
   return mg.toLowerCase().replace(/\s+/g, "_");
 }
-
-const MUSCLE_GROUP_LABELS: Record<string, string> = {
-  chest: "Chest", back: "Back", shoulders: "Shoulders",
-  quads: "Quads", hamstrings: "Hamstrings", glutes: "Glutes",
-  biceps: "Biceps", triceps: "Triceps", core: "Core",
-  calves: "Calves", traps: "Traps", forearms: "Forearms",
-  full_body: "Full Body",
-};
 
 const MUSCLE_GROUP_TEXT_COLORS: Record<string, string> = {
   chest: "#ef4444", back: "#3b82f6", shoulders: "#f97316",
@@ -423,7 +394,7 @@ function ExerciseCard({
 }) {
   const img = imageForExercise(ex);
   const muscleSlugStr = muscleSlug(ex.muscleGroup);
-  const muscleLabel = MUSCLE_GROUP_LABELS[muscleSlugStr] || ex.muscleGroup;
+  const muscleLabel = getMuscleGroupLabel(ex.muscleGroup);
   return (
     <button
       onClick={onOpen}
@@ -591,7 +562,7 @@ function ExerciseDetailSheet({
   }, [onClose]);
 
   const muscleSlugStr = muscleSlug(exercise.muscleGroup);
-  const muscleLabel = MUSCLE_GROUP_LABELS[muscleSlugStr] || exercise.muscleGroup;
+  const muscleLabel = getMuscleGroupLabel(exercise.muscleGroup);
   const accent = MUSCLE_GROUP_TEXT_COLORS[muscleSlugStr] || C.volt;
   const cueBadges = getFormCuesForMuscle(exercise.muscleGroup);
   const altList = exercise.alternatives || [];
@@ -641,7 +612,14 @@ function ExerciseDetailSheet({
         {/* scrollable body */}
         <div
           data-testid="sheet-body"
-          style={{ flex: 1, overflowY: "auto", padding: "12px 24px 24px" }}
+          style={{
+            flex: 1,
+            overflowY: "auto",
+            padding: "12px 24px 24px",
+            // Reserve room for the iPhone home indicator so primary actions
+            // inside the sheet (Add to plan, Swap, etc.) stay tappable.
+            paddingBottom: "calc(24px + env(safe-area-inset-bottom, 0px))",
+          }}
         >
           {view === "detail" ? (
             <DetailView
@@ -1013,7 +991,7 @@ function VariationsView({
                 </div>
               );
             }
-            const muscle = MUSCLE_GROUP_LABELS[muscleSlug(ex.muscleGroup)] || ex.muscleGroup;
+            const muscle = getMuscleGroupLabel(ex.muscleGroup);
             return (
               <button
                 key={ex.id}
@@ -1224,7 +1202,7 @@ export default function ExercisesPage() {
     weekday: "short", month: "short", day: "numeric",
   }).toUpperCase();
   const activeMuscleLabel = selectedMuscle
-    ? (MUSCLE_GROUP_LABELS[selectedMuscle] || selectedMuscle).toUpperCase()
+    ? getMuscleGroupLabel(selectedMuscle).toUpperCase()
     : "ALL MUSCLES";
   const DISP = "'Bebas Neue','Rajdhani',sans-serif";
 
@@ -1499,7 +1477,7 @@ export default function ExercisesPage() {
           )}
           {(["all", ...muscleGroups]).map(mg => {
             const active = mg === "all" ? selectedMuscle === null : selectedMuscle === mg;
-            const label = mg === "all" ? "All" : (MUSCLE_GROUP_LABELS[mg] || mg);
+            const label = mg === "all" ? "All" : getMuscleGroupLabel(mg);
             // Keep the original `button-filter-all` testid alongside the new
             // `button-filter-${mg}` pattern for backward compatibility.
             const testid = mg === "all" ? "button-filter-all" : `button-filter-${mg}`;

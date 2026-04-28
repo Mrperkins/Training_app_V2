@@ -22,25 +22,7 @@ interface TodayCheckInResponse {
   adaptationReason: string | null;
 }
 
-import imgChest from "@/assets/images/exercise-chest.webp";
-import imgBack from "@/assets/images/exercise-back.webp";
-import imgShoulders from "@/assets/images/exercise-shoulders.webp";
-import imgQuads from "@/assets/images/exercise-quads.webp";
-import imgHamstrings from "@/assets/images/exercise-hamstrings.webp";
-import imgGlutes from "@/assets/images/exercise-glutes.webp";
-import imgBiceps from "@/assets/images/exercise-biceps.webp";
-import imgTriceps from "@/assets/images/exercise-triceps.webp";
-import imgCore from "@/assets/images/exercise-core.webp";
-import imgCalves from "@/assets/images/exercise-calves.webp";
-import imgTraps from "@/assets/images/exercise-traps.webp";
-import imgDefault from "@/assets/images/exercise-default.webp";
-
-const MUSCLE_IMAGES: Record<string, string> = {
-  chest: imgChest, back: imgBack, shoulders: imgShoulders,
-  quads: imgQuads, hamstrings: imgHamstrings, glutes: imgGlutes,
-  biceps: imgBiceps, triceps: imgTriceps, core: imgCore,
-  calves: imgCalves, traps: imgTraps, full_body: imgDefault,
-};
+import { getMuscleGroupImageUrl } from "@shared/muscle-groups";
 
 interface SetEntry {
   setNumber: number;
@@ -569,7 +551,7 @@ function GuidedSummaryView({ workoutLogId, latestInsight, setLocation, toast }: 
               <p style={{ color: C.t2, fontSize: 13, lineHeight: 1.5, whiteSpace: "pre-line" }}>{latestInsight}</p>
             </div>
           )}
-          <div className="flex flex-col gap-2 pt-2">
+          <div className="flex flex-col gap-2 pt-2 pb-safe">
             <Button onClick={handleShareSummary} data-testid="button-share-summary">
               <Ic n="menu" sz={16} sx={{ marginRight: 8 }} />
               Share Summary
@@ -1665,7 +1647,7 @@ export default function Workout() {
           <div className={`relative ${focusMode ? "hidden" : ""}`}>
             <div className="aspect-[3/1] relative overflow-hidden">
               <img
-                src={MUSCLE_IMAGES[currentExercise.muscleGroup] || imgDefault}
+                src={getMuscleGroupImageUrl(currentExercise.muscleGroup)}
                 alt={currentExercise.muscleGroup}
                 className="absolute inset-0 w-full h-full object-cover"
                 loading="lazy"
@@ -2101,7 +2083,7 @@ export default function Workout() {
                   onToggleItem={handleToggleCooldown}
                 />
               )}
-              <div className="px-4 mt-4">
+              <div className="px-4 mt-4 pb-safe">
                 <Button
                   className="w-full"
                   size="lg"
@@ -2871,7 +2853,7 @@ function PostWorkoutRating({
   return (
     <div className="max-w-lg mx-auto min-h-screen flex flex-col bg-background overflow-y-auto" data-testid="screen-post-workout-rating">
       {phase === "rate" && (
-        <div className="flex-1 px-5 pt-8 pb-8 space-y-6" data-testid="phase-rate">
+        <div className="flex-1 px-5 pt-8 pb-safe space-y-6" data-testid="phase-rate">
           <div className="text-center space-y-3" style={{ position: "relative" }}>
             <CelebrateBurst size={200} particles={14} testId="burst-session-complete" />
             <div style={{
@@ -2965,7 +2947,7 @@ function PostWorkoutRating({
       )}
 
       {phase === "detail" && rating && selectedTier && (
-        <div className="flex-1 px-5 pt-8 pb-8 space-y-5" data-testid="phase-detail">
+        <div className="flex-1 px-5 pt-8 pb-safe space-y-5" data-testid="phase-detail">
           <div>
             <div style={{
               display: "flex", alignItems: "center", gap: 12, marginBottom: 16,
@@ -3044,7 +3026,7 @@ function PostWorkoutRating({
       )}
 
       {phase === "insight" && (
-        <div className="flex-1 px-5 pt-8 pb-8 space-y-5" data-testid="phase-insight">
+        <div className="flex-1 px-5 pt-8 pb-safe space-y-5" data-testid="phase-insight">
           <div>
             <Label style={{ marginBottom: 8 }}>Post-Workout Analysis</Label>
             <p style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 30, letterSpacing: 1, lineHeight: 1, textTransform: "uppercase", color: C.t1, fontWeight: 700 }}>
@@ -3298,7 +3280,7 @@ function ComprehensiveWorkoutSummary({
         )}
       </div>
 
-      <div className="flex-1 px-4 py-4 space-y-4 pb-8">
+      <div className="flex-1 px-4 py-4 space-y-4 pb-safe">
 
         {/* Per-exercise breakdown */}
         {summaryLoading ? (
@@ -3527,7 +3509,7 @@ function ComprehensiveWorkoutSummary({
         </div>
 
         {/* Share + Done */}
-        <div className="flex flex-col gap-2 pt-2 pb-8">
+        <div className="flex flex-col gap-2 pt-2 pb-safe">
           <Button variant="outline" onClick={handleShare} data-testid="button-share-summary">
             <Ic n="menu" sz={16} sx={{ marginRight: 8 }} />
             Share Summary

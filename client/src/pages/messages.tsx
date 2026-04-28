@@ -194,7 +194,9 @@ function ThreadView({ threadId, onBack }: { threadId: number; onBack: () => void
         </div>
 
         <div style={{
-          padding: "8px 20px 16px",
+          // Bottom padding includes the iOS home-indicator safe area so the
+          // Send button stays tappable on iPhones without a hardware home key.
+          padding: "8px 20px calc(16px + env(safe-area-inset-bottom, 0px))",
           position: "sticky",
           bottom: 0,
           background: C.ink,

@@ -4,6 +4,20 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ── iOS safe-area helpers ─────────────────────────────────────────────
+   Any fixed-bottom interactive element (bottom nav, sticky footers, bulk
+   action bars, sheet sheets) must respect `env(safe-area-inset-bottom)` so
+   it doesn't sit beneath the iPhone home indicator on real devices. */
+.safe-area-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), 12px);
+}
+.mb-safe {
+  margin-bottom: env(safe-area-inset-bottom, 0px);
+}
+
 @keyframes pr-pulse-anim {
   0%, 100% { transform: scale(1); opacity: 1; }
   50% { transform: scale(1.15); opacity: 0.8; }

@@ -32,7 +32,9 @@ const SHEET: React.CSSProperties = {
   maxWidth: 512,
   background: C.ink2,
   borderRadius: "16px 16px 0 0",
-  padding: "24px 20px 36px",
+  // Bottom padding includes the iOS home-indicator safe area so the primary
+  // "Book session" button sits above the indicator on iPhones.
+  padding: "24px 20px calc(36px + env(safe-area-inset-bottom, 0px))",
   display: "flex",
   flexDirection: "column",
   gap: 16,

@@ -1891,7 +1891,9 @@ function BulkActionBar({
       data-testid="bulk-action-bar"
       style={{
         position: "fixed",
-        bottom: 76, // sits above the bottom nav (~64px tall + safe-area)
+        // Sits above the coach bottom nav (~64px tall) plus the iPhone home
+        // indicator so the bar never overlaps the nav or the safe-area inset.
+        bottom: "calc(76px + env(safe-area-inset-bottom, 0px))",
         left: 0,
         right: 0,
         display: "flex",

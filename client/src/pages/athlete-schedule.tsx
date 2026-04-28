@@ -516,7 +516,9 @@ function SessionDetailModal({
           maxWidth: 520,
           maxHeight: "90vh",
           overflowY: "auto",
-          padding: 20,
+          // Bottom padding respects the iOS home-indicator safe area so
+          // primary CTAs at the bottom of the session sheet stay tappable.
+          padding: "20px 20px calc(20px + env(safe-area-inset-bottom, 0px))",
           display: "flex",
           flexDirection: "column",
           gap: 14,
