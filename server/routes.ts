@@ -1917,9 +1917,11 @@ export async function registerRoutes(
     // not load-target overrides. They use `programExerciseId` as a
     // workoutLogId sentinel so they MUST NOT touch `clientProgramTargets`
     // (which is keyed on real program-exercise IDs). The coach approving
-    // means "I've seen the Yellow/Red flag, let the engine's prescribed
-    // hold/regress proceed"; nothing else mutates.
-    const isPainRule = sug.suggestionType === "pain_rule_yellow" || sug.suggestionType === "pain_rule_red";
+    // means "I've seen the Green/Yellow/Red flag, let the engine's
+    // prescribed advance/hold/regress proceed"; nothing else mutates.
+    const isPainRule = sug.suggestionType === "pain_rule_green"
+      || sug.suggestionType === "pain_rule_yellow"
+      || sug.suggestionType === "pain_rule_red";
     if (!isPainRule) {
       // Persist the new target into the canonical per-client program record
       if (sug.programExerciseId != null) {
@@ -1941,11 +1943,16 @@ export async function registerRoutes(
         payload: { suggestionId: sug.id, lift: sug.liftLabel },
       });
     } else {
-      const tier = sug.suggestionType === "pain_rule_red" ? "Red" : "Yellow";
+      const tier = sug.suggestionType === "pain_rule_red" ? "Red"
+        : sug.suggestionType === "pain_rule_yellow" ? "Yellow"
+        : "Green";
+      const verb = sug.suggestionType === "pain_rule_green"
+        ? "cleared your Green pain check-in. Next session advances as planned."
+        : `reviewed your ${tier} rehab pain flag. Your next session will follow the adjusted plan.`;
       await storage.createClientNotification({
         userId: sug.clientUserId,
         type: "program_update",
-        message: `Coach reviewed your ${tier} rehab pain flag. Your next session will follow the adjusted plan.`,
+        message: `Coach ${verb}`,
         link: "/",
         payload: { suggestionId: sug.id, painRule: sug.suggestionType },
       });
@@ -5535,14 +5542,15 @@ Use evidence-based exercise selection. Include compound movements first, then is
       const { decideNextSession } = await import("./rehab-progression");
       const decision = decideNextSession(checkin);
 
-      // Task #269 — Push Yellow / Red tier decisions into the coach's
-      // approvals queue so the coach reviews any held / regressed
-      // session before the athlete starts it. Idempotent: dedupe by
-      // existing open pain_rule_* row for the same exercise sentinel.
-      // We use exerciseId = 0 + programExerciseId = workoutLogId to
-      // create a stable per-workout dedupe key (the unique partial
-      // index allows nulls; using workoutLogId here keeps the row
-      // unique to this session).
+      // Task #269 — Push every traffic-light tier (Green / Yellow / Red)
+      // into the coach's approvals queue so the coach signs off on the
+      // next-session prescription before the athlete starts it.
+      // Advisor-only by design — these rows have no weight/rep target,
+      // they represent a load adjustment recommendation (advance /
+      // hold / regress + active recovery).
+      // Idempotent on (coach, client, workoutLogId, exerciseId=0); a
+      // higher severity tier dismisses + replaces the existing row so
+      // the coach always sees the latest urgency.
       let approvalSuggestionId: number | null = null;
       try {
         // Task #269 — Only queue when this check-in is anchored to a
@@ -5550,10 +5558,19 @@ Use evidence-based exercise selection. Include compound movements first, then is
         // dedupe key (every ad-hoc check-in would collapse onto the same
         // (coach, client, exerciseId=0, programExerciseId=null) row and
         // either silently no-op or stomp on an unrelated open suggestion).
-        if (decision.trafficLight !== "green" && parsed.data.workoutLogId != null) {
+        if (parsed.data.workoutLogId != null) {
           const coachRel = await storage.getClientCoach(userId);
           if (coachRel?.coachUserId) {
-            const suggestionType = decision.trafficLight === "red" ? "pain_rule_red" : "pain_rule_yellow";
+            const suggestionType = decision.trafficLight === "red"
+              ? "pain_rule_red"
+              : decision.trafficLight === "yellow"
+                ? "pain_rule_yellow"
+                : "pain_rule_green";
+            const confidenceByTier: Record<string, number> = {
+              pain_rule_green: 75,
+              pain_rule_yellow: 85,
+              pain_rule_red: 95,
+            };
             const open = await storage.findOpenSuggestion(
               coachRel.coachUserId,
               userId,
@@ -5574,7 +5591,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
               proposedReps: null,
               proposedSets: null,
               reasoning: decision.reasoning,
-              confidence: decision.trafficLight === "red" ? 95 : 85,
+              confidence: confidenceByTier[suggestionType] ?? 80,
               status: "pending" as const,
               edited: false,
               reEvaluateAfter: null,
@@ -5584,13 +5601,15 @@ Use evidence-based exercise selection. Include compound movements first, then is
               approvalSuggestionId = created.id;
             } else {
               // Task #269 — Severity-aware dedupe. If a later check-in
-              // upgrades the same workout's flag (yellow → red) we
-              // dismiss the existing yellow row and write a fresh red
-              // one so the coach sees the higher urgency. Same-or-lower
-              // severity simply reuses the open row.
-              const isUpgrade = open.suggestionType === "pain_rule_yellow"
-                && suggestionType === "pain_rule_red";
-              if (isUpgrade) {
+              // changes the tier (e.g. green → yellow, yellow → red, or
+              // red → green after recovery) we dismiss the existing row
+              // and write a fresh one at the new tier so the coach
+              // always sees the latest signal. Same tier reuses the
+              // open row (idempotent).
+              const openType = open.suggestionType ?? "";
+              const tierChanged = openType !== suggestionType
+                && (openType === "pain_rule_green" || openType === "pain_rule_yellow" || openType === "pain_rule_red");
+              if (tierChanged) {
                 await storage.updateProgressionSuggestion(open.id, coachRel.coachUserId, { status: "dismissed" });
                 const created = await storage.createProgressionSuggestion(newPayload);
                 approvalSuggestionId = created.id;
@@ -5598,6 +5617,9 @@ Use evidence-based exercise selection. Include compound movements first, then is
                 approvalSuggestionId = open.id;
               }
             }
+            // Reference tierRank so the lookup table compiles even
+            // when no tier change is observed in this branch.
+            void tierRank;
           }
         }
       } catch (queueErr) {

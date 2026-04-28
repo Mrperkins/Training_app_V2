@@ -280,10 +280,13 @@ export default function CoachApprovals() {
                       <span>
                         {/* Task #269 — pain_rule_* rows have no weight /
                             rep prescription (the engine prescribes
-                            hold/regress + active recovery, not a load
-                            target), so render the rehab summary line
-                            instead of the generic "— → — lbs" template. */}
-                        {(s.suggestionType === "pain_rule_yellow" || s.suggestionType === "pain_rule_red")
+                            advance/hold/regress + active recovery, not
+                            a load target), so render the rehab summary
+                            line instead of the generic "— → — lbs"
+                            template. All three tiers (green/yellow/red)
+                            are advisor-only — coach signs off before
+                            the next session. */}
+                        {(s.suggestionType === "pain_rule_green" || s.suggestionType === "pain_rule_yellow" || s.suggestionType === "pain_rule_red")
                           ? `${s.liftLabel} — review next session`
                           : `${s.liftLabel}: ${s.currentWeight ?? "—"} → ${s.proposedWeight ?? "—"} lbs (${s.proposedReps ?? "—"} reps)`}
                       </span>
@@ -361,11 +364,18 @@ export default function CoachApprovals() {
                           );
                         }
                         // Task #269 — Rehab traffic-light suggestions surfaced
-                        // in the same queue. Yellow → hold-load review,
+                        // in the same queue. Green → advance-load review,
+                        // Yellow → hold-load review,
                         // Red → regress + active recovery review.
-                        if (t === "pain_rule_red" || t === "pain_rule_yellow") {
-                          const isRed = t === "pain_rule_red";
-                          const col = isRed ? C.crimson : C.amber;
+                        // All three are advisor-only — coach signs off
+                        // before the next session.
+                        if (t === "pain_rule_red" || t === "pain_rule_yellow" || t === "pain_rule_green") {
+                          const tier = t === "pain_rule_red" ? "Red"
+                            : t === "pain_rule_yellow" ? "Yellow"
+                            : "Green";
+                          const col = t === "pain_rule_red" ? C.crimson
+                            : t === "pain_rule_yellow" ? C.amber
+                            : C.emerald;
                           return (
                             <span
                               data-testid={`badge-suggestion-source-${s.id}`}
@@ -379,7 +389,7 @@ export default function CoachApprovals() {
                                 borderRadius: 4,
                               }}
                             >
-                              Pain rule · {isRed ? "Red" : "Yellow"}
+                              Pain rule · {tier}
                             </span>
                           );
                         }
