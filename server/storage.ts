@@ -535,8 +535,18 @@ function deriveAssessmentDerived(
   const r = (resultJson ?? {}) as Record<string, unknown>;
   switch (type) {
     case "parq_plus": {
-      const answers = (r.answers ?? {}) as Record<string, unknown>;
-      const flagged = Object.values(answers).filter((v) => v === "yes");
+      // PAR-Q+ resultJson is stored as flat answer fields (e.g. heartCondition,
+      // chestPainActivity, ...) and an optional legacy `answers` map. Read both
+      // shapes so flagged submissions cannot be silently reset to false.
+      const PARQ_QUESTION_IDS = [
+        "heartCondition", "chestPainActivity", "chestPainRest", "balanceLoss",
+        "boneJointProblem", "bloodPressureMeds", "otherReason",
+      ] as const;
+      const legacy = (r.answers ?? {}) as Record<string, unknown>;
+      const flat: Record<string, unknown> = {};
+      for (const q of PARQ_QUESTION_IDS) flat[q] = r[q];
+      const merged: Record<string, unknown> = { ...legacy, ...flat };
+      const flagged = PARQ_QUESTION_IDS.filter((q) => merged[q] === "yes");
       if (flagged.length > 0) {
         tags.push("medical-clearance-required");
         hasDisqualifier = true;
