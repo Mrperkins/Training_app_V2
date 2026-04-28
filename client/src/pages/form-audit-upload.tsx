@@ -23,6 +23,10 @@ interface FrameSample {
   hipMin: number | null;
   elbowMin: number | null;
   torso: number | null;
+  // Task #268 — tibia angle from vertical (knee → ankle vs straight
+  // down). Captured here so the server can compute peak-trunk /
+  // peak-tibia / trunk:tibia per rep without re-running pose.
+  tibia: number | null;
 }
 
 function angle(a: any, b: any, c: any): number {
@@ -33,6 +37,17 @@ function angle(a: any, b: any, c: any): number {
   const mBC = Math.hypot(bc.x, bc.y);
   if (!mBA || !mBC) return 180;
   return Math.round((Math.acos(Math.max(-1, Math.min(1, dot / (mBA * mBC)))) * 180) / Math.PI);
+}
+
+// Angle (deg) between segment a→b and a downward-vertical vector.
+// 0° = b is directly below a (perfectly vertical), 90° = horizontal.
+// MediaPipe normalized coords use +y down, so we dot with (0, 1).
+function vertAngle(a: any, b: any): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const mag = Math.hypot(dx, dy);
+  if (!mag) return 0;
+  return Math.round((Math.acos(Math.max(-1, Math.min(1, dy / mag))) * 180) / Math.PI);
 }
 
 export default function FormAuditUpload() {
@@ -189,7 +204,10 @@ export default function FormAuditUpload() {
           const elbowMin = Math.min(angle(lSh, lEl, lWr), angle(rSh, rEl, rWr));
           const midHip = { x: (lHip.x + rHip.x) / 2, y: (lHip.y + rHip.y) / 2 };
           const torso = angle(nose, midHip, { x: midHip.x, y: 1 });
-          samples.push({ t: +t.toFixed(2), kneeMin, hipMin, elbowMin, torso });
+          // Pick whichever shin leans further forward — that's the tibia
+          // angle the coach actually sees in a side-view squat clip.
+          const tibia = Math.max(vertAngle(lKnee, lAnk), vertAngle(rKnee, rAnk));
+          samples.push({ t: +t.toFixed(2), kneeMin, hipMin, elbowMin, torso, tibia });
           kneeMins.push(kneeMin);
           hipMins.push(hipMin);
         }

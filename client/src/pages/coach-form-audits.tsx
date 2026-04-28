@@ -17,6 +17,29 @@ interface ReportShape {
   cues?: string[];
   summary?: string;
   confidence?: number;
+  // Task #268 — pre-filled rules-based coaching note for squat-pattern
+  // lifts. Server places it at cues[0] but also surfaces it here so the
+  // UI can highlight it explicitly.
+  anthropometryNote?: string;
+}
+
+// Task #268 — server-derived per-rep peaks + leverage summary, persisted
+// inside angleSeriesJson.summary so the coach view can render the table
+// without re-running pose detection.
+interface RepBreakdownRow {
+  rep: number;
+  peakTrunk: number | null;
+  peakTibia: number | null;
+  trunkTibiaRatio: number | null;
+}
+interface SquatAuditSummary {
+  repBreakdown?: RepBreakdownRow[];
+  peakTrunk?: number | null;
+  peakTibia?: number | null;
+  meanTrunkTibiaRatio?: number | null;
+  femurTorsoRatio?: number | null;
+  leverageBucket?: "long_femur" | "short_femur" | "balanced" | "unknown";
+  anthropometryNote?: string | null;
 }
 
 interface AuditWithAthlete extends VideoAudit {
@@ -289,6 +312,26 @@ function FormAuditDetail({ id }: { id: number }) {
 
   const report = (audit.coachReportJson ?? audit.reportJson ?? {}) as ReportShape;
 
+  // Task #268 — pull anthropometry-aware analysis off the persisted angle
+  // series. Only present for squat-pattern lifts where the upload included
+  // tibia angles; absent for legacy audits.
+  const squatSummary = (audit.angleSeriesJson as { summary?: SquatAuditSummary } | null)?.summary;
+  const repBreakdown = squatSummary?.repBreakdown ?? [];
+  const anthropometryNote =
+    report.anthropometryNote ?? squatSummary?.anthropometryNote ?? null;
+  const leverageLabel: Record<string, string> = {
+    long_femur: "Long femur",
+    short_femur: "Short femur",
+    balanced: "Balanced",
+    unknown: "Build unknown",
+  };
+  const leverageColor: Record<string, string> = {
+    long_femur: C.amber,
+    short_femur: C.sapphire,
+    balanced: C.emerald,
+    unknown: C.t4,
+  };
+
   return (
     <div className="p-4 pb-24 max-w-lg mx-auto" style={{ background: C.ink, minHeight: "100vh" }}>
       <div className="flex items-center gap-2 mb-3">
@@ -375,6 +418,93 @@ function FormAuditDetail({ id }: { id: number }) {
             <p style={{ color: C.crimson, fontSize: 13, fontWeight: 700 }}>Analysis failed</p>
             <p style={{ color: C.t3, fontSize: 12, marginTop: 4 }}>{audit.failureReason || "Try asking the athlete to re-upload."}</p>
           </div>
+        </div>
+      )}
+
+      {(audit.status === "ready" || audit.status === "sent") && repBreakdown.length > 0 && (
+        <div
+          data-testid="card-squat-anthropometry"
+          style={{
+            ...cardSx,
+            borderLeft: `3px solid ${leverageColor[squatSummary?.leverageBucket ?? "unknown"]}`,
+            marginBottom: 16,
+            padding: 16,
+          }}
+        >
+          <div className="flex items-center gap-2 mb-3">
+            <Activity className="h-3.5 w-3.5" style={{ color: leverageColor[squatSummary?.leverageBucket ?? "unknown"] }} />
+            <Label color={leverageColor[squatSummary?.leverageBucket ?? "unknown"]}>Squat Anthropometry</Label>
+            {squatSummary?.femurTorsoRatio != null && (
+              <span
+                style={{
+                  marginLeft: "auto", fontSize: 9, fontWeight: 700, letterSpacing: 1.5,
+                  color: leverageColor[squatSummary?.leverageBucket ?? "unknown"],
+                  background: tint(leverageColor[squatSummary?.leverageBucket ?? "unknown"], 13),
+                  border: `1px solid ${tint(leverageColor[squatSummary?.leverageBucket ?? "unknown"], 30)}`,
+                  padding: "3px 7px", borderRadius: 4, textTransform: "uppercase",
+                }}
+                data-testid="badge-leverage-bucket"
+              >
+                {leverageLabel[squatSummary?.leverageBucket ?? "unknown"]} · F:T {squatSummary.femurTorsoRatio.toFixed(2)}
+              </span>
+            )}
+          </div>
+
+          {anthropometryNote && (
+            <p
+              data-testid="text-anthropometry-note"
+              style={{
+                color: C.t1, fontSize: 12, lineHeight: 1.5, marginBottom: 12,
+                padding: 10, background: C.ink3, borderRadius: 6,
+                borderLeft: `2px solid ${leverageColor[squatSummary?.leverageBucket ?? "unknown"]}`,
+              }}
+            >
+              {anthropometryNote}
+            </p>
+          )}
+
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", fontSize: 11, color: C.t2, borderCollapse: "collapse" }} data-testid="table-rep-breakdown">
+              <thead>
+                <tr style={{ color: C.t4, textTransform: "uppercase", letterSpacing: 1.2, fontSize: 9 }}>
+                  <th style={{ textAlign: "left", padding: "6px 8px", borderBottom: `1px solid ${C.seam}` }}>Rep</th>
+                  <th style={{ textAlign: "right", padding: "6px 8px", borderBottom: `1px solid ${C.seam}` }}>Peak Trunk</th>
+                  <th style={{ textAlign: "right", padding: "6px 8px", borderBottom: `1px solid ${C.seam}` }}>Peak Tibia</th>
+                  <th style={{ textAlign: "right", padding: "6px 8px", borderBottom: `1px solid ${C.seam}` }}>T:Ti</th>
+                </tr>
+              </thead>
+              <tbody>
+                {repBreakdown.map((r) => (
+                  <tr key={r.rep} data-testid={`row-rep-${r.rep}`}>
+                    <td style={{ padding: "6px 8px", color: C.t3, fontWeight: 700 }}>{r.rep}</td>
+                    <td style={{ padding: "6px 8px", textAlign: "right", fontVariantNumeric: "tabular-nums" }} data-testid={`text-peak-trunk-${r.rep}`}>
+                      {r.peakTrunk != null ? `${r.peakTrunk}°` : "—"}
+                    </td>
+                    <td style={{ padding: "6px 8px", textAlign: "right", fontVariantNumeric: "tabular-nums" }} data-testid={`text-peak-tibia-${r.rep}`}>
+                      {r.peakTibia != null ? `${r.peakTibia}°` : "—"}
+                    </td>
+                    <td style={{ padding: "6px 8px", textAlign: "right", fontVariantNumeric: "tabular-nums" }} data-testid={`text-trunk-tibia-${r.rep}`}>
+                      {r.trunkTibiaRatio != null ? r.trunkTibiaRatio.toFixed(2) : "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {(squatSummary?.peakTrunk != null || squatSummary?.peakTibia != null || squatSummary?.meanTrunkTibiaRatio != null) && (
+            <div
+              style={{
+                marginTop: 10, padding: "8px 10px", background: C.ink3, borderRadius: 6,
+                display: "flex", gap: 12, flexWrap: "wrap", fontSize: 10, color: C.t3,
+              }}
+              data-testid="text-squat-summary"
+            >
+              {squatSummary?.peakTrunk != null && <span>Set peak trunk <b style={{ color: C.t1 }}>{squatSummary.peakTrunk}°</b></span>}
+              {squatSummary?.peakTibia != null && <span>Set peak tibia <b style={{ color: C.t1 }}>{squatSummary.peakTibia}°</b></span>}
+              {squatSummary?.meanTrunkTibiaRatio != null && <span>Mean T:Ti <b style={{ color: C.t1 }}>{squatSummary.meanTrunkTibiaRatio.toFixed(2)}</b></span>}
+            </div>
+          )}
         </div>
       )}
 

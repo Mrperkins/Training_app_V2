@@ -29,6 +29,7 @@ import { z } from "zod";
 import { listModalities, listTests, runTest, buildZones, generateVo2Program } from "./cardio-engine";
 import { simulateCreatineSaturation, buildDailyDosesFromLogs, makeLoadingPlan, getCreatineStatus } from "./creatine-engine";
 import { computeAdaptation, type PathwayKey, PATHWAY_KEYS, CLINICAL_PATHWAY_KEYS, PATHWAYS } from "@shared/pathways";
+import { analyzeSquatAudit, isSquatPatternExercise, type SquatFrameSample } from "@shared/squat-anthropometry";
 import { MUSCLE_GROUPS, MUSCLE_GROUP_KEYS } from "@shared/muscle-groups";
 import {
   ensemble1RM,
@@ -5733,6 +5734,77 @@ Use evidence-based exercise selection. Include compound movements first, then is
 
   // ── Coach-facing rehab endpoints ────────────────────────────────────
 
+  // Task #268 — coach intake for squat-coaching anthropometry. Stored on
+  // the athlete's user_profiles row so the form-audit pipeline can pick
+  // up femur:torso ratio without an extra join. Lengths are in inches.
+  // Sending null clears the value.
+  const anthropometrySchema = z.object({
+    femurLengthIn: z.number().min(8).max(40).nullable().optional(),
+    torsoLengthIn: z.number().min(8).max(40).nullable().optional(),
+    tibiaLengthIn: z.number().min(8).max(40).nullable().optional(),
+  });
+
+  app.get("/api/coach/clients/:clientId/anthropometry", isAuthenticated, async (req, res) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const coachId = await authorizeCoachForClient(req, res, clientId);
+      if (!coachId) return;
+      const profile = await storage.getUserProfile(clientId);
+      const femur = profile?.femurLengthIn ?? null;
+      const torso = profile?.torsoLengthIn ?? null;
+      const tibia = profile?.tibiaLengthIn ?? null;
+      const ratio = femur != null && torso != null && torso > 0
+        ? +(femur / torso).toFixed(2)
+        : null;
+      res.json({
+        femurLengthIn: femur,
+        torsoLengthIn: torso,
+        tibiaLengthIn: tibia,
+        femurTorsoRatio: ratio,
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to load anthropometry" });
+    }
+  });
+
+  app.patch("/api/coach/clients/:clientId/anthropometry", isAuthenticated, async (req, res) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const coachId = await authorizeCoachForClient(req, res, clientId);
+      if (!coachId) return;
+      const parsed = anthropometrySchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      // Mirror the acl-protocol handler: re-spread the existing profile so
+      // upsertUserProfile (which overwrites every column it receives) does
+      // not blank unrelated fields.
+      const existing = await storage.getUserProfile(clientId);
+      const base: InsertUserProfile = existing
+        ? (() => {
+            const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = existing;
+            return { ...rest, userId: clientId };
+          })()
+        : { userId: clientId };
+      const updated = await storage.upsertUserProfile({
+        ...base,
+        ...(parsed.data.femurLengthIn !== undefined ? { femurLengthIn: parsed.data.femurLengthIn } : {}),
+        ...(parsed.data.torsoLengthIn !== undefined ? { torsoLengthIn: parsed.data.torsoLengthIn } : {}),
+        ...(parsed.data.tibiaLengthIn !== undefined ? { tibiaLengthIn: parsed.data.tibiaLengthIn } : {}),
+      });
+      const ratio = updated.femurLengthIn != null && updated.torsoLengthIn != null && updated.torsoLengthIn > 0
+        ? +(updated.femurLengthIn / updated.torsoLengthIn).toFixed(2)
+        : null;
+      res.json({
+        ok: true,
+        femurLengthIn: updated.femurLengthIn ?? null,
+        torsoLengthIn: updated.torsoLengthIn ?? null,
+        tibiaLengthIn: updated.tibiaLengthIn ?? null,
+        femurTorsoRatio: ratio,
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to save anthropometry" });
+    }
+  });
+
   app.patch("/api/coach/clients/:clientId/acl-protocol", isAuthenticated, async (req, res) => {
     try {
       const clientId = String(req.params.clientId);
@@ -6913,13 +6985,34 @@ Use evidence-based exercise selection. Include compound movements first, then is
         }
       }
 
+      // Task #268 — for squat-pattern lifts inject the athlete's
+      // leverage bucket so the single-frame OpenAI prompt also produces
+      // build-specific cues. We can't run per-rep angle analysis from
+      // one frame, so we pass the rules-based framing only (uses the
+      // unknown-anthropometry / no-rep branches in buildCoachingNote
+      // when measurements aren't recorded).
+      let anthropometryFraming = "";
+      if (isSquatPatternExercise(exercise)) {
+        const { computeFemurTorsoRatio, bucketForFemurTorso, buildCoachingNote } =
+          await import("@shared/squat-anthropometry");
+        const ratio = computeFemurTorsoRatio({
+          femurLengthIn: profile?.femurLengthIn ?? null,
+          torsoLengthIn: profile?.torsoLengthIn ?? null,
+        });
+        const bucket = bucketForFemurTorso(ratio);
+        const note = buildCoachingNote({
+          bucket, femurTorsoRatio: ratio, meanTrunk: null, meanTibia: null, meanRatio: null,
+        });
+        anthropometryFraming = `\n\nAthlete leverage context (use this; do NOT issue a generic "knees over toes" warning):\n${note}`;
+      }
+
       const prompt = `You are an expert strength coach analyzing a ${exercise} set of ${reps} reps from a video frame. Provide form feedback in JSON format with exactly these fields:
 - "analysis": A 2-3 sentence overall assessment of the lift technique
 - "score": A number from 1-10 rating the form quality
 - "goodPoints": An array of 1-3 specific things done well
 - "tips": An array of 1-3 specific actionable improvements
 
-Consider: range of motion, bar/body path, joint alignment, tempo control, and muscle engagement.
+Consider: range of motion, bar/body path, joint alignment, tempo control, and muscle engagement.${anthropometryFraming}
 Return ONLY valid JSON, no markdown.`;
 
       const messages: any[] = [{ role: "user", content: [] as any[] }];
@@ -6997,14 +7090,20 @@ Return ONLY valid JSON, no markdown.`;
     angleSeriesJson: z.any(),
   });
 
-  function buildFormAuditPrompt(exercise: string, reps: number | null | undefined, weight: number | null | undefined, angles: any) {
+  function buildFormAuditPrompt(
+    exercise: string,
+    reps: number | null | undefined,
+    weight: number | null | undefined,
+    angles: any,
+    anthropometryNote: string | null,
+  ) {
     const sample = (() => {
       try {
         if (!angles?.frames || !Array.isArray(angles.frames)) return "(no angle samples)";
         const total = angles.frames.length;
         const stride = Math.max(1, Math.floor(total / 8));
         return angles.frames.filter((_: any, i: number) => i % stride === 0).slice(0, 10)
-          .map((f: any, i: number) => `t=${(f.t ?? i).toFixed?.(2) ?? f.t ?? i}s knee=${f.kneeMin ?? "—"}° hip=${f.hipMin ?? "—"}° elbow=${f.elbowMin ?? "—"}° torso=${f.torso ?? "—"}°`)
+          .map((f: any, i: number) => `t=${(f.t ?? i).toFixed?.(2) ?? f.t ?? i}s knee=${f.kneeMin ?? "—"}° hip=${f.hipMin ?? "—"}° elbow=${f.elbowMin ?? "—"}° torso=${f.torso ?? "—"}° tibia=${f.tibia ?? "—"}°`)
           .join("\n");
       } catch { return "(angle parse failed)"; }
     })();
@@ -7012,6 +7111,12 @@ Return ONLY valid JSON, no markdown.`;
     const minKnee = angles?.summary?.minKnee ?? null;
     const minHip = angles?.summary?.minHip ?? null;
     const tempoCadence = angles?.summary?.cadenceSec ?? null;
+    // Task #268 — pass through anthropometric framing for squat-pattern
+    // lifts so the LLM can produce build-specific cues instead of the
+    // generic "knees over toes" warning.
+    const anthroBlock = anthropometryNote
+      ? `\n\nAnthropometric context (use this — do NOT issue a generic "knees over toes" warning):\n${anthropometryNote}`
+      : "";
     return `You are VOLT AI, an elite strength-coaching form analysis engine reviewing a video of a ${exercise} set${reps ? ` (${reps} reps)` : ""}${weight ? ` at ${weight} lb` : ""}.
 
 Joint angle data extracted via MediaPipe Pose:
@@ -7020,7 +7125,7 @@ Joint angle data extracted via MediaPipe Pose:
 - Min hip angle: ${minHip ?? "?"}°
 - Estimated cadence: ${tempoCadence ?? "?"}s/rep
 - Frame samples:
-${sample}
+${sample}${anthroBlock}
 
 Return ONLY valid JSON (no markdown) with this exact shape:
 {
@@ -7046,6 +7151,42 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         return res.status(400).json({ message: "Connect with a coach before submitting a form audit." });
       }
 
+      // Task #268 — derive anthropometry-aware analysis up-front so we can
+      // both inject it into the LLM prompt and persist per-rep peaks +
+      // the rules-based coaching note alongside the raw frames. Only
+      // squat-pattern lifts trigger the analysis; bench / rows / overhead
+      // pressing fall through to the generic flow.
+      const athleteProfile = await storage.getUserProfile(userId);
+      const isSquat = isSquatPatternExercise(parsed.data.exerciseName);
+      const frames = parsed.data.angleSeriesJson?.frames as SquatFrameSample[] | undefined;
+      const squatAnalysis = isSquat
+        ? analyzeSquatAudit(frames ?? null, {
+            femurLengthIn: athleteProfile?.femurLengthIn ?? null,
+            torsoLengthIn: athleteProfile?.torsoLengthIn ?? null,
+            tibiaLengthIn: athleteProfile?.tibiaLengthIn ?? null,
+          })
+        : null;
+
+      // Persist the per-rep breakdown + leverage summary inside the angle
+      // series so the coach review screen can render it without
+      // recomputing — and so historical audits keep their analysis even
+      // if rules change later.
+      const enrichedAngleSeries = parsed.data.angleSeriesJson && squatAnalysis
+        ? {
+            ...parsed.data.angleSeriesJson,
+            summary: {
+              ...(parsed.data.angleSeriesJson.summary ?? {}),
+              repBreakdown: squatAnalysis.reps,
+              peakTrunk: squatAnalysis.peakTrunk,
+              peakTibia: squatAnalysis.peakTibia,
+              meanTrunkTibiaRatio: squatAnalysis.meanTrunkTibiaRatio,
+              femurTorsoRatio: squatAnalysis.femurTorsoRatio,
+              leverageBucket: squatAnalysis.leverageBucket,
+              anthropometryNote: squatAnalysis.coachingNote,
+            },
+          }
+        : parsed.data.angleSeriesJson ?? null;
+
       const audit = await storage.createVideoAudit({
         athleteUserId: userId,
         coachUserId: rel.coachUserId,
@@ -7056,7 +7197,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         athleteNote: parsed.data.athleteNote ?? null,
         status: "analyzing",
         thumbnailDataUrl: parsed.data.thumbnailDataUrl ?? null,
-        angleSeriesJson: parsed.data.angleSeriesJson ?? null,
+        angleSeriesJson: enrichedAngleSeries,
         reportJson: null,
         coachReportJson: null,
         confidence: null,
@@ -7070,7 +7211,8 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
             parsed.data.exerciseName,
             parsed.data.reps,
             parsed.data.weightLb,
-            parsed.data.angleSeriesJson,
+            enrichedAngleSeries,
+            squatAnalysis?.coachingNote ?? null,
           );
           const completion = await anthropic.messages.create({
             model: "claude-sonnet-4-6",
@@ -7092,10 +7234,24 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
           }
           report.cues = Array.isArray(report.cues) ? report.cues.slice(0, 3) : [];
           report.confidence = Math.max(0, Math.min(100, Math.round(Number(report.confidence) || 60)));
+
+          // Task #268 — pre-fill the coach's feedback draft with the
+          // anthropometry-aware note for squat-pattern lifts. We slot it
+          // in at position 0 of `cues` so the generic LLM cues are still
+          // available but the build-specific guidance is what the coach
+          // sends if they hit "Send" without editing.
+          const coachReportJson = squatAnalysis?.coachingNote
+            ? {
+                ...report,
+                cues: [squatAnalysis.coachingNote, ...report.cues].slice(0, 3),
+                anthropometryNote: squatAnalysis.coachingNote,
+              }
+            : report;
+
           await storage.updateVideoAudit(audit.id, {
             status: "ready",
             reportJson: report,
-            coachReportJson: report,
+            coachReportJson,
             confidence: report.confidence,
             readyAt: new Date(),
           });

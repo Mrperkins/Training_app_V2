@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Input } from "@/components/ui/input";
 import { Label as FormLabel } from "@/components/ui/label";
@@ -12,7 +12,7 @@ import {
   ArrowLeft, Dumbbell, Moon, Flame, Heart, BarChart2, Users,
   Plus, Trash2, ClipboardList, CheckCircle2, Check, X, Brain, Sparkles,
   TrendingUp, TrendingDown, Minus, AlertTriangle, Lightbulb, Link2,
-  ChevronDown, ChevronUp, Trophy, Calendar, Pencil, type LucideIcon
+  ChevronDown, ChevronUp, Trophy, Calendar, Pencil, Ruler, type LucideIcon
 } from "lucide-react";
 import { C, Dots, Label, Num, tint } from "@/lib/volt";
 import type { Program, BiomarkerPanel, BiomarkerTier } from "@shared/schema";
@@ -1399,6 +1399,7 @@ export default function CoachClientDetail() {
         <ClientParqClearanceCard clientId={clientId} />
         <ClientParqClearanceHistory clientId={clientId} />
         <ClientBiometricsCard clientId={clientId} />
+        <ClientAnthropometryCard clientId={clientId} />
         <ClientAssessmentsSection clientId={clientId} />
       {/* Task #266: Biomarker Triage card. Coach manually enters Free T,
           cortisol, ferritin, 25(OH)D, hs-CRP and hemoglobin per date. The
@@ -3584,6 +3585,182 @@ function ClientParqClearanceHistory({ clientId }: { clientId: string }) {
             </li>
           ))}
         </ul>
+      </div>
+    </div>
+  );
+}
+
+// Task #268 — squat-coaching anthropometry intake. Coach measures the
+// athlete's femur, torso, and tibia (in inches) and we surface the
+// femur:torso leverage ratio. Those measurements feed the form-audit
+// pipeline so squat reviews get build-aware cues instead of the generic
+// "knees over toes" warning.
+type AnthropometryResponse = {
+  femurLengthIn: number | null;
+  torsoLengthIn: number | null;
+  tibiaLengthIn: number | null;
+  femurTorsoRatio: number | null;
+};
+
+function ClientAnthropometryCard({ clientId }: { clientId: string }) {
+  const { toast } = useToast();
+  const { data, isLoading } = useQuery<AnthropometryResponse>({
+    queryKey: ["/api/coach/clients", clientId, "anthropometry"],
+    queryFn: async () => {
+      const res = await fetch(`/api/coach/clients/${clientId}/anthropometry`, { credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+  });
+
+  const [femur, setFemur] = useState<string>("");
+  const [torso, setTorso] = useState<string>("");
+  const [tibia, setTibia] = useState<string>("");
+  const [editing, setEditing] = useState(false);
+
+  // Keep the inputs in sync with the latest server values when not
+  // editing — refetch shouldn't clobber the coach's in-flight typing.
+  useEffect(() => {
+    if (editing || !data) return;
+    setFemur(data.femurLengthIn != null ? String(data.femurLengthIn) : "");
+    setTorso(data.torsoLengthIn != null ? String(data.torsoLengthIn) : "");
+    setTibia(data.tibiaLengthIn != null ? String(data.tibiaLengthIn) : "");
+  }, [editing, data]);
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      const parseNum = (s: string) => {
+        const trimmed = s.trim();
+        if (!trimmed) return null;
+        const n = Number(trimmed);
+        return Number.isFinite(n) ? n : null;
+      };
+      return apiRequest("PATCH", `/api/coach/clients/${clientId}/anthropometry`, {
+        femurLengthIn: parseNum(femur),
+        torsoLengthIn: parseNum(torso),
+        tibiaLengthIn: parseNum(tibia),
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/clients", clientId, "anthropometry"] });
+      setEditing(false);
+      toast({ title: "Anthropometry saved", description: "Squat audits will use these measurements going forward." });
+    },
+    onError: (err: any) => {
+      toast({ title: "Couldn't save", description: err?.message || "Try again.", variant: "destructive" });
+    },
+  });
+
+  // Pre-compute the leverage bucket so we can echo back what the form-audit
+  // engine will say. Mirrors `bucketForFemurTorso` thresholds in
+  // shared/squat-anthropometry.ts.
+  const ratio = data?.femurTorsoRatio ?? null;
+  const bucketLabel = ratio == null
+    ? "—"
+    : ratio >= 1.10 ? "Long femur"
+    : ratio <= 0.95 ? "Short femur"
+    : "Balanced";
+  const bucketColor = ratio == null
+    ? C.t4
+    : ratio >= 1.10 ? C.amber
+    : ratio <= 0.95 ? C.sapphire
+    : C.emerald;
+
+  return (
+    <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }} data-testid="card-anthropometry">
+      <div className="p-4">
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-1.5">
+            <Ruler className="h-3.5 w-3.5" style={{ color: C.sapphire }} />
+            <h4 className="text-xs font-bold uppercase tracking-wider">Squat Anthropometry</h4>
+          </div>
+          {ratio != null && (
+            <span
+              className="text-[10px] font-bold uppercase tracking-wider tabular-nums"
+              style={{ color: bucketColor }}
+              data-testid="text-leverage-bucket"
+            >
+              {bucketLabel} · {ratio.toFixed(2)}
+            </span>
+          )}
+        </div>
+
+        {isLoading ? (
+          <div className="text-xs text-[var(--t4)] inline-flex items-center gap-2"><Dots /> Loading…</div>
+        ) : (
+          <>
+            <p className="text-[11px] text-[var(--t4)] mb-3">
+              Measure femur (greater trochanter → lateral knee), torso (greater
+              trochanter → acromion, sitting), and tibia (lateral knee → lateral
+              malleolus). Femur ÷ torso drives squat-cue selection.
+            </p>
+            <div className="grid grid-cols-3 gap-2 mb-3">
+              <div>
+                <FormLabel className="text-[10px] uppercase tracking-wider text-[var(--t4)]">Femur (in)</FormLabel>
+                <Input
+                  type="number"
+                  step="0.25"
+                  min="8"
+                  max="40"
+                  value={femur}
+                  onFocus={() => setEditing(true)}
+                  onChange={(e) => { setEditing(true); setFemur(e.target.value); }}
+                  data-testid="input-femur-length"
+                />
+              </div>
+              <div>
+                <FormLabel className="text-[10px] uppercase tracking-wider text-[var(--t4)]">Torso (in)</FormLabel>
+                <Input
+                  type="number"
+                  step="0.25"
+                  min="8"
+                  max="40"
+                  value={torso}
+                  onFocus={() => setEditing(true)}
+                  onChange={(e) => { setEditing(true); setTorso(e.target.value); }}
+                  data-testid="input-torso-length"
+                />
+              </div>
+              <div>
+                <FormLabel className="text-[10px] uppercase tracking-wider text-[var(--t4)]">Tibia (in)</FormLabel>
+                <Input
+                  type="number"
+                  step="0.25"
+                  min="8"
+                  max="40"
+                  value={tibia}
+                  onFocus={() => setEditing(true)}
+                  onChange={(e) => { setEditing(true); setTibia(e.target.value); }}
+                  data-testid="input-tibia-length"
+                />
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <VoltBtn
+                onClick={() => saveMutation.mutate()}
+                disabled={saveMutation.isPending}
+                style={{ padding: "6px 14px", fontSize: 11 }}
+                data-testid="button-save-anthropometry"
+              >
+                {saveMutation.isPending ? "Saving…" : "Save measurements"}
+              </VoltBtn>
+              {editing && (
+                <GhostBtn
+                  onClick={() => {
+                    setEditing(false);
+                    setFemur(data?.femurLengthIn != null ? String(data.femurLengthIn) : "");
+                    setTorso(data?.torsoLengthIn != null ? String(data.torsoLengthIn) : "");
+                    setTibia(data?.tibiaLengthIn != null ? String(data.tibiaLengthIn) : "");
+                  }}
+                  style={{ padding: "6px 12px", fontSize: 11 }}
+                  data-testid="button-cancel-anthropometry"
+                >
+                  Cancel
+                </GhostBtn>
+              )}
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

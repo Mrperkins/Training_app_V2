@@ -313,6 +313,21 @@ export const userProfiles = pgTable("user_profiles", {
   // dra_phase_records for the audit trail. Null when not enrolled.
   draPhase: integer("dra_phase"),
   draPhaseUpdatedAt: timestamp("dra_phase_updated_at"),
+  // Task #268 — Anthropometry for squat-form coaching. Coach-entered
+  // segment lengths (inches, hip-to-knee femur, sternum-to-hip torso,
+  // knee-to-ankle tibia). Drives the femur:torso ratio used by the
+  // rules-based coaching note that replaces the generic
+  // "knees over toes" warning on squat form audits.
+  //
+  // The femur:torso ratio is intentionally NOT persisted as a column —
+  // it is always derived from these three lengths via
+  // `computeFemurTorsoRatio()` in `shared/squat-anthropometry.ts`.
+  // Storing both inputs and the derived ratio would create a drift
+  // hazard (one updated without the other), so callers compute it on
+  // read instead.
+  femurLengthIn: real("femur_length_in"),
+  torsoLengthIn: real("torso_length_in"),
+  tibiaLengthIn: real("tibia_length_in"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
