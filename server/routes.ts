@@ -685,6 +685,76 @@ export async function registerRoutes(
     res.json(data);
   });
 
+  // Pathway compatibility summary for the program library. Returns one
+  // entry per program containing the list of conflicting exercises (with
+  // the matched contraindication phrase) for the *caller's* active
+  // pathway. Athletes without a clinical pathway get an empty object so
+  // the client can keep the badge UI hidden. Registered before
+  // /api/programs/:id so Express doesn't mistake "pathway-compatibility"
+  // for an :id param.
+  app.get("/api/programs/pathway-compatibility", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const profile = await storage.getUserProfile(userId);
+    const pathway = (profile?.pathway || null) as PathwayKey | null;
+
+    type ProgramSummary = {
+      programId: number;
+      totalExercises: number;
+      conflicts: Array<{ exerciseId: number; exerciseName: string; phrase: string }>;
+    };
+    const summaries: Record<number, ProgramSummary> = {};
+
+    // Empty body for athletes with no pathway or a pathway with no
+    // contraindications (fatLoss/hypertrophy/recomp/wedding) — no badge
+    // or filter to render. Cheap early return saves the join.
+    if (!pathway || PATHWAYS[pathway]?.contraindications.length === 0) {
+      return res.json({ pathway, programs: summaries });
+    }
+
+    // Seed every program with an empty summary first so callers always
+    // get a deterministic entry per program. Without this, a program
+    // that has no joined screening rows (zero exercises, or all rows
+    // pointing to deleted exercises) would silently disappear from the
+    // map and the card would render no badge at all — which the task
+    // spec explicitly requires for every clinical-pathway athlete.
+    const allPrograms = await storage.getPrograms();
+    for (const p of allPrograms) {
+      summaries[p.id] = { programId: p.id, totalExercises: 0, conflicts: [] };
+    }
+
+    const { exerciseConflictsWithPathway } = await import("@shared/pathways");
+    const rows = await storage.getProgramExerciseScreeningRows();
+    // Track unique (program, exercise) pairs so an exercise that appears
+    // on multiple workout days within the same program (e.g. squats on
+    // both leg days of an upper/lower split) only counts once.
+    const seen = new Set<string>();
+    for (const row of rows) {
+      const summary = summaries[row.programId] ??= {
+        programId: row.programId,
+        totalExercises: 0,
+        conflicts: [],
+      };
+      const key = `${row.programId}:${row.exerciseId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      summary.totalExercises += 1;
+      const phrase = exerciseConflictsWithPathway(pathway, {
+        name: row.name,
+        muscleGroup: row.muscleGroup,
+        description: row.description,
+        contraindicatedFor: row.contraindicatedFor,
+      });
+      if (phrase) {
+        summary.conflicts.push({
+          exerciseId: row.exerciseId,
+          exerciseName: row.name,
+          phrase,
+        });
+      }
+    }
+    res.json({ pathway, programs: summaries });
+  });
+
   app.get("/api/programs/:id", async (req, res) => {
     const program = await storage.getProgram(Number(req.params.id));
     if (!program) return res.status(404).json({ message: "Program not found" });

@@ -117,6 +117,18 @@ export interface IStorage {
 
   getProgramExercises(programWorkoutId: number): Promise<ProgramExercise[]>;
   createProgramExercise(exercise: InsertProgramExercise): Promise<ProgramExercise>;
+  // Bulk join used by /api/programs/pathway-compatibility — one row per
+  // (program, exercise) tuple across the entire library so the pathway
+  // screen can run in a single round-trip instead of N+1 queries per
+  // program → workouts → exercises.
+  getProgramExerciseScreeningRows(): Promise<Array<{
+    programId: number;
+    exerciseId: number;
+    name: string;
+    muscleGroup: string;
+    description: string | null;
+    contraindicatedFor: string[] | null;
+  }>>;
 
   getActiveUserProgram(userId: string): Promise<UserProgram | undefined>;
   getUserPrograms(userId: string): Promise<UserProgram[]>;
@@ -692,6 +704,32 @@ export class DatabaseStorage implements IStorage {
 
   async getProgramExercises(programWorkoutId: number): Promise<ProgramExercise[]> {
     return db.select().from(programExercises).where(eq(programExercises.programWorkoutId, programWorkoutId));
+  }
+
+  async getProgramExerciseScreeningRows(): Promise<Array<{
+    programId: number;
+    exerciseId: number;
+    name: string;
+    muscleGroup: string;
+    description: string | null;
+    contraindicatedFor: string[] | null;
+  }>> {
+    // Single round-trip join across the three program tables → exercises
+    // for the pathway-screening endpoint. Returns the minimal columns
+    // required by `exerciseConflictsWithPathway` to keep payload tight.
+    const rows = await db
+      .select({
+        programId: programWorkouts.programId,
+        exerciseId: exercises.id,
+        name: exercises.name,
+        muscleGroup: exercises.muscleGroup,
+        description: exercises.description,
+        contraindicatedFor: exercises.contraindicatedFor,
+      })
+      .from(programExercises)
+      .innerJoin(programWorkouts, eq(programWorkouts.id, programExercises.programWorkoutId))
+      .innerJoin(exercises, eq(exercises.id, programExercises.exerciseId));
+    return rows;
   }
 
   async createProgramExercise(exercise: InsertProgramExercise): Promise<ProgramExercise> {

@@ -7,6 +7,23 @@ import { C, Ic, tint } from "@/lib/volt";
 import type { Program, UserProgram, UserProfile, WorkoutLog } from "@shared/schema";
 import { PATHWAYS, type PathwayKey, pathwayMatchesText } from "@shared/pathways";
 
+// ─── Pathway compatibility (server-side screen) ─────────────────────────
+// One row per program for the caller's active pathway. `conflicts` lists
+// every distinct exercise in the program that `exerciseConflictsWithPathway`
+// flagged, with the matched contraindication phrase so the expand panel
+// can show *why* each lift is restricted.
+interface PathwayCompatibilityResponse {
+  pathway: PathwayKey | null;
+  programs: Record<
+    string,
+    {
+      programId: number;
+      totalExercises: number;
+      conflicts: Array<{ exerciseId: number; exerciseName: string; phrase: string }>;
+    }
+  >;
+}
+
 import programPowerbuilding from "../assets/images/program-powerbuilding.webp";
 import programFullbody from "../assets/images/program-fullbody.webp";
 import programUpperlower from "../assets/images/program-upperlower.webp";
@@ -535,6 +552,24 @@ export default function Programs() {
   const userPathway = (userProfile?.pathway || null) as PathwayKey | null;
   const userPathwayDef = userPathway ? PATHWAYS[userPathway] : null;
   const isClinicalPathway = userPathwayDef?.clinical === true;
+
+  // Real per-program pathway compatibility — only fetched when the athlete
+  // is on a clinical pathway (server returns an empty body otherwise so
+  // gating client-side keeps general users' bundle unchanged in practice
+  // and avoids a wasted round-trip).
+  const { data: pathwayCompat } = useQuery<PathwayCompatibilityResponse>({
+    queryKey: ["/api/programs/pathway-compatibility"],
+    enabled: isClinicalPathway,
+  });
+
+  // Filter toggle: hide programs with any restricted move. Only meaningful
+  // when the user is on a clinical pathway and the screen has loaded.
+  const [pathwaySafeOnly, setPathwaySafeOnly] = useState(false);
+  // Per-card expanded state for the conflict-reasons panel. Map of
+  // program id → bool. Independent of the program-detail navigation
+  // because tapping the badge should reveal *why* without leaving the
+  // library.
+  const [expandedConflicts, setExpandedConflicts] = useState<Record<number, boolean>>({});
 
   const { data: activeLogs } = useQuery<WorkoutLog[]>({
     queryKey: ["/api/user-programs", activeProgram?.id, "workout-logs"],
@@ -1281,16 +1316,83 @@ export default function Programs() {
                 {programs?.length ?? 0} programs
               </div>
             </div>
+
+            {/* Pathway-safe filter — only shown for clinical pathways
+                once the screen has loaded (otherwise we'd be hiding
+                programs before knowing their conflict counts). */}
+            {isClinicalPathway && userPathwayDef && pathwayCompat && (
+              <div
+                data-testid="row-pathway-filter"
+                style={{
+                  marginBottom: 10,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 10,
+                  flexWrap: "wrap",
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setPathwaySafeOnly(v => !v)}
+                  data-testid="toggle-pathway-safe-only"
+                  aria-pressed={pathwaySafeOnly}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    background: pathwaySafeOnly ? userPathwayDef.color : "transparent",
+                    color: pathwaySafeOnly ? "#000" : userPathwayDef.color,
+                    border: `1px solid ${pathwaySafeOnly ? userPathwayDef.color : tint(userPathwayDef.color, 35)}`,
+                    borderRadius: 999,
+                    padding: "6px 12px",
+                    fontFamily: D.sans,
+                    fontSize: 10,
+                    fontWeight: 800,
+                    letterSpacing: 1,
+                    textTransform: "uppercase",
+                    cursor: "pointer",
+                  }}
+                >
+                  <Ic n="check" sz={11} col={pathwaySafeOnly ? "#000" : userPathwayDef.color} />
+                  Pathway-safe only
+                </button>
+                {pathwaySafeOnly && (
+                  <span
+                    data-testid="text-pathway-filter-active"
+                    style={{
+                      fontSize: 10,
+                      color: D.muted,
+                      fontFamily: D.sans,
+                      letterSpacing: 0.4,
+                    }}
+                  >
+                    Showing programs with no restricted moves
+                  </span>
+                )}
+              </div>
+            )}
+
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               {(() => {
                 // Sort: programs whose type has affinity for the user's
                 // pathway come first, the rest preserve catalog order.
-                const list = (programs || []).slice();
+                // Then optionally drop programs with any pathway conflict
+                // when the safe-only filter is active.
+                let list = (programs || []).slice();
                 if (userPathway) {
                   list.sort((a, b) => {
                     const am = programMatchesPathway(a, userPathway) ? 0 : 1;
                     const bm = programMatchesPathway(b, userPathway) ? 0 : 1;
                     return am - bm;
+                  });
+                }
+                if (pathwaySafeOnly && pathwayCompat) {
+                  list = list.filter(p => {
+                    const summary = pathwayCompat.programs[String(p.id)];
+                    // Programs with no screen data are conservatively
+                    // hidden — better to under-show than expose a program
+                    // we couldn't verify.
+                    return summary && summary.conflicts.length === 0;
                   });
                 }
                 return list;
@@ -1303,17 +1405,23 @@ export default function Programs() {
                 const accent = isActive ? D.volt : PROGRAM_ACCENT[program.type] || D.volt;
                 // Pathway awareness:
                 //  - matchesPathway → program type has affinity for the user's pathway
-                //  - clinicalConflict → for clinical pathways, the program's name/description
-                //    contains a contraindicated movement keyword (word-aware match against
-                //    PATHWAYS[pathway].contraindications via pathwayMatchesText).
+                //  - compatSummary → real per-exercise screen for this program (only
+                //    present on clinical pathways once the compatibility query resolves).
+                //  - clinicalConflict → true when the screen found ≥1 restricted exercise.
+                //    Falls back to the legacy name/description heuristic only while the
+                //    screen is still loading so the UI doesn't flash a misleading "safe".
                 const matchesPathway = programMatchesPathway(program, userPathway);
-                const clinicalConflict =
-                  !matchesPathway &&
-                  !!userPathwayDef?.clinical &&
-                  pathwayMatchesText(
-                    userPathway,
-                    `${program.name} ${program.description ?? ""}`,
-                  );
+                const compatSummary = pathwayCompat?.programs[String(program.id)] ?? null;
+                const clinicalConflict = isClinicalPathway
+                  ? compatSummary
+                    ? compatSummary.conflicts.length > 0
+                    : pathwayMatchesText(
+                        userPathway,
+                        `${program.name} ${program.description ?? ""}`,
+                      )
+                  : false;
+                const conflictCount = compatSummary?.conflicts.length ?? 0;
+                const isExpanded = !!expandedConflicts[program.id];
 
                 return (
                   <ProgCard
@@ -1413,6 +1521,73 @@ export default function Programs() {
                             <Ic n="check" sz={9} col="#000" />
                             Matches your pathway
                           </div>
+                        )}
+                        {/* Real per-exercise pathway screen result.
+                            Only renders for clinical pathways once the
+                            screen has resolved. The badge is itself a
+                            tap target — pressing it toggles the reason
+                            panel below the card without navigating away
+                            from the library. */}
+                        {isClinicalPathway && userPathwayDef && compatSummary && (
+                          conflictCount === 0 ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setExpandedConflicts(prev => ({ ...prev, [program.id]: !prev[program.id] }));
+                              }}
+                              data-testid={`pill-pathway-safe-${program.id}`}
+                              aria-expanded={isExpanded}
+                              style={{
+                                background: D.green,
+                                color: "#000",
+                                fontSize: 9,
+                                fontWeight: 800,
+                                letterSpacing: 1.2,
+                                textTransform: "uppercase",
+                                padding: "3px 8px",
+                                borderRadius: 4,
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 4,
+                                border: "none",
+                                cursor: "pointer",
+                                fontFamily: D.sans,
+                              }}
+                            >
+                              <Ic n="check" sz={9} col="#000" />
+                              Pathway-safe
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setExpandedConflicts(prev => ({ ...prev, [program.id]: !prev[program.id] }));
+                              }}
+                              data-testid={`pill-pathway-restricted-${program.id}`}
+                              aria-expanded={isExpanded}
+                              style={{
+                                background: userPathwayDef.color,
+                                color: "#000",
+                                fontSize: 9,
+                                fontWeight: 800,
+                                letterSpacing: 1.2,
+                                textTransform: "uppercase",
+                                padding: "3px 8px",
+                                borderRadius: 4,
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 4,
+                                border: "none",
+                                cursor: "pointer",
+                                fontFamily: D.sans,
+                              }}
+                            >
+                              <Ic n="close" sz={9} col="#000" />
+                              {conflictCount} restricted move{conflictCount === 1 ? "" : "s"}
+                            </button>
+                          )
                         )}
                       </div>
                       <div
@@ -1515,7 +1690,11 @@ export default function Programs() {
                         {isActive ? "In progress →" : "Start →"}
                       </span>
                     </div>
-                    {clinicalConflict && userPathwayDef && (
+                    {/* Heuristic-only warning (used when the screen
+                        hasn't loaded for this clinical pathway yet).
+                        Once compatSummary is present the badge above
+                        carries the same signal more accurately. */}
+                    {clinicalConflict && userPathwayDef && !compatSummary && (
                       <div
                         data-testid={`caption-pathway-warning-${program.id}`}
                         style={{
@@ -1533,6 +1712,103 @@ export default function Programs() {
                       >
                         <Ic n="activity" sz={11} col={userPathwayDef.color} />
                         Not recommended for {userPathwayDef.label}
+                      </div>
+                    )}
+
+                    {/* Tap-to-expand reason panel. Lists every conflicting
+                        exercise with the matching pathway rule (e.g.
+                        "Back Squat — heavy axial loading"). For the
+                        pathway-safe path the panel acknowledges the
+                        clean screen so tapping the badge isn't a no-op. */}
+                    {isClinicalPathway && userPathwayDef && compatSummary && isExpanded && (
+                      <div
+                        data-testid={`panel-pathway-conflicts-${program.id}`}
+                        onClick={(e) => e.stopPropagation()}
+                        style={{
+                          padding: "12px 14px",
+                          borderTop: `1px solid ${D.border}`,
+                          background: tint(D.bg, 30),
+                          fontFamily: D.sans,
+                        }}
+                      >
+                        {conflictCount === 0 ? (
+                          <div
+                            data-testid={`text-pathway-clean-${program.id}`}
+                            style={{
+                              fontSize: 11,
+                              color: D.soft,
+                              lineHeight: 1.4,
+                            }}
+                          >
+                            All {compatSummary.totalExercises} exercises in this program were screened against
+                            the {userPathwayDef.label.toLowerCase()} pathway and none flagged as restricted.
+                          </div>
+                        ) : (
+                          <>
+                            <div
+                              style={{
+                                fontSize: 9,
+                                fontWeight: 800,
+                                letterSpacing: 1.4,
+                                textTransform: "uppercase",
+                                color: userPathwayDef.color,
+                                marginBottom: 8,
+                              }}
+                            >
+                              Restricted for {userPathwayDef.label}
+                            </div>
+                            <ul
+                              style={{
+                                listStyle: "none",
+                                padding: 0,
+                                margin: 0,
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: 6,
+                              }}
+                            >
+                              {compatSummary.conflicts.map(c => (
+                                <li
+                                  key={c.exerciseId}
+                                  data-testid={`item-pathway-conflict-${program.id}-${c.exerciseId}`}
+                                  style={{
+                                    display: "flex",
+                                    alignItems: "flex-start",
+                                    gap: 8,
+                                    fontSize: 11.5,
+                                    color: D.off,
+                                    lineHeight: 1.35,
+                                  }}
+                                >
+                                  <span
+                                    style={{
+                                      marginTop: 5,
+                                      width: 5,
+                                      height: 5,
+                                      borderRadius: "50%",
+                                      background: userPathwayDef.color,
+                                      flexShrink: 0,
+                                    }}
+                                  />
+                                  <span>
+                                    <span style={{ color: D.white, fontWeight: 600 }}>{c.exerciseName}</span>
+                                    <span style={{ color: D.muted }}> — {c.phrase}</span>
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                            <div
+                              style={{
+                                marginTop: 10,
+                                fontSize: 10,
+                                color: D.muted,
+                                lineHeight: 1.4,
+                              }}
+                            >
+                              Generate a custom plan from the AI Builder to swap these moves for pathway-appropriate alternatives.
+                            </div>
+                          </>
+                        )}
                       </div>
                     )}
                   </ProgCard>
