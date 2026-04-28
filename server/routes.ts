@@ -1559,12 +1559,20 @@ export async function registerRoutes(
       if (action !== "snooze" && action !== "resolve") {
         return res.status(400).json({ message: "action must be 'snooze' or 'resolve'" });
       }
+      let snoozeHours = 24;
+      if (action === "snooze" && req.body?.hours !== undefined) {
+        const h = Number(req.body.hours);
+        if (!Number.isInteger(h) || h < 1 || h > 168) {
+          return res.status(400).json({ message: "hours must be an integer between 1 and 168" });
+        }
+        snoozeHours = h;
+      }
       try {
         const updated =
           action === "snooze"
             ? await storage.bulkUpdateCoachAlerts(coachId, ids, {
                 type: "snooze",
-                until: new Date(Date.now() + (Number(req.body?.hours) || 24) * 60 * 60 * 1000),
+                until: new Date(Date.now() + snoozeHours * 60 * 60 * 1000),
               })
             : await storage.bulkUpdateCoachAlerts(coachId, ids, {
                 type: "resolve",
