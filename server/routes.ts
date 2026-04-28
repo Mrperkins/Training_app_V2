@@ -5487,6 +5487,17 @@ Use evidence-based exercise selection. Include compound movements first, then is
       const parsed = painCheckinSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
 
+      // Task #269 — Pathway guard, mirrors `/api/rehab/in-session-pain`.
+      // The 24h NPRS prompt is only rendered for athletes on the Rehab
+      // pathway, but a direct API caller (or a user who switched off
+      // the pathway between the prompt rendering and submitting) would
+      // otherwise persist an orphan check-in that bypasses the
+      // traffic-light queueing flow this endpoint owns.
+      const profile = await storage.getUserProfile(userId);
+      if (profile?.pathway !== "rehab") {
+        return res.status(409).json({ message: "Pain check-ins are only available on the Rehab pathway." });
+      }
+
       // Ownership check: if the athlete is anchoring this check-in to a
       // specific workout log, that log must belong to them. Without this,
       // any authenticated user could write a check-in tagged with another
