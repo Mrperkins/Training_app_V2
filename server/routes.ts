@@ -5874,6 +5874,18 @@ Use evidence-based exercise selection. Include compound movements first, then is
       const fromPhase = profile?.draPhase ?? null;
       const { evaluateDraPromotion, getDraPhase } = await import("./rehab-progression");
 
+      // Task #269 — Pathway guard. The DRA tracker only makes sense for
+      // athletes on the postpartum-DRA sub-pathway. The UI hides the
+      // tracker for any other pathway, but a coach who calls this route
+      // directly (or whose client got switched off the pathway between
+      // page-load and submit) should be rejected so we don't leave
+      // orphan phase numbers / audit rows on a non-DRA athlete.
+      if (profile?.rehabPathway !== "postpartum-dra") {
+        return res.status(409).json({
+          message: "Athlete is not on the postpartum-DRA pathway. Switch their sub-pathway first.",
+        });
+      }
+
       // Promotion guard: must move strictly up by exactly one phase AND
       // pass the criteria checklist. Other actions (set / regress) skip
       // the checklist but still validate the bounds.
