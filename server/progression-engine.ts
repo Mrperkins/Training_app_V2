@@ -254,7 +254,11 @@ export async function evaluateClient(coachUserId: string, clientUserId: string):
     //     so the athlete decompresses cleanly.
     if (weddingBlockOnce) {
       const wp = weddingBlockOnce;
-      const cutSets = Math.max(2, Math.round(targetSets * wp.volumeMultiplier));
+      // Lower bound is 1, not 2: a target of 2 sets at 0.5× should
+      // produce 1, not be silently floored at 2 — that would negate
+      // the cut on low-set lifts and create cross-surface inconsistency
+      // with the workout-screen clamp (which floors at 1).
+      const cutSets = Math.max(1, Math.round(targetSets * wp.volumeMultiplier));
       if (wp.block === "Realization") {
         decision.type = "maintain";
         decision.proposedSets = cutSets;
