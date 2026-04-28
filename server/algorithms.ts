@@ -1308,9 +1308,22 @@ export function postpartumNutrition(input: PostpartumNutritionInput): Postpartum
   const remaining = Math.max(0, calories - proteinG * 4 - fatG * 9);
   const carbsG = Math.round(remaining / 4);
 
-  const stageLabel = lactationStage === "exclusive" ? "Exclusively breastfeeding" :
-                      lactationStage === "partial"   ? "Partial / mixed feeding" :
-                      "Weaning / not lactating";
+  // Prefer the new isBf+months-derived label so the header agrees with
+  // adj.note. Only fall back to the legacy LactationStage label when no
+  // new capture is present (older profiles that pre-date task #279).
+  const monthsLabel = monthsPp != null ? `${monthsPp} mo postpartum` : "delivery date not set";
+  const newLabel =
+    isBf && monthsPp != null && monthsPp < 6 ? `Breastfeeding (early, ${monthsLabel})` :
+    isBf && monthsPp != null && monthsPp < 12 ? `Breastfeeding (later, ${monthsLabel})` :
+    isBf ? `Breastfeeding (${monthsLabel})` :
+    `Not breastfeeding (${monthsLabel})`;
+  const legacyLabel =
+    lactationStage === "exclusive" ? "Exclusively breastfeeding" :
+    lactationStage === "partial"   ? "Partial / mixed feeding" :
+    "Weaning / not lactating";
+  const stageLabel = (input.isBreastfeeding != null || input.monthsPostpartum != null)
+    ? newLabel
+    : legacyLabel;
   const notes = `${stageLabel}. ${adj.note} Floor = BMR × 1.4 (${floorCalories} kcal). Fat floor 1.0 g/kg to support hormonal recovery. Do not drop below the floor — postpartum dieting impairs milk supply and recovery.`;
 
   return {

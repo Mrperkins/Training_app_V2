@@ -4921,6 +4921,22 @@ Use evidence-based exercise selection. Include compound movements first, then is
     try {
       const userId = getUserId(req);
       const profile = await storage.getUserProfile(userId);
+      // Pathway gate — the lock-state explainer should only ever surface
+      // for athletes actively on the postpartum pathway. Without this a
+      // pathway switch could leave a stale postpartumStartDate on the
+      // profile and the dashboard would show a misleading "core block"
+      // banner even though /api/set-logs no longer enforces it.
+      if (profile?.pathway !== "postpartum") {
+        return res.json({
+          weeksPostpartum: null,
+          locked: false,
+          allowedDrills: [],
+          explainer: "",
+          monthsPostpartum: null,
+          postpartumStartDate: null,
+          isBreastfeeding: null,
+        });
+      }
       const weeks = weeksPostpartum(profile?.postpartumStartDate ?? null);
       const months = monthsPostpartum(profile?.postpartumStartDate ?? null);
       const state = coreBlockLockState(weeks);
