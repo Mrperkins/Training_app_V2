@@ -168,6 +168,19 @@ export default function Dashboard() {
   const aclGateQ = useQuery<AclGateResp>({
     queryKey: ["/api/rehab/acl-gate"],
   });
+  // Task #269 — Postpartum DRA athlete view. The endpoint short-circuits
+  // and returns `enrolled: false` for non-DRA pathways, so this query
+  // costs ~nothing for the 95% of athletes who aren't postpartum.
+  const draPhaseAthleteQ = useQuery<{
+    enrolled: boolean;
+    draPhase: number | null;
+    label: string | null;
+    entryGoal: string | null;
+    allowedFamilies: string[];
+    avoidFamilies: string[];
+  }>({
+    queryKey: ["/api/rehab/dra-phase"],
+  });
   const [painLevelInput, setPainLevelInput] = useState<number>(0);
   const [painDuringInput, setPainDuringInput] = useState<boolean>(false);
   const submitPain = useMutation({
@@ -978,9 +991,11 @@ export default function Dashboard() {
         {(() => {
           const decision = rehabDecisionQ.data;
           const gate = aclGateQ.data?.gate;
+          const dra = draPhaseAthleteQ.data;
           const isRehab = decision?.isRehab;
           const aclEnabled = !!gate?.enabled;
-          if (!isRehab && !aclEnabled) return null;
+          const draEnrolled = !!dra?.enrolled;
+          if (!isRehab && !aclEnabled && !draEnrolled) return null;
 
           const cardBase = {
             margin: "12px 20px 0",
@@ -1082,6 +1097,41 @@ export default function Dashboard() {
                   </div>
                 );
               })()}
+
+              {/* Task #269 — Postpartum DRA athlete card. Shows the
+                  current phase, an entry-level "what we're working on"
+                  goal, and the do/don't movement-family lists so the
+                  athlete knows what to look for in their plan today. */}
+              {draEnrolled && (
+                <div data-testid="card-dra-phase" style={{ ...cardBase, borderLeft: `2px solid ${V.volt}` }}>
+                  <div style={{ ...labelStyle, color: V.volt }}>
+                    Postpartum DRA · {dra?.label ?? `Phase ${dra?.draPhase ?? "—"}`}
+                  </div>
+                  {dra?.entryGoal && (
+                    <div data-testid="text-dra-entry-goal" style={{ color: V.white, fontSize: 13, marginTop: 6, lineHeight: 1.5 }}>
+                      {dra.entryGoal}
+                    </div>
+                  )}
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginTop: 10 }}>
+                    <div data-testid="dra-allowed-families">
+                      <div style={{ ...labelStyle, fontSize: 9, color: V.green }}>Do</div>
+                      <ul style={{ marginTop: 4, paddingLeft: 16, color: "#ddd", fontSize: 12, lineHeight: 1.5 }}>
+                        {(dra?.allowedFamilies ?? []).map((f, i) => (
+                          <li key={i} data-testid={`text-dra-allowed-${i}`}>{f}</li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div data-testid="dra-avoid-families">
+                      <div style={{ ...labelStyle, fontSize: 9, color: V.orange }}>Avoid</div>
+                      <ul style={{ marginTop: 4, paddingLeft: 16, color: "#ddd", fontSize: 12, lineHeight: 1.5 }}>
+                        {(dra?.avoidFamilies ?? []).map((f, i) => (
+                          <li key={i} data-testid={`text-dra-avoid-${i}`}>{f}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* ACL Return-to-Sport unlock checklist — only when the
                   athlete is on ACL protocol AND the gate is not yet met. */}

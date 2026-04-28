@@ -376,6 +376,42 @@ export async function registerRoutes(
     console.error("[migration] user_profiles.acl_protocol ensure FAILED:", msg);
   }
 
+  // Task #269: rehab pathway sub-type + DRA phase tracker columns / table.
+  // All idempotent.
+  try {
+    await db.execute(sql`
+      ALTER TABLE user_profiles
+        ADD COLUMN IF NOT EXISTS rehab_pathway text,
+        ADD COLUMN IF NOT EXISTS dra_phase integer,
+        ADD COLUMN IF NOT EXISTS dra_phase_updated_at timestamp
+    `);
+    await db.execute(sql`
+      ALTER TABLE rehab_pain_checkins
+        ADD COLUMN IF NOT EXISTS pain_during_session_level integer
+    `);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS dra_phase_records (
+        id serial PRIMARY KEY,
+        user_id text NOT NULL,
+        recorded_by text,
+        from_phase integer,
+        to_phase integer NOT NULL,
+        action text NOT NULL,
+        criteria_confirmed jsonb,
+        note text,
+        recorded_at timestamp DEFAULT now()
+      )
+    `);
+    await db.execute(sql`
+      CREATE INDEX IF NOT EXISTS dra_phase_records_user_idx
+        ON dra_phase_records (user_id, recorded_at DESC)
+    `);
+    console.log("[migration] DRA + rehab-pathway (task #269): columns + table ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] task #269 FAILED:", msg);
+  }
+
   if (process.env.NODE_ENV === "development") {
     await authStorage.upsertUser({ id: DEV_USER_ID, email: DEV_USER.email, firstName: DEV_USER.firstName, lastName: DEV_USER.lastName, profileImageUrl: null });
     const existingProfile = await storage.getUserProfile(DEV_USER_ID);
@@ -5441,17 +5477,126 @@ Use evidence-based exercise selection. Include compound movements first, then is
       // Defensive: the unique index on (userId, workoutLogId) only fires
       // when workoutLogId is non-null. For ad-hoc entries we still allow
       // multiple inserts so coaches can backfill several missed days.
+      // Preserve any in-session level the athlete may have already logged
+      // for this workout (Task #269) when overwriting via UPSERT.
+      const existing = parsed.data.workoutLogId
+        ? await storage.getRehabPainCheckinByWorkout(userId, parsed.data.workoutLogId)
+        : null;
+      const inSessionLevel = existing?.painDuringSessionLevel ?? null;
+      const duringSessionFlag = !!parsed.data.painDuringSession || (inSessionLevel != null && inSessionLevel > 0);
       const checkin = await storage.upsertRehabPainCheckin({
         userId,
         workoutLogId: parsed.data.workoutLogId ?? null,
         painLevel: parsed.data.painLevel,
-        painDuringSession: !!parsed.data.painDuringSession,
+        painDuringSession: duringSessionFlag,
+        painDuringSessionLevel: inSessionLevel,
         notes: parsed.data.notes ?? null,
       });
       const { decideNextSession } = await import("./rehab-progression");
-      res.status(201).json({ checkin, decision: decideNextSession(checkin) });
+      const decision = decideNextSession(checkin);
+
+      // Task #269 — Push Yellow / Red tier decisions into the coach's
+      // approvals queue so the coach reviews any held / regressed
+      // session before the athlete starts it. Idempotent: dedupe by
+      // existing open pain_rule_* row for the same exercise sentinel.
+      // We use exerciseId = 0 + programExerciseId = workoutLogId to
+      // create a stable per-workout dedupe key (the unique partial
+      // index allows nulls; using workoutLogId here keeps the row
+      // unique to this session).
+      let approvalSuggestionId: number | null = null;
+      try {
+        if (decision.trafficLight !== "green") {
+          const coachRel = await storage.getClientCoach(userId);
+          if (coachRel?.coachUserId) {
+            const suggestionType = decision.trafficLight === "red" ? "pain_rule_red" : "pain_rule_yellow";
+            const open = await storage.findOpenSuggestion(
+              coachRel.coachUserId,
+              userId,
+              parsed.data.workoutLogId ?? null,
+              0,
+            );
+            const newPayload = {
+              coachUserId: coachRel.coachUserId,
+              clientUserId: userId,
+              programExerciseId: parsed.data.workoutLogId ?? null,
+              exerciseId: 0,
+              liftLabel: "Rehab — next session",
+              suggestionType,
+              currentWeight: null,
+              currentReps: null,
+              currentSets: null,
+              proposedWeight: null,
+              proposedReps: null,
+              proposedSets: null,
+              reasoning: decision.reasoning,
+              confidence: decision.trafficLight === "red" ? 95 : 85,
+              status: "pending" as const,
+              edited: false,
+              reEvaluateAfter: null,
+            };
+            if (!open) {
+              const created = await storage.createProgressionSuggestion(newPayload);
+              approvalSuggestionId = created.id;
+            } else {
+              // Task #269 — Severity-aware dedupe. If a later check-in
+              // upgrades the same workout's flag (yellow → red) we
+              // dismiss the existing yellow row and write a fresh red
+              // one so the coach sees the higher urgency. Same-or-lower
+              // severity simply reuses the open row.
+              const isUpgrade = open.suggestionType === "pain_rule_yellow"
+                && suggestionType === "pain_rule_red";
+              if (isUpgrade) {
+                await storage.updateProgressionSuggestion(open.id, coachRel.coachUserId, { status: "dismissed" });
+                const created = await storage.createProgressionSuggestion(newPayload);
+                approvalSuggestionId = created.id;
+              } else {
+                approvalSuggestionId = open.id;
+              }
+            }
+          }
+        }
+      } catch (queueErr) {
+        // Non-fatal — never block the athlete's check-in if the coach
+        // queue write fails. Surface in logs so we can investigate.
+        console.error("[rehab] approvals-queue write failed:", queueErr);
+      }
+      res.status(201).json({ checkin, decision, approvalSuggestionId });
     } catch (e: any) {
       res.status(500).json({ message: e?.message || "Failed to record pain check-in" });
+    }
+  });
+
+  // Task #269 — In-session NPRS recorded at the end of a Rehab session.
+  // Athlete-only. Upserts into the same rehab_pain_checkins row so the
+  // 24-h follow-up can later attach without losing this number.
+  const inSessionPainSchema = z.object({
+    workoutLogId: z.number().int().positive(),
+    painDuringSessionLevel: z.number().int().min(0).max(10),
+  });
+  app.post("/api/rehab/in-session-pain", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const parsed = inSessionPainSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+
+      const log = await storage.getWorkoutLog(parsed.data.workoutLogId);
+      if (!log) return res.status(404).json({ message: "Workout log not found" });
+      let ownerId = log.userId ?? null;
+      if (!ownerId && log.userProgramId) {
+        const up = await storage.getUserProgram(log.userProgramId);
+        ownerId = up?.userId ?? null;
+      }
+      if (ownerId !== userId) return res.status(403).json({ message: "Forbidden" });
+
+      const checkin = await storage.recordInSessionPain(
+        userId,
+        parsed.data.workoutLogId,
+        parsed.data.painDuringSessionLevel,
+      );
+      const { decideNextSession } = await import("./rehab-progression");
+      res.status(201).json({ checkin, decision: decideNextSession(checkin) });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to record in-session pain" });
     }
   });
 
@@ -5495,8 +5640,15 @@ Use evidence-based exercise selection. Include compound movements first, then is
             const ageMs = Date.now() - new Date(lastCompleted.completedAt).getTime();
             const minMs = 18 * 3600 * 1000;
             const maxMs = 48 * 3600 * 1000;
-            const alreadyLogged = latest?.workoutLogId === lastCompleted.id;
-            if (!alreadyLogged && ageMs >= minMs && ageMs <= maxMs) {
+            // Task #269 — A row may already exist for this workout from
+            // the in-session NPRS write (painLevel = -1 sentinel). That
+            // does NOT count as a 24h follow-up — only treat the prompt
+            // as cleared when an actual non-negative painLevel is on
+            // file. Otherwise we'd silently skip the 24h prompt for any
+            // athlete who logged in-session pain at workout end.
+            const has24hLogged = latest?.workoutLogId === lastCompleted.id
+              && (latest?.painLevel ?? -1) >= 0;
+            if (!has24hLogged && ageMs >= minMs && ageMs <= maxMs) {
               pendingPrompt = {
                 workoutLogId: lastCompleted.id,
                 completedAt: lastCompleted.completedAt,
@@ -5606,7 +5758,8 @@ Use evidence-based exercise selection. Include compound movements first, then is
 
   // GET coach view of an athlete's rehab progression — pain history +
   // current next-session decision. Used by the rehab section of the
-  // coach client detail page.
+  // coach client detail page. Task #269 also surfaces the rehab sub-pathway
+  // (rehabPathway) so the DRA tracker card knows whether to render.
   app.get("/api/coach/clients/:clientId/rehab-progression", isAuthenticated, async (req, res) => {
     try {
       const clientId = String(req.params.clientId);
@@ -5620,11 +5773,172 @@ Use evidence-based exercise selection. Include compound movements first, then is
       res.json({
         pathway: profile?.pathway || null,
         isRehab: profile?.pathway === "rehab",
+        rehabPathway: profile?.rehabPathway ?? null,
+        draPhase: profile?.draPhase ?? null,
         checkins,
         decision,
       });
     } catch (e: any) {
       res.status(500).json({ message: e?.message || "Failed to load rehab progression" });
+    }
+  });
+
+  // ── Task #269 — Rehab sub-pathway + DRA phase tracker ─────────────────
+
+  const rehabPathwaySchema = z.object({
+    rehabPathway: z.enum(["none", "post-acl", "postpartum-dra", "general"]),
+  });
+
+  // PATCH coach sets the athlete's rehab sub-pathway. Selecting
+  // "post-acl" also forces aclProtocol on (handled by storage); selecting
+  // "postpartum-dra" auto-enrols the athlete at Phase 1 if no phase set.
+  app.patch("/api/coach/clients/:clientId/rehab-pathway", isAuthenticated, async (req, res) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const coachId = await authorizeCoachForClient(req, res, clientId);
+      if (!coachId) return;
+      const parsed = rehabPathwaySchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+
+      const updated = await storage.upsertRehabPathway(clientId, parsed.data.rehabPathway);
+      // Auto-enrolment: first time we flip to postpartum-dra, set Phase 1
+      // and write the audit trail entry. Subsequent toggles (off → on)
+      // preserve any existing phase.
+      if (parsed.data.rehabPathway === "postpartum-dra" && (updated?.draPhase ?? null) == null) {
+        await storage.setDraPhase(clientId, 1);
+        await storage.recordDraPhaseChange({
+          userId: clientId,
+          recordedBy: coachId,
+          fromPhase: null,
+          toPhase: 1,
+          action: "set",
+          criteriaConfirmed: null,
+          note: "Auto-enrolled at Phase 1 on pathway flip.",
+        });
+      }
+      const fresh = await storage.getUserProfile(clientId);
+      res.json({
+        ok: true,
+        rehabPathway: fresh?.rehabPathway ?? null,
+        draPhase: fresh?.draPhase ?? null,
+        aclProtocol: !!fresh?.aclProtocol,
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to set rehab pathway" });
+    }
+  });
+
+  const draPhaseActionSchema = z.object({
+    action: z.enum(["set", "promote", "regress"]),
+    toPhase: z.number().int().min(1).max(4),
+    criteriaConfirmed: z.object({
+      noDoming:            z.boolean().optional(),
+      controlledIap:       z.boolean().optional(),
+      noSymptomRegression: z.boolean().optional(),
+    }).optional(),
+    note: z.string().max(2000).optional(),
+  });
+
+  app.post("/api/coach/clients/:clientId/dra-phase", isAuthenticated, async (req, res) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const coachId = await authorizeCoachForClient(req, res, clientId);
+      if (!coachId) return;
+      const parsed = draPhaseActionSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+
+      const profile = await storage.getUserProfile(clientId);
+      const fromPhase = profile?.draPhase ?? null;
+      const { evaluateDraPromotion, getDraPhase } = await import("./rehab-progression");
+
+      // Promotion guard: must move strictly up by exactly one phase AND
+      // pass the criteria checklist. Other actions (set / regress) skip
+      // the checklist but still validate the bounds.
+      if (parsed.data.action === "promote") {
+        if (fromPhase == null) return res.status(400).json({ message: "Athlete has no current DRA phase to promote from. Set Phase 1 first." });
+        if (parsed.data.toPhase !== fromPhase + 1) return res.status(400).json({ message: "Promotions advance exactly one phase at a time." });
+        const evalResult = evaluateDraPromotion(fromPhase, parsed.data.criteriaConfirmed ?? {});
+        if (!evalResult.eligible) return res.status(400).json({ message: "Promotion criteria not met", missing: evalResult.missing });
+      }
+      if (parsed.data.action === "regress" && fromPhase != null && parsed.data.toPhase >= fromPhase) {
+        return res.status(400).json({ message: "Regress must drop to a lower phase." });
+      }
+      if (parsed.data.action === "set" && (parsed.data.toPhase < 1 || parsed.data.toPhase > 4)) {
+        return res.status(400).json({ message: "toPhase must be 1-4." });
+      }
+      if (!getDraPhase(parsed.data.toPhase)) return res.status(400).json({ message: "Unknown phase" });
+
+      await storage.setDraPhase(clientId, parsed.data.toPhase);
+      const record = await storage.recordDraPhaseChange({
+        userId: clientId,
+        recordedBy: coachId,
+        fromPhase,
+        toPhase: parsed.data.toPhase,
+        action: parsed.data.action,
+        criteriaConfirmed: parsed.data.criteriaConfirmed ?? null,
+        note: parsed.data.note ?? null,
+      });
+      const fresh = await storage.getUserProfile(clientId);
+      res.status(201).json({
+        ok: true,
+        draPhase: fresh?.draPhase ?? null,
+        record,
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to update DRA phase" });
+    }
+  });
+
+  app.get("/api/coach/clients/:clientId/dra-phase", isAuthenticated, async (req, res) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const coachId = await authorizeCoachForClient(req, res, clientId);
+      if (!coachId) return;
+      const profile = await storage.getUserProfile(clientId);
+      const history = await storage.getDraPhaseHistory(clientId, { limit: 30 });
+      const { DRA_PHASES, getDraPhase } = await import("./rehab-progression");
+      const currentDef = getDraPhase(profile?.draPhase ?? null);
+      res.json({
+        rehabPathway: profile?.rehabPathway ?? null,
+        draPhase: profile?.draPhase ?? null,
+        draPhaseUpdatedAt: profile?.draPhaseUpdatedAt ?? null,
+        currentDef,
+        phases: DRA_PHASES,
+        history,
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to load DRA phase" });
+    }
+  });
+
+  // Athlete-facing DRA card. Returns enrolment + current phase + the
+  // do/don't lists. Always 200 even when the athlete isn't enrolled —
+  // the UI hides the card when `enrolled === false`.
+  app.get("/api/rehab/dra-phase", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const profile = await storage.getUserProfile(userId);
+      const { getDraPhase, DRA_PHASES } = await import("./rehab-progression");
+      const enrolled = profile?.rehabPathway === "postpartum-dra" && (profile?.draPhase ?? null) != null;
+      const currentDef = enrolled ? getDraPhase(profile?.draPhase ?? null) : null;
+      // Task #269 — Flatten the response so the athlete dashboard card
+      // can read `label`, `entryGoal`, `allowedFamilies`, `avoidFamilies`
+      // directly without having to reach into `currentDef`. Keep the
+      // raw `currentDef` + `phases` fields too so any other consumer
+      // (or a future "all phases" picker) still has access to them.
+      res.json({
+        enrolled,
+        rehabPathway: profile?.rehabPathway ?? null,
+        draPhase: profile?.draPhase ?? null,
+        label: currentDef?.label ?? null,
+        entryGoal: currentDef?.entryGoal ?? null,
+        allowedFamilies: currentDef?.allowedFamilies ?? [],
+        avoidFamilies: currentDef?.avoidFamilies ?? [],
+        currentDef,
+        phases: DRA_PHASES,
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to load DRA phase" });
     }
   });
 

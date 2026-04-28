@@ -353,6 +353,29 @@ export default function CoachApprovals() {
                             </span>
                           );
                         }
+                        // Task #269 — Rehab traffic-light suggestions surfaced
+                        // in the same queue. Yellow → hold-load review,
+                        // Red → regress + active recovery review.
+                        if (t === "pain_rule_red" || t === "pain_rule_yellow") {
+                          const isRed = t === "pain_rule_red";
+                          const col = isRed ? C.crimson : C.amber;
+                          return (
+                            <span
+                              data-testid={`badge-suggestion-source-${s.id}`}
+                              style={{
+                                fontSize: 9,
+                                letterSpacing: 2,
+                                textTransform: "uppercase",
+                                color: col,
+                                background: tint(col, 13),
+                                padding: "2px 6px",
+                                borderRadius: 4,
+                              }}
+                            >
+                              Pain rule · {isRed ? "Red" : "Yellow"}
+                            </span>
+                          );
+                        }
                         return null;
                       })()}
                     </div>

@@ -90,6 +90,7 @@ import {
   type CoachCheckinResponse, type InsertCoachCheckinResponse,
   rehabPainCheckins, type RehabPainCheckin, type InsertRehabPainCheckin,
   aclTestResults, type AclTestResult, type InsertAclTestResult,
+  draPhaseRecords, type DraPhaseRecord, type InsertDraPhaseRecord,
 } from "@shared/schema";
 
 // First-of-month UTC anchor (YYYY-MM-DD) used by coach pooled-AI billing
@@ -299,8 +300,19 @@ export interface IStorage {
   upsertRehabPainCheckin(data: InsertRehabPainCheckin): Promise<RehabPainCheckin>;
   getRehabPainCheckins(userId: string, opts?: { limit?: number }): Promise<RehabPainCheckin[]>;
   getLatestRehabPainCheckin(userId: string): Promise<RehabPainCheckin | undefined>;
+  getRehabPainCheckinByWorkout(userId: string, workoutLogId: number): Promise<RehabPainCheckin | undefined>;
+  recordInSessionPain(userId: string, workoutLogId: number, level: number): Promise<RehabPainCheckin>;
   createAclTestResult(data: InsertAclTestResult): Promise<AclTestResult>;
   getAclTestResults(userId: string): Promise<AclTestResult[]>;
+  // Task #269 — DRA pathway + phase tracking. setDraPhase mutates the
+  // current phase on userProfiles AND writes a row in dra_phase_records
+  // (transactional via two writes — acceptable because the audit table
+  // is append-only and the worst-case is an orphaned phase change with
+  // no log entry, which the UI surfaces as "no history yet").
+  upsertRehabPathway(userId: string, pathway: string, opts?: { aclProtocol?: boolean }): Promise<UserProfile | undefined>;
+  setDraPhase(userId: string, toPhase: number): Promise<UserProfile | undefined>;
+  recordDraPhaseChange(data: InsertDraPhaseRecord): Promise<DraPhaseRecord>;
+  getDraPhaseHistory(userId: string, opts?: { limit?: number }): Promise<DraPhaseRecord[]>;
 
   getCoachBriefingForDate(coachUserId: string, briefingDate: string): Promise<CoachBriefing | undefined>;
   upsertCoachBriefing(data: InsertCoachBriefing): Promise<CoachBriefing>;
@@ -1682,6 +1694,40 @@ export class DatabaseStorage implements IStorage {
     return row;
   }
 
+  async getRehabPainCheckinByWorkout(userId: string, workoutLogId: number): Promise<RehabPainCheckin | undefined> {
+    const [row] = await db.select().from(rehabPainCheckins)
+      .where(and(eq(rehabPainCheckins.userId, userId), eq(rehabPainCheckins.workoutLogId, workoutLogId)))
+      .limit(1);
+    return row;
+  }
+
+  // Task #269 — In-session NPRS recorded at workout end. We upsert by
+  // (userId, workoutLogId): if no row exists yet (24-h prompt hasn't
+  // fired), seed painLevel = -1 sentinel; if a row already exists,
+  // preserve the existing painLevel and only patch the in-session field.
+  async recordInSessionPain(userId: string, workoutLogId: number, level: number): Promise<RehabPainCheckin> {
+    const existing = await this.getRehabPainCheckinByWorkout(userId, workoutLogId);
+    if (existing) {
+      const [updated] = await db.update(rehabPainCheckins)
+        .set({
+          painDuringSessionLevel: level,
+          painDuringSession: level > 0,
+          recordedAt: new Date(),
+        })
+        .where(eq(rehabPainCheckins.id, existing.id))
+        .returning();
+      return updated;
+    }
+    const [created] = await db.insert(rehabPainCheckins).values({
+      userId,
+      workoutLogId,
+      painLevel: -1,
+      painDuringSession: level > 0,
+      painDuringSessionLevel: level,
+    } as InsertRehabPainCheckin).returning();
+    return created;
+  }
+
   async createAclTestResult(data: InsertAclTestResult): Promise<AclTestResult> {
     const [created] = await db.insert(aclTestResults).values(data).returning();
     return created;
@@ -1691,6 +1737,38 @@ export class DatabaseStorage implements IStorage {
     return db.select().from(aclTestResults)
       .where(eq(aclTestResults.userId, userId))
       .orderBy(desc(aclTestResults.recordedAt), desc(aclTestResults.id));
+  }
+
+  // Task #269 — Coach-facing pathway/phase mutations. upsertRehabPathway
+  // also keeps aclProtocol in sync when caller is "post-acl" (server
+  // contract — we never want a "post-acl" pathway WITHOUT the gate on).
+  async upsertRehabPathway(userId: string, pathway: string, opts?: { aclProtocol?: boolean }): Promise<UserProfile | undefined> {
+    const patch: Partial<UserProfile> = { rehabPathway: pathway, updatedAt: new Date() };
+    if (opts?.aclProtocol !== undefined) patch.aclProtocol = opts.aclProtocol;
+    else if (pathway === "post-acl") patch.aclProtocol = true;
+    const [row] = await db.update(userProfiles).set(patch).where(eq(userProfiles.userId, userId)).returning();
+    return row;
+  }
+
+  async setDraPhase(userId: string, toPhase: number): Promise<UserProfile | undefined> {
+    const [row] = await db.update(userProfiles)
+      .set({ draPhase: toPhase, draPhaseUpdatedAt: new Date(), updatedAt: new Date() })
+      .where(eq(userProfiles.userId, userId))
+      .returning();
+    return row;
+  }
+
+  async recordDraPhaseChange(data: InsertDraPhaseRecord): Promise<DraPhaseRecord> {
+    const [created] = await db.insert(draPhaseRecords).values(data).returning();
+    return created;
+  }
+
+  async getDraPhaseHistory(userId: string, opts?: { limit?: number }): Promise<DraPhaseRecord[]> {
+    const q = db.select().from(draPhaseRecords)
+      .where(eq(draPhaseRecords.userId, userId))
+      .orderBy(desc(draPhaseRecords.recordedAt), desc(draPhaseRecords.id));
+    if (opts?.limit) return q.limit(opts.limit);
+    return q;
   }
 
   async getCoachBriefingForDate(coachUserId: string, briefingDate: string): Promise<CoachBriefing | undefined> {

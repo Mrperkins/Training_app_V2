@@ -2850,7 +2850,13 @@ function PostWorkoutRating({
   const [tags, setTags] = useState<string[]>([]);
   const [note, setNote] = useState("");
   const [insight, setInsight] = useState("");
+  // Task #269 — in-session NPRS captured for Rehab pathway only.
+  // Null = athlete hasn't picked a value yet; we still allow submission
+  // (the question is recommended, not required, so we never block their
+  // session-rating flow on it).
+  const [inSessionPain, setInSessionPain] = useState<number | null>(null);
   const { toast } = useToast();
+  const isRehab = sessionStats.pathway === "rehab";
 
   const selectedTier = rating ? RATING_TIERS.find(t => t.id === rating) ?? null : null;
 
@@ -2862,6 +2868,19 @@ function PostWorkoutRating({
         ratingNote: note,
         sessionStats,
       });
+      // Fire-and-forget the in-session NPRS write so it's logged even if
+      // the AI insight call is slow. Failures surface as a toast but
+      // don't block the rating from completing.
+      if (isRehab && inSessionPain != null) {
+        try {
+          await apiRequest("POST", "/api/rehab/in-session-pain", {
+            workoutLogId,
+            painDuringSessionLevel: inSessionPain,
+          });
+        } catch (err: any) {
+          toast({ title: "Pain check-in didn't save", description: err?.message || "We'll prompt you again later.", variant: "destructive" });
+        }
+      }
       return res.json() as Promise<{ workoutLog: { aiInsight?: string }; alertEmitted: boolean }>;
     },
     onSuccess: (data) => {
@@ -3034,6 +3053,45 @@ function PostWorkoutRating({
               data-testid="textarea-rating-note"
             />
           </div>
+
+          {/* Task #269 — In-session NPRS prompt for the Rehab pathway.
+              0-10 scale, surfaced only when sessionStats.pathway === "rehab".
+              The selection is sent alongside the rating mutation; the
+              traffic-light tier on the next-session card is computed from
+              max(this number, the next-day 24-h follow-up). */}
+          {isRehab && (
+            <div data-testid="section-in-session-pain">
+              <Label style={{ marginBottom: 8 }}>Pain during the session itself? (0-10)</Label>
+              <p style={{ color: C.t4, fontSize: 11, marginTop: -4, marginBottom: 8 }}>
+                0 = none, 3 = mild, 6 = moderate, 10 = worst imaginable. Drives the traffic-light decision for your next session.
+              </p>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(11, 1fr)", gap: 4 }}>
+                {Array.from({ length: 11 }, (_, i) => i).map(n => {
+                  const active = inSessionPain === n;
+                  const tierColor = n >= 6 ? C.crimson : n >= 4 ? C.amber : C.emerald;
+                  return (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => setInSessionPain(n)}
+                      data-testid={`button-in-session-pain-${n}`}
+                      style={{
+                        padding: "8px 0",
+                        background: active ? tint(tierColor, 14) : C.ink2,
+                        border: `1px solid ${active ? tierColor : C.seam}`,
+                        color: active ? tierColor : C.t3,
+                        fontFamily: "'Rajdhani',sans-serif",
+                        fontSize: 14,
+                        fontWeight: 700,
+                      }}
+                    >
+                      {n}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div className="flex gap-2 pt-2">
             <Button variant="outline" className="flex-1" onClick={() => setPhase("rate")} data-testid="button-back-rating">

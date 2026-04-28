@@ -300,6 +300,19 @@ export const userProfiles = pgTable("user_profiles", {
   // agility movement categories until the athlete records LSI ≥ 90% AND
   // H:Q ratio ≥ 60% (see acl_test_results). Coach-toggled.
   aclProtocol: boolean("acl_protocol").notNull().default(false),
+  // Task #269 — Sub-pathway within the broader Rehab pathway. Lets a coach
+  // pick the specific protocol that should drive UI / decision rules:
+  //   • "none"           — generic rehab, no protocol overlay
+  //   • "post-acl"       — locks aclProtocol on as well; surfaces the LSI/H:Q gate
+  //   • "postpartum-dra" — surfaces the 4-phase DRA tracker (see draPhase)
+  //   • "general"        — explicit "neither overlay" for coach intent capture
+  // Coach-toggled. Athletes may not change this value (omitted from /api/profile).
+  rehabPathway: text("rehab_pathway"),
+  // Task #269 — Current Postpartum DRA progressive-loading phase (1-4).
+  // Coach-gated promotions (server enforces criteria checklist) — see
+  // dra_phase_records for the audit trail. Null when not enrolled.
+  draPhase: integer("dra_phase"),
+  draPhaseUpdatedAt: timestamp("dra_phase_updated_at"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
@@ -731,25 +744,35 @@ export const insertBiomarkerPanelSchema = createInsertSchema(biomarkerPanels).om
 export type BiomarkerPanel = typeof biomarkerPanels.$inferSelect;
 export type InsertBiomarkerPanel = z.infer<typeof insertBiomarkerPanelSchema>;
 
-// ── Task #277 — Rehab pathway 24-hour pain rule ────────────────────────────
-// Prompted the day after each Rehab session ("How did the area feel today?
-// 0-10"). Persisted per workout log. The next-session decision engine
-// (server/rehab-progression.ts) reads the latest entry to choose between
-// advance / hold / regress + 2 rest days.
-//   • painLevel ≤ 2  → advance load 5–10%
-//   • painLevel  > 2 OR painDuringSession → drop one level + 2 rest days
+// ── Task #277 / #269 — Rehab pathway pain rule ─────────────────────────────
+// One row per (user, workoutLogId). Captures BOTH:
+//   • painDuringSessionLevel — 0-10 NPRS the athlete records at the end
+//     of the rehab workout (Task #269).
+//   • painLevel              — 0-10 NPRS the athlete records 18-48h
+//     later when the dashboard prompt fires (Task #277).
+// The traffic-light decision (Green / Yellow / Red) is driven by the
+// MAX of the two scores — see `server/rehab-progression.ts`. The
+// `painDuringSession` boolean is preserved for #277 callers and now
+// derived from `painDuringSessionLevel > 0` whenever the level is set.
 export const rehabPainCheckins = pgTable("rehab_pain_checkins", {
   id: serial("id").primaryKey(),
   userId: text("user_id").notNull(),
   // Workout log this 24-h check-in is anchored to. Nullable for ad-hoc
   // entries (e.g. coach back-fills after a missed prompt) but normally set.
   workoutLogId: integer("workout_log_id").references(() => workoutLogs.id),
-  // 0-10 NPRS — "How did the area feel today (24h after the session)?"
+  // 0-10 NPRS — "How did the area feel today (24h after the session)?".
+  // -1 sentinel means the row was created from the in-session prompt and
+  // the 24-h score has not been entered yet (we use -1 so we can still
+  // upsert by (userId, workoutLogId) without a separate skeleton table).
   painLevel: integer("pain_level").notNull(),
-  // True when the athlete also reports pain happened during the session
-  // itself; tightens the >2 rule (any mid-session pain forces regression
-  // even if the next-day score is low).
+  // Legacy bool from Task #277. True iff painDuringSessionLevel > 0.
+  // Keep for backward compatibility with existing UI code.
   painDuringSession: boolean("pain_during_session").notNull().default(false),
+  // Task #269 — 0-10 NPRS the athlete reports DURING the session (logged
+  // from the post-workout rating flow). Null until the in-session prompt
+  // is answered. We compute the traffic-light input as
+  // max(painDuringSessionLevel ?? 0, painLevel >= 0 ? painLevel : 0).
+  painDuringSessionLevel: integer("pain_during_session_level"),
   notes: text("notes"),
   recordedAt: timestamp("recorded_at").defaultNow(),
 }, (t) => [
@@ -760,7 +783,10 @@ export const rehabPainCheckins = pgTable("rehab_pain_checkins", {
 export const insertRehabPainCheckinSchema = createInsertSchema(rehabPainCheckins)
   .omit({ id: true, recordedAt: true })
   .extend({
-    painLevel: z.number().int().min(0).max(10),
+    // -1 sentinel allowed so the in-session prompt can create a skeleton
+    // row before the 24-h follow-up answers the painLevel field.
+    painLevel: z.number().int().min(-1).max(10),
+    painDuringSessionLevel: z.number().int().min(0).max(10).nullable().optional(),
   });
 export type RehabPainCheckin = typeof rehabPainCheckins.$inferSelect;
 export type InsertRehabPainCheckin = z.infer<typeof insertRehabPainCheckinSchema>;
@@ -797,6 +823,37 @@ export const insertAclTestResultSchema = createInsertSchema(aclTestResults)
   });
 export type AclTestResult = typeof aclTestResults.$inferSelect;
 export type InsertAclTestResult = z.infer<typeof insertAclTestResultSchema>;
+
+// ── Task #269 — Postpartum DRA phase audit trail ──────────────────────────
+// One row per phase change (set / promote / regress / hold). The athlete's
+// CURRENT phase lives on userProfiles.draPhase — this table is the
+// chronological log a coach can reference. Promotions are gated by
+// `criteriaConfirmed`, a server-validated set of three booleans the coach
+// must tick before the row is accepted: noDoming, controlledIap,
+// noSymptomRegression. Regressions / sets do not require the checklist.
+export const draPhaseRecords = pgTable("dra_phase_records", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  // The coach who performed the action (null when the system back-fills
+  // an initial Phase 1 placement at intake — current implementation always
+  // fills this from the request, so null only appears for legacy rows).
+  recordedBy: text("recorded_by"),
+  // Null on the initial enrollment record. Otherwise the prior phase value.
+  fromPhase: integer("from_phase"),
+  toPhase: integer("to_phase").notNull(),
+  // "set" (initial enrollment), "promote" (advance), "regress" (drop),
+  // "hold" (coach annotation without a phase change).
+  action: text("action").notNull(),
+  // Snapshot of the criteria the coach confirmed at the time of the
+  // promotion: { noDoming: bool, controlledIap: bool, noSymptomRegression: bool }.
+  criteriaConfirmed: jsonb("criteria_confirmed"),
+  note: text("note"),
+  recordedAt: timestamp("recorded_at").defaultNow(),
+});
+export const insertDraPhaseRecordSchema = createInsertSchema(draPhaseRecords)
+  .omit({ id: true, recordedAt: true });
+export type DraPhaseRecord = typeof draPhaseRecords.$inferSelect;
+export type InsertDraPhaseRecord = z.infer<typeof insertDraPhaseRecordSchema>;
 
 export const coachBriefings = pgTable("coach_briefings", {
   id: serial("id").primaryKey(),

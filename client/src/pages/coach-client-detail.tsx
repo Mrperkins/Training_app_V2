@@ -1110,6 +1110,67 @@ export default function CoachClientDetail() {
     },
     onError: (e: Error) => toast({ title: e.message || "Failed to update", variant: "destructive" }),
   });
+
+  // ── Task #269 — Rehab sub-pathway picker + DRA tracker (coach view) ──
+  type RehabPathwayValue = "none" | "post-acl" | "postpartum-dra" | "general";
+  type DraPhaseDef = {
+    phase: 1 | 2 | 3 | 4;
+    label: string; entryGoal: string;
+    allowedFamilies: string[]; avoidFamilies: string[];
+    promotionCriteria: { key: "noDoming"|"controlledIap"|"noSymptomRegression"; label: string }[];
+  };
+  const draPhaseQuery = useQuery<{
+    rehabPathway: RehabPathwayValue | null;
+    draPhase: number | null;
+    draPhaseUpdatedAt: string | null;
+    currentDef: DraPhaseDef | null;
+    phases: DraPhaseDef[];
+    history: Array<{ id: number; fromPhase: number | null; toPhase: number; action: string; note: string | null; recordedAt: string | null }>;
+  }>({
+    queryKey: ["/api/coach/clients", clientId, "dra-phase"],
+    queryFn: async () => {
+      const res = await fetch(`/api/coach/clients/${clientId}/dra-phase`, { credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    enabled: !!clientId,
+  });
+  const setRehabPathwayMutation = useMutation({
+    mutationFn: async (rehabPathway: RehabPathwayValue) => {
+      const res = await apiRequest("PATCH", `/api/coach/clients/${clientId}/rehab-pathway`, { rehabPathway });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/clients", clientId, "dra-phase"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/clients", clientId, "rehab-progression"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/clients", clientId, "acl-tests"] });
+      toast({ title: "Rehab pathway updated" });
+    },
+    onError: (e: Error) => toast({ title: e.message || "Failed to set pathway", variant: "destructive" }),
+  });
+  const [draPromoteOpen, setDraPromoteOpen] = useState(false);
+  const [draNoDoming, setDraNoDoming] = useState(false);
+  const [draControlledIap, setDraControlledIap] = useState(false);
+  const [draNoSymptom, setDraNoSymptom] = useState(false);
+  const [draNote, setDraNote] = useState("");
+  const draPhaseMutation = useMutation({
+    mutationFn: async (body: { action: "set"|"promote"|"regress"; toPhase: number; criteriaConfirmed?: { noDoming: boolean; controlledIap: boolean; noSymptomRegression: boolean }; note?: string }) => {
+      const res = await apiRequest("POST", `/api/coach/clients/${clientId}/dra-phase`, body);
+      if (!res.ok) {
+        const text = await res.text();
+        try { const j = JSON.parse(text); throw new Error(j.message || text); } catch { throw new Error(text); }
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/clients", clientId, "dra-phase"] });
+      toast({ title: "DRA phase updated" });
+      setDraPromoteOpen(false);
+      setDraNoDoming(false); setDraControlledIap(false); setDraNoSymptom(false); setDraNote("");
+    },
+    onError: (e: Error) => toast({ title: e.message || "Failed to update phase", variant: "destructive" }),
+  });
   const [aclLsiInput, setAclLsiInput] = useState("");
   const [aclHopTypeInput, setAclHopTypeInput] = useState("");
   const [aclHqInput, setAclHqInput] = useState("");
@@ -1536,6 +1597,216 @@ export default function CoachClientDetail() {
               )}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Task #269 — Rehab sub-pathway picker. Always rendered when the
+          athlete is on the Rehab pathway so the coach can flip between
+          generic rehab, post-ACL (also forces ACL protocol on), and
+          postpartum-DRA tracker. */}
+      {rehabProgressionQuery.data?.isRehab && (
+        <div data-testid="section-rehab-pathway-picker">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)]">Rehab Sub-Pathway</h3>
+          </div>
+          <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }}>
+            <div className="p-4 space-y-2">
+              <div className="grid grid-cols-2 gap-2">
+                {([
+                  ["none",            "Generic"],
+                  ["post-acl",        "Post-ACL"],
+                  ["postpartum-dra",  "Postpartum DRA"],
+                  ["general",         "General overlay"],
+                ] as const).map(([val, lbl]) => {
+                  const active = (draPhaseQuery.data?.rehabPathway ?? "none") === val;
+                  return (
+                    <button
+                      key={val}
+                      type="button"
+                      data-testid={`button-rehab-pathway-${val}`}
+                      disabled={setRehabPathwayMutation.isPending}
+                      onClick={() => setRehabPathwayMutation.mutate(val)}
+                      style={{
+                        padding: "8px 10px", textAlign: "left",
+                        background: active ? tint(C.volt, 12) : C.ink,
+                        border: `1px solid ${active ? tint(C.volt, 35) : C.seam}`,
+                        color: active ? C.volt : C.t2,
+                        fontSize: 12, fontWeight: active ? 700 : 500,
+                      }}
+                    >
+                      {lbl}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[11px] text-[var(--t4)] leading-relaxed">
+                Choose the protocol overlay for this athlete. Post-ACL also forces the ACL Return-to-Sport gate on. Postpartum DRA enrols at Phase 1 and surfaces the four-phase tracker below.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Task #269 — Postpartum DRA phase tracker. Renders only when the
+          athlete is on the postpartum-dra sub-pathway. Shows the current
+          phase, allowed / avoid families, a coach-gated promotion modal
+          with the three-criteria checklist, and the chronological audit
+          trail. */}
+      {rehabProgressionQuery.data?.isRehab && draPhaseQuery.data?.rehabPathway === "postpartum-dra" && (
+        <div data-testid="section-dra-tracker">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)]">Postpartum DRA Tracker</h3>
+            <div className="flex gap-2">
+              {draPhaseQuery.data.draPhase != null && draPhaseQuery.data.draPhase < 4 && (
+                <GhostBtn
+                  data-testid="button-dra-promote-open"
+                  style={{ padding: "6px 8px", fontSize: 10 }}
+                  onClick={() => setDraPromoteOpen(true)}
+                >
+                  Promote →
+                </GhostBtn>
+              )}
+              {draPhaseQuery.data.draPhase != null && draPhaseQuery.data.draPhase > 1 && (
+                <GhostBtn
+                  data-testid="button-dra-regress"
+                  style={{ padding: "6px 8px", fontSize: 10, borderColor: tint(C.amber, 40), color: C.amber }}
+                  disabled={draPhaseMutation.isPending}
+                  onClick={() => {
+                    const cur = draPhaseQuery.data!.draPhase!;
+                    if (window.confirm(`Regress this athlete from Phase ${cur} to Phase ${cur - 1}?`)) {
+                      draPhaseMutation.mutate({ action: "regress", toPhase: cur - 1 });
+                    }
+                  }}
+                >
+                  ← Regress
+                </GhostBtn>
+              )}
+            </div>
+          </div>
+
+          {draPhaseQuery.data.currentDef ? (
+            <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `3px solid ${C.volt}` }} data-testid="card-dra-current">
+              <div className="p-4 space-y-3">
+                <div>
+                  <div style={{ fontFamily: "'Bebas Neue',sans-serif", fontSize: 22, color: C.volt, letterSpacing: "0.05em", textTransform: "uppercase" }} data-testid="text-dra-phase-label">
+                    {draPhaseQuery.data.currentDef.label}
+                  </div>
+                  <p className="text-xs text-[var(--t3)] leading-relaxed mt-1" data-testid="text-dra-entry-goal">{draPhaseQuery.data.currentDef.entryGoal}</p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div data-testid="dra-allowed-families">
+                    <div className="text-[10px] uppercase tracking-widest text-[var(--t4)] mb-1">Allowed</div>
+                    <ul className="text-[11px] text-[var(--t2)] space-y-1 list-disc pl-4">
+                      {draPhaseQuery.data.currentDef.allowedFamilies.map((f, i) => (
+                        <li key={i} data-testid={`text-dra-allowed-${i}`}>{f}</li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div data-testid="dra-avoid-families">
+                    <div className="text-[10px] uppercase tracking-widest text-[var(--t4)] mb-1">Avoid</div>
+                    <ul className="text-[11px] text-[var(--t2)] space-y-1 list-disc pl-4">
+                      {draPhaseQuery.data.currentDef.avoidFamilies.map((f, i) => (
+                        <li key={i} data-testid={`text-dra-avoid-${i}`}>{f}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }} data-testid="card-dra-empty">
+              <div className="p-4 text-xs text-[var(--t4)] text-center">
+                Athlete is on the postpartum-DRA pathway but no phase has been set yet.
+              </div>
+            </div>
+          )}
+
+          {draPhaseQuery.data.history.length > 0 && (
+            <div className="mt-3" style={{ background: C.ink2, border: `1px solid ${C.seam}` }}>
+              <div className="p-4">
+                <div className="text-xs uppercase tracking-widest text-[var(--t4)] mb-2">Phase History</div>
+                <ul className="space-y-1" data-testid="list-dra-history">
+                  {draPhaseQuery.data.history.slice(0, 8).map(h => (
+                    <li key={h.id} className="flex items-center gap-3 text-xs" data-testid={`row-dra-history-${h.id}`}>
+                      <span className="text-[var(--t4)] tabular-nums" style={{ minWidth: 90 }}>
+                        {h.recordedAt ? new Date(h.recordedAt).toLocaleDateString() : "—"}
+                      </span>
+                      <span style={{ color: h.action === "promote" ? C.emerald : h.action === "regress" ? C.amber : C.t2, fontWeight: 700 }}>
+                        {h.action.toUpperCase()}
+                      </span>
+                      <span className="text-[var(--t2)]">
+                        {h.fromPhase != null ? `P${h.fromPhase}→` : ""}P{h.toPhase}
+                      </span>
+                      {h.note && <span className="text-[var(--t3)] truncate">— {h.note}</span>}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          )}
+
+          {/* Promotion modal — gates advance with the three-criteria
+              checklist server-side too. Local state mirrors the API
+              shape so we can preview "missing" feedback in the toast. */}
+          {draPromoteOpen && draPhaseQuery.data.draPhase != null && draPhaseQuery.data.currentDef && (
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center p-4"
+              style={{ background: "rgba(0,0,0,0.7)" }}
+              data-testid="modal-dra-promote"
+              onClick={(e) => { if (e.target === e.currentTarget) setDraPromoteOpen(false); }}
+            >
+              <div
+                className="w-full max-w-md p-5 space-y-4"
+                style={{ background: C.ink, border: `1px solid ${C.seam}` }}
+              >
+                <div>
+                  <div style={{ fontFamily: "'Bebas Neue',sans-serif", fontSize: 22, color: C.volt, letterSpacing: "0.05em", textTransform: "uppercase" }}>
+                    Promote → Phase {draPhaseQuery.data.draPhase + 1}
+                  </div>
+                  <p className="text-xs text-[var(--t3)] mt-1">Confirm all three criteria before advancing.</p>
+                </div>
+                <div className="space-y-2">
+                  {draPhaseQuery.data.currentDef.promotionCriteria.map(c => {
+                    const checked = c.key === "noDoming" ? draNoDoming : c.key === "controlledIap" ? draControlledIap : draNoSymptom;
+                    const setter = c.key === "noDoming" ? setDraNoDoming : c.key === "controlledIap" ? setDraControlledIap : setDraNoSymptom;
+                    return (
+                      <label key={c.key} className="flex items-start gap-2 text-xs text-[var(--t2)] cursor-pointer" data-testid={`label-dra-criterion-${c.key}`}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => setter(e.target.checked)}
+                          data-testid={`input-dra-criterion-${c.key}`}
+                          className="mt-0.5"
+                        />
+                        <span>{c.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+                <div>
+                  <FormLabel className="text-[10px] uppercase tracking-widest text-[var(--t4)]">Coach note (optional)</FormLabel>
+                  <Textarea data-testid="textarea-dra-note" value={draNote} onChange={(e) => setDraNote(e.target.value)} rows={2} />
+                </div>
+                <div className="flex gap-2">
+                  <GhostBtn data-testid="button-dra-promote-cancel" style={{ flex: 1 }} onClick={() => setDraPromoteOpen(false)}>Cancel</GhostBtn>
+                  <VoltBtn
+                    data-testid="button-dra-promote-confirm"
+                    style={{ flex: 1 }}
+                    disabled={draPhaseMutation.isPending || !(draNoDoming && draControlledIap && draNoSymptom)}
+                    onClick={() => draPhaseMutation.mutate({
+                      action: "promote",
+                      toPhase: draPhaseQuery.data!.draPhase! + 1,
+                      criteriaConfirmed: { noDoming: draNoDoming, controlledIap: draControlledIap, noSymptomRegression: draNoSymptom },
+                      note: draNote.trim() || undefined,
+                    })}
+                  >
+                    {draPhaseMutation.isPending ? "Saving…" : "Confirm Promotion"}
+                  </VoltBtn>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
