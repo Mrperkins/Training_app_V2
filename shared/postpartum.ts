@@ -180,18 +180,41 @@ export function isDomingPromptCandidate(exerciseName: string, muscleGroup: strin
   return /\b(squat|deadlift|press|row|plank|crunch|sit[-\s]?up|leg raise|wood ?chop|russian twist|push[-\s]?up|jerk)\b/.test(n);
 }
 
-// Extract the lowercase verb-phrase prefix of each DEEP_TRA_DRILLS entry
-// (everything before the em-dash) so the allow-list is derived from the
-// single source of truth instead of a hand-maintained parallel list. Also
-// admit any safe regression target that is itself a doming-check
-// recommendation in the protected window.
+// Helper: extract the verb-phrase prefix and strip a trailing 's' so the
+// allow-list match handles both "Heel Slide" (regression target, singular)
+// and "Heel slides — supine, brace + slow alternating, 3×8/leg" (drill
+// list entry, plural).
+function allowPrefix(s: string): string {
+  const head = s.split("—")[0].trim().toLowerCase();
+  return head.replace(/s\b/g, ""); // crude but sufficient for our drill names
+}
+
+// Allow-list derived from a single source of truth: every DEEP_TRA_DRILLS
+// entry plus every regression target that domingRegressionFor can return.
+// Without admitting the regression targets here, the same set-log gate
+// would refuse to log a set on the regressed exercise the doming flow
+// just auto-swapped to (e.g. "Heel Slide", "Pallof Press", "Dead Bug").
 const CORE_BLOCK_ALLOW_PREFIXES = [
-  ...DEEP_TRA_DRILLS.map((d) => d.split("—")[0].trim().toLowerCase()),
-  // Doming regression target — also safe in the protected window.
-  "wall plank",
+  ...DEEP_TRA_DRILLS.map(allowPrefix),
   // Common cue / variant naming we want to admit alongside the canonical
   // dashboard list.
   "pelvic tilt",
+  // Doming regression targets — auto-swap destinations must always pass
+  // the lock so the triage flow is not undermined by enforcement.
+  "wall plank",
+  "heel slide",
+  "pallof press",
+  "dead bug",
+  "box squat",
+  "hip hinge",
+  "half-kneeling landmine press",
+  "half kneeling landmine press",
+  "incline push-up",
+  "incline push up",
+  "chest-supported db row",
+  "chest supported db row",
+  "chest-supported dumbbell row",
+  "chest supported dumbbell row",
 ];
 
 // True when an exercise is locked during the weeks 0-6 protected window.
