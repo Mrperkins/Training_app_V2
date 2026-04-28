@@ -385,6 +385,15 @@ export const userProfiles = pgTable("user_profiles", {
   fatLossDeficitKcal: integer("fat_loss_deficit_kcal"),
   fatLossTargetWeightLb: real("fat_loss_target_weight_lb"),
   fatLossTargetSetAt: timestamp("fat_loss_target_set_at"),
+  // Task #280 — Forced deload window. Set by the daily HRV×ACWR auto-deload
+  // scheduler (server/readiness-engine.ts → scanAllAthletesForAutoDeload)
+  // whenever readiness verdict=stop AND ACWR > 1.5. While this timestamp is
+  // in the future, /api/exercises/:id/progression caps the prescribed
+  // weight to 70% of normal and emits suggestedAction='deload', so the
+  // athlete's day-to-day workout is *actually* lighter — not just a pending
+  // coach suggestion. Cleared automatically once the timestamp passes (no
+  // scheduler cleanup needed; the read path checks `now()`).
+  forcedDeloadUntil: timestamp("forced_deload_until"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });

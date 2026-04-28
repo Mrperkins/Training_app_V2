@@ -262,9 +262,31 @@ export async function scanAllAthletesForAutoDeload(today: Date = new Date()): Pr
         continue;
       }
 
+      // Mandatory deload window — written FIRST so even if downstream
+      // coach-suggestion or notification writes fail, the athlete's
+      // workout prescription endpoint will still cap their next 7 days
+      // of prescribed weight (see /api/exercises/:id/progression). This
+      // is the "actually enforced" half of the trigger.
+      const { eq: eqOp } = await import("drizzle-orm");
+      const { userProfiles: profilesTbl } = await import("@shared/schema");
+      const deloadUntil = new Date(today.getTime() + AUTO_DELOAD_COOLDOWN_DAYS * DAY_MS);
+      try {
+        await db.update(profilesTbl)
+          .set({ forcedDeloadUntil: deloadUntil })
+          .where(eqOp(profilesTbl.userId, profile.userId));
+      } catch (forcedErr) {
+        console.error(`[readiness/auto-deload] forced-deload write failed for ${profile.userId}:`, (forcedErr as Error).message);
+        // If we can't write the forced-deload window we have no real
+        // enforcement, so skip the rest of the side-effects and let the
+        // next scan retry. This keeps the "we scheduled a deload" copy
+        // truthful.
+        continue;
+      }
+
       // Coach side-effects only when the athlete actually has a coach.
-      // Coachless athletes still get the client notification + suggestion
-      // skipped (no coach FK to attach to).
+      // Coachless athletes still get the client notification + the forced
+      // deload window above; the coach suggestion is just skipped (no
+      // coach FK to attach to).
       const coachRel = await storage.getClientCoach(profile.userId);
       let coachDeloadScheduled = false;
       if (coachRel) {
@@ -278,38 +300,40 @@ export async function scanAllAthletesForAutoDeload(today: Date = new Date()): Pr
           });
           coachDeloadScheduled = true;
         } catch (deloadErr) {
-          console.error(`[readiness/auto-deload] emit failed for ${profile.userId}:`, (deloadErr as Error).message);
-          // Bail out without sending the athlete notification — the copy
-          // would falsely claim a deload was scheduled. Neither the
-          // suggestion nor the notification was written, so the next
-          // scheduled scan will retry cleanly.
-          continue;
+          console.error(`[readiness/auto-deload] coach-suggestion emit failed for ${profile.userId}:`, (deloadErr as Error).message);
+          // The coach-side write failed but the forced-deload window is
+          // already in place, so the workout prescription will still be
+          // capped. Fall through and notify the athlete with the
+          // "recommend / drop volume" copy so they understand what's
+          // happening on their side.
         }
       }
 
-      // Athlete-facing notification — fires for both coached and coachless
-      // athletes. Copy reflects what actually happened: "scheduled" when
-      // the coach-side suggestion was written; "recommended" when the
-      // athlete is coachless and the system has no surface to schedule on.
+      // Athlete-facing notification. Copy is always truthful: the forced
+      // deload window has been written above, so the athlete's prescribed
+      // loads will actually be capped for the next 7 days regardless of
+      // whether the coach-side suggestion landed.
       try {
         const acwrFmt = readiness.acwr != null ? readiness.acwr.toFixed(2) : "n/a";
         const message = coachDeloadScheduled
-          ? `Recovery is trending low while training load is spiking (ACWR ${acwrFmt}). We've scheduled a deload week to keep you progressing safely.`
-          : `Recovery is trending low while training load is spiking (ACWR ${acwrFmt}). We recommend a deload week — drop volume ~30% for the next 7 days to keep progressing safely.`;
+          ? `Recovery is trending low while training load is spiking (ACWR ${acwrFmt}). We've scheduled a deload week — your prescribed loads will be capped at ~70% to help you recover.`
+          : `Recovery is trending low while training load is spiking (ACWR ${acwrFmt}). We've capped your prescribed loads at ~70% for the next 7 days so you can recover safely.`;
+        const payload: Record<string, unknown> = {
+          verdict: readiness.verdict,
+          acwr: readiness.acwr,
+          lnRmssdZ: readiness.lnRmssdZ,
+          reasons: readiness.reasons,
+          coached: !!coachRel,
+          coachDeloadScheduled,
+          forcedDeloadUntil: deloadUntil.toISOString(),
+        };
         await storage.createClientNotification({
           userId: profile.userId,
           type: AUTO_DELOAD_NOTIFICATION_TYPE,
           message,
           link: "/recovery-score",
-          payload: {
-            verdict: readiness.verdict,
-            acwr: readiness.acwr,
-            lnRmssdZ: readiness.lnRmssdZ,
-            reasons: readiness.reasons,
-            coached: !!coachRel,
-            coachDeloadScheduled,
-          },
-        } as any);
+          payload,
+        });
         triggered++;
         console.log(`[readiness/auto-deload] triggered for ${profile.userId} (acwr=${acwrFmt}, coached=${!!coachRel}, scheduled=${coachDeloadScheduled})`);
       } catch (notifErr) {

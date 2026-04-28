@@ -35,6 +35,11 @@ type CycleMeResp = {
   };
   latestLog: MenstrualCycleLog | null;
   recentLogs: MenstrualCycleLog[];
+  // Task #280 — server adds today's luteal-symptom severity (1–5) to the
+  // /api/cycle/me payload so the slider can pre-fill without a second
+  // round-trip to the logs collection. Null when no entry exists for today
+  // or tracking is off.
+  todayLutealSymptomSeverity?: number | null;
 };
 
 type ReadinessResp = {
@@ -187,9 +192,9 @@ export function CycleLogCard() {
     setSymptoms((todaysLog?.symptoms as MenstrualSymptom[] | undefined) ?? []);
     setNotes(todaysLog?.notes ?? "");
     setLutealSymptomSeverity(
-      typeof (todaysLog as any)?.lutealSymptomSeverity === "number"
-        ? (todaysLog as any).lutealSymptomSeverity
-        : (typeof (data as any).todayLutealSymptomSeverity === "number" ? (data as any).todayLutealSymptomSeverity : null)
+      typeof todaysLog?.lutealSymptomSeverity === "number"
+        ? todaysLog.lutealSymptomSeverity
+        : (typeof data.todayLutealSymptomSeverity === "number" ? data.todayLutealSymptomSeverity : null)
     );
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data?.latestLog?.id, todaysLog?.id]);

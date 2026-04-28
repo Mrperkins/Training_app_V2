@@ -528,6 +528,23 @@ export async function registerRoutes(
     console.error("[migration] task #280 FAILED:", msg);
   }
 
+  // Task #280 — Forced deload window column on user_profiles. The HRV×ACWR
+  // auto-deload scheduler stamps `now() + 7 days` here so the workout
+  // prescription endpoint actually caps prescribed weight at 70% — turning
+  // the auto-deload into a real, enforced session change rather than a
+  // pending coach suggestion. Cleared lazily by the read path checking
+  // whether the timestamp is still in the future.
+  try {
+    await db.execute(sql`
+      ALTER TABLE user_profiles
+        ADD COLUMN IF NOT EXISTS forced_deload_until timestamp
+    `);
+    console.log("[migration] task #280: user_profiles.forced_deload_until column ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] task #280 forced_deload_until FAILED:", msg);
+  }
+
   // Task #279 — Postpartum lactation capture + DRA doming flag log.
   // Idempotent ALTER + CREATE; we avoid `npm run db:push` because it prompts
   // interactively on the existing biometrics table.
@@ -2891,6 +2908,45 @@ export async function registerRoutes(
       rpeBasedSuggestedWeight = rpeToLoad(baseE1RmLb, effectiveTargetRpe, Math.round(effectiveTargetReps));
     }
 
+    // Task #280 — Mandatory deload enforcement. When the daily HRV×ACWR
+    // auto-deload scheduler has stamped a forcedDeloadUntil timestamp on
+    // this athlete's profile that's still in the future, cap the
+    // prescribed weight at 70% of the rep-extrapolated load and force
+    // suggestedAction='deload'. This is the actually-enforced half of the
+    // auto-deload trigger — the coach-side suggestion is a hint; this is
+    // what the athlete sees on their workout screen.
+    let forcedDeloadBlock: {
+      active: boolean;
+      until: string;
+      capPct: number;
+      reason: string;
+    } | null = null;
+    try {
+      const profileForDeload = await storage.getUserProfile(userId);
+      const fdu = profileForDeload?.forcedDeloadUntil ?? null;
+      if (fdu) {
+        const fduDate = fdu instanceof Date ? fdu : new Date(fdu);
+        if (!Number.isNaN(fduDate.getTime()) && fduDate.getTime() > Date.now()) {
+          const cap = 0.7;
+          if (typeof suggestedWeight === "number" && suggestedWeight > 0) {
+            suggestedWeight = roundWeight(suggestedWeight * cap);
+          }
+          if (rpeBasedSuggestedWeight != null) {
+            rpeBasedSuggestedWeight = roundWeight(rpeBasedSuggestedWeight * cap);
+          }
+          suggestedAction = "deload";
+          forcedDeloadBlock = {
+            active: true,
+            until: fduDate.toISOString(),
+            capPct: cap,
+            reason: "Recovery is trending low while training load is spiking — prescribed loads are auto-capped while you recover.",
+          };
+        }
+      }
+    } catch (deloadErr) {
+      console.error("[progression/forced-deload] lookup failed:", (deloadErr as Error).message);
+    }
+
     // Task #280 — VBT auto-rescale on Hypertrophy / Recomp pathways. When
     // the athlete has a fresh, confident load-velocity profile for this
     // exercise, swap the rep-extrapolated 1RM for the LVP-derived daily
@@ -3136,16 +3192,16 @@ export async function registerRoutes(
       try {
         const todayStr = new Date().toISOString().slice(0, 10);
         const latestStart = await storage.getLatestMenstrualPeriodStart(userId);
+        // Severity-only patch. We omit `flowLevel`/`symptoms`/`notes` so
+        // upsertMenstrualCycleLog preserves any same-day values the athlete
+        // logged earlier today (see partial-update semantics in storage).
         await storage.upsertMenstrualCycleLog({
           userId,
           logDate: todayStr,
           periodStartDate: latestStart?.periodStartDate ?? null,
           cycleLengthDays: latestStart?.cycleLengthDays ?? 28,
-          flowLevel: null,
-          symptoms: null,
-          notes: null,
           lutealSymptomSeverity: parsed.data.lutealSymptomSeverity,
-        } as any);
+        });
       } catch (logErr) {
         console.error("[check-in/adapt] persist symptom severity failed", logErr);
       }
@@ -5477,6 +5533,28 @@ Use evidence-based exercise selection. Include compound movements first, then is
         };
       };
 
+      // Apply the cycle carb delta to whichever mode-specific block is being
+      // returned so the athlete actually *eats* the adjusted carbs — not
+      // just sees a callout. Recomputes calories accordingly (carbs at
+      // 4 kcal/g). Idempotent and non-mutating: we only adjust the
+      // response-shaped object, never the persisted profile columns.
+      const applyCycleCarbsToBlock = <T extends Record<string, unknown>>(
+        block: T,
+        carbField: keyof T,
+        adj: { carbsDeltaG: number } | null,
+      ): T => {
+        if (!adj || !adj.carbsDeltaG) return block;
+        const baseCarbs = Number(block[carbField]);
+        if (!Number.isFinite(baseCarbs) || baseCarbs <= 0) return block;
+        const newCarbs = baseCarbs + adj.carbsDeltaG;
+        const out: Record<string, unknown> = { ...block, [carbField]: newCarbs };
+        if (typeof block.calories === "number" && Number.isFinite(block.calories)) {
+          out.calories = block.calories + adj.carbsDeltaG * 4;
+        }
+        out.cycleCarbDeltaAppliedG = adj.carbsDeltaG;
+        return out as T;
+      };
+
       // Task #274 — Fat Loss block. Computed BEFORE the mode-specific
       // returns so it layers onto every nutrition mode (standard / recomp /
       // postpartum). Coach-configured modes still drive the daily macro
@@ -5558,13 +5636,31 @@ Use evidence-based exercise selection. Include compound movements first, then is
             weightKg: profile.currentWeightLb * 0.453592,
             trainingDayPattern,
           });
-          cycleAdjustment = buildCycleAdjustment(result?.trainingDayCarbsG ?? result?.carbsG ?? baseStandard.carbsG);
+          // Recomp returns separate trainingDay/restDay carb fields (and
+          // a flat carbsG fallback). Build the adjustment off the higher
+          // training-day base so the +g delta is meaningful, then apply
+          // it to *both* day buckets so the athlete actually consumes
+          // the higher carbs whichever day they land on.
+          const recompCarbBase = result?.trainingDayCarbsG ?? result?.carbsG ?? baseStandard.carbsG;
+          cycleAdjustment = buildCycleAdjustment(recompCarbBase);
+          let adjustedRecomp = result as unknown as Record<string, unknown> | null;
+          if (adjustedRecomp && cycleAdjustment) {
+            if (typeof adjustedRecomp.trainingDayCarbsG === "number") {
+              adjustedRecomp = applyCycleCarbsToBlock(adjustedRecomp, "trainingDayCarbsG", cycleAdjustment);
+            }
+            if (typeof adjustedRecomp.restDayCarbsG === "number") {
+              adjustedRecomp = applyCycleCarbsToBlock(adjustedRecomp, "restDayCarbsG", cycleAdjustment);
+            }
+            if (typeof adjustedRecomp.carbsG === "number") {
+              adjustedRecomp = applyCycleCarbsToBlock(adjustedRecomp, "carbsG", cycleAdjustment);
+            }
+          }
           return res.json({
             mode,
             configured: true,
             trainingDayPattern,
-            standard: baseStandard,
-            recomp: result,
+            standard: applyCycleCarbsToBlock(baseStandard, "carbsG", cycleAdjustment),
+            recomp: adjustedRecomp,
             fatLoss,
             cycleAdjustment,
           });
@@ -5578,7 +5674,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
           configured: false,
           reason: "Add age, sex, height, and weight to compute recomp targets.",
           trainingDayPattern,
-          standard: baseStandard,
+          standard: applyCycleCarbsToBlock(baseStandard, "carbsG", cycleAdjustment),
           fatLoss,
           cycleAdjustment,
         });
@@ -5625,8 +5721,10 @@ Use evidence-based exercise selection. Include compound movements first, then is
             isBreastfeeding: profile.isBreastfeeding ?? null,
             postpartumStartDate: profile.postpartumStartDate ?? null,
             monthsPostpartum: monthsPp,
-            standard: baseStandard,
-            postpartum: result,
+            standard: applyCycleCarbsToBlock(baseStandard, "carbsG", cycleAdjustment),
+            postpartum: result
+              ? applyCycleCarbsToBlock(result as unknown as Record<string, unknown>, "carbsG", cycleAdjustment)
+              : result,
             fatLoss,
             cycleAdjustment,
           });
@@ -5637,19 +5735,22 @@ Use evidence-based exercise selection. Include compound movements first, then is
           configured: false,
           reason: "Add age, sex, height, and weight to compute postpartum targets.",
           lactationStage: stage,
-          standard: baseStandard,
+          standard: applyCycleCarbsToBlock(baseStandard, "carbsG", cycleAdjustment),
           fatLoss,
           cycleAdjustment,
         });
       }
 
       cycleAdjustment = buildCycleAdjustment(fatLoss?.carbsG ?? baseStandard.carbsG);
+      const adjustedFatLoss = fatLoss
+        ? applyCycleCarbsToBlock(fatLoss as unknown as Record<string, unknown>, "carbsG", cycleAdjustment)
+        : null;
       return res.json({
         mode: "standard",
         configured: !!profile.recommendedCalories,
         trainingDayPattern,
-        standard: baseStandard,
-        fatLoss,
+        standard: applyCycleCarbsToBlock(baseStandard, "carbsG", cycleAdjustment),
+        fatLoss: adjustedFatLoss,
         cycleAdjustment,
       });
     } catch (e: any) {
@@ -13875,7 +13976,7 @@ async function registerWearableAndBillingRoutes(
       // today; the athlete UI uses this to pre-fill the slider on the
       // Luteal-day check-in card.
       const todayStr = new Date().toISOString().slice(0, 10);
-      const todayLog = (recentLogs ?? []).find((l: any) => l?.logDate === todayStr) ?? null;
+      const todayLog = (recentLogs ?? []).find(l => l?.logDate === todayStr) ?? null;
       const todayLutealSymptomSeverity =
         todayLog && typeof todayLog.lutealSymptomSeverity === "number"
           ? todayLog.lutealSymptomSeverity

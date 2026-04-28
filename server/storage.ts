@@ -1214,19 +1214,37 @@ export class DatabaseStorage implements IStorage {
   // posting from the recovery page. Conflict target matches the unique index
   // declared on the table.
   async upsertMenstrualCycleLog(data: InsertMenstrualCycleLog): Promise<MenstrualCycleLog> {
-    // Build a coalesced update set so partial updates (e.g. severity-only
-    // patches from /api/check-in/adapt) don't wipe an existing day's
-    // flowLevel/symptoms/notes/etc. Use sql`coalesce(EXCLUDED, table)` so
-    // explicit nulls on the incoming row preserve the prior value.
-    const setExpr: Record<string, any> = {
-      periodStartDate: sql`coalesce(excluded.period_start_date, ${menstrualCycleLogs.periodStartDate})`,
-      cycleLengthDays: sql`coalesce(excluded.cycle_length_days, ${menstrualCycleLogs.cycleLengthDays})`,
-      flowLevel: sql`coalesce(excluded.flow_level, ${menstrualCycleLogs.flowLevel})`,
-      symptoms: sql`coalesce(excluded.symptoms, ${menstrualCycleLogs.symptoms})`,
-      notes: sql`coalesce(excluded.notes, ${menstrualCycleLogs.notes})`,
-      lutealSymptomSeverity: sql`coalesce(excluded.luteal_symptom_severity, ${menstrualCycleLogs.lutealSymptomSeverity})`,
-      updatedAt: new Date(),
-    };
+    // Partial-update semantics so the same upsert can handle two distinct
+    // call patterns without crosstalk:
+    //   • Full save from the cycle log card → all fields supplied; explicit
+    //     `null` MUST clear (so the athlete can deselect a flow level or
+    //     remove a previously-set symptom severity).
+    //   • Severity-only patch from /api/check-in/adapt → only severity is
+    //     supplied; other fields are `undefined` and MUST be preserved
+    //     against the existing same-day row.
+    //
+    // Convention: caller passes `undefined` to preserve, `null` to clear,
+    // or a value to set. We build the SET expression from the keys that
+    // are *actually present* on the incoming object.
+    const optional = [
+      ["periodStartDate", menstrualCycleLogs.periodStartDate],
+      ["cycleLengthDays", menstrualCycleLogs.cycleLengthDays],
+      ["flowLevel", menstrualCycleLogs.flowLevel],
+      ["symptoms", menstrualCycleLogs.symptoms],
+      ["notes", menstrualCycleLogs.notes],
+      ["lutealSymptomSeverity", menstrualCycleLogs.lutealSymptomSeverity],
+    ] as const;
+    const setExpr: Record<string, unknown> = { updatedAt: new Date() };
+    const dataAsRecord = data as unknown as Record<string, unknown>;
+    for (const [key, column] of optional) {
+      if (key in dataAsRecord) {
+        // Present (including explicit null) → write it through.
+        setExpr[key] = dataAsRecord[key];
+      } else {
+        // Absent → preserve the existing column value on conflict.
+        setExpr[key] = column;
+      }
+    }
     const [created] = await db.insert(menstrualCycleLogs).values(data)
       .onConflictDoUpdate({
         target: [menstrualCycleLogs.userId, menstrualCycleLogs.logDate],
