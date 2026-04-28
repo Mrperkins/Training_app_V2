@@ -5189,8 +5189,47 @@ Use evidence-based exercise selection. Include compound movements first, then is
   app.get("/api/nutrition/targets", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const profile = await storage.getUserProfile(userId);
+      let profile = await storage.getUserProfile(userId);
       if (!profile) return res.json({ mode: "standard", configured: false });
+
+      // Task #274 — opportunistic 14-day recalibration. Spec calls for
+      // BMR/TDEE recompute "every 2-4 weeks" without requiring an explicit
+      // trigger. The body-comp POST handler covers the common case, but if
+      // an athlete logs weight via another surface (or recalibration was
+      // missed for any reason), reading nutrition targets is the next
+      // most-frequent visit and a natural catch-up point. The helper
+      // gracefully no-ops when there's no fresh weight or the 14-day
+      // window hasn't elapsed, and the notification is gated on an actual
+      // calorie-target change so this never produces stray toasts.
+      try {
+        const recal = await storage.recalibrateFatLossTargetIfDue(userId);
+        if (recal.recalibrated) {
+          if (
+            recal.newCalories &&
+            recal.previousCalories &&
+            recal.newCalories !== recal.previousCalories
+          ) {
+            await storage.createClientNotification({
+              userId,
+              type: "fat_loss_recalibration",
+              message: `Updated for your new weight — calorie target adjusted from ${recal.previousCalories} to ${recal.newCalories} kcal/day.`,
+              link: "/nutrition",
+              payload: {
+                previousCalories: recal.previousCalories,
+                newCalories: recal.newCalories,
+                previousWeightLb: recal.previousWeightLb ?? null,
+                newWeightLb: recal.newWeightLb ?? null,
+              },
+            });
+          }
+          // Re-read so the response reflects the freshly persisted macros.
+          profile = (await storage.getUserProfile(userId)) ?? profile;
+        }
+      } catch (recalErr) {
+        // Don't fail the targets fetch if recalibration errors — log and
+        // continue with the existing persisted values.
+        console.error("[fat-loss] opportunistic recalibration failed", recalErr);
+      }
 
       const mode = (profile.nutritionMode as "standard" | "recomp" | "postpartum_lactating" | null) || "standard";
       const trainingDayPattern: boolean[] = Array.isArray(profile.trainingDayPattern) && profile.trainingDayPattern.length === 7
