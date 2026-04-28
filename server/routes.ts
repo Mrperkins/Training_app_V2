@@ -5,7 +5,7 @@ import { type Server } from "http";
 import { storage } from "./storage";
 import { seedDatabase } from "./seed";
 import { seedDummyClients, seedDevPayments } from "./seed-dev-clients";
-import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertCreatineProtocolSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, insertCoachRateSchema, type ProgressionSuggestion, type InsertUserProfile, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS } from "@shared/schema";
+import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertCreatineProtocolSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, insertCoachRateSchema, type ProgressionSuggestion, type InsertUserProfile, type UserSupplement, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS } from "@shared/schema";
 import { buildTriageResult, ALERTABLE_TIERS, tierToAlertSeverity } from "./biomarker-triage";
 import { openai } from "./replit_integrations/image/client";
 import Anthropic from "@anthropic-ai/sdk";
@@ -34,6 +34,7 @@ import {
 import { simulateCreatineSaturation, buildDailyDosesFromLogs, makeLoadingPlan, getCreatineStatus } from "./creatine-engine";
 import { classifyCreatinePhase } from "@shared/creatine-phase";
 import { defaultApreProtocolForExercise, isMainCompoundLift } from "@shared/apre-defaults";
+import { computeDosing, lbToKg, loadingDaysElapsedFromDate, SUPPLEMENT_CATALOG, type SupplementKey } from "@shared/supplement-dosing";
 import { computeAdaptation, type PathwayKey, PATHWAY_KEYS, CLINICAL_PATHWAY_KEYS, PATHWAYS } from "@shared/pathways";
 import { analyzeSquatAudit, isSquatPatternExercise, type SquatFrameSample } from "@shared/squat-anthropometry";
 import { MUSCLE_GROUPS, MUSCLE_GROUP_KEYS } from "@shared/muscle-groups";
@@ -562,6 +563,27 @@ export async function registerRoutes(
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("[migration] task #271 FAILED:", msg);
+  }
+
+  // Task #272 — Weight-based supplement dosing engine. Adds the canonical
+  // supplementKey (so the dosing engine knows which formula to apply),
+  // loadingStartDate (drives the loading→maintenance phase transition),
+  // and the override columns the coach uses when a per-client deviation
+  // from ISSN guidance is required. All idempotent.
+  try {
+    await db.execute(sql`
+      ALTER TABLE user_supplements
+        ADD COLUMN IF NOT EXISTS supplement_key text,
+        ADD COLUMN IF NOT EXISTS loading_start_date text,
+        ADD COLUMN IF NOT EXISTS override_daily_dose_g real,
+        ADD COLUMN IF NOT EXISTS override_reason text,
+        ADD COLUMN IF NOT EXISTS override_set_by text,
+        ADD COLUMN IF NOT EXISTS override_set_at timestamp
+    `);
+    console.log("[migration] task #272: supplement dosing columns ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] task #272 FAILED:", msg);
   }
 
   if (process.env.NODE_ENV === "development") {
@@ -6074,6 +6096,11 @@ Use evidence-based exercise selection. Include compound movements first, then is
   function panelDateSchema() {
     return z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "lab_date must be YYYY-MM-DD");
   }
+  // Task #272 — canonical supplement keys accepted by the dosing engine.
+  // Free-form rows (legacy supplements without ISSN dosing) leave this
+  // null. Hoisted up here so both athlete and coach routes can reference it.
+  const SUPPLEMENT_KEY_VALUES = ["creatine", "caffeine", "beta_alanine", "citrulline", "protein", "omega_3"] as const;
+  const supplementKeyEnum = z.enum(SUPPLEMENT_KEY_VALUES);
   const biomarkerCreateSchema = z.object({
     labDate: panelDateSchema(),
     sex: z.enum(["male", "female"]).nullable().optional(),
@@ -6243,6 +6270,77 @@ Use evidence-based exercise selection. Include compound movements first, then is
       res.json({ ok: true });
     } catch (e: any) {
       res.status(500).json({ message: e?.message || "Failed to delete biomarker panel" });
+    }
+  });
+
+  // ─── Task #272 — Coach view + override of client supplement dosing ──────
+  // Coaches need to inspect each client's recommended ISSN dose, the
+  // override (if any) currently in effect, and adjust per-client deviations
+  // (e.g. 2 g creatine for a low-tolerance athlete). Athletes still own
+  // CRUD on their own list — this route only mutates dosing fields.
+
+  app.get("/api/coach/clients/:clientId/supplements", isAuthenticated, async (req, res) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const coachId = await authorizeCoachForClient(req, res, clientId);
+      if (!coachId) return;
+      const items = await storage.getUserSupplements(clientId);
+      const ctx = await buildDosingContext(clientId);
+      const todayStr = ymdUTC(todayUTC());
+      const enriched = items.map((s) => ({
+        ...s,
+        dosing: dosingFor(s, ctx, todayStr),
+      }));
+      res.json({
+        items: enriched,
+        context: {
+          hasBodyWeight: ctx.bodyWeightKg != null,
+          bodyWeightKg: ctx.bodyWeightKg,
+          isTrainingDayToday: ctx.isTrainingDayToday,
+        },
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to load client supplements" });
+    }
+  });
+
+  app.patch("/api/coach/clients/:clientId/supplements/:id/dosing", isAuthenticated, async (req, res) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const coachId = await authorizeCoachForClient(req, res, clientId);
+      if (!coachId) return;
+      const id = Number(req.params.id);
+      if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid supplement id" });
+      const existing = await storage.getUserSupplement(id);
+      if (!existing || existing.userId !== clientId) {
+        return res.status(404).json({ message: "Supplement not on this client" });
+      }
+      const bodySchema = z.object({
+        // Send null to clear the override and revert to the formula.
+        overrideDailyDoseG: z.number().min(0).max(100).nullable().optional(),
+        overrideReason: z.string().max(500).nullable().optional(),
+        // Coach can also reset/restart the loading window manually
+        // (e.g. athlete missed a week and is restarting). Send null to clear.
+        loadingStartDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date").nullable().optional(),
+        // Coach can canonicalise a free-form row (e.g. mark a row "Creatine
+        // 5g" as supplementKey=creatine so the engine takes over).
+        supplementKey: supplementKeyEnum.nullable().optional(),
+      }).strict();
+      const parsed = bodySchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: "Invalid override", errors: parsed.error.flatten() });
+      const data: Partial<UserSupplement> = { ...parsed.data };
+      // Stamp the audit trail when an override is being touched so the
+      // athlete sees who set the value.
+      if ("overrideDailyDoseG" in parsed.data || "overrideReason" in parsed.data) {
+        data.overrideSetBy = `coach:${coachId}`;
+        data.overrideSetAt = new Date();
+      }
+      const updated = await storage.updateUserSupplement(id, clientId, data);
+      const ctx = await buildDosingContext(clientId);
+      const todayStr = ymdUTC(todayUTC());
+      res.json({ ...updated, dosing: dosingFor(updated, ctx, todayStr) });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to update supplement dosing" });
     }
   });
 
@@ -7060,6 +7158,78 @@ Use evidence-based exercise selection. Include compound movements first, then is
   // practice and still cheap (one supplement = at most ~730 rows).
   const STREAK_LOOKUP_DAYS = 730;
 
+  // Builds the dosing context for a given user: body weight in kg, lean
+  // body mass in kg (when known), and whether today is a training day per
+  // the user's weekly pattern. Returns null pieces when data is missing so
+  // the dosing engine can short-circuit and the UI can prompt for inputs.
+  async function buildDosingContext(userId: string) {
+    const profile = await storage.getUserProfile(userId);
+    const weightLb = profile?.currentWeightLb ?? null;
+    const ffmLb = profile?.fatFreeMassLb ?? null;
+    const bodyWeightKg = weightLb && weightLb > 0 ? lbToKg(weightLb) : null;
+    const leanBodyMassKg = ffmLb && ffmLb > 0 ? lbToKg(ffmLb) : null;
+    const pattern: boolean[] = Array.isArray(profile?.trainingDayPattern) && profile?.trainingDayPattern.length === 7
+      ? profile?.trainingDayPattern as boolean[]
+      : [true, true, true, true, false, true, false];
+    // Mon=0..Sun=6 in our trainingDayPattern; JS getUTCDay returns Sun=0..Sat=6
+    const jsDay = new Date().getUTCDay();
+    const monIndex = (jsDay + 6) % 7;
+    const isTrainingDayToday = !!pattern[monIndex];
+    const nextWorkoutAt = await resolveNextWorkoutAt(userId, pattern);
+    return { bodyWeightKg, leanBodyMassKg, isTrainingDayToday, nextWorkoutAt };
+  }
+
+  // Resolves the next scheduled training instance for an athlete so the
+  // dosing engine can emit pre-workout timing relative to the actual
+  // session (caffeine 30–45 min before, citrulline ~60 min before).
+  // Preference order:
+  //   1. Earliest confirmed coach_session with scheduledAt > now (real
+  //      booked sessions take priority over self-scheduled patterns).
+  //   2. Otherwise the next true day in the user's trainingDayPattern,
+  //      defaulted to 17:00 local-clock as a sensible "after work" slot.
+  // Returns an ISO timestamp or null when no session is on the calendar.
+  async function resolveNextWorkoutAt(userId: string, pattern: boolean[]): Promise<string | null> {
+    const now = new Date();
+    // Look two weeks out so we cover anyone with a once-a-week pattern.
+    const horizon = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000);
+    const upcoming = await storage.getUpcomingSessionsForReminder(now, horizon);
+    const mine = upcoming
+      .filter((s) => s.athleteUserId === userId && s.scheduledAt && s.scheduledAt.getTime() > now.getTime())
+      .sort((a, b) => (a.scheduledAt!.getTime() - b.scheduledAt!.getTime()));
+    if (mine.length > 0) return mine[0]!.scheduledAt!.toISOString();
+
+    // Fall back: scan forward up to 7 days for the next training-day
+    // flag in the pattern, anchor at 5pm. We start at *today* so a
+    // training day that hasn't reached 5pm yet still counts as "next".
+    for (let offset = 0; offset < 8; offset++) {
+      const candidate = new Date(now.getTime() + offset * 24 * 60 * 60 * 1000);
+      const monIdx = ((candidate.getDay() + 6) % 7);
+      if (!pattern[monIdx]) continue;
+      candidate.setHours(17, 0, 0, 0);
+      if (candidate.getTime() > now.getTime()) return candidate.toISOString();
+    }
+    return null;
+  }
+
+  // Computes the dosing payload for one user_supplements row given an
+  // already-resolved dosing context. Returns null for free-form rows or
+  // when body weight is missing.
+  function dosingFor(
+    s: { supplementKey: string | null; loadingStartDate: string | null; overrideDailyDoseG: number | null },
+    ctx: { bodyWeightKg: number | null; leanBodyMassKg: number | null; isTrainingDayToday: boolean; nextWorkoutAt: string | null },
+    todayStr: string,
+  ) {
+    return computeDosing({
+      supplementKey: (s.supplementKey ?? null) as SupplementKey | null,
+      bodyWeightKg: ctx.bodyWeightKg,
+      leanBodyMassKg: ctx.leanBodyMassKg,
+      isTrainingDayToday: ctx.isTrainingDayToday,
+      nextWorkoutAt: ctx.nextWorkoutAt,
+      loadingDaysElapsed: loadingDaysElapsedFromDate(s.loadingStartDate ?? null, todayStr),
+      overrideDailyDoseG: s.overrideDailyDoseG ?? null,
+    });
+  }
+
   app.get("/api/supplements", isAuthenticated, async (req, res) => {
     const userId = getUserId(req);
     const items = await storage.getUserSupplements(userId);
@@ -7070,6 +7240,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
     const sinceDate = ymdUTC(addDaysUTC(today, -(STREAK_LOOKUP_DAYS - 1)));
     const todayStr = ymdUTC(today);
     const sevenAgoStr = ymdUTC(addDaysUTC(today, -6));
+    const ctx = await buildDosingContext(userId);
     const enriched = await Promise.all(items.map(async (s) => {
       // Pull the full streak-lookup window once per supplement; from it we
       // derive `takenToday`, `last7Taken`, and an unclipped `currentStreak`
@@ -7085,9 +7256,29 @@ Use evidence-based exercise selection. Include compound movements first, then is
         recentLogDates,
         last7Taken: countTakenInWindow(takenSet, 7),
         currentStreak: computeSupplementStreak(takenSet),
+        // Computed weight-based dose for canonical rows. Null when the row
+        // is free-form or body weight is not on file — the UI handles both.
+        dosing: dosingFor(s, ctx, todayStr),
       };
     }));
     res.json(enriched);
+  });
+
+  // Surfaces the dosing context (body weight on file, training-day-today)
+  // so UIs can render an "add weight to enable dosing" hint without
+  // pulling the full /api/profile payload. Returned alongside a slim
+  // catalog of canonical supplements so the editor can offer a picker.
+  app.get("/api/supplements/dosing-context", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const ctx = await buildDosingContext(userId);
+    res.json({
+      hasBodyWeight: ctx.bodyWeightKg != null,
+      bodyWeightKg: ctx.bodyWeightKg,
+      leanBodyMassKg: ctx.leanBodyMassKg,
+      isTrainingDayToday: ctx.isTrainingDayToday,
+      nextWorkoutAt: ctx.nextWorkoutAt,
+      catalog: SUPPLEMENT_CATALOG,
+    });
   });
 
   // Per-supplement adherence history: returns one entry per UTC day for the
@@ -7128,7 +7319,18 @@ Use evidence-based exercise selection. Include compound movements first, then is
     const userId = getUserId(req);
     const parsed = insertUserSupplementSchema.safeParse({ ...req.body, userId });
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
-    const created = await storage.createUserSupplement(parsed.data);
+    // Auto-stamp loadingStartDate to today when the row is a creatine /
+    // beta-alanine entry that doesn't already have one — that's how the
+    // engine knows when the loading window started so it can flip to
+    // maintenance when the window expires.
+    const data = { ...parsed.data } as typeof parsed.data & { loadingStartDate?: string };
+    if (
+      (data.supplementKey === "creatine" || data.supplementKey === "beta_alanine") &&
+      !data.loadingStartDate
+    ) {
+      data.loadingStartDate = new Date().toISOString().split("T")[0];
+    }
+    const created = await storage.createUserSupplement(data);
     res.json(created);
   });
 
@@ -7144,10 +7346,24 @@ Use evidence-based exercise selection. Include compound movements first, then is
       timing: z.string().max(120).nullish(),
       notes: z.string().max(500).nullish(),
       isActive: z.boolean().optional(),
+      // Task #272 — canonical type + dosing override. supplementKey can be
+      // explicitly cleared by sending null. overrideDailyDoseG cleared by
+      // sending null as well; the engine reverts to the formula default.
+      supplementKey: supplementKeyEnum.nullable().optional(),
+      loadingStartDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date").nullable().optional(),
+      overrideDailyDoseG: z.number().min(0).max(100).nullable().optional(),
+      overrideReason: z.string().max(500).nullable().optional(),
     }).strict();
     const parsed = updateSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: "Invalid update", errors: parsed.error.flatten() });
-    const updated = await storage.updateUserSupplement(id, userId, parsed.data);
+    const data: Partial<UserSupplement> = { ...parsed.data };
+    // When the user (self) sets/changes their own override, stamp the
+    // audit trail. Coach overrides go through the coach route below.
+    if ("overrideDailyDoseG" in parsed.data) {
+      data.overrideSetBy = `user:${userId}`;
+      data.overrideSetAt = new Date();
+    }
+    const updated = await storage.updateUserSupplement(id, userId, data);
     res.json(updated);
   });
 

@@ -2,6 +2,11 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import type { UserSupplement } from "@shared/schema";
+import {
+  SUPPLEMENT_CATALOG,
+  type DosingResult,
+  type SupplementKey,
+} from "@shared/supplement-dosing";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 
 const V = {
@@ -26,6 +31,13 @@ type Row = UserSupplement & {
   recentLogDates?: string[];
   last7Taken: number;
   currentStreak: number;
+  dosing?: DosingResult | null;
+};
+
+type DosingContext = {
+  hasBodyWeight: boolean;
+  bodyWeightKg: number | null;
+  isTrainingDayToday: boolean;
 };
 
 type HistoryDay = { date: string; taken: boolean };
@@ -91,6 +103,12 @@ type FormState = {
   timing: string;
   notes: string;
   isActive: boolean;
+  // Task #272 — supplementKey unlocks the weight-based ISSN dosing engine.
+  // "" means free-form (legacy behavior).
+  supplementKey: SupplementKey | "";
+  loadingStartDate: string; // YYYY-MM-DD or ""
+  overrideDailyDoseG: string; // numeric string or ""
+  overrideReason: string;
 };
 
 const blankForm = (): FormState => ({
@@ -100,6 +118,10 @@ const blankForm = (): FormState => ({
   timing: "",
   notes: "",
   isActive: true,
+  supplementKey: "",
+  loadingStartDate: "",
+  overrideDailyDoseG: "",
+  overrideReason: "",
 });
 
 function rowToForm(r: UserSupplement): FormState {
@@ -110,6 +132,11 @@ function rowToForm(r: UserSupplement): FormState {
     timing: r.timing ?? "",
     notes: r.notes ?? "",
     isActive: r.isActive !== false,
+    supplementKey: (r.supplementKey as SupplementKey | null) ?? "",
+    loadingStartDate: r.loadingStartDate ?? "",
+    overrideDailyDoseG:
+      r.overrideDailyDoseG != null ? String(r.overrideDailyDoseG) : "",
+    overrideReason: r.overrideReason ?? "",
   };
 }
 
@@ -208,6 +235,11 @@ export default function SupplementsPage() {
   const { data: supplements, isLoading } = useQuery<Row[]>({
     queryKey: ["/api/supplements"],
   });
+  // Task #272 — surfaces "we used your latest weight of X kg" + warns when
+  // the dosing engine has nothing to multiply against.
+  const { data: dosingContext } = useQuery<DosingContext>({
+    queryKey: ["/api/supplements/dosing-context"],
+  });
 
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -247,13 +279,23 @@ export default function SupplementsPage() {
 
   const saveMutation = useMutation({
     mutationFn: async () => {
-      const payload = {
+      // Numeric override is sent as `null` to clear, number to set, omitted
+      // when the field was left blank on creation. Same for loading start.
+      const overrideNum = form.overrideDailyDoseG.trim() === ""
+        ? null
+        : Number(form.overrideDailyDoseG);
+      const payload: Record<string, unknown> = {
         name: form.name.trim(),
         dose: form.dose.trim() || null,
         schedule: form.schedule.trim() || null,
         timing: form.timing.trim() || null,
         notes: form.notes.trim() || null,
         isActive: form.isActive,
+        supplementKey: form.supplementKey === "" ? null : form.supplementKey,
+        loadingStartDate: form.loadingStartDate.trim() || null,
+        overrideDailyDoseG: overrideNum,
+        overrideReason:
+          overrideNum == null ? null : (form.overrideReason.trim() || null),
       };
       if (editingId == null) {
         const res = await apiRequest("POST", "/api/supplements", payload);
@@ -264,6 +306,7 @@ export default function SupplementsPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/supplements"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/supplements/dosing-context"] });
       closeEditor();
     },
     onError: (err: unknown) => {
@@ -478,6 +521,49 @@ export default function SupplementsPage() {
           </div>
         )}
 
+        {/* Task #272 — context banner: tell the user what weight is feeding
+            the dosing engine, or warn them it's empty. */}
+        {(active.length > 0 || inactive.length > 0) && dosingContext && !dosingContext.hasBodyWeight && (
+          <div
+            data-testid="banner-dosing-no-weight"
+            style={{
+              background: `${V.orange}15`,
+              border: `1px solid ${V.orange}40`,
+              borderRadius: 12,
+              padding: "10px 14px",
+              marginBottom: 12,
+              fontSize: 12,
+              color: V.white,
+              lineHeight: 1.45,
+            }}
+          >
+            <strong style={{ color: V.orange }}>Add your weight</strong> in
+            your profile so we can compute weight-based ISSN doses (e.g.
+            creatine 0.03 g/kg).
+          </div>
+        )}
+        {(active.length > 0 || inactive.length > 0) && dosingContext?.hasBodyWeight && dosingContext.bodyWeightKg != null && (
+          <div
+            data-testid="banner-dosing-context"
+            style={{
+              background: V.card,
+              border: `1px solid ${V.border}`,
+              borderRadius: 12,
+              padding: "10px 14px",
+              marginBottom: 12,
+              fontSize: 11,
+              color: V.muted,
+              letterSpacing: 0.3,
+            }}
+          >
+            Doses computed from <span style={{ color: V.white, fontWeight: 600 }}>
+              {dosingContext.bodyWeightKg.toFixed(1)} kg
+            </span>
+            {dosingContext.isTrainingDayToday
+              ? " · today is a training day"
+              : " · today is a rest day"}
+          </div>
+        )}
         {active.length > 0 && (
           <SectionTitle label={`Active · ${active.length}`} />
         )}
@@ -633,6 +719,85 @@ export default function SupplementsPage() {
               maxLength={500}
             />
 
+            {/* Task #272 — ISSN dosing engine controls. Picking a key makes
+                the row weight-aware (loading + maintenance, mg/kg, etc.).
+                The override box is for athletes who deliberately deviate. */}
+            <div style={{
+              borderTop: `1px solid ${V.border}`,
+              paddingTop: 14,
+              marginTop: 4,
+              marginBottom: 8,
+            }}>
+              <div style={{
+                fontSize: 10, fontWeight: 700, color: V.muted, letterSpacing: 1.2,
+                textTransform: "uppercase", marginBottom: 8,
+              }}>
+                Smart dosing (optional)
+              </div>
+              <label style={{ display: "block", marginBottom: 14 }}>
+                <div style={{
+                  fontSize: 10, fontWeight: 700, color: V.muted, letterSpacing: 1.2,
+                  textTransform: "uppercase", marginBottom: 6,
+                }}>Type</div>
+                <select
+                  value={form.supplementKey}
+                  onChange={(e) => setForm({
+                    ...form,
+                    supplementKey: e.target.value as SupplementKey | "",
+                  })}
+                  data-testid="select-supplement-key"
+                  style={{
+                    width: "100%",
+                    background: V.bg,
+                    border: `1px solid ${V.border}`,
+                    borderRadius: 10,
+                    color: V.white,
+                    padding: "10px 12px",
+                    fontSize: 14,
+                    fontFamily: V.sans,
+                    outline: "none",
+                  }}
+                >
+                  <option value="">Free-form (no auto-dose)</option>
+                  {SUPPLEMENT_CATALOG.map((entry) => (
+                    <option key={entry.key} value={entry.key}>{entry.label}</option>
+                  ))}
+                </select>
+              </label>
+              {(form.supplementKey === "creatine" || form.supplementKey === "beta_alanine") && (
+                <Field
+                  label="Loading start date (YYYY-MM-DD)"
+                  value={form.loadingStartDate}
+                  onChange={(v) => setForm({ ...form, loadingStartDate: v })}
+                  placeholder="Auto-set on save if empty"
+                  testId="input-supplement-loading-start"
+                  maxLength={10}
+                />
+              )}
+              {form.supplementKey !== "" && (
+                <>
+                  <Field
+                    label="Override daily dose (g) — leave blank to use formula"
+                    value={form.overrideDailyDoseG}
+                    onChange={(v) => setForm({ ...form, overrideDailyDoseG: v })}
+                    placeholder="e.g. 3"
+                    testId="input-supplement-override-dose"
+                    maxLength={6}
+                  />
+                  {form.overrideDailyDoseG.trim() !== "" && (
+                    <Field
+                      label="Override reason"
+                      value={form.overrideReason}
+                      onChange={(v) => setForm({ ...form, overrideReason: v })}
+                      placeholder="e.g. GI tolerance, kidney check"
+                      testId="input-supplement-override-reason"
+                      maxLength={500}
+                    />
+                  )}
+                </>
+              )}
+            </div>
+
             <label style={{
               display: "flex", alignItems: "center", gap: 10,
               padding: "10px 0", marginBottom: 6, cursor: "pointer",
@@ -706,6 +871,108 @@ export default function SupplementsPage() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Task #272 — recommended-dose card. Shows the formula breakdown,
+// per-dose schedule, the active phase (loading/maintenance/single),
+// and any safety warnings from the engine. Also flags coach overrides.
+function DosingCard({ dosing, accent }: { dosing: DosingResult; accent: string }) {
+  const overrideActive = dosing.overridden;
+  const phaseLabel: Record<DosingResult["phase"], string> = {
+    loading: "Loading",
+    maintenance: "Maintenance",
+    single: "Single dose",
+  };
+  return (
+    <div
+      data-testid={`dosing-card-${dosing.supplementKey}`}
+      style={{
+        marginTop: 10,
+        background: V.bg,
+        border: `1px solid ${overrideActive ? `${V.orange}50` : `${accent}25`}`,
+        borderRadius: 12,
+        padding: "10px 12px",
+      }}
+    >
+      <div style={{
+        display: "flex", alignItems: "center", justifyContent: "space-between",
+        gap: 8, marginBottom: 6,
+      }}>
+        <div style={{
+          fontSize: 9, fontWeight: 800, letterSpacing: 1.2,
+          textTransform: "uppercase", color: overrideActive ? V.orange : accent,
+        }}>
+          {overrideActive ? "Coach/athlete override" : "ISSN recommended"}
+        </div>
+        <div style={{
+          fontSize: 9, fontWeight: 700, letterSpacing: 0.8,
+          textTransform: "uppercase", color: V.muted,
+        }}>
+          {phaseLabel[dosing.phase] ?? dosing.phase}
+          {dosing.phase === "loading" && dosing.loadingDaysRemaining > 0
+            ? ` · ${dosing.loadingDaysRemaining}d left`
+            : ""}
+        </div>
+      </div>
+      <div
+        data-testid={`dosing-daily-${dosing.supplementKey}`}
+        style={{ fontSize: 16, fontWeight: 700, color: V.white, lineHeight: 1.2 }}
+      >
+        {dosing.dailyDoseG} g <span style={{ color: V.muted, fontSize: 11, fontWeight: 500 }}>/ day</span>
+      </div>
+      {dosing.formula && (
+        <div
+          data-testid={`dosing-formula-${dosing.supplementKey}`}
+          style={{
+            fontSize: 11, color: V.muted, marginTop: 6,
+            fontFamily: "monospace", lineHeight: 1.4,
+          }}
+        >
+          {dosing.formula}
+        </div>
+      )}
+      {dosing.schedule.length > 0 && (
+        <div style={{ marginTop: 6, display: "flex", flexDirection: "column", gap: 3 }}>
+          {dosing.schedule.map((t, i) => (
+            <div key={i} style={{ fontSize: 11, color: V.white, opacity: 0.85 }}>
+              <span style={{ color: V.muted, marginRight: 6 }}>{t.label}</span>
+              <span style={{ fontWeight: 600 }}>{t.amount}</span>
+              {t.note && <span style={{ color: V.muted, marginLeft: 6 }}>· {t.note}</span>}
+            </div>
+          ))}
+        </div>
+      )}
+      {dosing.evidenceNote && (
+        <div style={{
+          fontSize: 10, color: V.muted, marginTop: 6, lineHeight: 1.4,
+          letterSpacing: 0.2,
+        }}>
+          {dosing.evidenceNote}
+        </div>
+      )}
+      {dosing.warnings && dosing.warnings.length > 0 && (
+        <div style={{ marginTop: 8 }}>
+          {dosing.warnings.map((w, i) => (
+            <div
+              key={i}
+              data-testid={`dosing-warning-${dosing.supplementKey}-${i}`}
+              style={{
+                fontSize: 11, color: V.orange,
+                background: `${V.orange}12`,
+                border: `1px solid ${V.orange}30`,
+                borderRadius: 8,
+                padding: "6px 8px",
+                marginBottom: 4,
+                lineHeight: 1.35,
+              }}
+            >
+              ⚠ {w}
+            </div>
+          ))}
         </div>
       )}
     </div>
@@ -930,6 +1197,11 @@ function SupplementRow({
           </div>
         )}
       </div>
+
+      {/* Task #272 — recommended-dose card. Only renders when the row is
+          mapped to a SupplementKey (creatine/caffeine/etc) and the engine
+          had enough context to compute. */}
+      {row.dosing && <DosingCard dosing={row.dosing} accent={accent} />}
 
       {error && (
         <div

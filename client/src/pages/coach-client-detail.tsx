@@ -1225,6 +1225,71 @@ export default function CoachClientDetail() {
     onError: (e: Error) => toast({ title: e.message || "Failed to save test", variant: "destructive" }),
   });
 
+  // ── Task #272: client supplement dosing ────────────────────────────────
+  // Coach-facing view of the client's supplement stack with the ISSN
+  // weight-based dose engine output and any active overrides. Coach can
+  // set/clear an override per row.
+  const supplementsQuery = useQuery<{
+    items: Array<{
+      id: number;
+      name: string | null;
+      dose: string | null;
+      schedule: string | null;
+      timing: string | null;
+      supplementKey: string | null;
+      loadingStartDate: string | null;
+      overrideDailyDoseG: number | null;
+      overrideReason: string | null;
+      overrideSetBy: string | null;
+      overrideSetAt: string | null;
+      isActive: boolean | null;
+      dosing: {
+        supplementKey: string;
+        displayName: string;
+        dailyDoseG: number;
+        phase: "loading" | "maintenance" | "single";
+        loadingDaysTotal: number;
+        loadingDaysRemaining: number;
+        formula: string;
+        schedule: { label: string; amount: string; note?: string }[];
+        evidenceNote: string;
+        overridden: boolean;
+        warnings: string[];
+      } | null;
+    }>;
+    context: {
+      hasBodyWeight: boolean;
+      bodyWeightKg: number | null;
+      isTrainingDayToday: boolean;
+    };
+  }>({
+    queryKey: ["/api/coach/clients", clientId, "supplements"],
+    queryFn: async () => {
+      const res = await fetch(`/api/coach/clients/${clientId}/supplements`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to load client supplements");
+      return res.json();
+    },
+    enabled: Boolean(clientId),
+  });
+
+  const [supplementOverrides, setSupplementOverrides] = useState<Record<number, { dose: string; reason: string }>>({});
+  const updateSupplementDosingMutation = useMutation({
+    mutationFn: async ({ id, body }: { id: number; body: Record<string, unknown> }) => {
+      const res = await apiRequest("PATCH", `/api/coach/clients/${clientId}/supplements/${id}/dosing`, body);
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/clients", clientId, "supplements"] });
+      toast({ title: "Dose updated" });
+    },
+    onError: (e: Error) => toast({
+      title: "Failed to update dose",
+      description: e.message,
+      variant: "destructive",
+    }),
+  });
+
   // Tier → color map for the badge / accent border. Hard Stop reuses crimson
   // but the badge layer renders an extra solid-fill chip to distinguish it.
   const BIOMARKER_TIER_COLOR: Record<BiomarkerTier, string> = {
@@ -1559,6 +1624,165 @@ export default function CoachClientDetail() {
           <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }} data-testid="card-biomarker-empty">
             <div className="p-4 text-xs text-[var(--t4)] text-center">
               No lab panels recorded yet. Use "Add panel" to enter Free T, cortisol and micronutrient values.
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Task #272 — Supplement dosing for this client. Lists the athlete's
+          stack with the engine-recommended dose alongside any active
+          override, plus inline coach controls to set/clear an override. */}
+      <div data-testid="section-client-supplements">
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)]">Supplement Dosing</h3>
+          {supplementsQuery.data?.context.bodyWeightKg != null && (
+            <span className="text-[10px] text-[var(--t4)]" data-testid="text-supplement-context-weight">
+              {supplementsQuery.data.context.bodyWeightKg.toFixed(1)} kg ·
+              {supplementsQuery.data.context.isTrainingDayToday ? " training day" : " rest day"}
+            </span>
+          )}
+        </div>
+        {supplementsQuery.isLoading ? (
+          <Skeleton className="h-32 w-full" />
+        ) : supplementsQuery.data && supplementsQuery.data.items.length > 0 ? (
+          <div className="space-y-2">
+            {!supplementsQuery.data.context.hasBodyWeight && (
+              <div
+                className="p-3 text-[11px]"
+                style={{
+                  background: tint(C.amber, 0.1),
+                  border: `1px solid ${tint(C.amber, 0.3)}`,
+                  color: C.amber,
+                }}
+                data-testid="banner-coach-supplements-no-weight"
+              >
+                Athlete has no body weight on file — weight-based doses (mg/kg) cannot be computed.
+              </div>
+            )}
+            {supplementsQuery.data.items.map((s) => {
+              const draft = supplementOverrides[s.id] ?? {
+                dose: s.overrideDailyDoseG != null ? String(s.overrideDailyDoseG) : "",
+                reason: s.overrideReason ?? "",
+              };
+              const setDraft = (patch: Partial<typeof draft>) =>
+                setSupplementOverrides((p) => ({ ...p, [s.id]: { ...draft, ...patch } }));
+              const isFreeForm = !s.dosing;
+              const overrideActive = !!s.dosing?.overridden;
+              return (
+                <div
+                  key={s.id}
+                  style={{
+                    background: C.ink2,
+                    border: `1px solid ${overrideActive ? tint(C.amber, 0.4) : C.seam}`,
+                    padding: 12,
+                  }}
+                  data-testid={`card-coach-supplement-${s.id}`}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <div className="flex flex-col">
+                      <span className="text-sm font-bold" data-testid={`text-supplement-name-${s.id}`}>
+                        {s.name ?? "—"}
+                      </span>
+                      <span className="text-[10px] text-[var(--t4)] uppercase tracking-wider">
+                        {s.supplementKey ?? "free-form"}
+                        {s.isActive === false ? " · inactive" : ""}
+                      </span>
+                    </div>
+                    {s.dosing && (
+                      <div className="text-right">
+                        <div className="text-base font-bold" data-testid={`text-supplement-dose-${s.id}`}>
+                          {s.dosing.dailyDoseG} g
+                          <span className="text-[10px] font-medium text-[var(--t4)]">/day</span>
+                        </div>
+                        <div className="text-[10px] text-[var(--t4)] uppercase tracking-wider">
+                          {s.dosing.phase}
+                          {s.dosing.phase === "loading" && s.dosing.loadingDaysRemaining > 0
+                            ? ` · ${s.dosing.loadingDaysRemaining}d left`
+                            : ""}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                  {s.dosing && (
+                    <p className="text-[10px] text-[var(--t4)] font-mono mb-2" data-testid={`text-supplement-formula-${s.id}`}>
+                      {s.dosing.formula}
+                    </p>
+                  )}
+                  {s.dosing?.warnings.map((w, i) => (
+                    <p
+                      key={i}
+                      className="text-[11px] mb-1"
+                      style={{ color: C.amber }}
+                      data-testid={`text-supplement-warning-${s.id}-${i}`}
+                    >
+                      ⚠ {w}
+                    </p>
+                  ))}
+                  {overrideActive && (
+                    <p className="text-[10px] text-[var(--t4)] mb-2" data-testid={`text-supplement-override-meta-${s.id}`}>
+                      Override active — set by {s.overrideSetBy ?? "unknown"}
+                      {s.overrideReason ? ` · "${s.overrideReason}"` : ""}
+                    </p>
+                  )}
+                  {!isFreeForm && (
+                    <div className="flex gap-2 items-end mt-2">
+                      <div className="flex-1">
+                        <FormLabel className="text-[10px] text-[var(--t4)]">Override dose (g)</FormLabel>
+                        <Input
+                          type="number"
+                          inputMode="decimal"
+                          value={draft.dose}
+                          onChange={(e) => setDraft({ dose: e.target.value })}
+                          placeholder="Leave blank to use formula"
+                          className="h-8 text-xs"
+                          data-testid={`input-coach-override-dose-${s.id}`}
+                        />
+                      </div>
+                      <div className="flex-1">
+                        <FormLabel className="text-[10px] text-[var(--t4)]">Reason</FormLabel>
+                        <Input
+                          value={draft.reason}
+                          onChange={(e) => setDraft({ reason: e.target.value })}
+                          placeholder="e.g. GI tolerance"
+                          className="h-8 text-xs"
+                          data-testid={`input-coach-override-reason-${s.id}`}
+                        />
+                      </div>
+                      <GhostBtn
+                        style={{ padding: "6px 10px", fontSize: 11 }}
+                        onClick={() => {
+                          const trimmed = draft.dose.trim();
+                          const overrideDailyDoseG = trimmed === "" ? null : Number(trimmed);
+                          if (trimmed !== "" && (!Number.isFinite(overrideDailyDoseG!) || overrideDailyDoseG! < 0)) {
+                            toast({ title: "Enter a valid dose in grams", variant: "destructive" });
+                            return;
+                          }
+                          updateSupplementDosingMutation.mutate({
+                            id: s.id,
+                            body: {
+                              overrideDailyDoseG,
+                              overrideReason: overrideDailyDoseG == null ? null : (draft.reason.trim() || null),
+                            },
+                          });
+                        }}
+                        disabled={updateSupplementDosingMutation.isPending}
+                        data-testid={`button-coach-save-override-${s.id}`}
+                      >
+                        {draft.dose.trim() === "" ? "Use formula" : "Save"}
+                      </GhostBtn>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div
+            style={{ background: C.ink2, border: `1px solid ${C.seam}` }}
+            data-testid="card-coach-supplements-empty"
+          >
+            <div className="p-4 text-xs text-[var(--t4)] text-center">
+              Athlete has not added any supplements yet.
             </div>
           </div>
         )}

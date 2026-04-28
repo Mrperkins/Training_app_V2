@@ -1,5 +1,5 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -7,8 +7,9 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { Pill, Brain, Dumbbell, TrendingUp, Calendar, Trash2, ChevronDown, ChevronUp, Beaker, Info, Zap } from "lucide-react";
+import { Pill, Brain, Dumbbell, TrendingUp, Calendar, Trash2, ChevronDown, ChevronUp, Beaker, Info, Zap, Scale } from "lucide-react";
 import type { CreatinePhaseResult } from "@shared/creatine-phase";
+import { computeDosing } from "@shared/supplement-dosing";
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid, Line, ComposedChart
 } from "recharts";
@@ -142,6 +143,35 @@ export default function Creatine() {
     queryKey: ["/api/creatine/logs"],
   });
 
+  // Task #272 — pull body weight so we can compute weight-based ISSN doses
+  // (loading 0.3 g/kg, maintenance 0.03 g/kg) instead of the blanket 20 g / 5 g.
+  const { data: dosingContext } = useQuery<{
+    hasBodyWeight: boolean;
+    bodyWeightKg: number | null;
+    isTrainingDayToday: boolean;
+  }>({
+    queryKey: ["/api/supplements/dosing-context"],
+  });
+
+  // Both phases of the recommendation, computed from body weight when present.
+  // Used by the recommendation card AND to seed the loading-plan generator
+  // (so the simulation reflects the athlete's actual body mass).
+  const weightBased = useMemo(() => {
+    const kg = dosingContext?.bodyWeightKg ?? null;
+    if (!kg || kg <= 0) return null;
+    const loading = computeDosing({
+      supplementKey: "creatine",
+      bodyWeightKg: kg,
+      loadingDaysElapsed: 0,
+    });
+    const maintenance = computeDosing({
+      supplementKey: "creatine",
+      bodyWeightKg: kg,
+      loadingDaysElapsed: 7,
+    });
+    return { kg, loading, maintenance };
+  }, [dosingContext?.bodyWeightKg]);
+
   const logMutation = useMutation({
     mutationFn: async (doseG: number) => {
       const today = new Date().toISOString().split("T")[0];
@@ -180,11 +210,16 @@ export default function Creatine() {
 
   const generatePlanMutation = useMutation({
     mutationFn: async () => {
+      // Task #272 — when we know the athlete's body weight, seed the plan
+      // with ISSN-derived loading (0.3 g/kg) and maintenance (0.03 g/kg)
+      // doses. Otherwise fall back to the canonical 20 g / 5 g blanket.
+      const loadingDoseG = weightBased?.loading?.dailyDoseG ?? 20;
+      const maintenanceDoseG = weightBased?.maintenance?.dailyDoseG ?? 5;
       const res = await apiRequest("POST", "/api/creatine/loading-plan", {
         loadingDays: 7,
-        loadingDoseG: 20,
+        loadingDoseG,
         maintenanceDays: 21,
-        maintenanceDoseG: 5,
+        maintenanceDoseG,
       });
       return res.json();
     },
@@ -414,6 +449,63 @@ export default function Creatine() {
         </>
       ) : null}
 
+      {/* Task #272 — weight-based ISSN dose recommendation. Replaces the
+          static "5 g/day" copy with a personalised target derived from the
+          athlete's current body weight in their profile. */}
+      <Card data-testid="card-creatine-recommendation">
+        <CardContent className="pt-5 pb-4">
+          <div className="flex items-center gap-2 mb-3">
+            <Scale className="h-4 w-4 text-primary" />
+            <h3 className="text-sm font-semibold" data-testid="text-recommendation-title">
+              Your weight-based dose
+            </h3>
+          </div>
+          {weightBased && weightBased.loading && weightBased.maintenance ? (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-2">
+                <div className="p-3 rounded-md bg-muted/40 border">
+                  <p className="text-[10px] uppercase tracking-wide text-muted-foreground mb-1">Loading (week 1)</p>
+                  <p className="text-lg font-bold" data-testid="text-rec-loading-dose">
+                    {weightBased.loading.dailyDoseG} g<span className="text-xs font-medium text-muted-foreground">/day</span>
+                  </p>
+                  <p className="text-[10px] text-muted-foreground mt-0.5 font-mono">
+                    {weightBased.loading.formula}
+                  </p>
+                </div>
+                <div className="p-3 rounded-md bg-muted/40 border">
+                  <p className="text-[10px] uppercase tracking-wide text-muted-foreground mb-1">Maintenance</p>
+                  <p className="text-lg font-bold" data-testid="text-rec-maintenance-dose">
+                    {weightBased.maintenance.dailyDoseG} g<span className="text-xs font-medium text-muted-foreground">/day</span>
+                  </p>
+                  <p className="text-[10px] text-muted-foreground mt-0.5 font-mono">
+                    {weightBased.maintenance.formula}
+                  </p>
+                </div>
+              </div>
+              <p className="text-[11px] text-muted-foreground leading-relaxed">
+                Based on your current weight of {weightBased.kg.toFixed(1)} kg.
+                {" "}{weightBased.loading.evidenceNote}
+              </p>
+              {weightBased.loading.warnings.map((w, i) => (
+                <p key={i} className="text-[11px] text-orange-500" data-testid={`text-rec-warning-${i}`}>
+                  ⚠ {w}
+                </p>
+              ))}
+            </div>
+          ) : dosingContext && !dosingContext.hasBodyWeight ? (
+            <div className="p-3 rounded-md bg-orange-500/10 border border-orange-500/30">
+              <p className="text-xs text-foreground">
+                <strong className="text-orange-500">Add your weight</strong> in your
+                profile so we can compute your personalised loading and maintenance
+                doses (ISSN: 0.3 g/kg loading, 0.03 g/kg maintenance).
+              </p>
+            </div>
+          ) : (
+            <Skeleton className="h-20 w-full" />
+          )}
+        </CardContent>
+      </Card>
+
       <Card>
         <CardContent className="pt-5 pb-4">
           <h3 className="text-sm font-semibold mb-3" data-testid="text-log-dose-title">Log Today's Dose</h3>
@@ -461,7 +553,9 @@ export default function Creatine() {
             </Badge>
           </div>
           <p className="text-xs text-muted-foreground mb-3">
-            Standard loading: 20g/day for 5-7 days, then 3-5g/day maintenance. This saturates muscle stores in about a week.
+            {weightBased && weightBased.loading && weightBased.maintenance
+              ? `Personalised: ${weightBased.loading.dailyDoseG}g/day for 7 days, then ${weightBased.maintenance.dailyDoseG}g/day maintenance. Saturates muscle stores in about a week.`
+              : "Standard loading: 20g/day for 5-7 days, then 3-5g/day maintenance. This saturates muscle stores in about a week."}
           </p>
           <Button
             variant="outline"
@@ -477,10 +571,10 @@ export default function Creatine() {
             <div className="mt-4 space-y-3">
               <div className="flex items-center gap-2 flex-wrap">
                 <Badge variant="secondary" className="text-[10px]" data-testid="badge-loading-phase">
-                  Loading: 7 days @ 20g
+                  Loading: 7 days @ {weightBased?.loading?.dailyDoseG ?? 20}g
                 </Badge>
                 <Badge variant="secondary" className="text-[10px]" data-testid="badge-maintenance-phase">
-                  Maintenance: 21 days @ 5g
+                  Maintenance: 21 days @ {weightBased?.maintenance?.dailyDoseG ?? 5}g
                 </Badge>
               </div>
               <ResponsiveContainer width="100%" height={140}>

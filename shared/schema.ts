@@ -1203,6 +1203,25 @@ export const userSupplements = pgTable("user_supplements", {
   isActive: boolean("is_active").notNull().default(true),
   insightText: text("insight_text"),
   insightUpdatedAt: timestamp("insight_updated_at"),
+  // Task #272 — weight-based dosing engine (ISSN guidance).
+  // Canonical supplement type (e.g. "creatine", "caffeine"). Free-form
+  // rows leave this null and continue to use the legacy text fields.
+  supplementKey: text("supplement_key"),
+  // Day-1 of an active loading phase (YYYY-MM-DD, UTC). Used by the
+  // dosing engine to decide whether the athlete is still loading or has
+  // moved to maintenance.
+  loadingStartDate: text("loading_start_date"),
+  // Coach- (or self-) set override for total daily dose, in grams.
+  // When present the engine returns this value verbatim and the row
+  // surfaces an "Override" badge so the formula difference is obvious.
+  overrideDailyDoseG: real("override_daily_dose_g"),
+  // Optional human-readable reason for the override, recorded by whoever
+  // set it (coach name or "self"). Surfaced under the override badge.
+  overrideReason: text("override_reason"),
+  // Audit trail: which user (coach or athlete) last touched the override
+  // and when.
+  overrideSetBy: text("override_set_by"),
+  overrideSetAt: timestamp("override_set_at"),
   createdAt: timestamp("created_at").defaultNow(),
 });
 
@@ -1218,6 +1237,8 @@ export const supplementLogs = pgTable("supplement_logs", {
 
 export const insertUserSupplementSchema = createInsertSchema(userSupplements).omit({
   id: true, createdAt: true, insightText: true, insightUpdatedAt: true,
+  // Override audit fields are stamped server-side; the client never sets them.
+  overrideSetBy: true, overrideSetAt: true,
 });
 export const insertSupplementLogSchema = createInsertSchema(supplementLogs).omit({ id: true, takenAt: true });
 export type UserSupplement = typeof userSupplements.$inferSelect;
