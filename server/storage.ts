@@ -328,7 +328,7 @@ export interface IStorage {
   getClinicalAssessment(userId: string, assessmentType: string): Promise<ClinicalAssessment | undefined>;
   upsertClinicalAssessment(data: InsertClinicalAssessment): Promise<ClinicalAssessment>;
   setAssessmentStatus(userId: string, assessmentType: string, status: string): Promise<ClinicalAssessment | undefined>;
-  acknowledgeAssessmentDisqualifier(userId: string, assessmentType: string): Promise<ClinicalAssessment | undefined>;
+  acknowledgeAssessmentDisqualifier(userId: string, assessmentType: string, coachUserId: string): Promise<ClinicalAssessment | undefined>;
   getClinicalAssessmentHistory(userId: string, assessmentType: string): Promise<ClinicalAssessmentHistory[]>;
 
   // Bulk import wizard
@@ -1904,7 +1904,11 @@ export class DatabaseStorage implements IStorage {
             resultJson: data.resultJson,
             contraindications: data.contraindications ?? [],
             hasDisqualifier: data.hasDisqualifier ?? false,
+            // Athlete saved a new submission — any prior coach clearance no
+            // longer applies, so reset the acknowledgement metadata.
             acknowledgedByCoach: false,
+            acknowledgedAt: null,
+            acknowledgedByUserId: null,
             status: data.status ?? "complete",
             capturedVia: data.capturedVia ?? "manual",
             acceptedDisclaimerAt: data.acceptedDisclaimerAt ?? new Date(),
@@ -1945,12 +1949,65 @@ export class DatabaseStorage implements IStorage {
     return updated;
   }
 
-  async acknowledgeAssessmentDisqualifier(userId: string, assessmentType: string): Promise<ClinicalAssessment | undefined> {
-    const [updated] = await db.update(clinicalAssessments)
-      .set({ acknowledgedByCoach: true, updatedAt: new Date() })
-      .where(and(eq(clinicalAssessments.userId, userId), eq(clinicalAssessments.assessmentType, assessmentType)))
-      .returning();
-    return updated;
+  async acknowledgeAssessmentDisqualifier(userId: string, assessmentType: string, coachUserId: string): Promise<ClinicalAssessment | undefined> {
+    // Acknowledgement is a single audited event: flip the live row + write a
+    // versioned history snapshot stamped capturedVia="coach_acknowledgement"
+    // so audits can later trace exactly which coach cleared which submission.
+    // The whole flow runs in a transaction with SELECT … FOR UPDATE so two
+    // concurrent acknowledgements can't race past the idempotency check and
+    // produce duplicate audit snapshots.
+    return await db.transaction(async (tx) => {
+      const [locked] = await tx.select()
+        .from(clinicalAssessments)
+        .where(and(
+          eq(clinicalAssessments.userId, userId),
+          eq(clinicalAssessments.assessmentType, assessmentType),
+        ))
+        .for("update");
+      if (!locked) return undefined;
+      // Already acknowledged: return the live row without writing another
+      // history snapshot. The route layer also short-circuits this case but
+      // we re-check inside the lock for safety under concurrent requests.
+      if (locked.acknowledgedByCoach) return locked;
+      const now = new Date();
+      const [updated] = await tx.update(clinicalAssessments)
+        .set({
+          acknowledgedByCoach: true,
+          acknowledgedAt: now,
+          acknowledgedByUserId: coachUserId,
+          updatedAt: now,
+        })
+        .where(and(
+          eq(clinicalAssessments.userId, userId),
+          eq(clinicalAssessments.assessmentType, assessmentType),
+        ))
+        .returning();
+      const prior = await tx.select({ v: clinicalAssessmentHistory.version })
+        .from(clinicalAssessmentHistory)
+        .where(and(
+          eq(clinicalAssessmentHistory.userId, userId),
+          eq(clinicalAssessmentHistory.assessmentType, assessmentType),
+        ))
+        .orderBy(desc(clinicalAssessmentHistory.version))
+        .limit(1);
+      const nextVersion = (prior[0]?.v ?? 0) + 1;
+      await tx.insert(clinicalAssessmentHistory).values({
+        userId: updated.userId,
+        assessmentType: updated.assessmentType,
+        version: nextVersion,
+        resultJson: {
+          ...(updated.resultJson as Record<string, unknown>),
+          acknowledgedByUserId: coachUserId,
+          acknowledgedAt: now.toISOString(),
+        },
+        contraindications: updated.contraindications ?? [],
+        hasDisqualifier: updated.hasDisqualifier,
+        status: updated.status,
+        capturedVia: "coach_acknowledgement",
+        acceptedDisclaimerAt: updated.acceptedDisclaimerAt,
+      });
+      return updated;
+    });
   }
 
   async getRecentSupplementLogs(userId: string, sinceDate: string): Promise<SupplementLog[]> {

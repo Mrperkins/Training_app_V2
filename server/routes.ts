@@ -3916,7 +3916,18 @@ Use evidence-based exercise selection. Include compound movements first, then is
       if (type !== "parq_plus") {
         return res.status(400).json({ message: "Only PAR-Q+ disqualifiers can be acknowledged" });
       }
-      const updated = await storage.acknowledgeAssessmentDisqualifier(req.params.clientId, type);
+      // Idempotent: if the assessment is already acknowledged we just return
+      // the live row. We avoid writing a second history snapshot in that case
+      // so the audit trail tracks distinct clearance events only.
+      const existing = await storage.getClinicalAssessment(req.params.clientId, type);
+      if (!existing) return res.status(404).json({ message: "Assessment not found" });
+      if (!existing.hasDisqualifier) {
+        return res.status(409).json({ message: "Nothing to acknowledge — no PAR-Q+ flags on this assessment" });
+      }
+      if (existing.acknowledgedByCoach) {
+        return res.json(existing);
+      }
+      const updated = await storage.acknowledgeAssessmentDisqualifier(req.params.clientId, type, coachId);
       if (!updated) return res.status(404).json({ message: "Assessment not found" });
       res.json(updated);
     } catch (e: any) {

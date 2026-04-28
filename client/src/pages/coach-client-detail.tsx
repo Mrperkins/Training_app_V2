@@ -1040,6 +1040,7 @@ export default function CoachClientDetail() {
 
       {activeTab === "biometrics" && (
       <div className="space-y-4 mt-0">
+        <ClientParqClearanceCard clientId={clientId} />
         <ClientBiometricsCard clientId={clientId} />
         <ClientAssessmentsSection clientId={clientId} />
       </div>
@@ -2159,6 +2160,168 @@ function ClientBiometricsCard({ clientId }: { clientId: string }) {
   );
 }
 
+// Coach surface for an unresolved PAR-Q+ medical-clearance flag. Renders only
+// when the athlete has hasDisqualifier=true and no coach has acknowledged it.
+// Once cleared, the athlete's home/workout banner clears server-side and the
+// PARQ_LOCKED save guard releases. Confirmation is gated behind an explicit
+// checkbox so a coach can't tap-through without affirming clinical review.
+const PARQ_QUESTION_LABELS: Record<string, string> = {
+  heartCondition: "Heart condition diagnosed by a doctor",
+  chestPainActivity: "Chest pain during physical activity",
+  chestPainRest: "Chest pain at rest in the past month",
+  balanceLoss: "Loss of balance from dizziness / loss of consciousness",
+  boneJointProblem: "Bone, joint or soft-tissue problem worsened by activity",
+  bloodPressureMeds: "Currently on blood pressure or heart medication",
+  otherReason: "Other reason a doctor advised against unsupervised activity",
+};
+function ClientParqClearanceCard({ clientId }: { clientId: string }) {
+  const { toast } = useToast();
+  const [confirmed, setConfirmed] = useState(false);
+  const { data } = useQuery<AssessmentRecord[]>({
+    queryKey: ["/api/coach/clients", clientId, "assessments"],
+    queryFn: async () => {
+      const res = await fetch(`/api/coach/clients/${clientId}/assessments`, { credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+  });
+
+  const ackMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", `/api/coach/clients/${clientId}/assessments/parq_plus/acknowledge`);
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    onSuccess: () => {
+      toast({ title: "Athlete cleared to train", description: "The medical-clearance banner will lift on their next refresh." });
+      setConfirmed(false);
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/clients", clientId, "assessments"] });
+    },
+    onError: (e: Error) => toast({ title: e.message, variant: "destructive" }),
+  });
+
+  const parq = (data || []).find(a => a.assessmentType === "parq_plus");
+  if (!parq || !parq.hasDisqualifier || parq.acknowledgedByCoach) return null;
+
+  const result = (parq.resultJson || {}) as Record<string, unknown>;
+  const flaggedFromResult = Array.isArray(result.flagged) ? (result.flagged as string[]) : [];
+  // Fall back to recomputing from raw answers in case the row was migrated
+  // before the server stored a `flagged` array.
+  const flagged = flaggedFromResult.length
+    ? flaggedFromResult
+    : Object.keys(PARQ_QUESTION_LABELS).filter(q => result[q] === "yes");
+  const notes = typeof result.notes === "string" ? (result.notes as string).trim() : "";
+  const completedAt = parq.completedAt ? new Date(parq.completedAt).toLocaleDateString() : null;
+
+  return (
+    <div
+      style={{
+        background: "linear-gradient(135deg, #2a0a0a 0%, #1a0707 100%)",
+        border: `1px solid ${C.crimson}`,
+        borderLeft: `3px solid ${C.amber}`,
+      }}
+      data-testid="card-parq-clearance"
+    >
+      <div className="p-4 space-y-3">
+        <div className="flex items-start gap-3">
+          <div
+            style={{
+              width: 32, height: 32, borderRadius: "50%",
+              background: "rgba(245,158,11,.18)", flexShrink: 0,
+              display: "flex", alignItems: "center", justifyContent: "center",
+            }}
+          >
+            <AlertTriangle className="h-4 w-4" style={{ color: C.amber }} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-[10px] font-bold uppercase tracking-wider" style={{ color: C.amber }}>
+              Medical clearance required
+            </div>
+            <div className="text-sm font-semibold mt-0.5" style={{ color: C.t1 }} data-testid="text-parq-headline">
+              PAR-Q+ flagged {flagged.length} risk {flagged.length === 1 ? "answer" : "answers"}
+              {completedAt ? ` · submitted ${completedAt}` : ""}
+            </div>
+            <div className="text-[11px] mt-1" style={{ color: "rgba(255,255,255,.75)" }}>
+              This athlete cannot generate a new program or update their PAR-Q+ until you record clearance. Review the flagged answers below and only acknowledge after an appropriate clinical review.
+            </div>
+          </div>
+        </div>
+
+        <div className="rounded-md p-3" style={{ background: C.ink3, border: `1px solid ${C.seam}` }}>
+          <div className="text-[10px] font-bold uppercase tracking-wider mb-2" style={{ color: C.t4 }}>
+            Flagged answers
+          </div>
+          <ul className="space-y-1.5" data-testid="list-parq-flagged">
+            {flagged.length === 0 && (
+              <li className="text-xs" style={{ color: C.t4 }}>No specific PAR-Q+ items recorded — review with the athlete directly.</li>
+            )}
+            {flagged.map(q => (
+              <li
+                key={q}
+                className="flex items-start gap-2 text-xs"
+                style={{ color: C.t1 }}
+                data-testid={`item-parq-flagged-${q}`}
+              >
+                <span style={{ color: C.crimson, marginTop: 1 }}>•</span>
+                <span>{PARQ_QUESTION_LABELS[q] ?? q}</span>
+              </li>
+            ))}
+          </ul>
+          {notes && (
+            <div className="mt-3 pt-3" style={{ borderTop: `1px solid ${C.seam}` }}>
+              <div className="text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: C.t4 }}>
+                Athlete notes
+              </div>
+              <p className="text-xs whitespace-pre-wrap" style={{ color: C.t2 }} data-testid="text-parq-notes">{notes}</p>
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-md p-3 flex items-start gap-2" style={{ background: C.ink3, border: `1px solid ${C.seam}` }}>
+          <ClipboardList className="h-3.5 w-3.5 mt-0.5" style={{ color: C.sapphire }} />
+          <div className="text-[11px]" style={{ color: C.t2 }}>
+            <span className="font-semibold" style={{ color: C.t1 }}>Recommended pathway: </span>
+            <span data-testid="text-parq-recommended-pathway">{PATHWAYS.rehab.label}</span>
+            <span style={{ color: C.t4 }}> — {PATHWAYS.rehab.description}</span>
+          </div>
+        </div>
+
+        <label
+          className="flex items-start gap-2 text-xs cursor-pointer select-none"
+          style={{ color: C.t2 }}
+          data-testid="label-parq-confirm"
+        >
+          <input
+            type="checkbox"
+            checked={confirmed}
+            onChange={e => setConfirmed(e.target.checked)}
+            className="mt-0.5"
+            data-testid="checkbox-parq-confirm"
+          />
+          <span>
+            I&rsquo;ve reviewed this athlete&rsquo;s flagged answers and clinically cleared them to train.
+          </span>
+        </label>
+
+        <div className="flex justify-end">
+          <VoltBtn
+            onClick={() => ackMutation.mutate()}
+            disabled={!confirmed || ackMutation.isPending}
+            style={{
+              opacity: !confirmed || ackMutation.isPending ? 0.5 : 1,
+              cursor: !confirmed || ackMutation.isPending ? "not-allowed" : "pointer",
+            }}
+            data-testid="button-parq-acknowledge"
+          >
+            <Check className="h-3.5 w-3.5" strokeWidth={2} />
+            {ackMutation.isPending ? "Recording…" : "Acknowledge clearance"}
+          </VoltBtn>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ClientAssessmentsSection({ clientId }: { clientId: string }) {
   const { toast } = useToast();
   const { data, refetch } = useQuery<AssessmentRecord[]>({
@@ -2231,7 +2394,7 @@ function ClientAssessmentsSection({ clientId }: { clientId: string }) {
                 )}
               </div>
               <div className="flex items-center gap-1 shrink-0">
-                {a.hasDisqualifier && !a.acknowledgedByCoach && (
+                {a.hasDisqualifier && !a.acknowledgedByCoach && a.assessmentType !== "parq_plus" && (
                   <GhostBtn
                     style={{ padding: "4px 8px", fontSize: 10, borderColor: tint(C.emerald, 40), color: C.emerald }}
                     onClick={() => ackMutation.mutate(a.assessmentType)}
@@ -2240,6 +2403,9 @@ function ClientAssessmentsSection({ clientId }: { clientId: string }) {
                   >
                     <Check className="h-3 w-3" strokeWidth={1.6} /> Acknowledge
                   </GhostBtn>
+                )}
+                {a.assessmentType === "parq_plus" && a.hasDisqualifier && a.acknowledgedByCoach && (
+                  <Pill color={C.emerald}>CLEARED</Pill>
                 )}
                 <GhostBtn
                   style={{ padding: "4px 8px", fontSize: 10 }}

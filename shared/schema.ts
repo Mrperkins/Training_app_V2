@@ -863,8 +863,15 @@ export const clinicalAssessments = pgTable("clinical_assessments", {
   contraindications: text("contraindications").array().notNull().default(sql`ARRAY[]::text[]`),
   hasDisqualifier: boolean("has_disqualifier").notNull().default(false),
   acknowledgedByCoach: boolean("acknowledged_by_coach").notNull().default(false),
+  // When the coach pressed the acknowledge button + which coach user did it.
+  // Both are set together in `acknowledgeAssessmentDisqualifier` and cleared
+  // back to null when the athlete saves a new (unacknowledged) submission.
+  acknowledgedAt: timestamp("acknowledged_at"),
+  acknowledgedByUserId: text("acknowledged_by_user_id"),
   status: text("status").notNull().default("complete"),
-  // "ai_vision" | "manual" — captured so coaches can see how the row was built.
+  // "ai_vision" | "manual" | "coach_acknowledgement" — captured so coaches
+  // can see how the row was built. "coach_acknowledgement" is only used on
+  // history snapshots written when a coach clears a PAR-Q+ flag.
   capturedVia: text("captured_via").notNull().default("manual"),
   // Stamped when the athlete agrees to the medical / educational disclaimer
   // before saving an assessment. Required to enforce that the user actively
