@@ -5582,14 +5582,18 @@ Use evidence-based exercise selection. Include compound movements first, then is
           console.error("[nutrition/targets] cycle phase lookup failed", cycleErr);
         }
       }
+      // ESM-safe: this endpoint runs as an ES module (package.json
+      // type=module), so a top-of-handler dynamic import is used instead
+      // of `require`. Awaited once and reused by buildCycleAdjustment so
+      // each call doesn't pay the resolution cost.
+      const cyclePhaseModule = await import("@shared/cycle-phase");
       // Helper: returns the cycleAdjustment block for a given winning carb
       // base. Null when phase is unknown or no carb base is available.
       const buildCycleAdjustment = (winningCarbsG: number | null | undefined) => {
         if (!cycleTrackingOn) return null;
         if (cyclePhaseForAdjustment === "unknown") return null;
         if (!winningCarbsG || !Number.isFinite(Number(winningCarbsG))) return null;
-        const { cycleCarbAdjustmentG } = require("@shared/cycle-phase") as typeof import("@shared/cycle-phase");
-        const carb = cycleCarbAdjustmentG(cyclePhaseForAdjustment, Number(winningCarbsG));
+        const carb = cyclePhaseModule.cycleCarbAdjustmentG(cyclePhaseForAdjustment, Number(winningCarbsG));
         let intensityBias: "increase" | "maintain" | "reduce" = "maintain";
         if (cyclePhaseForAdjustment === "follicular" || cyclePhaseForAdjustment === "ovulatory") intensityBias = "increase";
         else if (cyclePhaseForAdjustment === "luteal" || cyclePhaseForAdjustment === "menstrual") intensityBias = "reduce";
