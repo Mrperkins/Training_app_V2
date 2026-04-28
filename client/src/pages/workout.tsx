@@ -846,14 +846,24 @@ export default function Workout() {
     // (Task #278). Without the wedding gate, a slow timeline response
     // would let the UI initialize at the program's pre-peak set count
     // for the entire session, defeating the forced peaking calendar.
-    // Also wait on `exercises` — the wedding-prep accessory-pruning
+    // Wait on `exercises` ONLY when accessory pruning is actually
+    // about to run — i.e. an active wedding event week. The pruning
     // branch in `sorted` looks up exercise metadata to decide which
-    // lifts are accessories. If exercises hasn't loaded yet, the
-    // pruning branch is a no-op for that render pass, and without
-    // this gate we'd initialize the set map from an unpruned list and
-    // never re-initialize once exercises arrived (the empty-sets check
-    // would already be false). Gating here makes the prune deterministic.
-    if (sorted.length > 0 && Object.keys(sets).length === 0 && overridesFetched && feedbackAdaptationFetched && weddingFetched && !!exercises) {
+    // lifts are accessories; if exercises hasn't loaded yet we'd
+    // initialize the set map from an unpruned list and never re-init
+    // once exercises arrived (the empty-sets check would already be
+    // false). Outside of event week, decoupling from `exercises`
+    // keeps non-wedding sessions resilient to a slow or failing
+    // `/api/exercises` query.
+    const needsExercisesForPrune = weddingActive && !!weddingPrep?.pruneAccessories;
+    if (
+      sorted.length > 0
+      && Object.keys(sets).length === 0
+      && overridesFetched
+      && feedbackAdaptationFetched
+      && weddingFetched
+      && (!needsExercisesForPrune || !!exercises)
+    ) {
       const initial: Record<number, SetEntry[]> = {};
       sorted.forEach(pe => {
         const ov = activeOverrides?.[String(pe.id)];
