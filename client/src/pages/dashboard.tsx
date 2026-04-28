@@ -134,10 +134,30 @@ export default function Dashboard() {
   // Surface a medical-clearance banner whenever the athlete has completed a
   // PAR-Q+ that flagged risk and a coach hasn't yet acknowledged it. Sits at
   // the very top of the home feed because pathway changes shouldn't run
-  // until clearance is on file.
-  const { data: assessmentsList } = useQuery<Array<{
+  // until clearance is on file. Once a coach records clearance we flip the
+  // same slot to a green confirmation that the athlete can dismiss locally
+  // (per-clearance event keyed on `acknowledgedAt`) so the same coach action
+  // doesn't keep bothering them after they've seen it.
+  // Poll while an unresolved PAR-Q+ disqualifier is sitting on the row so that
+  // when the coach records clearance the banner flips from red to green
+  // without requiring the athlete to refresh. We only poll while pending —
+  // once cleared (or no disqualifier) the query falls back to the global
+  // staleTime: Infinity so we don't keep hammering the API. We also enable
+  // refetchOnWindowFocus so the moment the athlete tabs back to the app the
+  // state is reconciled.
+  const assessmentsQuery = useQuery<Array<{
     assessmentType: string; hasDisqualifier: boolean; acknowledgedByCoach: boolean;
-  }>>({ queryKey: ["/api/assessments"] });
+    acknowledgedAt: string | null; clearanceNote: string | null;
+  }>>({
+    queryKey: ["/api/assessments"],
+    refetchOnWindowFocus: true,
+    refetchInterval: (query) => {
+      const rows = query.state.data ?? [];
+      const parq = rows.find((a) => a.assessmentType === "parq_plus");
+      return parq && parq.hasDisqualifier && !parq.acknowledgedByCoach ? 15_000 : false;
+    },
+  });
+  const assessmentsList = assessmentsQuery.data;
   const parqRow = (assessmentsList ?? []).find((a) => a.assessmentType === "parq_plus");
   const showMedicalBanner = !!(parqRow?.hasDisqualifier && !parqRow?.acknowledgedByCoach);
 
@@ -152,6 +172,39 @@ export default function Dashboard() {
     (p) => p.backfillStatus === "running",
   );
   const showBackfillBanner = backfillingProviders.length > 0;
+
+  // Per-clearance dismiss key. Using the acknowledgedAt timestamp means a
+  // *new* clearance event (e.g. athlete re-submitted PAR-Q+ and was cleared
+  // again) shows the banner again, while the previously dismissed one stays
+  // dismissed across reloads.
+  const clearedDismissKey = parqRow?.acknowledgedAt
+    ? `parq_cleared_dismissed:${parqRow.acknowledgedAt}`
+    : null;
+  const [clearedDismissed, setClearedDismissed] = useState<boolean>(() => {
+    if (typeof window === "undefined" || !clearedDismissKey) return false;
+    return window.localStorage.getItem(clearedDismissKey) === "1";
+  });
+  // Re-sync local dismissal when the clearance event changes (e.g. athlete
+  // re-submitted PAR-Q+ and a coach re-acknowledged a brand new event).
+  useEffect(() => {
+    if (typeof window === "undefined" || !clearedDismissKey) {
+      setClearedDismissed(false);
+      return;
+    }
+    setClearedDismissed(window.localStorage.getItem(clearedDismissKey) === "1");
+  }, [clearedDismissKey]);
+  const showClearedBanner = !!(
+    parqRow?.hasDisqualifier &&
+    parqRow?.acknowledgedByCoach &&
+    parqRow?.acknowledgedAt &&
+    !clearedDismissed
+  );
+  const dismissClearedBanner = () => {
+    if (typeof window !== "undefined" && clearedDismissKey) {
+      window.localStorage.setItem(clearedDismissKey, "1");
+    }
+    setClearedDismissed(true);
+  };
   const { toast } = useToast();
   const userProgramId = dashboardQ.data?.activeProgram?.id ?? null;
   const [suppLogError, setSuppLogError] = useState<string | null>(null);
@@ -474,6 +527,69 @@ export default function Dashboard() {
                 your recovery and sleep charts will fill in shortly.
               </div>
             </div>
+          </div>
+        )}
+        {showClearedBanner && (
+          <div
+            data-testid="banner-medical-clearance-cleared"
+            style={{
+              display: "flex",
+              margin: "12px 16px 0",
+              padding: "12px 14px",
+              background: "linear-gradient(135deg, #062f1f 0%, #04211a 100%)",
+              border: `1px solid #16a34a`,
+              borderLeft: `3px solid #22c55e`,
+              color: V.white,
+              gap: 12,
+              alignItems: "center",
+            }}
+          >
+            <div style={{
+              width: 32, height: 32, borderRadius: "50%",
+              background: "rgba(34,197,94,.15)", flexShrink: 0,
+              display: "flex", alignItems: "center", justifyContent: "center",
+            }}>
+              <span style={{ fontSize: 16 }}>✓</span>
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase", color: "#22c55e" }}>
+                Cleared to train
+              </div>
+              <div
+                style={{ fontSize: 12, marginTop: 2, lineHeight: 1.4, color: "rgba(255,255,255,.9)" }}
+                data-testid="text-medical-clearance-cleared-message"
+              >
+                Your coach has reviewed your PAR-Q+ and cleared you to train.
+              </div>
+              {parqRow?.clearanceNote && (
+                <div
+                  style={{ fontSize: 11, marginTop: 6, lineHeight: 1.4, color: "rgba(255,255,255,.75)", whiteSpace: "pre-wrap" }}
+                  data-testid="text-medical-clearance-coach-note"
+                >
+                  <span style={{ color: "rgba(255,255,255,.55)", fontWeight: 700, marginRight: 4 }}>Note:</span>
+                  {parqRow.clearanceNote}
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={dismissClearedBanner}
+              data-testid="button-dismiss-cleared-banner"
+              style={{
+                background: "transparent",
+                border: `1px solid rgba(34,197,94,.5)`,
+                color: "#22c55e",
+                fontSize: 10,
+                fontWeight: 700,
+                letterSpacing: 1,
+                textTransform: "uppercase",
+                padding: "6px 10px",
+                cursor: "pointer",
+                flexShrink: 0,
+              }}
+            >
+              Got it
+            </button>
           </div>
         )}
         {/* ─── HERO ───────────────────────────────────────────── */}

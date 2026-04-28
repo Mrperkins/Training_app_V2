@@ -876,6 +876,12 @@ export const clinicalAssessments = pgTable("clinical_assessments", {
   // back to null when the athlete saves a new (unacknowledged) submission.
   acknowledgedAt: timestamp("acknowledged_at"),
   acknowledgedByUserId: text("acknowledged_by_user_id"),
+  // Free-form note the coach wrote when recording clearance. Optional but
+  // important for liability — captures *why* the coach felt comfortable
+  // releasing the medical-clearance gate. Surfaced on both the coach
+  // client-detail audit list and the athlete's own assessments page so
+  // both sides see the same record.
+  clearanceNote: text("clearance_note"),
   status: text("status").notNull().default("complete"),
   // "ai_vision" | "manual" | "coach_acknowledgement" — captured so coaches
   // can see how the row was built. "coach_acknowledgement" is only used on
@@ -912,6 +918,12 @@ export const clinicalAssessmentHistory = pgTable("clinical_assessment_history", 
   status: text("status").notNull().default("complete"),
   capturedVia: text("captured_via").notNull().default("manual"),
   acceptedDisclaimerAt: timestamp("accepted_disclaimer_at"),
+  // For "coach_acknowledgement" snapshots: the coach who recorded the
+  // clearance and any free-form note they wrote. Stored as explicit columns
+  // (not just inside resultJson) so the audit-history list can render
+  // without parsing JSON, and so we can surface notes on the athlete side.
+  acknowledgedByUserId: text("acknowledged_by_user_id"),
+  clearanceNote: text("clearance_note"),
   recordedAt: timestamp("recorded_at").defaultNow(),
 });
 export type ClinicalAssessmentHistory = typeof clinicalAssessmentHistory.$inferSelect;

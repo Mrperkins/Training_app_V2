@@ -1041,6 +1041,7 @@ export default function CoachClientDetail() {
       {activeTab === "biometrics" && (
       <div className="space-y-4 mt-0">
         <ClientParqClearanceCard clientId={clientId} />
+        <ClientParqClearanceHistory clientId={clientId} />
         <ClientBiometricsCard clientId={clientId} />
         <ClientAssessmentsSection clientId={clientId} />
       </div>
@@ -1994,8 +1995,26 @@ interface AssessmentRecord {
   contraindications: string[];
   hasDisqualifier: boolean;
   acknowledgedByCoach: boolean;
+  acknowledgedAt: string | null;
+  acknowledgedByUserId: string | null;
+  // Free-form note the coach attached when clearing PAR-Q+. Surfaced on
+  // the audit history and the athlete's own assessments page.
+  clearanceNote: string | null;
   status: string;
   completedAt: string | null;
+}
+
+// One row from the coach clearance audit endpoint. Returned newest-first.
+// `coachDisplayName` is server-resolved so the UI never has to do a second
+// lookup to render "Cleared by Coach Jane".
+interface ClearanceHistoryRow {
+  id: number;
+  recordedAt: string;
+  version: number;
+  acknowledgedByUserId: string | null;
+  coachDisplayName: string;
+  clearanceNote: string | null;
+  contraindications: string[];
 }
 
 const ASSESSMENT_LABELS: Record<string, string> = {
@@ -2177,6 +2196,12 @@ const PARQ_QUESTION_LABELS: Record<string, string> = {
 function ClientParqClearanceCard({ clientId }: { clientId: string }) {
   const { toast } = useToast();
   const [confirmed, setConfirmed] = useState(false);
+  // Optional free-form note the coach can leave on the clearance record.
+  // Stored on both the live assessment row and the history snapshot, and
+  // surfaced on the athlete's own assessments page so both sides see the
+  // same audit trail. We keep it short (server caps at 2000 chars) and
+  // reset it after a successful submission.
+  const [note, setNote] = useState("");
   const { data } = useQuery<AssessmentRecord[]>({
     queryKey: ["/api/coach/clients", clientId, "assessments"],
     queryFn: async () => {
@@ -2188,14 +2213,20 @@ function ClientParqClearanceCard({ clientId }: { clientId: string }) {
 
   const ackMutation = useMutation({
     mutationFn: async () => {
-      const res = await apiRequest("POST", `/api/coach/clients/${clientId}/assessments/parq_plus/acknowledge`);
+      const res = await apiRequest("POST", `/api/coach/clients/${clientId}/assessments/parq_plus/acknowledge`, {
+        note: note.trim() || null,
+      });
       if (!res.ok) throw new Error(await res.text());
       return res.json();
     },
     onSuccess: () => {
-      toast({ title: "Athlete cleared to train", description: "The medical-clearance banner will lift on their next refresh." });
+      toast({ title: "Athlete cleared to train", description: "Their dashboard banner will switch to cleared within a few seconds." });
       setConfirmed(false);
+      setNote("");
       queryClient.invalidateQueries({ queryKey: ["/api/coach/clients", clientId, "assessments"] });
+      // History list pulls from a separate endpoint — invalidate it so the
+      // newly recorded clearance appears immediately.
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/clients", clientId, "assessments", "parq_plus", "clearance-history"] });
     },
     onError: (e: Error) => toast({ title: e.message, variant: "destructive" }),
   });
@@ -2286,6 +2317,30 @@ function ClientParqClearanceCard({ clientId }: { clientId: string }) {
           </div>
         </div>
 
+        <div className="space-y-1.5">
+          <FormLabel
+            className="text-[10px] font-bold uppercase tracking-wider"
+            style={{ color: C.t4 }}
+            htmlFor="parq-clearance-note"
+          >
+            Note for the record (optional)
+          </FormLabel>
+          <Textarea
+            id="parq-clearance-note"
+            value={note}
+            onChange={e => setNote(e.target.value)}
+            placeholder="e.g. cleared after physician note dated 2026-04-20; restrict heavy axial loading for 2 weeks."
+            rows={3}
+            maxLength={2000}
+            className="text-xs"
+            style={{ background: C.ink3, border: `1px solid ${C.seam}`, color: C.t1 }}
+            data-testid="input-parq-clearance-note"
+          />
+          <div className="text-[10px]" style={{ color: C.t4 }}>
+            Stored on the athlete&rsquo;s clearance record and visible to both of you.
+          </div>
+        </div>
+
         <label
           className="flex items-start gap-2 text-xs cursor-pointer select-none"
           style={{ color: C.t2 }}
@@ -2317,6 +2372,77 @@ function ClientParqClearanceCard({ clientId }: { clientId: string }) {
             {ackMutation.isPending ? "Recording…" : "Acknowledge clearance"}
           </VoltBtn>
         </div>
+      </div>
+    </div>
+  );
+}
+
+// Chronological audit list of every PAR-Q+ clearance event for this athlete.
+// Always rendered (even when the live row isn't currently flagged) so coaches
+// can see the full history — e.g. previous clearances tied to older PAR-Q+
+// submissions that the athlete has since updated. Hides itself when there's
+// nothing to show, since most athletes never had a flag in the first place.
+function ClientParqClearanceHistory({ clientId }: { clientId: string }) {
+  const { data, isLoading } = useQuery<ClearanceHistoryRow[]>({
+    queryKey: ["/api/coach/clients", clientId, "assessments", "parq_plus", "clearance-history"],
+    queryFn: async () => {
+      const res = await fetch(`/api/coach/clients/${clientId}/assessments/parq_plus/clearance-history`, { credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+  });
+
+  if (isLoading) return null;
+  const rows = data || [];
+  if (rows.length === 0) return null;
+
+  return (
+    <div
+      style={{ background: C.ink2, border: `1px solid ${C.seam}` }}
+      data-testid="card-parq-clearance-history"
+    >
+      <div className="p-3.5 space-y-2.5">
+        <div className="flex items-center justify-between">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider">PAR-Q+ clearance history</p>
+            <p className="text-[10px]" style={{ color: C.t4 }}>
+              {rows.length} clearance {rows.length === 1 ? "event" : "events"} · newest first
+            </p>
+          </div>
+          <ClipboardList className="h-4 w-4" style={{ color: C.t4 }} />
+        </div>
+        <ul className="space-y-2">
+          {rows.map(row => (
+            <li
+              key={row.id}
+              className="rounded-md p-2.5 space-y-1.5"
+              style={{ background: C.ink3, border: `1px solid ${C.seam}`, borderLeft: `3px solid ${C.emerald}` }}
+              data-testid={`row-parq-clearance-${row.id}`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-semibold truncate" style={{ color: C.t1 }} data-testid={`text-parq-clearance-coach-${row.id}`}>
+                  Cleared by {row.coachDisplayName}
+                </div>
+                <div className="text-[10px] shrink-0" style={{ color: C.t4 }} data-testid={`text-parq-clearance-time-${row.id}`}>
+                  {new Date(row.recordedAt).toLocaleString()}
+                </div>
+              </div>
+              {row.clearanceNote ? (
+                <p
+                  className="text-[11px] whitespace-pre-wrap"
+                  style={{ color: C.t2 }}
+                  data-testid={`text-parq-clearance-note-${row.id}`}
+                >
+                  {row.clearanceNote}
+                </p>
+              ) : (
+                <p className="text-[10px] italic" style={{ color: C.t4 }} data-testid={`text-parq-clearance-no-note-${row.id}`}>
+                  No note recorded.
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
       </div>
     </div>
   );

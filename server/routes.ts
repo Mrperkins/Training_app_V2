@@ -499,6 +499,32 @@ export async function registerRoutes(
     console.log("[migration] wearable sync visibility columns + metric prefs table ensured");
   } catch (e: unknown) {
     console.error("[migration] wearable sync visibility FAILED:", e instanceof Error ? e.message : e);
+    throw e;
+  }
+
+  // Task #263: PAR-Q+ clearance audit log. We added explicit columns so the
+  // coach client-detail page can render an audit trail (timestamp, coach,
+  // optional note) without parsing resultJson, and so the same note can be
+  // surfaced on the athlete side. Idempotent boot migration mirrors the
+  // affiliate block above; db:push is not in the deploy pipeline.
+  //
+  // While at it we also self-heal `acknowledged_at` and
+  // `acknowledged_by_user_id` on `clinical_assessments`: those columns have
+  // been in the Drizzle schema for a while but were never migrated into the
+  // live DB, which broke `getClinicalAssessments()` (a `SELECT *` over the
+  // schema columns) the moment any code path touched the new clearance-note
+  // columns and forced a fresh boot. Adding them here keeps the coach
+  // acknowledgement flow consistent end-to-end.
+  try {
+    await db.execute(sql`ALTER TABLE clinical_assessments ADD COLUMN IF NOT EXISTS acknowledged_at timestamp`);
+    await db.execute(sql`ALTER TABLE clinical_assessments ADD COLUMN IF NOT EXISTS acknowledged_by_user_id text`);
+    await db.execute(sql`ALTER TABLE clinical_assessments ADD COLUMN IF NOT EXISTS clearance_note text`);
+    await db.execute(sql`ALTER TABLE clinical_assessment_history ADD COLUMN IF NOT EXISTS clearance_note text`);
+    await db.execute(sql`ALTER TABLE clinical_assessment_history ADD COLUMN IF NOT EXISTS acknowledged_by_user_id text`);
+    console.log("[migration] PAR-Q+ clearance audit columns ensured (acknowledged_at, acknowledged_by_user_id, clearance_note)");
+  } catch (e: unknown) {
+    console.error("[migration] PAR-Q+ clearance audit columns FAILED:", e instanceof Error ? e.message : e);
+    throw e;
   }
 
   if (process.env.NODE_ENV === "development") {
@@ -4048,7 +4074,16 @@ Use evidence-based exercise selection. Include compound movements first, then is
     }
   });
 
-  // Coach: acknowledge a PAR-Q+ disqualifier so client can proceed with plan generation
+  // Coach: acknowledge a PAR-Q+ disqualifier so client can proceed with plan generation.
+  // Body accepts an optional free-form `note` (max 2000 chars) that is stored
+  // on the live row + the history snapshot. The note is liability-relevant
+  // ("why I felt comfortable clearing this") and surfaces on both the coach
+  // audit list and the athlete's own assessments page. On a first-time
+  // acknowledgement we also fan out an in-app notification so the athlete
+  // sees "you've been cleared to train by Coach X" the next time they load.
+  const ackBodySchema = z.object({
+    note: z.string().max(2000).optional().nullable(),
+  });
   app.post("/api/coach/clients/:clientId/assessments/:type/acknowledge", isAuthenticated, async (req, res) => {
     try {
       const coachId = getUserId(req);
@@ -4061,6 +4096,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
       if (type !== "parq_plus") {
         return res.status(400).json({ message: "Only PAR-Q+ disqualifiers can be acknowledged" });
       }
+      const body = ackBodySchema.parse(req.body ?? {});
       // Idempotent: if the assessment is already acknowledged we just return
       // the live row. We avoid writing a second history snapshot in that case
       // so the audit trail tracks distinct clearance events only.
@@ -4072,9 +4108,87 @@ Use evidence-based exercise selection. Include compound movements first, then is
       if (existing.acknowledgedByCoach) {
         return res.json(existing);
       }
-      const updated = await storage.acknowledgeAssessmentDisqualifier(req.params.clientId, type, coachId);
+      const updated = await storage.acknowledgeAssessmentDisqualifier(
+        req.params.clientId,
+        type,
+        coachId,
+        body.note ?? null,
+      );
       if (!updated) return res.status(404).json({ message: "Assessment not found" });
+      // Fan out an in-app notification for the athlete. We compute the coach's
+      // display name with the same fallback chain used on the marketplace
+      // listings (businessName → "First Last" → "your coach") so the message
+      // stays readable when a coach hasn't filled in their profile.
+      try {
+        const coachUser = await authStorage.getUser(coachId);
+        // businessName lives on coach_profiles (not user_profiles), so we
+        // fetch it explicitly. Fallback chain mirrors the coach marketplace
+        // listings so the message reads naturally regardless of how complete
+        // the coach's profile is.
+        const coachBiz = await storage.getCoachProfile(coachId);
+        const coachDisplayName = coachBiz?.businessName
+          || (coachUser?.firstName ? `${coachUser.firstName} ${coachUser.lastName || ""}`.trim() : "")
+          || coachUser?.email
+          || "your coach";
+        await storage.createClientNotification({
+          userId: req.params.clientId,
+          type: "parq_cleared",
+          message: `You've been cleared to train by ${coachDisplayName}.`,
+          link: "/assessments",
+          payload: {
+            assessmentType: type,
+            coachUserId: coachId,
+            coachDisplayName,
+            note: updated.clearanceNote ?? null,
+          },
+        });
+      } catch (notifyErr) {
+        // Notification failure is non-fatal — the clearance itself succeeded.
+        console.error("[parq_plus] failed to write athlete clearance notification:", notifyErr);
+      }
       res.json(updated);
+    } catch (e: any) {
+      if (e instanceof z.ZodError) return res.status(400).json({ message: e.errors?.[0]?.message || "Invalid request" });
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Coach: full clearance audit history for a client's assessment. Returns
+  // every row ever written via "coach_acknowledgement", enriched with the
+  // coach's display name so the UI can render without a second lookup.
+  app.get("/api/coach/clients/:clientId/assessments/:type/clearance-history", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const coachProfile = await storage.getUserProfile(coachId);
+      if (coachProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const rel = await storage.getCoachClient(coachId, req.params.clientId);
+      if (!rel) return res.status(403).json({ message: "Client not in your roster" });
+      const type = assessmentTypeSchema.parse(req.params.type);
+      const rows = await storage.getClearanceHistory(req.params.clientId, type);
+      // Resolve coach display names in one batch (small N — usually 1).
+      const coachIds = Array.from(new Set(rows.map(r => r.acknowledgedByUserId).filter((x): x is string => !!x)));
+      const nameMap = new Map<string, string>();
+      for (const id of coachIds) {
+        const u = await authStorage.getUser(id);
+        // businessName lives on coach_profiles, not user_profiles — see the
+        // notification handler above for the same fallback chain.
+        const cp = await storage.getCoachProfile(id);
+        const display = cp?.businessName
+          || (u?.firstName ? `${u.firstName} ${u.lastName || ""}`.trim() : "")
+          || u?.email
+          || "Coach";
+        nameMap.set(id, display);
+      }
+      const enriched = rows.map(r => ({
+        id: r.id,
+        recordedAt: r.recordedAt,
+        version: r.version,
+        acknowledgedByUserId: r.acknowledgedByUserId,
+        coachDisplayName: r.acknowledgedByUserId ? (nameMap.get(r.acknowledgedByUserId) ?? "Coach") : "Coach",
+        clearanceNote: r.clearanceNote,
+        contraindications: r.contraindications ?? [],
+      }));
+      res.json(enriched);
     } catch (e: any) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid assessment type" });
       res.status(500).json({ message: e.message });

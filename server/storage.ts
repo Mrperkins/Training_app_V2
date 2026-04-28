@@ -330,8 +330,9 @@ export interface IStorage {
   getClinicalAssessment(userId: string, assessmentType: string): Promise<ClinicalAssessment | undefined>;
   upsertClinicalAssessment(data: InsertClinicalAssessment): Promise<ClinicalAssessment>;
   setAssessmentStatus(userId: string, assessmentType: string, status: string): Promise<ClinicalAssessment | undefined>;
-  acknowledgeAssessmentDisqualifier(userId: string, assessmentType: string, coachUserId: string): Promise<ClinicalAssessment | undefined>;
+  acknowledgeAssessmentDisqualifier(userId: string, assessmentType: string, coachUserId: string, note?: string | null): Promise<ClinicalAssessment | undefined>;
   getClinicalAssessmentHistory(userId: string, assessmentType: string): Promise<ClinicalAssessmentHistory[]>;
+  getClearanceHistory(userId: string, assessmentType: string): Promise<ClinicalAssessmentHistory[]>;
 
   // Bulk import wizard
   createClientImport(data: InsertClientImport): Promise<ClientImport>;
@@ -1920,6 +1921,11 @@ export class DatabaseStorage implements IStorage {
           status: live.status,
           capturedVia: live.capturedVia,
           acceptedDisclaimerAt: live.acceptedDisclaimerAt,
+          // Carry the prior clearance note + acknowledger forward into the
+          // snapshot so the audit trail still shows the historical clearance
+          // even though the live row is being reset for the new submission.
+          clearanceNote: live.clearanceNote ?? null,
+          acknowledgedByUserId: live.acknowledgedByUserId ?? null,
         });
         const [updated] = await tx.update(clinicalAssessments)
           .set({
@@ -1927,10 +1933,14 @@ export class DatabaseStorage implements IStorage {
             contraindications: data.contraindications ?? [],
             hasDisqualifier: data.hasDisqualifier ?? false,
             // Athlete saved a new submission — any prior coach clearance no
-            // longer applies, so reset the acknowledgement metadata.
+            // longer applies, so reset the acknowledgement metadata + note.
+            // Without clearing the note the green dashboard banner for the
+            // *next* clearance event would inherit a stale note from the
+            // previous cycle.
             acknowledgedByCoach: false,
             acknowledgedAt: null,
             acknowledgedByUserId: null,
+            clearanceNote: null,
             status: data.status ?? "complete",
             capturedVia: data.capturedVia ?? "manual",
             acceptedDisclaimerAt: data.acceptedDisclaimerAt ?? new Date(),
@@ -1971,7 +1981,7 @@ export class DatabaseStorage implements IStorage {
     return updated;
   }
 
-  async acknowledgeAssessmentDisqualifier(userId: string, assessmentType: string, coachUserId: string): Promise<ClinicalAssessment | undefined> {
+  async acknowledgeAssessmentDisqualifier(userId: string, assessmentType: string, coachUserId: string, note?: string | null): Promise<ClinicalAssessment | undefined> {
     // Acknowledgement is a single audited event: flip the live row + write a
     // versioned history snapshot stamped capturedVia="coach_acknowledgement"
     // so audits can later trace exactly which coach cleared which submission.
@@ -1992,11 +2002,16 @@ export class DatabaseStorage implements IStorage {
       // we re-check inside the lock for safety under concurrent requests.
       if (locked.acknowledgedByCoach) return locked;
       const now = new Date();
+      // Trim + normalize the optional clearance note so empty / whitespace-
+      // only strings are stored as NULL instead of "" (cleaner audit display).
+      const trimmedNote = (note ?? "").trim();
+      const noteToStore = trimmedNote.length > 0 ? trimmedNote : null;
       const [updated] = await tx.update(clinicalAssessments)
         .set({
           acknowledgedByCoach: true,
           acknowledgedAt: now,
           acknowledgedByUserId: coachUserId,
+          clearanceNote: noteToStore,
           updatedAt: now,
         })
         .where(and(
@@ -2021,15 +2036,31 @@ export class DatabaseStorage implements IStorage {
           ...(updated.resultJson as Record<string, unknown>),
           acknowledgedByUserId: coachUserId,
           acknowledgedAt: now.toISOString(),
+          clearanceNote: noteToStore,
         },
         contraindications: updated.contraindications ?? [],
         hasDisqualifier: updated.hasDisqualifier,
         status: updated.status,
         capturedVia: "coach_acknowledgement",
         acceptedDisclaimerAt: updated.acceptedDisclaimerAt,
+        acknowledgedByUserId: coachUserId,
+        clearanceNote: noteToStore,
       });
       return updated;
     });
+  }
+
+  // Returns only the snapshots written when a coach recorded clearance, in
+  // chronological order (newest first). Used to render the audit list on
+  // the coach client-detail page and the athlete's own assessments page.
+  async getClearanceHistory(userId: string, assessmentType: string): Promise<ClinicalAssessmentHistory[]> {
+    return db.select().from(clinicalAssessmentHistory)
+      .where(and(
+        eq(clinicalAssessmentHistory.userId, userId),
+        eq(clinicalAssessmentHistory.assessmentType, assessmentType),
+        eq(clinicalAssessmentHistory.capturedVia, "coach_acknowledgement"),
+      ))
+      .orderBy(desc(clinicalAssessmentHistory.recordedAt));
   }
 
   async getRecentSupplementLogs(userId: string, sinceDate: string): Promise<SupplementLog[]> {
