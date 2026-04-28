@@ -5614,6 +5614,13 @@ Use evidence-based exercise selection. Include compound movements first, then is
       // just sees a callout. Recomputes calories accordingly (carbs at
       // 4 kcal/g). Idempotent and non-mutating: we only adjust the
       // response-shaped object, never the persisted profile columns.
+      //
+      // Idempotency note: when a single block has multiple carb fields
+      // (e.g. recomp's trainingDayCarbsG / restDayCarbsG / carbsG), the
+      // helper is called once per field. We only bump `calories` on the
+      // FIRST application — detected via the marker key — so the same
+      // delta isn't compounded N times into the calorie total. Per-field
+      // carb math still updates each pass.
       const applyCycleCarbsToBlock = <T extends Record<string, unknown>>(
         block: T,
         carbField: keyof T,
@@ -5624,7 +5631,12 @@ Use evidence-based exercise selection. Include compound movements first, then is
         if (!Number.isFinite(baseCarbs) || baseCarbs <= 0) return block;
         const newCarbs = baseCarbs + adj.carbsDeltaG;
         const out: Record<string, unknown> = { ...block, [carbField]: newCarbs };
-        if (typeof block.calories === "number" && Number.isFinite(block.calories)) {
+        const alreadyApplied = typeof block.cycleCarbDeltaAppliedG === "number";
+        if (
+          !alreadyApplied &&
+          typeof block.calories === "number" &&
+          Number.isFinite(block.calories)
+        ) {
           out.calories = block.calories + adj.carbsDeltaG * 4;
         }
         out.cycleCarbDeltaAppliedG = adj.carbsDeltaG;
