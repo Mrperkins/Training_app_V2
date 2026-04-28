@@ -2255,6 +2255,42 @@ export async function registerRoutes(
     return pe;
   }
 
+  // Task #275 — Surface the most recent applied APRE adjustment so the
+  // workout AutoregPanel can show "Last session: 215 lb (+5 lb · APRE-10)
+  // because you got 12 reps on AMRAP" — the historical "why" string that
+  // explains today's prescribed weight. Returns null when this is the
+  // athlete's first APRE session on this lift.
+  app.get("/api/workout/apre/last-adjustment/:programExerciseId", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const programExerciseId = parseInt(req.params.programExerciseId, 10);
+      if (!Number.isFinite(programExerciseId)) {
+        return res.status(400).json({ message: "Invalid programExerciseId" });
+      }
+      const pe = await loadProgramExerciseForUser(userId, programExerciseId);
+      if (!pe) return res.status(404).json({ message: "Program exercise not found" });
+      const last = await storage.getLastAppliedApreSuggestion(userId, programExerciseId);
+      if (!last) return res.json(null);
+      res.json({
+        id: last.id,
+        suggestionType: last.suggestionType,
+        previousWeightLb: last.currentWeight,
+        previousReps: last.currentReps,
+        proposedWeightLb: last.proposedWeight,
+        deltaLb:
+          last.proposedWeight != null && last.currentWeight != null
+            ? Math.round((last.proposedWeight - last.currentWeight) * 10) / 10
+            : null,
+        reasoning: last.reasoning,
+        appliedAt: last.appliedAt,
+        approvedAt: last.approvedAt,
+        status: last.status,
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to load last APRE adjustment" });
+    }
+  });
+
   app.post("/api/workout/apre/anchor", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);

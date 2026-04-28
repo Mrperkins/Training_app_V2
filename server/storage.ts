@@ -2029,6 +2029,39 @@ export class DatabaseStorage implements IStorage {
     ));
   }
 
+  // Task #275 — Most recent APRE suggestion that became live for this
+  // (user, programExercise). Used by the workout AutoregPanel to show
+  // "last session: +5 lb because you got 12 reps on AMRAP" so the
+  // athlete sees WHY today's prescribed weight is what it is. We accept
+  // either status "approved" (coach approved, awaiting first set log) or
+  // "applied" (athlete already used the new weight) since both represent
+  // a load adjustment that already drove a prefill. Returns the newest
+  // first by appliedAt, then approvedAt, then createdAt to handle older
+  // pre-applied rows where appliedAt may be null.
+  async getLastAppliedApreSuggestion(
+    clientUserId: string,
+    programExerciseId: number,
+  ): Promise<ProgressionSuggestion | undefined> {
+    const [row] = await db
+      .select()
+      .from(progressionSuggestions)
+      .where(
+        and(
+          eq(progressionSuggestions.clientUserId, clientUserId),
+          eq(progressionSuggestions.programExerciseId, programExerciseId),
+          sql`${progressionSuggestions.suggestionType} LIKE 'apre_%'`,
+          sql`${progressionSuggestions.status} IN ('approved','applied')`,
+        ),
+      )
+      .orderBy(
+        desc(progressionSuggestions.appliedAt),
+        desc(progressionSuggestions.approvedAt),
+        desc(progressionSuggestions.createdAt),
+      )
+      .limit(1);
+    return row;
+  }
+
   async markSuggestionApplied(id: number): Promise<void> {
     await db.update(progressionSuggestions)
       .set({ status: "applied", appliedAt: new Date() })

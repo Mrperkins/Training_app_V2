@@ -31,6 +31,22 @@ type ApreNextWeekResult = {
   reasoning: string;
 };
 
+// Task #275 — Last applied APRE adjustment for this user × programExercise.
+// Drives the "Last session: 215 lb (+5 lb · APRE-10) — 12 reps on AMRAP"
+// header so the athlete sees WHY today's prescribed weight is what it is.
+type ApreLastAdjustment = {
+  id: number;
+  suggestionType: string;
+  previousWeightLb: number | null;
+  previousReps: number | null;
+  proposedWeightLb: number | null;
+  deltaLb: number | null;
+  reasoning: string;
+  appliedAt: string | null;
+  approvedAt: string | null;
+  status: string;
+};
+
 type LvpFit = {
   slope: number;
   intercept: number;
@@ -167,6 +183,18 @@ function ApreBanner({ programExercise, completedSets, workoutLogId }: Props) {
   const result = anchorMutation.data?.set4;
   const nextWeek = nextWeekMutation.data?.nextWeek;
 
+  // Task #275 — Pull the previous session's APRE adjustment so the panel
+  // can show "Last session: 215 lb (+5 lb · APRE-10) — 12 reps on AMRAP".
+  // null when this is the athlete's first APRE session on this lift.
+  const { data: lastAdj } = useQuery<ApreLastAdjustment | null>({
+    queryKey: ["/api/workout/apre/last-adjustment", programExercise.id],
+    queryFn: async () => {
+      const res = await fetch(`/api/workout/apre/last-adjustment/${programExercise.id}`, { credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+  });
+
   return (
     <div style={panelStyles("var(--volt)")} data-testid={`panel-apre-${programExercise.id}`}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
@@ -177,6 +205,42 @@ function ApreBanner({ programExercise, completedSets, workoutLogId }: Props) {
           Anchor: Set {anchorIdx + 1}
         </div>
       </div>
+
+      {/* Task #275 — Last-session "why this weight?" header. Only renders
+          when the engine has previously adjusted load for this lift. */}
+      {lastAdj && lastAdj.proposedWeightLb != null && (
+        <div
+          style={{
+            background: "var(--ink-1)",
+            border: "1px solid var(--seam)",
+            padding: "6px 10px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 2,
+          }}
+          data-testid={`text-apre-last-adjustment-${programExercise.id}`}
+        >
+          <div style={{ fontSize: 10, color: "var(--t-4)", textTransform: "uppercase", letterSpacing: 1.2, fontFamily: "'DM Sans',sans-serif" }}>
+            Last session
+          </div>
+          <div style={{ fontSize: 12, color: "var(--t-1)", fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
+            <span style={{ color: "var(--volt)" }}>{lastAdj.proposedWeightLb} lb</span>
+            {lastAdj.deltaLb != null && lastAdj.deltaLb !== 0 && (
+              <span style={{ color: "var(--t-4)", fontWeight: 500, marginLeft: 6 }}>
+                ({lastAdj.deltaLb > 0 ? "+" : ""}{lastAdj.deltaLb} lb vs prior)
+              </span>
+            )}
+            {lastAdj.previousReps != null && (
+              <span style={{ color: "var(--t-4)", fontWeight: 500, marginLeft: 6 }}>
+                · {lastAdj.previousReps} reps on AMRAP
+              </span>
+            )}
+          </div>
+          <div style={{ fontSize: 11, color: "var(--t-3)", fontFamily: "'DM Sans',sans-serif", fontStyle: "italic", lineHeight: 1.4 }}>
+            {lastAdj.reasoning}
+          </div>
+        </div>
+      )}
 
       {!anchorSet ? (
         <div style={{ fontSize: 12, color: "var(--t-3)", fontFamily: "'DM Sans',sans-serif", lineHeight: 1.5 }}>
