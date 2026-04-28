@@ -110,21 +110,16 @@ export function decideNextSession(
     : null;
   const duringSession = !!latestCheckin.painDuringSession;
 
-  // Three-tier input = max of (24-h reported, in-session reported).
-  // The legacy `painDuringSession` bool then escalates the resulting
-  // tier ONE step (green→yellow, yellow→red) regardless of whether
-  // explicit levels are present. Without the bool we just trust the
-  // numeric inputs.
-  let worstPain = Math.max(
-    painLevel,
-    inSessionLevel ?? 0,
-  );
-  if (duringSession) {
-    const baseTier = decideTrafficLight(worstPain).tier;
-    if (baseTier === "green") worstPain = Math.max(worstPain, 4); // bump to yellow
-    else if (baseTier === "yellow") worstPain = Math.max(worstPain, 6); // bump to red
-    // red stays red
-  }
+  // Three-tier input = max of the two explicit pain scores. The
+  // legacy `painDuringSession` bool only contributes when no explicit
+  // in-session number exists (treat the bool as a baseline 4/10 = the
+  // Yellow floor). When we DO have an explicit in-session level, that
+  // number is authoritative — a 1/10 in-session score must stay Green
+  // even if the bool is also set (the bool is derived from the level).
+  const inSessionContribution = inSessionLevel != null
+    ? inSessionLevel
+    : (duringSession ? 4 : 0);
+  const worstPain = Math.max(painLevel, inSessionContribution);
 
   const tl = decideTrafficLight(worstPain);
   const basedOn = {

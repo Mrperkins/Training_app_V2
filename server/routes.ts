@@ -1912,25 +1912,43 @@ export async function registerRoutes(
       status: "approved",
       approvedAt: new Date(),
     });
-    // Persist the new target into the canonical per-client program record
-    if (sug.programExerciseId != null) {
-      await storage.upsertClientProgramTarget({
-        clientUserId: sug.clientUserId,
-        programExerciseId: sug.programExerciseId,
-        weight: sug.proposedWeight,
-        reps: sug.proposedReps,
-        sets: sug.proposedSets,
-        lastSuggestionId: sug.id,
-        source: "auto",
+    // Task #269 — Pain-rule rehab suggestions are coach acknowledgements,
+    // not load-target overrides. They use `programExerciseId` as a
+    // workoutLogId sentinel so they MUST NOT touch `clientProgramTargets`
+    // (which is keyed on real program-exercise IDs). The coach approving
+    // means "I've seen the Yellow/Red flag, let the engine's prescribed
+    // hold/regress proceed"; nothing else mutates.
+    const isPainRule = sug.suggestionType === "pain_rule_yellow" || sug.suggestionType === "pain_rule_red";
+    if (!isPainRule) {
+      // Persist the new target into the canonical per-client program record
+      if (sug.programExerciseId != null) {
+        await storage.upsertClientProgramTarget({
+          clientUserId: sug.clientUserId,
+          programExerciseId: sug.programExerciseId,
+          weight: sug.proposedWeight,
+          reps: sug.proposedReps,
+          sets: sug.proposedSets,
+          lastSuggestionId: sug.id,
+          source: "auto",
+        });
+      }
+      await storage.createClientNotification({
+        userId: sug.clientUserId,
+        type: "program_update",
+        message: `Coach updated your program. Changes go live at your next session. (${sug.liftLabel}: ${sug.currentWeight ?? "—"} → ${sug.proposedWeight ?? "—"} lb)`,
+        link: "/workout",
+        payload: { suggestionId: sug.id, lift: sug.liftLabel },
+      });
+    } else {
+      const tier = sug.suggestionType === "pain_rule_red" ? "Red" : "Yellow";
+      await storage.createClientNotification({
+        userId: sug.clientUserId,
+        type: "program_update",
+        message: `Coach reviewed your ${tier} rehab pain flag. Your next session will follow the adjusted plan.`,
+        link: "/",
+        payload: { suggestionId: sug.id, painRule: sug.suggestionType },
       });
     }
-    await storage.createClientNotification({
-      userId: sug.clientUserId,
-      type: "program_update",
-      message: `Coach updated your program. Changes go live at your next session. (${sug.liftLabel}: ${sug.currentWeight ?? "—"} → ${sug.proposedWeight ?? "—"} lb)`,
-      link: "/workout",
-      payload: { suggestionId: sug.id, lift: sug.liftLabel },
-    });
     return updated;
   }
 
