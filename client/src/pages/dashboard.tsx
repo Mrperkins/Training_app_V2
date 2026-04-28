@@ -985,11 +985,14 @@ export default function Dashboard() {
           </div>
         )}
 
-        {/* Task #299 — Active sub-program chip. Only renders when the
-            engine has actually placed the athlete in a non-default block.
-            Sits above the existing pathway band as a tighter "where in
+        {/* Task #299 — Active sub-program chip. Renders for every active
+            key, including "base", so the athlete always sees where the
+            engine has placed them in the pathway (parity with the
+            "always visible sub-program" requirement — no phantom gaps
+            when the pathway happens to be in its default block). Sits
+            above the existing pathway band as a tighter "where in
             the pathway am I right now" hint. */}
-        {stateMachine?.activeSubProgramKey && stateMachine.activeSubProgramKey !== "base" && (
+        {stateMachine?.activeSubProgramKey && (
           <div
             data-testid="chip-active-sub-program"
             style={{
