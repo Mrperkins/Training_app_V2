@@ -2707,7 +2707,7 @@ function HubView({
           </div>
           <div style={{ flex: 1 }}>
             <div style={{ color: C.volt, fontSize: 10, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase" }}>
-              On-device AI Vision
+              AI Vision Active
             </div>
             <div style={{ color: C.t1, fontSize: 13, fontWeight: 700, marginTop: 2, lineHeight: 1.4 }}>
               {aiScreenCount}/{ASSESSMENTS.length} screens use AI Vision — posture, movement, balance, ROM.
