@@ -1,0 +1,65 @@
+Based on the UI architecture outlined in the "VOLT" application interfaces provided, the platform routes users into six distinct physiological pathways. For the app to function as a clinical-grade expert, the underlying algorithms must branch dynamically based on the selected path, cross-referencing global biometric modulators (like menstrual cycle tracking, HRV, and velocity-based readiness) to update daily prescriptions.
+Here is the exhaustive algorithmic logic, formulas, and clinical protocols for each pathway and global system integration.
+### Part 1: Path-Specific Logic & Algorithms
+**1. FAT LOSS (Sustainable Deficit & Lean for Life)**
+ * **The Logic:** Creates a sustainable energy deficit while heavily weighting resistance training to prevent the catabolism of lean tissue.
+ * **The Algorithm (Dynamic TDEE & Plateau Mitigation):**
+   * Calculate Basal Metabolic Rate (BMR) using the Mifflin-St Jeor equation:
+     * Male: BMR = (10 \times \text{weight in kg}) + (6.25 \times \text{height in cm}) - (5 \times \text{age in years}) + 5.[1]
+     * Female: BMR = (10 \times \text{weight in kg}) + (6.25 \times \text{height in cm}) - (5 \times \text{age in years}) - 161.[1]
+   * Multiply by the user's Physical Activity Level (PAL) to establish the Total Daily Energy Expenditure (TDEE).[2]
+   * Apply a deficit of 500 to 1,000 kcal per day to target 1–2 lbs of weight loss per week.[3]
+ * **App Action (Metabolic Adaptation):** As the user loses weight, their BMR physically drops, which frequently causes a weight loss plateau.[4, 5] The app must automatically recalculate the TDEE using their new, lower body weight every 2–4 weeks to maintain the deficit and prevent stagnation.[3]
+**2. HYPERTROPHY (Progressive Overload & Maximum Muscle)**
+ * **The Logic:** Maximizes mechanical tension and volume to drive muscle protein synthesis, supported by a caloric surplus and targeted supplementation.
+ * **The Algorithm (APRE 10 & 6 Models):** Utilizes Autoregulatory Progressive Resistance Exercise (APRE) to adjust loads based on daily strength.[6]
+   * The app prescribes a 10RM (Repetition Maximum) or 6RM working set.[7]
+   * *Trigger:* On the 3rd set, the user performs As Many Reps As Possible (AMRAP) at 100% of their designated RM.[8]
+   * *Logic Tree for Next Set/Next Week (10RM Example):* If the user achieves 12–16 reps, the algorithm increases the load by 5–10 lbs. If they achieve 17+ reps, it increases by 10–15 lbs. If they only achieve 4–6 reps, it decreases the load by 5–10 lbs.[6]
+ * **Dietary/Supplement Action:** Triggers a recommendation for Creatine Monohydrate to increase intracellular volume and power output, utilizing a clinical loading dose of 20–25 g/day for 5–7 days, followed by a maintenance dose of 3–5 g/day.[9]
+**3. BODY RECOMP (Simultaneous Fat Loss & Muscle Gain)**
+ * **The Logic:** Highly complex nutrient partitioning. It requires matching daily energy intake precisely to daily demand to mobilize fat while feeding muscle tissue.[10]
+ * **The Algorithm (Macronutrient Cycling):**
+   * *Training Days:* Carbohydrates are spiked to fuel high-intensity work. Formula: \text{Carbohydrates} = 1.5 \times \text{Bodyweight in lbs}.[10] Protein is set to 1.5 \times \text{Bodyweight in lbs}, and remaining calories come from fat.[10]
+   * *Rest Days:* Carbohydrates are heavily restricted to promote fat oxidation. Formula: \text{Carbohydrates} = 0.35 \times \text{Bodyweight in lbs}.[10]
+   * *Alternative Protein Anchor:* For extremely lean individuals, protein is anchored strictly to Lean Body Mass (LBM) at 1 g per pound of LBM, or up to 1.4 g per pound of total body weight if the user is in a deficit.[11, 12]
+ * **Clinical Guardrail (RED-S Triage):** The app continually calculates Energy Availability (EA). EA must remain \ge 45 kcal/kg of Fat-Free Mass (FFM) per day.[13] If EA drops toward 30 kcal/kg FFM/day, the app flags a "Low Energy Availability" clinical alert to prevent hormonal and bone density degradation, automatically restricting volume.[13, 14]
+**4. REHABILITATION (Clinical Recovery)**
+ * **The Logic:** Treats injury recovery with phased, safe, load-progression thresholds.
+ * **The Algorithm (24-Hour Pain Rule):** Replaces standard overload with subjective pain indexing.
+   * *Green Light:* If pain is \le 2/10 (or soreness goes away quickly), the app advances the program by 1 level (a 5-10% load increase).[15, 16]
+   * *Yellow/Red Light:* If soreness redevelops during the session or lingers into the next day, the app mandates 2 days off and drops the subsequent load down 1 level.[16]
+ * **ACL Return-to-Sport (RTS) Logic:** Before unlocking jumping or running agility blocks, the user must input data clearing two clinical thresholds:
+   1. Limb Symmetry Index (LSI) of \ge 90\% on hop tests.[17, 16]
+   2. Hamstring-to-Quadriceps (H:Q) strength ratio of \ge 60\% (at 60 deg/sec). For every 10% decrease below this ratio, the app notes that the risk of graft rupture increases by 10.6 times.[18]
+**5. WEDDING PREP (Specialized / Anchor Event)**
+ * **The Logic:** Reverse-engineers from a strict calendar date.
+ * **The Algorithm (Block Periodization):** Employs standard periodization but strictly forces a "Realization/Peaking" mesocycle during the final 1-2 weeks.[19, 20]
+ * **App Action:** The final microcycle drastically reduces overall volume (fatigue shedding) while keeping intensity high, dropping systemic inflammation and cortisol to visually peak the athlete on the exact date.[21]
+**6. POSTPARTUM (Clinical Recovery for Mothers)**
+ * **The Logic:** Treats the postpartum state as a high-metabolic demand, structurally compromised system.
+ * **The Algorithm (Lactation Caloric Adjustments):** Breastfeeding is exceptionally energetically demanding; the energy cost in the first 4 months equals the entire 9-month pregnancy cost.[22]
+   * *Energy:* The app injects an obligatory +500 kcal/day onto the baseline TDEE for months 0–6 (assuming an extra 170 kcal/day is mobilized from maternal adipose stores).[22, 23] For months 6–12, it adjusts to +400 kcal/day.[22]
+   * *Protein:* Protein minimums are forcibly increased by ~20 g/day or set to 1.7–1.9 g/kg/day to maintain breast milk nitrogen quality without causing maternal muscle catabolism.[24, 25]
+ * **Diastasis Recti Abdominis (DRA) Physical Triage:**
+   * Standard crunches and planks are completely locked out of the app.[26]
+   * Weeks 0–6 prioritize diaphragmatic breathing and deep Transverse Abdominis (TrA) activation.[26]
+   * *Vision/Form Prompt:* The app asks the user to check for "doming" or "sinking" along the abdominal midline. If present, it indicates failed Intra-Abdominal Pressure (IAP) management, and the app instantly regresses the exercise variation.[27]
+### Part 2: Global App Interaction & Biometric Modulators
+Regardless of the path chosen, the app acts as an integrated system, modulating the above pathways using real-time user data.
+**A. Menstrual Cycle Training Periodization**
+Programs cannot be static for female athletes. The app tracks the cycle (approx. 21–35 days) and adjusts automatically [28]:
+ * **Follicular Phase (Menstruation to Ovulation):** Isometric and dynamic maximal strength peak during this phase.[29] The app pushes high-intensity, high-volume blocks here. Nutritionally, the app increases daily carbohydrate targets by 10–30 grams because the body is more carbohydrate-reliant.[30]
+ * **Luteal Phase (Post-Ovulation):** Progesterone spikes, leading to an inherently higher Rating of Perceived Exertion (RPE), elevated resting heart rate, and increased ventilation during exercise.[31, 32] If the user reports severe symptoms, the app automatically drops training volume and shifts the priority to active recovery.[33]
+**B. Autonomic Readiness (HRV & Recovery Integration)**
+ * **The Formula:** The app uses the natural log of the root mean square of successive R-R interval differences (Ln(rMSSD)) to track parasympathetic recovery.[34, 35]
+ * **The App Action:** The backend cross-references the 7-day rolling average of Ln(rMSSD) against the user's Acute:Chronic Workload Ratio (ACWR). If the Ln(rMSSD) is "low" while the ACWR is "high", the relative risk of overuse injury spikes by 2.61 times.[34] The app responds by executing a mandatory deload week, overriding the current path's standard progression.
+**C. Velocity-Based Training (VBT) 1RM Predictor**
+To prevent novices or rehab clients from testing dangerous 1-Rep Maxes, the app calculates it using physics.
+ * **The Formula:** By measuring the bar speed (velocity) of submaximal warm-up sets, the app plots a linear regression (Velocity = m \times Load + b).[36]
+ * **The App Action:** It extrapolates this line to intersect with the Minimum Velocity Threshold (MVT)—the speed of the last possible successful rep before failure. This dynamically predicts the user's daily 1RM (e1RM), auto-adjusting the weights for their Hypertrophy or Body Recomp sets without risking injury.[37, 38]
+**D. The Trainer/Affiliate Dashboard (Predictive Analytics)**
+To support coaches using the platform, the app tracks operational algorithms [39]:
+ * **Client Churn Rate:** \text{Clients Lost} / \text{Total Clients at Start of Period}.[40]
+ * **Lifetime Value (LTV):** \text{Average Revenue Per Account (ARPA)} \times \text{Gross Margin \%} / \text{Churn Rate}.[41]
+ * *Action:* If a user's behavioral adherence (e.g., missed logging or consistently low HRV) drops, the app flags them for "high churn risk" so the trainer can intervene before they quit.[41]
