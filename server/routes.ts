@@ -2303,7 +2303,15 @@ export async function registerRoutes(
       if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
       const schema = z.object({
         clientUserId: z.string().min(1),
-        subProgramKey: z.string().nullable().optional(),
+        // Allow either a non-empty key or an explicit null to clear the
+        // override. Reject empty strings so we never write a "set-but-
+        // empty" pin — that ambiguity would surface as a phantom override
+        // in coach UI and short-circuit the trigger loop with no real
+        // target. Empty string from the client is normalized to null.
+        subProgramKey: z
+          .union([z.string().min(1), z.null()])
+          .optional()
+          .or(z.literal("").transform(() => null)),
         blockTransitions: z.boolean().optional(),
       });
       const parsed = schema.safeParse(req.body);
