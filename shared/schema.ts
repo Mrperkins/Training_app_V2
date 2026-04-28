@@ -272,6 +272,11 @@ export const userProfiles = pgTable("user_profiles", {
   // (e.g. /api/sessions/calendar.ics?token=...) so confirmed sessions stay
   // in sync with Google/Apple/Outlook. Generated lazily on first request.
   calendarFeedToken: text("calendar_feed_token"),
+  // Task #277 — Rehab pathway ACL Return-to-Sport flag. When true, the
+  // program builder + pathway-compatibility endpoint lock jump / run /
+  // agility movement categories until the athlete records LSI ≥ 90% AND
+  // H:Q ratio ≥ 60% (see acl_test_results). Coach-toggled.
+  aclProtocol: boolean("acl_protocol").notNull().default(false),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
@@ -702,6 +707,73 @@ export const insertBiomarkerPanelSchema = createInsertSchema(biomarkerPanels).om
 });
 export type BiomarkerPanel = typeof biomarkerPanels.$inferSelect;
 export type InsertBiomarkerPanel = z.infer<typeof insertBiomarkerPanelSchema>;
+
+// ── Task #277 — Rehab pathway 24-hour pain rule ────────────────────────────
+// Prompted the day after each Rehab session ("How did the area feel today?
+// 0-10"). Persisted per workout log. The next-session decision engine
+// (server/rehab-progression.ts) reads the latest entry to choose between
+// advance / hold / regress + 2 rest days.
+//   • painLevel ≤ 2  → advance load 5–10%
+//   • painLevel  > 2 OR painDuringSession → drop one level + 2 rest days
+export const rehabPainCheckins = pgTable("rehab_pain_checkins", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  // Workout log this 24-h check-in is anchored to. Nullable for ad-hoc
+  // entries (e.g. coach back-fills after a missed prompt) but normally set.
+  workoutLogId: integer("workout_log_id").references(() => workoutLogs.id),
+  // 0-10 NPRS — "How did the area feel today (24h after the session)?"
+  painLevel: integer("pain_level").notNull(),
+  // True when the athlete also reports pain happened during the session
+  // itself; tightens the >2 rule (any mid-session pain forces regression
+  // even if the next-day score is low).
+  painDuringSession: boolean("pain_during_session").notNull().default(false),
+  notes: text("notes"),
+  recordedAt: timestamp("recorded_at").defaultNow(),
+}, (t) => [
+  // One pain check-in per workout — re-submission overwrites via UPSERT path.
+  unique("rehab_pain_checkin_workout_unique").on(t.userId, t.workoutLogId),
+]);
+
+export const insertRehabPainCheckinSchema = createInsertSchema(rehabPainCheckins)
+  .omit({ id: true, recordedAt: true })
+  .extend({
+    painLevel: z.number().int().min(0).max(10),
+  });
+export type RehabPainCheckin = typeof rehabPainCheckins.$inferSelect;
+export type InsertRehabPainCheckin = z.infer<typeof insertRehabPainCheckinSchema>;
+
+// ── Task #277 — ACL Return-to-Sport gate test results ──────────────────────
+// One row per recorded test event. Either or both metrics may be present in
+// a single row (clinics typically run hop-test and isokinetic dynamometer in
+// the same visit). Gate computation reads the most recent non-null value
+// for each metric independently — see server/rehab-progression.ts.
+export const aclTestResults = pgTable("acl_test_results", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  // Coach who entered the result (nullable in case the athlete self-reports
+  // from a clinic visit). Used for audit / display attribution.
+  coachUserId: text("coach_user_id"),
+  // Limb Symmetry Index from hop testing — (involved limb / uninvolved
+  // limb) × 100. Threshold: ≥ 90% to clear gate.
+  lsiPercent: real("lsi_percent"),
+  // Free-text label for which hop test was used (single-leg, triple, crossover,
+  // 6m timed). Display-only, no enum to avoid coupling to clinic protocols.
+  hopTestType: text("hop_test_type"),
+  // Hamstring : Quadriceps strength ratio at 60°/sec isokinetic dynamometry.
+  // Threshold: ≥ 60% to clear gate. Every 10% below 60% ≈ 10.6× re-rupture risk.
+  hqRatioPercent: real("hq_ratio_percent"),
+  notes: text("notes"),
+  recordedAt: timestamp("recorded_at").defaultNow(),
+});
+
+export const insertAclTestResultSchema = createInsertSchema(aclTestResults)
+  .omit({ id: true, recordedAt: true })
+  .extend({
+    lsiPercent: z.number().min(0).max(200).nullable().optional(),
+    hqRatioPercent: z.number().min(0).max(200).nullable().optional(),
+  });
+export type AclTestResult = typeof aclTestResults.$inferSelect;
+export type InsertAclTestResult = z.infer<typeof insertAclTestResultSchema>;
 
 export const coachBriefings = pgTable("coach_briefings", {
   id: serial("id").primaryKey(),

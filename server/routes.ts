@@ -752,14 +752,35 @@ export async function registerRoutes(
       programId: number;
       totalExercises: number;
       conflicts: Array<{ exerciseId: number; exerciseName: string; phrase: string }>;
+      // Task #277 — jump/run/agility movements locked by the ACL Return-
+      // to-Sport gate (only populated when the athlete is on ACL protocol
+      // AND the LSI/H:Q gate is not yet met). Front-end uses this to grey
+      // out the same exercises in the program builder.
+      aclLocked: Array<{ exerciseId: number; exerciseName: string; keyword: string }>;
     };
     const summaries: Record<number, ProgramSummary> = {};
 
+    // Pre-compute the ACL gate once so we know whether to layer the
+    // jump/run/agility lockout on top of any pathway contraindications.
+    // The gate is only evaluated when the coach has flagged the athlete
+    // as ACL protocol — otherwise the lockout is a no-op for everyone.
+    const { computeAclGate, isAclLockedMovement } = await import("./rehab-progression");
+    const aclEnabled = !!profile?.aclProtocol;
+    let aclGateUnlocked = true;
+    if (aclEnabled) {
+      const tests = await storage.getAclTestResults(userId);
+      const gate = computeAclGate(true, tests);
+      aclGateUnlocked = gate.unlocked;
+    }
+
     // Empty body for athletes with no pathway or a pathway with no
     // contraindications (fatLoss/hypertrophy/recomp/wedding) — no badge
-    // or filter to render. Cheap early return saves the join.
-    if (!pathway || PATHWAYS[pathway]?.contraindications.length === 0) {
-      return res.json({ pathway, programs: summaries });
+    // or filter to render. Cheap early return saves the join, EXCEPT
+    // when the athlete is ACL-locked: we still need to walk the catalog
+    // so the builder can surface jump/run/agility locks.
+    const skipPathwayScan = !pathway || PATHWAYS[pathway]?.contraindications.length === 0;
+    if (skipPathwayScan && (!aclEnabled || aclGateUnlocked)) {
+      return res.json({ pathway, aclProtocol: aclEnabled, aclGateUnlocked, programs: summaries });
     }
 
     // Seed every program with an empty summary first so callers always
@@ -770,11 +791,16 @@ export async function registerRoutes(
     // spec explicitly requires for every clinical-pathway athlete.
     const allPrograms = await storage.getPrograms();
     for (const p of allPrograms) {
-      summaries[p.id] = { programId: p.id, totalExercises: 0, conflicts: [] };
+      summaries[p.id] = { programId: p.id, totalExercises: 0, conflicts: [], aclLocked: [] };
     }
 
     const { exerciseConflictsWithPathway } = await import("@shared/pathways");
     const rows = await storage.getProgramExerciseScreeningRows();
+    // Layered scan applies ACL jump/run/agility lock when relevant. We
+    // only run the pathway phrase check when the athlete actually has a
+    // contraindicated pathway — otherwise the loop is purely for the
+    // ACL lockout pass.
+    const aclShouldLock = aclEnabled && !aclGateUnlocked;
     // Track unique (program, exercise) pairs so an exercise that appears
     // on multiple workout days within the same program (e.g. squats on
     // both leg days of an upper/lower split) only counts once.
@@ -784,26 +810,43 @@ export async function registerRoutes(
         programId: row.programId,
         totalExercises: 0,
         conflicts: [],
+        aclLocked: [],
       };
       const key = `${row.programId}:${row.exerciseId}`;
       if (seen.has(key)) continue;
       seen.add(key);
       summary.totalExercises += 1;
-      const phrase = exerciseConflictsWithPathway(pathway, {
-        name: row.name,
-        muscleGroup: row.muscleGroup,
-        description: row.description,
-        contraindicatedFor: row.contraindicatedFor,
-      });
-      if (phrase) {
-        summary.conflicts.push({
-          exerciseId: row.exerciseId,
-          exerciseName: row.name,
-          phrase,
+      if (!skipPathwayScan && pathway) {
+        const phrase = exerciseConflictsWithPathway(pathway, {
+          name: row.name,
+          muscleGroup: row.muscleGroup,
+          description: row.description,
+          contraindicatedFor: row.contraindicatedFor,
         });
+        if (phrase) {
+          summary.conflicts.push({
+            exerciseId: row.exerciseId,
+            exerciseName: row.name,
+            phrase,
+          });
+        }
+      }
+      if (aclShouldLock) {
+        const kw = isAclLockedMovement({
+          name: row.name,
+          muscleGroup: row.muscleGroup,
+          description: row.description,
+        });
+        if (kw) {
+          summary.aclLocked.push({
+            exerciseId: row.exerciseId,
+            exerciseName: row.name,
+            keyword: kw,
+          });
+        }
       }
     }
-    res.json({ pathway, programs: summaries });
+    res.json({ pathway, aclProtocol: aclEnabled, aclGateUnlocked, programs: summaries });
   });
 
   app.get("/api/programs/:id", async (req, res) => {
@@ -4898,6 +4941,213 @@ Use evidence-based exercise selection. Include compound movements first, then is
     }
   });
 
+  // ─── Task #277 — Rehab pathway: 24-h pain rule + ACL gate ───────────────
+  // Athlete-facing endpoints (`/api/rehab/...`) drive the dashboard
+  // prompt + decision card + unlock checklist. Coach-facing endpoints
+  // (`/api/coach/clients/:clientId/...`) drive the rehab section in the
+  // coach client detail view (toggle, record tests, view progression).
+
+  const painCheckinSchema = z.object({
+    workoutLogId: z.number().int().positive().nullable().optional(),
+    painLevel: z.number().int().min(0).max(10),
+    painDuringSession: z.boolean().optional().default(false),
+    notes: z.string().max(2000).optional(),
+  });
+
+  // POST /api/rehab/pain-checkin — athlete logs the 24-h post-session
+  // NPRS score. Re-submitting for the same workoutLogId overwrites via
+  // the storage UPSERT path.
+  app.post("/api/rehab/pain-checkin", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const parsed = painCheckinSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+
+      // Defensive: the unique index on (userId, workoutLogId) only fires
+      // when workoutLogId is non-null. For ad-hoc entries we still allow
+      // multiple inserts so coaches can backfill several missed days.
+      const checkin = await storage.upsertRehabPainCheckin({
+        userId,
+        workoutLogId: parsed.data.workoutLogId ?? null,
+        painLevel: parsed.data.painLevel,
+        painDuringSession: !!parsed.data.painDuringSession,
+        notes: parsed.data.notes ?? null,
+      });
+      const { decideNextSession } = await import("./rehab-progression");
+      res.status(201).json({ checkin, decision: decideNextSession(checkin) });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to record pain check-in" });
+    }
+  });
+
+  app.get("/api/rehab/pain-checkins", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
+      const list = await storage.getRehabPainCheckins(userId, { limit });
+      res.json(list);
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to load pain check-ins" });
+    }
+  });
+
+  // GET /api/rehab/next-session-decision — athlete dashboard reads this
+  // to render the next-session card (load %, reasoning, rest days). Also
+  // bundles a `pendingPrompt` flag so the dashboard can surface the
+  // 24-h prompt when the most recent completed workout is 18-30h old
+  // and no check-in is on file yet.
+  app.get("/api/rehab/next-session-decision", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const profile = await storage.getUserProfile(userId);
+      const isRehab = profile?.pathway === "rehab";
+      const latest = await storage.getLatestRehabPainCheckin(userId);
+      const { decideNextSession } = await import("./rehab-progression");
+      const decision = decideNextSession(latest);
+
+      // Compute pending-prompt window. We surface the prompt for the most
+      // recent completed workout log when the athlete hasn't logged a
+      // pain score for it AND the session ended ≥ 18 hours ago AND ≤ 48
+      // hours ago (slightly wider than 24h so the prompt has a usable
+      // window even with timezone drift / late evening sessions).
+      let pendingPrompt: { workoutLogId: number; completedAt: string | Date } | null = null;
+      if (isRehab) {
+        const active = await storage.getActiveUserProgram(userId);
+        if (active) {
+          const logs = await storage.getWorkoutLogs(active.id);
+          const lastCompleted = logs.find(l => l.completedAt);
+          if (lastCompleted?.completedAt) {
+            const ageMs = Date.now() - new Date(lastCompleted.completedAt).getTime();
+            const minMs = 18 * 3600 * 1000;
+            const maxMs = 48 * 3600 * 1000;
+            const alreadyLogged = latest?.workoutLogId === lastCompleted.id;
+            if (!alreadyLogged && ageMs >= minMs && ageMs <= maxMs) {
+              pendingPrompt = {
+                workoutLogId: lastCompleted.id,
+                completedAt: lastCompleted.completedAt,
+              };
+            }
+          }
+        }
+      }
+
+      res.json({ pathway: profile?.pathway || null, isRehab, decision, pendingPrompt });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to compute next-session decision" });
+    }
+  });
+
+  app.get("/api/rehab/acl-gate", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const profile = await storage.getUserProfile(userId);
+      const tests = await storage.getAclTestResults(userId);
+      const { computeAclGate } = await import("./rehab-progression");
+      const gate = computeAclGate(!!profile?.aclProtocol, tests);
+      res.json({ gate, tests });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to load ACL gate" });
+    }
+  });
+
+  // ── Coach-facing rehab endpoints ────────────────────────────────────
+
+  app.patch("/api/coach/clients/:clientId/acl-protocol", isAuthenticated, async (req, res) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const coachId = await authorizeCoachForClient(req, res, clientId);
+      if (!coachId) return;
+      const enabled = !!req.body?.enabled;
+      // upsertUserProfile preserves the rest of the profile (it loads
+      // existing → spreads new fields). Pass userId so the upsert keys
+      // correctly when the row already exists.
+      const existing = await storage.getUserProfile(clientId);
+      const updated = await storage.upsertUserProfile({
+        ...(existing || { userId: clientId } as any),
+        userId: clientId,
+        aclProtocol: enabled,
+      });
+      res.json({ ok: true, aclProtocol: updated?.aclProtocol ?? enabled });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to toggle ACL protocol" });
+    }
+  });
+
+  const aclTestSchema = z.object({
+    lsiPercent: z.number().min(0).max(200).nullable().optional(),
+    hopTestType: z.string().max(120).optional(),
+    hqRatioPercent: z.number().min(0).max(200).nullable().optional(),
+    notes: z.string().max(2000).optional(),
+  });
+
+  app.post("/api/coach/clients/:clientId/acl-tests", isAuthenticated, async (req, res) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const coachId = await authorizeCoachForClient(req, res, clientId);
+      if (!coachId) return;
+      const parsed = aclTestSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      // Require at least one numeric value — empty rows aren't useful.
+      if (parsed.data.lsiPercent == null && parsed.data.hqRatioPercent == null) {
+        return res.status(400).json({ message: "Enter LSI %, H:Q ratio %, or both." });
+      }
+      const test = await storage.createAclTestResult({
+        userId: clientId,
+        coachUserId: coachId,
+        lsiPercent: parsed.data.lsiPercent ?? null,
+        hopTestType: parsed.data.hopTestType ?? null,
+        hqRatioPercent: parsed.data.hqRatioPercent ?? null,
+        notes: parsed.data.notes ?? null,
+      });
+      const profile = await storage.getUserProfile(clientId);
+      const tests = await storage.getAclTestResults(clientId);
+      const { computeAclGate } = await import("./rehab-progression");
+      const gate = computeAclGate(!!profile?.aclProtocol, tests);
+      res.status(201).json({ test, gate });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to record ACL test" });
+    }
+  });
+
+  app.get("/api/coach/clients/:clientId/acl-tests", isAuthenticated, async (req, res) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const coachId = await authorizeCoachForClient(req, res, clientId);
+      if (!coachId) return;
+      const tests = await storage.getAclTestResults(clientId);
+      const profile = await storage.getUserProfile(clientId);
+      const { computeAclGate } = await import("./rehab-progression");
+      const gate = computeAclGate(!!profile?.aclProtocol, tests);
+      res.json({ tests, gate, aclProtocol: !!profile?.aclProtocol });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to load ACL tests" });
+    }
+  });
+
+  // GET coach view of an athlete's rehab progression — pain history +
+  // current next-session decision. Used by the rehab section of the
+  // coach client detail page.
+  app.get("/api/coach/clients/:clientId/rehab-progression", isAuthenticated, async (req, res) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const coachId = await authorizeCoachForClient(req, res, clientId);
+      if (!coachId) return;
+      const profile = await storage.getUserProfile(clientId);
+      const checkins = await storage.getRehabPainCheckins(clientId, { limit: 20 });
+      const latest = checkins[0];
+      const { decideNextSession } = await import("./rehab-progression");
+      const decision = decideNextSession(latest);
+      res.json({
+        pathway: profile?.pathway || null,
+        isRehab: profile?.pathway === "rehab",
+        checkins,
+        decision,
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to load rehab progression" });
+    }
+  });
+
   // ─── Supplements CRUD ───
   // UTC-day helpers used to compute adherence stats consistently with `logDate`
   // strings (which are written as `new Date().toISOString().split("T")[0]`).
@@ -5317,6 +5567,42 @@ Use evidence-based exercise selection. Include compound movements first, then is
       const { name, description, daysPerWeek, totalWeeks, days } = parsed.data;
       const userId = getUserId(req);
       const profile = await storage.getUserProfile(userId);
+
+      // ACL return-to-sport gate: block jump/run/agility movements in the
+      // builder until the athlete has cleared LSI ≥ 90% AND H:Q ≥ 60%.
+      if (profile?.aclProtocol) {
+        const { computeAclGate, isAclLockedMovement } = await import("./rehab-progression");
+        const tests = await storage.getAclTestResults(userId);
+        const gate = computeAclGate(tests[0] ?? null);
+        if (!gate.unlocked) {
+          const allExerciseIds = Array.from(
+            new Set(days.flatMap((d) => d.exercises.map((e) => e.exerciseId))),
+          );
+          const lookups = await Promise.all(
+            allExerciseIds.map((id) => storage.getExercise(id)),
+          );
+          const blocked: Array<{ id: number; name: string; keyword: string }> = [];
+          for (const ex of lookups) {
+            if (!ex) continue;
+            const kw = isAclLockedMovement({
+              name: ex.name,
+              muscleGroup: ex.muscleGroup,
+              description: ex.description,
+            });
+            if (kw) blocked.push({ id: ex.id, name: ex.name, keyword: kw });
+          }
+          if (blocked.length > 0) {
+            return res.status(409).json({
+              message:
+                "ACL return-to-sport gate not yet cleared — jump/run/agility movements are locked. Record a hop-test LSI ≥ 90% and an isokinetic H:Q ≥ 60% to unlock.",
+              code: "acl_gate_locked",
+              blocked,
+              gate,
+            });
+          }
+        }
+      }
+
       const program = await storage.createProgram({
         name,
         description: description || "Custom program",

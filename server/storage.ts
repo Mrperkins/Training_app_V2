@@ -85,6 +85,8 @@ import {
   coachCheckins, coachCheckinResponses,
   type CoachCheckin, type InsertCoachCheckin,
   type CoachCheckinResponse, type InsertCoachCheckinResponse,
+  rehabPainCheckins, type RehabPainCheckin, type InsertRehabPainCheckin,
+  aclTestResults, type AclTestResult, type InsertAclTestResult,
 } from "@shared/schema";
 
 // First-of-month UTC anchor (YYYY-MM-DD) used by coach pooled-AI billing
@@ -289,6 +291,13 @@ export interface IStorage {
   getLatestBiomarkerPanel(clientUserId: string): Promise<BiomarkerPanel | undefined>;
   getLatestBiomarkerPanelsForClients(clientUserIds: string[]): Promise<Map<string, BiomarkerPanel>>;
   deleteBiomarkerPanel(id: number): Promise<void>;
+
+  // Task #277 — Rehab pathway 24-hour pain rule + ACL Return-to-Sport gate
+  upsertRehabPainCheckin(data: InsertRehabPainCheckin): Promise<RehabPainCheckin>;
+  getRehabPainCheckins(userId: string, opts?: { limit?: number }): Promise<RehabPainCheckin[]>;
+  getLatestRehabPainCheckin(userId: string): Promise<RehabPainCheckin | undefined>;
+  createAclTestResult(data: InsertAclTestResult): Promise<AclTestResult>;
+  getAclTestResults(userId: string): Promise<AclTestResult[]>;
 
   getCoachBriefingForDate(coachUserId: string, briefingDate: string): Promise<CoachBriefing | undefined>;
   upsertCoachBriefing(data: InsertCoachBriefing): Promise<CoachBriefing>;
@@ -1618,6 +1627,51 @@ export class DatabaseStorage implements IStorage {
 
   async deleteBiomarkerPanel(id: number): Promise<void> {
     await db.delete(biomarkerPanels).where(eq(biomarkerPanels.id, id));
+  }
+
+  // ── Task #277 — Rehab pain check-ins (24-hour pain rule) ──────────────
+  // UPSERT keyed on (userId, workoutLogId): if the athlete edits their
+  // 24-hour score, we overwrite the same row instead of appending duplicates.
+  async upsertRehabPainCheckin(data: InsertRehabPainCheckin): Promise<RehabPainCheckin> {
+    const [created] = await db.insert(rehabPainCheckins).values(data)
+      .onConflictDoUpdate({
+        target: [rehabPainCheckins.userId, rehabPainCheckins.workoutLogId],
+        set: {
+          painLevel: data.painLevel,
+          painDuringSession: data.painDuringSession ?? false,
+          notes: data.notes ?? null,
+          recordedAt: new Date(),
+        },
+      })
+      .returning();
+    return created;
+  }
+
+  async getRehabPainCheckins(userId: string, opts?: { limit?: number }): Promise<RehabPainCheckin[]> {
+    const q = db.select().from(rehabPainCheckins)
+      .where(eq(rehabPainCheckins.userId, userId))
+      .orderBy(desc(rehabPainCheckins.recordedAt), desc(rehabPainCheckins.id));
+    if (opts?.limit) return q.limit(opts.limit);
+    return q;
+  }
+
+  async getLatestRehabPainCheckin(userId: string): Promise<RehabPainCheckin | undefined> {
+    const [row] = await db.select().from(rehabPainCheckins)
+      .where(eq(rehabPainCheckins.userId, userId))
+      .orderBy(desc(rehabPainCheckins.recordedAt), desc(rehabPainCheckins.id))
+      .limit(1);
+    return row;
+  }
+
+  async createAclTestResult(data: InsertAclTestResult): Promise<AclTestResult> {
+    const [created] = await db.insert(aclTestResults).values(data).returning();
+    return created;
+  }
+
+  async getAclTestResults(userId: string): Promise<AclTestResult[]> {
+    return db.select().from(aclTestResults)
+      .where(eq(aclTestResults.userId, userId))
+      .orderBy(desc(aclTestResults.recordedAt), desc(aclTestResults.id));
   }
 
   async getCoachBriefingForDate(coachUserId: string, briefingDate: string): Promise<CoachBriefing | undefined> {

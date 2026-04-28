@@ -51,6 +51,32 @@ type CheckInTodayResp = {
   adaptationReason: string | null;
 } | null;
 type NutritionLog = { proteinG: number | null };
+// Task #277 — Rehab pathway response shapes (mirror server/rehab-progression.ts).
+type RehabDecisionResp = {
+  pathway: string | null;
+  isRehab: boolean;
+  decision: {
+    decision: "advance" | "hold" | "regress";
+    loadChangePct: number;
+    restDays: number;
+    reasoning: string;
+    basedOn: { checkinId: number; workoutLogId: number | null; painLevel: number; painDuringSession: boolean; recordedAt: string | null } | null;
+  };
+  pendingPrompt: { workoutLogId: number; completedAt: string } | null;
+};
+type AclGateMetric = { value: number | null; threshold: number; pass: boolean; recordedAt: string | null; unit: "%"; label: string };
+type AclGateResp = {
+  gate: {
+    enabled: boolean;
+    unlocked: boolean;
+    lsi: AclGateMetric;
+    hq: AclGateMetric;
+    checklist: string[];
+    hqRiskNote: string;
+    hqRiskMultiplier: number;
+  };
+  tests: Array<{ id: number; lsiPercent: number | null; hqRatioPercent: number | null; recordedAt: string }>;
+};
 type Biometric = { recordedDate: string; hrvMs: number | null; sleepHours: number | null };
 
 const todayISO = () => new Date().toISOString().slice(0, 10);
@@ -130,6 +156,33 @@ export default function Dashboard() {
   // reason in the dashboard pathway band so athletes see what their pathway
   // changed about today's session at a glance.
   const { data: todayCheckIn } = useQuery<CheckInTodayResp>({ queryKey: ["/api/check-in/today"] });
+
+  // ── Task #277 — Rehab pathway: 24-h pain rule + ACL gate ────────
+  // These two queries power the rehab cards (pain prompt, next-session
+  // decision, ACL unlock checklist). Cards self-gate to render only
+  // when pathway === 'rehab' or aclProtocol is on, so non-rehab
+  // athletes see nothing extra in their feed.
+  const rehabDecisionQ = useQuery<RehabDecisionResp>({
+    queryKey: ["/api/rehab/next-session-decision"],
+  });
+  const aclGateQ = useQuery<AclGateResp>({
+    queryKey: ["/api/rehab/acl-gate"],
+  });
+  const [painLevelInput, setPainLevelInput] = useState<number>(0);
+  const [painDuringInput, setPainDuringInput] = useState<boolean>(false);
+  const submitPain = useMutation({
+    mutationFn: async (body: { workoutLogId: number; painLevel: number; painDuringSession: boolean }) => {
+      return await apiRequest("POST", "/api/rehab/pain-checkin", body);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/rehab/next-session-decision"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/rehab/pain-checkins"] });
+      toast({ title: "Pain check-in saved", description: "Next session updated." });
+    },
+    onError: (e: any) => {
+      toast({ title: "Could not save check-in", description: e?.message || "Please try again.", variant: "destructive" });
+    },
+  });
 
   // Surface a medical-clearance banner whenever the athlete has completed a
   // PAR-Q+ that flagged risk and a coach hasn't yet acknowledged it. Sits at
@@ -918,6 +971,150 @@ export default function Dashboard() {
                 Details
               </Link>
             </div>
+          );
+        })()}
+
+        {/* ─── REHAB PATHWAY CARDS (Task #277) ─────────────────── */}
+        {(() => {
+          const decision = rehabDecisionQ.data;
+          const gate = aclGateQ.data?.gate;
+          const isRehab = decision?.isRehab;
+          const aclEnabled = !!gate?.enabled;
+          if (!isRehab && !aclEnabled) return null;
+
+          const cardBase = {
+            margin: "12px 20px 0",
+            background: "rgba(0,0,0,.55)",
+            border: `1px solid ${V.border}`,
+            borderRadius: 12,
+            padding: "12px 14px",
+          } as const;
+          const labelStyle = {
+            fontFamily: V.display, fontSize: 12, color: V.muted,
+            letterSpacing: 1.4, textTransform: "uppercase" as const,
+          };
+
+          return (
+            <>
+              {/* 24-hour pain prompt — only when a recent rehab session is
+                  18-48h old and the athlete hasn't logged a score yet. */}
+              {isRehab && decision?.pendingPrompt && (
+                <div data-testid="card-rehab-pain-prompt" style={{ ...cardBase, borderLeft: `2px solid ${V.orange}` }}>
+                  <div style={{ ...labelStyle, color: V.orange }}>24-hour pain check-in</div>
+                  <div style={{ color: V.white, fontSize: 14, marginTop: 6 }}>
+                    How did the area feel today, 24 hours after your last session?
+                  </div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 }}>
+                    {Array.from({ length: 11 }, (_, i) => i).map(n => (
+                      <button
+                        key={n}
+                        type="button"
+                        data-testid={`button-pain-level-${n}`}
+                        onClick={() => setPainLevelInput(n)}
+                        style={{
+                          width: 32, height: 32, borderRadius: 8, fontSize: 13, fontWeight: 700,
+                          background: painLevelInput === n ? V.volt : "transparent",
+                          color: painLevelInput === n ? "#000" : V.white,
+                          border: `1px solid ${painLevelInput === n ? V.volt : V.dim}`,
+                          cursor: "pointer",
+                        }}
+                      >{n}</button>
+                    ))}
+                  </div>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10, color: "#aaa", fontSize: 12 }}>
+                    <input
+                      type="checkbox"
+                      data-testid="checkbox-pain-during-session"
+                      checked={painDuringInput}
+                      onChange={(e) => setPainDuringInput(e.target.checked)}
+                    />
+                    I had pain during the session itself
+                  </label>
+                  <button
+                    type="button"
+                    data-testid="button-submit-pain-checkin"
+                    disabled={submitPain.isPending}
+                    onClick={() => submitPain.mutate({
+                      workoutLogId: decision.pendingPrompt!.workoutLogId,
+                      painLevel: painLevelInput,
+                      painDuringSession: painDuringInput,
+                    })}
+                    style={{
+                      marginTop: 12, padding: "8px 14px", borderRadius: 8,
+                      background: V.volt, color: "#000", border: "none",
+                      fontWeight: 700, fontSize: 12, letterSpacing: 1, textTransform: "uppercase",
+                      cursor: submitPain.isPending ? "wait" : "pointer", opacity: submitPain.isPending ? 0.6 : 1,
+                    }}
+                  >
+                    {submitPain.isPending ? "Saving…" : "Save check-in"}
+                  </button>
+                </div>
+              )}
+
+              {/* Next-session decision card — always visible to rehab
+                  athletes; explains what the engine will do based on the
+                  most recent 24-h pain check-in. */}
+              {isRehab && decision && (() => {
+                const d = decision.decision;
+                const accent = d.decision === "advance" ? V.green : d.decision === "regress" ? V.red : V.muted;
+                const sign = d.loadChangePct > 0 ? "+" : "";
+                return (
+                  <div data-testid="card-rehab-next-session" style={{ ...cardBase, borderLeft: `2px solid ${accent}` }}>
+                    <div style={labelStyle}>Next session</div>
+                    <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginTop: 4, flexWrap: "wrap" }}>
+                      <span data-testid="text-rehab-decision" style={{ fontFamily: V.display, fontSize: 22, color: accent, letterSpacing: 1, textTransform: "uppercase" }}>
+                        {d.decision}
+                      </span>
+                      {d.loadChangePct !== 0 && (
+                        <span data-testid="text-rehab-load-change" style={{ color: V.white, fontSize: 14 }}>
+                          {sign}{d.loadChangePct}% load
+                        </span>
+                      )}
+                      {d.restDays > 0 && (
+                        <span data-testid="text-rehab-rest-days" style={{ color: V.orange, fontSize: 12, fontWeight: 700 }}>
+                          {d.restDays} rest day{d.restDays === 1 ? "" : "s"}
+                        </span>
+                      )}
+                    </div>
+                    <div data-testid="text-rehab-reasoning" style={{ color: "#bbb", fontSize: 12, marginTop: 6, lineHeight: 1.5 }}>
+                      {d.reasoning}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* ACL Return-to-Sport unlock checklist — only when the
+                  athlete is on ACL protocol AND the gate is not yet met. */}
+              {aclEnabled && !gate?.unlocked && (
+                <div data-testid="card-acl-unlock" style={{ ...cardBase, borderLeft: `2px solid ${V.volt}` }}>
+                  <div style={{ ...labelStyle, color: V.volt }}>ACL Return-to-Sport gate</div>
+                  <div style={{ color: V.white, fontSize: 13, marginTop: 6 }}>
+                    Jump, run and agility movements stay locked until you clear both:
+                  </div>
+                  <ul data-testid="list-acl-checklist" style={{ marginTop: 8, paddingLeft: 18, color: "#bbb", fontSize: 12, lineHeight: 1.6 }}>
+                    {gate?.checklist.map((line, i) => (
+                      <li key={i} data-testid={`text-acl-checklist-${i}`}>{line}</li>
+                    ))}
+                  </ul>
+                  <div style={{ display: "flex", gap: 16, marginTop: 10, flexWrap: "wrap" }}>
+                    <div data-testid="metric-acl-lsi">
+                      <div style={{ ...labelStyle, fontSize: 9 }}>LSI</div>
+                      <div style={{ color: gate?.lsi.pass ? V.green : V.muted, fontFamily: V.display, fontSize: 18 }}>
+                        {gate?.lsi.value != null ? `${gate.lsi.value.toFixed(0)}%` : "—"}
+                        <span style={{ color: V.muted, fontSize: 10, marginLeft: 4 }}>/ ≥{gate?.lsi.threshold}%</span>
+                      </div>
+                    </div>
+                    <div data-testid="metric-acl-hq">
+                      <div style={{ ...labelStyle, fontSize: 9 }}>H:Q ratio</div>
+                      <div style={{ color: gate?.hq.pass ? V.green : V.muted, fontFamily: V.display, fontSize: 18 }}>
+                        {gate?.hq.value != null ? `${gate.hq.value.toFixed(0)}%` : "—"}
+                        <span style={{ color: V.muted, fontSize: 10, marginLeft: 4 }}>/ ≥{gate?.hq.threshold}%</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </>
           );
         })()}
 

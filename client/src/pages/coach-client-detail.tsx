@@ -1060,6 +1060,88 @@ export default function CoachClientDetail() {
     onError: (e: Error) => toast({ title: e.message || "Failed to delete panel", variant: "destructive" }),
   });
 
+  // ── Task #277: Rehab progression + ACL gate (coach view) ─────────────
+  // Three queries: pain check-in history + next-session decision; ACL
+  // tests + computed gate; both also drive the inline forms below.
+  const rehabProgressionQuery = useQuery<{
+    pathway: string | null;
+    isRehab: boolean;
+    checkins: Array<{ id: number; workoutLogId: number | null; painLevel: number; painDuringSession: boolean; recordedAt: string | null; notes: string | null }>;
+    decision: { decision: "advance" | "hold" | "regress"; loadChangePct: number; restDays: number; reasoning: string };
+  }>({
+    queryKey: ["/api/coach/clients", clientId, "rehab-progression"],
+    queryFn: async () => {
+      const res = await fetch(`/api/coach/clients/${clientId}/rehab-progression`, { credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    enabled: !!clientId,
+  });
+  const aclTestsQuery = useQuery<{
+    aclProtocol: boolean;
+    tests: Array<{ id: number; lsiPercent: number | null; hopTestType: string | null; hqRatioPercent: number | null; notes: string | null; recordedAt: string | null }>;
+    gate: {
+      enabled: boolean; unlocked: boolean;
+      lsi: { value: number | null; threshold: number; pass: boolean; recordedAt: string | null };
+      hq: { value: number | null; threshold: number; pass: boolean; recordedAt: string | null };
+      checklist: string[];
+      hqRiskNote: string;
+      hqRiskMultiplier: number;
+    };
+  }>({
+    queryKey: ["/api/coach/clients", clientId, "acl-tests"],
+    queryFn: async () => {
+      const res = await fetch(`/api/coach/clients/${clientId}/acl-tests`, { credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    enabled: !!clientId,
+  });
+
+  const aclProtocolMutation = useMutation({
+    mutationFn: async (enabled: boolean) => {
+      const res = await apiRequest("PATCH", `/api/coach/clients/${clientId}/acl-protocol`, { enabled });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/clients", clientId, "acl-tests"] });
+      toast({ title: "ACL protocol updated" });
+    },
+    onError: (e: Error) => toast({ title: e.message || "Failed to update", variant: "destructive" }),
+  });
+  const [aclLsiInput, setAclLsiInput] = useState("");
+  const [aclHopTypeInput, setAclHopTypeInput] = useState("");
+  const [aclHqInput, setAclHqInput] = useState("");
+  const [aclNotesInput, setAclNotesInput] = useState("");
+  const recordAclTestMutation = useMutation({
+    mutationFn: async () => {
+      const num = (s: string) => {
+        if (s.trim() === "") return null;
+        const n = parseFloat(s);
+        return Number.isFinite(n) ? n : null;
+      };
+      const body = {
+        lsiPercent: num(aclLsiInput),
+        hopTestType: aclHopTypeInput.trim() || undefined,
+        hqRatioPercent: num(aclHqInput),
+        notes: aclNotesInput.trim() || undefined,
+      };
+      if (body.lsiPercent == null && body.hqRatioPercent == null) {
+        throw new Error("Enter LSI %, H:Q ratio %, or both.");
+      }
+      const res = await apiRequest("POST", `/api/coach/clients/${clientId}/acl-tests`, body);
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/clients", clientId, "acl-tests"] });
+      toast({ title: "Test result saved" });
+      setAclLsiInput(""); setAclHopTypeInput(""); setAclHqInput(""); setAclNotesInput("");
+    },
+    onError: (e: Error) => toast({ title: e.message || "Failed to save test", variant: "destructive" }),
+  });
+
   // Tier → color map for the badge / accent border. Hard Stop reuses crimson
   // but the badge layer renders an extra solid-fill chip to distinguish it.
   const BIOMARKER_TIER_COLOR: Record<BiomarkerTier, string> = {
@@ -1390,6 +1472,215 @@ export default function CoachClientDetail() {
           <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }} data-testid="card-biomarker-empty">
             <div className="p-4 text-xs text-[var(--t4)] text-center">
               No lab panels recorded yet. Use "Add panel" to enter Free T, cortisol and micronutrient values.
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Task #277 — Rehab progression card. Visible whenever the
+          athlete is on the Rehab pathway: shows the engine's current
+          next-session decision (advance / hold / regress + load %)
+          alongside the pain check-in history that drove it. */}
+      {rehabProgressionQuery.data?.isRehab && (
+        <div data-testid="section-rehab-progression">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)]">Rehab Progression</h3>
+          </div>
+          {(() => {
+            const d = rehabProgressionQuery.data!.decision;
+            const accent = d.decision === "advance" ? C.emerald : d.decision === "regress" ? C.crimson : C.t4;
+            const sign = d.loadChangePct > 0 ? "+" : "";
+            return (
+              <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `3px solid ${accent}` }} data-testid="card-rehab-decision">
+                <div className="p-4 space-y-2">
+                  <div className="flex items-baseline gap-3 flex-wrap">
+                    <span style={{ fontFamily: "'Bebas Neue',sans-serif", fontSize: 22, color: accent, letterSpacing: "0.05em", textTransform: "uppercase" }} data-testid="text-coach-rehab-decision">
+                      Next session: {d.decision}
+                    </span>
+                    {d.loadChangePct !== 0 && (
+                      <span className="text-xs text-[var(--t2)]" data-testid="text-coach-rehab-load">{sign}{d.loadChangePct}% load</span>
+                    )}
+                    {d.restDays > 0 && (
+                      <span className="text-xs font-bold" style={{ color: C.amber }} data-testid="text-coach-rehab-rest">{d.restDays} rest day{d.restDays === 1 ? "" : "s"}</span>
+                    )}
+                  </div>
+                  <p className="text-xs text-[var(--t3)] leading-relaxed" data-testid="text-coach-rehab-reasoning">{d.reasoning}</p>
+                </div>
+              </div>
+            );
+          })()}
+
+          <div className="mt-3" style={{ background: C.ink2, border: `1px solid ${C.seam}` }}>
+            <div className="p-4">
+              <div className="text-xs uppercase tracking-widest text-[var(--t4)] mb-2">24-h Pain Check-ins</div>
+              {rehabProgressionQuery.data!.checkins.length === 0 ? (
+                <div className="text-xs text-[var(--t4)]" data-testid="text-rehab-empty">No pain check-ins logged yet.</div>
+              ) : (
+                <ul className="space-y-1" data-testid="list-rehab-checkins">
+                  {rehabProgressionQuery.data!.checkins.slice(0, 8).map(c => (
+                    <li key={c.id} className="flex items-center gap-3 text-xs" data-testid={`row-rehab-checkin-${c.id}`}>
+                      <span className="text-[var(--t4)] tabular-nums" style={{ minWidth: 90 }}>
+                        {c.recordedAt ? new Date(c.recordedAt).toLocaleDateString() : "—"}
+                      </span>
+                      <span style={{
+                        color: c.painLevel > 2 || c.painDuringSession ? C.crimson : C.emerald,
+                        fontWeight: 700, minWidth: 38,
+                      }}>
+                        {c.painLevel}/10
+                      </span>
+                      {c.painDuringSession && <span className="text-[var(--t4)]">(during session)</span>}
+                      {c.notes && <span className="text-[var(--t3)] truncate">— {c.notes}</span>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Task #277 — ACL Return-to-Sport gate card. Always rendered so
+          the coach can flip the protocol on without navigating away.
+          When enabled, shows the LSI/H:Q gate status, history, an
+          inline test-entry form, and the H:Q risk multiplier note. */}
+      <div data-testid="section-acl-protocol">
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)]">ACL Return-to-Sport</h3>
+          <label className="flex items-center gap-2 text-xs text-[var(--t3)]" data-testid="toggle-acl-protocol-label">
+            <input
+              type="checkbox"
+              data-testid="toggle-acl-protocol"
+              checked={!!aclTestsQuery.data?.aclProtocol}
+              disabled={aclProtocolMutation.isPending}
+              onChange={(e) => aclProtocolMutation.mutate(e.target.checked)}
+            />
+            ACL protocol
+          </label>
+        </div>
+
+        {aclTestsQuery.data?.aclProtocol ? (
+          <>
+            {(() => {
+              const g = aclTestsQuery.data!.gate;
+              const accent = g.unlocked ? C.emerald : C.amber;
+              return (
+                <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `3px solid ${accent}` }} data-testid="card-acl-gate-coach">
+                  <div className="p-4 space-y-3">
+                    <div className="flex items-baseline gap-3 flex-wrap">
+                      <span style={{ fontFamily: "'Bebas Neue',sans-serif", fontSize: 20, color: accent, letterSpacing: "0.05em", textTransform: "uppercase" }} data-testid="text-acl-gate-status">
+                        {g.unlocked ? "Gate met — jump/run/agility unlocked" : "Gate not met — jump/run/agility locked"}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div data-testid="metric-coach-lsi">
+                        <div className="text-[10px] uppercase tracking-widest text-[var(--t4)]">LSI (hop test)</div>
+                        <div style={{ color: g.lsi.pass ? C.emerald : C.t2, fontFamily: "'Bebas Neue',sans-serif", fontSize: 22 }}>
+                          {g.lsi.value != null ? `${g.lsi.value.toFixed(0)}%` : "—"}
+                          <span className="text-[10px] text-[var(--t4)] ml-1">/ ≥{g.lsi.threshold}%</span>
+                        </div>
+                      </div>
+                      <div data-testid="metric-coach-hq">
+                        <div className="text-[10px] uppercase tracking-widest text-[var(--t4)]">H:Q ratio (60°/s)</div>
+                        <div style={{ color: g.hq.pass ? C.emerald : C.t2, fontFamily: "'Bebas Neue',sans-serif", fontSize: 22 }}>
+                          {g.hq.value != null ? `${g.hq.value.toFixed(0)}%` : "—"}
+                          <span className="text-[10px] text-[var(--t4)] ml-1">/ ≥{g.hq.threshold}%</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="text-xs leading-relaxed p-3 rounded" style={{ background: C.ink, border: `1px solid ${C.seam}`, color: C.t2 }} data-testid="text-hq-risk-note">
+                      <AlertTriangle className="inline h-3 w-3 mr-1" style={{ color: C.amber }} />
+                      {g.hqRiskNote}
+                    </div>
+                    {!g.unlocked && g.checklist.length > 0 && (
+                      <ul className="text-xs text-[var(--t3)] space-y-1 list-disc pl-4" data-testid="list-coach-acl-checklist">
+                        {g.checklist.map((line, i) => <li key={i} data-testid={`text-coach-acl-checklist-${i}`}>{line}</li>)}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+
+            <div className="mt-3" style={{ background: C.ink2, border: `1px solid ${C.seam}` }}>
+              <div className="p-4 space-y-3">
+                <div className="text-xs uppercase tracking-widest text-[var(--t4)]">Record Test Result</div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <FormLabel className="text-[10px] uppercase tracking-widest text-[var(--t4)]">LSI %</FormLabel>
+                    <Input
+                      data-testid="input-acl-lsi"
+                      value={aclLsiInput}
+                      onChange={(e) => setAclLsiInput(e.target.value)}
+                      placeholder="e.g. 92"
+                      inputMode="decimal"
+                    />
+                  </div>
+                  <div>
+                    <FormLabel className="text-[10px] uppercase tracking-widest text-[var(--t4)]">H:Q ratio %</FormLabel>
+                    <Input
+                      data-testid="input-acl-hq"
+                      value={aclHqInput}
+                      onChange={(e) => setAclHqInput(e.target.value)}
+                      placeholder="e.g. 62"
+                      inputMode="decimal"
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <FormLabel className="text-[10px] uppercase tracking-widest text-[var(--t4)]">Hop test type (optional)</FormLabel>
+                    <Input
+                      data-testid="input-acl-hop-type"
+                      value={aclHopTypeInput}
+                      onChange={(e) => setAclHopTypeInput(e.target.value)}
+                      placeholder="single-leg, triple, crossover, 6m timed…"
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <FormLabel className="text-[10px] uppercase tracking-widest text-[var(--t4)]">Notes (optional)</FormLabel>
+                    <Textarea
+                      data-testid="textarea-acl-notes"
+                      value={aclNotesInput}
+                      onChange={(e) => setAclNotesInput(e.target.value)}
+                      rows={2}
+                    />
+                  </div>
+                </div>
+                <VoltBtn
+                  data-testid="button-record-acl-test"
+                  disabled={recordAclTestMutation.isPending}
+                  onClick={() => recordAclTestMutation.mutate()}
+                >
+                  {recordAclTestMutation.isPending ? "Saving…" : "Save Test"}
+                </VoltBtn>
+              </div>
+            </div>
+
+            {aclTestsQuery.data!.tests.length > 0 && (
+              <div className="mt-3" style={{ background: C.ink2, border: `1px solid ${C.seam}` }}>
+                <div className="p-4">
+                  <div className="text-xs uppercase tracking-widest text-[var(--t4)] mb-2">Test History</div>
+                  <ul className="space-y-1" data-testid="list-acl-tests">
+                    {aclTestsQuery.data!.tests.slice(0, 8).map(t => (
+                      <li key={t.id} className="flex items-center gap-3 text-xs" data-testid={`row-acl-test-${t.id}`}>
+                        <span className="text-[var(--t4)] tabular-nums" style={{ minWidth: 90 }}>
+                          {t.recordedAt ? new Date(t.recordedAt).toLocaleDateString() : "—"}
+                        </span>
+                        {t.lsiPercent != null && (
+                          <span className="text-[var(--t2)]">LSI {t.lsiPercent.toFixed(0)}%{t.hopTestType ? ` (${t.hopTestType})` : ""}</span>
+                        )}
+                        {t.hqRatioPercent != null && (
+                          <span className="text-[var(--t2)]">H:Q {t.hqRatioPercent.toFixed(0)}%</span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            )}
+          </>
+        ) : (
+          <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }} data-testid="card-acl-disabled">
+            <div className="p-4 text-xs text-[var(--t4)] text-center">
+              ACL Return-to-Sport protocol off. Toggle on to start tracking LSI hop tests + H:Q strength ratios; jump/run/agility movements stay locked in the program builder until both clear (LSI ≥ 90%, H:Q ≥ 60%).
             </div>
           </div>
         )}
