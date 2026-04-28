@@ -1963,6 +1963,26 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
                     </span>
                   </div>
                 )}
+                {/* Task #299 — experience tier chip. Read-only here; the
+                    classifier owns the value and the dashboard shows it
+                    too. Tier always exists post-backfill, but we still
+                    guard against it being null on a brand-new profile. */}
+                {(profile as { experienceTier?: string | null }).experienceTier && (
+                  <div
+                    style={{
+                      background: tint(C.ink, 55),
+                      backdropFilter: "blur(10px)",
+                      border: `1px solid ${tint(C.volt, 21)}`,
+                      borderRadius: 22,
+                      padding: "6px 13px",
+                    }}
+                    data-testid="badge-experience-tier"
+                  >
+                    <span style={{ fontSize: 10, fontWeight: 700, color: C.volt, letterSpacing: 0.5, textTransform: "uppercase" }}>
+                      {(profile as { experienceTier?: string }).experienceTier}
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
 

@@ -1,8 +1,9 @@
 import type { IStorage } from "./storage";
 import type { IAuthStorage } from "./replit_integrations/auth/storage";
 import { db } from "./db";
-import { bodyComposition, workoutLogs, coachPayments } from "@shared/schema";
+import { bodyComposition, workoutLogs, coachPayments, subProgramTransitions } from "@shared/schema";
 import { eq, and } from "drizzle-orm";
+import { classifyExperience } from "@shared/experience-tier";
 
 const FIRST_NAMES = [
   "James","Liam","Noah","Oliver","William","Benjamin","Elijah","Lucas","Mason","Logan",
@@ -97,6 +98,16 @@ export async function seedDummyClients(
       : goalType === "muscle_gain" ? weightLb + randFloat(5, 25)
       : weightLb + randFloat(-5, 5);
 
+    // Task #299 — vary training-age across the bell curve (most clients
+    // 0.5-4yr, a few advanced 6-12yr, a few brand-new <6mo) so the
+    // experience-tier classifier produces a realistic novice/inter/adv mix.
+    const yearsTraining = (() => {
+      const r = Math.random();
+      if (r < 0.18) return randFloat(0, 0.9, 1);   // novice band
+      if (r < 0.78) return randFloat(1, 4, 1);     // intermediate band
+      return randFloat(4, 12, 1);                   // advanced band
+    })();
+
     await storage.upsertUserProfile({
       userId,
       role: "athlete",
@@ -114,6 +125,14 @@ export async function seedDummyClients(
       recommendedProteinG: randInt(130, 240),
       recommendedCarbsG: randInt(140, 380),
       recommendedFatG: randInt(45, 110),
+      yearsTraining,
+      // Tier needs the workout-count too, but the workout-history block
+      // below runs after this one. We seed using yearsTraining + a 0
+      // workout count, then the boot-time backfill in routes.ts re-runs
+      // the classification once workouts exist. That ordering keeps this
+      // function single-pass without an extra UPDATE per client.
+      experienceTier: classifyExperience({ yearsTraining, totalWorkouts: 0, weeksTrained: 0 }).tier,
+      experienceTierRecomputedAt: new Date(),
       onboardingCompleted: true,
     });
 
@@ -181,6 +200,48 @@ export async function seedDummyClients(
             completedAt: daysAgo(daysBack),
             duration: randInt(28, 95),
           });
+        }
+
+        // Task #299 — sprinkle dummy transition rows on a subset of
+        // clients so the coach's "Recent Transitions" panel isn't empty
+        // on a freshly-seeded environment. Mirrors what the engine
+        // would actually write: applied advance + applied hold + one
+        // blocked attempt per affected client.
+        if (i % 6 === 0) {
+          const baseDays = randInt(1, 14);
+          await db.insert(subProgramTransitions).values([
+            {
+              userId,
+              userProgramId: userProgram.id,
+              fromKey: null,
+              toKey: "wed.accumulation",
+              trigger: "anchor_date",
+              reason: "Initial placement based on event date",
+              applied: true,
+              evaluatedAt: daysAgo(baseDays + 7),
+            },
+            {
+              userId,
+              userProgramId: userProgram.id,
+              fromKey: "wed.accumulation",
+              toKey: "wed.realization",
+              trigger: "anchor_date",
+              reason: "Within 14d of event — moving to realization block",
+              applied: true,
+              evaluatedAt: daysAgo(baseDays),
+            },
+            {
+              userId,
+              userProgramId: userProgram.id,
+              fromKey: "wed.realization",
+              toKey: "wed.transition",
+              trigger: "pain24h",
+              reason: "Pain check-in elevated; would regress",
+              applied: false,
+              blockedReason: "Coach blocked transitions for this athlete",
+              evaluatedAt: daysAgo(Math.max(0, baseDays - 1)),
+            },
+          ]);
         }
       }
     }

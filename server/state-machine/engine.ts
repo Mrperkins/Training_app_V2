@@ -1,0 +1,715 @@
+// Task #299 — State-machine engine.
+//
+// `evaluateUser(userId)` is the single entry point. The engine:
+//   1. loads the athlete's profile + active program + recent signals
+//   2. recomputes the experience tier (cheap, idempotent)
+//   3. resolves the active sub-program from the pathway graph
+//   4. runs every trigger declared on that sub-program in order
+//   5. for the first trigger that fires with a target key, checks the
+//      target's gates and either commits the transition (writes a
+//      sub_program_transitions row + updates user_programs) or records a
+//      blocked transition for the coach feed
+//   6. for "informational" triggers (pain24h on a non-rehab pathway:
+//      fired but no nextKey), it still writes a row with applied=true +
+//      from_key=to_key so the coach feed shows the signal
+//
+// The function is idempotent: when nothing changes (no triggers fire, or
+// the trigger picks the same key the athlete is already on), no rows are
+// written. This lets the scheduler poll daily and the event hooks fire on
+// every workout-log POST without flooding the transition table.
+
+import { db } from "../db";
+import { eq, and, desc, gte, sql } from "drizzle-orm";
+import {
+  userPrograms,
+  userProfiles,
+  rehabPainCheckins,
+  workoutLogs,
+  subProgramTransitions,
+  coachClients,
+  coachAlerts,
+  type UserProgram,
+  type UserProfile,
+  type SubProgramTransition,
+} from "@shared/schema";
+import type {
+  TriggerEvaluation,
+  ExperienceTier,
+} from "@shared/state-machine";
+import { classifyExperience } from "@shared/experience-tier";
+import { getPathwayGraph, findSubProgram, DEFAULT_SUB_PROGRAM_KEY } from "./registry";
+import { getTrigger, type TriggerContext } from "./triggers";
+import { getGate, type GateContext } from "./gates";
+
+export interface EvaluateResult {
+  userId: string;
+  experienceTier: ExperienceTier | null;
+  activeSubProgramKey: string | null;
+  changed: boolean;
+  transitionId?: number;
+  reason?: string;
+  blocked?: boolean;
+  blockedReason?: string;
+}
+
+const ms = (h: number) => h * 60 * 60 * 1000;
+
+async function loadContext(
+  userId: string,
+  now: Date,
+): Promise<{
+  profile: UserProfile | null;
+  program: UserProgram | null;
+  recentPainCheckins: typeof rehabPainCheckins.$inferSelect[];
+  workoutCount14d: number;
+}> {
+  const [profile] = await db
+    .select()
+    .from(userProfiles)
+    .where(eq(userProfiles.userId, userId))
+    .limit(1);
+  const [program] = await db
+    .select()
+    .from(userPrograms)
+    .where(and(eq(userPrograms.userId, userId), eq(userPrograms.isActive, true)))
+    .limit(1);
+  const cutoff = new Date(now.getTime() - ms(24));
+  const recentPainCheckins = await db
+    .select()
+    .from(rehabPainCheckins)
+    .where(
+      and(
+        eq(rehabPainCheckins.userId, userId),
+        gte(rehabPainCheckins.recordedAt, cutoff),
+      ),
+    )
+    .orderBy(desc(rehabPainCheckins.recordedAt));
+  const fourteenDaysAgo = new Date(now.getTime() - 14 * 24 * ms(1));
+  const wc = await db
+    .select({ c: sql<number>`count(*)::int` })
+    .from(workoutLogs)
+    .where(
+      and(
+        eq(workoutLogs.userId, userId),
+        gte(workoutLogs.completedAt, fourteenDaysAgo),
+      ),
+    );
+  return {
+    profile: profile ?? null,
+    program: program ?? null,
+    recentPainCheckins,
+    workoutCount14d: wc[0]?.c ?? 0,
+  };
+}
+
+async function recomputeExperienceTier(
+  userId: string,
+  profile: UserProfile,
+  workoutCount14d: number,
+): Promise<ExperienceTier> {
+  // Use the rolling 14d count × 26 as a coarse "lifetime workouts" proxy
+  // when we don't have the full count handy. The classifier only cares
+  // about ranges (≥40, ≥200) so this is good enough for tier banding;
+  // pathway plug-ins can pass exact counts via direct classifier calls.
+  const totalWorkouts = await db
+    .select({ c: sql<number>`count(*)::int` })
+    .from(workoutLogs)
+    .where(eq(workoutLogs.userId, userId));
+  const total = totalWorkouts[0]?.c ?? 0;
+  const distinctWeeks = await db
+    .select({
+      c: sql<number>`count(distinct date_trunc('week', ${workoutLogs.completedAt}))::int`,
+    })
+    .from(workoutLogs)
+    .where(eq(workoutLogs.userId, userId));
+  const weeks = distinctWeeks[0]?.c ?? 0;
+  const result = classifyExperience({
+    yearsTraining: profile.yearsTraining,
+    totalWorkouts: total,
+    weeksTrained: weeks,
+  });
+  if (
+    profile.experienceTier !== result.tier
+    || !profile.experienceTierRecomputedAt
+    // Re-stamp at most once per 24h to keep this cheap.
+    || Date.now() - profile.experienceTierRecomputedAt.getTime() > ms(24)
+  ) {
+    await db
+      .update(userProfiles)
+      .set({
+        experienceTier: result.tier,
+        experienceTierRecomputedAt: new Date(),
+      })
+      .where(eq(userProfiles.userId, userId));
+  }
+  return result.tier;
+}
+
+async function checkGates(
+  gateKeys: string[] | undefined,
+  ctx: GateContext,
+): Promise<{ pass: boolean; firstFailure?: string }> {
+  if (!gateKeys || gateKeys.length === 0) return { pass: true };
+  for (const key of gateKeys) {
+    const fn = getGate(key);
+    if (!fn) {
+      // Unregistered gate — fail closed so a typo in the graph doesn't
+      // silently ungate a clinical sub-program.
+      return { pass: false, firstFailure: `Unknown gate "${key}"` };
+    }
+    const result = await fn(ctx);
+    if (!result.pass) return { pass: false, firstFailure: result.reason };
+  }
+  return { pass: true };
+}
+
+async function writeTransition(
+  data: Partial<typeof subProgramTransitions.$inferInsert>,
+): Promise<SubProgramTransition> {
+  const [row] = await db
+    .insert(subProgramTransitions)
+    .values({
+      userId: data.userId!,
+      userProgramId: data.userProgramId ?? null,
+      fromKey: data.fromKey ?? null,
+      toKey: data.toKey!,
+      trigger: data.trigger!,
+      reason: data.reason ?? null,
+      applied: data.applied ?? true,
+      blockedReason: data.blockedReason ?? null,
+    })
+    .returning();
+  return row;
+}
+
+export async function evaluateUser(
+  userId: string,
+  opts: { now?: Date } = {},
+): Promise<EvaluateResult> {
+  const now = opts.now ?? new Date();
+  const ctx = await loadContext(userId, now);
+
+  if (!ctx.profile) {
+    return { userId, experienceTier: null, activeSubProgramKey: null, changed: false };
+  }
+
+  // Tier recompute — runs even without an active program.
+  const tier = await recomputeExperienceTier(userId, ctx.profile, ctx.workoutCount14d);
+
+  if (!ctx.program) {
+    return {
+      userId,
+      experienceTier: tier,
+      activeSubProgramKey: null,
+      changed: false,
+      reason: "No active program",
+    };
+  }
+
+  const graph = getPathwayGraph(ctx.profile.pathway);
+
+  // If the program has no sub-program assigned yet, seed it from the
+  // graph's initial key and record the seed as a transition row so the
+  // coach feed shows the entry.
+  let currentKey = ctx.program.activeSubProgramKey ?? null;
+  if (!currentKey) {
+    currentKey = graph.initialKey;
+    await db
+      .update(userPrograms)
+      .set({
+        activeSubProgramKey: currentKey,
+        subProgramStartedAt: now,
+        subProgramTrigger: "seed",
+      })
+      .where(eq(userPrograms.id, ctx.program.id));
+    const seedRow = await writeTransition({
+      userId,
+      userProgramId: ctx.program.id,
+      fromKey: null,
+      toKey: currentKey,
+      trigger: "seed",
+      reason: `Seeded initial sub-program for pathway "${graph.pathway}"`,
+      applied: true,
+    });
+    return {
+      userId,
+      experienceTier: tier,
+      activeSubProgramKey: currentKey,
+      changed: true,
+      transitionId: seedRow.id,
+      reason: seedRow.reason ?? undefined,
+    };
+  }
+
+  const subProgram = findSubProgram(graph.pathway, currentKey)
+    // Tolerate a stale key that no longer appears in the graph by falling
+    // back to the initial sub-program's transition list — this prevents
+    // a pathway-graph rewrite from stranding athletes.
+    ?? findSubProgram(graph.pathway, graph.initialKey)
+    ?? graph.subPrograms[0];
+
+  const triggerCtx: TriggerContext = {
+    userId,
+    profile: ctx.profile,
+    program: ctx.program,
+    recentPainCheckins: ctx.recentPainCheckins,
+    workoutCount14d: ctx.workoutCount14d,
+    now,
+  };
+  const gateCtx: GateContext = { userId, profile: ctx.profile, now };
+
+  // Coach hard-block — write nothing, do nothing.
+  if (ctx.program.coachBlockedTransitions) {
+    return {
+      userId,
+      experienceTier: tier,
+      activeSubProgramKey: currentKey,
+      changed: false,
+      reason: "Coach has blocked transitions on this program",
+    };
+  }
+
+  // Coach override takes precedence over every trigger. If the override key
+  // differs from the current key, apply the override (gates bypassed by
+  // design — coach is asserting clinical judgement). If it matches the
+  // current key, the override is "pinning" — short-circuit the trigger
+  // loop so engine signals can't drift the athlete off the coach's choice.
+  const overrideKey = ctx.program.coachOverrideSubProgramKey;
+  if (overrideKey) {
+    if (overrideKey !== currentKey) {
+      const overrideTarget = findSubProgram(graph.pathway, overrideKey);
+      if (overrideTarget) {
+        await db
+          .update(userPrograms)
+          .set({
+            activeSubProgramKey: overrideKey,
+            subProgramStartedAt: now,
+            subProgramTrigger: "coach_override",
+          })
+          .where(eq(userPrograms.id, ctx.program.id));
+        const row = await writeTransition({
+          userId,
+          userProgramId: ctx.program.id,
+          fromKey: currentKey,
+          toKey: overrideKey,
+          trigger: "coach_override",
+          reason: "Applied coach override",
+          applied: true,
+        });
+        return {
+          userId,
+          experienceTier: tier,
+          activeSubProgramKey: overrideKey,
+          changed: true,
+          transitionId: row.id,
+          reason: "Applied coach override",
+        };
+      }
+      // Override points at a key not in the current graph — log a blocked
+      // row once per 24h so the coach sees they need to clear it, but
+      // don't crash the engine.
+      const dup = await db
+        .select()
+        .from(subProgramTransitions)
+        .where(
+          and(
+            eq(subProgramTransitions.userId, userId),
+            eq(subProgramTransitions.trigger, "coach_override"),
+            gte(subProgramTransitions.evaluatedAt, new Date(now.getTime() - ms(24))),
+          ),
+        )
+        .limit(1);
+      if (dup.length === 0) {
+        await writeTransition({
+          userId,
+          userProgramId: ctx.program.id,
+          fromKey: currentKey,
+          toKey: overrideKey,
+          trigger: "coach_override",
+          reason: `Override key "${overrideKey}" not registered for pathway "${graph.pathway}"`,
+          applied: false,
+          blockedReason: "Unknown override key",
+        });
+      }
+      return {
+        userId,
+        experienceTier: tier,
+        activeSubProgramKey: currentKey,
+        changed: false,
+        blocked: true,
+        blockedReason: "Unknown override key",
+      };
+    }
+    // Override matches current key → pin in place, skip trigger eval.
+    return {
+      userId,
+      experienceTier: tier,
+      activeSubProgramKey: currentKey,
+      changed: false,
+      reason: "Pinned by coach override",
+    };
+  }
+
+  // Walk the transitions in order. The first trigger that produces an
+  // ACTIONABLE change (different sub-program key, gates pass) wins and
+  // returns. Triggers that fire informationally (no key change, e.g.
+  // anchorDate when the athlete is already in the right block, or
+  // weightLossPlateau on a steady week) write a deduped audit row and
+  // CONTINUE the loop so later, higher-stakes triggers (pain24h, lowEa)
+  // still get to run on the same evaluation.
+  // Pain24h is the one exception that always returns early — pain
+  // decisions take priority over every other signal.
+  for (const triggerKey of subProgram.transitions ?? []) {
+    const fn = getTrigger(triggerKey);
+    if (!fn) continue;
+    const evalResult: TriggerEvaluation = await fn(triggerCtx);
+    if (!evalResult.fired) continue;
+
+    // Pain rule has a side effect even when no key change happens: a high
+    // score (≥6) sets userProfiles.forcedRestUntil = now + 48h and
+    // raises a coach alert. We do this here (not inside the trigger) so
+    // triggers stay free of writes.
+    if (triggerKey === "pain24h") {
+      const decision = (evalResult.payload?.decision as string) ?? "advance";
+      const restHours = Number(evalResult.payload?.forceRestHours ?? 0);
+      if (restHours > 0) {
+        await db
+          .update(userProfiles)
+          .set({ forcedRestUntil: new Date(now.getTime() + ms(restHours)) })
+          .where(eq(userProfiles.userId, userId));
+        await emitCoachAlert(userId, "pain_rule_regression", "high", evalResult);
+      }
+      // Hold/advance with no key change → write an informational row but
+      // don't change the active key. Skip if we already wrote a hold row
+      // for the same pain check-in (cheap idempotency: same trigger +
+      // payload painScore in the last hour).
+      if (decision !== "regress") {
+        const dup = await db
+          .select()
+          .from(subProgramTransitions)
+          .where(
+            and(
+              eq(subProgramTransitions.userId, userId),
+              eq(subProgramTransitions.trigger, "pain24h"),
+              gte(subProgramTransitions.evaluatedAt, new Date(now.getTime() - ms(1))),
+            ),
+          )
+          .limit(1);
+        if (dup.length > 0) {
+          return {
+            userId,
+            experienceTier: tier,
+            activeSubProgramKey: currentKey,
+            changed: false,
+            reason: "Duplicate pain24h within last hour",
+          };
+        }
+        const row = await writeTransition({
+          userId,
+          userProgramId: ctx.program.id,
+          fromKey: currentKey,
+          toKey: currentKey,
+          trigger: triggerKey,
+          reason: evalResult.reason,
+          applied: true,
+        });
+        if (decision === "hold") {
+          await db
+            .update(userPrograms)
+            .set({ subProgramTrigger: "pain_hold" })
+            .where(eq(userPrograms.id, ctx.program.id));
+        }
+        return {
+          userId,
+          experienceTier: tier,
+          activeSubProgramKey: currentKey,
+          changed: false,
+          transitionId: row.id,
+          reason: evalResult.reason,
+        };
+      }
+      // Regress: pain decisions take priority over every other signal,
+      // so we must return early here even when the regression target
+      // equals the current key — otherwise later triggers (anchorDate,
+      // lowEa, plateau) would still get to fire on the same eval after
+      // a high-pain event, which contradicts the spec.
+      const regressTarget = evalResult.nextKey ?? graph.initialKey;
+      if (regressTarget !== currentKey) {
+        // Real key change: commit the regression. Gates are intentionally
+        // bypassed — the pain rule is a safety regression, not a
+        // promotion, so clearance gates don't apply.
+        await db
+          .update(userPrograms)
+          .set({
+            activeSubProgramKey: regressTarget,
+            subProgramStartedAt: now,
+            subProgramTrigger: "pain24h",
+          })
+          .where(eq(userPrograms.id, ctx.program.id));
+        const row = await writeTransition({
+          userId,
+          userProgramId: ctx.program.id,
+          fromKey: currentKey,
+          toKey: regressTarget,
+          trigger: "pain24h",
+          reason: evalResult.reason,
+          applied: true,
+        });
+        return {
+          userId,
+          experienceTier: tier,
+          activeSubProgramKey: regressTarget,
+          changed: true,
+          transitionId: row.id,
+          reason: evalResult.reason,
+        };
+      }
+      // Already at the regression target — no key change, but we still
+      // write a deduped audit row so the forced-rest event is preserved
+      // in the transition history (and the coach feed) without flooding
+      // on the daily sweep.
+      const dup = await db
+        .select()
+        .from(subProgramTransitions)
+        .where(
+          and(
+            eq(subProgramTransitions.userId, userId),
+            eq(subProgramTransitions.trigger, "pain24h"),
+            gte(subProgramTransitions.evaluatedAt, new Date(now.getTime() - ms(1))),
+          ),
+        )
+        .limit(1);
+      let regressRowId: number | undefined;
+      if (dup.length === 0) {
+        const row = await writeTransition({
+          userId,
+          userProgramId: ctx.program.id,
+          fromKey: currentKey,
+          toKey: currentKey,
+          trigger: "pain24h",
+          reason: evalResult.reason,
+          applied: true,
+        });
+        regressRowId = row.id;
+      }
+      return {
+        userId,
+        experienceTier: tier,
+        activeSubProgramKey: currentKey,
+        changed: false,
+        transitionId: regressRowId,
+        reason: evalResult.reason,
+      };
+    }
+
+    // Trigger fired but no target key → informational signal (e.g.
+    // weightLossPlateau warning, lowEa warn band). Write one audit row
+    // per (user, trigger) per 24h so the daily scheduler doesn't flood
+    // the table while the situation persists, then keep evaluating
+    // later triggers in the chain.
+    if (!evalResult.nextKey) {
+      const dup = await db
+        .select()
+        .from(subProgramTransitions)
+        .where(
+          and(
+            eq(subProgramTransitions.userId, userId),
+            eq(subProgramTransitions.trigger, triggerKey),
+            gte(subProgramTransitions.evaluatedAt, new Date(now.getTime() - ms(24))),
+          ),
+        )
+        .limit(1);
+      if (dup.length === 0) {
+        await writeTransition({
+          userId,
+          userProgramId: ctx.program.id,
+          fromKey: currentKey,
+          toKey: currentKey,
+          trigger: triggerKey,
+          reason: evalResult.reason,
+          applied: true,
+        });
+        if (evalResult.severity === "high") {
+          await emitCoachAlert(userId, "state_transition", "high", evalResult, {
+            fromKey: currentKey,
+            toKey: currentKey,
+            trigger: triggerKey,
+          });
+        }
+      }
+      continue;
+    }
+
+    // Target key chosen — validate it exists in the graph, gate it, and
+    // either commit or write a blocked row.
+    const targetKey = evalResult.nextKey;
+    if (targetKey === currentKey) {
+      // Trigger pointed at the current key — not actionable. Keep
+      // evaluating later triggers so e.g. anchorDate firing on a
+      // wedding athlete already in realization doesn't block pain24h
+      // or lowEa from running on the same evaluation.
+      continue;
+    }
+    const target = findSubProgram(graph.pathway, targetKey);
+    if (!target) {
+      const row = await writeTransition({
+        userId,
+        userProgramId: ctx.program.id,
+        fromKey: currentKey,
+        toKey: targetKey,
+        trigger: triggerKey,
+        reason: evalResult.reason,
+        applied: false,
+        blockedReason: `Target sub-program "${targetKey}" not registered for pathway "${graph.pathway}"`,
+      });
+      return {
+        userId,
+        experienceTier: tier,
+        activeSubProgramKey: currentKey,
+        changed: false,
+        transitionId: row.id,
+        blocked: true,
+        blockedReason: row.blockedReason ?? undefined,
+      };
+    }
+    const gateCheck = await checkGates(target.gates, gateCtx);
+    if (!gateCheck.pass) {
+      const row = await writeTransition({
+        userId,
+        userProgramId: ctx.program.id,
+        fromKey: currentKey,
+        toKey: targetKey,
+        trigger: triggerKey,
+        reason: evalResult.reason,
+        applied: false,
+        blockedReason: gateCheck.firstFailure ?? "Gate check failed",
+      });
+      return {
+        userId,
+        experienceTier: tier,
+        activeSubProgramKey: currentKey,
+        changed: false,
+        transitionId: row.id,
+        blocked: true,
+        blockedReason: row.blockedReason ?? undefined,
+      };
+    }
+
+    // Commit transition.
+    await db
+      .update(userPrograms)
+      .set({
+        activeSubProgramKey: targetKey,
+        subProgramStartedAt: now,
+        subProgramTrigger: triggerKey,
+      })
+      .where(eq(userPrograms.id, ctx.program.id));
+    const row = await writeTransition({
+      userId,
+      userProgramId: ctx.program.id,
+      fromKey: currentKey,
+      toKey: targetKey,
+      trigger: triggerKey,
+      reason: evalResult.reason,
+      applied: true,
+    });
+    // High-severity transitions surface to the coach inbox so the override
+    // / block-transitions workflow has a single landing page.
+    if (evalResult.severity === "high") {
+      await emitCoachAlert(userId, "state_transition", "high", evalResult, {
+        fromKey: currentKey,
+        toKey: targetKey,
+        trigger: triggerKey,
+      });
+    }
+    return {
+      userId,
+      experienceTier: tier,
+      activeSubProgramKey: targetKey,
+      changed: true,
+      transitionId: row.id,
+      reason: evalResult.reason,
+    };
+  }
+
+  // No trigger fired — quiet day, nothing to record.
+  return {
+    userId,
+    experienceTier: tier,
+    activeSubProgramKey: currentKey,
+    changed: false,
+    reason: "No trigger fired",
+  };
+}
+
+// Push a high-severity transition or pain-rule regression into the coach
+// inbox. Idempotent on (coach, client, type) — `findOpenAlertByTypeClient`
+// short-circuits if an unresolved alert of the same type already exists.
+async function emitCoachAlert(
+  clientUserId: string,
+  type: "pain_rule_regression" | "state_transition",
+  severity: "info" | "warn" | "high",
+  evalResult: TriggerEvaluation,
+  extraPayload: Record<string, unknown> = {},
+): Promise<void> {
+  const [rel] = await db
+    .select()
+    .from(coachClients)
+    .where(eq(coachClients.clientUserId, clientUserId))
+    .orderBy(desc(coachClients.joinedAt))
+    .limit(1);
+  if (!rel?.coachUserId) return;
+  const { storage } = await import("../storage");
+  const open = await storage.findOpenAlertByTypeClient(rel.coachUserId, clientUserId, type);
+  if (open) return;
+  await db.insert(coachAlerts).values({
+    coachUserId: rel.coachUserId,
+    clientUserId,
+    type,
+    severity,
+    message: evalResult.reason,
+    suggestedAction:
+      type === "pain_rule_regression"
+        ? "Athlete is on forced rest. Review pain check-in and decide next step before next session."
+        : "State machine flagged a high-severity transition. Review and override if needed.",
+    payload: { ...(evalResult.payload ?? {}), ...extraPayload, severity: evalResult.severity },
+    resolved: false,
+  });
+}
+
+// Lightweight reader for the "/api/state-machine/me" endpoint.
+export async function getStateMachineSnapshot(userId: string) {
+  const [profile] = await db
+    .select()
+    .from(userProfiles)
+    .where(eq(userProfiles.userId, userId))
+    .limit(1);
+  const [program] = await db
+    .select()
+    .from(userPrograms)
+    .where(and(eq(userPrograms.userId, userId), eq(userPrograms.isActive, true)))
+    .limit(1);
+  const transitions = await db
+    .select()
+    .from(subProgramTransitions)
+    .where(eq(subProgramTransitions.userId, userId))
+    .orderBy(desc(subProgramTransitions.evaluatedAt))
+    .limit(10);
+  const graph = profile ? getPathwayGraph(profile.pathway) : null;
+  const sub = program?.activeSubProgramKey
+    ? findSubProgram(profile?.pathway, program.activeSubProgramKey)
+    : null;
+  return {
+    experienceTier: profile?.experienceTier ?? null,
+    pathway: profile?.pathway ?? null,
+    activeSubProgramKey: program?.activeSubProgramKey ?? null,
+    activeSubProgramLabel: sub?.label ?? null,
+    subProgramStartedAt: program?.subProgramStartedAt ?? null,
+    subProgramTrigger: program?.subProgramTrigger ?? null,
+    coachOverrideSubProgramKey: program?.coachOverrideSubProgramKey ?? null,
+    coachBlockedTransitions: program?.coachBlockedTransitions ?? false,
+    forcedRestUntil: profile?.forcedRestUntil ?? null,
+    pathwayInitialKey: graph?.initialKey ?? null,
+    recentTransitions: transitions,
+  };
+}

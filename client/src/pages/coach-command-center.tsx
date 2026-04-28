@@ -149,7 +149,7 @@ type AlertGroup = {
   // landed in an alertable Free T:C tier (orange/red/hard_stop).
   // Task #276 added "lowEa" — surfaces clients whose 7-day rolling Energy
   // Availability dropped into the clinical Low band (<30 kcal/kg FFM/day).
-  key: "missed" | "never" | "lowReadiness" | "wearableSync" | "biomarker" | "lowEa";
+  key: "missed" | "never" | "lowReadiness" | "wearableSync" | "biomarker" | "lowEa" | "stateTransitions";
   label: string;
   color: string;
   rows: AlertRow[];
@@ -334,12 +334,38 @@ function buildAlertGroups(
     });
   }
 
+  // Task #299: state-machine-driven alerts. Pain rule regressions and
+  // high-severity transitions land here as a unified group so the coach
+  // sees the engine's hand-offs alongside the rest of the inbox.
+  const stateTransitionsSeen = new Set<number>();
+  const stateTransitions: AlertRow[] = [];
+  for (const a of openAlerts) {
+    if (a.type !== "pain_rule_regression" && a.type !== "state_transition") continue;
+    if (stateTransitionsSeen.has(a.id)) continue;
+    stateTransitionsSeen.add(a.id);
+    const client = clients.find((c) => c.clientUserId === a.clientUserId);
+    const name = client?.displayName || `Client #${a.clientUserId.slice(0, 6)}`;
+    const isPain = a.type === "pain_rule_regression";
+    stateTransitions.push({
+      rowKey: `state:${a.id}`,
+      clientUserId: a.clientUserId,
+      clientName: name,
+      alertId: a.id,
+      riskChip: {
+        label: isPain ? "Forced Rest" : "State Change",
+        color: isPain ? C.crimson : C.orchid,
+      },
+      subline: a.message || (isPain ? "24-h pain rule tripped" : "State machine flagged a transition"),
+    });
+  }
+
   return [
     { key: "missed", label: "Missed Sessions", color: C.crimson, rows: missed },
     { key: "never", label: "Never Started", color: C.amber, rows: never },
     { key: "lowReadiness", label: "Low Readiness", color: C.orchid, rows: lowReadiness },
     { key: "biomarker", label: "Biomarker Triage", color: C.crimson, rows: biomarker },
     { key: "lowEa", label: "Low Energy Availability", color: C.crimson, rows: lowEa },
+    { key: "stateTransitions", label: "State Transitions", color: C.crimson, rows: stateTransitions },
     { key: "wearableSync", label: "Wearable Sync Failing", color: C.amber, rows: wearableSync },
   ];
 }
@@ -447,6 +473,22 @@ export default function CoachCommandCenter() {
 
   const briefingQuery = useQuery<CoachBriefing>({ queryKey: ["/api/coach/briefing"] });
   const alertsQuery = useQuery<CoachAlert[]>({ queryKey: ["/api/coach/alerts"] });
+  // Task #299 — recent state-machine transitions for the coach's roster.
+  // Last 30 days, 100 row cap, includes both applied and blocked rows so
+  // the coach can audit what the engine wanted to do.
+  const transitionsQuery = useQuery<Array<{
+    id: number;
+    userId: string;
+    fromKey: string | null;
+    toKey: string;
+    trigger: string;
+    reason: string | null;
+    applied: boolean;
+    blockedReason: string | null;
+    evaluatedAt: string;
+    athleteName: string | null;
+    pathway: string | null;
+  }>>({ queryKey: ["/api/coach/state-machine/transitions"] });
   const clientsQuery = useQuery<CoachClientRow[]>({ queryKey: ["/api/coach/clients"] });
   const sessionsQuery = useQuery<CoachSessionRow[]>({ queryKey: ["/api/coach/sessions"] });
   const billingQuery = useQuery<BillingStatus>({ queryKey: ["/api/coach/billing/status"] });
@@ -1206,6 +1248,20 @@ export default function CoachCommandCenter() {
           )}
         </section>
 
+        {/* Task #299 — Recent state-machine transitions for the roster.
+            Last 30 days, 10 visible. Each row carries an inline override
+            toggle so the coach can pin "base" or block transitions for
+            an athlete without leaving the command center. */}
+        <RecentTransitionsSection
+          transitions={transitionsQuery.data ?? []}
+          isLoading={transitionsQuery.isLoading}
+          onChange={() => {
+            queryClient.invalidateQueries({ queryKey: ["/api/coach/state-machine/transitions"] });
+            queryClient.invalidateQueries({ queryKey: ["/api/coach/clients"] });
+          }}
+          onOpenClient={(clientUserId) => setLocation(`/coach/client/${clientUserId}`)}
+        />
+
         {/* Quick Actions */}
         <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <Label>Quick Actions</Label>
@@ -1276,6 +1332,166 @@ export default function CoachCommandCenter() {
 }
 
 // ── Sub-components ─────────────────────────────────────────────────────────
+// Task #299 — recent transitions list + inline override toggle. Pure
+// presentational component; the parent owns the query + invalidations.
+function RecentTransitionsSection({
+  transitions,
+  isLoading,
+  onChange,
+  onOpenClient,
+}: {
+  transitions: Array<{
+    id: number;
+    userId: string;
+    fromKey: string | null;
+    toKey: string;
+    trigger: string;
+    reason: string | null;
+    applied: boolean;
+    blockedReason: string | null;
+    evaluatedAt: string;
+    athleteName: string | null;
+    pathway: string | null;
+  }>;
+  isLoading: boolean;
+  onChange: () => void;
+  onOpenClient: (clientUserId: string) => void;
+}) {
+  const visible = transitions.slice(0, 10);
+  const overrideMutation = useMutation({
+    mutationFn: async (body: { clientUserId: string; subProgramKey?: string | null; blockTransitions?: boolean }) =>
+      apiRequest("POST", "/api/coach/state-machine/override", body),
+    onSuccess: () => onChange(),
+  });
+
+  return (
+    <section
+      data-testid="section-recent-transitions"
+      style={{ display: "flex", flexDirection: "column", gap: 8 }}
+    >
+      <Label>Recent Transitions</Label>
+      {isLoading ? (
+        <div style={{ ...cardStyle, padding: 14, color: C.t3, fontSize: 12 }}>Loading…</div>
+      ) : visible.length === 0 ? (
+        <div
+          data-testid="empty-recent-transitions"
+          style={{ ...cardStyle, padding: 14, color: C.t3, fontSize: 12 }}
+        >
+          No state-machine activity in the last 30 days.
+        </div>
+      ) : (
+        visible.map((t) => {
+          const when = new Date(t.evaluatedAt);
+          const ago = (() => {
+            const diffH = Math.max(0, Math.round((Date.now() - when.getTime()) / 3_600_000));
+            if (diffH < 1) return "just now";
+            if (diffH < 24) return `${diffH}h ago`;
+            return `${Math.round(diffH / 24)}d ago`;
+          })();
+          const chipColor = !t.applied ? C.amber : t.trigger === "coach_override" ? C.orchid : C.crimson;
+          const chipLabel = !t.applied ? "Blocked" : t.trigger === "coach_override" ? "Override" : "Applied";
+          return (
+            <div
+              key={t.id}
+              data-testid={`row-transition-${t.id}`}
+              className="hover-elevate"
+              style={{
+                ...cardStyle,
+                padding: "10px 12px",
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                cursor: "pointer",
+              }}
+              onClick={() => onOpenClient(t.userId)}
+            >
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <span style={{ color: C.t1, fontWeight: 700, fontSize: 12 }}>
+                    {t.athleteName || `Client #${t.userId.slice(0, 6)}`}
+                  </span>
+                  <span
+                    style={{
+                      background: tint(chipColor, 13),
+                      border: `1px solid ${tint(chipColor, 28)}`,
+                      color: chipColor,
+                      borderRadius: 4,
+                      padding: "1px 6px",
+                      fontSize: 9,
+                      fontWeight: 800,
+                      letterSpacing: 0.6,
+                      textTransform: "uppercase",
+                    }}
+                  >
+                    {chipLabel}
+                  </span>
+                  <span style={{ color: C.t3, fontSize: 10 }}>{ago}</span>
+                </div>
+                <div style={{ color: C.t2, fontSize: 11, marginTop: 2 }}>
+                  {(t.fromKey ?? "—")} → <span style={{ color: C.t1, fontWeight: 700 }}>{t.toKey}</span> · {t.trigger}
+                </div>
+                {(t.reason || t.blockedReason) && (
+                  <div style={{ color: C.t3, fontSize: 10.5, marginTop: 2, fontStyle: "italic" }}>
+                    {t.blockedReason || t.reason}
+                  </div>
+                )}
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 4, flexShrink: 0 }}>
+                <button
+                  type="button"
+                  data-testid={`button-force-base-${t.userId}`}
+                  disabled={overrideMutation.isPending}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    overrideMutation.mutate({ clientUserId: t.userId, subProgramKey: "base" });
+                  }}
+                  style={{
+                    background: "transparent",
+                    border: `1px solid ${C.seam}`,
+                    color: C.t2,
+                    fontSize: 9,
+                    fontWeight: 700,
+                    letterSpacing: 0.6,
+                    textTransform: "uppercase",
+                    padding: "4px 8px",
+                    borderRadius: 6,
+                    cursor: "pointer",
+                  }}
+                >
+                  Force base
+                </button>
+                <button
+                  type="button"
+                  data-testid={`button-block-transitions-${t.userId}`}
+                  disabled={overrideMutation.isPending}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    overrideMutation.mutate({ clientUserId: t.userId, blockTransitions: true });
+                  }}
+                  style={{
+                    background: "transparent",
+                    border: `1px solid ${C.seam}`,
+                    color: C.t2,
+                    fontSize: 9,
+                    fontWeight: 700,
+                    letterSpacing: 0.6,
+                    textTransform: "uppercase",
+                    padding: "4px 8px",
+                    borderRadius: 6,
+                    cursor: "pointer",
+                  }}
+                >
+                  Block
+                </button>
+              </div>
+            </div>
+          );
+        })
+      )}
+    </section>
+  );
+}
+
 function WeekStrip({
   days,
   counts,

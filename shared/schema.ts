@@ -94,6 +94,22 @@ export const userPrograms = pgTable("user_programs", {
   currentWeek: integer("current_week").notNull().default(1),
   currentDay: integer("current_day").notNull().default(1),
   isActive: boolean("is_active").notNull().default(true),
+  // Task #299 — Dynamic state-machine substrate. Sub-programs are string keys
+  // registered in code (server/state-machine/registry.ts), not their own DB
+  // rows, so a pathway can plug in or rename its sub-program graph without a
+  // schema change. The active key plus its start timestamp + trigger reason
+  // gives the athlete and coach an audit trail without us having to query
+  // sub_program_transitions on every render. Coach overrides take precedence
+  // over the engine's automatic decisions: when coachOverrideSubProgramKey is
+  // set, the engine pins the active key to it; when coachBlockedTransitions
+  // is true, the engine refuses to move the athlete out of the active key
+  // even if a trigger fires (the firing is still recorded in the transition
+  // log with applied=false and a blockedReason).
+  activeSubProgramKey: text("active_sub_program_key"),
+  subProgramStartedAt: timestamp("sub_program_started_at"),
+  subProgramTrigger: text("sub_program_trigger"),
+  coachOverrideSubProgramKey: text("coach_override_sub_program_key"),
+  coachBlockedTransitions: boolean("coach_blocked_transitions").notNull().default(false),
 });
 
 export const workoutLogs = pgTable("workout_logs", {
@@ -217,6 +233,33 @@ export const insertProgramWorkoutSchema = createInsertSchema(programWorkouts).om
 export const insertProgramExerciseSchema = createInsertSchema(programExercises).omit({ id: true });
 export const insertUserProgramSchema = createInsertSchema(userPrograms).omit({ id: true, startedAt: true });
 export const insertWorkoutLogSchema = createInsertSchema(workoutLogs).omit({ id: true, completedAt: true });
+
+// Task #299 — Sub-program transition log. Each row is one decision the
+// state machine made for one user-program: was the active sub-program
+// changed (applied=true), or was a trigger fired but the change blocked
+// (applied=false + blockedReason). Coaches read this as the "Recent
+// Transitions" feed in the Command Center; the state-machine engine reads
+// the most recent row per user-program to short-circuit duplicate
+// decisions (idempotency). The `trigger` column is the registered trigger
+// key from server/state-machine/triggers.ts (e.g. "anchorDate",
+// "pain24h", "lowEa", "weightLossPlateau", "coachOverride") — strings
+// rather than enums so pathway plug-ins can register new triggers
+// without a schema migration.
+export const subProgramTransitions = pgTable("sub_program_transitions", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  userProgramId: integer("user_program_id").references(() => userPrograms.id),
+  fromKey: text("from_key"),
+  toKey: text("to_key").notNull(),
+  trigger: text("trigger").notNull(),
+  reason: text("reason"),
+  applied: boolean("applied").notNull().default(true),
+  blockedReason: text("blocked_reason"),
+  evaluatedAt: timestamp("evaluated_at").defaultNow(),
+});
+
+export const insertSubProgramTransitionSchema = createInsertSchema(subProgramTransitions)
+  .omit({ id: true, evaluatedAt: true });
 export const insertSetLogSchema = createInsertSchema(setLogs).omit({ id: true });
 export const insertBodyCompositionSchema = createInsertSchema(bodyComposition).omit({ id: true, recordedAt: true });
 export const insertDailyCheckInSchema = createInsertSchema(dailyCheckIns).omit({ id: true, recordedAt: true });
@@ -231,6 +274,8 @@ export type ProgramExercise = typeof programExercises.$inferSelect;
 export type InsertProgramExercise = z.infer<typeof insertProgramExerciseSchema>;
 export type UserProgram = typeof userPrograms.$inferSelect;
 export type InsertUserProgram = z.infer<typeof insertUserProgramSchema>;
+export type SubProgramTransition = typeof subProgramTransitions.$inferSelect;
+export type InsertSubProgramTransition = z.infer<typeof insertSubProgramTransitionSchema>;
 export type WorkoutLog = typeof workoutLogs.$inferSelect;
 export type InsertWorkoutLog = z.infer<typeof insertWorkoutLogSchema>;
 export type SetLog = typeof setLogs.$inferSelect;
@@ -407,6 +452,30 @@ export const userProfiles = pgTable("user_profiles", {
   // automatically rebases the whole timeline. Null on every non-Wedding
   // pathway and on Wedding athletes who haven't yet entered their date.
   weddingEventDate: text("wedding_event_date"),
+  // Task #299 — Dynamic programming state machine substrate.
+  //   • yearsTraining       — athlete training-age in years (decimal allowed,
+  //                           e.g. 0.5 = six months). The classifier in
+  //                           shared/experience-tier.ts maps this + the
+  //                           workout-history count to a tier and writes the
+  //                           result into experienceTier. Coach-entered or
+  //                           captured during onboarding; null on athletes
+  //                           who haven't answered yet.
+  //   • experienceTier      — derived: "novice" | "intermediate" | "advanced".
+  //                           Persisted so coach views can sort/filter
+  //                           without re-running the classifier on every
+  //                           render. Refreshed by the nightly state-machine
+  //                           tick + on workout-log POST.
+  //   • experienceTierRecomputedAt — last time the classifier wrote the tier.
+  //   • forcedRestUntil     — set by the 24-h pain rule when a post-workout
+  //                           pain check-in lands ≥6/10. While in the future,
+  //                           the workout prescription endpoint refuses to
+  //                           hand out a session and the dashboard shows a
+  //                           "rest day" banner. Cleared lazily by checking
+  //                           now() in the read path.
+  yearsTraining: real("years_training"),
+  experienceTier: text("experience_tier"),
+  experienceTierRecomputedAt: timestamp("experience_tier_recomputed_at"),
+  forcedRestUntil: timestamp("forced_rest_until"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });

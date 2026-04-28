@@ -571,6 +571,86 @@ export async function registerRoutes(
     console.error("[migration] task #278 wedding_event_date FAILED:", msg);
   }
 
+  // Task #299 — Dynamic programming state-machine substrate. Adds the
+  // experience-tier classifier output + 24-h-pain-rule rest window on
+  // user_profiles, the active sub-program tracker + coach override flags
+  // on user_programs, and a sub_program_transitions audit table. All
+  // additive — no PK or NOT-NULL changes — so the codebase-standard
+  // inline ALTER pattern (cheaper than `npm run db:push` which prompts
+  // interactively on existing tables) is safe here.
+  try {
+    await db.execute(sql`
+      ALTER TABLE user_profiles
+        ADD COLUMN IF NOT EXISTS years_training real,
+        ADD COLUMN IF NOT EXISTS experience_tier text,
+        ADD COLUMN IF NOT EXISTS experience_tier_recomputed_at timestamp,
+        ADD COLUMN IF NOT EXISTS forced_rest_until timestamp
+    `);
+    await db.execute(sql`
+      ALTER TABLE user_programs
+        ADD COLUMN IF NOT EXISTS active_sub_program_key text,
+        ADD COLUMN IF NOT EXISTS sub_program_started_at timestamp,
+        ADD COLUMN IF NOT EXISTS sub_program_trigger text,
+        ADD COLUMN IF NOT EXISTS coach_override_sub_program_key text,
+        ADD COLUMN IF NOT EXISTS coach_blocked_transitions boolean NOT NULL DEFAULT false
+    `);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS sub_program_transitions (
+        id serial PRIMARY KEY,
+        user_id text NOT NULL,
+        user_program_id integer REFERENCES user_programs(id),
+        from_key text,
+        to_key text NOT NULL,
+        trigger text NOT NULL,
+        reason text,
+        applied boolean NOT NULL DEFAULT true,
+        blocked_reason text,
+        evaluated_at timestamp DEFAULT now()
+      )
+    `);
+    await db.execute(sql`
+      CREATE INDEX IF NOT EXISTS sub_program_transitions_user_evaluated_idx
+        ON sub_program_transitions (user_id, evaluated_at DESC)
+    `);
+    await db.execute(sql`
+      CREATE INDEX IF NOT EXISTS sub_program_transitions_program_evaluated_idx
+        ON sub_program_transitions (user_program_id, evaluated_at DESC)
+    `);
+    console.log("[migration] task #299: state-machine columns + sub_program_transitions ensured");
+
+    // Idempotent backfill: any user_profiles row that doesn't yet have an
+    // experience_tier gets one computed from years_training + that user's
+    // workout count. Pure SQL so it runs once per boot in O(rows) without
+    // pulling every profile into Node memory. Re-runs are a no-op because
+    // of the WHERE experience_tier IS NULL guard.
+    await db.execute(sql`
+      WITH counts AS (
+        SELECT user_id, COUNT(*)::int AS workouts
+        FROM workout_logs
+        WHERE user_id IS NOT NULL
+        GROUP BY user_id
+      )
+      UPDATE user_profiles p
+      SET
+        experience_tier = CASE
+          WHEN COALESCE(c.workouts, 0) >= 200 THEN 'advanced'
+          WHEN COALESCE(p.years_training, 0) >= 3 THEN 'intermediate'
+          WHEN COALESCE(p.years_training, 0) >= 1 THEN 'intermediate'
+          WHEN COALESCE(c.workouts, 0) >= 40 THEN 'intermediate'
+          ELSE 'novice'
+        END,
+        experience_tier_recomputed_at = NOW()
+      FROM (SELECT user_id FROM user_profiles WHERE experience_tier IS NULL) AS targets
+      LEFT JOIN counts c ON c.user_id = targets.user_id
+      WHERE p.user_id = targets.user_id
+        AND p.experience_tier IS NULL
+    `);
+    console.log("[migration] task #299: experience-tier backfill applied (no-op when up to date)");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] task #299 state-machine FAILED:", msg);
+  }
+
   // Task #279 — Postpartum lactation capture + DRA doming flag log.
   // Idempotent ALTER + CREATE; we avoid `npm run db:push` because it prompts
   // interactively on the existing biometrics table.
@@ -1387,6 +1467,18 @@ export async function registerRoutes(
     const parsed = insertWorkoutLogSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
     const created = await storage.createWorkoutLog(parsed.data);
+    // Task #299 — fire-and-forget state-machine evaluation. Re-evaluates the
+    // athlete's active sub-program after every logged workout so anchor-date
+    // pathways (wedding peak roll-over), mesocycle completion, and pain-rule
+    // signals route into transitions without waiting for the daily sweep.
+    try {
+      const { scheduleEvaluation } = await import("./state-machine/scheduler");
+      const ownerId = parsed.data.userId
+        ?? (parsed.data.userProgramId
+          ? (await storage.getUserProgram(parsed.data.userProgramId))?.userId
+          : null);
+      if (ownerId) scheduleEvaluation(ownerId);
+    } catch (err) { console.error("[state-machine] schedule on workout-log failed:", err); }
     res.json(created);
   });
 
@@ -2035,6 +2127,128 @@ export async function registerRoutes(
       res.json(alerts);
     } catch (e: any) {
       res.status(500).json({ message: e.message });
+    }
+  });
+
+  // ─── Task #299 — State-machine athlete + coach routes ─────────────────
+  // Athlete-side snapshot. Single round-trip the dashboard uses to render
+  // the active sub-program chip + forced-rest banner + recent transitions.
+  app.get("/api/state-machine/me", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const { getStateMachineSnapshot } = await import("./state-machine/engine");
+      res.json(await getStateMachineSnapshot(userId));
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to load state-machine snapshot" });
+    }
+  });
+
+  // Manual evaluation endpoint — useful for the dashboard refresh button +
+  // coach "force re-evaluate" action. Idempotent (engine writes nothing
+  // when nothing changed).
+  app.post("/api/state-machine/evaluate", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const { evaluateUser } = await import("./state-machine/engine");
+      res.json(await evaluateUser(userId));
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to evaluate" });
+    }
+  });
+
+  // Coach-side recent transitions feed (last 30 days, joined with athlete
+  // name). Returns both applied and blocked rows so the coach sees what
+  // the engine *wanted* to do that the gates held back.
+  app.get("/api/coach/state-machine/transitions", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const profile = await storage.getUserProfile(coachId);
+      if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const clients = await storage.getCoachClients(coachId);
+      const ids = clients.map(c => c.clientUserId).filter(Boolean) as string[];
+      if (ids.length === 0) return res.json([]);
+      const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+      const { subProgramTransitions, userProfiles } = await import("@shared/schema");
+      const { inArray, and: dAnd, gte: dGte, eq: dEq, desc: dDesc } = await import("drizzle-orm");
+      const rows = await db
+        .select({
+          id: subProgramTransitions.id,
+          userId: subProgramTransitions.userId,
+          fromKey: subProgramTransitions.fromKey,
+          toKey: subProgramTransitions.toKey,
+          trigger: subProgramTransitions.trigger,
+          reason: subProgramTransitions.reason,
+          applied: subProgramTransitions.applied,
+          blockedReason: subProgramTransitions.blockedReason,
+          evaluatedAt: subProgramTransitions.evaluatedAt,
+          athleteName: userProfiles.name,
+          pathway: userProfiles.pathway,
+        })
+        .from(subProgramTransitions)
+        .leftJoin(userProfiles, dEq(userProfiles.userId, subProgramTransitions.userId))
+        .where(dAnd(
+          inArray(subProgramTransitions.userId, ids),
+          dGte(subProgramTransitions.evaluatedAt, cutoff),
+        ))
+        .orderBy(dDesc(subProgramTransitions.evaluatedAt))
+        .limit(100);
+      res.json(rows);
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to load transitions" });
+    }
+  });
+
+  // Coach override — pin a specific sub-program OR toggle a hard-block on
+  // all transitions for one athlete. Writes a transition row with
+  // trigger="coach_override" so the audit trail is preserved.
+  app.post("/api/coach/state-machine/override", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const profile = await storage.getUserProfile(coachId);
+      if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const schema = z.object({
+        clientUserId: z.string().min(1),
+        subProgramKey: z.string().nullable().optional(),
+        blockTransitions: z.boolean().optional(),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      const { clientUserId, subProgramKey, blockTransitions } = parsed.data;
+      // Ownership check — coach must have an active relationship with this client.
+      const rel = await storage.getCoachClient(coachId, clientUserId);
+      if (!rel) return res.status(403).json({ message: "Not your athlete" });
+      const { eq: dEq, and: dAnd } = await import("drizzle-orm");
+      const { userPrograms, subProgramTransitions } = await import("@shared/schema");
+      const [program] = await db.select().from(userPrograms)
+        .where(dAnd(dEq(userPrograms.userId, clientUserId), dEq(userPrograms.isActive, true)))
+        .limit(1);
+      if (!program) return res.status(404).json({ message: "Athlete has no active program" });
+      const updates: Record<string, unknown> = {};
+      if (subProgramKey !== undefined) updates.coachOverrideSubProgramKey = subProgramKey;
+      if (blockTransitions !== undefined) updates.coachBlockedTransitions = blockTransitions;
+      // If pinning, also set the athlete's active key + start time so the
+      // override is reflected in /me without waiting for a sweep.
+      if (subProgramKey) {
+        updates.activeSubProgramKey = subProgramKey;
+        updates.subProgramStartedAt = new Date();
+        updates.subProgramTrigger = "coach_override";
+      }
+      await db.update(userPrograms).set(updates).where(dEq(userPrograms.id, program.id));
+      const reasonParts: string[] = [];
+      if (subProgramKey !== undefined) reasonParts.push(subProgramKey ? `pinned to ${subProgramKey}` : "override cleared");
+      if (blockTransitions !== undefined) reasonParts.push(blockTransitions ? "transitions blocked" : "transitions unblocked");
+      await db.insert(subProgramTransitions).values({
+        userId: clientUserId,
+        userProgramId: program.id,
+        fromKey: program.activeSubProgramKey ?? null,
+        toKey: subProgramKey ?? program.activeSubProgramKey ?? "(no change)",
+        trigger: "coach_override",
+        reason: `Coach override: ${reasonParts.join(", ")}`,
+        applied: true,
+      });
+      res.json({ ok: true });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to set override" });
     }
   });
 
@@ -3283,6 +3497,12 @@ export async function registerRoutes(
       const { scanBodyComposition } = await import("./nsv-engine");
       await scanBodyComposition(userId);
     } catch (err) { console.error("nsv body scan failed:", err); }
+    // Task #299 — re-evaluate state machine so weight-loss-plateau trigger
+    // sees the new body-comp row immediately (not a sweep cycle later).
+    try {
+      const { scheduleEvaluation } = await import("./state-machine/scheduler");
+      scheduleEvaluation(userId);
+    } catch (err) { console.error("[state-machine] schedule on body-comp failed:", err); }
 
     // Task #274 — Fat Loss dynamic-TDEE recalibration. Fires *after* the new
     // body-comp row lands so the helper sees the latest weight. The helper
@@ -3343,6 +3563,11 @@ export async function registerRoutes(
       const { scanDailyCheckIn } = await import("./nsv-engine");
       await scanDailyCheckIn(userId);
     } catch (err) { console.error("nsv checkin scan failed:", err); }
+    // Task #299 — re-evaluate state machine on subjective check-in.
+    try {
+      const { scheduleEvaluation } = await import("./state-machine/scheduler");
+      scheduleEvaluation(userId);
+    } catch (err) { console.error("[state-machine] schedule on daily-check-in failed:", err); }
     res.json(created);
   });
 
@@ -7268,16 +7493,14 @@ Use evidence-based exercise selection. Include compound movements first, then is
       const parsed = painCheckinSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
 
-      // Task #269 — Pathway guard, mirrors `/api/rehab/in-session-pain`.
-      // The 24h NPRS prompt is only rendered for athletes on the Rehab
-      // pathway, but a direct API caller (or a user who switched off
-      // the pathway between the prompt rendering and submitting) would
-      // otherwise persist an orphan check-in that bypasses the
-      // traffic-light queueing flow this endpoint owns.
+      // Task #269 / #299 — Pathway guard. Originally Rehab-only because the
+      // 24h NPRS prompt was a Rehab-pathway feature. Task #299 extends the
+      // 24h pain rule across ALL pathways: any pathway can now write a
+      // pain check-in and the state-machine `pain24h` trigger picks it up
+      // for advance/hold/regress decisions. The Rehab-specific
+      // traffic-light queueing branch below remains pathway-gated.
       const profile = await storage.getUserProfile(userId);
-      if (profile?.pathway !== "rehab") {
-        return res.status(409).json({ message: "Pain check-ins are only available on the Rehab pathway." });
-      }
+      const isRehab = profile?.pathway === "rehab";
 
       // Ownership check: if the athlete is anchoring this check-in to a
       // specific workout log, that log must belong to them. Without this,
@@ -7312,6 +7535,21 @@ Use evidence-based exercise selection. Include compound movements first, then is
         painDuringSessionLevel: inSessionLevel,
         notes: parsed.data.notes ?? null,
       });
+      // Task #299 — fire-and-forget state-machine evaluation runs for ALL
+      // pathways. The pain24h trigger reads the freshly-written check-in
+      // and routes advance / hold / regress + sets forcedRestUntil when
+      // ≥6/10. Rehab keeps its existing traffic-light queueing below.
+      try {
+        const { scheduleEvaluation } = await import("./state-machine/scheduler");
+        scheduleEvaluation(userId);
+      } catch (err) { console.error("[state-machine] schedule on pain-checkin failed:", err); }
+
+      // Non-rehab pathways stop here — they don't have a traffic-light
+      // approvals queue. Return the check-in alone.
+      if (!isRehab) {
+        return res.status(201).json({ checkin, decision: null, approvalSuggestionId: null });
+      }
+
       const { decideNextSession } = await import("./rehab-progression");
       const decision = decideNextSession(checkin);
 

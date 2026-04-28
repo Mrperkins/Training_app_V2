@@ -271,6 +271,18 @@ export default function Dashboard() {
   // Wearables backfill banner — Task #262 part (c). Tells the athlete that we
   // are pulling their last 7 days from a freshly-connected device so they
   // know their charts will populate shortly and aren't broken.
+  // Task #299 — state-machine snapshot. Drives the Active block chip and
+  // the Forced Rest banner above the pathway band. Tolerant of nulls so
+  // brand-new accounts (no engine evaluation yet) render the existing
+  // pathway band unchanged.
+  const { data: stateMachine } = useQuery<{
+    experienceTier: "novice" | "intermediate" | "advanced" | null;
+    activeSubProgramKey: string | null;
+    activeSubProgramLabel: string | null;
+    subProgramStartedAt: string | null;
+    forcedRestUntil: string | null;
+  }>({ queryKey: ["/api/state-machine/me"] });
+
   const { data: wearablesData } = useQuery<{ providers: Array<{
     id: string; label: string; deviceLabel: string | null;
     backfillStatus: "running" | "complete" | "failed" | null;
@@ -943,6 +955,64 @@ export default function Dashboard() {
             )}
           </div>
         </div>
+
+        {/* Task #299 — Forced rest banner. Shown when the 24-h pain rule
+            tripped at ≥6/10 and the engine pinned a regression for 48h.
+            Coach is already alerted server-side; this is the athlete's
+            mirror so they don't try to log a workout and fail silently. */}
+        {stateMachine?.forcedRestUntil && new Date(stateMachine.forcedRestUntil).getTime() > Date.now() && (
+          <div
+            data-testid="banner-forced-rest"
+            style={{
+              margin: "12px 20px 0",
+              background: "rgba(220,38,38,.12)",
+              border: "1px solid rgba(220,38,38,.45)",
+              borderRadius: 12,
+              padding: "10px 14px",
+              color: "#fca5a5",
+              fontSize: 12,
+              lineHeight: 1.4,
+            }}
+          >
+            <div style={{ fontWeight: 800, letterSpacing: 0.4, marginBottom: 2 }}>FORCED REST IN EFFECT</div>
+            <div>
+              Your last pain check-in was high. Training is on hold until{" "}
+              {new Date(stateMachine.forcedRestUntil).toLocaleString(undefined, {
+                weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+              })}
+              . Your coach has been notified.
+            </div>
+          </div>
+        )}
+
+        {/* Task #299 — Active sub-program chip. Only renders when the
+            engine has actually placed the athlete in a non-default block.
+            Sits above the existing pathway band as a tighter "where in
+            the pathway am I right now" hint. */}
+        {stateMachine?.activeSubProgramKey && stateMachine.activeSubProgramKey !== "base" && (
+          <div
+            data-testid="chip-active-sub-program"
+            style={{
+              margin: "12px 20px 0",
+              display: "inline-flex",
+              alignSelf: "flex-start",
+              alignItems: "center",
+              gap: 8,
+              background: "rgba(0,0,0,.55)",
+              border: `1px solid ${V.border}`,
+              borderRadius: 999,
+              padding: "5px 10px",
+              fontSize: 11,
+              color: V.muted,
+            }}
+          >
+            <span style={{ width: 6, height: 6, borderRadius: 3, background: V.volt }} />
+            <span style={{ color: V.muted, fontWeight: 600 }}>Active block:</span>
+            <span style={{ color: V.white, fontWeight: 800, letterSpacing: 0.3 }}>
+              {stateMachine.activeSubProgramLabel ?? stateMachine.activeSubProgramKey}
+            </span>
+          </div>
+        )}
 
         {/* ─── PATHWAY BAND ───────────────────────────────────── */}
         {profile?.pathway && PATHWAYS[profile.pathway] && (() => {

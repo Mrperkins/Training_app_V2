@@ -101,6 +101,15 @@ app.use((req, res, next) => {
       log(`serving on port ${port}`);
       import("./coach-alert-engine").then(m => m.startAlertEngineScheduler()).catch(e => log(`alert-engine bootstrap failed: ${e.message}`));
       import("./progression-engine").then(m => m.startProgressionEngineScheduler()).catch(e => log(`progression-engine bootstrap failed: ${e.message}`));
+      // Task #299 — Boot the dynamic-programming state machine. Importing
+      // ./state-machine/pathway-default registers the bundled wedding
+      // pathway graph (proof-of-substrate); the scheduler then sweeps
+      // every active program once per 24h to pick up anchor-date
+      // roll-overs, RED-S signals, and tier recomputes.
+      import("./state-machine/pathway-default")
+        .then(() => import("./state-machine/scheduler"))
+        .then(m => m.startScheduler())
+        .catch(e => log(`state-machine bootstrap failed: ${e.message}`));
       // Task #280 — Daily HRV × ACWR auto-deload scan. Runs every 24h after
       // an initial 60s warm-up. Skipped under NODE_ENV=test by the helper.
       import("./readiness-engine").then(m => m.startReadinessAutoDeloadScheduler()).catch(e => log(`readiness-auto-deload bootstrap failed: ${e.message}`));
