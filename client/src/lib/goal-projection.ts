@@ -9,8 +9,13 @@ export type GoalSubType =
   | "maintain";
 
 // ─── Caloric offsets per aggressiveness level (1-5) ───────────────────────────
-// Fat loss offsets (kcal/day below TDEE), muscle gain surpluses
-export const FAT_LOSS_OFFSETS = [-250, -500, -750, -1000, -1250] as const;
+// Task #274 — Fat Loss aggressiveness now lives in the 500–1000 kcal/day band
+// (linear interpolation: 1→500, 2→625, 3→750, 4→875, 5→1000). This matches
+// the server's `FAT_LOSS_DEFICIT_MIN/MAX_KCAL` constants and the engine
+// `computeFatLossTarget` used by /api/profile/calculate-macros and
+// /api/nutrition/targets, so onboarding projections never promise an
+// out-of-band deficit the backend will silently clamp.
+export const FAT_LOSS_OFFSETS = [-500, -625, -750, -875, -1000] as const;
 export const MUSCLE_GAIN_OFFSETS = [100, 200, 300, 400, 500] as const;
 
 // Lean-mass monthly gain ceiling by aggressiveness (lbs/month, realistic natty)
@@ -18,11 +23,11 @@ const LEAN_CEILING_MONTHLY = [0.25, 0.5, 0.75, 1.0, 1.25] as const;
 
 // Aggressiveness human labels + caloric offset description
 export const AGGRESSIVENESS_META: { label: string; description: string }[] = [
-  { label: "Gradual",     description: "−250 kcal/day deficit · slowest, easiest to maintain" },
-  { label: "Sustainable", description: "−500 kcal/day deficit · recommended for most people" },
-  { label: "Moderate",    description: "−750 kcal/day deficit · faster results, some hunger" },
-  { label: "Challenging", description: "−1000 kcal/day deficit · aggressive, monitor energy" },
-  { label: "Aggressive",  description: "−1250 kcal/day deficit · fastest, hardest to sustain" },
+  { label: "Gradual",     description: "−500 kcal/day deficit · slowest, easiest to sustain" },
+  { label: "Sustainable", description: "−625 kcal/day deficit · steady weekly progress" },
+  { label: "Moderate",    description: "−750 kcal/day deficit · recommended for most people" },
+  { label: "Challenging", description: "−875 kcal/day deficit · faster results, some hunger" },
+  { label: "Aggressive",  description: "−1000 kcal/day deficit · maximum sustainable rate" },
 ];
 export const AGGRESSIVENESS_LABELS = AGGRESSIVENESS_META.map(m => m.label);
 

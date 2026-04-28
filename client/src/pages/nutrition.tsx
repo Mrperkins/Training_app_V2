@@ -1,5 +1,5 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +13,7 @@ import { useToast } from "@/hooks/use-toast";
 import {
   Camera, Plus, Trash2, Pencil, ChevronLeft, ChevronRight, Cpu, Check, Leaf,
   Pill, ShieldCheck, Sparkles, ChevronDown, ChevronUp, Activity, AlertTriangle, Baby,
+  Flame, TrendingDown, RefreshCw, Dumbbell,
 } from "lucide-react";
 import type { UserSupplement } from "@shared/schema";
 
@@ -73,6 +74,32 @@ interface PostpartumPlan {
   notes: string;
 }
 
+interface FatLossPlan {
+  bmr: number;
+  tdee: number;
+  // Deficit the athlete chose (positive integer kcal/day, before clamp).
+  deficitKcal: number;
+  // Deficit actually applied after the 1200 kcal/day floor — can be smaller
+  // than `deficitKcal` for very light athletes whose TDEE − chosen-deficit
+  // would drop below the floor.
+  appliedDeficitKcal: number;
+  calories: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+  // Negative for fat loss (lb/wk lost). Derived from appliedDeficitKcal.
+  projectedWeeklyChangeLb: number;
+  withinRecommendedBand: boolean;
+  targetWeightLb: number | null;
+  // ISO timestamp of the last (re)calibration. Null when the athlete has
+  // a recommendedCalories baseline from a pre-Task-274 onboarding flow.
+  lastRecalibrationAt: string | null;
+  recommendedDeficitMinKcal: number;
+  recommendedDeficitMaxKcal: number;
+  recalibrationIntervalDays: number;
+  weeklyTrainingMix: { resistanceSessions: number; cardioSessions: number; rationale: string };
+}
+
 interface NutritionTargets {
   mode: "standard" | "recomp" | "postpartum_lactating";
   configured: boolean;
@@ -82,6 +109,22 @@ interface NutritionTargets {
   standard?: { calories: number | null; proteinG: number | null; carbsG: number | null; fatG: number | null };
   recomp?: RecompCycle;
   postpartum?: PostpartumPlan;
+  // Task #274 — present whenever the athlete is on the Fat Loss pathway
+  // (or has goalType/goalSubType=lose_fat). Layered on top of the standard
+  // payload — coach-configured nutrition modes still take precedence for
+  // the daily macro display.
+  fatLoss?: FatLossPlan | null;
+}
+
+interface ClientNotification {
+  id: number;
+  userId: string;
+  type: string;
+  message: string;
+  link: string | null;
+  payload: Record<string, unknown> | null;
+  readAt: string | null;
+  createdAt: string;
 }
 
 interface QuickAddItem {
@@ -282,6 +325,105 @@ function PostpartumCard({ data, stage }: { data: PostpartumPlan; stage?: string 
   );
 }
 
+// Task #274 — Fat Loss athlete card. Surfaces the chosen deficit, projected
+// weekly weight change, last recalibration date, and the resistance-vs-cardio
+// weekly mix the athlete should aim for to protect lean tissue. Pure
+// presentational — all numbers come straight from /api/nutrition/targets.fatLoss
+// so the engine stays the single source of truth.
+function FatLossPathwayCard({ data }: { data: FatLossPlan }) {
+  const lossPerWeek = Math.abs(data.projectedWeeklyChangeLb);
+  const lastUpdatedLabel = data.lastRecalibrationAt
+    ? new Date(data.lastRecalibrationAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })
+    : null;
+  // Show the *chosen* deficit prominently per spec #1 ("chosen deficit
+  // visible"). When the 1200 kcal/day floor reduces it, surface the applied
+  // deficit as a secondary callout so the athlete understands why their
+  // actual rate is slower than the chosen pace would predict.
+  const wasClamped = data.appliedDeficitKcal < data.deficitKcal;
+  return (
+    <div className="rounded-xl border border-[hsl(28,90%,55%)]/40 bg-[hsl(28,90%,55%)]/5 p-4" data-testid="card-fat-loss">
+      <div className="mb-2 flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <Flame className="h-4 w-4 text-[hsl(28,90%,55%)]" />
+          <span className="text-sm font-semibold">Fat Loss Plan</span>
+        </div>
+        <Badge
+          variant="outline"
+          className="border-[hsl(28,90%,55%)]/40 text-[9px] text-[hsl(28,90%,55%)]"
+          data-testid="badge-fat-loss-deficit"
+        >
+          −{data.deficitKcal} kcal/day chosen
+        </Badge>
+      </div>
+      {wasClamped && (
+        <div className="mb-2 flex items-start gap-2 rounded-lg border border-[hsl(0,84%,60%)]/40 bg-[hsl(0,84%,60%)]/5 p-2" data-testid="banner-fat-loss-floor">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[hsl(0,84%,60%)]" />
+          <p className="text-[11px] leading-relaxed text-muted-foreground">
+            Your chosen −{data.deficitKcal} kcal/day deficit was reduced to −{data.appliedDeficitKcal} kcal/day to keep
+            calories above the 1,200 kcal/day floor.
+          </p>
+        </div>
+      )}
+
+      <div className="mb-3 grid grid-cols-2 gap-2">
+        <div className="rounded-lg border bg-card/50 p-3" data-testid="card-fat-loss-target">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Daily target</div>
+          <div className="mt-1 font-bebas text-2xl leading-none" data-testid="text-fat-loss-calories">
+            {data.calories}
+            <span className="ml-1 text-[10px] text-muted-foreground">kcal</span>
+          </div>
+          <div className="mt-1 text-[11px] text-muted-foreground">
+            TDEE {data.tdee} · {data.proteinG}p · {data.carbsG}c · {data.fatG}f
+          </div>
+        </div>
+        <div className="rounded-lg border border-[hsl(28,90%,55%)]/30 bg-[hsl(28,90%,55%)]/10 p-3" data-testid="card-fat-loss-projected">
+          <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[hsl(28,90%,55%)]">
+            <TrendingDown className="h-3 w-3" /> Projected
+          </div>
+          <div className="mt-1 font-bebas text-2xl leading-none text-[hsl(28,90%,55%)]" data-testid="text-fat-loss-projected">
+            ~{lossPerWeek.toFixed(1)}<span className="ml-1 text-[10px] text-muted-foreground">lb/wk</span>
+          </div>
+          <div className="mt-1 text-[11px] text-muted-foreground">at the current deficit</div>
+        </div>
+      </div>
+
+      {!data.withinRecommendedBand && (
+        <div className="mb-2 flex items-start gap-2 rounded-lg border border-[hsl(45,100%,50%)]/40 bg-[hsl(45,100%,50%)]/5 p-2" data-testid="banner-fat-loss-band">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[hsl(45,100%,50%)]" />
+          <p className="text-[11px] leading-relaxed text-muted-foreground">
+            Sustainable Fat Loss deficits sit between {data.recommendedDeficitMinKcal}–{data.recommendedDeficitMaxKcal} kcal/day.
+            Outside this band, lean-mass loss accelerates and adherence drops.
+          </p>
+        </div>
+      )}
+
+      <div className="mb-2 flex items-start gap-2 rounded-lg border bg-card/40 p-2" data-testid="row-fat-loss-resistance-mix">
+        <Dumbbell className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[hsl(73,100%,50%)]" />
+        <p className="text-[11px] leading-relaxed text-muted-foreground">
+          <span className="font-semibold text-foreground">
+            {data.weeklyTrainingMix.resistanceSessions} resistance / {data.weeklyTrainingMix.cardioSessions} cardio sessions per week.
+          </span>{" "}
+          {data.weeklyTrainingMix.rationale}
+        </p>
+      </div>
+
+      <div className="flex items-center justify-between text-[11px] text-muted-foreground" data-testid="row-fat-loss-recalibration">
+        <div className="flex items-center gap-1.5">
+          <RefreshCw className="h-3 w-3" />
+          <span>
+            {lastUpdatedLabel
+              ? `Last updated ${lastUpdatedLabel}`
+              : "Not yet calibrated"}
+          </span>
+        </div>
+        <span>
+          Auto-recalibrates every {data.recalibrationIntervalDays} days
+        </span>
+      </div>
+    </div>
+  );
+}
+
 function MacroRing({ label, cur, target, color, testId }: {
   label: string; cur: number; target: number; color: string; testId: string;
 }) {
@@ -340,6 +482,35 @@ export default function NutritionPage() {
   });
   const { data: targets } = useQuery<NutritionTargets>({ queryKey: ["/api/nutrition/targets"] });
   const { data: ea } = useQuery<EAResponse>({ queryKey: ["/api/nutrition/energy-availability"] });
+  // Task #274 — surface a toast/banner the first time the athlete sees an
+  // unread fat_loss_recalibration notification (server pushes one when the
+  // every-2-weeks dynamic-TDEE recompute changes their calorie target).
+  const { data: clientNotifs } = useQuery<ClientNotification[]>({
+    queryKey: ["/api/notifications"],
+  });
+  const markNotifReadMutation = useMutation({
+    mutationFn: async (id: number) => {
+      await apiRequest("POST", `/api/notifications/${id}/read`, {});
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/notifications"] });
+    },
+  });
+  useEffect(() => {
+    if (!clientNotifs) return;
+    const unreadRecal = clientNotifs.find(
+      (n) => n.type === "fat_loss_recalibration" && !n.readAt,
+    );
+    if (!unreadRecal) return;
+    toast({
+      title: "Fat Loss target recalibrated",
+      description: unreadRecal.message,
+    });
+    markNotifReadMutation.mutate(unreadRecal.id);
+    // Intentionally exclude the mutation from deps — it's stable enough and
+    // we want this to fire once per fresh notification, not on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clientNotifs]);
   const { data: supplements, isLoading: suppLoading } = useQuery<SupplementWithStatus[]>({
     queryKey: ["/api/supplements"],
   });
@@ -585,6 +756,11 @@ export default function NutritionPage() {
       {targets?.mode === "postpartum_lactating" && targets.postpartum && (
         <PostpartumCard data={targets.postpartum} stage={targets.lactationStage} />
       )}
+      {/* Task #274: Fat Loss athlete card. Layered alongside other pathway
+          cards because the engine returns it whenever the athlete is on
+          the Fat Loss pathway, regardless of which nutrition mode the
+          coach has configured. */}
+      {targets?.fatLoss && <FatLossPathwayCard data={targets.fatLoss} />}
       {/* Task #265: surface configuration gaps so athletes know why pathway targets are missing */}
       {targets && targets.mode !== "standard" && targets.configured === false && targets.reason && (
         <div

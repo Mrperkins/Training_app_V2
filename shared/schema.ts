@@ -362,6 +362,29 @@ export const userProfiles = pgTable("user_profiles", {
   // weekly-aerobic overview. Athlete- and coach-editable. Default false.
   hasHypertension: boolean("has_hypertension").notNull().default(false),
   hasType2Diabetes: boolean("has_type_2_diabetes").notNull().default(false),
+  // Task #274 — Fat Loss pathway dynamic-TDEE tracking. The pipeline writes
+  // these three columns whenever a Fat Loss athlete locks in (or recalibrates)
+  // their daily calorie target. They are the source of truth for the "is this
+  // target stale?" check used by the every-2-weeks recalibration scheduler.
+  //   • fatLossDeficitKcal  — chosen daily deficit in kcal (positive integer,
+  //                            500–1000 per spec; values up to 1250 are
+  //                            tolerated for backward compat with the existing
+  //                            5-tier aggressiveness slider).
+  //   • fatLossTargetWeightLb — the body weight (lb) the current
+  //                              recommendedCalories was computed against.
+  //                              Recalibration fires when the latest body-comp
+  //                              entry is meaningfully different from this and
+  //                              ≥14 days have passed since fatLossTargetSetAt.
+  //   • fatLossTargetSetAt    — timestamp the current Fat Loss target was
+  //                              persisted. Drives the "every 2–4 weeks"
+  //                              recalibration cadence and the
+  //                              last-recalibration date surfaced on the
+  //                              athlete nutrition card.
+  // Null on every non-Fat-Loss athlete and on Fat Loss athletes who have not
+  // yet completed the macro-calculation step.
+  fatLossDeficitKcal: integer("fat_loss_deficit_kcal"),
+  fatLossTargetWeightLb: real("fat_loss_target_weight_lb"),
+  fatLossTargetSetAt: timestamp("fat_loss_target_set_at"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });

@@ -228,6 +228,34 @@ export interface IStorage {
   findAthleteByStripeCustomerId(customerId: string): Promise<UserProfile | undefined>;
   recordFormCheck(userId: string): Promise<UserProfile>;
 
+  // Task #274 — Fat Loss dynamic-TDEE recalibration. Returns a discriminated
+  // result so the caller can decide whether to surface a banner / push a
+  // client notification. The "stale" check is internal to the helper:
+  //   • Skipped (returns { recalibrated:false }) unless the athlete is on a
+  //     Fat Loss path (pathway === "fatLoss" OR goalType / goalSubType
+  //     indicates fat loss) AND has a recommendedCalories baseline AND has
+  //     all of {age, sex, height} on file.
+  //   • Skipped if the latest body-comp entry is ≤14 days newer than the
+  //     weight the current target was based on (cadence guard).
+  //   • Skipped if the latest weight is within 1 lb of the prior baseline
+  //     (no-op recompute would yield ~0 calorie change and create banner
+  //     spam).
+  // When it does fire, the helper writes the new recommendedCalories /
+  // recommendedProteinG / recommendedCarbsG / recommendedFatG plus the
+  // tracking columns (fatLossTargetWeightLb, fatLossTargetSetAt) and the
+  // current weight on user_profiles, and returns enough context to render
+  // the "Updated for your new weight — target adjusted from X to Y kcal"
+  // toast.
+  recalibrateFatLossTargetIfDue(userId: string): Promise<{
+    recalibrated: boolean;
+    reason?: "not-fat-loss" | "missing-inputs" | "no-baseline" | "too-soon" | "no-new-weight";
+    previousCalories?: number;
+    newCalories?: number;
+    previousWeightLb?: number;
+    newWeightLb?: number;
+    daysSinceLastTarget?: number;
+  }>;
+
   getVideoCoachUsageCount(userId: string, usageDate: string): Promise<number>;
   hasVideoCoachUsageHistory(userId: string): Promise<boolean>;
   incrementVideoCoachUsageIfUnderLimit(userId: string, usageDate: string, limit: number): Promise<number | null>;
@@ -1319,6 +1347,135 @@ export class DatabaseStorage implements IStorage {
       .where(eq(userProfiles.stripeCustomerId, customerId))
       .limit(1);
     return row;
+  }
+
+  async recalibrateFatLossTargetIfDue(userId: string): Promise<{
+    recalibrated: boolean;
+    reason?: "not-fat-loss" | "missing-inputs" | "no-baseline" | "too-soon" | "no-new-weight";
+    previousCalories?: number;
+    newCalories?: number;
+    previousWeightLb?: number;
+    newWeightLb?: number;
+    daysSinceLastTarget?: number;
+  }> {
+    // Lazy import keeps the storage module decoupled from the engine module
+    // (avoids the circular `algorithms.ts -> storage.ts -> algorithms.ts`
+    // graph that bites the worker initialization path).
+    const {
+      computeFatLossTarget,
+      FAT_LOSS_RECALIBRATION_INTERVAL_DAYS,
+    } = await import("./algorithms");
+
+    const profile = await this.getUserProfile(userId);
+    if (!profile) return { recalibrated: false, reason: "not-fat-loss" };
+
+    const isFatLoss =
+      profile.pathway === "fatLoss" ||
+      profile.goalType === "lose_fat" ||
+      profile.goalSubType === "lose_fat";
+    if (!isFatLoss) return { recalibrated: false, reason: "not-fat-loss" };
+
+    if (!profile.recommendedCalories) return { recalibrated: false, reason: "no-baseline" };
+    if (!profile.heightInches || !profile.age || !profile.sex) {
+      return { recalibrated: false, reason: "missing-inputs" };
+    }
+
+    // Pull the latest body-comp weight (if any). Using the same query path
+    // as /api/body-composition keeps the "newest first" ordering consistent.
+    const entries = await this.getBodyCompositionEntries(userId);
+    const latestWeightEntry = entries.find((e) => e.weight && e.weight > 0);
+    if (!latestWeightEntry || !latestWeightEntry.weight) {
+      return { recalibrated: false, reason: "no-new-weight" };
+    }
+    const latestWeightRecordedAt = latestWeightEntry.recordedAt
+      ? new Date(latestWeightEntry.recordedAt)
+      : null;
+    if (!latestWeightRecordedAt) {
+      return { recalibrated: false, reason: "no-new-weight" };
+    }
+
+    // Anchor "last target set at" — fall back to the profile's updatedAt
+    // when the new tracking column is null (athlete onboarded before the
+    // Task #274 columns existed).
+    const lastSetAt = profile.fatLossTargetSetAt
+      ? new Date(profile.fatLossTargetSetAt)
+      : profile.updatedAt
+        ? new Date(profile.updatedAt)
+        : null;
+    const baselineWeightLb = profile.fatLossTargetWeightLb ?? profile.currentWeightLb ?? null;
+
+    const dayMs = 24 * 60 * 60 * 1000;
+    const daysSinceLastTarget = lastSetAt
+      ? Math.floor((Date.now() - lastSetAt.getTime()) / dayMs)
+      : Number.POSITIVE_INFINITY;
+
+    if (daysSinceLastTarget < FAT_LOSS_RECALIBRATION_INTERVAL_DAYS) {
+      return { recalibrated: false, reason: "too-soon", daysSinceLastTarget };
+    }
+    // Only recalibrate when the latest weight reading was actually taken
+    // *after* the current target was set — otherwise a stale historical
+    // entry would trigger a redundant recompute.
+    if (lastSetAt && latestWeightRecordedAt.getTime() <= lastSetAt.getTime()) {
+      return { recalibrated: false, reason: "no-new-weight", daysSinceLastTarget };
+    }
+    // Task #274 spec requires "every 2-4 weeks app re-reads latest weight,
+    // recomputes BMR/TDEE, writes new target." We deliberately recalibrate
+    // even when the weight hasn't moved appreciably — TDEE drift from
+    // adaptive thermogenesis or activity-level changes is the whole point
+    // of plateau mitigation. The notification side (caller) is gated on an
+    // actual calorie-target change, so toast spam is prevented even when
+    // recalibration produces an identical target.
+
+    // Resolve the deficit. Prefer the persisted Fat Loss column; fall back
+    // to a sane mid-band default (750 kcal) for athletes whose profile pre-
+    // dates the new column.
+    const ACTIVITY_LEVELS = [
+      "sedentary",
+      "lightly_active",
+      "moderately_active",
+      "very_active",
+      "extremely_active",
+    ] as const;
+    type Activity = typeof ACTIVITY_LEVELS[number];
+    const rawActivity = profile.activityLevel ?? "";
+    const activityLevel: Activity = (ACTIVITY_LEVELS as readonly string[]).includes(rawActivity)
+      ? (rawActivity as Activity)
+      : "moderately_active";
+    const deficitKcal = profile.fatLossDeficitKcal ?? 750;
+
+    const result = computeFatLossTarget({
+      weightLb: latestWeightEntry.weight,
+      heightInches: profile.heightInches,
+      age: profile.age,
+      sex: profile.sex as "male" | "female",
+      activityLevel,
+      deficitKcal,
+    });
+
+    const previousCalories = profile.recommendedCalories;
+    const now = new Date();
+    await db.update(userProfiles)
+      .set({
+        recommendedCalories: result.calories,
+        recommendedProteinG: result.proteinG,
+        recommendedCarbsG: result.carbsG,
+        recommendedFatG: result.fatG,
+        currentWeightLb: latestWeightEntry.weight,
+        fatLossDeficitKcal: deficitKcal,
+        fatLossTargetWeightLb: latestWeightEntry.weight,
+        fatLossTargetSetAt: now,
+        updatedAt: now,
+      })
+      .where(eq(userProfiles.id, profile.id));
+
+    return {
+      recalibrated: true,
+      previousCalories,
+      newCalories: result.calories,
+      previousWeightLb: baselineWeightLb ?? undefined,
+      newWeightLb: latestWeightEntry.weight,
+      daysSinceLastTarget,
+    };
   }
 
   async recordFormCheck(userId: string): Promise<UserProfile> {

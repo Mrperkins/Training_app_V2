@@ -5,7 +5,7 @@ import { type Server } from "http";
 import { storage } from "./storage";
 import { seedDatabase } from "./seed";
 import { seedDummyClients, seedDevPayments } from "./seed-dev-clients";
-import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertCreatineProtocolSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, insertCoachRateSchema, type ProgressionSuggestion, type InsertUserProfile, type UserSupplement, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS } from "@shared/schema";
+import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertCreatineProtocolSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, insertCoachRateSchema, type ProgressionSuggestion, type InsertUserProfile, type UserSupplement, userProfiles, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS } from "@shared/schema";
 import { buildTriageResult, ALERTABLE_TIERS, tierToAlertSeverity } from "./biomarker-triage";
 import { openai } from "./replit_integrations/image/client";
 import Anthropic from "@anthropic-ai/sdk";
@@ -54,6 +54,10 @@ import {
   energyAvailability,
   postpartumNutrition,
   type LactationStage,
+  computeFatLossTarget,
+  FAT_LOSS_DEFICIT_MIN_KCAL,
+  FAT_LOSS_DEFICIT_MAX_KCAL,
+  FAT_LOSS_RECALIBRATION_INTERVAL_DAYS,
 } from "./algorithms";
 import {
   monthsPostpartum,
@@ -328,6 +332,22 @@ export async function registerRoutes(
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("[migration] user_profiles.nutrition_engine_v2 FAILED:", msg);
+  }
+
+  // Task #274 — Fat Loss dynamic-TDEE columns. Drives the every-2-weeks
+  // recalibration scheduler and the athlete-facing deficit/projection card.
+  // Idempotent: ADD COLUMN IF NOT EXISTS so reruns are safe.
+  try {
+    await db.execute(sql`
+      ALTER TABLE user_profiles
+        ADD COLUMN IF NOT EXISTS fat_loss_deficit_kcal integer,
+        ADD COLUMN IF NOT EXISTS fat_loss_target_weight_lb real,
+        ADD COLUMN IF NOT EXISTS fat_loss_target_set_at timestamp
+    `);
+    console.log("[migration] user_profiles.fat_loss_tracking: columns ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] user_profiles.fat_loss_tracking FAILED:", msg);
   }
 
   // Task #267: APRE + VBT autoregulation. Adds opt-in per-exercise mode
@@ -2862,6 +2882,43 @@ export async function registerRoutes(
       const { scanBodyComposition } = await import("./nsv-engine");
       await scanBodyComposition(userId);
     } catch (err) { console.error("nsv body scan failed:", err); }
+
+    // Task #274 — Fat Loss dynamic-TDEE recalibration. Fires *after* the new
+    // body-comp row lands so the helper sees the latest weight. The helper
+    // is a no-op for non-Fat-Loss athletes and short-circuits when the
+    // every-2-weeks cadence hasn't elapsed, so this is safe to call on every
+    // body-composition POST. When it does fire, push a client notification
+    // so the athlete sees the toast/banner the next time the nutrition page
+    // mounts.
+    try {
+      const recal = await storage.recalibrateFatLossTargetIfDue(userId);
+      // Only emit a notification when the recalibration *actually* moved
+      // the calorie target. Rounding to whole-kcal targets means a tiny
+      // weight change can produce identical newCalories/previousCalories
+      // values; surfacing a "target adjusted from 2100 to 2100" toast in
+      // that case would be noise.
+      if (
+        recal.recalibrated &&
+        recal.newCalories &&
+        recal.previousCalories &&
+        recal.newCalories !== recal.previousCalories
+      ) {
+        await storage.createClientNotification({
+          userId,
+          type: "fat_loss_recalibration",
+          message: `Updated for your new weight — calorie target adjusted from ${recal.previousCalories} to ${recal.newCalories} kcal/day.`,
+          link: "/nutrition",
+          payload: {
+            previousCalories: recal.previousCalories,
+            newCalories: recal.newCalories,
+            previousWeightLb: recal.previousWeightLb ?? null,
+            newWeightLb: recal.newWeightLb ?? null,
+          },
+        });
+      }
+    } catch (err) {
+      console.error("[fat-loss] recalibration on body-comp POST failed:", err);
+    }
     res.json(created);
   });
 
@@ -4257,31 +4314,63 @@ export async function registerRoutes(
     const trainingDayTDEE = tdeeResult.trainingDayTDEE;
     const restDayTDEE = tdeeResult.restDayTDEE;
 
-    // Aggressiveness 1-5 maps to caloric offsets (matches client goal-projection.ts).
-    const fatLossOffsets = [-250, -500, -750, -1000, -1250];
+    // Aggressiveness 1-5 maps to caloric offsets.
+    // Task #274 — Fat Loss now lives in the 500–1000 kcal/day band per spec.
+    // Aggressiveness 1→500, 2→625, 3→750, 4→875, 5→1000 (linear). The
+    // engine helper applies the 1200 kcal/day floor so under-light athletes
+    // get a smaller *applied* deficit than requested. The legacy
+    // [-250, -1250] band has been retired here so 250/1250 selections
+    // saved on older clients will be clamped into compliance the next time
+    // they re-run macro calc.
     const muscleGainOffsets = [100, 200, 300, 400, 500];
     const level = Math.max(1, Math.min(5, aggressiveness ?? 3)) - 1; // 0-indexed
+    const fatLossDeficits = [
+      FAT_LOSS_DEFICIT_MIN_KCAL,
+      Math.round((FAT_LOSS_DEFICIT_MIN_KCAL * 3 + FAT_LOSS_DEFICIT_MAX_KCAL) / 4),
+      Math.round((FAT_LOSS_DEFICIT_MIN_KCAL + FAT_LOSS_DEFICIT_MAX_KCAL) / 2),
+      Math.round((FAT_LOSS_DEFICIT_MIN_KCAL + FAT_LOSS_DEFICIT_MAX_KCAL * 3) / 4),
+      FAT_LOSS_DEFICIT_MAX_KCAL,
+    ];
 
     let calories: number;
-    switch (goalType) {
-      case "lose_fat":
-        calories = tdee + fatLossOffsets[level];
-        break;
-      case "gain_muscle":
-        calories = tdee + muscleGainOffsets[level];
-        break;
-      case "recomp":
-        calories = tdee;
-        break;
-      case "maintain":
-      default:
-        calories = tdee;
-        break;
+    let proteinG: number;
+    let carbsG: number;
+    let fatG: number;
+    let fatLossEngineResult: ReturnType<typeof computeFatLossTarget> | null = null;
+    if (goalType === "lose_fat") {
+      // Route Fat Loss through the engine so calories/macros come from the
+      // single source of truth used by /api/nutrition/targets and the
+      // every-2-weeks recalibrator. Guarantees the 500–1000 deficit band
+      // and the 1200 kcal/day floor stay aligned across all entry points.
+      fatLossEngineResult = computeFatLossTarget({
+        weightLb: currentWeightLb,
+        heightInches,
+        age,
+        sex: sex as "male" | "female",
+        activityLevel: activityLevel as "sedentary" | "lightly_active" | "moderately_active" | "very_active" | "extremely_active",
+        deficitKcal: fatLossDeficits[level],
+      });
+      calories = fatLossEngineResult.calories;
+      proteinG = fatLossEngineResult.proteinG;
+      carbsG = fatLossEngineResult.carbsG;
+      fatG = fatLossEngineResult.fatG;
+    } else {
+      switch (goalType) {
+        case "gain_muscle":
+          calories = tdee + muscleGainOffsets[level];
+          break;
+        case "recomp":
+        case "maintain":
+        default:
+          calories = tdee;
+          break;
+      }
+      calories = Math.max(1200, Math.round(calories));
+      const macros = macroPartitioning(calories, weightKg, goalType as MesocycleGoal);
+      proteinG = macros.proteinG;
+      fatG = macros.fatG;
+      carbsG = macros.carbsG;
     }
-    calories = Math.max(1200, Math.round(calories));
-
-    const macros = macroPartitioning(calories, weightKg, goalType as MesocycleGoal);
-    const { proteinG, fatG, carbsG } = macros;
 
     // Carb cycling: generate training vs rest day macro splits
     const defaultTrainingPattern = [true, true, true, true, false, false, false];
@@ -4297,8 +4386,43 @@ export async function registerRoutes(
         const pb = programs.find(p => p.type === "powerbuilding" || p.name.toLowerCase().includes("powerbuilding"));
         recommendedProgramId = pb?.id || programs[0].id;
       } else if (goalType === "lose_fat") {
-        const fb = programs.find(p => p.daysPerWeek >= 4);
-        recommendedProgramId = fb?.id || programs[0].id;
+        // Task #274 — bias the Fat Loss weekly template toward resistance vs
+        // cardio. Lean-mass retention in a calorie deficit is driven almost
+        // entirely by resistance-training stimulus, so prefer programs with
+        // an explicit resistance type (powerbuilding / upper-lower / PPL)
+        // over generic high-frequency programs that may be cardio-heavy.
+        const isResistanceProgram = (p: typeof programs[number]) => {
+          const name = p.name.toLowerCase();
+          const type = (p.type ?? "").toLowerCase();
+          return (
+            type === "powerbuilding" ||
+            type === "hypertrophy" ||
+            type === "strength" ||
+            name.includes("powerbuilding") ||
+            name.includes("upper/lower") ||
+            name.includes("upper / lower") ||
+            name.includes("push pull legs") ||
+            name.includes("ppl")
+          );
+        };
+        const isCardioHeavy = (p: typeof programs[number]) => {
+          const name = p.name.toLowerCase();
+          const type = (p.type ?? "").toLowerCase();
+          return (
+            type === "cardio" ||
+            type === "conditioning" ||
+            type === "hiit" ||
+            type === "endurance" ||
+            name.includes("cardio") ||
+            name.includes("hiit") ||
+            name.includes("conditioning")
+          );
+        };
+        const resistance = programs.find(p => isResistanceProgram(p) && p.daysPerWeek >= 4)
+          ?? programs.find(p => isResistanceProgram(p));
+        const fallback = programs.find(p => p.daysPerWeek >= 4 && !isCardioHeavy(p))
+          ?? programs.find(p => !isCardioHeavy(p));
+        recommendedProgramId = resistance?.id ?? fallback?.id ?? programs[0].id;
       } else {
         const ul = programs.find(p => p.name.toLowerCase().includes("upper/lower") || p.daysPerWeek === 4);
         recommendedProgramId = ul?.id || programs[0].id;
@@ -4323,6 +4447,35 @@ export async function registerRoutes(
       weeksInDeficit,
     });
 
+    // Task #274 — persist Fat Loss tracking columns whenever a Fat Loss
+    // athlete commits to a calorie target. The recalibration scheduler keys
+    // off these fields (fatLossTargetSetAt + fatLossTargetWeightLb) so the
+    // every-2-weeks recompute knows when the *current* target was anchored
+    // and which body weight it was anchored against. Skipped silently for
+    // non-Fat-Loss goals so the legacy gain_muscle / recomp / maintain
+    // pipelines are not affected.
+    if (goalType === "lose_fat") {
+      try {
+        const deficitMagnitude = fatLossEngineResult?.requestedDeficitKcal ?? fatLossDeficits[level];
+        await db.update(userProfiles)
+          .set({
+            fatLossDeficitKcal: deficitMagnitude,
+            fatLossTargetWeightLb: currentWeightLb,
+            fatLossTargetSetAt: new Date(),
+            updatedAt: new Date(),
+          })
+          .where(eq(userProfiles.userId, userId));
+      } catch (err) {
+        console.error("[fat-loss] failed to persist tracking columns:", err);
+      }
+    }
+
+    // Macro percentages — recompute from final calories/macros so the fat-loss
+    // engine path and the legacy macroPartitioning path return the same shape.
+    const proteinPct = calories > 0 ? Math.round(((proteinG * 4) / calories) * 100) : 0;
+    const fatPct = calories > 0 ? Math.round(((fatG * 9) / calories) * 100) : 0;
+    const carbsPct = calories > 0 ? Math.round(((carbsG * 4) / calories) * 100) : 0;
+
     res.json({
       bmr,
       tdee,
@@ -4332,14 +4485,24 @@ export async function registerRoutes(
       proteinG,
       carbsG,
       fatG,
-      proteinPct: macros.proteinPct,
-      fatPct: macros.fatPct,
-      carbsPct: macros.carbsPct,
+      proteinPct,
+      fatPct,
+      carbsPct,
       recommendedProgramId,
       leanMassLb: leanMassLb ? Math.round(leanMassLb * 10) / 10 : null,
       trainingDayMacros: trainingDayMacros ?? null,
       restDayMacros: restDayMacros ?? null,
       calorieAdjustment,
+      // Task #274 — surface engine details for Fat Loss so the client can show
+      // "applied vs requested deficit" UX without a second round-trip.
+      fatLoss: fatLossEngineResult
+        ? {
+            deficitKcal: fatLossEngineResult.requestedDeficitKcal,
+            appliedDeficitKcal: fatLossEngineResult.appliedDeficitKcal,
+            projectedWeeklyChangeLb: fatLossEngineResult.projectedWeeklyChangeLb,
+            withinRecommendedBand: fatLossEngineResult.withinRecommendedBand,
+          }
+        : null,
     });
   });
 
@@ -5068,6 +5231,80 @@ Use evidence-based exercise selection. Include compound movements first, then is
         fatG: profile.recommendedFatG ?? null,
       };
 
+      // Task #274 — Fat Loss block. Computed BEFORE the mode-specific
+      // returns so it layers onto every nutrition mode (standard / recomp /
+      // postpartum). Coach-configured modes still drive the daily macro
+      // display, but the Fat Loss card surfaces the dynamic-TDEE deficit /
+      // projection / recalibration UX whenever the athlete is on the Fat
+      // Loss pathway. Detected via the new pathway field or legacy
+      // goalType / goalSubType so onboarding flows that haven't migrated
+      // to pathway tagging still surface the card.
+      const isFatLoss =
+        profile.pathway === "fatLoss" ||
+        profile.goalType === "lose_fat" ||
+        profile.goalSubType === "lose_fat";
+      let fatLoss: {
+        bmr: number;
+        tdee: number;
+        deficitKcal: number;
+        appliedDeficitKcal: number;
+        calories: number;
+        proteinG: number;
+        carbsG: number;
+        fatG: number;
+        projectedWeeklyChangeLb: number;
+        withinRecommendedBand: boolean;
+        targetWeightLb: number | null;
+        lastRecalibrationAt: string | null;
+        recommendedDeficitMinKcal: number;
+        recommendedDeficitMaxKcal: number;
+        recalibrationIntervalDays: number;
+        weeklyTrainingMix: { resistanceSessions: number; cardioSessions: number; rationale: string };
+      } | null = null;
+      if (isFatLoss && haveBasics) {
+        const ACTIVITY_LEVELS = [
+          "sedentary",
+          "lightly_active",
+          "moderately_active",
+          "very_active",
+          "extremely_active",
+        ] as const;
+        type ActivityLevel = typeof ACTIVITY_LEVELS[number];
+        const rawActivity = profile.activityLevel ?? "";
+        const fatLossActivityLevel: ActivityLevel = (ACTIVITY_LEVELS as readonly string[]).includes(rawActivity)
+          ? (rawActivity as ActivityLevel)
+          : "moderately_active";
+        const deficitKcal = profile.fatLossDeficitKcal ?? 750;
+        const fatLossResult = computeFatLossTarget({
+          weightLb: profile.currentWeightLb!,
+          heightInches: profile.heightInches!,
+          age: profile.age!,
+          sex: profile.sex as "male" | "female",
+          activityLevel: fatLossActivityLevel,
+          deficitKcal,
+        });
+        fatLoss = {
+          bmr: fatLossResult.bmr,
+          tdee: fatLossResult.tdee,
+          deficitKcal: fatLossResult.requestedDeficitKcal,
+          appliedDeficitKcal: fatLossResult.appliedDeficitKcal,
+          calories: fatLossResult.calories,
+          proteinG: fatLossResult.proteinG,
+          carbsG: fatLossResult.carbsG,
+          fatG: fatLossResult.fatG,
+          projectedWeeklyChangeLb: fatLossResult.projectedWeeklyChangeLb,
+          withinRecommendedBand: fatLossResult.withinRecommendedBand,
+          targetWeightLb: profile.fatLossTargetWeightLb ?? profile.currentWeightLb ?? null,
+          lastRecalibrationAt: profile.fatLossTargetSetAt
+            ? new Date(profile.fatLossTargetSetAt).toISOString()
+            : null,
+          recommendedDeficitMinKcal: FAT_LOSS_DEFICIT_MIN_KCAL,
+          recommendedDeficitMaxKcal: FAT_LOSS_DEFICIT_MAX_KCAL,
+          recalibrationIntervalDays: FAT_LOSS_RECALIBRATION_INTERVAL_DAYS,
+          weeklyTrainingMix: { ...fatLossResult.weeklyTrainingMix },
+        };
+      }
+
       if (mode === "recomp") {
         if (tdee && profile.currentWeightLb) {
           const result = recompTargets({
@@ -5081,6 +5318,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
             trainingDayPattern,
             standard: baseStandard,
             recomp: result,
+            fatLoss,
           });
         }
         // Mode is coach-configured but profile is missing inputs needed
@@ -5092,6 +5330,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
           reason: "Add age, sex, height, and weight to compute recomp targets.",
           trainingDayPattern,
           standard: baseStandard,
+          fatLoss,
         });
       }
 
@@ -5107,6 +5346,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
             reason: "Postpartum/Lactating mode is calibrated for female physiology. Confirm the athlete's profile or switch to a different mode.",
             lactationStage: stage,
             standard: baseStandard,
+            fatLoss,
           });
         }
         if (haveBasics) {
@@ -5134,6 +5374,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
             monthsPostpartum: monthsPp,
             standard: baseStandard,
             postpartum: result,
+            fatLoss,
           });
         }
         return res.json({
@@ -5142,6 +5383,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
           reason: "Add age, sex, height, and weight to compute postpartum targets.",
           lactationStage: stage,
           standard: baseStandard,
+          fatLoss,
         });
       }
 
@@ -5150,6 +5392,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
         configured: !!profile.recommendedCalories,
         trainingDayPattern,
         standard: baseStandard,
+        fatLoss,
       });
     } catch (e: any) {
       res.status(500).json({ message: e?.message || "Failed to compute targets" });

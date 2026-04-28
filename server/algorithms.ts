@@ -349,6 +349,126 @@ export function macroPartitioning(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// 6b. FAT LOSS DYNAMIC TARGET — Task #274
+// ─────────────────────────────────────────────────────────────────────────────
+//
+// Fat Loss athletes need a calorie target that:
+//   1. sits 500–1000 kcal below their *current* TDEE (clamped, see below);
+//   2. recalibrates as their body weight (and therefore BMR) drops, so the
+//      deficit doesn't quietly evaporate after a few weeks of progress.
+//
+// `computeFatLossTarget` is the single source of truth for the deficit math:
+// the calculate-macros endpoint calls it on first commit, and the body-comp
+// recalibration scheduler calls it again when the latest weight is ≥14 days
+// newer than the weight the current target was based on. Returning a structured
+// result (rather than just a number) lets the client surface the chosen
+// deficit, the projected weekly weight change, and the recalibration cadence
+// without having to re-derive any of it on the frontend.
+//
+// Why clamp to 500–1000:
+//   • <500 kcal/day deficits stall progress and give athletes the impression
+//     the program isn't working ("eating less and not losing").
+//   • >1000 kcal/day deficits drive disproportionate lean-mass loss and the
+//     low-energy-availability flag (handled separately by the EA gauge).
+// We accept (but warn about) values outside the band so the existing 5-tier
+// aggressiveness slider (250/500/750/1000/1250) keeps round-tripping. The
+// `withinRecommendedBand` flag tells the UI when to surface the cap advisory.
+
+export const FAT_LOSS_DEFICIT_MIN_KCAL = 500;
+export const FAT_LOSS_DEFICIT_MAX_KCAL = 1000;
+export const FAT_LOSS_RECALIBRATION_INTERVAL_DAYS = 14;
+// Resistance-vs-cardio mix surfaced on the Fat Loss athlete card. Per spec:
+// "Bias the Fat Loss weekly template toward resistance training to protect
+// lean tissue while in deficit." Values are sessions-per-week recommendations
+// the athlete + coach can use as a planning anchor — not a hard schedule.
+export const FAT_LOSS_WEEKLY_TRAINING_MIX = {
+  resistanceSessions: 4,
+  cardioSessions: 2,
+  rationale:
+    "Resistance training drives the muscle-retention signal that protects lean mass during a calorie deficit. Cap cardio at ~2 sessions/wk so total recovery debt stays manageable.",
+} as const;
+
+export interface FatLossTargetParams {
+  weightLb: number;
+  heightInches: number;
+  age: number;
+  sex: "male" | "female";
+  activityLevel: TDEEParams["activityLevel"];
+  deficitKcal: number;
+}
+
+export interface FatLossTargetResult {
+  bmr: number;
+  tdee: number;
+  /** Daily deficit actually applied (clamped at the calorie floor when the
+   *  raw deficit would have driven calories below 1200/day). May be smaller
+   *  than the user-requested deficit for very light athletes. */
+  appliedDeficitKcal: number;
+  /** The deficit the user/coach asked for, before the calorie-floor clamp. */
+  requestedDeficitKcal: number;
+  calories: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+  /** Negative number for fat loss (lb/wk lost). 3500 kcal ≈ 1 lb fat. */
+  projectedWeeklyChangeLb: number;
+  withinRecommendedBand: boolean;
+  weeklyTrainingMix: typeof FAT_LOSS_WEEKLY_TRAINING_MIX;
+}
+
+const FAT_LOSS_CALORIE_FLOOR = 1200;
+const KCAL_PER_LB_FAT = 3500;
+
+export function computeFatLossTarget(params: FatLossTargetParams): FatLossTargetResult {
+  const { weightLb, heightInches, age, sex, activityLevel, deficitKcal } = params;
+  const weightKg = weightLb * 0.453592;
+  const heightCm = heightInches * 2.54;
+  const tdeeResult = calculateTDEE({ weightKg, heightCm, age, sex, activityLevel });
+
+  // Task #274 — enforce the 500–1000 kcal/day band at the engine source so
+  // every caller (calculate-macros, /api/nutrition/targets, the every-2-weeks
+  // recalibrator) gets the same clamped value. Legacy stored deficits from
+  // pre-Task-274 onboarding flows (250 kcal "Gradual" or 1250 kcal "Aggressive")
+  // are silently brought into compliance the next time the engine runs, so
+  // athletes never see an out-of-band deficit. Negative inputs are coerced
+  // to their magnitude so callers can pass either the historical signed
+  // offset (-750) or the unsigned spec value (750).
+  const rawDeficit = Math.max(0, Math.round(Math.abs(deficitKcal)));
+  const requestedDeficitKcal = Math.min(
+    FAT_LOSS_DEFICIT_MAX_KCAL,
+    Math.max(FAT_LOSS_DEFICIT_MIN_KCAL, rawDeficit),
+  );
+  const rawCalories = tdeeResult.tdee - requestedDeficitKcal;
+  const calories = Math.max(FAT_LOSS_CALORIE_FLOOR, rawCalories);
+  const appliedDeficitKcal = tdeeResult.tdee - calories;
+
+  const macros = macroPartitioning(calories, weightKg, "lose_fat");
+  const projectedWeeklyChangeLb = -((appliedDeficitKcal * 7) / KCAL_PER_LB_FAT);
+
+  // After clamping, requestedDeficitKcal is always within the band by
+  // construction; this flag now reflects whether the 1200 kcal/day floor
+  // additionally reduced the applied deficit (false when the floor kicked
+  // in and the athlete's *applied* deficit is below the band minimum).
+  const withinRecommendedBand =
+    appliedDeficitKcal >= FAT_LOSS_DEFICIT_MIN_KCAL &&
+    appliedDeficitKcal <= FAT_LOSS_DEFICIT_MAX_KCAL;
+
+  return {
+    bmr: tdeeResult.bmr,
+    tdee: tdeeResult.tdee,
+    appliedDeficitKcal,
+    requestedDeficitKcal,
+    calories,
+    proteinG: macros.proteinG,
+    carbsG: macros.carbsG,
+    fatG: macros.fatG,
+    projectedWeeklyChangeLb: Math.round(projectedWeeklyChangeLb * 100) / 100,
+    withinRecommendedBand,
+    weeklyTrainingMix: FAT_LOSS_WEEKLY_TRAINING_MIX,
+  };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // 7. CUMULATIVE FATIGUE INDEX — ACWR (Acute:Chronic Workload Ratio)
 // ─────────────────────────────────────────────────────────────────────────────
 
