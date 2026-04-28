@@ -9962,6 +9962,12 @@ async function registerWearableAndBillingRoutes(
       if (typeof metric !== "string" || !isMetric(metric)) {
         return res.status(400).json({ message: "Unknown metric" });
       }
+      // Steps aren't ingested by any wearable fetcher yet — reject so the
+      // preference table can't accumulate dead picks via direct API calls
+      // before steps ingestion lands.
+      if (metric === "steps") {
+        return res.status(400).json({ message: "Steps source-of-truth isn't supported yet." });
+      }
       if (typeof provider !== "string" || !isProvider(provider)) {
         return res.status(400).json({ message: "Unknown provider" });
       }
@@ -9988,30 +9994,63 @@ async function registerWearableAndBillingRoutes(
         storage.listMetricPreferences(userId),
       ]);
       const prefByMetric = new Map(prefs.map(p => [p.metric, p.provider]));
-      // For each metric, collect the most recent reading per provider.
-      const metricFieldMap: Record<"heart_rate" | "sleep", "restingHrBpm" | "sleepHours"> = {
-        heart_rate: "restingHrBpm",
-        sleep: "sleepHours",
+
+      // Tolerances express "values that disagree enough to matter to a coach."
+      // Heart-rate readings within 3 bpm of each other and sleep within 0.5 h
+      // are treated as agreement (sensor variance, not a real conflict).
+      type ConflictMetric = "heart_rate" | "sleep";
+      type ReadingRow = { source: string; recordedDate: string; restingHrBpm: number | null; sleepHours: number | null };
+      const METRIC_DEFS: Record<ConflictMetric, {
+        accessor: (b: ReadingRow) => number | null;
+        tolerance: number;
+      }> = {
+        heart_rate: { accessor: (b) => b.restingHrBpm, tolerance: 3 },
+        sleep:      { accessor: (b) => b.sleepHours,   tolerance: 0.5 },
       };
+
+      // Conflict requires *aligned* disagreement — i.e. on the same calendar
+      // day, two providers reported values that differ by more than the
+      // tolerance. Comparing only "latest per provider" causes false positives
+      // when one device hasn't synced today and the other has (normal day-to-
+      // day physiological drift would otherwise trip the alarm).
       type Sample = { provider: string; recordedDate: string; value: number };
-      const groups: Record<string, Map<string, Sample>> = { steps: new Map(), heart_rate: new Map(), sleep: new Map() };
-      for (const r of rows) {
-        for (const m of ["heart_rate", "sleep"] as const) {
-          const field = metricFieldMap[m];
-          const v = (r as any)[field];
+      const conflicts: Array<{ metric: ConflictMetric; samples: Sample[] }> = [];
+      for (const metric of ["heart_rate", "sleep"] as const) {
+        if (prefByMetric.has(metric)) continue;
+        const def = METRIC_DEFS[metric];
+        // date -> provider -> value
+        const byDate = new Map<string, Map<string, number>>();
+        for (const r of rows) {
+          const v = def.accessor(r);
           if (v == null) continue;
-          const prev = groups[m].get(r.source);
-          if (!prev || prev.recordedDate < r.recordedDate) {
-            groups[m].set(r.source, { provider: r.source, recordedDate: r.recordedDate, value: Number(v) });
+          let providerMap = byDate.get(r.recordedDate);
+          if (!providerMap) {
+            providerMap = new Map();
+            byDate.set(r.recordedDate, providerMap);
+          }
+          providerMap.set(r.source, Number(v));
+        }
+        // Find the most recent overlapping day with disagreement above tolerance.
+        const overlappingDates = Array.from(byDate.entries())
+          .filter(([, providers]) => providers.size >= 2)
+          .sort(([a], [b]) => (a < b ? 1 : -1)); // newest first
+        let conflictDate: string | null = null;
+        let conflictProviders: Map<string, number> | null = null;
+        for (const [date, providers] of overlappingDates) {
+          const values = Array.from(providers.values());
+          const spread = Math.max(...values) - Math.min(...values);
+          if (spread > def.tolerance) {
+            conflictDate = date;
+            conflictProviders = providers;
+            break;
           }
         }
+        if (!conflictDate || !conflictProviders) continue;
+        const samples: Sample[] = Array.from(conflictProviders.entries())
+          .map(([provider, value]) => ({ provider, recordedDate: conflictDate!, value }))
+          .sort((a, b) => a.provider.localeCompare(b.provider));
+        conflicts.push({ metric, samples });
       }
-      const conflicts = (["steps", "heart_rate", "sleep"] as const)
-        .filter(m => groups[m].size >= 2 && !prefByMetric.has(m))
-        .map(m => ({
-          metric: m,
-          samples: Array.from(groups[m].values()).sort((a, b) => a.provider.localeCompare(b.provider)),
-        }));
       res.json({ conflicts });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
