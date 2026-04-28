@@ -309,9 +309,11 @@ export default function ConnectionsPage() {
       )}
 
       {/* Settings: per-metric source-of-truth — visible whenever the user
-          has 2+ connected providers, so they can change picks even after the
-          one-time prompt is dismissed. */}
-      {connectedProviders.length >= 2 && (
+          has 2+ connected providers OR has any preference saved. The latter
+          case lets them clear/change a stale pick after disconnecting the
+          previously preferred device, instead of being locked out of the
+          settings UI. */}
+      {(connectedProviders.length >= 2 || preferences.length > 0) && (
         <Card data-testid="card-source-of-truth">
           <CardContent className="p-4 space-y-3">
             <div>

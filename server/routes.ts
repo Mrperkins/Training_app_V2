@@ -9895,9 +9895,21 @@ async function registerWearableAndBillingRoutes(
     rows: T[],
   ): Promise<T[]> {
     if (rows.length === 0) return rows;
-    const prefs = await storage.listMetricPreferences(userId);
+    const [prefs, conns] = await Promise.all([
+      storage.listMetricPreferences(userId),
+      storage.listWearableConnections(userId),
+    ]);
     if (prefs.length === 0) return rows;
-    const prefByMetric = new Map(prefs.map(p => [p.metric, p.provider]));
+    // Ignore preferences whose preferred provider is no longer connected.
+    // Otherwise the user's data would be silently suppressed (no values from
+    // the remaining provider would render) until they reconnected the
+    // disconnected device — a worse UX than just falling back to "show all".
+    const connectedProviders = new Set(
+      conns.filter(c => c.status === "connected").map(c => c.provider),
+    );
+    const activePrefs = prefs.filter(p => connectedProviders.has(p.provider));
+    if (activePrefs.length === 0) return rows;
+    const prefByMetric = new Map(activePrefs.map(p => [p.metric, p.provider]));
     const hrPref = prefByMetric.get("heart_rate");
     const sleepPref = prefByMetric.get("sleep");
     return rows.map(r => ({
