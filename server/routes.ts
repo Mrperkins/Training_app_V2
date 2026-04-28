@@ -40,6 +40,10 @@ import {
   volumeLandmarkTracker,
   carbCyclingScheduler,
   adaptiveCalorieAdjuster,
+  recompTargets,
+  energyAvailability,
+  postpartumNutrition,
+  type LactationStage,
   sleepDebtAdjuster,
   injuryRiskStratifier,
   dupScheduler,
@@ -289,6 +293,21 @@ export async function registerRoutes(
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("[migration] user_profiles.calendar_feed_token FAILED:", msg);
+  }
+
+  // Task #265: extended nutrition engine — recomp / EA / postpartum-lactating
+  try {
+    await db.execute(sql`
+      ALTER TABLE user_profiles
+        ADD COLUMN IF NOT EXISTS nutrition_mode text,
+        ADD COLUMN IF NOT EXISTS fat_free_mass_lb real,
+        ADD COLUMN IF NOT EXISTS training_day_pattern boolean[],
+        ADD COLUMN IF NOT EXISTS lactation_stage text
+    `);
+    console.log("[migration] user_profiles.nutrition_engine_v2: columns ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] user_profiles.nutrition_engine_v2 FAILED:", msg);
   }
 
   if (process.env.NODE_ENV === "development") {
@@ -3847,6 +3866,228 @@ Use evidence-based exercise selection. Include compound movements first, then is
   app.delete("/api/nutrition-logs/:id", isAuthenticated, async (req, res) => {
     await storage.deleteNutritionLog(Number(req.params.id));
     res.json({ success: true });
+  });
+
+  // ─── Task #265: Energy Availability + extended nutrition targets ───
+  // Helper: compute the EA snapshot for any user. Reused by the athlete EA
+  // endpoint, the coach client-detail payload, and the EA-risk badge.
+  async function computeEnergyAvailability(userId: string) {
+    const profile = await storage.getUserProfile(userId);
+    const ffmLb = profile?.fatFreeMassLb ?? null;
+
+    // Use server-local YYYY-MM-DD keys so workout completion dates align
+    // with nutrition logs (which are already stored as local YYYY-MM-DD
+    // strings). UTC bucketing would drift across midnight for athletes in
+    // negative-offset timezones.
+    const localDateKey = (d: Date) => {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return `${y}-${m}-${day}`;
+    };
+    const today = new Date();
+    const days: { date: string; intakeKcal: number; exerciseKcal: number }[] = [];
+    const dayMap = new Map<string, { intake: number; exercise: number }>();
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(today);
+      d.setDate(d.getDate() - i);
+      dayMap.set(localDateKey(d), { intake: 0, exercise: 0 });
+    }
+
+    const allLogs = await storage.getAllNutritionLogs(userId);
+    for (const l of allLogs) {
+      if (!l.logDate) continue;
+      const slot = dayMap.get(l.logDate);
+      if (slot) slot.intake += l.calories || 0;
+    }
+
+    // Exercise expenditure ≈ duration_min × KCAL_PER_MIN_RESISTANCE (6).
+    const KCAL_PER_MIN_RESISTANCE = 6;
+    const workouts = await storage.getAllWorkoutLogs(userId);
+    for (const w of workouts) {
+      if (!w.completedAt) continue;
+      const slot = dayMap.get(localDateKey(new Date(w.completedAt)));
+      if (slot) slot.exercise += (w.duration ?? 0) * KCAL_PER_MIN_RESISTANCE;
+    }
+
+    Array.from(dayMap.entries()).forEach(([date, v]) => {
+      days.push({ date, intakeKcal: v.intake, exerciseKcal: v.exercise });
+    });
+
+    return energyAvailability({
+      days,
+      fatFreeMassLb: ffmLb ?? 0,
+    });
+  }
+
+  app.get("/api/nutrition/energy-availability", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const result = await computeEnergyAvailability(userId);
+      res.json(result);
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to compute EA" });
+    }
+  });
+
+  // Returns the full nutrition-target payload — branches on the user's
+  // nutritionMode (standard | recomp | postpartum_lactating). Read-only;
+  // does NOT overwrite the persisted recommended* columns set during
+  // onboarding/goal-projection.
+  app.get("/api/nutrition/targets", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const profile = await storage.getUserProfile(userId);
+      if (!profile) return res.json({ mode: "standard", configured: false });
+
+      const mode = (profile.nutritionMode as "standard" | "recomp" | "postpartum_lactating" | null) || "standard";
+      const trainingDayPattern: boolean[] = Array.isArray(profile.trainingDayPattern) && profile.trainingDayPattern.length === 7
+        ? profile.trainingDayPattern as boolean[]
+        : [true, true, true, true, false, true, false];
+
+      // Need TDEE inputs from profile to recompute pathway-specific targets.
+      const haveBasics = profile.currentWeightLb && profile.heightInches && profile.age && profile.sex;
+      let tdee: number | null = null;
+      if (haveBasics) {
+        const ACTIVITY_LEVELS = [
+          "sedentary",
+          "lightly_active",
+          "moderately_active",
+          "very_active",
+          "extremely_active",
+        ] as const;
+        type ActivityLevel = typeof ACTIVITY_LEVELS[number];
+        const rawActivity = profile.activityLevel ?? "";
+        const activityLevel: ActivityLevel = (ACTIVITY_LEVELS as readonly string[]).includes(rawActivity)
+          ? (rawActivity as ActivityLevel)
+          : "moderately_active";
+        const tdeeResult = calculateTDEE({
+          weightKg: profile.currentWeightLb! * 0.453592,
+          heightCm: profile.heightInches! * 2.54,
+          age: profile.age!,
+          sex: profile.sex as "male" | "female",
+          activityLevel,
+          sessionDurationMin: 60,
+        });
+        tdee = tdeeResult.tdee;
+      }
+
+      const baseStandard = {
+        calories: profile.recommendedCalories ?? null,
+        proteinG: profile.recommendedProteinG ?? null,
+        carbsG: profile.recommendedCarbsG ?? null,
+        fatG: profile.recommendedFatG ?? null,
+      };
+
+      if (mode === "recomp") {
+        if (tdee && profile.currentWeightLb) {
+          const result = recompTargets({
+            tdee,
+            weightKg: profile.currentWeightLb * 0.453592,
+            trainingDayPattern,
+          });
+          return res.json({
+            mode,
+            configured: true,
+            trainingDayPattern,
+            standard: baseStandard,
+            recomp: result,
+          });
+        }
+        // Mode is coach-configured but profile is missing inputs needed
+        // to compute recomp targets — preserve the selected mode and
+        // surface the reason rather than collapsing to "standard".
+        return res.json({
+          mode,
+          configured: false,
+          reason: "Add age, sex, height, and weight to compute recomp targets.",
+          trainingDayPattern,
+          standard: baseStandard,
+        });
+      }
+
+      if (mode === "postpartum_lactating") {
+        const stage = (profile.lactationStage as LactationStage | null) || "exclusive";
+        // Postpartum/lactating macros are calibrated for female physiology
+        // (Mifflin-St Jeor uses a -161 constant). Surface a clear advisory
+        // rather than silently computing male-baseline targets.
+        if (profile.sex && profile.sex !== "female") {
+          return res.json({
+            mode,
+            configured: false,
+            reason: "Postpartum/Lactating mode is calibrated for female physiology. Confirm the athlete's profile or switch to a different mode.",
+            lactationStage: stage,
+            standard: baseStandard,
+          });
+        }
+        if (haveBasics) {
+          const result = postpartumNutrition({
+            weightKg: profile.currentWeightLb! * 0.453592,
+            heightCm: profile.heightInches! * 2.54,
+            age: profile.age!,
+            lactationStage: stage,
+          });
+          return res.json({
+            mode,
+            configured: true,
+            lactationStage: stage,
+            standard: baseStandard,
+            postpartum: result,
+          });
+        }
+        return res.json({
+          mode,
+          configured: false,
+          reason: "Add age, sex, height, and weight to compute postpartum targets.",
+          lactationStage: stage,
+          standard: baseStandard,
+        });
+      }
+
+      return res.json({
+        mode: "standard",
+        configured: !!profile.recommendedCalories,
+        trainingDayPattern,
+        standard: baseStandard,
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to compute targets" });
+    }
+  });
+
+  // Coach updates the nutrition mode + supporting fields on a client profile.
+  // FFM is required for EA tracking; trainingDayPattern feeds carb cycling;
+  // lactationStage drives postpartum macros. All fields optional individually
+  // so coaches can incrementally configure.
+  app.patch("/api/coach/clients/:clientId/nutrition-mode", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const clientId = String(req.params.clientId);
+      const me = await storage.getUserProfile(userId);
+      if (me?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const rel = await storage.getCoachClient(userId, clientId);
+      if (!rel) return res.status(403).json({ message: "Client not in your roster" });
+
+      const schema = z.object({
+        nutritionMode: z.enum(["standard", "recomp", "postpartum_lactating"]).optional(),
+        fatFreeMassLb: z.number().min(40).max(400).nullable().optional(),
+        trainingDayPattern: z.array(z.boolean()).length(7).optional(),
+        lactationStage: z.enum(["exclusive", "partial", "weaning"]).nullable().optional(),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+
+      const existing = await storage.getUserProfile(clientId);
+      if (!existing) return res.status(404).json({ message: "Client profile not found" });
+
+      const updated = await storage.upsertUserProfile({
+        ...existing,
+        ...parsed.data,
+      });
+      res.json(updated);
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to update nutrition mode" });
+    }
   });
 
   // ─── Photo-based meal logging via Claude Vision ───
@@ -7746,6 +7987,13 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
             recordedAt: latestCheckInForAdapt.recordedAt ? new Date(latestCheckInForAdapt.recordedAt).toISOString() : null,
           }
         : null;
+
+      // Task #265: EA snapshot for coach triage. Wrapped in a try so a bad
+      // EA calc (e.g. corrupt log dates) never breaks the whole client view.
+      let energyAvailabilitySnapshot: Awaited<ReturnType<typeof computeEnergyAvailability>> | null = null;
+      try { energyAvailabilitySnapshot = await computeEnergyAvailability(clientId); }
+      catch (eaErr: any) { console.warn(`[coach-client-detail] EA calc failed for ${clientId}:`, eaErr?.message); }
+
       res.json({
         rel,
         profile,
@@ -7753,6 +8001,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         avatarUrl,
         pathway,
         latestAdaptation,
+        energyAvailability: energyAvailabilitySnapshot,
         recentWorkouts,
         recentSetLogs,
         recentCheckIns,

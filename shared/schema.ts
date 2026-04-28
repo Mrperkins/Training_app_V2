@@ -239,6 +239,16 @@ export const userProfiles = pgTable("user_profiles", {
   startingWeightLb: real("starting_weight_lb"),       // Day-0 snapshot (never overwritten)
   startingBodyFatPercent: real("starting_body_fat_percent"),
   startingLeanMassLb: real("starting_lean_mass_lb"),
+  // Task #265 — extended nutrition engine
+  // nutritionMode: standard | recomp | postpartum_lactating (null = standard)
+  nutritionMode: text("nutrition_mode"),
+  // Coach-entered fat-free mass (lb). Used for Energy Availability calc.
+  fatFreeMassLb: real("fat_free_mass_lb"),
+  // Per-weekday training-day flags (Mon..Sun) feeding the carb-cycling scheduler.
+  // 7-element bool array; null falls back to a 4-on / 3-off default.
+  trainingDayPattern: boolean("training_day_pattern").array(),
+  // Lactation stage for postpartum/lactating mode: exclusive | partial | weaning | null
+  lactationStage: text("lactation_stage"),
   recommendedCalories: integer("recommended_calories"),
   recommendedProteinG: integer("recommended_protein_g"),
   recommendedCarbsG: integer("recommended_carbs_g"),

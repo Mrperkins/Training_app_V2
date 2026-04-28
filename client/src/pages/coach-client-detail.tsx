@@ -12,7 +12,7 @@ import {
   ArrowLeft, Dumbbell, Moon, Flame, Heart, BarChart2, Users,
   Plus, Trash2, ClipboardList, CheckCircle2, Check, X, Brain, Sparkles,
   TrendingUp, TrendingDown, Minus, AlertTriangle, Lightbulb, Link2,
-  ChevronDown, ChevronUp, Trophy, Calendar, type LucideIcon
+  ChevronDown, ChevronUp, Trophy, Calendar, Pencil, type LucideIcon
 } from "lucide-react";
 import { C, Dots, Label, Num, tint } from "@/lib/volt";
 import type { Program } from "@shared/schema";
@@ -143,11 +143,22 @@ interface ClientDetail {
   profile: {
     name?: string; age?: number; sex?: string; currentWeightLb?: number;
     goalType?: string; recommendedCalories?: number; role?: string;
+    nutritionMode?: string | null; fatFreeMassLb?: number | null;
+    trainingDayPattern?: boolean[] | null; lactationStage?: string | null;
   } | null;
   displayName: string | null;
   avatarUrl: string | null;
   pathway: PathwayKey | null;
   latestAdaptation: { type: string; reason: string; recordedAt: string | null } | null;
+  energyAvailability: {
+    ea: number | null;
+    tier: "optimal" | "reduced" | "low_clinical" | "insufficient_data";
+    daysCounted: number;
+    fatFreeMassKg: number;
+    avgIntakeKcal: number;
+    avgExerciseKcal: number;
+    recommendation: string;
+  } | null;
   recentWorkouts: Array<{ id: number; completedAt: string | null; duration: number | null; notes: string | null }>;
   recentSetLogs: WorkoutSetGroup[];
   recentCheckIns: Array<{ id: number; recordedAt: string | null; sleepHours: number | null; mood: number | null; stressLevel: number | null; sorenessLevel: number | null; energy: number | null }>;
@@ -707,6 +718,12 @@ export default function CoachClientDetail() {
   const [tmCarbs, setTmCarbs] = useState("");
   const [tmFat, setTmFat] = useState("");
   const [tmMealType, setTmMealType] = useState("Lunch");
+  // Task #265: nutrition mode dialog state
+  const [nutritionModeOpen, setNutritionModeOpen] = useState(false);
+  const [nmMode, setNmMode] = useState<"standard" | "recomp" | "postpartum_lactating">("standard");
+  const [nmFfm, setNmFfm] = useState("");
+  const [nmStage, setNmStage] = useState<"exclusive" | "partial" | "weaning">("exclusive");
+  const [nmPattern, setNmPattern] = useState<boolean[]>([true, true, true, true, false, true, false]);
   const [activeTab, setActiveTab] = useState<"plan" | "biometrics" | "auto-progression">("plan");
   const [showCheckinDialog, setShowCheckinDialog] = useState(false);
   const [checkinNote, setCheckinNote] = useState("");
@@ -905,6 +922,40 @@ export default function CoachClientDetail() {
     onError: (e: Error) => toast({ title: e.message, variant: "destructive" }),
   });
 
+  // Task #265: nutrition-mode update mutation
+  const updateNutritionModeMutation = useMutation({
+    mutationFn: async () => {
+      if (!clientId) throw new Error("No client");
+      const body: Record<string, unknown> = {
+        nutritionMode: nmMode,
+        trainingDayPattern: nmPattern,
+      };
+      const ffmNum = nmFfm ? parseFloat(nmFfm) : NaN;
+      if (Number.isFinite(ffmNum) && ffmNum > 0) body.fatFreeMassLb = ffmNum;
+      else if (nmFfm === "") body.fatFreeMassLb = null;
+      if (nmMode === "postpartum_lactating") body.lactationStage = nmStage;
+      const res = await apiRequest("PATCH", `/api/coach/clients/${clientId}/nutrition-mode`, body);
+      if (!res.ok) throw new Error(await res.text());
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/clients", clientId] });
+      toast({ title: "Nutrition mode updated" });
+      setNutritionModeOpen(false);
+    },
+    onError: (e: Error) => toast({ title: e.message, variant: "destructive" }),
+  });
+
+  function openNutritionModeDialog() {
+    const p = data?.profile;
+    setNmMode((p?.nutritionMode as "standard" | "recomp" | "postpartum_lactating" | null) ?? "standard");
+    setNmFfm(p?.fatFreeMassLb != null ? String(p.fatFreeMassLb) : "");
+    setNmStage((p?.lactationStage as "exclusive" | "partial" | "weaning" | null) ?? "exclusive");
+    setNmPattern(Array.isArray(p?.trainingDayPattern) && p!.trainingDayPattern!.length === 7
+      ? (p!.trainingDayPattern as boolean[])
+      : [true, true, true, true, false, true, false]);
+    setNutritionModeOpen(true);
+  }
+
   const updateCustomExercise = (i: number, field: keyof CustomExercise, value: string | number) => {
     setCustomExercises(prev => prev.map((ex, idx) => idx === i ? { ...ex, [field]: value } : ex));
   };
@@ -929,7 +980,10 @@ export default function CoachClientDetail() {
     );
   }
 
-  const { profile, displayName, avatarUrl, pathway, latestAdaptation, recentWorkouts, recentSetLogs, recentCheckIns, recentBodyComp, recentNutrition, activeProgram, stats } = data;
+  const { profile, displayName, avatarUrl, pathway, latestAdaptation, recentWorkouts, recentSetLogs, recentCheckIns, recentBodyComp, recentNutrition, activeProgram, stats, energyAvailability } = data;
+  const eaTier = energyAvailability?.tier;
+  const eaRiskColor = eaTier === "low_clinical" ? C.crimson : eaTier === "reduced" ? C.amber : C.t4;
+  const eaRiskLabel = eaTier === "low_clinical" ? "EA RISK" : eaTier === "reduced" ? "EA WATCH" : null;
 
   const totalCaloriesToday = recentNutrition
     .filter(n => n.logDate === new Date().toISOString().split("T")[0])
@@ -968,6 +1022,18 @@ export default function CoachClientDetail() {
               style={{ fontSize: 10 }}
             >
               <span data-testid="badge-client-pathway">{PATHWAYS[pathway].label}</span>
+            </Pill>
+          )}
+          {eaRiskLabel && (
+            <Pill
+              color={eaRiskColor}
+              bg={`${eaRiskColor}1F`}
+              style={{ fontSize: 10 }}
+            >
+              <AlertTriangle className="h-3 w-3" strokeWidth={1.8} />
+              <span data-testid="badge-client-ea-risk">
+                {eaRiskLabel}{energyAvailability?.ea != null ? ` · ${energyAvailability.ea}` : ""}
+              </span>
             </Pill>
           )}
           {activeProgram?.programName && (
@@ -1369,6 +1435,66 @@ export default function CoachClientDetail() {
         </div>
       )}
 
+      {/* Task #265: Nutrition mode + EA snapshot card */}
+      <div>
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)]">Nutrition Pathway</h3>
+          <GhostBtn style={{ padding: "6px 10px", fontSize: 11 }} onClick={openNutritionModeDialog} data-testid="button-edit-nutrition-mode">
+            <Pencil className="h-3 w-3" strokeWidth={1.6} />Configure
+          </GhostBtn>
+        </div>
+        <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }} data-testid="card-nutrition-mode">
+          <div className="p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-[10px] uppercase tracking-widest text-[var(--t4)]">Mode</p>
+                <p className="text-sm font-bold" data-testid="text-nutrition-mode">
+                  {profile?.nutritionMode === "recomp" ? "Body Recomposition"
+                    : profile?.nutritionMode === "postpartum_lactating" ? "Postpartum / Lactating"
+                    : "Standard"}
+                </p>
+                {profile?.nutritionMode === "postpartum_lactating" && profile?.lactationStage && (
+                  <p className="text-[10px] text-[var(--t4)] capitalize" data-testid="text-lactation-stage">{profile.lactationStage}</p>
+                )}
+              </div>
+              <div className="text-right">
+                <p className="text-[10px] uppercase tracking-widest text-[var(--t4)]">Fat-Free Mass</p>
+                <p className="text-sm font-bold tabular-nums" data-testid="text-ffm">
+                  {profile?.fatFreeMassLb ? `${profile.fatFreeMassLb} lb` : "Not set"}
+                </p>
+              </div>
+            </div>
+            {energyAvailability && (
+              <div className="border-t pt-3" style={{ borderColor: C.seam }}>
+                <div className="flex items-center justify-between mb-1">
+                  <p className="text-[10px] uppercase tracking-widest text-[var(--t4)]">Energy Availability (7-day)</p>
+                  <span
+                    className="text-[10px] font-bold uppercase"
+                    style={{ color: eaTier === "low_clinical" ? C.crimson : eaTier === "reduced" ? C.amber : eaTier === "optimal" ? C.emerald : C.t4 }}
+                    data-testid="text-ea-tier"
+                  >
+                    {eaTier === "low_clinical" ? "Low EA" : eaTier === "reduced" ? "Reduced" : eaTier === "optimal" ? "Optimal" : "Insufficient data"}
+                  </span>
+                </div>
+                <div className="flex items-baseline gap-2">
+                  <span
+                    className="text-2xl font-black tabular-nums"
+                    style={{ color: eaTier === "low_clinical" ? C.crimson : eaTier === "reduced" ? C.amber : eaTier === "optimal" ? C.emerald : C.t4 }}
+                    data-testid="text-ea-number"
+                  >
+                    {energyAvailability.ea != null ? energyAvailability.ea.toFixed(1) : "—"}
+                  </span>
+                  <span className="text-[10px] text-[var(--t4)]">kcal / kg FFM / day</span>
+                </div>
+                <p className="text-[10px] text-[var(--t4)] mt-1 leading-snug" data-testid="text-ea-coach-note">
+                  {energyAvailability.recommendation}
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
       <div>
         <div className="flex items-center justify-between mb-3">
           <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)]">Recent Nutrition</h3>
@@ -1712,6 +1838,92 @@ export default function CoachClientDetail() {
               disabled={!tmName || !tmCalories || trainerLogMealMutation.isPending}
               data-testid="button-trainer-meal-submit"
             >Log meal</VoltBtn>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Task #265: Nutrition Mode Dialog */}
+      <Dialog open={nutritionModeOpen} onOpenChange={setNutritionModeOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader><DialogTitle>Nutrition pathway · {displayName}</DialogTitle></DialogHeader>
+          <div className="space-y-3">
+            <div>
+              <FormLabel htmlFor="nm-mode">Mode</FormLabel>
+              <select
+                id="nm-mode"
+                value={nmMode}
+                onChange={(e) => setNmMode(e.target.value as "standard" | "recomp" | "postpartum_lactating")}
+                className="w-full rounded-md border bg-[var(--ink)] px-3 py-2 text-sm"
+                data-testid="select-nutrition-mode"
+              >
+                <option value="standard">Standard (default)</option>
+                <option value="recomp">Body Recomposition (carb cycling)</option>
+                <option value="postpartum_lactating">Postpartum / Lactating</option>
+              </select>
+            </div>
+            <div>
+              <FormLabel htmlFor="nm-ffm">Fat-Free Mass (lb)</FormLabel>
+              <Input
+                id="nm-ffm"
+                type="number"
+                step="0.1"
+                value={nmFfm}
+                onChange={(e) => setNmFfm(e.target.value)}
+                placeholder="Required for EA calculation"
+                data-testid="input-ffm"
+              />
+              <p className="text-[10px] text-[var(--t4)] mt-1">Used to compute Energy Availability (kcal/kg FFM/day).</p>
+            </div>
+            {nmMode === "recomp" && (
+              <div>
+                <FormLabel>Training day pattern</FormLabel>
+                <div className="flex gap-1 mt-1">
+                  {["M","T","W","T","F","S","S"].map((label, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() => setNmPattern(prev => prev.map((v, idx) => idx === i ? !v : v))}
+                      className="flex-1 py-2 text-[11px] font-bold rounded-md border transition-colors"
+                      style={{
+                        background: nmPattern[i] ? `${C.volt}33` : C.ink3,
+                        borderColor: nmPattern[i] ? C.volt : C.seam,
+                        color: nmPattern[i] ? C.volt : C.t4,
+                      }}
+                      data-testid={`button-training-day-${i}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[10px] text-[var(--t4)] mt-1">Training days: +40% carbs · Rest days: -40% carbs (energy balanced).</p>
+              </div>
+            )}
+            {nmMode === "postpartum_lactating" && (
+              <div>
+                <FormLabel htmlFor="nm-stage">Lactation stage</FormLabel>
+                <select
+                  id="nm-stage"
+                  value={nmStage}
+                  onChange={(e) => setNmStage(e.target.value as "exclusive" | "partial" | "weaning")}
+                  className="w-full rounded-md border bg-[var(--ink)] px-3 py-2 text-sm"
+                  data-testid="select-lactation-stage"
+                >
+                  <option value="exclusive">Exclusive (+500 kcal)</option>
+                  <option value="partial">Partial (+330 kcal)</option>
+                  <option value="weaning">Weaning (no add)</option>
+                </select>
+              </div>
+            )}
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <GhostBtn onClick={() => setNutritionModeOpen(false)}>Cancel</GhostBtn>
+            <VoltBtn
+              onClick={() => updateNutritionModeMutation.mutate()}
+              disabled={updateNutritionModeMutation.isPending}
+              data-testid="button-save-nutrition-mode"
+            >
+              {updateNutritionModeMutation.isPending ? "Saving..." : "Save"}
+            </VoltBtn>
           </div>
         </DialogContent>
       </Dialog>

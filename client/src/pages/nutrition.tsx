@@ -12,7 +12,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import {
   Camera, Plus, Trash2, Pencil, ChevronLeft, ChevronRight, Cpu, Check, Leaf,
-  Pill, ShieldCheck, Sparkles, ChevronDown, ChevronUp,
+  Pill, ShieldCheck, Sparkles, ChevronDown, ChevronUp, Activity, AlertTriangle, Baby,
 } from "lucide-react";
 import type { UserSupplement } from "@shared/schema";
 
@@ -35,6 +35,53 @@ interface UserProfile {
   recommendedProteinG: number | null;
   recommendedCarbsG: number | null;
   recommendedFatG: number | null;
+}
+
+type EATier = "optimal" | "reduced" | "low_clinical" | "insufficient_data";
+
+interface EAResponse {
+  ea: number | null;
+  tier: EATier;
+  daysCounted: number;
+  fatFreeMassKg: number;
+  avgIntakeKcal: number;
+  avgExerciseKcal: number;
+  recommendation: string;
+}
+
+interface RecompCycle {
+  baseCalories: number;
+  proteinG: number;
+  trainingDayCalories: number;
+  restDayCalories: number;
+  trainingDayCarbsG: number;
+  restDayCarbsG: number;
+  trainingDayFatG: number;
+  restDayFatG: number;
+  rationale: string;
+  weekPlan: { dayIndex: number; isTrainingDay: boolean; calories: number; carbsG: number; fatG: number; proteinG: number }[];
+}
+
+interface PostpartumPlan {
+  bmr: number;
+  floorCalories: number;
+  calories: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+  lactationKcalAdd: number;
+  notes: string;
+}
+
+interface NutritionTargets {
+  mode: "standard" | "recomp" | "postpartum_lactating";
+  configured: boolean;
+  reason?: string;
+  trainingDayPattern?: boolean[];
+  lactationStage?: "exclusive" | "partial" | "weaning";
+  standard?: { calories: number | null; proteinG: number | null; carbsG: number | null; fatG: number | null };
+  recomp?: RecompCycle;
+  postpartum?: PostpartumPlan;
 }
 
 interface QuickAddItem {
@@ -79,6 +126,160 @@ function fileToBase64(file: File): Promise<{ base64: string; mediaType: string }
     reader.onerror = reject;
     reader.readAsDataURL(file);
   });
+}
+
+function eaTierColor(t: EATier): string {
+  if (t === "optimal") return "hsl(142,76%,45%)";
+  if (t === "reduced") return "hsl(38,92%,55%)";
+  if (t === "low_clinical") return "hsl(0,84%,60%)";
+  return "hsl(220,9%,55%)";
+}
+function eaTierLabel(t: EATier): string {
+  if (t === "optimal") return "Optimal";
+  if (t === "reduced") return "Reduced";
+  if (t === "low_clinical") return "Low EA";
+  return "Insufficient data";
+}
+
+function EAGauge({ data }: { data: EAResponse }) {
+  const ea = data.ea ?? 0;
+  // Gauge shows 10 → 60 kcal/kg FFM/day. Tier bands: <30 red, 30-45 amber, ≥45 green.
+  const min = 10, max = 60;
+  const pct = data.ea == null ? 0 : Math.max(0, Math.min(100, ((ea - min) / (max - min)) * 100));
+  const color = eaTierColor(data.tier);
+  return (
+    <div className="rounded-xl border bg-card p-4" data-testid="card-ea-gauge">
+      <div className="mb-2 flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <Activity className="h-4 w-4" style={{ color }} />
+          <span className="text-sm font-semibold">Energy Availability</span>
+          <Badge variant="outline" className="text-[9px]" data-testid="badge-ea-tier" style={{ borderColor: `${color}66`, color }}>
+            {eaTierLabel(data.tier)}
+          </Badge>
+        </div>
+        <span className="text-[10px] text-muted-foreground">7-day avg</span>
+      </div>
+      <div className="mb-2 flex items-baseline gap-2">
+        <span className="font-bebas text-4xl leading-none" style={{ color }} data-testid="text-ea-value">
+          {data.ea == null ? "—" : data.ea.toFixed(1)}
+        </span>
+        <span className="text-[11px] text-muted-foreground">kcal / kg FFM / day</span>
+      </div>
+      {/* Tier band track with marker */}
+      <div className="relative h-2 w-full overflow-hidden rounded-full bg-muted/40">
+        <div className="absolute inset-y-0 left-0" style={{ width: `${((30 - min) / (max - min)) * 100}%`, backgroundColor: "hsl(0,84%,60%)", opacity: 0.25 }} />
+        <div className="absolute inset-y-0" style={{ left: `${((30 - min) / (max - min)) * 100}%`, width: `${((45 - 30) / (max - min)) * 100}%`, backgroundColor: "hsl(38,92%,55%)", opacity: 0.25 }} />
+        <div className="absolute inset-y-0" style={{ left: `${((45 - min) / (max - min)) * 100}%`, right: 0, backgroundColor: "hsl(142,76%,45%)", opacity: 0.25 }} />
+        {data.ea != null && (
+          <div className="absolute top-0 h-full w-1 rounded-full" style={{ left: `calc(${pct}% - 2px)`, backgroundColor: color }} data-testid="marker-ea" />
+        )}
+      </div>
+      <div className="mt-1 flex justify-between text-[9px] text-muted-foreground">
+        <span>{min}</span><span>30</span><span>45</span><span>{max}</span>
+      </div>
+      <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground" data-testid="text-ea-recommendation">
+        {data.recommendation}
+      </p>
+      {data.ea != null && (
+        <div className="mt-2 grid grid-cols-3 gap-2 text-center text-[10px] text-muted-foreground">
+          <div data-testid="text-ea-intake"><span className="font-semibold text-foreground">{data.avgIntakeKcal}</span> intake</div>
+          <div data-testid="text-ea-exercise"><span className="font-semibold text-foreground">{data.avgExerciseKcal}</span> exercise</div>
+          <div data-testid="text-ea-ffm"><span className="font-semibold text-foreground">{data.fatFreeMassKg}</span> kg FFM</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LowEABanner({ recommendation }: { recommendation: string }) {
+  return (
+    <div className="flex items-start gap-3 rounded-xl border border-[hsl(0,84%,60%)]/40 bg-[hsl(0,84%,60%)]/10 p-3" data-testid="banner-low-ea">
+      <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0 text-[hsl(0,84%,60%)]" />
+      <div>
+        <div className="text-sm font-semibold text-[hsl(0,84%,60%)]">Clinical Low Energy Availability</div>
+        <p className="mt-1 text-xs leading-relaxed text-foreground/85">{recommendation}</p>
+        <p className="mt-1 text-[11px] text-muted-foreground">
+          RED-S risk: chronic LEA can suppress sex hormones, bone mineral density, immune function, and training adaptation. Speak with your coach before further restriction.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+function RecompCycleCard({ data }: { data: RecompCycle }) {
+  return (
+    <div className="rounded-xl border bg-card p-4" data-testid="card-recomp-cycle">
+      <div className="mb-2 flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <Activity className="h-4 w-4 text-[hsl(73,100%,50%)]" />
+          <span className="text-sm font-semibold">Recomp Carb Cycling</span>
+        </div>
+        <Badge variant="outline" className="border-[hsl(73,100%,50%)]/40 text-[9px] text-[hsl(73,100%,50%)]">
+          {data.baseCalories} kcal base
+        </Badge>
+      </div>
+      <div className="mb-3 grid grid-cols-2 gap-2">
+        <div className="rounded-lg border border-[hsl(73,100%,50%)]/30 bg-[hsl(73,100%,50%)]/5 p-3" data-testid="card-train-day">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-[hsl(73,100%,50%)]">Training day</div>
+          <div className="mt-1 font-bebas text-2xl leading-none">{data.trainingDayCalories}<span className="ml-1 text-[10px] text-muted-foreground">kcal</span></div>
+          <div className="mt-1 text-[11px] text-muted-foreground">
+            {data.proteinG}p · <span className="text-foreground">{data.trainingDayCarbsG}c</span> · {data.trainingDayFatG}f
+          </div>
+        </div>
+        <div className="rounded-lg border bg-muted/20 p-3" data-testid="card-rest-day">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Rest day</div>
+          <div className="mt-1 font-bebas text-2xl leading-none">{data.restDayCalories}<span className="ml-1 text-[10px] text-muted-foreground">kcal</span></div>
+          <div className="mt-1 text-[11px] text-muted-foreground">
+            {data.proteinG}p · <span className="text-foreground">{data.restDayCarbsG}c</span> · {data.restDayFatG}f
+          </div>
+        </div>
+      </div>
+      <div className="mb-2 flex items-center gap-1">
+        {data.weekPlan.map((d, i) => (
+          <div
+            key={i}
+            className={`flex-1 rounded text-center py-1 text-[10px] font-medium ${d.isTrainingDay ? "bg-[hsl(73,100%,50%)]/20 text-foreground" : "bg-muted/30 text-muted-foreground"}`}
+            data-testid={`day-${i}`}
+            title={`${DAY_NAMES[i]}: ${d.calories} kcal · ${d.carbsG}c`}
+          >
+            {DAY_NAMES[i]}
+          </div>
+        ))}
+      </div>
+      <p className="text-[11px] leading-relaxed text-muted-foreground">{data.rationale}</p>
+    </div>
+  );
+}
+
+function PostpartumCard({ data, stage }: { data: PostpartumPlan; stage?: string }) {
+  return (
+    <div className="rounded-xl border border-[hsl(330,75%,65%)]/40 bg-[hsl(330,75%,65%)]/5 p-4" data-testid="card-postpartum">
+      <div className="mb-2 flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <Baby className="h-4 w-4 text-[hsl(330,75%,65%)]" />
+          <span className="text-sm font-semibold">Postpartum / Lactating Mode</span>
+        </div>
+        <Badge variant="outline" className="border-[hsl(330,75%,65%)]/40 text-[9px] capitalize text-[hsl(330,75%,65%)]" data-testid="badge-lactation-stage">
+          {stage ?? "exclusive"}
+        </Badge>
+      </div>
+      <div className="mb-2 grid grid-cols-2 gap-2">
+        <div className="rounded-lg border bg-card/50 p-3">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Daily target</div>
+          <div className="mt-1 font-bebas text-2xl leading-none" data-testid="text-pp-calories">{data.calories}<span className="ml-1 text-[10px] text-muted-foreground">kcal</span></div>
+          <div className="mt-1 text-[11px] text-muted-foreground">{data.proteinG}p · {data.carbsG}c · {data.fatG}f</div>
+        </div>
+        <div className="rounded-lg border border-[hsl(0,84%,60%)]/40 bg-[hsl(0,84%,60%)]/5 p-3">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-[hsl(0,84%,60%)]">Floor — do not go below</div>
+          <div className="mt-1 font-bebas text-2xl leading-none text-[hsl(0,84%,60%)]" data-testid="text-pp-floor">{data.floorCalories}<span className="ml-1 text-[10px] text-muted-foreground">kcal</span></div>
+          <div className="mt-1 text-[11px] text-muted-foreground">+{data.lactationKcalAdd} lactation</div>
+        </div>
+      </div>
+      <p className="text-[11px] leading-relaxed text-muted-foreground" data-testid="text-pp-notes">{data.notes}</p>
+    </div>
+  );
 }
 
 function MacroRing({ label, cur, target, color, testId }: {
@@ -137,6 +338,8 @@ export default function NutritionPage() {
   const { data: quickAdd } = useQuery<{ bucket: string; items: QuickAddItem[] }>({
     queryKey: ["/api/nutrition/quick-add"],
   });
+  const { data: targets } = useQuery<NutritionTargets>({ queryKey: ["/api/nutrition/targets"] });
+  const { data: ea } = useQuery<EAResponse>({ queryKey: ["/api/nutrition/energy-availability"] });
   const { data: supplements, isLoading: suppLoading } = useQuery<SupplementWithStatus[]>({
     queryKey: ["/api/supplements"],
   });
@@ -292,10 +495,33 @@ export default function NutritionPage() {
     }),
     { cal: 0, p: 0, c: 0, f: 0 },
   );
-  const targetCal = profile?.recommendedCalories ?? 2000;
-  const targetP = profile?.recommendedProteinG ?? 165;
-  const targetC = profile?.recommendedCarbsG ?? 250;
-  const targetF = profile?.recommendedFatG ?? 75;
+  // Compute display targets — in recomp mode, macros & calories are pulled
+  // from the active day type (today). In postpartum mode, we use the
+  // postpartum daily target. Otherwise fall back to the persisted onboarding
+  // recommendations from the profile.
+  let targetCal = profile?.recommendedCalories ?? 2000;
+  let targetP   = profile?.recommendedProteinG ?? 165;
+  let targetC   = profile?.recommendedCarbsG ?? 250;
+  let targetF   = profile?.recommendedFatG ?? 75;
+  let dayTypeLabel: string | null = null;
+  if (targets?.mode === "recomp" && targets.recomp) {
+    // Map JS getDay() (Sun=0..Sat=6) to our Mon=0..Sun=6 array index.
+    const today = new Date(selectedDate + "T00:00:00").getDay();
+    const idx = (today + 6) % 7;
+    const dayPlan = targets.recomp.weekPlan[idx];
+    if (dayPlan) {
+      targetCal = dayPlan.calories;
+      targetP = dayPlan.proteinG;
+      targetC = dayPlan.carbsG;
+      targetF = dayPlan.fatG;
+      dayTypeLabel = dayPlan.isTrainingDay ? "Training day" : "Rest day";
+    }
+  } else if (targets?.mode === "postpartum_lactating" && targets.postpartum) {
+    targetCal = targets.postpartum.calories;
+    targetP = targets.postpartum.proteinG;
+    targetC = targets.postpartum.carbsG;
+    targetF = targets.postpartum.fatG;
+  }
 
   const grouped: Record<string, NutritionLog[]> = {};
   for (const meal of MEAL_ORDER) {
@@ -336,13 +562,48 @@ export default function NutritionPage() {
       </div>
       <div className="rounded-xl border bg-card p-3">
         <div className="mb-1 flex items-baseline justify-between">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Calories</span>
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Calories</span>
+            {dayTypeLabel && (
+              <Badge variant="outline" className="border-[hsl(73,100%,50%)]/40 text-[9px] text-[hsl(73,100%,50%)]" data-testid="badge-day-type">
+                {dayTypeLabel}
+              </Badge>
+            )}
+          </div>
           <span className="text-xs text-muted-foreground" data-testid="text-calorie-summary">{Math.round(totals.cal)} / {targetCal}</span>
         </div>
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted/40">
           <div className="h-full rounded-full bg-[hsl(73,100%,50%)]" style={{ width: `${Math.min(100, (totals.cal / targetCal) * 100)}%` }} />
         </div>
       </div>
+
+      {/* Task #265: LEA banner — surfaces above the fold when a coach review is needed */}
+      {ea?.tier === "low_clinical" && <LowEABanner recommendation={ea.recommendation} />}
+
+      {/* Task #265: pathway-specific target cards */}
+      {targets?.mode === "recomp" && targets.recomp && <RecompCycleCard data={targets.recomp} />}
+      {targets?.mode === "postpartum_lactating" && targets.postpartum && (
+        <PostpartumCard data={targets.postpartum} stage={targets.lactationStage} />
+      )}
+      {/* Task #265: surface configuration gaps so athletes know why pathway targets are missing */}
+      {targets && targets.mode !== "standard" && targets.configured === false && targets.reason && (
+        <div
+          className="flex items-start gap-3 rounded-2xl border bg-card p-4"
+          style={{ borderColor: "hsl(45 100% 50% / 0.4)" }}
+          data-testid="banner-targets-not-configured"
+        >
+          <AlertTriangle className="h-5 w-5 shrink-0" style={{ color: "hsl(45 100% 50%)" }} strokeWidth={1.8} />
+          <div className="space-y-0.5">
+            <p className="text-xs font-bold uppercase tracking-wider" style={{ color: "hsl(45 100% 50%)" }}>
+              {targets.mode === "recomp" ? "Recomp targets unavailable" : "Postpartum targets unavailable"}
+            </p>
+            <p className="text-sm text-muted-foreground" data-testid="text-targets-reason">{targets.reason}</p>
+          </div>
+        </div>
+      )}
+
+      {/* Task #265: Energy Availability gauge */}
+      {ea && <EAGauge data={ea} />}
 
       {/* Photo log CTA */}
       <button

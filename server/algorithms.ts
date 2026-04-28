@@ -1068,6 +1068,234 @@ export function carbCyclingScheduler(input: CarbCyclingInput): CarbCycleDay[] {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// 16b. BODY RECOMPOSITION TARGETS  (Task #265)
+// ─────────────────────────────────────────────────────────────────────────────
+//
+// Recomp = simultaneous fat loss + lean-mass preservation/gain. Evidence base:
+//  * Slight calorie deficit (≈ −10% of TDEE) on rest days, near-maintenance on
+//    training days (Helms et al., 2014; Slater & Phillips, 2011).
+//  * Protein elevated to 2.2 g/kg to preserve LBM in deficit.
+//  * Carbs cycled high-on-train / low-on-rest to fuel sessions and partition
+//    the surplus toward muscle.
+//
+// We compose the existing macroPartitioning + carbCyclingScheduler so all
+// downstream consumers (routes, UI) see one consistent shape.
+
+export interface RecompTargetInput {
+  tdee: number;
+  weightKg: number;
+  trainingDayPattern: boolean[];
+  /** Optional override; defaults to 10% deficit baseline. */
+  weeklyDeficitPct?: number;
+}
+
+export interface RecompTargetResult {
+  baseCalories: number;          // weekly-average target (TDEE − deficit)
+  proteinG: number;              // grams/day (constant across the week)
+  carbsG: number;                // base carbs before cycling
+  fatG: number;                  // base fat before cycling
+  trainingDayCalories: number;   // single representative training day
+  restDayCalories: number;       // single representative rest day
+  trainingDayCarbsG: number;
+  restDayCarbsG: number;
+  trainingDayFatG: number;
+  restDayFatG: number;
+  weekPlan: CarbCycleDay[];      // per-weekday plan (Mon..Sun convention)
+  rationale: string;
+}
+
+export function recompTargets(input: RecompTargetInput): RecompTargetResult {
+  const { tdee, weightKg, trainingDayPattern } = input;
+  const deficitPct = input.weeklyDeficitPct ?? 0.10;
+  const baseCalories = Math.max(1200, Math.round(tdee * (1 - deficitPct)));
+
+  const macros = macroPartitioning(baseCalories, weightKg, "recomp");
+  const weekPlan = carbCyclingScheduler({
+    trainingDayPattern,
+    proteinG: macros.proteinG,
+    carbsG: macros.carbsG,
+    fatG: macros.fatG,
+  });
+  const train = weekPlan.find(d => d.isTrainingDay) ?? weekPlan[0];
+  const rest  = weekPlan.find(d => !d.isTrainingDay) ?? weekPlan[weekPlan.length - 1];
+
+  return {
+    baseCalories,
+    proteinG: macros.proteinG,
+    carbsG: macros.carbsG,
+    fatG: macros.fatG,
+    trainingDayCalories: train.calories,
+    restDayCalories: rest.calories,
+    trainingDayCarbsG: train.carbsG,
+    restDayCarbsG: rest.carbsG,
+    trainingDayFatG: train.fatG,
+    restDayFatG: rest.fatG,
+    weekPlan,
+    rationale: `Recomp baseline = TDEE × ${(1 - deficitPct).toFixed(2)} (${baseCalories} kcal). Protein held at ${macros.proteinG} g (~2.2 g/kg) to preserve LBM. Carbs cycled +40% on training days / −40% on rest days; fat inverse-scaled to keep weekly kcal constant.`,
+  };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 16c. ENERGY AVAILABILITY (EA)  (Task #265)
+// ─────────────────────────────────────────────────────────────────────────────
+//
+// EA = (energy intake − exercise energy expenditure) / fat-free mass (kg)
+// Tiers from Loucks 2007 / IOC RED-S consensus 2018:
+//   ≥ 45 kcal/kg FFM/day → optimal
+//   30 – 45               → reduced (sub-optimal, monitor)
+//   < 30                  → clinical Low EA (RED-S risk)
+// We compute a 7-day rolling mean. ≥ 4 days of intake data required for a
+// reliable signal; otherwise tier = "insufficient_data".
+
+export type EATier = "optimal" | "reduced" | "low_clinical" | "insufficient_data";
+
+export interface DailyEnergyInput {
+  date: string;             // YYYY-MM-DD
+  intakeKcal: number;       // sum of nutrition_logs.calories that day
+  exerciseKcal: number;     // estimated exercise expenditure that day
+}
+
+export interface EnergyAvailabilityInput {
+  days: DailyEnergyInput[]; // last 7 days (caller may pass fewer)
+  fatFreeMassLb: number;    // coach-entered FFM in lb
+}
+
+export interface EnergyAvailabilityResult {
+  ea: number | null;             // kcal / kg FFM / day, rounded to 1 dp
+  tier: EATier;
+  daysCounted: number;
+  fatFreeMassKg: number;
+  avgIntakeKcal: number;
+  avgExerciseKcal: number;
+  recommendation: string;
+}
+
+export function energyAvailability(input: EnergyAvailabilityInput): EnergyAvailabilityResult {
+  const ffmKg = input.fatFreeMassLb > 0 ? input.fatFreeMassLb * 0.453592 : 0;
+
+  // Only count days with logged intake — a zero-intake day usually means the
+  // athlete just didn't log, not that they fasted. Including it would falsely
+  // crash EA toward zero.
+  const valid = input.days.filter(d => d.intakeKcal > 0);
+  const daysCounted = valid.length;
+
+  if (ffmKg <= 0 || daysCounted < 4) {
+    return {
+      ea: null,
+      tier: "insufficient_data",
+      daysCounted,
+      fatFreeMassKg: Math.round(ffmKg * 10) / 10,
+      avgIntakeKcal: 0,
+      avgExerciseKcal: 0,
+      recommendation: ffmKg <= 0
+        ? "Add a fat-free mass measurement to enable Energy Availability tracking."
+        : `Need ≥4 days of logged intake in the last 7 (have ${daysCounted}) before EA is reliable.`,
+    };
+  }
+
+  const avgIntakeKcal = valid.reduce((s, d) => s + d.intakeKcal, 0) / daysCounted;
+  const avgExerciseKcal = valid.reduce((s, d) => s + d.exerciseKcal, 0) / daysCounted;
+  const ea = (avgIntakeKcal - avgExerciseKcal) / ffmKg;
+  const eaRounded = Math.round(ea * 10) / 10;
+
+  let tier: EATier;
+  let recommendation: string;
+  if (ea >= 45) {
+    tier = "optimal";
+    recommendation = "Energy availability in the optimal range — supports recovery, hormonal balance, and adaptation.";
+  } else if (ea >= 30) {
+    tier = "reduced";
+    recommendation = "Reduced EA. Monitor sleep, mood, cycle (if applicable) and performance. Consider adding 200–300 kcal/day on training days.";
+  } else {
+    tier = "low_clinical";
+    recommendation = "Clinical Low EA (<30 kcal/kg FFM/day) — RED-S risk. Pause further calorie restriction, prioritise carbohydrate around training, and review with a coach or clinician before continuing.";
+  }
+
+  return {
+    ea: eaRounded,
+    tier,
+    daysCounted,
+    fatFreeMassKg: Math.round(ffmKg * 10) / 10,
+    avgIntakeKcal: Math.round(avgIntakeKcal),
+    avgExerciseKcal: Math.round(avgExerciseKcal),
+    recommendation,
+  };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 16d. POSTPARTUM / LACTATION NUTRITION  (Task #265)
+// ─────────────────────────────────────────────────────────────────────────────
+//
+// Postpartum & lactating athletes need a calorie *floor*, not a deficit, with
+// an additional energy cost for milk production. References:
+//  * Academy of Nutrition & Dietetics 2014: lactation adds ~330–500 kcal/day.
+//  * Butte & King 2005: well-nourished mothers can mobilise ~170 kcal/day from
+//    fat stores, so the dietary add-on is intake target − 170.
+//  * Postpartum recovery protein: 1.8–2.0 g/kg (Phillips 2017) for tissue
+//    repair. Fat floor 1.0 g/kg to support hormonal recovery.
+// We default to "exclusive" stage when unspecified to err on the safe (higher
+// calorie) side.
+
+export type LactationStage = "exclusive" | "partial" | "weaning";
+
+export interface PostpartumNutritionInput {
+  weightKg: number;
+  heightCm: number;
+  age: number;
+  lactationStage: LactationStage;
+}
+
+export interface PostpartumNutritionResult {
+  bmr: number;
+  floorCalories: number;     // never recommend dieting below this
+  calories: number;          // recommended daily target (floor + lactation add)
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+  lactationKcalAdd: number;
+  notes: string;
+}
+
+const LACTATION_KCAL_ADD: Record<LactationStage, number> = {
+  exclusive: 500,  // 0–6 mo, ~780 mL/d milk
+  partial:   330,  // 6–12 mo, mixed feeding
+  weaning:    0,   // <250 mL/d
+};
+
+export function postpartumNutrition(input: PostpartumNutritionInput): PostpartumNutritionResult {
+  const { weightKg, heightCm, age, lactationStage } = input;
+  // Mifflin-St Jeor for female (postpartum mode is female-specific).
+  const bmr = Math.round(10 * weightKg + 6.25 * heightCm - 5 * age - 161);
+  // 1.4× BMR is "lightly active" — appropriate baseline for postpartum return
+  // to training without over-stating activity in early weeks.
+  const floorCalories = Math.round(bmr * 1.4);
+  const lactationKcalAdd = LACTATION_KCAL_ADD[lactationStage] ?? 0;
+  const calories = floorCalories + lactationKcalAdd;
+
+  const proteinG = Math.round(weightKg * 1.9);             // 1.9 g/kg, mid-band
+  const fatG     = Math.max(Math.round(weightKg * 1.0),    // floor 1.0 g/kg
+                            Math.round((calories * 0.30) / 9));
+  const remaining = Math.max(0, calories - proteinG * 4 - fatG * 9);
+  const carbsG = Math.round(remaining / 4);
+
+  const stageLabel = lactationStage === "exclusive" ? "Exclusively breastfeeding" :
+                      lactationStage === "partial"   ? "Partial / mixed feeding" :
+                      "Weaning / not lactating";
+  const notes = `${stageLabel}. Floor = BMR × 1.4 (${floorCalories} kcal); lactation add = ${lactationKcalAdd} kcal. Protein 1.9 g/kg for tissue repair; fat floor 1.0 g/kg to support hormonal recovery. Do not drop below the floor — postpartum dieting impairs milk supply and recovery.`;
+
+  return {
+    bmr,
+    floorCalories,
+    calories,
+    proteinG,
+    fatG,
+    carbsG,
+    lactationKcalAdd,
+    notes,
+  };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // 17. SLEEP DEBT ADJUSTER
 // ─────────────────────────────────────────────────────────────────────────────
 
