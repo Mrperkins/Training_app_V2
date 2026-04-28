@@ -73,6 +73,13 @@ interface CoachKpis {
   sessionsLast7Days: number;
   weeklySessionTarget: number;
   weeklySessionUtilizationPct: number;
+  // Task #281 — Business Analytics panel data
+  churnRate30Pct: number;
+  churnRate90Pct: number;
+  churnTrend30: number[];
+  arpaCents: number;
+  grossMarginPct: number;
+  ltvCents: number;
 }
 
 interface CoachSessionRow {
@@ -935,6 +942,10 @@ export default function CoachCommandCenter() {
             second-tier "trailing" view: active client headroom, retention at
             three windows, and weekly capacity utilization. */}
         <CoachKpiStrip kpis={kpisQuery.data} loading={kpisQuery.isLoading} />
+
+        {/* Task #281 — Business Analytics: Churn 30/90, ARPA, LTV with an
+            editable gross-margin% input + a 6-period sparkline of churn. */}
+        <BusinessAnalyticsPanel kpis={kpisQuery.data} loading={kpisQuery.isLoading} />
 
         {/* Task #273 — At-risk top-3 from rule-based churn-risk scoring.
             Hidden when the coach has no scored snapshots yet (e.g., fresh
@@ -1873,6 +1884,364 @@ function CoachKpiStrip({ kpis, loading }: { kpis: CoachKpis | undefined; loading
         subnote={`${kpis.sessionsLast7Days}/${kpis.weeklySessionTarget}`}
         testId="kpi-weekly-utilization"
       />
+    </div>
+  );
+}
+
+// ── Task #281 — Business Analytics panel ────────────────────────────────────
+// Surfaces Churn (30/90), ARPA, LTV with the gross-margin% input editable
+// inline. Renders a 6-period churn sparkline (oldest → newest) so the coach
+// reads trend at a glance without opening a separate analytics page.
+//
+// LTV formula on the server: ARPA × grossMargin% / monthlyChurnRate, capped
+// at 36 × margin-adjusted ARPA when churn rounds to 0 so the tile never
+// renders ∞. The footer line spells out the formula + the inputs in use so
+// the displayed number is auditable.
+function ChurnSparkline({ values, accent }: { values: number[]; accent: string }) {
+  // Inline SVG sparkline — no chart lib, keeps the panel light and matches
+  // the rest of the VOLT primitives. We render a polyline + faint baseline
+  // and a dot on the latest sample so the trend reads cleanly even when
+  // every sample is zero.
+  const W = 100;
+  const H = 28;
+  const pad = 2;
+  const safe = values.length > 0 ? values : [0];
+  const max = Math.max(8, ...safe);
+  const stepX = safe.length > 1 ? (W - pad * 2) / (safe.length - 1) : 0;
+  const points = safe.map((v, i) => {
+    const x = pad + i * stepX;
+    const y = H - pad - (v / max) * (H - pad * 2);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  const last = safe[safe.length - 1] ?? 0;
+  const lastX = pad + (safe.length - 1) * stepX;
+  const lastY = H - pad - (last / max) * (H - pad * 2);
+  return (
+    <svg
+      viewBox={`0 0 ${W} ${H}`}
+      width="100%"
+      height={H}
+      preserveAspectRatio="none"
+      role="img"
+      aria-label="Churn rate trend, last 6 thirty-day windows"
+      data-testid="sparkline-churn-30d"
+      style={{ display: "block" }}
+    >
+      <line x1={0} x2={W} y1={H - pad} y2={H - pad} stroke={C.seam} strokeWidth={0.5} />
+      <polyline
+        fill="none"
+        stroke={accent}
+        strokeWidth={1.4}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        points={points.join(" ")}
+      />
+      <circle cx={lastX} cy={lastY} r={1.8} fill={accent} />
+    </svg>
+  );
+}
+
+function BusinessAnalyticsPanel({
+  kpis,
+  loading,
+}: {
+  kpis: CoachKpis | undefined;
+  loading: boolean;
+}) {
+  const { toast } = useToast();
+  // Local input state so the coach can type freely without thrashing the
+  // mutation. We sync from props whenever a fresh KPI payload arrives.
+  const [marginInput, setMarginInput] = useState<string>(
+    kpis ? String(kpis.grossMarginPct) : "70",
+  );
+  const [editing, setEditing] = useState(false);
+  useEffect(() => {
+    if (kpis && !editing) setMarginInput(String(kpis.grossMarginPct));
+  }, [kpis, editing]);
+
+  const saveMargin = useMutation({
+    mutationFn: async (pct: number) => {
+      const res = await apiRequest("PATCH", "/api/coach/business-analytics/margin", {
+        grossMarginPct: pct,
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/kpis"] });
+      setEditing(false);
+      toast({ title: "Gross margin updated", description: "LTV recalculated with the new assumption." });
+    },
+    onError: (e: Error) => {
+      toast({ title: "Couldn't update margin", description: e.message, variant: "destructive" });
+    },
+  });
+
+  if (loading || !kpis) {
+    return (
+      <div
+        data-testid="card-business-analytics-loading"
+        style={{ ...cardStyle, padding: 14, height: 168, opacity: 0.4 }}
+      />
+    );
+  }
+
+  // ARPA isn't meaningful for legacy/flat-fee coaches — server returns 0.
+  // We render the panel anyway (churn is still useful) but show "—" for the
+  // revenue-derived tiles and explain why in the footer.
+  const hasArpa = kpis.arpaCents > 0;
+  const arpaDisplay = hasArpa ? `$${(kpis.arpaCents / 100).toFixed(0)}` : "—";
+  const ltvDisplay = hasArpa && kpis.ltvCents > 0 ? `$${(kpis.ltvCents / 100).toFixed(0)}` : "—";
+  // Color-grade churn: < 5% → emerald (healthy), 5–10% → amber, > 10% → crimson.
+  const churnColor = (v: number) => (v <= 5 ? C.emerald : v <= 10 ? C.amber : C.crimson);
+  const churn30Color = churnColor(kpis.churnRate30Pct);
+
+  const onSave = () => {
+    const num = Number(marginInput);
+    if (!Number.isFinite(num) || num < 0 || num > 100) {
+      toast({
+        title: "Enter 0–100",
+        description: "Gross margin must be a whole percent between 0 and 100.",
+        variant: "destructive",
+      });
+      return;
+    }
+    saveMargin.mutate(Math.round(num));
+  };
+
+  return (
+    <div
+      data-testid="card-business-analytics"
+      style={{ ...cardStyle, padding: 14 }}
+    >
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          marginBottom: 12,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <Ic n="trend" sz={14} col={C.volt} />
+          <Label color={C.volt}>Business Analytics</Label>
+        </div>
+        <span
+          data-testid="text-business-analytics-window"
+          style={{
+            color: C.t4,
+            fontFamily: "'DM Sans',sans-serif",
+            fontSize: 10,
+            letterSpacing: "0.08em",
+            textTransform: "uppercase",
+          }}
+        >
+          Trailing 30 / 90d
+        </span>
+      </div>
+
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(3, 1fr)",
+          gap: 8,
+          marginBottom: 10,
+        }}
+      >
+        {/* Churn tile — headline 30d figure, 90d as a smaller trailing
+            comparator below it. Sparkline runs full-width across the bottom
+            of the tile so the trend is visually anchored to the number. */}
+        <div
+          data-testid="tile-churn"
+          style={{ ...cardStyle, padding: "10px 12px 12px", display: "flex", flexDirection: "column", gap: 6 }}
+        >
+          <div style={{ display: "flex", alignItems: "baseline", gap: 4 }}>
+            <Num size={22} color={churn30Color}>{`${kpis.churnRate30Pct}%`}</Num>
+            <span
+              style={{
+                color: C.t5,
+                fontSize: 9,
+                fontWeight: 700,
+                letterSpacing: "0.12em",
+                textTransform: "uppercase",
+                fontFamily: "'DM Sans',sans-serif",
+              }}
+            >
+              30d
+            </span>
+          </div>
+          <span
+            data-testid="text-churn-90d"
+            style={{ color: C.t3, fontSize: 11, fontFamily: "'DM Sans',sans-serif" }}
+          >
+            90d <strong style={{ color: C.t1 }}>{kpis.churnRate90Pct}%</strong>
+          </span>
+          <ChurnSparkline values={kpis.churnTrend30} accent={churn30Color} />
+          <Label>Churn Rate</Label>
+        </div>
+
+        {/* ARPA tile — average revenue per active account, derived from
+            implied MRR ÷ active clients. Greys out for legacy flat-fee
+            coaches whose MRR isn't computed. */}
+        <div
+          data-testid="tile-arpa"
+          style={{ ...cardStyle, padding: "10px 12px 12px", display: "flex", flexDirection: "column", gap: 6 }}
+        >
+          <Num size={22} color={hasArpa ? C.t1 : C.t4}>{arpaDisplay}</Num>
+          <span
+            style={{ color: C.t3, fontSize: 11, fontFamily: "'DM Sans',sans-serif" }}
+          >
+            per active /mo
+          </span>
+          <Label>ARPA</Label>
+        </div>
+
+        {/* LTV tile — ARPA × margin / monthlyChurn. Volt accent so it
+            visually leads in the row (it's the headline business metric). */}
+        <div
+          data-testid="tile-ltv"
+          style={{ ...cardStyle, padding: "10px 12px 12px", display: "flex", flexDirection: "column", gap: 6 }}
+        >
+          <Num size={22} color={hasArpa ? C.volt : C.t4}>{ltvDisplay}</Num>
+          <span
+            style={{ color: C.t3, fontSize: 11, fontFamily: "'DM Sans',sans-serif" }}
+          >
+            per client
+          </span>
+          <Label>LTV</Label>
+        </div>
+      </div>
+
+      {/* Editable gross-margin% — drives the LTV denominator. Inline edit
+          flow (read-only chip → input + save/cancel) keeps the row compact
+          while still being one tap to override. */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 12,
+          padding: "8px 4px 0",
+          borderTop: `1px solid ${C.seam}`,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1 }}>
+          <span
+            style={{
+              color: C.t3,
+              fontFamily: "'DM Sans',sans-serif",
+              fontSize: 11,
+              letterSpacing: "0.04em",
+            }}
+          >
+            Gross margin
+          </span>
+          {editing ? (
+            <>
+              <input
+                data-testid="input-gross-margin"
+                type="number"
+                min={0}
+                max={100}
+                step={1}
+                value={marginInput}
+                onChange={(e) => setMarginInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") onSave();
+                  if (e.key === "Escape") {
+                    setEditing(false);
+                    setMarginInput(String(kpis.grossMarginPct));
+                  }
+                }}
+                style={{
+                  background: C.ink,
+                  border: `1px solid ${C.seam}`,
+                  borderRadius: 6,
+                  color: C.t1,
+                  padding: "4px 8px",
+                  fontFamily: "'DM Sans',sans-serif",
+                  fontSize: 12,
+                  width: 64,
+                }}
+              />
+              <span style={{ color: C.t3, fontSize: 11 }}>%</span>
+            </>
+          ) : (
+            <span
+              data-testid="text-gross-margin"
+              style={{
+                color: C.t1,
+                fontFamily: "'Rajdhani',sans-serif",
+                fontWeight: 700,
+                fontSize: 14,
+                letterSpacing: "0.02em",
+              }}
+            >
+              {kpis.grossMarginPct}%
+            </span>
+          )}
+        </div>
+        <div style={{ display: "flex", gap: 6 }}>
+          {editing ? (
+            <>
+              <button
+                type="button"
+                data-testid="button-cancel-gross-margin"
+                onClick={() => {
+                  setEditing(false);
+                  setMarginInput(String(kpis.grossMarginPct));
+                }}
+                disabled={saveMargin.isPending}
+                style={{ ...ghostStyle, padding: "6px 10px" }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-testid="button-save-gross-margin"
+                onClick={onSave}
+                disabled={saveMargin.isPending}
+                style={{
+                  ...ghostStyle,
+                  padding: "6px 10px",
+                  background: C.volt,
+                  color: C.ink,
+                  border: "none",
+                  opacity: saveMargin.isPending ? 0.5 : 1,
+                  cursor: saveMargin.isPending ? "wait" : "pointer",
+                }}
+              >
+                {saveMargin.isPending ? "Saving…" : "Save"}
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              data-testid="button-edit-gross-margin"
+              onClick={() => setEditing(true)}
+              style={{ ...ghostStyle, padding: "6px 10px" }}
+            >
+              <Ic n="pencil" sz={11} col={C.t2} />
+              Edit
+            </button>
+          )}
+        </div>
+      </div>
+
+      <p
+        data-testid="text-ltv-formula"
+        style={{
+          margin: "8px 0 0",
+          color: C.t4,
+          fontFamily: "'DM Sans',sans-serif",
+          fontSize: 10,
+          lineHeight: 1.4,
+        }}
+      >
+        LTV = ARPA × gross margin ÷ monthly churn rate.{" "}
+        {hasArpa
+          ? `${arpaDisplay} × ${kpis.grossMarginPct}% ÷ ${kpis.churnRate30Pct || "≈0"}% = ${ltvDisplay}.`
+          : "Awaiting active-client revenue."}
+      </p>
     </div>
   );
 }

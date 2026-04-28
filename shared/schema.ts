@@ -761,6 +761,14 @@ export const coachProfiles = pgTable("coach_profiles", {
   // Minimum lead time, in hours, an athlete must give before a booking.
   // Slots earlier than now + minLeadHours are hidden / rejected.
   minLeadHours: integer("min_lead_hours").notNull().default(0),
+  // ── Task #281 — Business Analytics: editable gross-margin% ─────────────
+  // Coach-set gross margin (0–100, integer percent) used as the multiplier
+  // in the LTV formula `LTV = ARPA × grossMargin% / monthlyChurnRate`. The
+  // industry default for digital coaching businesses is ~70%, so we seed
+  // every coach there and let them override it from the Business Analytics
+  // panel on the Command Center. Persisted on the coach (not per-period)
+  // because it's a slow-moving assumption, not a metric.
+  grossMarginPct: integer("gross_margin_pct").notNull().default(70),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });

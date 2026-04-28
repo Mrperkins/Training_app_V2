@@ -810,6 +810,24 @@ export async function registerRoutes(
     console.error("[migration] task #276 EA snapshots FAILED:", msg);
   }
 
+  // Task #281 — Coach gross-margin% column. Must run BEFORE the dev seed
+  // reads coach_profiles (line ~738 below) so getCoachProfile()'s SELECT *
+  // doesn't 500 with `column "gross_margin_pct" does not exist`. The other
+  // coach_profiles columns from this same task block run later (see the
+  // Task #260 scheduling-polish ALTER) but they live on schema fields the
+  // dev seed doesn't touch, so they're safe further down.
+  try {
+    await db.execute(sql`
+      ALTER TABLE coach_profiles
+        ADD COLUMN IF NOT EXISTS gross_margin_pct integer DEFAULT 70 NOT NULL
+    `);
+    console.log("[migration] task #281: coach_profiles.gross_margin_pct ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] task #281 gross_margin_pct FAILED:", msg);
+    throw e;
+  }
+
   if (process.env.NODE_ENV === "development") {
     await authStorage.upsertUser({ id: DEV_USER_ID, email: DEV_USER.email, firstName: DEV_USER.firstName, lastName: DEV_USER.lastName, profileImageUrl: null });
     const existingProfile = await storage.getUserProfile(DEV_USER_ID);
@@ -11892,11 +11910,38 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
   });
 
   // Task #273 — Coach business KPIs (Command Center top strip).
+  // Task #281 — Same payload now also carries churnRate30/90, ARPA, LTV,
+  // grossMarginPct, and a 6-period churn sparkline used by the Business
+  // Analytics panel.
   app.get("/api/coach/kpis", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
       const userProfile = await storage.getUserProfile(userId);
       if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const { computeCoachKpis } = await import("./coach-kpis");
+      const kpis = await computeCoachKpis(userId);
+      res.json(kpis);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Task #281 — Update the coach's editable gross-margin% used as the
+  // multiplier in the LTV formula. Body: { grossMarginPct: 0..100 }. Echoes
+  // the recomputed KPIs so the panel can re-render LTV without a 2nd round
+  // trip. The /api/coach/kpis cache is invalidated on the client.
+  app.patch("/api/coach/business-analytics/margin", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const userProfile = await storage.getUserProfile(userId);
+      if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const raw = (req.body as { grossMarginPct?: unknown } | undefined)?.grossMarginPct;
+      const num = typeof raw === "number" ? raw : Number(raw);
+      if (!Number.isFinite(num) || num < 0 || num > 100) {
+        return res.status(400).json({ message: "grossMarginPct must be a number 0–100" });
+      }
+      const updated = await storage.updateCoachGrossMargin(userId, num);
+      if (!updated) return res.status(404).json({ message: "Coach profile not found" });
       const { computeCoachKpis } = await import("./coach-kpis");
       const kpis = await computeCoachKpis(userId);
       res.json(kpis);

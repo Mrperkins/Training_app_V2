@@ -518,6 +518,18 @@ export interface IStorage {
   // Returned as a Map keyed by clientUserId; null/missing = no workouts.
   // Single grouped query to avoid N+1 across the roster.
   getLastWorkoutTimestampsForCoachClients(coachUserId: string): Promise<Map<string, number>>;
+  // Task #281 — Per-client workout timestamps (ms) within the trailing
+  // `sinceDays` window. Used by computeCoachKpis to compute the rolling
+  // 30/90-day churn rate AND a 6-period sparkline without N+1 reads. Single
+  // SQL query joining coach_clients × workout_logs and grouping client-side.
+  getCoachClientWorkoutTimestampsSince(
+    coachUserId: string,
+    sinceDays: number,
+  ): Promise<Map<string, number[]>>;
+  // Task #281 — Set the coach's editable gross-margin% (0..100, integer)
+  // used as the multiplier in the LTV formula. Returns the updated profile
+  // so the API handler can echo it back.
+  updateCoachGrossMargin(coachUserId: string, grossMarginPct: number): Promise<CoachProfile | undefined>;
   // Pooled AI Video Coach usage (current monthly cycle).
   getCoachAiPool(coachUserId: string): Promise<{ cycleStart: string; used: number; overage: number }>;
   // Atomic check-and-increment of pooled AI usage for the current cycle.
@@ -3126,6 +3138,49 @@ export class DatabaseStorage implements IStorage {
     `);
     const raw = (rows as any).rows?.[0]?.count ?? (rows as any)[0]?.count ?? "0";
     return parseInt(raw, 10) || 0;
+  }
+
+  async getCoachClientWorkoutTimestampsSince(
+    coachUserId: string,
+    sinceDays: number,
+  ): Promise<Map<string, number[]>> {
+    // Pull every (clientUserId, completedAt) for the coach's roster within
+    // the trailing window. Joining inside SQL is dramatically cheaper than
+    // pulling per-client logs in JS, especially for the 6-period sparkline
+    // which would otherwise want 6 round-trips. Caller buckets by window.
+    const rows = await db.execute<{ client_user_id: string; completed_at: string | null }>(sql`
+      SELECT cc.client_user_id, wl.completed_at::text AS completed_at
+      FROM coach_clients cc
+      JOIN workout_logs wl ON wl.user_id = cc.client_user_id
+      WHERE cc.coach_user_id = ${coachUserId}
+        AND wl.completed_at IS NOT NULL
+        AND wl.completed_at > NOW() - (${sinceDays}::int * INTERVAL '1 day')
+    `);
+    const list = ((rows as { rows?: unknown[] }).rows ?? (rows as unknown[])) as Array<{
+      client_user_id: string;
+      completed_at: string | null;
+    }>;
+    const out = new Map<string, number[]>();
+    for (const r of list) {
+      if (!r.completed_at) continue;
+      const ms = new Date(r.completed_at).getTime();
+      if (!Number.isFinite(ms)) continue;
+      const arr = out.get(r.client_user_id);
+      if (arr) arr.push(ms);
+      else out.set(r.client_user_id, [ms]);
+    }
+    return out;
+  }
+
+  async updateCoachGrossMargin(coachUserId: string, grossMarginPct: number): Promise<CoachProfile | undefined> {
+    // Defensive clamp: route also validates, but the storage layer keeps the
+    // invariant if any future caller skips the route.
+    const clamped = Math.max(0, Math.min(100, Math.round(grossMarginPct)));
+    const [updated] = await db.update(coachProfiles)
+      .set({ grossMarginPct: clamped, updatedAt: new Date() })
+      .where(eq(coachProfiles.coachUserId, coachUserId))
+      .returning();
+    return updated;
   }
 
   async getLastWorkoutTimestampsForCoachClients(coachUserId: string): Promise<Map<string, number>> {
