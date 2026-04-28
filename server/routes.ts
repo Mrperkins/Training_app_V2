@@ -632,9 +632,12 @@ export async function registerRoutes(
       )
       UPDATE user_profiles p
       SET
+        -- Mirrors shared/experience-tier.ts classifyExperience exactly.
+        -- Spec: novice <12mo AND <40 workouts; intermediate 1-3yr OR
+        -- 40-199 workouts; advanced >=3yr OR >=200 workouts.
         experience_tier = CASE
+          WHEN COALESCE(p.years_training, 0) >= 3 THEN 'advanced'
           WHEN COALESCE(c.workouts, 0) >= 200 THEN 'advanced'
-          WHEN COALESCE(p.years_training, 0) >= 3 THEN 'intermediate'
           WHEN COALESCE(p.years_training, 0) >= 1 THEN 'intermediate'
           WHEN COALESCE(c.workouts, 0) >= 40 THEN 'intermediate'
           ELSE 'novice'

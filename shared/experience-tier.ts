@@ -32,62 +32,55 @@ export interface ClassifierResult {
   reason: string;
 }
 
-// Thresholds. These deliberately match the descriptions in task #299
-// ("Novice 0-12 mo / Intermediate 1-3 yr / Advanced 3+ yr") but include
-// log-history overrides so behavior on the platform can promote or demote.
-const NOVICE_MAX_YEARS = 1;       // <12 months
-const INTERMEDIATE_MAX_YEARS = 3; // 1-3 years
-const ADVANCED_MIN_WORKOUTS = 200;
+// Thresholds match the spec literally:
+//   Novice:       <12 months training AND <40 logged workouts
+//   Intermediate: 1-3 years training OR (40 <= workouts < 200)
+//   Advanced:     >=3 years training OR >=200 logged workouts
+// "OR" semantics: any one of the per-tier conditions promotes the athlete.
+// We do NOT gate the years path on workout count — a coach who reports
+// 4 years of training experience for a returning athlete should land
+// "advanced" immediately, before they've logged a single session.
+const NOVICE_MAX_YEARS = 1;
+const ADVANCED_MIN_YEARS = 3;
 const INTERMEDIATE_MIN_WORKOUTS = 40;
-const ADVANCED_MIN_WEEKS = 60;    // ~14 months of consistent training
+const ADVANCED_MIN_WORKOUTS = 200;
 
 export function classifyExperience(input: ClassifierInput): ClassifierResult {
   const years = Math.max(0, input.yearsTraining ?? 0);
   const workouts = Math.max(0, input.totalWorkouts | 0);
   const weeks = Math.max(0, input.weeksTrained | 0);
 
-  // Behavior-first overrides: a long, consistent log promotes regardless of
-  // the self-reported training age. We anchor on workouts AND weeks so a
-  // 7-day binge doesn't promote a brand-new athlete to advanced.
-  if (workouts >= ADVANCED_MIN_WORKOUTS && weeks >= ADVANCED_MIN_WEEKS) {
+  // Advanced: either branch of the spec OR.
+  if (years >= ADVANCED_MIN_YEARS) {
     return {
       tier: "advanced",
-      reason: `${workouts} logged workouts across ${weeks} weeks of training`,
+      reason: `${years.toFixed(1)} years training (>= 3 yr threshold)`,
     };
   }
-
-  // Self-report path: years_training drives the band, with a workout-count
-  // floor so a self-reported "5 years" with 3 logged workouts doesn't
-  // immediately credit the athlete as advanced.
-  if (years >= INTERMEDIATE_MAX_YEARS) {
-    if (workouts >= ADVANCED_MIN_WORKOUTS) {
-      return {
-        tier: "advanced",
-        reason: `${years.toFixed(1)} years training + ${workouts} logged workouts`,
-      };
-    }
-    // Reported 3+ years but light log → intermediate, not advanced.
+  if (workouts >= ADVANCED_MIN_WORKOUTS) {
     return {
-      tier: "intermediate",
-      reason: `${years.toFixed(1)} years training, log history still building`,
+      tier: "advanced",
+      reason: `${workouts} logged workouts (>= 200 threshold)${
+        weeks > 0 ? ` across ${weeks} weeks` : ""
+      }`,
     };
   }
 
+  // Intermediate: 1-3 yr OR 40-199 workouts.
   if (years >= NOVICE_MAX_YEARS) {
     return {
       tier: "intermediate",
-      reason: `${years.toFixed(1)} years training`,
+      reason: `${years.toFixed(1)} years training (1-3 yr band)`,
     };
   }
-
-  // Reported novice — but a strong workout count promotes anyway.
   if (workouts >= INTERMEDIATE_MIN_WORKOUTS) {
     return {
       tier: "intermediate",
-      reason: `${workouts} logged workouts despite <12mo reported`,
+      reason: `${workouts} logged workouts (40-199 band)`,
     };
   }
 
+  // Default: novice — <1 yr AND <40 workouts.
   return {
     tier: "novice",
     reason: years > 0

@@ -61,6 +61,22 @@ export function findSubProgram(
   return graph.subPrograms.find((s) => s.key === key);
 }
 
+// "One level back" in the graph — used by the pain regression flow so a
+// high pain score regresses an athlete by exactly one step (per spec)
+// rather than dumping them all the way back to initialKey. Order is the
+// authored order of `subPrograms` in the pathway's PathwayGraph; pathway
+// authors put earlier blocks first by convention. If the athlete is
+// already on the first sub-program, the predecessor is the same key
+// (engine then writes a deduped audit row instead of a key change).
+export function findPredecessor(
+  graph: PathwayGraph,
+  currentKey: string,
+): string {
+  const idx = graph.subPrograms.findIndex((s) => s.key === currentKey);
+  if (idx <= 0) return currentKey;
+  return graph.subPrograms[idx - 1].key;
+}
+
 export function listRegisteredPathways(): string[] {
   return Array.from(graphs.keys());
 }

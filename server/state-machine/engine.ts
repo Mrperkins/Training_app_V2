@@ -37,7 +37,12 @@ import type {
   ExperienceTier,
 } from "@shared/state-machine";
 import { classifyExperience } from "@shared/experience-tier";
-import { getPathwayGraph, findSubProgram, DEFAULT_SUB_PROGRAM_KEY } from "./registry";
+import {
+  getPathwayGraph,
+  findSubProgram,
+  findPredecessor,
+  DEFAULT_SUB_PROGRAM_KEY,
+} from "./registry";
 import { getTrigger, type TriggerContext } from "./triggers";
 import { getGate, type GateContext } from "./gates";
 
@@ -258,16 +263,14 @@ export async function evaluateUser(
   };
   const gateCtx: GateContext = { userId, profile: ctx.profile, now };
 
-  // Coach hard-block — write nothing, do nothing.
-  if (ctx.program.coachBlockedTransitions) {
-    return {
-      userId,
-      experienceTier: tier,
-      activeSubProgramKey: currentKey,
-      changed: false,
-      reason: "Coach has blocked transitions on this program",
-    };
-  }
+  // Coach block: when set, we still EVALUATE every trigger and persist a
+  // blocked-transition row for each commit-style decision so the coach
+  // feed stays auditable while the block is in effect. Pain-rule safety
+  // side effects (forcedRestUntil + coach alert) are not suppressed —
+  // those are non-negotiable safety regressions, not coach-driven state
+  // movement. Informational signals (no-key-change rows) write through
+  // as normal because they're observations, not transitions.
+  const blockedMode = ctx.program.coachBlockedTransitions === true;
 
   // Coach override takes precedence over every trigger. If the override key
   // differs from the current key, apply the override (gates bypassed by
@@ -433,8 +436,38 @@ export async function evaluateUser(
       // equals the current key — otherwise later triggers (anchorDate,
       // lowEa, plateau) would still get to fire on the same eval after
       // a high-pain event, which contradicts the spec.
-      const regressTarget = evalResult.nextKey ?? graph.initialKey;
+      // The regression target is "one level back" in the graph — we let
+      // a custom pain24h trigger override via evalResult.nextKey so a
+      // pathway plug-in can pick a more appropriate target than the
+      // immediate predecessor (e.g. ACL graph's "controlled motion").
+      const regressTarget = evalResult.nextKey ?? findPredecessor(graph, currentKey);
       if (regressTarget !== currentKey) {
+        if (blockedMode) {
+          // Coach has blocked transitions → record the regression as a
+          // blocked audit row but do NOT actually move the athlete.
+          // Forced-rest already applied above is a safety override the
+          // coach block does not suppress.
+          const row = await writeTransition({
+            userId,
+            userProgramId: ctx.program.id,
+            fromKey: currentKey,
+            toKey: regressTarget,
+            trigger: "pain24h",
+            reason: evalResult.reason,
+            applied: false,
+            blockedReason: "Coach has blocked transitions on this program",
+          });
+          return {
+            userId,
+            experienceTier: tier,
+            activeSubProgramKey: currentKey,
+            changed: false,
+            transitionId: row.id,
+            blocked: true,
+            blockedReason: "Coach has blocked transitions on this program",
+            reason: evalResult.reason,
+          };
+        }
         // Real key change: commit the regression. Gates are intentionally
         // bypassed — the pain rule is a safety regression, not a
         // promotion, so clearance gates don't apply.
@@ -595,7 +628,31 @@ export async function evaluateUser(
       };
     }
 
-    // Commit transition.
+    // Commit transition (or write blocked row when coach has the
+    // program locked). Either way, the coach feed gets a transition row
+    // so they can see what the engine attempted.
+    if (blockedMode) {
+      const row = await writeTransition({
+        userId,
+        userProgramId: ctx.program.id,
+        fromKey: currentKey,
+        toKey: targetKey,
+        trigger: triggerKey,
+        reason: evalResult.reason,
+        applied: false,
+        blockedReason: "Coach has blocked transitions on this program",
+      });
+      return {
+        userId,
+        experienceTier: tier,
+        activeSubProgramKey: currentKey,
+        changed: false,
+        transitionId: row.id,
+        blocked: true,
+        blockedReason: "Coach has blocked transitions on this program",
+        reason: evalResult.reason,
+      };
+    }
     await db
       .update(userPrograms)
       .set({
