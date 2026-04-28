@@ -1445,6 +1445,15 @@ export async function registerRoutes(
 
     await storage.deactivateAllUserPrograms(userId);
     const created = await storage.createUserProgram({ ...parsed.data, userId });
+    // Task #299 — fire an immediate state-machine evaluation on program
+    // activation so the new program gets a sub-program key seeded right
+    // away (anchorDate / mesocycleComplete / first-block trigger picks
+    // it). Without this, the activeSubProgramKey stays null until the
+    // first event-driven sweep (workout-log/check-in) or the nightly
+    // sweep, which leaves a visible gap in coach UI and breaks any gate
+    // that consults the active key on first load.
+    const { scheduleEvaluation } = await import("./state-machine/scheduler");
+    scheduleEvaluation(userId);
     res.json(created);
   });
 
@@ -2317,6 +2326,16 @@ export async function registerRoutes(
       const parsed = schema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
       const { clientUserId, subProgramKey, blockTransitions } = parsed.data;
+      // Reject no-op payloads (clientUserId only, neither override field
+      // present). Without this, the endpoint would happily run the
+      // ownership check + ensure-program lookup, then write an empty
+      // updates {} and an audit row that says "<no change>", which is
+      // noise in the coach feed and masks bugs in the client.
+      if (subProgramKey === undefined && blockTransitions === undefined) {
+        return res.status(400).json({
+          message: "Provide subProgramKey (string or null) and/or blockTransitions",
+        });
+      }
       // Ownership check — coach must have an active relationship with this client.
       const rel = await storage.getCoachClient(coachId, clientUserId);
       if (!rel) return res.status(403).json({ message: "Not your athlete" });
@@ -14507,6 +14526,15 @@ async function registerWearableAndBillingRoutes(
           synced += await wearables.syncConnectionData(userId, c.provider);
         }
       }
+      // Task #299 — biometric sync is an event source for the state
+      // machine (sleep, HRV, weight all feed lowEa / weightLossPlateau
+      // detectors). Schedule an evaluation when fresh rows came in so
+      // the engine reacts within the same minute instead of waiting for
+      // the nightly sweep.
+      if (synced > 0) {
+        const { scheduleEvaluation } = await import("./state-machine/scheduler");
+        scheduleEvaluation(userId);
+      }
       res.json({ ok: true, synced });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
@@ -14524,6 +14552,12 @@ async function registerWearableAndBillingRoutes(
         recordedDate: req.body.recordedDate || new Date().toISOString().slice(0, 10),
       });
       const row = await storage.upsertBiometric(body);
+      // Task #299 — same event-driven hook as /sync above. A manual
+      // weight or sleep entry should re-evaluate the state machine
+      // immediately so the athlete sees a coach alert / state change
+      // within the same session.
+      const { scheduleEvaluation } = await import("./state-machine/scheduler");
+      scheduleEvaluation(userId);
       res.json(row);
     } catch (e: any) {
       if (e?.errors) return res.status(400).json({ message: "Invalid input", errors: e.errors });
