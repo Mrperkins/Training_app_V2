@@ -21,6 +21,14 @@ interface EnrichedClient {
   avatarUrl: string | null;
   pathway: PathwayKey | null;
   latestAdaptation: { type: string; reason: string; recordedAt: string | null } | null;
+  // Task #273 — surface-only churn-risk summary; the snapshot is computed by
+  // the alert engine scheduler. `null` when no snapshot exists yet.
+  churnRisk?: {
+    level: "low" | "medium" | "high";
+    score: number;
+    insufficientData: boolean;
+    computedAt: string | null;
+  } | null;
 }
 
 interface CoachProfile {
@@ -423,6 +431,30 @@ export default function CoachDashboard() {
                             }}
                           >
                             {ADAPTED_SESSION_LABELS[client.latestAdaptation.type as AdaptedSessionType] || "Adapted"}
+                          </span>
+                        )}
+                        {/* Task #273 — high-risk-for-churn badge. Only renders
+                            on confirmed high snapshots (insufficient-data and
+                            medium/low are intentionally hidden so the badge
+                            stays a strong, scannable signal on the roster). */}
+                        {client.churnRisk?.level === "high" && !client.churnRisk.insufficientData && (
+                          <span
+                            data-testid={`badge-client-churn-${client.id}`}
+                            title={`Churn-risk score ${client.churnRisk.score}/8`}
+                            style={{
+                              background: C.crimson,
+                              color: C.ink,
+                              borderRadius: 4,
+                              padding: "2px 6px",
+                              fontSize: 9,
+                              fontWeight: 800,
+                              letterSpacing: 1.5,
+                              textTransform: "uppercase",
+                              fontFamily: "'DM Sans',sans-serif",
+                              lineHeight: 1.2,
+                            }}
+                          >
+                            High churn risk
                           </span>
                         )}
                       </div>

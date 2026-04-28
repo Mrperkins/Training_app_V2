@@ -28,12 +28,51 @@ interface CoachBriefing {
   generatedAt: string | null;
 }
 
+interface ChurnRiskSummary {
+  level: "low" | "medium" | "high";
+  score: number;
+  insufficientData: boolean;
+  computedAt: string | null;
+}
+
 interface CoachClientRow {
   clientUserId: string;
   displayName: string | null;
   totalWorkouts: number;
   lastWorkout: string | null;
   joinedAt: string | null;
+  churnRisk?: ChurnRiskSummary | null;
+}
+
+// Task #273 — full snapshot returned by /api/coach/churn-risk for the at-risk
+// top-3 section. `signals` is the JSON array persisted by the scanner.
+interface ChurnRiskSnapshot {
+  clientUserId: string;
+  displayName: string;
+  riskLevel: "low" | "medium" | "high";
+  score: number;
+  insufficientData: boolean;
+  signals: Array<{
+    key: string;
+    label: string;
+    severity: "none" | "moderate" | "severe";
+    detail: string;
+  }>;
+  computedAt: string | null;
+}
+
+interface CoachKpis {
+  activeClients: number;
+  activeCap: number;
+  totalClients: number;
+  mrrCents: number;
+  billingTier: string;
+  retention30Pct: number;
+  retention60Pct: number;
+  retention90Pct: number;
+  sessionsLast7Days: number;
+  weeklySessionTarget: number;
+  weeklySessionUtilizationPct: number;
 }
 
 interface CoachSessionRow {
@@ -380,6 +419,11 @@ export default function CoachCommandCenter() {
   const clientsQuery = useQuery<CoachClientRow[]>({ queryKey: ["/api/coach/clients"] });
   const sessionsQuery = useQuery<CoachSessionRow[]>({ queryKey: ["/api/coach/sessions"] });
   const billingQuery = useQuery<BillingStatus>({ queryKey: ["/api/coach/billing/status"] });
+  // Task #273 — business KPIs for the strip + persisted churn-risk snapshots
+  // for the at-risk top-3 section. Both refresh on the same cadence as the
+  // other coach data (no special interval).
+  const kpisQuery = useQuery<CoachKpis>({ queryKey: ["/api/coach/kpis"] });
+  const churnRiskQuery = useQuery<ChurnRiskSnapshot[]>({ queryKey: ["/api/coach/churn-risk"] });
   const wearableSyncQuery = useQuery<{ failing: WearableSyncFailingRow[] }>({
     queryKey: ["/api/coach/wearable-sync-status"],
   });
@@ -490,6 +534,26 @@ export default function CoachCommandCenter() {
     },
     onError: (e) =>
       toast({ title: "Scan failed", description: e.message, variant: "destructive" }),
+  });
+
+  // Task #273 — manual rescan trigger from the at-risk section. Refetches
+  // both the snapshot list and the per-client roster (which carries the
+  // churn-risk badges) so the UI stays in sync immediately on completion.
+  const rescanChurnRisk = useMutation<{ scanned: number; high: number }, Error, void>({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/coach/churn-risk/scan");
+      return (await res.json()) as { scanned: number; high: number };
+    },
+    onSuccess: (r) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/churn-risk"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/clients"] });
+      toast({
+        title: "Churn-risk rescan complete",
+        description: `${r.scanned} clients scored • ${r.high} high risk`,
+      });
+    },
+    onError: (e) =>
+      toast({ title: "Rescan failed", description: e.message, variant: "destructive" }),
   });
 
   const approveOne = useMutation({
@@ -791,6 +855,23 @@ export default function CoachCommandCenter() {
           <StatCard label="30-Day Retention" value={`${stats.retentionPct}%`} color={stats.retentionPct >= 70 ? C.emerald : C.amber} testId="stat-retention" />
           <StatCard label="MRR (est.)" value={`$${stats.mrr}`} color={C.t1} subnote="est." testId="stat-mrr" />
         </div>
+
+        {/* Task #273 — Coach business KPI strip. Renders below the existing
+            Trained-Today / Sessions-Left / Retention / MRR row so this is a
+            second-tier "trailing" view: active client headroom, retention at
+            three windows, and weekly capacity utilization. */}
+        <CoachKpiStrip kpis={kpisQuery.data} loading={kpisQuery.isLoading} />
+
+        {/* Task #273 — At-risk top-3 from rule-based churn-risk scoring.
+            Hidden when the coach has no scored snapshots yet (e.g., fresh
+            install). "Insufficient data" snapshots never surface here. */}
+        <AtRiskClientsSection
+          snapshots={churnRiskQuery.data ?? []}
+          loading={churnRiskQuery.isLoading}
+          onOpenClient={(id) => setLocation(`/coach/clients/${id}`)}
+          onRescan={() => rescanChurnRisk.mutate()}
+          rescanning={rescanChurnRisk.isPending}
+        />
 
         {/* AI Morning Briefing */}
         <div
@@ -1384,6 +1465,246 @@ function StatCard({
       </div>
       <div style={{ marginTop: 8 }}>
         <Label>{label}</Label>
+      </div>
+    </div>
+  );
+}
+
+// ── Task #273 components ───────────────────────────────────────────────────
+// CoachKpiStrip renders the business KPI row: active-vs-cap, MRR, retention
+// at 3 windows, and weekly session utilization. Skeleton-style placeholders
+// while loading so the layout doesn't jump on first paint.
+function CoachKpiStrip({ kpis, loading }: { kpis: CoachKpis | undefined; loading: boolean }) {
+  if (loading || !kpis) {
+    return (
+      <div
+        data-testid="row-kpi-strip-loading"
+        style={{ display: "grid", gridTemplateColumns: "repeat(2,1fr)", gap: 8 }}
+      >
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} style={{ ...cardStyle, padding: "12px 12px 14px", height: 72, opacity: 0.4 }} />
+        ))}
+      </div>
+    );
+  }
+  const mrrDisplay = kpis.mrrCents > 0 ? `$${(kpis.mrrCents / 100).toFixed(0)}` : "—";
+  const utilColor = kpis.weeklySessionUtilizationPct >= 80
+    ? C.emerald
+    : kpis.weeklySessionUtilizationPct >= 50
+      ? C.volt
+      : C.amber;
+  const ret30Color = kpis.retention30Pct >= 70 ? C.emerald : kpis.retention30Pct >= 50 ? C.amber : C.crimson;
+  return (
+    <div
+      data-testid="row-kpi-strip"
+      style={{ display: "grid", gridTemplateColumns: "repeat(2,1fr)", gap: 8 }}
+    >
+      <StatCard
+        label="Active Clients"
+        value={`${kpis.activeClients}/${kpis.activeCap}`}
+        color={C.t1}
+        subnote={`of ${kpis.totalClients}`}
+        testId="kpi-active-clients"
+      />
+      <StatCard
+        label="MRR (est.)"
+        value={mrrDisplay}
+        color={C.volt}
+        subnote={kpis.mrrCents > 0 ? "/mo" : "legacy"}
+        testId="kpi-mrr"
+      />
+      {/* Retention 30/60/90 — collapsed into one card; the 30d figure is the
+          headline, with 60/90 as a smaller trailing pair so coaches can read
+          the trend without three separate tiles. */}
+      <div
+        data-testid="kpi-retention-strip"
+        style={{ ...cardStyle, padding: "12px 12px 14px" }}
+      >
+        <div style={{ display: "flex", alignItems: "baseline", gap: 4 }}>
+          <Num size={26} color={ret30Color}>{`${kpis.retention30Pct}%`}</Num>
+          <span
+            style={{
+              color: C.t5,
+              fontSize: 9,
+              fontWeight: 700,
+              letterSpacing: "0.12em",
+              textTransform: "uppercase",
+              fontFamily: "'DM Sans',sans-serif",
+            }}
+          >30d</span>
+        </div>
+        <div style={{ display: "flex", gap: 10, marginTop: 6 }}>
+          <span
+            data-testid="kpi-retention-60d"
+            style={{ color: C.t3, fontSize: 11, fontFamily: "'DM Sans',sans-serif" }}
+          >
+            60d <strong style={{ color: C.t1 }}>{kpis.retention60Pct}%</strong>
+          </span>
+          <span
+            data-testid="kpi-retention-90d"
+            style={{ color: C.t3, fontSize: 11, fontFamily: "'DM Sans',sans-serif" }}
+          >
+            90d <strong style={{ color: C.t1 }}>{kpis.retention90Pct}%</strong>
+          </span>
+        </div>
+        <div style={{ marginTop: 8 }}><Label>Retention</Label></div>
+      </div>
+      <StatCard
+        label="Weekly Utilization"
+        value={`${kpis.weeklySessionUtilizationPct}%`}
+        color={utilColor}
+        subnote={`${kpis.sessionsLast7Days}/${kpis.weeklySessionTarget}`}
+        testId="kpi-weekly-utilization"
+      />
+    </div>
+  );
+}
+
+// AtRiskClientsSection: top-3 high (then medium) risk snapshots from the
+// scheduled scan, with a manual rescan button. Hidden if there are no
+// scored snapshots OR no medium/high entries. "insufficient data" snapshots
+// never surface — those clients are too new to score reliably.
+function AtRiskClientsSection({
+  snapshots,
+  loading,
+  onOpenClient,
+  onRescan,
+  rescanning,
+}: {
+  snapshots: ChurnRiskSnapshot[];
+  loading: boolean;
+  onOpenClient: (id: string) => void;
+  onRescan: () => void;
+  rescanning: boolean;
+}) {
+  const sorted = [...snapshots]
+    .filter((s) => !s.insufficientData && (s.riskLevel === "high" || s.riskLevel === "medium"))
+    .sort((a, b) => {
+      if (a.riskLevel !== b.riskLevel) return a.riskLevel === "high" ? -1 : 1;
+      return b.score - a.score;
+    })
+    .slice(0, 3);
+  if (loading) return null;
+  if (sorted.length === 0) return null;
+  return (
+    <div
+      data-testid="card-at-risk-clients"
+      style={{ ...cardStyle, padding: 14 }}
+    >
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          marginBottom: 10,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <span
+            aria-hidden
+            style={{
+              width: 6,
+              height: 6,
+              borderRadius: 999,
+              background: C.crimson,
+              boxShadow: `0 0 6px ${tint(C.crimson, 50)}`,
+              display: "inline-block",
+            }}
+          />
+          <Label color={C.crimson}>At-Risk Clients</Label>
+        </div>
+        <button
+          type="button"
+          data-testid="button-rescan-churn"
+          onClick={onRescan}
+          disabled={rescanning}
+          style={{
+            ...ghostStyle,
+            opacity: rescanning ? 0.5 : 1,
+            cursor: rescanning ? "wait" : "pointer",
+          }}
+        >
+          {rescanning ? "Rescanning…" : "Rescan"}
+        </button>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        {sorted.map((s) => {
+          const accent = s.riskLevel === "high" ? C.crimson : C.amber;
+          const triggers = s.signals
+            .filter((sig) => sig.severity === "severe" || sig.severity === "moderate")
+            .slice(0, 2)
+            .map((sig) => sig.label)
+            .join(" · ");
+          return (
+            <button
+              key={s.clientUserId}
+              type="button"
+              data-testid={`row-at-risk-${s.clientUserId}`}
+              onClick={() => onOpenClient(s.clientUserId)}
+              style={{
+                background: tint(accent, 8),
+                border: `1px solid ${tint(accent, 28)}`,
+                borderLeft: `3px solid ${accent}`,
+                borderRadius: 8,
+                padding: "10px 12px",
+                cursor: "pointer",
+                textAlign: "left",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 12,
+              }}
+            >
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div
+                  style={{
+                    color: C.t1,
+                    fontFamily: "'Rajdhani',sans-serif",
+                    fontWeight: 700,
+                    fontSize: 14,
+                    letterSpacing: "0.02em",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {s.displayName}
+                </div>
+                <div
+                  data-testid={`text-at-risk-triggers-${s.clientUserId}`}
+                  style={{
+                    color: C.t3,
+                    fontFamily: "'DM Sans',sans-serif",
+                    fontSize: 11,
+                    marginTop: 2,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {triggers || "Multiple signals trending down"}
+                </div>
+              </div>
+              <span
+                data-testid={`badge-at-risk-level-${s.clientUserId}`}
+                style={{
+                  background: accent,
+                  color: C.ink,
+                  borderRadius: 999,
+                  padding: "2px 8px",
+                  fontFamily: "'DM Sans',sans-serif",
+                  fontWeight: 800,
+                  fontSize: 9,
+                  letterSpacing: "0.12em",
+                  textTransform: "uppercase",
+                  flexShrink: 0,
+                }}
+              >
+                {s.riskLevel} • {s.score}
+              </span>
+            </button>
+          );
+        })}
       </div>
     </div>
   );

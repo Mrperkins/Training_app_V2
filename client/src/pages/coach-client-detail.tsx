@@ -1013,6 +1013,34 @@ export default function CoachClientDetail() {
     enabled: !!clientId,
   });
 
+  // Task #273 — per-client churn-risk drill-down. The endpoint refreshes
+  // snapshots older than 6h on demand so coaches always see fresh signals
+  // when they open a client detail view.
+  const churnRiskQuery = useQuery<{
+    clientUserId: string;
+    riskLevel: "low" | "medium" | "high";
+    score: number;
+    insufficientData: boolean;
+    signals: Array<{
+      key: string;
+      label: string;
+      severity: "none" | "moderate" | "severe";
+      detail: string;
+      recentCount: number;
+      historicalMedian: number;
+      deltaPct: number;
+    }>;
+    computedAt: string | null;
+  }>({
+    queryKey: ["/api/coach/clients", clientId, "churn-risk"],
+    queryFn: async () => {
+      const res = await fetch(`/api/coach/clients/${clientId}/churn-risk`, { credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    enabled: !!clientId,
+  });
+
   const createBiomarkerMutation = useMutation({
     mutationFn: async () => {
       if (!clientId) throw new Error("No client");
@@ -1478,6 +1506,142 @@ export default function CoachClientDetail() {
         <ClientAnthropometryCard clientId={clientId} />
         <ClientHealthFlagsCard clientId={clientId} />
         <ClientAssessmentsSection clientId={clientId} />
+      {/* Task #273 — Churn-risk drill-down panel. Renders the latest snapshot
+          (recomputed inline if older than 6h server-side) with the four
+          behavioural signals broken out so the coach can see exactly which
+          adherence dimension dropped vs the client's own historical median. */}
+      <div data-testid="section-churn-risk" style={{ marginBottom: 24 }}>
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)]">Churn Risk</h3>
+        </div>
+        {churnRiskQuery.isLoading ? (
+          <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }}><div className="p-4"><Skeleton className="h-20 w-full" /></div></div>
+        ) : churnRiskQuery.data ? (
+          (() => {
+            const r = churnRiskQuery.data;
+            const accent = r.insufficientData
+              ? C.t5
+              : r.riskLevel === "high"
+                ? C.crimson
+                : r.riskLevel === "medium"
+                  ? C.amber
+                  : C.emerald;
+            const levelLabel = r.insufficientData ? "Insufficient data" : r.riskLevel.toUpperCase();
+            return (
+              <div
+                data-testid="card-churn-risk"
+                style={{
+                  background: C.ink2,
+                  border: `1px solid ${C.seam}`,
+                  borderLeft: `3px solid ${accent}`,
+                }}
+              >
+                <div className="p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-3 flex-wrap">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span
+                          data-testid="badge-churn-level"
+                          style={{
+                            background: accent,
+                            color: r.insufficientData ? C.t1 : C.ink,
+                            borderRadius: 4,
+                            padding: "3px 8px",
+                            fontSize: 10,
+                            fontWeight: 800,
+                            letterSpacing: 1.5,
+                            textTransform: "uppercase",
+                            fontFamily: "'DM Sans',sans-serif",
+                          }}
+                        >
+                          {levelLabel}
+                        </span>
+                        <span
+                          data-testid="text-churn-score"
+                          style={{
+                            color: C.t4,
+                            fontSize: 11,
+                            fontFamily: "'DM Sans',sans-serif",
+                          }}
+                        >
+                          Score {r.score}/8
+                        </span>
+                      </div>
+                      <p style={{ color: C.t3, fontSize: 12, marginTop: 6, lineHeight: 1.5 }}>
+                        {r.insufficientData
+                          ? "Not enough history yet — need at least 28 days of activity to compare against the client's own baseline."
+                          : "14-day rolling adherence vs this client's own historical median across four behavioural signals."}
+                      </p>
+                    </div>
+                    {r.computedAt && (
+                      <span style={{ color: C.t5, fontSize: 10, fontFamily: "'DM Sans',sans-serif" }}>
+                        Updated {new Date(r.computedAt).toLocaleString()}
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 8 }}>
+                    {r.signals.map((sig) => {
+                      const sigColor = sig.severity === "severe"
+                        ? C.crimson
+                        : sig.severity === "moderate"
+                          ? C.amber
+                          : C.t4;
+                      return (
+                        <div
+                          key={sig.key}
+                          data-testid={`signal-${sig.key}`}
+                          style={{
+                            background: C.ink3,
+                            border: `1px solid ${tint(sigColor, 28)}`,
+                            borderLeft: `2px solid ${sigColor}`,
+                            borderRadius: 6,
+                            padding: 10,
+                          }}
+                        >
+                          <div
+                            style={{
+                              fontSize: 9,
+                              fontWeight: 700,
+                              letterSpacing: 1.5,
+                              textTransform: "uppercase",
+                              color: sigColor,
+                              fontFamily: "'DM Sans',sans-serif",
+                            }}
+                          >
+                            {sig.label}
+                          </div>
+                          <div
+                            style={{
+                              color: C.t1,
+                              fontFamily: "'Rajdhani',sans-serif",
+                              fontWeight: 700,
+                              fontSize: 18,
+                              marginTop: 4,
+                            }}
+                          >
+                            {sig.recentCount}
+                            <span style={{ color: C.t4, fontSize: 11, marginLeft: 4, fontWeight: 500 }}>
+                              vs {sig.historicalMedian.toFixed(0)} med
+                            </span>
+                          </div>
+                          <p style={{ color: C.t3, fontSize: 11, marginTop: 4, lineHeight: 1.4 }}>
+                            {sig.detail}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            );
+          })()
+        ) : (
+          <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, padding: 16 }}>
+            <p style={{ color: C.t4, fontSize: 12 }}>No churn-risk snapshot available yet.</p>
+          </div>
+        )}
+      </div>
+
       {/* Task #266: Biomarker Triage card. Coach manually enters Free T,
           cortisol, ferritin, 25(OH)D, hs-CRP and hemoglobin per date. The
           server derives a 5-tier Free T:C tier and athletic-optimal

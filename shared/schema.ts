@@ -860,6 +860,62 @@ export type CoachAlert = typeof coachAlerts.$inferSelect;
 export type InsertCoachAlert = z.infer<typeof insertCoachAlertSchema>;
 
 // ──────────────────────────────────────────────────────────────────────────────
+// Task #273 — Per-client churn risk snapshots
+// ──────────────────────────────────────────────────────────────────────────────
+// Latest rule-based churn-risk score per (coach, client). Recomputed by the
+// scheduled scanner that runs alongside the alert engine; the badge / triage
+// list / drill-down panel all read from this table so we never recompute on
+// every render. One row per relationship (PK on coach+client).
+//
+// `signals` is a JSON array of contributing factors:
+//   { key, label, recentCount, historicalMedian, deltaPct, severity, detail }
+// where severity is one of "none" | "moderate" | "severe". The page-level
+// drill-down expands each entry into a human-readable bullet.
+export const CHURN_RISK_LEVELS = ["low", "medium", "high"] as const;
+export type ChurnRiskLevel = typeof CHURN_RISK_LEVELS[number];
+
+export const CHURN_SIGNAL_KEYS = ["workouts", "meals", "wearables", "checkins"] as const;
+export type ChurnSignalKey = typeof CHURN_SIGNAL_KEYS[number];
+
+export const CHURN_SIGNAL_SEVERITIES = ["none", "moderate", "severe"] as const;
+export type ChurnSignalSeverity = typeof CHURN_SIGNAL_SEVERITIES[number];
+
+export const churnSignalSchema = z.object({
+  key: z.enum(CHURN_SIGNAL_KEYS),
+  label: z.string(),
+  recentCount: z.number(),
+  historicalMedian: z.number(),
+  deltaPct: z.number(),
+  severity: z.enum(CHURN_SIGNAL_SEVERITIES),
+  detail: z.string(),
+});
+export type ChurnSignal = z.infer<typeof churnSignalSchema>;
+
+export const churnRiskSnapshots = pgTable("churn_risk_snapshots", {
+  id: serial("id").primaryKey(),
+  coachUserId: text("coach_user_id").notNull(),
+  clientUserId: text("client_user_id").notNull(),
+  riskLevel: text("risk_level").$type<ChurnRiskLevel>().notNull(),
+  // 0..8 weighted signal score (severe = 2pts, moderate = 1pt × 4 signals).
+  score: real("score").notNull().default(0),
+  // True when the client has < 28d of history or no historical median to
+  // compare against. UI shows "Insufficient data" in that case so coaches
+  // don't mistake a quiet new client for a churn risk.
+  insufficientData: boolean("insufficient_data").notNull().default(false),
+  signals: jsonb("signals").$type<ChurnSignal[]>().notNull().default(sql`'[]'::jsonb`),
+  computedAt: timestamp("computed_at").defaultNow(),
+}, (t) => [
+  unique("churn_risk_unique_per_relationship").on(t.coachUserId, t.clientUserId),
+]);
+
+export const insertChurnRiskSnapshotSchema = createInsertSchema(churnRiskSnapshots, {
+  riskLevel: z.enum(CHURN_RISK_LEVELS),
+  signals: z.array(churnSignalSchema),
+}).omit({ id: true, computedAt: true });
+export type ChurnRiskSnapshot = typeof churnRiskSnapshots.$inferSelect;
+export type InsertChurnRiskSnapshot = z.infer<typeof insertChurnRiskSnapshotSchema>;
+
+// ──────────────────────────────────────────────────────────────────────────────
 // Task #266 — Coach-facing biomarker triage
 // ──────────────────────────────────────────────────────────────────────────────
 // Coach-entered lab panels per client per date. The compute layer in

@@ -128,6 +128,17 @@ export default function CoachTriage() {
       return res.json();
     },
   });
+  // Task #273 — pull the per-client churn-risk summary from the existing
+  // /api/coach/clients endpoint (already enriched with snapshot data) so we
+  // can render the "High risk" badge inline next to the triage thread row
+  // without adding a separate API surface here.
+  const clientsQ = useQuery<Array<{
+    clientUserId: string;
+    churnRisk?: { level: "low" | "medium" | "high"; insufficientData: boolean; score: number } | null;
+  }>>({ queryKey: ["/api/coach/clients"] });
+  const churnByClient = new Map(
+    (clientsQ.data ?? []).map((c) => [c.clientUserId, c.churnRisk]),
+  );
   const detailQ = useQuery<ThreadDetail>({
     queryKey: ["/api/coach/inbox-detail", openThread],
     queryFn: async () => {
@@ -426,6 +437,8 @@ export default function CoachTriage() {
           }
           return filtered.map(t => {
             const accent = statusAccent(t.status, t.classification);
+            const churn = churnByClient.get(t.clientUserId);
+            const isHighChurn = churn?.level === "high" && !churn.insufficientData;
             return (
               <div
                 key={t.id}
@@ -462,7 +475,27 @@ export default function CoachTriage() {
                       </p>
                     </div>
                   </div>
-                  <StatusPill status={t.status} />
+                  <div className="flex items-center gap-1.5 flex-shrink-0">
+                    {/* Task #273 — show the churn-risk badge inline so coaches
+                        can prioritise replies from clients who are already
+                        showing churn signals. Only renders for confirmed
+                        "high" snapshots (insufficient data hidden). */}
+                    {isHighChurn && (
+                      <span
+                        data-testid={`badge-thread-churn-${t.id}`}
+                        title={`Churn-risk score ${churn?.score ?? 0}/8`}
+                        style={{
+                          fontSize: 9, fontWeight: 800, letterSpacing: 1.2, textTransform: "uppercase",
+                          color: C.ink, background: C.crimson,
+                          padding: "2px 6px", borderRadius: 4, fontFamily: "'DM Sans',sans-serif",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        High risk
+                      </span>
+                    )}
+                    <StatusPill status={t.status} />
+                  </div>
                 </div>
                 {t.lastMessage && (
                   <p

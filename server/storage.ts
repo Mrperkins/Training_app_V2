@@ -89,6 +89,7 @@ import {
   coachCheckins, coachCheckinResponses,
   type CoachCheckin, type InsertCoachCheckin,
   type CoachCheckinResponse, type InsertCoachCheckinResponse,
+  churnRiskSnapshots, type ChurnRiskSnapshot, type InsertChurnRiskSnapshot,
   rehabPainCheckins, type RehabPainCheckin, type InsertRehabPainCheckin,
   aclTestResults, type AclTestResult, type InsertAclTestResult,
   draPhaseRecords, type DraPhaseRecord, type InsertDraPhaseRecord,
@@ -316,6 +317,11 @@ export interface IStorage {
   getCoachPayments(coachUserId: string): Promise<CoachPayment[]>;
   getCoachPaymentsCount(coachUserId: string): Promise<number>;
 
+  // Task #273 — Churn risk snapshots (persisted, one row per coach+client).
+  upsertChurnRiskSnapshot(data: InsertChurnRiskSnapshot): Promise<ChurnRiskSnapshot>;
+  getChurnRiskSnapshotsForCoach(coachUserId: string): Promise<ChurnRiskSnapshot[]>;
+  getChurnRiskSnapshot(coachUserId: string, clientUserId: string): Promise<ChurnRiskSnapshot | undefined>;
+
   createCoachAlert(data: InsertCoachAlert): Promise<CoachAlert>;
   getCoachAlerts(coachUserId: string, opts?: { unseenOnly?: boolean; openOnly?: boolean; limit?: number }): Promise<CoachAlert[]>;
   markCoachAlertSeen(id: number, coachUserId: string): Promise<CoachAlert>;
@@ -499,6 +505,10 @@ export interface IStorage {
   // Active = client logged a workout in trailing N days. Inactive clients
   // don't count against the new tier cap and don't block invites.
   getCoachActiveClientCount(coachUserId: string, sinceDays: number): Promise<number>;
+  // Per-roster latest workout timestamp (ms) for retention computations.
+  // Returned as a Map keyed by clientUserId; null/missing = no workouts.
+  // Single grouped query to avoid N+1 across the roster.
+  getLastWorkoutTimestampsForCoachClients(coachUserId: string): Promise<Map<string, number>>;
   // Pooled AI Video Coach usage (current monthly cycle).
   getCoachAiPool(coachUserId: string): Promise<{ cycleStart: string; used: number; overage: number }>;
   // Atomic check-and-increment of pooled AI usage for the current cycle.
@@ -1823,6 +1833,40 @@ export class DatabaseStorage implements IStorage {
     return created;
   }
 
+  // Task #273 — Persisted churn-risk snapshot per coach×client. The unique
+  // constraint on (coach_user_id, client_user_id) lets us upsert on each scan
+  // so the table never accumulates stale rows for the same relationship.
+  async upsertChurnRiskSnapshot(data: InsertChurnRiskSnapshot): Promise<ChurnRiskSnapshot> {
+    const [row] = await db.insert(churnRiskSnapshots).values(data)
+      .onConflictDoUpdate({
+        target: [churnRiskSnapshots.coachUserId, churnRiskSnapshots.clientUserId],
+        set: {
+          riskLevel: data.riskLevel,
+          score: data.score ?? 0,
+          insufficientData: data.insufficientData ?? false,
+          signals: data.signals ?? [],
+          computedAt: new Date(),
+        },
+      })
+      .returning();
+    return row;
+  }
+
+  async getChurnRiskSnapshotsForCoach(coachUserId: string): Promise<ChurnRiskSnapshot[]> {
+    return db.select().from(churnRiskSnapshots)
+      .where(eq(churnRiskSnapshots.coachUserId, coachUserId))
+      .orderBy(desc(churnRiskSnapshots.score));
+  }
+
+  async getChurnRiskSnapshot(coachUserId: string, clientUserId: string): Promise<ChurnRiskSnapshot | undefined> {
+    const [row] = await db.select().from(churnRiskSnapshots)
+      .where(and(
+        eq(churnRiskSnapshots.coachUserId, coachUserId),
+        eq(churnRiskSnapshots.clientUserId, clientUserId),
+      )).limit(1);
+    return row;
+  }
+
   async getCoachAlerts(coachUserId: string, opts: { unseenOnly?: boolean; openOnly?: boolean; limit?: number } = {}): Promise<CoachAlert[]> {
     const conds = [eq(coachAlerts.coachUserId, coachUserId)];
     if (opts.unseenOnly) conds.push(sql`${coachAlerts.seenAt} IS NULL`);
@@ -3010,6 +3054,32 @@ export class DatabaseStorage implements IStorage {
     `);
     const raw = (rows as any).rows?.[0]?.count ?? (rows as any)[0]?.count ?? "0";
     return parseInt(raw, 10) || 0;
+  }
+
+  async getLastWorkoutTimestampsForCoachClients(coachUserId: string): Promise<Map<string, number>> {
+    // Single grouped query: MAX(completed_at) per client across the coach's
+    // entire roster. Used by computeCoachKpis retention windows so we don't
+    // pull every workout for every client just to read the most recent one.
+    const rows = await db.execute<{ client_user_id: string; last_ts: string | null }>(sql`
+      SELECT cc.client_user_id,
+             MAX(wl.completed_at)::text AS last_ts
+      FROM coach_clients cc
+      LEFT JOIN workout_logs wl ON wl.user_id = cc.client_user_id
+      WHERE cc.coach_user_id = ${coachUserId}
+      GROUP BY cc.client_user_id
+    `);
+    const list = ((rows as { rows?: unknown[] }).rows ?? (rows as unknown[])) as Array<{
+      client_user_id: string;
+      last_ts: string | null;
+    }>;
+    const out = new Map<string, number>();
+    for (const r of list) {
+      if (r.last_ts) {
+        const ms = new Date(r.last_ts).getTime();
+        if (Number.isFinite(ms)) out.set(r.client_user_id, ms);
+      }
+    }
+    return out;
   }
 
   async getCoachAiPool(coachUserId: string): Promise<{ cycleStart: string; used: number; overage: number }> {

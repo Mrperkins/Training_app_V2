@@ -395,10 +395,20 @@ export function startAlertEngineScheduler(intervalMs: number = 15 * 60 * 1000): 
   if (intervalHandle) return;
   if (process.env.NODE_ENV === "test") return;
   log(`alert-engine: scheduler starting (every ${Math.round(intervalMs / 60000)}m)`, "alert-engine");
-  setTimeout(() => {
-    scanAllCoaches().catch(e => log(`alert-engine: initial scan failed: ${e.message}`, "alert-engine"));
-  }, 30 * 1000);
-  intervalHandle = setInterval(() => {
-    scanAllCoaches().catch(e => log(`alert-engine: scan failed: ${e.message}`, "alert-engine"));
-  }, intervalMs);
+  // Bundle the churn-risk scan into the same cadence so the badges + at-risk
+  // list never lag the underlying behavioural signals by more than one cycle.
+  // Both scans are wrapped so a failure in one doesn't take out the other.
+  const runScan = async () => {
+    try { await scanAllCoaches(); } catch (e) {
+      log(`alert-engine: scan failed: ${(e as Error).message}`, "alert-engine");
+    }
+    try {
+      const { scanAllCoachesChurnRisk } = await import("./coach-churn-risk");
+      await scanAllCoachesChurnRisk();
+    } catch (e) {
+      log(`churn-risk: scan failed: ${(e as Error).message}`, "churn-risk");
+    }
+  };
+  setTimeout(() => { runScan(); }, 30 * 1000);
+  intervalHandle = setInterval(() => { runScan(); }, intervalMs);
 }

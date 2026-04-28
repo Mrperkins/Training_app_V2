@@ -606,6 +606,30 @@ export async function registerRoutes(
     console.error("[migration] task #272 FAILED:", msg);
   }
 
+  // Task #273 — Per-client churn-risk snapshots. Persisted by the 15-min
+  // alert-engine scheduler so the badge / triage pill / drill-down panel
+  // never recomputes on render. The UNIQUE constraint backs the
+  // upsertChurnRiskSnapshot onConflictDoUpdate path.
+  try {
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS churn_risk_snapshots (
+        id serial PRIMARY KEY,
+        coach_user_id text NOT NULL,
+        client_user_id text NOT NULL,
+        risk_level text NOT NULL,
+        score real NOT NULL DEFAULT 0,
+        insufficient_data boolean NOT NULL DEFAULT false,
+        signals jsonb NOT NULL DEFAULT '[]'::jsonb,
+        computed_at timestamp DEFAULT now(),
+        CONSTRAINT churn_risk_unique_per_relationship UNIQUE (coach_user_id, client_user_id)
+      )
+    `);
+    console.log("[migration] task #273: churn_risk_snapshots ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] task #273 FAILED:", msg);
+  }
+
   if (process.env.NODE_ENV === "development") {
     await authStorage.upsertUser({ id: DEV_USER_ID, email: DEV_USER.email, firstName: DEV_USER.firstName, lastName: DEV_USER.lastName, profileImageUrl: null });
     const existingProfile = await storage.getUserProfile(DEV_USER_ID);
@@ -10817,6 +10841,12 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       const userProfile = await storage.getUserProfile(userId);
       if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
       const clients = await storage.getCoachClients(userId);
+      // Pull all churn-risk snapshots for this coach in one query so the per-
+      // client enrichment doesn't fan out an extra read each. Snapshot may be
+      // missing for clients who joined since the last scheduled scan — UI
+      // treats that as "low (insufficient data)".
+      const churnSnapshots = await storage.getChurnRiskSnapshotsForCoach(userId);
+      const churnByClient = new Map(churnSnapshots.map((s) => [s.clientUserId, s]));
       const enriched = await Promise.all(clients.map(async (c) => {
         const [workoutLogs, activeProgram, clientUser, clientProfile, latestCheckIn] = await Promise.all([
           storage.getAllWorkoutLogs(c.clientUserId),
@@ -10843,9 +10873,120 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
             recordedAt: latestCheckIn.recordedAt ? new Date(latestCheckIn.recordedAt).toISOString() : null,
           };
         }
-        return { ...c, lastWorkout, programName, totalWorkouts: workoutLogs.length, displayName, avatarUrl, pathway, latestAdaptation };
+        const snap = churnByClient.get(c.clientUserId);
+        const churnRisk = snap
+          ? {
+              level: snap.riskLevel,
+              score: snap.score,
+              insufficientData: snap.insufficientData,
+              computedAt: snap.computedAt ? new Date(snap.computedAt).toISOString() : null,
+            }
+          : null;
+        return { ...c, lastWorkout, programName, totalWorkouts: workoutLogs.length, displayName, avatarUrl, pathway, latestAdaptation, churnRisk };
       }));
       res.json(enriched);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Task #273 — Coach business KPIs (Command Center top strip).
+  app.get("/api/coach/kpis", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const userProfile = await storage.getUserProfile(userId);
+      if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const { computeCoachKpis } = await import("./coach-kpis");
+      const kpis = await computeCoachKpis(userId);
+      res.json(kpis);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Task #273 — All persisted churn-risk snapshots for the coach's roster.
+  // Used by the at-risk-clients section on the Command Center. Joins display
+  // metadata (name) so the UI can render directly without N+1 lookups.
+  app.get("/api/coach/churn-risk", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const userProfile = await storage.getUserProfile(userId);
+      if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const snapshots = await storage.getChurnRiskSnapshotsForCoach(userId);
+      const enriched = await Promise.all(snapshots.map(async (s) => {
+        const [profile, user] = await Promise.all([
+          storage.getUserProfile(s.clientUserId),
+          authStorage.getUser(s.clientUserId),
+        ]);
+        const displayName = profile?.name
+          || (user?.firstName ? `${user.firstName} ${user.lastName || ""}`.trim() : null)
+          || `Client ${s.clientUserId.slice(0, 6)}`;
+        return {
+          clientUserId: s.clientUserId,
+          displayName,
+          riskLevel: s.riskLevel,
+          score: s.score,
+          insufficientData: s.insufficientData,
+          signals: s.signals,
+          computedAt: s.computedAt ? new Date(s.computedAt).toISOString() : null,
+        };
+      }));
+      res.json(enriched);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Task #273 — Per-client churn-risk drill-down (signal breakdown). Returns
+  // the persisted snapshot if present; if missing or older than 6h, recomputes
+  // on demand so coaches always see fresh signals when they open a client.
+  app.get("/api/coach/clients/:clientId/churn-risk", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const userProfile = await storage.getUserProfile(userId);
+      if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const clientId = req.params.clientId;
+      const rel = await storage.getCoachClient(userId, clientId);
+      if (!rel) return res.status(404).json({ message: "Client not on your roster" });
+      const STALE_MS = 6 * 60 * 60 * 1000;
+      let snap = await storage.getChurnRiskSnapshot(userId, clientId);
+      const ageMs = snap?.computedAt ? Date.now() - new Date(snap.computedAt).getTime() : Infinity;
+      if (!snap || ageMs > STALE_MS) {
+        const { computeChurnRiskForClient } = await import("./coach-churn-risk");
+        const result = await computeChurnRiskForClient(clientId, rel.joinedAt);
+        snap = await storage.upsertChurnRiskSnapshot({
+          coachUserId: userId,
+          clientUserId: clientId,
+          riskLevel: result.riskLevel,
+          score: result.score,
+          insufficientData: result.insufficientData,
+          signals: result.signals,
+        });
+      }
+      res.json({
+        clientUserId: snap.clientUserId,
+        riskLevel: snap.riskLevel,
+        score: snap.score,
+        insufficientData: snap.insufficientData,
+        signals: snap.signals,
+        computedAt: snap.computedAt ? new Date(snap.computedAt).toISOString() : null,
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Task #273 — Manual rescan trigger (used by the "Refresh" affordance on
+  // the at-risk section + by future ops tooling). Refreshes every snapshot
+  // for the coach's roster.
+  app.post("/api/coach/churn-risk/scan", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const userProfile = await storage.getUserProfile(userId);
+      if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const { scanCoachChurnRisk } = await import("./coach-churn-risk");
+      const results = await scanCoachChurnRisk(userId);
+      res.json({ scanned: results.length, high: results.filter(r => r.riskLevel === "high").length });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }
