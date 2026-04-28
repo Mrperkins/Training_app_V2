@@ -2994,12 +2994,16 @@ export async function registerRoutes(
       const profileForCycle = await storage.getUserProfile(userId);
       const trackingOn = !!profileForCycle?.cycleTrackingOptIn && profileForCycle?.sex === "female";
       if (trackingOn) {
-        const latestLog = await storage.getLatestMenstrualCycleLog(userId);
-        if (latestLog?.periodStartDate) {
+        // Use the dedicated period-start lookup so phase still resolves on
+        // days when today's log carries flow/symptoms but no period start
+        // (the latest non-null start can be many days back). Matches the
+        // pattern used by /api/check-in/adapt and /api/nutrition/targets.
+        const latestStart = await storage.getLatestMenstrualPeriodStart(userId);
+        if (latestStart?.periodStartDate) {
           const { computeCyclePhase } = await import("@shared/cycle-phase");
           const phaseResult = computeCyclePhase({
-            periodStartDate: latestLog.periodStartDate,
-            cycleLengthDays: latestLog.cycleLengthDays ?? 28,
+            periodStartDate: latestStart.periodStartDate,
+            cycleLengthDays: latestStart.cycleLengthDays ?? 28,
             today: new Date(),
           });
           const phase = phaseResult.phase;
