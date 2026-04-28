@@ -1739,22 +1739,24 @@ export class DatabaseStorage implements IStorage {
       .orderBy(desc(aclTestResults.recordedAt), desc(aclTestResults.id));
   }
 
-  // Task #269 — Coach-facing pathway/phase mutations. upsertRehabPathway
-  // also keeps aclProtocol in sync when caller is "post-acl" (server
-  // contract — we never want a "post-acl" pathway WITHOUT the gate on).
-  // Throws when no profile row exists so a typo'd / unknown clientId is
-  // caught at the route layer instead of silently no-op'ing — without
-  // this guard the previous .update().returning() returned an empty
-  // array and the caller would have proceeded as if the write succeeded.
+  // Task #269 — True upsert of the rehab sub-pathway. Inserts a profile
+  // row if the athlete doesn't have one yet (newly-invited clients), so
+  // coaches can assign sub-pathways before onboarding completes. Keeps
+  // aclProtocol in sync when pathway = "post-acl".
   async upsertRehabPathway(userId: string, pathway: string, opts?: { aclProtocol?: boolean }): Promise<UserProfile> {
+    const aclFlag = opts?.aclProtocol !== undefined
+      ? opts.aclProtocol
+      : (pathway === "post-acl" ? true : undefined);
     const patch: Partial<UserProfile> = { rehabPathway: pathway, updatedAt: new Date() };
-    if (opts?.aclProtocol !== undefined) patch.aclProtocol = opts.aclProtocol;
-    else if (pathway === "post-acl") patch.aclProtocol = true;
+    if (aclFlag !== undefined) patch.aclProtocol = aclFlag;
     const [row] = await db.update(userProfiles).set(patch).where(eq(userProfiles.userId, userId)).returning();
-    if (!row) {
-      throw new Error(`upsertRehabPathway: no user profile for userId=${userId}`);
-    }
-    return row;
+    if (row) return row;
+    const [created] = await db.insert(userProfiles).values({
+      userId,
+      rehabPathway: pathway,
+      aclProtocol: aclFlag ?? false,
+    }).returning();
+    return created;
   }
 
   async setDraPhase(userId: string, toPhase: number): Promise<UserProfile | undefined> {

@@ -252,6 +252,28 @@ export default function RehabIntake() {
       </div>
 
       <div className="space-y-4 px-4">
+        {/* Task #269 — Sub-pathway awareness card. Specialised rehab
+            sub-pathways (Post-ACL, Postpartum-DRA) are coach-assigned
+            from the coach client view; intake covers the general
+            pain-region screen below. */}
+        <Card data-testid="card-rehab-subpathway-info">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-primary" /> Specialised sub-pathways
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="text-xs text-muted-foreground space-y-1">
+            <p>
+              If your coach has flagged you for a specialised rehab sub-pathway,
+              VOLT layers extra structure on top of this intake:
+            </p>
+            <ul className="list-disc pl-5 space-y-0.5">
+              <li><strong>Post-ACL</strong> — jump/run/agility lockout until LSI ≥ 90% and H:Q ≥ 60% are recorded.</li>
+              <li><strong>Postpartum DRA</strong> — 4-phase loading model (Breath → Bodyweight → Loaded → High-impact), criteria-gated promotions.</li>
+            </ul>
+            <p>Your dashboard will show the active sub-pathway and what's allowed in your current phase.</p>
+          </CardContent>
+        </Card>
         {/* ─────────────── Red flags ─────────────── */}
         <Card data-testid="card-red-flags">
           <CardHeader className="pb-2">
