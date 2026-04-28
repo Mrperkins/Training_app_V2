@@ -5617,9 +5617,6 @@ Use evidence-based exercise selection. Include compound movements first, then is
                 approvalSuggestionId = open.id;
               }
             }
-            // Reference tierRank so the lookup table compiles even
-            // when no tier change is observed in this branch.
-            void tierRank;
           }
         }
       } catch (queueErr) {
