@@ -335,22 +335,24 @@ async function evaluateUserSerialized(
   // block / trigger-loop short-circuit. The 24-h pain rule is a non-
   // negotiable safety regression — without this hoist, a coach pin
   // (override key == current key) would silently suppress the forced-rest
-  // enforcement and let athletes train through a ≥6/10 check-in. Only the
-  // SIDE EFFECTS run here (forcedRestUntil write + coach alert); the
-  // sub-program key is left to the override / trigger-loop logic below,
-  // and the same idempotency guard is shared with the in-loop pain
-  // handler so a second pain evaluation in the loop is a no-op.
+  // enforcement and let athletes train through a ≥6/10 check-in. The
+  // SIDE EFFECTS (forcedRestUntil write + coach alert) run here; the
+  // pain evaluation result is also cached so the regression-priority
+  // block below can commit the key change BEFORE the trigger loop runs,
+  // preventing earlier-listed triggers (anchorDate, etc.) from preempting
+  // the safety rule on graph-order alone.
+  let painEvalResult: TriggerEvaluation | null = null;
   {
     const painFn = getTrigger("pain24h");
     if (painFn) {
-      const painSafety = await painFn(triggerCtx);
+      painEvalResult = await painFn(triggerCtx);
       if (
-        painSafety.fired &&
-        painSafety.payload?.decision === "regress"
+        painEvalResult.fired &&
+        painEvalResult.payload?.decision === "regress"
       ) {
-        const restHours = Number(painSafety.payload?.forceRestHours ?? 0);
+        const restHours = Number(painEvalResult.payload?.forceRestHours ?? 0);
         if (restHours > 0) {
-          const checkInAtRaw = painSafety.payload?.checkInAt;
+          const checkInAtRaw = painEvalResult.payload?.checkInAt;
           const checkInAt =
             typeof checkInAtRaw === "string" ? new Date(checkInAtRaw) : null;
           const anchor =
@@ -370,7 +372,7 @@ async function evaluateUserSerialized(
               userId,
               "pain_rule_regression",
               "high",
-              painSafety,
+              painEvalResult,
             );
             // Refresh the cached profile so the in-loop pain handler's
             // alreadyAtTarget check reads the value we just wrote rather
@@ -467,6 +469,116 @@ async function evaluateUserSerialized(
     };
   }
 
+  // ENGINE-LEVEL PAIN-RULE PRIORITY: when pain24h has decided to regress,
+  // commit the regression HERE — before the trigger loop runs — so the
+  // pathway's transitions[] ordering can never let an earlier-listed
+  // trigger (e.g. anchorDate, which is intentionally first in the bundled
+  // wedding pathway because anchor-date roll-overs are the dominant
+  // signal in that graph) preempt the safety regression. The in-loop
+  // pain handler stays in place as a defense-in-depth fallback for
+  // pathways that wire pain24h via a custom transitions[] but skip the
+  // engine entry point; both share the same audit-row dedup so a second
+  // pain commit in the same evaluation is a no-op.
+  if (
+    painEvalResult?.fired &&
+    painEvalResult.payload?.decision === "regress"
+  ) {
+    const regressTarget =
+      painEvalResult.nextKey ?? findPredecessor(graph, currentKey);
+    if (regressTarget !== currentKey) {
+      if (blockedMode) {
+        // Coach has blocked transitions → record the regression as a
+        // blocked audit row but do NOT actually move the athlete.
+        // Forced-rest already applied in the safety block above is a
+        // safety override the coach block does not suppress.
+        const row = await writeTransition({
+          userId,
+          userProgramId: ctx.program.id,
+          fromKey: currentKey,
+          toKey: regressTarget,
+          trigger: "pain24h",
+          reason: painEvalResult.reason,
+          applied: false,
+          blockedReason: "Coach has blocked transitions on this program",
+        });
+        return {
+          userId,
+          experienceTier: tier,
+          activeSubProgramKey: currentKey,
+          changed: false,
+          transitionId: row.id,
+          blocked: true,
+          blockedReason: "Coach has blocked transitions on this program",
+          reason: painEvalResult.reason,
+        };
+      }
+      // Real key change: commit the regression. Gates are intentionally
+      // bypassed — the pain rule is a safety regression, not a
+      // promotion, so clearance gates don't apply.
+      await db
+        .update(userPrograms)
+        .set({
+          activeSubProgramKey: regressTarget,
+          subProgramStartedAt: now,
+          subProgramTrigger: "pain24h",
+        })
+        .where(eq(userPrograms.id, ctx.program.id));
+      const row = await writeTransition({
+        userId,
+        userProgramId: ctx.program.id,
+        fromKey: currentKey,
+        toKey: regressTarget,
+        trigger: "pain24h",
+        reason: painEvalResult.reason,
+        applied: true,
+      });
+      return {
+        userId,
+        experienceTier: tier,
+        activeSubProgramKey: regressTarget,
+        changed: true,
+        transitionId: row.id,
+        reason: painEvalResult.reason,
+      };
+    }
+    // Already at the regression target — no key change, but we still
+    // write a deduped audit row so the forced-rest event is preserved
+    // in the transition history (and the coach feed) without flooding
+    // on the daily sweep.
+    const dup = await db
+      .select()
+      .from(subProgramTransitions)
+      .where(
+        and(
+          eq(subProgramTransitions.userId, userId),
+          eq(subProgramTransitions.trigger, "pain24h"),
+          gte(subProgramTransitions.evaluatedAt, new Date(now.getTime() - ms(1))),
+        ),
+      )
+      .limit(1);
+    let regressRowId: number | undefined;
+    if (dup.length === 0) {
+      const row = await writeTransition({
+        userId,
+        userProgramId: ctx.program.id,
+        fromKey: currentKey,
+        toKey: currentKey,
+        trigger: "pain24h",
+        reason: painEvalResult.reason,
+        applied: true,
+      });
+      regressRowId = row.id;
+    }
+    return {
+      userId,
+      experienceTier: tier,
+      activeSubProgramKey: currentKey,
+      changed: false,
+      transitionId: regressRowId,
+      reason: painEvalResult.reason,
+    };
+  }
+
   // Walk the transitions in order. The first trigger that produces an
   // ACTIONABLE change (different sub-program key, gates pass) wins and
   // returns. Triggers that fire informationally (no key change, e.g.
@@ -474,8 +586,11 @@ async function evaluateUserSerialized(
   // weightLossPlateau on a steady week) write a deduped audit row and
   // CONTINUE the loop so later, higher-stakes triggers (pain24h, lowEa)
   // still get to run on the same evaluation.
-  // Pain24h is the one exception that always returns early — pain
-  // decisions take priority over every other signal.
+  // Pain24h regressions are already handled above the loop (engine-level
+  // priority), so the in-loop pain handler only has to deal with hold /
+  // advance decisions — the regress branch is kept as defense-in-depth
+  // and is a no-op via the audit-row dedup when a regression has already
+  // been committed at the top of the function.
   for (const triggerKey of subProgram.transitions ?? []) {
     const fn = getTrigger(triggerKey);
     if (!fn) continue;
