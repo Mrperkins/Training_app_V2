@@ -1263,14 +1263,18 @@ export default function VideoCoach() {
         // ingest every frame; on a positive detection, dedupe to one POST
         // per 30 s and tag source:"vision" so the coach feed can tell
         // self-reports apart from camera-detected events.
-        if (domingDetectionEnabled && !domingDetectorRef.current) {
+        // Doming inference only runs while the athlete is actively
+        // tracking a lift (trackingRef.current). Outside an active set
+        // we skip the per-frame ingest to avoid false positives during
+        // setup/transition movements.
+        if (domingDetectionEnabled && trackingRef.current && !domingDetectorRef.current) {
           import("@/lib/doming-detection").then(m => {
             if (!domingDetectorRef.current) {
               domingDetectorRef.current = new m.DomingDetector();
             }
           }).catch(() => {});
         }
-        const detector = domingDetectionEnabled ? domingDetectorRef.current : null;
+        const detector = (domingDetectionEnabled && trackingRef.current) ? domingDetectorRef.current : null;
         if (detector) {
           const det = detector.ingest(mirroredLm as unknown as import("@/lib/pose-engine").Landmarks33);
           if (det.detected && now - lastDomingPostRef.current > 30_000) {
