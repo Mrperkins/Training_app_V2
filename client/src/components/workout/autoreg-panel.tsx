@@ -221,7 +221,9 @@ function ApreBanner({ programExercise, completedSets, workoutLogId }: Props) {
           data-testid={`text-apre-last-adjustment-${programExercise.id}`}
         >
           <div style={{ fontSize: 10, color: "var(--t-4)", textTransform: "uppercase", letterSpacing: 1.2, fontFamily: "'DM Sans',sans-serif" }}>
-            Last session
+            {/* "Most recent" rather than "Last session" — the suggestion may
+                be approved-but-not-yet-applied (still drives today's prefill). */}
+            Most recent adjustment
           </div>
           <div style={{ fontSize: 12, color: "var(--t-1)", fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
             <span style={{ color: "var(--volt)" }}>{lastAdj.proposedWeightLb} lb</span>

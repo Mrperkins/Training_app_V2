@@ -247,6 +247,8 @@ export default function Creatine() {
                 >
                   {phase.phase === "not_started" ? "Not started" : phase.phase}
                 </Badge>
+                {/* Day X of Y conveys the timing without ambiguity about whether
+                    "days left" includes today; we drop the redundant "N left". */}
                 {phase.phase === "loading" && phase.daysRemainingInPhase != null && (
                   <span className="text-[10px] text-muted-foreground tabular-nums" data-testid="text-phase-days-remaining">
                     Day {phase.daysIntoPhase}/{phase.protocol?.loadingDays ?? 7} · {phase.daysRemainingInPhase} left
