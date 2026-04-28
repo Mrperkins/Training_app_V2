@@ -522,7 +522,15 @@ export function BookSessionModal({
                     <button
                       key={date.toISOString()}
                       type="button"
-                      onClick={() => tappable && setSelectedDay(date)}
+                      onClick={() => {
+                        if (!tappable) return;
+                        // Clear any previously selected slot whenever the
+                        // active day changes — slot ids embed an ISO
+                        // timestamp, so a stale selection from a different
+                        // day would otherwise be submitted on confirm.
+                        if (!sameDay(date, selectedDay)) setSelectedSlot(null);
+                        setSelectedDay(date);
+                      }}
                       disabled={!tappable}
                       data-testid={`day-${date.toISOString().slice(0, 10)}`}
                       style={{
