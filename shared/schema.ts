@@ -456,7 +456,17 @@ export const insertCreatineProtocolSchema = createInsertSchema(creatineProtocols
     // through to phase computation and crash the athlete creatine view.
     startDate: z.string()
       .regex(/^\d{4}-\d{2}-\d{2}$/, "startDate must be YYYY-MM-DD")
-      .refine((s) => !Number.isNaN(new Date(`${s}T00:00:00Z`).getTime()), "startDate is not a valid calendar date"),
+      .refine((s) => {
+        // Strict calendar validation. JS's `new Date("2026-02-30")` silently
+        // rolls forward to March 2, so a roundtrip equality check is the
+        // only way to reject impossible dates (Feb 30, Apr 31, Sep 31…).
+        const [y, m, d] = s.split("-").map(Number);
+        if (!y || !m || !d) return false;
+        const dt = new Date(Date.UTC(y, m - 1, d));
+        return dt.getUTCFullYear() === y
+          && dt.getUTCMonth() === m - 1
+          && dt.getUTCDate() === d;
+      }, "startDate is not a valid calendar date"),
     loadingDays: z.number().int().min(5).max(7).default(7),
     loadingDoseG: z.number().min(20).max(25).default(20),
     maintenanceDoseG: z.number().min(3).max(5).default(5),
