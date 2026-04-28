@@ -644,7 +644,9 @@ function ExerciseDetailSheet({
         {/* sticky CTA footer */}
         <div
           style={{
-            padding: "12px 24px 22px",
+            // Bottom padding includes the iOS home-indicator safe area so the
+            // ADD TO WORKOUT / VARIATIONS buttons stay tappable on iPhones.
+            padding: "12px 24px calc(22px + env(safe-area-inset-bottom, 0px))",
             borderTop: `1px solid ${C.seam}`,
             background: "#141414",
             display: "flex", gap: 10, flexShrink: 0,

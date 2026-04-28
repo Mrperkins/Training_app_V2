@@ -28,6 +28,7 @@ import { z } from "zod";
 import { listModalities, listTests, runTest, buildZones, generateVo2Program } from "./cardio-engine";
 import { simulateCreatineSaturation, buildDailyDosesFromLogs, makeLoadingPlan, getCreatineStatus } from "./creatine-engine";
 import { computeAdaptation, type PathwayKey, PATHWAY_KEYS, CLINICAL_PATHWAY_KEYS, PATHWAYS } from "@shared/pathways";
+import { MUSCLE_GROUPS, MUSCLE_GROUP_KEYS } from "@shared/muscle-groups";
 import {
   ensemble1RM,
   rpeToLoad,
@@ -2464,20 +2465,34 @@ export async function registerRoutes(
 
   app.get("/api/volume-analytics", isAuthenticated, async (req, res) => {
     const userId = getUserId(req);
-    const targets: Record<string, { min: number; max: number; label: string }> = {
-      quads: { min: 10, max: 20, label: "Quadriceps" },
-      chest: { min: 10, max: 20, label: "Chest" },
-      back: { min: 10, max: 20, label: "Back" },
-      shoulders: { min: 8, max: 16, label: "Shoulders" },
-      biceps: { min: 8, max: 14, label: "Biceps" },
-      triceps: { min: 8, max: 14, label: "Triceps" },
-      hamstrings: { min: 8, max: 16, label: "Hamstrings" },
-      glutes: { min: 8, max: 16, label: "Glutes" },
-      calves: { min: 8, max: 16, label: "Calves" },
-      core: { min: 6, max: 12, label: "Core" },
-      traps: { min: 6, max: 12, label: "Traps" },
-      full_body: { min: 0, max: 10, label: "Full Body" },
+    // Per-muscle-group weekly working-set targets. Display labels come from
+    // the shared muscle-group config so server and client never disagree on
+    // naming. Keys must be a subset of MUSCLE_GROUPS.
+    const setRanges: Record<string, { min: number; max: number }> = {
+      quads:      { min: 10, max: 20 },
+      chest:      { min: 10, max: 20 },
+      back:       { min: 10, max: 20 },
+      shoulders:  { min: 8,  max: 16 },
+      biceps:     { min: 8,  max: 14 },
+      triceps:    { min: 8,  max: 14 },
+      hamstrings: { min: 8,  max: 16 },
+      glutes:     { min: 8,  max: 16 },
+      calves:     { min: 8,  max: 16 },
+      core:       { min: 6,  max: 12 },
+      traps:      { min: 6,  max: 12 },
+      full_body:  { min: 0,  max: 10 },
     };
+    const targets: Record<string, { min: number; max: number; label: string }> =
+      Object.fromEntries(
+        Object.entries(setRanges).map(([key, range]) => [
+          key,
+          {
+            ...range,
+            label: MUSCLE_GROUPS[key as keyof typeof MUSCLE_GROUPS]?.displayName
+              ?? key,
+          },
+        ]),
+      );
 
     const now = new Date();
     const startOfCurrentWeek = new Date(now);
@@ -3611,7 +3626,7 @@ RESPOND IN THIS EXACT JSON FORMAT:
       "exercises": [
         {
           "name": "string - exercise name",
-          "muscleGroup": "string - one of: Chest, Back, Shoulders, Biceps, Triceps, Quads, Hamstrings, Glutes, Calves, Core, Full Body",
+          "muscleGroup": "string - one of: ${MUSCLE_GROUP_KEYS.map((k) => MUSCLE_GROUPS[k].displayName).join(", ")}",
           "equipment": "string - one of: Barbell, Dumbbell, Cable, Machine, Bodyweight, Band",
           "sets": 3,
           "reps": "8-10",
