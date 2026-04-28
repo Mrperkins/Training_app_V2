@@ -435,13 +435,18 @@ function getCooldownExercises(muscleGroups: string[]): string[] {
   return Array.from(new Set(exercises));
 }
 
-function WarmupCooldown({ type, muscleGroups, onSkip }: {
+function WarmupCooldown({ type, muscleGroups, onSkip, checkedItems, onToggleItem }: {
   type: "warmup" | "cooldown";
   muscleGroups: string[];
   onSkip: () => void;
+  // Source-of-truth list of completed item labels (string[]) — keyed by
+  // label rather than index so the persisted record survives changes to
+  // the static getWarmup/CooldownExercises lists between sessions.
+  checkedItems: string[];
+  onToggleItem: (item: string, next: boolean) => void;
 }) {
   const items = type === "warmup" ? getWarmupExercises(muscleGroups) : getCooldownExercises(muscleGroups);
-  const [checked, setChecked] = useState<Record<number, boolean>>({});
+  const checkedSet = new Set(checkedItems);
 
   return (
     <div
@@ -466,18 +471,21 @@ function WarmupCooldown({ type, muscleGroups, onSkip }: {
         </Button>
       </div>
       <div className="space-y-2">
-        {items.map((item, i) => (
-          <div key={i} className="flex items-center gap-2">
-            <Checkbox
-              checked={checked[i] || false}
-              onCheckedChange={(v) => setChecked(prev => ({ ...prev, [i]: !!v }))}
-              data-testid={`checkbox-${type}-${i}`}
-            />
-            <span style={{ fontSize: 13, color: checked[i] ? C.t4 : C.t2, textDecoration: checked[i] ? "line-through" : "none" }}>
-              {item}
-            </span>
-          </div>
-        ))}
+        {items.map((item, i) => {
+          const isChecked = checkedSet.has(item);
+          return (
+            <div key={i} className="flex items-center gap-2">
+              <Checkbox
+                checked={isChecked}
+                onCheckedChange={(v) => onToggleItem(item, !!v)}
+                data-testid={`checkbox-${type}-${i}`}
+              />
+              <span style={{ fontSize: 13, color: isChecked ? C.t4 : C.t2, textDecoration: isChecked ? "line-through" : "none" }}>
+                {item}
+              </span>
+            </div>
+          );
+        })}
       </div>
     </div>
   );
@@ -610,6 +618,14 @@ export default function Workout() {
   const [voiceCoachEnabled, setVoiceCoachEnabled] = useState(false);
   const [showWarmup, setShowWarmup] = useState(true);
   const [showCooldown, setShowCooldown] = useState(false);
+  // Per-item completion state for the warm-up & cool-down checklists.
+  // Stored as the list of *labels* the user has ticked (rather than indices)
+  // so the persisted record is robust to changes in getWarmup/CooldownExercises.
+  // Hydrated from /api/workout-logs/:id on first load and PATCHed back when
+  // the athlete toggles a checkbox.
+  const [warmupChecked, setWarmupChecked] = useState<string[]>([]);
+  const [cooldownChecked, setCooldownChecked] = useState<string[]>([]);
+  const checklistHydratedRef = useRef(false);
   const [showShareCard, setShowShareCard] = useState(false);
   const [showRating, setShowRating] = useState(false);
   const [endedEarly, setEndedEarly] = useState(false);
@@ -857,6 +873,99 @@ export default function Workout() {
       setWorkoutLogId(data.id);
     },
   });
+
+  // Hydrate the warm-up / cool-down checklist on first mount of an existing
+  // workout log. We only fetch (and only set state) the FIRST time the
+  // workout log id appears, so a mid-session toast/refetch can't blow away
+  // local toggle state that hasn't yet been PATCHed back. The query is
+  // disabled once hydrated to avoid clobbering subsequent toggles.
+  const { data: hydrationLog } = useQuery<{
+    warmupChecked: string[] | null;
+    cooldownChecked: string[] | null;
+  } | null>({
+    queryKey: ["/api/workout-logs", workoutLogId],
+    enabled: !!workoutLogId && !checklistHydratedRef.current,
+  });
+  useEffect(() => {
+    if (!workoutLogId || checklistHydratedRef.current || !hydrationLog) return;
+    if (Array.isArray(hydrationLog.warmupChecked)) setWarmupChecked(hydrationLog.warmupChecked);
+    if (Array.isArray(hydrationLog.cooldownChecked)) setCooldownChecked(hydrationLog.cooldownChecked);
+    checklistHydratedRef.current = true;
+  }, [workoutLogId, hydrationLog]);
+
+  // Per-kind serialized PATCH queue. Without serialization, two rapid
+  // toggles can land out-of-order on the server (last-arrival wins instead
+  // of last-intent). We hold one in-flight request per kind and a single
+  // "next" snapshot — we always coalesce to the latest local state, so
+  // bursts of clicks collapse into 1 in-flight + 1 pending.
+  const checklistInflightRef = useRef<{ warmup: boolean; cooldown: boolean }>({ warmup: false, cooldown: false });
+  const checklistPendingRef = useRef<{ warmup: string[] | null; cooldown: string[] | null }>({ warmup: null, cooldown: null });
+
+  const flushChecklist = (kind: "warmup" | "cooldown") => {
+    if (!workoutLogId) return;
+    if (checklistInflightRef.current[kind]) return;
+    const next = checklistPendingRef.current[kind];
+    if (next === null) return;
+    checklistPendingRef.current[kind] = null;
+    checklistInflightRef.current[kind] = true;
+    const body = kind === "warmup" ? { warmupChecked: next } : { cooldownChecked: next };
+    apiRequest("PATCH", `/api/workout-logs/${workoutLogId}`, body)
+      .catch(() => {
+        // Intentionally swallowed — local state is the source of truth and
+        // the next toggle will retry. A persistent failure surfaces as the
+        // checklist resetting on refresh, which is acceptable given users
+        // can simply re-tick.
+      })
+      .finally(() => {
+        checklistInflightRef.current[kind] = false;
+        // Drain any toggle that arrived while we were in-flight.
+        if (checklistPendingRef.current[kind] !== null) flushChecklist(kind);
+      });
+  };
+
+  // Queue a write — local state has already been updated optimistically.
+  const persistChecklist = (kind: "warmup" | "cooldown", next: string[]) => {
+    checklistPendingRef.current[kind] = next;
+    flushChecklist(kind);
+  };
+
+  // If the user toggled before the POST that creates the workout log
+  // resolved, those toggles were captured in local state but never queued
+  // (workoutLogId was null). Once the id appears, push current state once
+  // so first-session quirks don't drop checks.
+  useEffect(() => {
+    if (!workoutLogId) return;
+    if (warmupChecked.length > 0) {
+      checklistPendingRef.current.warmup = warmupChecked;
+      flushChecklist("warmup");
+    }
+    if (cooldownChecked.length > 0) {
+      checklistPendingRef.current.cooldown = cooldownChecked;
+      flushChecklist("cooldown");
+    }
+    // We only want this to run when the id transitions to truthy, not on
+    // every toggle — toggles are handled by their own queue path.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workoutLogId]);
+
+  const handleToggleWarmup = (item: string, next: boolean) => {
+    setWarmupChecked(prev => {
+      const set = new Set(prev);
+      if (next) set.add(item); else set.delete(item);
+      const arr = Array.from(set);
+      persistChecklist("warmup", arr);
+      return arr;
+    });
+  };
+  const handleToggleCooldown = (item: string, next: boolean) => {
+    setCooldownChecked(prev => {
+      const set = new Set(prev);
+      if (next) set.add(item); else set.delete(item);
+      const arr = Array.from(set);
+      persistChecklist("cooldown", arr);
+      return arr;
+    });
+  };
 
   const saveSetMutation = useMutation({
     mutationFn: async (data: {
@@ -1548,6 +1657,8 @@ export default function Workout() {
               type="warmup"
               muscleGroups={workoutMuscleGroups}
               onSkip={() => setShowWarmup(false)}
+              checkedItems={warmupChecked}
+              onToggleItem={handleToggleWarmup}
             />
           )}
 
@@ -1986,6 +2097,8 @@ export default function Workout() {
                   type="cooldown"
                   muscleGroups={workoutMuscleGroups}
                   onSkip={() => setShowCooldown(false)}
+                  checkedItems={cooldownChecked}
+                  onToggleItem={handleToggleCooldown}
                 />
               )}
               <div className="px-4 mt-4">

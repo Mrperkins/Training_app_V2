@@ -576,20 +576,152 @@ export default function Programs() {
   const daysPerWeek = activeProgramDetail?.daysPerWeek ?? null;
 
   if (isLoading) {
+    // Loading state mirrors the real layout below: tinted hero with the two
+    // 52pt PROGRAM/LIBRARY title rows, two stacked badges on the right, a
+    // four-cell HeroStat strip, then the ACTIVE NOW card (16:7 image hero +
+    // copy block) followed by two EXPLORE sections. Matching the real
+    // structure prevents the page-shift "pop" when data resolves.
     return (
       <div
         style={{ background: D.bg, minHeight: "100vh", color: D.white, fontFamily: D.sans }}
+        data-testid="page-programs-loading"
       >
-        <div className="max-w-lg mx-auto" style={{ padding: 20 }}>
-          <Skeleton className="h-32 w-full mb-4" />
-          <Skeleton className="h-16 w-full mb-4" />
-          <Skeleton className="h-44 w-full mb-3" />
-          <div className="grid grid-cols-2 gap-2 mb-3">
-            <Skeleton className="h-20 w-full" />
-            <Skeleton className="h-20 w-full" />
+        <div className="max-w-lg mx-auto" style={{ position: "relative" }}>
+          {/* Hero */}
+          <div style={{ position: "relative", overflow: "hidden" }}>
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                background: `radial-gradient(ellipse at 20% 0%, ${tint(D.volt, 12)}, transparent 55%),
+                  radial-gradient(ellipse at 85% 65%, ${tint(D.volt, 8)}, transparent 50%),
+                  linear-gradient(170deg, ${tint(D.volt, 5)}, ${D.bg})`,
+              }}
+            />
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                bottom: 0,
+                width: 3,
+                background: `linear-gradient(180deg,transparent,${D.volt},transparent)`,
+              }}
+            />
+            <div style={{ position: "relative", padding: "24px 20px 22px" }}>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "flex-start",
+                  marginBottom: 18,
+                }}
+              >
+                <div style={{ flex: 1 }}>
+                  <Skeleton className="h-3 w-28 mb-2" />
+                  <Skeleton className="h-12 w-40 mb-1" />
+                  <Skeleton className="h-12 w-44" />
+                </div>
+                <div
+                  style={{
+                    marginTop: 8,
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 5,
+                    alignItems: "flex-end",
+                  }}
+                >
+                  <Skeleton className="h-6 w-32 rounded-full" />
+                  <Skeleton className="h-6 w-24 rounded-full" />
+                </div>
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  background: tint(D.bg, 40),
+                  border: `1px solid ${D.border2}`,
+                  borderRadius: 14,
+                  overflow: "hidden",
+                }}
+              >
+                {[0, 1, 2, 3].map((i) => (
+                  <div
+                    key={i}
+                    style={{
+                      flex: 1,
+                      padding: "12px 8px",
+                      textAlign: "center",
+                      borderRight: i < 3 ? `1px solid ${D.border2}` : "none",
+                    }}
+                  >
+                    <Skeleton className="h-5 w-10 mx-auto mb-1.5" />
+                    <Skeleton className="h-2 w-12 mx-auto" />
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
-          <Skeleton className="h-56 w-full mb-3" />
-          <Skeleton className="h-56 w-full" />
+
+          <div style={{ padding: "20px 20px 16px" }}>
+            {/* ACTIVE NOW card */}
+            <div
+              style={{
+                background: D.card,
+                border: `1px solid ${D.border2}`,
+                borderRadius: 14,
+                overflow: "hidden",
+                marginBottom: 20,
+              }}
+            >
+              <div style={{ aspectRatio: "16/7", position: "relative" }}>
+                <Skeleton className="absolute inset-0 w-full h-full rounded-none" />
+              </div>
+              <div style={{ padding: "14px 16px 16px" }}>
+                <Skeleton className="h-3 w-20 mb-2" />
+                <Skeleton className="h-5 w-3/4 mb-3" />
+                <Skeleton className="h-3 w-full mb-1.5" />
+                <Skeleton className="h-3 w-5/6 mb-3" />
+                <Skeleton className="h-9 w-full rounded-md" />
+              </div>
+            </div>
+
+            {/* EXPLORE sections × 2 */}
+            {[0, 1].map((s) => (
+              <div key={s} style={{ marginBottom: s === 0 ? 24 : 0 }}>
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    marginBottom: 10,
+                  }}
+                >
+                  <Skeleton className="h-3 w-24" />
+                  <Skeleton className="h-3 w-12" />
+                </div>
+                <div className="flex gap-3 overflow-hidden">
+                  {[0, 1, 2].map((c) => (
+                    <div
+                      key={c}
+                      style={{
+                        minWidth: 200,
+                        background: D.card,
+                        border: `1px solid ${D.border2}`,
+                        borderRadius: 12,
+                        overflow: "hidden",
+                      }}
+                    >
+                      <Skeleton className="h-24 w-full rounded-none" />
+                      <div style={{ padding: 12 }}>
+                        <Skeleton className="h-3 w-16 mb-2" />
+                        <Skeleton className="h-4 w-32" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     );

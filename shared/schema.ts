@@ -93,6 +93,12 @@ export const workoutLogs = pgTable("workout_logs", {
   endedEarly: boolean("ended_early").default(false),
   exercisesCompleted: integer("exercises_completed"),
   exercisesTotal: integer("exercises_total"),
+  // Per-item completion state for the warm-up and cool-down checklists
+  // (string[] of completed item labels). Stored as JSON so the checklist
+  // can grow/shrink in code without schema churn. NULL means "no record",
+  // distinct from [] which means "opened but checked nothing".
+  warmupChecked: jsonb("warmup_checked"),
+  cooldownChecked: jsonb("cooldown_checked"),
 });
 
 export const setLogs = pgTable("set_logs", {

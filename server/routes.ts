@@ -60,6 +60,12 @@ const updateWorkoutLogSchema = z.object({
   endedEarly: z.boolean().optional(),
   exercisesCompleted: z.number().int().min(0).optional(),
   exercisesTotal: z.number().int().min(0).optional(),
+  // Checklist payloads — array of completed item labels. Cap to 50 items so a
+  // malformed client can't blow up the row, but keep storage as JSONB so we
+  // can extend the structure later (e.g. to per-item timestamps) without a
+  // schema migration.
+  warmupChecked: z.array(z.string().max(200)).max(50).optional(),
+  cooldownChecked: z.array(z.string().max(200)).max(50).optional(),
 });
 
 const videoCoachLastAnalyzeAt = new Map<string, number>();
@@ -502,6 +508,21 @@ export async function registerRoutes(
     throw e;
   }
 
+  // workout_logs: warmup/cooldown checklist persistence — added so the
+  // athlete's checked items survive a refresh / re-open of the workout
+  // screen instead of resetting to all-unchecked local state.
+  try {
+    await db.execute(sql`
+      ALTER TABLE workout_logs
+        ADD COLUMN IF NOT EXISTS warmup_checked JSONB,
+        ADD COLUMN IF NOT EXISTS cooldown_checked JSONB
+    `);
+    console.log("[migration] workout_logs warmup/cooldown checklist columns ensured");
+  } catch (e: unknown) {
+    console.error("[migration] workout_logs checklist FAILED:", e instanceof Error ? e.message : e);
+    throw e;
+  }
+
   // Task #263: PAR-Q+ clearance audit log. We added explicit columns so the
   // coach client-detail page can render an audit trail (timestamp, coach,
   // optional note) without parsing resultJson, and so the same note can be
@@ -709,7 +730,22 @@ export async function registerRoutes(
   });
 
   app.get("/api/user-programs/:id/workout-logs", isAuthenticated, async (req, res) => {
-    const logs = await storage.getWorkoutLogs(Number(req.params.id));
+    // IDOR guard — without this, any authenticated user can read another
+    // athlete's workout history by guessing user_program ids. Owner is the
+    // user_program.userId; coaches with an active relationship may also read.
+    const userProgramId = Number(req.params.id);
+    if (!Number.isFinite(userProgramId)) return res.status(400).json({ message: "Invalid id" });
+    const userId = getUserId(req);
+    const up = await storage.getUserProgram(userProgramId);
+    if (!up) return res.status(404).json({ message: "User program not found" });
+    if (up.userId !== userId) {
+      const callerProfile = await storage.getUserProfile(userId);
+      if (callerProfile?.role !== "coach") return res.status(403).json({ message: "Forbidden" });
+      if (!up.userId) return res.status(403).json({ message: "Forbidden" });
+      const rel = await storage.getCoachClient(userId, up.userId);
+      if (!rel) return res.status(403).json({ message: "Forbidden" });
+    }
+    const logs = await storage.getWorkoutLogs(userProgramId);
     res.json(logs);
   });
 
@@ -720,11 +756,77 @@ export async function registerRoutes(
     res.json(created);
   });
 
+  // Centralized authorization for any workout-log read/write. Returns the
+  // log on success, or sends a 4xx response and returns null on failure.
+  // Owner = the user who owns the linked user_program (program-linked
+  // sessions) or the log's own userId (freeform sessions). Coaches may
+  // access if they have an active relationship with the owner.
+  async function authorizeWorkoutLogAccess(
+    req: any,
+    res: any,
+    id: number,
+  ): Promise<{ log: any; ownerId: string } | null> {
+    if (!Number.isFinite(id)) {
+      res.status(400).json({ message: "Invalid id" });
+      return null;
+    }
+    const userId = getUserId(req);
+    const log = await storage.getWorkoutLog(id);
+    if (!log) {
+      res.status(404).json({ message: "Workout log not found" });
+      return null;
+    }
+    let ownerId: string | null = null;
+    if (log.userProgramId != null) {
+      const up = await storage.getUserProgram(log.userProgramId);
+      ownerId = up?.userId ?? null;
+    } else {
+      ownerId = log.userId ?? null;
+    }
+    if (!ownerId) {
+      res.status(403).json({ message: "Forbidden" });
+      return null;
+    }
+    if (ownerId !== userId) {
+      const callerProfile = await storage.getUserProfile(userId);
+      if (callerProfile?.role !== "coach") {
+        res.status(403).json({ message: "Forbidden" });
+        return null;
+      }
+      const rel = await storage.getCoachClient(userId, ownerId);
+      if (!rel) {
+        res.status(403).json({ message: "Forbidden" });
+        return null;
+      }
+    }
+    return { log, ownerId };
+  }
+
   app.patch("/api/workout-logs/:id", isAuthenticated, async (req, res) => {
     const parsed = updateWorkoutLogSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
-    const updated = await storage.updateWorkoutLog(Number(req.params.id), parsed.data);
+    const id = Number(req.params.id);
+    // IDOR guard — without this, any authenticated user could mutate any
+    // log (including the new warmup/cooldown JSONB) by guessing an id.
+    const auth = await authorizeWorkoutLogAccess(req, res, id);
+    if (!auth) return;
+    const updated = await storage.updateWorkoutLog(id, parsed.data);
     res.json(updated);
+  });
+
+  // Single-log fetch — used by the active workout screen to hydrate
+  // warm-up / cool-down checklist state on refresh, and by the guided
+  // summary view to read final duration. Auth: caller must own the log
+  // (or the user_program it belongs to), otherwise 403.
+  app.get("/api/workout-logs/:id", isAuthenticated, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      const auth = await authorizeWorkoutLogAccess(req, res, id);
+      if (!auth) return;
+      res.json(auth.log);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
   });
 
   // ── Workout summary: per-exercise breakdown, volume by muscle, prev compare
@@ -1606,7 +1708,13 @@ export async function registerRoutes(
   });
 
   app.get("/api/workout-logs/:id/sets", isAuthenticated, async (req, res) => {
-    const sets = await storage.getSetLogs(Number(req.params.id));
+    // Same IDOR guard as PATCH /api/workout-logs/:id — prevents any
+    // authenticated user from reading another athlete's set history by
+    // guessing log ids.
+    const id = Number(req.params.id);
+    const auth = await authorizeWorkoutLogAccess(req, res, id);
+    if (!auth) return;
+    const sets = await storage.getSetLogs(id);
     res.json(sets);
   });
 

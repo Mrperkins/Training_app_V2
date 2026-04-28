@@ -207,22 +207,25 @@ export default function Dashboard() {
   };
   const { toast } = useToast();
   const userProgramId = dashboardQ.data?.activeProgram?.id ?? null;
-  const [suppLogError, setSuppLogError] = useState<string | null>(null);
   const logSupplementMutation = useMutation({
     mutationFn: async (supplementId: number) => {
       const res = await apiRequest("POST", `/api/supplements/${supplementId}/log`, {});
       return (await res.json()) as { logged: boolean; alreadyLogged?: boolean; message?: string };
     },
-    onMutate: () => { setSuppLogError(null); },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["/api/supplements"] });
       if (data.alreadyLogged) {
-        setSuppLogError("Already logged today");
+        // Surface the already-logged case as an inline toast — same plumbing
+        // as swap/revert below — instead of leaving a persistent error string
+        // wedged under the Today's Stack card.
+        toast({ title: "Already logged today", description: "This supplement is already in your log for today." });
+      } else {
+        toast({ title: "Logged" });
       }
     },
     onError: (err: unknown) => {
       const msg = err instanceof Error ? err.message.replace(/^\d+:\s*/, "") : "Could not log supplement";
-      setSuppLogError(msg || "Could not log supplement");
+      toast({ title: "Could not log supplement", description: msg, variant: "destructive" });
     },
   });
 
@@ -276,7 +279,22 @@ export default function Dashboard() {
   });
 
   // ── Derived values ───────────────────────────────────────────────
-  const firstName = profile?.name?.split(" ")[0] || user?.firstName || "Athlete";
+  // Derive a friendly first name with progressive fallbacks: profile name →
+  // auth firstName → email local-part (sans dots/digits, title-cased) → "there".
+  // The literal "Athlete" was a placeholder that read as cold and impersonal
+  // when an account didn't have a profile name yet.
+  const firstName = useMemo(() => {
+    const fromProfile = profile?.name?.trim().split(/\s+/)[0];
+    if (fromProfile) return fromProfile;
+    if (user?.firstName) return user.firstName;
+    const email = user?.email;
+    if (email && typeof email === "string") {
+      const local = email.split("@")[0] || "";
+      const cleaned = local.replace(/[._\d]+/g, " ").trim().split(/\s+/)[0];
+      if (cleaned) return cleaned.charAt(0).toUpperCase() + cleaned.slice(1).toLowerCase();
+    }
+    return "there";
+  }, [profile?.name, user?.firstName, user?.email]);
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Morning" : hour < 17 ? "Afternoon" : "Evening";
   const dateLabel = new Date().toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
@@ -312,10 +330,43 @@ export default function Dashboard() {
   }, [program?.name]);
 
   // Hero stats from today's exercises (estimated duration & calories).
+  // Compounds (large muscle groups) take longer per set and burn more
+  // calories per minute than isolation work. Cardio/conditioning is a
+  // separate bucket because the time/calorie profile is unrelated to set
+  // count. Numbers below are intentionally conservative reference values
+  // that match common training-load tables — better than the previous
+  // flat 3 min/set & 7 cal/min that under-counted leg/back days and
+  // over-counted arm/calf days.
   const totalSets = todayExercises.reduce((sum, e) => sum + (e.sets || 0), 0);
   const lifts = todayExercises.length;
-  const durationMin = lifts > 0 ? Math.max(15, totalSets * 3) : 0;
-  const calories = lifts > 0 ? Math.round(durationMin * 7) : 0;
+  const COMPOUND_GROUPS = new Set(["chest", "back", "legs", "quads", "hamstrings", "glutes", "shoulders"]);
+  const CARDIO_GROUPS = new Set(["cardio", "conditioning", "hiit", "endurance"]);
+  const { durationMin, calories } = useMemo(() => {
+    if (lifts === 0) return { durationMin: 0, calories: 0 };
+    let mins = 0;
+    let cals = 0;
+    for (const ex of todayExercises) {
+      const sets = ex.sets || 0;
+      const group = (ex.muscleGroup || "").toLowerCase();
+      if (CARDIO_GROUPS.has(group)) {
+        // Treat one "set" of cardio as ~5 min at ~10 cal/min (steady-state baseline).
+        mins += sets * 5;
+        cals += sets * 5 * 10;
+      } else if (COMPOUND_GROUPS.has(group)) {
+        // Heavier loads, longer rest, higher caloric draw.
+        mins += sets * 4;
+        cals += sets * 4 * 8;
+      } else {
+        // Isolation / accessory (arms, calves, core, forearms, etc.).
+        mins += sets * 2.5;
+        cals += sets * 2.5 * 5;
+      }
+    }
+    // Add a small fixed warm-up + transition overhead so single-lift days
+    // don't render absurdly short.
+    mins += 5;
+    return { durationMin: Math.max(15, Math.round(mins)), calories: Math.round(cals) };
+  }, [todayExercises, lifts]);
 
   const phaseTag = useMemo(() => {
     if (!program || !activeProgram) return "Get started · Open a program";
@@ -1794,18 +1845,6 @@ export default function Dashboard() {
                   </div>
                 )}
               </div>
-              {suppLogError && (
-                <div
-                  data-testid={`text-supplement-error-${featuredSupp.id}`}
-                  style={{
-                    marginTop: 8, fontSize: 11, color: "#ff8a8a",
-                    paddingLeft: 4,
-                  }}
-                  role="alert"
-                >
-                  {suppLogError}
-                </div>
-              )}
             </div>
           );
         })()}
