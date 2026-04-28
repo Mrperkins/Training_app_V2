@@ -50,25 +50,35 @@ export function _resetGateRegistryForTests(): void {
 // the most recent assessment before the athlete can enter any sub-program
 // gated by `parqCleared`. Gates are OPT-IN at the pathway level: only sub-
 // programs that explicitly declare this gate consult it, so the absence of
-// a PAR-Q on file when the gate IS declared is a hard fail (fail-closed).
+// a PAR-Q+ on file when the gate IS declared is a hard fail (fail-closed).
 // Pathways that don't require medical clearance simply don't attach the
 // gate to their sub-programs.
+//
+// Canonical assessmentType is "parq_plus" per shared/schema.ts
+// ASSESSMENT_TYPES enum. We accept "parq" as a defensive legacy alias in
+// case any pre-canonicalization rows still exist, but the writer path is
+// "parq_plus" only.
+//
+// Disqualifier signal comes from the row's `hasDisqualifier` boolean
+// column (derived server-side in storage.deriveAssessmentDerived from the
+// flat PAR-Q+ answer fields), not from the raw answers JSON — the column
+// is the canonical truth and is what coach UI surfaces consult. Clearance
+// audit comes from the acknowledgedAt timestamp added in the task #279
+// ensure-block.
 const parqCleared: GateEvalFn = async (ctx) => {
   const { storage } = await import("../storage");
   const all = await storage.getClinicalAssessments(ctx.userId);
-  const parq = all.find((a) => a.assessmentType === "parq");
+  const parq = all.find(
+    (a) => a.assessmentType === "parq_plus" || a.assessmentType === "parq",
+  );
   if (!parq) {
     return { pass: false, reason: "No PAR-Q+ on file — gate not cleared" };
   }
-  // The clearance audit columns added in routes.ts ensure-block expose
-  // acknowledgedAt + clearance_note as part of clinical_assessments. We
-  // read the row dynamically to avoid coupling to the column shape — any
-  // truthy ack (or no disqualifier in the first place) is treated as pass.
   const row = parq as unknown as Record<string, unknown>;
+  const hasDisqualifier =
+    row.hasDisqualifier === true || row.has_disqualifier === true;
   const ack = row.acknowledgedAt ?? row.acknowledged_at ?? null;
-  const flagsRaw = row.flags ?? row.disqualifierFlags ?? null;
-  const hasFlags = Array.isArray(flagsRaw) ? flagsRaw.length > 0 : false;
-  if (!hasFlags) return { pass: true, reason: "PAR-Q+ on file with no disqualifiers" };
+  if (!hasDisqualifier) return { pass: true, reason: "PAR-Q+ on file with no disqualifiers" };
   if (ack) return { pass: true, reason: "PAR-Q+ disqualifiers acknowledged by coach" };
   return { pass: false, reason: "PAR-Q+ has open disqualifiers awaiting coach clearance" };
 };
