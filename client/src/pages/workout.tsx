@@ -2620,8 +2620,10 @@ function WorkoutChatBar({
     return (
       <button
         onClick={() => onOpenChange(true)}
-        className="fixed bottom-4 inset-x-0 mx-auto z-50 hover-elevate active-elevate-2 text-left"
+        className="fixed inset-x-0 mx-auto z-50 hover-elevate active-elevate-2 text-left"
         style={{
+          // Float above the iOS home indicator: bottom-4 baseline + safe-area inset.
+          bottom: "calc(1rem + env(safe-area-inset-bottom, 0px))",
           width: "calc(100% - 2rem)", maxWidth: "28rem",
           background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.volt}`,
           padding: "10px 14px", display: "flex", alignItems: "center", gap: 12,
@@ -2734,6 +2736,10 @@ function WorkoutChatBar({
       <form
         onSubmit={(e) => { e.preventDefault(); send(); }}
         className="px-3 py-2 border-t border-border/50 flex items-center gap-2 shrink-0"
+        style={{
+          // Keep mic / input / send tappable above the iOS home indicator.
+          paddingBottom: "calc(0.5rem + env(safe-area-inset-bottom, 0px))",
+        }}
       >
         {hasSpeech && (
           <button
