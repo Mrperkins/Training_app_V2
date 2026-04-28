@@ -1158,8 +1158,21 @@ export default function CoachClientDetail() {
     mutationFn: async (body: { action: "set"|"promote"|"regress"; toPhase: number; criteriaConfirmed?: { noDoming: boolean; controlledIap: boolean; noSymptomRegression: boolean }; note?: string }) => {
       const res = await apiRequest("POST", `/api/coach/clients/${clientId}/dra-phase`, body);
       if (!res.ok) {
+        // Surface the server's structured `message` (and `missing` list,
+        // when the promotion criteria gate fires) so the coach toast
+        // explains *why* the request was refused. The previous nested
+        // try/catch swallowed JSON.parse exceptions back into the raw
+        // text path, dropping the structured fields.
         const text = await res.text();
-        try { const j = JSON.parse(text); throw new Error(j.message || text); } catch { throw new Error(text); }
+        let message = text;
+        try {
+          const j = JSON.parse(text);
+          message = j.message || text;
+          if (Array.isArray(j.missing) && j.missing.length) {
+            message += ` (missing: ${j.missing.join(", ")})`;
+          }
+        } catch { /* not JSON — fall back to raw text */ }
+        throw new Error(message);
       }
       return res.json();
     },

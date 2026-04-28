@@ -5523,7 +5523,12 @@ Use evidence-based exercise selection. Include compound movements first, then is
       // unique to this session).
       let approvalSuggestionId: number | null = null;
       try {
-        if (decision.trafficLight !== "green") {
+        // Task #269 — Only queue when this check-in is anchored to a
+        // specific workout. Without `workoutLogId` we have no stable
+        // dedupe key (every ad-hoc check-in would collapse onto the same
+        // (coach, client, exerciseId=0, programExerciseId=null) row and
+        // either silently no-op or stomp on an unrelated open suggestion).
+        if (decision.trafficLight !== "green" && parsed.data.workoutLogId != null) {
           const coachRel = await storage.getClientCoach(userId);
           if (coachRel?.coachUserId) {
             const suggestionType = decision.trafficLight === "red" ? "pain_rule_red" : "pain_rule_yellow";
