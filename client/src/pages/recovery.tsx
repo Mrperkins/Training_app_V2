@@ -8,6 +8,8 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import type { DailyCheckIn } from "@shared/schema";
 import { C, Ic, Label as VLabel, Num, Dots, tint } from "@/lib/volt";
+// Task #270 — Athlete-side cycle tracking + AI readiness panels.
+import { CycleOptInCard, CycleLogCard, ReadinessCard } from "@/components/cycle-tracking-card";
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid
 } from "recharts";
@@ -353,6 +355,17 @@ export default function Recovery() {
           </Panel>
         </div>
       )}
+
+      {/* Task #270 — Always-on AI readiness panel (every athlete). */}
+      <div className="px-4 pb-4">
+        <ReadinessCard />
+      </div>
+
+      {/* Task #270 — Cycle tracking opt-ins + (when on) daily log card. */}
+      <div className="px-4 pb-4 space-y-4">
+        <CycleOptInCard />
+        <CycleLogCard />
+      </div>
 
       {showForm && (
         <div className="px-4 pb-4">

@@ -413,6 +413,51 @@ export async function registerRoutes(
     console.error("[migration] task #269 FAILED:", msg);
   }
 
+  // Task #270 — Cycle tracking + sharing flags + menstrual_cycle_logs table.
+  // Idempotent ALTER + CREATE since `npm run db:push` would prompt
+  // interactively on the existing biometrics table.
+  // Also patches a pre-existing schema drift on user_profiles
+  // (anthropometry columns that were declared in `shared/schema.ts` but never
+  // applied to dev DBs because db:push hangs on the biometrics prompt). The
+  // first `db.select(userProfiles)` after boot would otherwise throw
+  // "column femur_length_in does not exist" and break all dev seeding.
+  try {
+    await db.execute(sql`
+      ALTER TABLE user_profiles
+        ADD COLUMN IF NOT EXISTS cycle_tracking_opt_in boolean NOT NULL DEFAULT false,
+        ADD COLUMN IF NOT EXISTS cycle_coach_share_opt_in boolean NOT NULL DEFAULT false,
+        ADD COLUMN IF NOT EXISTS femur_length_in real,
+        ADD COLUMN IF NOT EXISTS torso_length_in real,
+        ADD COLUMN IF NOT EXISTS tibia_length_in real
+    `);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS menstrual_cycle_logs (
+        id serial PRIMARY KEY,
+        user_id text NOT NULL,
+        log_date text NOT NULL,
+        period_start_date text,
+        cycle_length_days integer NOT NULL DEFAULT 28,
+        flow_level text,
+        symptoms text[],
+        notes text,
+        created_at timestamp DEFAULT now(),
+        updated_at timestamp DEFAULT now()
+      )
+    `);
+    await db.execute(sql`
+      CREATE UNIQUE INDEX IF NOT EXISTS menstrual_cycle_log_user_date_unique
+        ON menstrual_cycle_logs (user_id, log_date)
+    `);
+    await db.execute(sql`
+      CREATE INDEX IF NOT EXISTS menstrual_cycle_logs_user_date_idx
+        ON menstrual_cycle_logs (user_id, log_date DESC)
+    `);
+    console.log("[migration] task #270: cycle opt-in flags + menstrual_cycle_logs ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] task #270 FAILED:", msg);
+  }
+
   if (process.env.NODE_ENV === "development") {
     await authStorage.upsertUser({ id: DEV_USER_ID, email: DEV_USER.email, firstName: DEV_USER.firstName, lastName: DEV_USER.lastName, profileImageUrl: null });
     const existingProfile = await storage.getUserProfile(DEV_USER_ID);
@@ -12128,6 +12173,190 @@ async function registerWearableAndBillingRoutes(
       // metric they do.
       const filtered = await applyMetricPreferences(req.params.clientId, rows);
       res.json(filtered);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // ────────────────────────────────────────────────────────────────────────
+  // Task #270 — Cycle tracking (athlete-only) + AI training emphasis (coach)
+  // ────────────────────────────────────────────────────────────────────────
+
+  // Athlete: read both opt-in flags + last log + computed phase. Tracking and
+  // sharing are independent: tracking gates the athlete UI; sharing gates
+  // whether the coach receives a derived recommendation. Coach never hits
+  // this endpoint — they have their own scrubbed projection below.
+  app.get("/api/cycle/me", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const profile = await storage.getUserProfile(userId);
+      const trackingOptIn = !!profile?.cycleTrackingOptIn;
+      const coachShareOptIn = !!profile?.cycleCoachShareOptIn;
+      if (!trackingOptIn) {
+        return res.json({
+          trackingOptIn: false,
+          coachShareOptIn,
+          phase: null,
+          latestLog: null,
+          recentLogs: [],
+        });
+      }
+      const { computeCyclePhase } = await import("@shared/cycle-phase");
+      const [latestStart, latestLog, recentLogs] = await Promise.all([
+        storage.getLatestMenstrualPeriodStart(userId),
+        storage.getLatestMenstrualCycleLog(userId),
+        storage.getMenstrualCycleLogs(userId, { limit: 60 }),
+      ]);
+      const phase = computeCyclePhase({
+        periodStartDate: latestStart?.periodStartDate ?? null,
+        cycleLengthDays: latestStart?.cycleLengthDays ?? null,
+      });
+      res.json({ trackingOptIn, coachShareOptIn, phase, latestLog, recentLogs });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Athlete: toggle tracking and/or sharing opt-ins. Sharing requires
+  // tracking to be on; turning tracking off implicitly turns sharing off.
+  app.patch("/api/cycle/opt-ins", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const { z } = await import("zod");
+      const schema = z.object({
+        trackingOptIn: z.boolean().optional(),
+        coachShareOptIn: z.boolean().optional(),
+      });
+      const parsed = schema.parse(req.body ?? {});
+      const profile = await storage.getUserProfile(userId);
+      const currentTracking = !!profile?.cycleTrackingOptIn;
+      const currentShare = !!profile?.cycleCoachShareOptIn;
+      const nextTracking = parsed.trackingOptIn ?? currentTracking;
+      // Coach sharing collapses with tracking — you cannot share data you
+      // aren't logging.
+      const nextShare = nextTracking ? (parsed.coachShareOptIn ?? currentShare) : false;
+      await storage.setCycleOptIns(userId, {
+        trackingOptIn: nextTracking,
+        coachShareOptIn: nextShare,
+      });
+      res.json({ trackingOptIn: nextTracking, coachShareOptIn: nextShare });
+    } catch (e: any) {
+      res.status(400).json({ message: e.message });
+    }
+  });
+
+  // Athlete: log a cycle entry for a given day (defaults to today). Returns
+  // 403 if the athlete hasn't opted in to tracking — guarding both the data
+  // shape and the UX expectation that the form shouldn't be reachable.
+  app.post("/api/cycle/logs", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const profile = await storage.getUserProfile(userId);
+      if (!profile?.cycleTrackingOptIn) {
+        return res.status(403).json({ message: "Cycle tracking is not enabled for your account." });
+      }
+      const { insertMenstrualCycleLogSchema } = await import("@shared/schema");
+      const parsed = insertMenstrualCycleLogSchema.parse({
+        ...req.body,
+        userId,
+        logDate: req.body?.logDate || new Date().toISOString().slice(0, 10),
+      });
+      const row = await storage.upsertMenstrualCycleLog(parsed);
+      res.status(201).json(row);
+    } catch (e: any) {
+      res.status(400).json({ message: e.message });
+    }
+  });
+
+  // Athlete: full readiness payload (HRV + ACWR + verdict + reasons).
+  app.get("/api/readiness/me", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const { computeReadinessForUser } = await import("./readiness-engine");
+      const result = await computeReadinessForUser(userId);
+      res.json(result);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Coach: AI training emphasis — fully scrubbed of cycle terminology. Returns
+  // null when the athlete hasn't opted in to share, when their tracking is
+  // off, or when their phase can't be determined. The coach never sees raw
+  // cycle data — only the platform-AI label/emphasis projection.
+  app.get("/api/coach/clients/:clientId/training-emphasis", isAuthenticated, async (req, res) => {
+    try {
+      const coachUserId = getUserId(req);
+      const rel = await storage.getCoachClient(coachUserId, req.params.clientId);
+      if (!rel) return res.status(403).json({ message: "Not your client" });
+      const profile = await storage.getUserProfile(req.params.clientId);
+      // Hard gate — both flags must be set. Tracking-only is NOT enough.
+      if (!profile?.cycleTrackingOptIn || !profile?.cycleCoachShareOptIn) {
+        return res.json({ emphasis: null });
+      }
+      const [{ computeCyclePhase, coachTrainingEmphasisFor }, latestStart] = await Promise.all([
+        import("@shared/cycle-phase"),
+        storage.getLatestMenstrualPeriodStart(req.params.clientId),
+      ]);
+      const phase = computeCyclePhase({
+        periodStartDate: latestStart?.periodStartDate ?? null,
+        cycleLengthDays: latestStart?.cycleLengthDays ?? null,
+      });
+      const emphasis = coachTrainingEmphasisFor(phase.phase);
+      res.json({
+        emphasis,
+        // Generic source attribution — never mentions cycle.
+        source: emphasis ? "platform_ai" : null,
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Coach: readiness verdict for a client. Coach-neutral payload only —
+  // verdict, summary, and reasons. Reasons are HRV/workload framed (no cycle).
+  app.get("/api/coach/clients/:clientId/readiness", isAuthenticated, async (req, res) => {
+    try {
+      const coachUserId = getUserId(req);
+      const rel = await storage.getCoachClient(coachUserId, req.params.clientId);
+      if (!rel) return res.status(403).json({ message: "Not your client" });
+      const { computeReadinessForUser } = await import("./readiness-engine");
+      const result = await computeReadinessForUser(req.params.clientId);
+      res.json(result);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Coach: route a "Recommend deload" click through to the existing
+  // approvals queue. Mirrors the existing `progressionSuggestions` flow.
+  app.post("/api/coach/clients/:clientId/readiness/recommend-deload", isAuthenticated, async (req, res) => {
+    try {
+      const coachUserId = getUserId(req);
+      const rel = await storage.getCoachClient(coachUserId, req.params.clientId);
+      if (!rel) return res.status(403).json({ message: "Not your client" });
+      const { computeReadinessForUser, emitReadinessDeload } = await import("./readiness-engine");
+      const readiness = await computeReadinessForUser(req.params.clientId);
+      // Server-side guard: only allow deload recommendations when readiness
+      // actually warrants one. UI already hides the button on green, but the
+      // API enforces it independently to prevent accidental/manual misuse.
+      if (readiness.verdict === "green" && req.body?.override !== true) {
+        return res.status(409).json({
+          message: "Readiness is green — deload not recommended.",
+          readiness,
+        });
+      }
+      const reductionPct = Number.isFinite(req.body?.volumeReductionPct)
+        ? Number(req.body.volumeReductionPct)
+        : (readiness.verdict === "stop" ? 30 : 20);
+      const result = await emitReadinessDeload({
+        coachUserId,
+        clientUserId: req.params.clientId,
+        triggeredBy: coachUserId,
+        readiness,
+        volumeReductionPct: reductionPct,
+      });
+      res.json({ ...result, readiness });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }

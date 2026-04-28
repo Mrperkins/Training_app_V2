@@ -8,6 +8,8 @@ import { PATHWAYS, type PathwayKey, ADAPTED_SESSION_LABELS, type AdaptedSessionT
 import { Silhouette, muscleToSilhouette } from "@/components/dashboard/silhouette";
 import { Ring } from "@/components/dashboard/ring";
 import { ExerciseSwapDialog } from "@/components/exercise-swap-dialog";
+// Task #270 — Cycle phase chip (renders only when athlete has opted in).
+import { DashboardCyclePhaseChip } from "@/components/cycle-tracking-card";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 
@@ -777,19 +779,21 @@ export default function Dashboard() {
                 </div>
               </div>
             </div>
-            <div data-testid="chip-recovery" style={{
-              background: "rgba(0,0,0,.6)", backdropFilter: "blur(12px)",
-              border: `1px solid ${recoveryColor}35`, borderRadius: 22,
-              padding: "6px 14px", display: "flex", alignItems: "center", gap: 8, marginTop: 8,
-              flexShrink: 0,
-            }}>
-              <div style={{
-                width: 7, height: 7, borderRadius: "50%",
-                background: recoveryColor, animation: "blink 1.8s infinite",
-              }} />
-              <span style={{ fontSize: 12, fontWeight: 700, color: recoveryColor, letterSpacing: 0.5 }}>
-                RECOVERY {readiness ?? "—"}
-              </span>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-end", marginTop: 8, flexShrink: 0 }}>
+              <div data-testid="chip-recovery" style={{
+                background: "rgba(0,0,0,.6)", backdropFilter: "blur(12px)",
+                border: `1px solid ${recoveryColor}35`, borderRadius: 22,
+                padding: "6px 14px", display: "flex", alignItems: "center", gap: 8,
+              }}>
+                <div style={{
+                  width: 7, height: 7, borderRadius: "50%",
+                  background: recoveryColor, animation: "blink 1.8s infinite",
+                }} />
+                <span style={{ fontSize: 12, fontWeight: 700, color: recoveryColor, letterSpacing: 0.5 }}>
+                  RECOVERY {readiness ?? "—"}
+                </span>
+              </div>
+              <DashboardCyclePhaseChip />
             </div>
           </div>
 

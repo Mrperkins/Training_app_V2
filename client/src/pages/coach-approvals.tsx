@@ -363,6 +363,28 @@ export default function CoachApprovals() {
                             </span>
                           );
                         }
+                        // Task #270 — AI-recommended deload (HRV + ACWR
+                        // composite). Surfaced in the same queue with a
+                        // distinct neutral chip — never references the
+                        // underlying physiological signal in coach-facing UI.
+                        if (t === "hrv_acwr_deload") {
+                          return (
+                            <span
+                              data-testid={`badge-suggestion-source-${s.id}`}
+                              style={{
+                                fontSize: 9,
+                                letterSpacing: 2,
+                                textTransform: "uppercase",
+                                color: C.orchid,
+                                background: tint(C.orchid, 13),
+                                padding: "2px 6px",
+                                borderRadius: 4,
+                              }}
+                            >
+                              AI deload
+                            </span>
+                          );
+                        }
                         // Task #269 — Rehab traffic-light suggestions surfaced
                         // in the same queue. Green → advance-load review,
                         // Yellow → hold-load review,

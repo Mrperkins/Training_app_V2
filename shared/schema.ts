@@ -328,6 +328,20 @@ export const userProfiles = pgTable("user_profiles", {
   femurLengthIn: real("femur_length_in"),
   torsoLengthIn: real("torso_length_in"),
   tibiaLengthIn: real("tibia_length_in"),
+  // Task #270 — Athlete opt-in to menstrual cycle tracking. When false (the
+  // default), no cycle UI surfaces on the dashboard, the phase API returns
+  // null for this user, and the coach sees nothing related to cycle on the
+  // client detail. HRV-based readiness is unaffected — it runs for everyone.
+  cycleTrackingOptIn: boolean("cycle_tracking_opt_in").notNull().default(false),
+  // Task #270 — Independent opt-in for *sharing* the cycle-derived training
+  // emphasis with the assigned coach. Tracking ≠ sharing. When this is false
+  // the coach client-detail view never receives a recommendation derived from
+  // cycle data, even if the athlete is logging actively. When true, the coach
+  // sees a neutral "AI training emphasis" card — never the phase name, never
+  // the day of cycle, never any menstrual terminology — just the recommended
+  // training change attributed to the platform's AI. The athlete's tracking
+  // UI is unaffected by this flag.
+  cycleCoachShareOptIn: boolean("cycle_coach_share_opt_in").notNull().default(false),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
@@ -340,6 +354,51 @@ export const insertUserProfileSchema = createInsertSchema(userProfiles)
   });
 export type UserProfile = typeof userProfiles.$inferSelect;
 export type InsertUserProfile = z.infer<typeof insertUserProfileSchema>;
+
+// ── Task #270 — Menstrual cycle tracking (opt-in) ───────────────────────────
+// One row per athlete per logged calendar day. The athlete records:
+//   • periodStartDate — the YYYY-MM-DD their most recent period began. The
+//     phase-detection module in `shared/cycle-phase.ts` derives the current
+//     phase (menstrual / follicular / ovulatory / luteal) from this anchor +
+//     cycleLengthDays + today.
+//   • cycleLengthDays — typical cycle length (default 28). Persisted on the
+//     log row so a coach can see what assumption the phase was computed under.
+//   • flowLevel — none/light/medium/heavy (text, free-form so we don't have to
+//     ship a follow-up schema migration if a clinician wants to add a tier).
+//   • symptoms — free-form text[] (cramps, bloating, headache, mood, etc.).
+//     Stored as a Postgres text[] so the per-day checklist can grow in code
+//     without column churn.
+// (userId, logDate) is unique so the athlete can edit today's entry by re-
+// posting; the upsert helper in storage.ts collapses duplicates.
+export const MENSTRUAL_SYMPTOMS = [
+  "cramps", "bloating", "fatigue", "headache", "mood_swings",
+  "breast_tenderness", "back_pain", "acne", "low_motivation",
+] as const;
+export type MenstrualSymptom = typeof MENSTRUAL_SYMPTOMS[number];
+
+export const MENSTRUAL_FLOW_LEVELS = ["none", "spotting", "light", "medium", "heavy"] as const;
+export type MenstrualFlowLevel = typeof MENSTRUAL_FLOW_LEVELS[number];
+
+export const menstrualCycleLogs = pgTable("menstrual_cycle_logs", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  logDate: text("log_date").notNull(),                 // YYYY-MM-DD
+  periodStartDate: text("period_start_date"),          // YYYY-MM-DD; most recent
+  cycleLengthDays: integer("cycle_length_days").notNull().default(28),
+  flowLevel: text("flow_level"),                       // null when no flow
+  symptoms: text("symptoms").array(),                  // text[] of MenstrualSymptom keys
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+}, (t) => [
+  unique("menstrual_cycle_log_user_date_unique").on(t.userId, t.logDate),
+]);
+
+export const insertMenstrualCycleLogSchema = createInsertSchema(menstrualCycleLogs).omit({
+  id: true, createdAt: true, updatedAt: true,
+});
+export type MenstrualCycleLog = typeof menstrualCycleLogs.$inferSelect;
+export type InsertMenstrualCycleLog = z.infer<typeof insertMenstrualCycleLogSchema>;
 
 export const creatineLogs = pgTable("creatine_logs", {
   id: serial("id").primaryKey(),

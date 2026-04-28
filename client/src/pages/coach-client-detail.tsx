@@ -1398,6 +1398,8 @@ export default function CoachClientDetail() {
       <div className="space-y-4 mt-0">
         <ClientParqClearanceCard clientId={clientId} />
         <ClientParqClearanceHistory clientId={clientId} />
+        <ClientReadinessCard clientId={clientId} />
+        <ClientTrainingEmphasisCard clientId={clientId} />
         <ClientBiometricsCard clientId={clientId} />
         <ClientAnthropometryCard clientId={clientId} />
         <ClientAssessmentsSection clientId={clientId} />
@@ -3760,6 +3762,164 @@ function ClientAnthropometryCard({ clientId }: { clientId: string }) {
               )}
             </div>
           </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ── Task #270 — Coach AI Training Emphasis card ──────────────────────────────
+// Athlete-facing cycle data is *never* surfaced here. The endpoint returns a
+// scrubbed projection (label + emphasis) attributed to the platform AI, gated
+// on the athlete's coach-share opt-in. When the athlete hasn't opted in, the
+// endpoint returns `{ emphasis: null }` and we render nothing — there is no
+// "athlete has not opted in" disclosure either, by design.
+function ClientTrainingEmphasisCard({ clientId }: { clientId: string }) {
+  type EmphasisResp = {
+    emphasis: null | {
+      label: string;
+      emphasis: string;
+      detail: string;
+      intensityBias: "lower" | "build" | "peak" | "maintain";
+    };
+    source: null | "platform_ai";
+  };
+  const { data, isLoading } = useQuery<EmphasisResp>({
+    queryKey: ["/api/coach/clients", clientId, "training-emphasis"],
+  });
+  if (isLoading || !data?.emphasis) return null;
+  const e = data.emphasis;
+  // Color the chip by intensity bias so the coach can scan severity at a
+  // glance — same palette other badges in this file use, never linked to a
+  // physiological cause.
+  const tone = e.intensityBias === "lower" ? C.amber
+    : e.intensityBias === "peak" ? C.orchid
+    : e.intensityBias === "build" ? C.sapphire
+    : C.t3;
+  return (
+    <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `3px solid ${tone}` }} data-testid="card-training-emphasis">
+      <div className="p-4">
+        <div className="flex items-center justify-between mb-2">
+          <div className="flex items-center gap-1.5">
+            <Sparkles className="h-3.5 w-3.5" style={{ color: tone }} />
+            <h4 className="text-xs font-bold uppercase tracking-wider">AI Training Emphasis</h4>
+          </div>
+          <span className="text-[10px] uppercase tracking-wider text-[var(--t4)]">Platform AI</span>
+        </div>
+        <div className="mb-1.5 inline-flex items-center gap-2 px-2 py-1 rounded"
+          style={{ background: tint(tone, 18), border: `1px solid ${tint(tone, 40)}` }} data-testid="chip-emphasis-label">
+          <span className="text-[11px] font-bold uppercase tracking-wider" style={{ color: tone }}>{e.label}</span>
+        </div>
+        <p className="text-xs text-[var(--t2)]" data-testid="text-emphasis-summary">{e.emphasis}</p>
+        <p className="text-[11px] text-[var(--t4)] mt-2" data-testid="text-emphasis-detail">{e.detail}</p>
+      </div>
+    </div>
+  );
+}
+
+// ── Task #270 — Coach Readiness card (HRV + ACWR) ────────────────────────────
+// Green / Caution / Stop verdict surfaced from the platform's autonomic load-
+// readiness model. Coach-neutral copy throughout — reasons may mention "HRV"
+// and "ACWR" because those are the actual signals, but never cycle.
+function ClientReadinessCard({ clientId }: { clientId: string }) {
+  const { toast } = useToast();
+  type Readiness = {
+    verdict: "green" | "caution" | "stop" | "unknown";
+    lnRmssdToday: number | null;
+    lnRmssdBaseline: number | null;
+    lnRmssdZ: number | null;
+    acuteLoad: number;
+    chronicLoadWeeklyAvg: number;
+    acwr: number | null;
+    reasons: string[];
+    coachSummary: string;
+  };
+  const { data, isLoading } = useQuery<Readiness>({
+    queryKey: ["/api/coach/clients", clientId, "readiness"],
+  });
+  const recommendDeloadMutation = useMutation({
+    mutationFn: () => apiRequest("POST", `/api/coach/clients/${clientId}/readiness/recommend-deload`, {}),
+    onSuccess: (r: any) => {
+      toast({
+        title: "Deload routed to approvals",
+        description: `${r?.suggestionsCreated ?? 0} per-exercise reductions queued for your approval.`,
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/progression-suggestions"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/alerts"] });
+    },
+    onError: (e: any) => toast({ title: "Could not route deload", description: e?.message ?? "Try again.", variant: "destructive" }),
+  });
+  if (isLoading) {
+    return (
+      <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }} data-testid="card-readiness-loading">
+        <div className="p-4 text-xs text-[var(--t4)] inline-flex items-center gap-2"><Dots /> Loading readiness…</div>
+      </div>
+    );
+  }
+  if (!data) return null;
+  const tone = data.verdict === "stop" ? C.orchid
+    : data.verdict === "caution" ? C.amber
+    : data.verdict === "green" ? C.emerald
+    : C.t4;
+  const verdictLabel = data.verdict === "stop" ? "Stop"
+    : data.verdict === "caution" ? "Caution"
+    : data.verdict === "green" ? "Green"
+    : "Insufficient data";
+  return (
+    <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `3px solid ${tone}` }} data-testid="card-readiness">
+      <div className="p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-1.5">
+            <Heart className="h-3.5 w-3.5" style={{ color: tone }} />
+            <h4 className="text-xs font-bold uppercase tracking-wider">AI Readiness</h4>
+          </div>
+          <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded"
+            style={{ background: tint(tone, 18), border: `1px solid ${tint(tone, 40)}`, color: tone }}
+            data-testid="chip-readiness-verdict">{verdictLabel}</span>
+        </div>
+        <p className="text-xs text-[var(--t2)]" data-testid="text-readiness-summary">{data.coachSummary}</p>
+        <div className="grid grid-cols-3 gap-2">
+          <div className="rounded-md p-2.5" style={{ background: C.ink3, border: `1px solid ${C.seam}` }}>
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--t4)]">HRV today</div>
+            <div className="tabular-nums" data-testid="num-readiness-hrv-today" style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 18 }}>
+              {data.lnRmssdToday != null ? Math.exp(data.lnRmssdToday).toFixed(0) : "—"}
+              {data.lnRmssdToday != null && <span className="text-xs font-medium text-[var(--t4)] ml-1">ms</span>}
+            </div>
+          </div>
+          <div className="rounded-md p-2.5" style={{ background: C.ink3, border: `1px solid ${C.seam}` }}>
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--t4)]">7-day Z</div>
+            <div className="tabular-nums" data-testid="num-readiness-hrv-z" style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 18 }}>
+              {data.lnRmssdZ != null ? data.lnRmssdZ.toFixed(2) : "—"}
+            </div>
+          </div>
+          <div className="rounded-md p-2.5" style={{ background: C.ink3, border: `1px solid ${C.seam}` }}>
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--t4)]">ACWR</div>
+            <div className="tabular-nums" data-testid="num-readiness-acwr" style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 18 }}>
+              {data.acwr != null ? data.acwr.toFixed(2) : "—"}
+            </div>
+          </div>
+        </div>
+        {data.reasons.length > 0 && (
+          <ul className="text-[11px] text-[var(--t3)] space-y-1" data-testid="list-readiness-reasons">
+            {data.reasons.map((r, i) => <li key={i} className="inline-flex items-start gap-1.5"><Minus className="h-3 w-3 mt-0.5 text-[var(--t4)]" />{r}</li>)}
+          </ul>
+        )}
+        {(data.verdict === "stop" || data.verdict === "caution") && (
+          <button
+            onClick={() => recommendDeloadMutation.mutate()}
+            disabled={recommendDeloadMutation.isPending}
+            data-testid="button-recommend-deload"
+            style={{
+              background: tone, color: "#000", border: "none",
+              borderRadius: 8, padding: "10px 14px",
+              fontFamily: "'DM Sans',sans-serif", fontSize: 12, fontWeight: 700,
+              cursor: recommendDeloadMutation.isPending ? "not-allowed" : "pointer",
+              display: "inline-flex", alignItems: "center", gap: 6,
+              opacity: recommendDeloadMutation.isPending ? 0.6 : 1,
+            }}>
+            {recommendDeloadMutation.isPending ? <Dots /> : <AlertTriangle className="h-3.5 w-3.5" />}
+            Recommend deload (route to approvals)
+          </button>
         )}
       </div>
     </div>

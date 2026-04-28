@@ -4,7 +4,7 @@ import { eq, and, desc, inArray, notInArray, isNotNull, sql, or, gte, lte } from
 import {
   exercises, programs, programWorkouts, programExercises,
   userPrograms, workoutLogs, setLogs, bodyComposition, dailyCheckIns,
-  cardioProfiles, vo2TestResults, cardioPlans, creatineLogs, userProfiles,
+  cardioProfiles, vo2TestResults, cardioPlans, creatineLogs, userProfiles, menstrualCycleLogs,
   progressPhotos, recompSnapshots, nutritionLogs, exerciseSwaps,
   coachProfiles, coachClients, clientInvites, coachAssignments, coachAiReports, coachPayments, coachAlerts, coachBriefings,
   savedCoaches,
@@ -44,6 +44,7 @@ import {
   type CardioPlan, type InsertCardioPlan,
   type CreatineLog, type InsertCreatineLog,
   type UserProfile, type InsertUserProfile,
+  type MenstrualCycleLog, type InsertMenstrualCycleLog,
   type ProgressPhoto, type InsertProgressPhoto,
   type RecompSnapshot, type InsertRecompSnapshot,
   type NutritionLog, type InsertNutritionLog,
@@ -186,6 +187,13 @@ export interface IStorage {
   getUserProfileByCalendarToken(token: string): Promise<UserProfile | undefined>;
   ensureCalendarFeedToken(userId: string): Promise<string>;
   upsertUserProfile(data: InsertUserProfile): Promise<UserProfile>;
+
+  // Task #270 — Menstrual cycle logs (athlete opt-in only).
+  setCycleOptIns(userId: string, opts: { trackingOptIn: boolean; coachShareOptIn: boolean }): Promise<UserProfile>;
+  upsertMenstrualCycleLog(data: InsertMenstrualCycleLog): Promise<MenstrualCycleLog>;
+  getMenstrualCycleLogs(userId: string, opts?: { sinceDate?: string; limit?: number }): Promise<MenstrualCycleLog[]>;
+  getLatestMenstrualCycleLog(userId: string): Promise<MenstrualCycleLog | undefined>;
+  getLatestMenstrualPeriodStart(userId: string): Promise<{ periodStartDate: string; cycleLengthDays: number } | undefined>;
 
   getProgressPhotos(userId: string): Promise<ProgressPhoto[]>;
   getProgressPhoto(id: number): Promise<ProgressPhoto | undefined>;
@@ -1085,6 +1093,88 @@ export class DatabaseStorage implements IStorage {
     }
     const [created] = await db.insert(userProfiles).values(data).returning();
     return created;
+  }
+
+  // ── Task #270 — Cycle opt-in toggles ───────────────────────────────────────
+  // Dedicated typed updater so the route doesn't have to construct (and cast)
+  // a partial InsertUserProfile just to flip two booleans. Returns the fresh
+  // profile so callers can echo state back to the client.
+  async setCycleOptIns(
+    userId: string,
+    opts: { trackingOptIn: boolean; coachShareOptIn: boolean },
+  ): Promise<UserProfile> {
+    const existing = await this.getUserProfile(userId);
+    if (!existing) {
+      const [created] = await db.insert(userProfiles).values({
+        userId,
+        cycleTrackingOptIn: opts.trackingOptIn,
+        cycleCoachShareOptIn: opts.coachShareOptIn,
+      }).returning();
+      return created;
+    }
+    const [updated] = await db.update(userProfiles)
+      .set({
+        cycleTrackingOptIn: opts.trackingOptIn,
+        cycleCoachShareOptIn: opts.coachShareOptIn,
+        updatedAt: new Date(),
+      })
+      .where(eq(userProfiles.userId, userId))
+      .returning();
+    return updated;
+  }
+
+  // ── Task #270 — Menstrual cycle logs ───────────────────────────────────────
+  // Upsert by (userId, logDate) so the athlete can edit today's entry by re-
+  // posting from the recovery page. Conflict target matches the unique index
+  // declared on the table.
+  async upsertMenstrualCycleLog(data: InsertMenstrualCycleLog): Promise<MenstrualCycleLog> {
+    const [created] = await db.insert(menstrualCycleLogs).values(data)
+      .onConflictDoUpdate({
+        target: [menstrualCycleLogs.userId, menstrualCycleLogs.logDate],
+        set: {
+          periodStartDate: data.periodStartDate ?? null,
+          cycleLengthDays: data.cycleLengthDays ?? 28,
+          flowLevel: data.flowLevel ?? null,
+          symptoms: data.symptoms ?? null,
+          notes: data.notes ?? null,
+          updatedAt: new Date(),
+        },
+      })
+      .returning();
+    return created;
+  }
+
+  async getMenstrualCycleLogs(userId: string, opts?: { sinceDate?: string; limit?: number }): Promise<MenstrualCycleLog[]> {
+    const conds = [eq(menstrualCycleLogs.userId, userId)];
+    if (opts?.sinceDate) conds.push(sql`${menstrualCycleLogs.logDate} >= ${opts.sinceDate}`);
+    const q = db.select().from(menstrualCycleLogs).where(and(...conds))
+      .orderBy(desc(menstrualCycleLogs.logDate));
+    if (opts?.limit) return q.limit(opts.limit);
+    return q;
+  }
+
+  async getLatestMenstrualCycleLog(userId: string): Promise<MenstrualCycleLog | undefined> {
+    const [row] = await db.select().from(menstrualCycleLogs)
+      .where(eq(menstrualCycleLogs.userId, userId))
+      .orderBy(desc(menstrualCycleLogs.logDate)).limit(1);
+    return row;
+  }
+
+  // For phase computation we need the most recent *non-null* periodStartDate
+  // (the athlete may log mid-cycle days without re-stating the period start).
+  // Returned cycleLengthDays falls back to 28 when never set.
+  async getLatestMenstrualPeriodStart(userId: string): Promise<{ periodStartDate: string; cycleLengthDays: number } | undefined> {
+    const [row] = await db.select({
+      periodStartDate: menstrualCycleLogs.periodStartDate,
+      cycleLengthDays: menstrualCycleLogs.cycleLengthDays,
+    }).from(menstrualCycleLogs)
+      .where(and(
+        eq(menstrualCycleLogs.userId, userId),
+        isNotNull(menstrualCycleLogs.periodStartDate),
+      ))
+      .orderBy(desc(menstrualCycleLogs.periodStartDate)).limit(1);
+    if (!row || !row.periodStartDate) return undefined;
+    return { periodStartDate: row.periodStartDate, cycleLengthDays: row.cycleLengthDays ?? 28 };
   }
 
   async getProgressPhotos(userId: string): Promise<ProgressPhoto[]> {
