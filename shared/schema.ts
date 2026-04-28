@@ -1098,6 +1098,19 @@ export const wearableConnections = pgTable("wearable_connections", {
   externalUserId: text("external_user_id"),
   lastSyncAt: timestamp("last_sync_at"),
   lastError: text("last_error"),
+  // Tracks the last *successful* sync timestamp separately from lastSyncAt so
+  // the coach dashboard can show "Wearable sync failing — last good sync 3h
+  // ago" even after several failed retries have updated lastSyncAt.
+  lastSuccessfulSyncAt: timestamp("last_successful_sync_at"),
+  // Optional human-readable device label captured from the provider profile
+  // (e.g. "WHOOP 4.0", "Garmin Forerunner 965"). Falls back to provider label
+  // when null.
+  deviceLabel: text("device_label"),
+  // First-connect 7-day backfill status: null = no backfill needed,
+  // "running" = in progress, "complete" = done, "failed" = errored.
+  backfillStatus: text("backfill_status"),
+  backfillRequestedAt: timestamp("backfill_requested_at"),
+  backfillCompletedAt: timestamp("backfill_completed_at"),
   createdAt: timestamp("created_at").defaultNow(),
 }, (t) => [
   unique("wearable_user_provider").on(t.userId, t.provider),
@@ -1106,6 +1119,26 @@ export const wearableConnections = pgTable("wearable_connections", {
 export const insertWearableConnectionSchema = createInsertSchema(wearableConnections).omit({ id: true, createdAt: true });
 export type WearableConnection = typeof wearableConnections.$inferSelect;
 export type InsertWearableConnection = z.infer<typeof insertWearableConnectionSchema>;
+
+// Source-of-truth preferences: when an athlete has multiple wearables, this
+// table records which provider they want to trust per-metric. Surfaced once
+// when a conflict is first detected and editable from /connections after.
+export const WEARABLE_METRICS = ["steps", "heart_rate", "sleep"] as const;
+export type WearableMetric = typeof WEARABLE_METRICS[number];
+
+export const wearableMetricPreferences = pgTable("wearable_metric_preferences", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  metric: text("metric").notNull(), // steps | heart_rate | sleep
+  provider: text("provider").notNull(), // garmin | whoop | healthkit | manual
+  updatedAt: timestamp("updated_at").defaultNow(),
+}, (t) => [
+  unique("wearable_metric_pref_user_metric").on(t.userId, t.metric),
+]);
+
+export const insertWearableMetricPreferenceSchema = createInsertSchema(wearableMetricPreferences).omit({ id: true, updatedAt: true });
+export type WearableMetricPreference = typeof wearableMetricPreferences.$inferSelect;
+export type InsertWearableMetricPreference = z.infer<typeof insertWearableMetricPreferenceSchema>;
 
 export const biometrics = pgTable("biometrics", {
   id: serial("id").primaryKey(),

@@ -140,6 +140,18 @@ export default function Dashboard() {
   }>>({ queryKey: ["/api/assessments"] });
   const parqRow = (assessmentsList ?? []).find((a) => a.assessmentType === "parq_plus");
   const showMedicalBanner = !!(parqRow?.hasDisqualifier && !parqRow?.acknowledgedByCoach);
+
+  // Wearables backfill banner — Task #262 part (c). Tells the athlete that we
+  // are pulling their last 7 days from a freshly-connected device so they
+  // know their charts will populate shortly and aren't broken.
+  const { data: wearablesData } = useQuery<{ providers: Array<{
+    id: string; label: string; deviceLabel: string | null;
+    backfillStatus: "running" | "complete" | "failed" | null;
+  }> }>({ queryKey: ["/api/wearables/connections"] });
+  const backfillingProviders = (wearablesData?.providers ?? []).filter(
+    (p) => p.backfillStatus === "running",
+  );
+  const showBackfillBanner = backfillingProviders.length > 0;
   const { toast } = useToast();
   const userProgramId = dashboardQ.data?.activeProgram?.id ?? null;
   const [suppLogError, setSuppLogError] = useState<string | null>(null);
@@ -431,6 +443,38 @@ export default function Dashboard() {
               Review →
             </span>
           </Link>
+        )}
+        {showBackfillBanner && (
+          <div
+            data-testid="banner-wearable-backfill-home"
+            style={{
+              display: "flex",
+              margin: "12px 16px 0",
+              padding: "12px 14px",
+              background: "linear-gradient(135deg, #0a1422 0%, #060d18 100%)",
+              border: "1px solid #1e3a5f",
+              borderLeft: "3px solid #3b82f6",
+              color: V.white,
+              gap: 12,
+              alignItems: "center",
+            }}
+          >
+            <div style={{
+              width: 32, height: 32, borderRadius: "50%",
+              background: "rgba(59,130,246,.15)", flexShrink: 0,
+              display: "flex", alignItems: "center", justifyContent: "center",
+              fontSize: 16,
+            }}>⏳</div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase", color: "#3b82f6" }}>
+                Backfilling last 7 days
+              </div>
+              <div style={{ fontSize: 12, marginTop: 2, lineHeight: 1.4, color: "rgba(255,255,255,.85)" }}>
+                Pulling history from {backfillingProviders.map(p => p.deviceLabel || p.label).join(", ")} —
+                your recovery and sleep charts will fill in shortly.
+              </div>
+            </div>
+          </div>
         )}
         {/* ─── HERO ───────────────────────────────────────────── */}
         <div style={{ ...stagger(0), position: "relative", height: 420, overflow: "hidden" }}>

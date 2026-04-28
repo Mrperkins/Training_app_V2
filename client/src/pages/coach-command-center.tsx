@@ -105,15 +105,29 @@ type AlertRow = {
 };
 
 type AlertGroup = {
-  key: "missed" | "never" | "lowReadiness";
+  key: "missed" | "never" | "lowReadiness" | "wearableSync";
   label: string;
   color: string;
   rows: AlertRow[];
 };
 
+// Coach roster wearable-sync status — see /api/coach/wearable-sync-status.
+// Surfaced as an alert group so it follows the same select / open-client UX
+// as Missed Sessions and Low Readiness.
+interface WearableSyncFailingRow {
+  clientUserId: string;
+  displayName: string | null;
+  provider: string;
+  deviceLabel: string;
+  lastSuccessfulSyncAt: string | null;
+  lastError: string | null;
+  reason: "error" | "stale";
+}
+
 function buildAlertGroups(
   clients: CoachClientRow[],
   alerts: CoachAlert[],
+  wearableFailing: WearableSyncFailingRow[] = [],
 ): AlertGroup[] {
   const now = Date.now();
   const openAlerts = alerts.filter(
@@ -180,10 +194,34 @@ function buildAlertGroups(
     });
   }
 
+  // Wearable Sync Failing — Task #262 part (a). One row per athlete whose
+  // last sync errored or has gone stale. Subline shows device label + last
+  // good sync ("Garmin · last good sync 2d ago") so the coach can decide
+  // whether to nudge the client to re-auth or just wait it out.
+  const wearableSync: AlertRow[] = [];
+  for (const f of wearableFailing) {
+    const client = clients.find((c) => c.clientUserId === f.clientUserId);
+    const name = f.displayName
+      || client?.displayName
+      || `Client #${f.clientUserId.slice(0, 6)}`;
+    const lastGood = f.lastSuccessfulSyncAt
+      ? `${daysSince(f.lastSuccessfulSyncAt)}d ago`
+      : "never";
+    wearableSync.push({
+      rowKey: `wearable:${f.clientUserId}:${f.provider}`,
+      clientUserId: f.clientUserId,
+      clientName: name,
+      alertId: null,
+      riskChip: { label: "Sync Failing", color: C.amber },
+      subline: `${f.deviceLabel} · last good sync ${lastGood}`,
+    });
+  }
+
   return [
     { key: "missed", label: "Missed Sessions", color: C.crimson, rows: missed },
     { key: "never", label: "Never Started", color: C.amber, rows: never },
     { key: "lowReadiness", label: "Low Readiness", color: C.orchid, rows: lowReadiness },
+    { key: "wearableSync", label: "Wearable Sync Failing", color: C.amber, rows: wearableSync },
   ];
 }
 
@@ -293,6 +331,9 @@ export default function CoachCommandCenter() {
   const clientsQuery = useQuery<CoachClientRow[]>({ queryKey: ["/api/coach/clients"] });
   const sessionsQuery = useQuery<CoachSessionRow[]>({ queryKey: ["/api/coach/sessions"] });
   const billingQuery = useQuery<BillingStatus>({ queryKey: ["/api/coach/billing/status"] });
+  const wearableSyncQuery = useQuery<{ failing: WearableSyncFailingRow[] }>({
+    queryKey: ["/api/coach/wearable-sync-status"],
+  });
   const suggestionsQuery = useQuery<ProgressionSuggestion[]>({
     queryKey: ["/api/coach/progression/suggestions", "pending", "limit", 5],
     queryFn: async () => {
@@ -312,8 +353,12 @@ export default function CoachCommandCenter() {
 
   // Derive groups + stats from real data
   const groups = useMemo(
-    () => buildAlertGroups(clientsQuery.data ?? [], alertsQuery.data ?? []),
-    [clientsQuery.data, alertsQuery.data],
+    () => buildAlertGroups(
+      clientsQuery.data ?? [],
+      alertsQuery.data ?? [],
+      wearableSyncQuery.data?.failing ?? [],
+    ),
+    [clientsQuery.data, alertsQuery.data, wearableSyncQuery.data],
   );
   const stats = useMemo(
     () => computeStats(clientsQuery.data ?? [], sessionsQuery.data ?? [], billingQuery.data),

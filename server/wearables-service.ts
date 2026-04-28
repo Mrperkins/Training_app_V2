@@ -299,6 +299,7 @@ export async function syncConnectionData(userId: string, provider: WearableProvi
     });
   }
 
+  const now = new Date();
   await storage.upsertWearableConnection({
     userId: active.userId,
     provider: active.provider,
@@ -307,10 +308,100 @@ export async function syncConnectionData(userId: string, provider: WearableProvi
     refreshToken: active.refreshToken,
     expiresAt: active.expiresAt,
     externalUserId: active.externalUserId,
-    lastSyncAt: new Date(),
+    lastSyncAt: now,
+    lastSuccessfulSyncAt: now,
     lastError: null,
+    deviceLabel: active.deviceLabel ?? null,
+    backfillStatus: active.backfillStatus ?? null,
+    backfillRequestedAt: active.backfillRequestedAt ?? null,
+    backfillCompletedAt: active.backfillCompletedAt ?? null,
   });
   return byDate.size;
+}
+
+/**
+ * Pull the trailing 7-day window for a freshly-connected wearable so the
+ * athlete's recovery/HRV/sleep charts have history to display from day one.
+ * Runs in the background; mutates the connection's `backfillStatus` so the
+ * UI can show a "backfilling your last week" banner and the coach can see
+ * that the connection is hydrating, not silently empty.
+ */
+export async function backfillConnectionWindow(
+  userId: string,
+  provider: WearableProvider,
+  windowDays: number = 7,
+): Promise<number> {
+  const conn = await storage.getWearableConnection(userId, provider);
+  if (!conn) return 0;
+  if (provider !== "garmin" && provider !== "whoop") {
+    // HealthKit / manual don't pull from a remote API — mark complete so the
+    // banner clears immediately and let real samples flow in via push.
+    await storage.upsertWearableConnection({
+      ...conn,
+      backfillStatus: "complete",
+      backfillCompletedAt: new Date(),
+    });
+    return 0;
+  }
+  const cfg = WEARABLE_PROVIDER_CONFIGS[provider];
+  if (!cfg.configured || !conn.accessToken) {
+    // Demo / no-creds — mark complete; the demo sample emitted on connect is
+    // the only data we can show without real API access.
+    await storage.upsertWearableConnection({
+      ...conn,
+      backfillStatus: "complete",
+      backfillCompletedAt: new Date(),
+    });
+    return 0;
+  }
+
+  const since = new Date(Date.now() - windowDays * DAY_MS);
+  const fetcher = provider === "whoop" ? fetchWhoopWindow : fetchGarminWindow;
+  let active = conn;
+  try {
+    active = await ensureFreshToken(conn);
+    const samples = await fetcher(active.accessToken!, since);
+    const byDate = new Map<string, Partial<InsertBiometric>>();
+    for (const s of samples) {
+      if (!s.recordedDate) continue;
+      const prev = byDate.get(s.recordedDate) || {};
+      byDate.set(s.recordedDate, mergeSample(prev, s));
+    }
+    for (const [date, s] of Array.from(byDate.entries())) {
+      await storage.upsertBiometric({
+        userId,
+        source: provider,
+        recordedDate: date,
+        hrvMs: s.hrvMs ?? null,
+        restingHrBpm: s.restingHrBpm ?? null,
+        sleepHours: s.sleepHours ?? null,
+        recoveryScore: s.recoveryScore ?? null,
+        raw: (s.raw as Record<string, unknown>) ?? null,
+      });
+    }
+    const now = new Date();
+    await storage.upsertWearableConnection({
+      ...active,
+      lastSyncAt: now,
+      lastSuccessfulSyncAt: now,
+      lastError: null,
+      backfillStatus: "complete",
+      backfillCompletedAt: now,
+    });
+    log(`wearables: backfilled ${byDate.size} day(s) for ${provider}/${userId}`, "wearables");
+    return byDate.size;
+  } catch (e) {
+    const err = (e as Error).message;
+    log(`wearables: backfill failed (${provider}/${userId}): ${err}`, "wearables");
+    await storage.upsertWearableConnection({
+      ...active,
+      lastSyncAt: new Date(),
+      lastError: err,
+      backfillStatus: "failed",
+      backfillCompletedAt: new Date(),
+    });
+    return 0;
+  }
 }
 
 function mergeSample(

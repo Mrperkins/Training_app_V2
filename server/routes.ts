@@ -468,6 +468,39 @@ export async function registerRoutes(
     throw e;
   }
 
+  // ── Task #262: wearables sync visibility & resilience ─────────────────────
+  // Adds last-successful-sync tracking, optional device label, and
+  // backfill-state columns to wearable_connections + a new preferences table
+  // for per-metric source-of-truth picks. db:push is not in the deploy
+  // pipeline, so ensure these idempotently here so /api/wearables/connections
+  // doesn't 500 immediately after deploy.
+  try {
+    await db.execute(sql`
+      ALTER TABLE wearable_connections
+        ADD COLUMN IF NOT EXISTS last_successful_sync_at TIMESTAMP,
+        ADD COLUMN IF NOT EXISTS device_label TEXT,
+        ADD COLUMN IF NOT EXISTS backfill_status TEXT,
+        ADD COLUMN IF NOT EXISTS backfill_requested_at TIMESTAMP,
+        ADD COLUMN IF NOT EXISTS backfill_completed_at TIMESTAMP
+    `);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS wearable_metric_preferences (
+        id SERIAL PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        metric TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        updated_at TIMESTAMP DEFAULT NOW()
+      )
+    `);
+    await db.execute(sql`
+      CREATE UNIQUE INDEX IF NOT EXISTS wearable_metric_pref_user_metric
+        ON wearable_metric_preferences (user_id, metric)
+    `);
+    console.log("[migration] wearable sync visibility columns + metric prefs table ensured");
+  } catch (e: unknown) {
+    console.error("[migration] wearable sync visibility FAILED:", e instanceof Error ? e.message : e);
+  }
+
   if (process.env.NODE_ENV === "development") {
     app.post("/api/dev/toggle-role", async (_req, res) => {
       const profile = await storage.getUserProfile(DEV_USER_ID);
@@ -9649,7 +9682,7 @@ async function registerWearableAndBillingRoutes(
 ): Promise<void> {
   const { storage } = await import("./storage");
   const {
-    WEARABLE_PROVIDERS, TRAINER_TIERS,
+    WEARABLE_PROVIDERS, TRAINER_TIERS, WEARABLE_METRICS,
     insertBiometricSchema,
   } = await import("@shared/schema");
   const wearables = await import("./wearables-service");
@@ -9660,8 +9693,13 @@ async function registerWearableAndBillingRoutes(
 
   const isProvider = (p: string): p is "garmin" | "whoop" | "healthkit" | "manual" =>
     (WEARABLE_PROVIDERS as readonly string[]).includes(p);
+  const isMetric = (m: string): m is "steps" | "heart_rate" | "sleep" =>
+    (WEARABLE_METRICS as readonly string[]).includes(m);
 
   // ── Athlete: list providers + their connection state ──────────────────────
+  // Returns sync visibility data (lastSuccessfulSyncAt, deviceLabel,
+  // backfillStatus) so the connections page can surface failing-sync chips
+  // and the dashboard can render the "backfilling your last week" banner.
   app.get("/api/wearables/connections", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
@@ -9673,7 +9711,10 @@ async function registerWearableAndBillingRoutes(
           connected: !!conn && conn.status === "connected",
           status: conn?.status || "disconnected",
           lastSyncAt: conn?.lastSyncAt || null,
+          lastSuccessfulSyncAt: conn?.lastSuccessfulSyncAt || null,
           lastError: conn?.lastError || null,
+          deviceLabel: conn?.deviceLabel || null,
+          backfillStatus: conn?.backfillStatus || null,
         };
       });
       res.json({ providers });
@@ -9681,6 +9722,16 @@ async function registerWearableAndBillingRoutes(
       res.status(500).json({ message: e.message });
     }
   });
+
+  // Helper: kicks off the 7-day backfill in the background. Errors are
+  // logged but never propagated — the connect call itself must return
+  // promptly so the user isn't stuck on a spinner waiting for a slow
+  // provider API.
+  function startBackfill(userId: string, provider: "garmin" | "whoop" | "healthkit" | "manual") {
+    void wearables.backfillConnectionWindow(userId, provider).catch((e: Error) =>
+      log(`backfill spawn failed (${provider}): ${e.message}`, "wearables"),
+    );
+  }
 
   // ── Athlete: connect a wearable provider ──────────────────────────────────
   // For Garmin/WHOOP: returns OAuth URL (or unconfigured stub).
@@ -9692,11 +9743,22 @@ async function registerWearableAndBillingRoutes(
       if (!isProvider(provider)) return res.status(400).json({ message: "Unknown provider" });
       const cfg = wearables.WEARABLE_PROVIDER_CONFIGS[provider];
 
+      // First-time connect detection: if there's no prior connection row,
+      // mark backfillStatus="running" so the dashboard banner appears
+      // immediately while the 7-day pull happens in the background.
+      const existing = await storage.getWearableConnection(userId, provider);
+      const isFirstConnect = !existing;
+      const backfillFields = isFirstConnect
+        ? { backfillStatus: "running" as const, backfillRequestedAt: new Date() }
+        : {};
+
       if (provider === "healthkit" || provider === "manual") {
         await storage.upsertWearableConnection({
           userId, provider, status: "connected", lastSyncAt: new Date(),
+          ...backfillFields,
         });
-        return res.json({ configured: true, ok: true });
+        if (isFirstConnect) startBackfill(userId, provider);
+        return res.json({ configured: true, ok: true, backfillStarted: isFirstConnect });
       }
 
       if (!cfg.configured) {
@@ -9704,11 +9766,14 @@ async function registerWearableAndBillingRoutes(
         await storage.upsertWearableConnection({
           userId, provider, status: "connected",
           lastError: "Demo mode — provider OAuth keys not configured",
+          ...backfillFields,
         });
         await wearables.syncConnectionData(userId, provider);
+        if (isFirstConnect) startBackfill(userId, provider);
         return res.json({
           configured: false,
           ok: true,
+          backfillStarted: isFirstConnect,
           message: `${cfg.label} OAuth keys are not yet configured. Connected in demo mode with sample data.`,
         });
       }
@@ -9756,10 +9821,20 @@ async function registerWearableAndBillingRoutes(
         log(`wearables: token exchange failed (${provider}): ${e.message}`, "wearables");
       }
     }
+    // Re-check the existing row: the connect endpoint may have created a
+    // stub with backfillStatus="running" already; we keep that flag so the
+    // banner stays up until the backfill itself completes.
+    const existingConn = await storage.getWearableConnection(userId, provider);
+    const wasFreshlyMarkedForBackfill =
+      existingConn?.backfillStatus === "running" || !existingConn;
     await storage.upsertWearableConnection({
       userId, provider, status: "connected", lastSyncAt: new Date(),
       ...connectionUpdate,
+      ...(wasFreshlyMarkedForBackfill
+        ? { backfillStatus: "running", backfillRequestedAt: existingConn?.backfillRequestedAt ?? new Date() }
+        : {}),
     });
+    if (wasFreshlyMarkedForBackfill) startBackfill(userId, provider);
     res.redirect("/connections?connected=" + provider);
   });
 
@@ -9809,13 +9884,37 @@ async function registerWearableAndBillingRoutes(
     }
   });
 
+  // Apply per-metric source-of-truth preferences to a list of biometric rows.
+  // Each metric maps to one nullable column on the biometrics table; for rows
+  // whose source is NOT the user's preferred provider for that metric, we
+  // null out that column so downstream consumers (dashboard charts, coach
+  // view) only see the picked source. Steps aren't yet stored on the biometrics
+  // table so the preference is forward-compatible only.
+  async function applyMetricPreferences<T extends { source: string; restingHrBpm: number | null; sleepHours: number | null }>(
+    userId: string,
+    rows: T[],
+  ): Promise<T[]> {
+    if (rows.length === 0) return rows;
+    const prefs = await storage.listMetricPreferences(userId);
+    if (prefs.length === 0) return rows;
+    const prefByMetric = new Map(prefs.map(p => [p.metric, p.provider]));
+    const hrPref = prefByMetric.get("heart_rate");
+    const sleepPref = prefByMetric.get("sleep");
+    return rows.map(r => ({
+      ...r,
+      restingHrBpm: hrPref && r.source !== hrPref ? null : r.restingHrBpm,
+      sleepHours: sleepPref && r.source !== sleepPref ? null : r.sleepHours,
+    }));
+  }
+
   // Athlete biometrics history
   app.get("/api/biometrics/me", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
       const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
       const rows = await storage.getBiometricsForUser(userId, since);
-      res.json(rows);
+      const filtered = await applyMetricPreferences(userId, rows);
+      res.json(filtered);
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }
@@ -9829,7 +9928,157 @@ async function registerWearableAndBillingRoutes(
       if (!rel) return res.status(403).json({ message: "Not your client" });
       const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
       const rows = await storage.getBiometricsForUser(req.params.clientId, since);
-      res.json(rows);
+      // Apply the client's own preferences so the coach sees the same canonical
+      // metric they do.
+      const filtered = await applyMetricPreferences(req.params.clientId, rows);
+      res.json(filtered);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // ── Source-of-truth picker (per-metric) ──────────────────────────────────
+  // Athlete chooses which provider to trust per metric (steps / heart_rate /
+  // sleep) when multiple wearables are connected. Conflicts are computed by
+  // looking at the trailing-7-day biometrics window: a metric is "in conflict"
+  // when 2+ providers have non-null readings AND the user hasn't yet picked.
+  // Steps aren't currently captured by our fetchers but the metric is exposed
+  // anyway so the picker UI is forward-compatible without another schema
+  // change once a steps fetcher lands.
+  app.get("/api/wearables/metric-preferences", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const prefs = await storage.listMetricPreferences(userId);
+      res.json({ preferences: prefs });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.put("/api/wearables/metric-preferences", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const { metric, provider } = req.body ?? {};
+      if (typeof metric !== "string" || !isMetric(metric)) {
+        return res.status(400).json({ message: "Unknown metric" });
+      }
+      if (typeof provider !== "string" || !isProvider(provider)) {
+        return res.status(400).json({ message: "Unknown provider" });
+      }
+      // The picked provider must currently be a connected wearable for this
+      // user — otherwise the preference references a source that will never
+      // emit data and effectively hides the metric.
+      const conn = await storage.getWearableConnection(userId, provider);
+      if (!conn || conn.status !== "connected") {
+        return res.status(400).json({ message: "That provider isn't connected for your account." });
+      }
+      const pref = await storage.setMetricPreference({ userId, metric, provider });
+      res.json(pref);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.get("/api/wearables/conflicts", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      const [rows, prefs] = await Promise.all([
+        storage.getBiometricsForUser(userId, since),
+        storage.listMetricPreferences(userId),
+      ]);
+      const prefByMetric = new Map(prefs.map(p => [p.metric, p.provider]));
+      // For each metric, collect the most recent reading per provider.
+      const metricFieldMap: Record<"heart_rate" | "sleep", "restingHrBpm" | "sleepHours"> = {
+        heart_rate: "restingHrBpm",
+        sleep: "sleepHours",
+      };
+      type Sample = { provider: string; recordedDate: string; value: number };
+      const groups: Record<string, Map<string, Sample>> = { steps: new Map(), heart_rate: new Map(), sleep: new Map() };
+      for (const r of rows) {
+        for (const m of ["heart_rate", "sleep"] as const) {
+          const field = metricFieldMap[m];
+          const v = (r as any)[field];
+          if (v == null) continue;
+          const prev = groups[m].get(r.source);
+          if (!prev || prev.recordedDate < r.recordedDate) {
+            groups[m].set(r.source, { provider: r.source, recordedDate: r.recordedDate, value: Number(v) });
+          }
+        }
+      }
+      const conflicts = (["steps", "heart_rate", "sleep"] as const)
+        .filter(m => groups[m].size >= 2 && !prefByMetric.has(m))
+        .map(m => ({
+          metric: m,
+          samples: Array.from(groups[m].values()).sort((a, b) => a.provider.localeCompare(b.provider)),
+        }));
+      res.json({ conflicts });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // ── Coach: roster wearable sync status (Task #262 part a) ─────────────────
+  // Returns one row per athlete whose most recent sync attempt errored OR
+  // whose connected wearable hasn't synced in the last 36h. Includes the
+  // human-readable device label (provider label fallback) and the last
+  // successful sync time so the coach UI can surface "Wearable sync failing
+  // — Garmin · last good sync 2d ago".
+  app.get("/api/coach/wearable-sync-status", isAuthenticated, async (req, res) => {
+    try {
+      const coachUserId = getUserId(req);
+      const profile = await storage.getUserProfile(coachUserId);
+      if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const clients = await storage.getCoachClients(coachUserId);
+      const clientIds = clients.map(c => c.clientUserId);
+      const conns = await storage.listWearableConnectionsForUsers(clientIds);
+      const STALE_MS = 36 * 60 * 60 * 1000;
+      const now = Date.now();
+      type FailingClient = {
+        clientUserId: string;
+        displayName: string | null;
+        provider: string;
+        deviceLabel: string;
+        lastSuccessfulSyncAt: string | null;
+        lastError: string | null;
+        reason: "error" | "stale";
+      };
+      const PROVIDER_LABEL: Record<string, string> = {
+        garmin: "Garmin", whoop: "WHOOP", healthkit: "Apple Health", manual: "Manual entry",
+      };
+      const failing: FailingClient[] = [];
+      // Build a quick lookup so we can fall back to the coach-clients
+      // displayName resolver for human-readable names.
+      const clientById = new Map(clients.map(c => [c.clientUserId, c]));
+      const usersWithProfiles = await Promise.all(clientIds.map(async (id) => {
+        const [user, prof] = await Promise.all([
+          authStorage.getUser(id),
+          storage.getUserProfile(id),
+        ]);
+        const name = prof?.name
+          || (user?.firstName ? `${user.firstName} ${user.lastName || ""}`.trim() : null);
+        return [id, name] as const;
+      }));
+      const nameById = new Map(usersWithProfiles);
+      for (const c of conns) {
+        if (c.status !== "connected") continue;
+        const lastAttempt = c.lastSyncAt ? new Date(c.lastSyncAt).getTime() : null;
+        const isErrored = !!c.lastError;
+        const isStale = lastAttempt != null && now - lastAttempt > STALE_MS;
+        if (!isErrored && !isStale) continue;
+        if (!clientById.has(c.userId)) continue;
+        failing.push({
+          clientUserId: c.userId,
+          displayName: nameById.get(c.userId) ?? null,
+          provider: c.provider,
+          deviceLabel: c.deviceLabel || PROVIDER_LABEL[c.provider] || c.provider,
+          lastSuccessfulSyncAt: c.lastSuccessfulSyncAt
+            ? new Date(c.lastSuccessfulSyncAt).toISOString() : null,
+          lastError: c.lastError || null,
+          reason: isErrored ? "error" : "stale",
+        });
+      }
+      res.json({ failing });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }

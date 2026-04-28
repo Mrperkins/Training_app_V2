@@ -71,9 +71,10 @@ import {
   type VideoAudit, type InsertVideoAudit,
   videoCoachUsage,
   type VideoCoachUsage,
-  wearableConnections, biometrics, billingDunningEvents,
+  wearableConnections, biometrics, billingDunningEvents, wearableMetricPreferences,
   type WearableConnection, type InsertWearableConnection,
   type Biometric, type InsertBiometric,
+  type WearableMetricPreference, type InsertWearableMetricPreference,
   type BillingDunningEvent, type InsertBillingDunningEvent,
   affiliates, attributedSignups, commissionEvents, affiliatePayouts,
   type Affiliate, type InsertAffiliate,
@@ -361,6 +362,13 @@ export interface IStorage {
   upsertBiometric(data: InsertBiometric): Promise<Biometric>;
   getBiometricsForUser(userId: string, sinceDate?: string): Promise<Biometric[]>;
   getLatestBiometric(userId: string): Promise<Biometric | undefined>;
+
+  // Wearable metric source-of-truth preferences
+  listMetricPreferences(userId: string): Promise<WearableMetricPreference[]>;
+  setMetricPreference(data: InsertWearableMetricPreference): Promise<WearableMetricPreference>;
+  // Batch fetch of wearable connections across many users — used by the coach
+  // command center to flag athletes whose syncs are failing.
+  listWearableConnectionsForUsers(userIds: string[]): Promise<WearableConnection[]>;
 
   // Trainer billing
   updateCoachBilling(coachUserId: string, data: Partial<{
@@ -2199,6 +2207,37 @@ export class DatabaseStorage implements IStorage {
       .where(eq(biometrics.userId, userId))
       .orderBy(desc(biometrics.recordedDate)).limit(1);
     return row;
+  }
+
+  // ── Wearable metric source-of-truth preferences ─────────────────────────────
+  async listMetricPreferences(userId: string): Promise<WearableMetricPreference[]> {
+    return db.select().from(wearableMetricPreferences)
+      .where(eq(wearableMetricPreferences.userId, userId));
+  }
+
+  async setMetricPreference(data: InsertWearableMetricPreference): Promise<WearableMetricPreference> {
+    const [existing] = await db.select().from(wearableMetricPreferences)
+      .where(and(
+        eq(wearableMetricPreferences.userId, data.userId),
+        eq(wearableMetricPreferences.metric, data.metric),
+      )).limit(1);
+    if (existing) {
+      const [updated] = await db.update(wearableMetricPreferences)
+        .set({ provider: data.provider, updatedAt: new Date() })
+        .where(eq(wearableMetricPreferences.id, existing.id))
+        .returning();
+      return updated;
+    }
+    const [created] = await db.insert(wearableMetricPreferences)
+      .values({ ...data, updatedAt: new Date() })
+      .returning();
+    return created;
+  }
+
+  async listWearableConnectionsForUsers(userIds: string[]): Promise<WearableConnection[]> {
+    if (userIds.length === 0) return [];
+    return db.select().from(wearableConnections)
+      .where(inArray(wearableConnections.userId, userIds));
   }
 
   // ── Trainer billing ─────────────────────────────────────────────────────────
