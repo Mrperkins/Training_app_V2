@@ -5854,6 +5854,17 @@ Use evidence-based exercise selection. Include compound movements first, then is
       const parsed = rehabPathwaySchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
 
+      // Task #269 — Don't allow a sub-pathway to be set on athletes whose
+      // top-level pathway isn't "rehab"; otherwise we'd leave orphan
+      // post-acl/postpartum-dra rows on, say, an aesthetics athlete.
+      // "none" is always allowed so coaches can clear stale state.
+      if (parsed.data.rehabPathway !== "none") {
+        const target = await storage.getUserProfile(clientId);
+        if (target?.pathway !== "rehab") {
+          return res.status(409).json({ message: "Athlete must be on the Rehab pathway before assigning a rehab sub-pathway." });
+        }
+      }
+
       const updated = await storage.upsertRehabPathway(clientId, parsed.data.rehabPathway);
       // Auto-enrolment: first time we flip to postpartum-dra, set Phase 1
       // and write the audit trail entry. Subsequent toggles (off → on)
