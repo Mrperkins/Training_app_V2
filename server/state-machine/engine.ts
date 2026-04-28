@@ -187,7 +187,44 @@ async function writeTransition(
   return row;
 }
 
+// Per-user serialization map. Concurrent evaluateUser calls for the same
+// userId (e.g. nightly sweep firing at the same moment as an event-driven
+// scheduleEvaluation from a workout-log POST) chain through a single
+// promise so the trigger loop, gate checks, and audit-row writes execute
+// strictly in order — no two evaluations for the same athlete can race
+// against each other and produce duplicate transition rows or fight over
+// forcedRestUntil writes. Different userIds remain fully parallel.
+//
+// In-process only (single Node instance per deployment, which is the
+// substrate's deployment model); a multi-instance future would need a
+// DB advisory lock keyed on userId, but that's deliberately out of scope
+// for Task #299 per the task brief.
+const userEvaluationQueue = new Map<string, Promise<unknown>>();
+
 export async function evaluateUser(
+  userId: string,
+  opts: { now?: Date } = {},
+): Promise<EvaluateResult> {
+  const prev = userEvaluationQueue.get(userId) ?? Promise.resolve();
+  // Chain on both fulfilment and rejection of the previous evaluation so
+  // a single failure doesn't deadlock the queue for that athlete.
+  const next: Promise<EvaluateResult> = prev.then(
+    () => evaluateUserSerialized(userId, opts),
+    () => evaluateUserSerialized(userId, opts),
+  );
+  // Slot ourselves in as the new tail. When this evaluation settles AND
+  // no later call has further extended the chain, drop the entry so the
+  // map doesn't grow unbounded over a long-lived process.
+  const sentinel = next.finally(() => {
+    if (userEvaluationQueue.get(userId) === sentinel) {
+      userEvaluationQueue.delete(userId);
+    }
+  });
+  userEvaluationQueue.set(userId, sentinel);
+  return next;
+}
+
+async function evaluateUserSerialized(
   userId: string,
   opts: { now?: Date } = {},
 ): Promise<EvaluateResult> {

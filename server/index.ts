@@ -2,6 +2,15 @@ import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
+// Task #299 — Static import so the bundled wedding pathway graph is
+// registered at module evaluation, BEFORE any route or scheduler can
+// invoke evaluateUser(). With the previous async import inside the
+// listen callback, very early requests (or the boot-time scheduler
+// kick-off) could briefly hit getPathwayGraph() before pathway-default
+// finished registering, falling back to the default graph behavior.
+// Importing for side effect only — registration happens at top-level
+// in pathway-default.ts.
+import "./state-machine/pathway-default";
 
 const app = express();
 const httpServer = createServer(app);
@@ -101,13 +110,13 @@ app.use((req, res, next) => {
       log(`serving on port ${port}`);
       import("./coach-alert-engine").then(m => m.startAlertEngineScheduler()).catch(e => log(`alert-engine bootstrap failed: ${e.message}`));
       import("./progression-engine").then(m => m.startProgressionEngineScheduler()).catch(e => log(`progression-engine bootstrap failed: ${e.message}`));
-      // Task #299 — Boot the dynamic-programming state machine. Importing
-      // ./state-machine/pathway-default registers the bundled wedding
-      // pathway graph (proof-of-substrate); the scheduler then sweeps
-      // every active program once per 24h to pick up anchor-date
-      // roll-overs, RED-S signals, and tier recomputes.
-      import("./state-machine/pathway-default")
-        .then(() => import("./state-machine/scheduler"))
+      // Task #299 — Boot the dynamic-programming state machine
+      // scheduler. The bundled wedding pathway graph is already
+      // registered via the top-level static import above, so it's
+      // safe to start the sweep here — getPathwayGraph() will resolve
+      // to a real graph for every active athlete on the very first
+      // sweep iteration.
+      import("./state-machine/scheduler")
         .then(m => m.startScheduler())
         .catch(e => log(`state-machine bootstrap failed: ${e.message}`));
       // Task #280 — Daily HRV × ACWR auto-deload scan. Runs every 24h after
