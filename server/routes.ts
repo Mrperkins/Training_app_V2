@@ -32,6 +32,8 @@ import {
   MICT_MIN_PER_WEEK_FLOOR, MICT_MIN_PER_WEEK_CEIL,
 } from "./cardio-engine";
 import { simulateCreatineSaturation, buildDailyDosesFromLogs, makeLoadingPlan, getCreatineStatus } from "./creatine-engine";
+import { classifyCreatinePhase } from "@shared/creatine-phase";
+import { defaultApreProtocolForExercise, isMainCompoundLift } from "@shared/apre-defaults";
 import { computeAdaptation, type PathwayKey, PATHWAY_KEYS, CLINICAL_PATHWAY_KEYS, PATHWAYS } from "@shared/pathways";
 import { analyzeSquatAudit, isSquatPatternExercise, type SquatFrameSample } from "@shared/squat-anthropometry";
 import { MUSCLE_GROUPS, MUSCLE_GROUP_KEYS } from "@shared/muscle-groups";
@@ -4002,7 +4004,16 @@ export async function registerRoutes(
   });
 
   app.delete("/api/creatine/logs/:id", isAuthenticated, async (req, res) => {
-    await storage.deleteCreatineLog(Number(req.params.id));
+    // Ownership-scoped delete: storage.deleteCreatineLog verifies the row
+    // belongs to the calling user and returns false for missing/foreign
+    // rows. Without this scoping a guessed id could let any authenticated
+    // user delete another athlete's creatine logs (and skew their phase
+    // classification).
+    const userId = getUserId(req);
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ message: "Invalid id" });
+    const deleted = await storage.deleteCreatineLog(id, userId);
+    if (!deleted) return res.status(404).json({ message: "Creatine log not found" });
     res.json({ success: true });
   });
 
@@ -4019,6 +4030,22 @@ export async function registerRoutes(
       history: simulation.slice(-30),
       totalDays: logs.length,
     });
+  });
+
+  // Task #275 — Hypertrophy pathway: live creatine phase classification.
+  // Translates the user's creatine_logs into a "loading vs maintenance"
+  // verdict + today's recommended dose so the athlete page can replace
+  // its static loading-protocol prose with a recommendation derived from
+  // what the user has actually been doing.
+  app.get("/api/creatine/phase", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const logs = await storage.getCreatineLogs(userId);
+    const today = new Date().toISOString().slice(0, 10);
+    const phase = classifyCreatinePhase(
+      logs.map((l) => ({ logDate: l.logDate, doseG: Number(l.doseG) || 0 })),
+      today,
+    );
+    res.json(phase);
   });
 
   app.post("/api/creatine/loading-plan", isAuthenticated, async (req, res) => {
@@ -5195,6 +5222,164 @@ Use evidence-based exercise selection. Include compound movements first, then is
       res.json({ flags });
     } catch (e: any) {
       res.status(500).json({ message: e?.message || "Failed to load doming flags" });
+    }
+  });
+
+  // Task #275 — Hypertrophy pathway: coach summary card data.
+  // Returns APRE adoption (across the client's active hypertrophy program),
+  // main-lift candidate count, and the client's current creatine phase. The
+  // coach client-detail HypertrophyAutoregCard renders this verbatim.
+  app.get("/api/coach/clients/:clientId/hypertrophy-summary", isAuthenticated, async (req, res) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const coachId = await authorizeCoachForClient(req, res, clientId);
+      if (!coachId) return;
+
+      const profile = await storage.getUserProfile(clientId);
+      const pathway = profile?.pathway ?? null;
+
+      // Active program lookup. Surface the result even when not on
+      // hypertrophy so the UI can decide whether to render the card; the
+      // coach detail page already gates rendering on pathway === "hypertrophy".
+      const activeProgram = await storage.getActiveUserProgram(clientId);
+      let programInfo: {
+        userProgramId: number;
+        programId: number;
+        programName: string;
+        programPathway: string | null;
+        apreModeCount: number;
+        vbtModeCount: number;
+        mainLiftCandidateCount: number;
+        untaggedMainLifts: Array<{ programExerciseId: number; name: string; muscleGroup: string }>;
+      } | null = null;
+
+      if (activeProgram) {
+        const program = await storage.getProgram(activeProgram.programId);
+        const workouts = await storage.getProgramWorkouts(activeProgram.programId);
+        let apreModeCount = 0;
+        let vbtModeCount = 0;
+        let mainLiftCandidateCount = 0;
+        const untaggedMainLifts: Array<{ programExerciseId: number; name: string; muscleGroup: string }> = [];
+
+        for (const w of workouts) {
+          const pes = await storage.getProgramExercises(w.id);
+          for (const pe of pes) {
+            const ex = await storage.getExercise(pe.exerciseId);
+            if (!ex) continue;
+            const mode = pe.progressionMode || null;
+            if (mode && mode.startsWith("apre-")) apreModeCount++;
+            if (mode === "vbt") vbtModeCount++;
+            if (isMainCompoundLift(ex.name, ex.muscleGroup)) {
+              mainLiftCandidateCount++;
+              if (!mode || mode === "rpe") {
+                untaggedMainLifts.push({
+                  programExerciseId: pe.id,
+                  name: ex.name,
+                  muscleGroup: ex.muscleGroup,
+                });
+              }
+            }
+          }
+        }
+
+        programInfo = {
+          userProgramId: activeProgram.id,
+          programId: activeProgram.programId,
+          programName: program?.name || "Active program",
+          programPathway: program?.pathway ?? null,
+          apreModeCount,
+          vbtModeCount,
+          mainLiftCandidateCount,
+          untaggedMainLifts,
+        };
+      }
+
+      const logs = await storage.getCreatineLogs(clientId);
+      const today = new Date().toISOString().slice(0, 10);
+      const creatinePhase = classifyCreatinePhase(
+        logs.map((l) => ({ logDate: l.logDate, doseG: Number(l.doseG) || 0 })),
+        today,
+      );
+      // Last-7-day raw log entries for the small adherence list in the UI.
+      const sevenAgo = new Date(Date.now() - 6 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      const recentLogsLast7 = logs
+        .filter((l) => l.logDate >= sevenAgo && l.logDate <= today)
+        .map((l) => ({ logDate: l.logDate, doseG: Number(l.doseG) || 0 }));
+
+      res.json({
+        pathway,
+        program: programInfo,
+        creatinePhase,
+        recentLogsLast7,
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to load hypertrophy summary" });
+    }
+  });
+
+  // Task #275 — One-click "Tag main lifts with APRE-10" for a client's
+  // active hypertrophy program. Idempotent: only flips exercises that are
+  // currently on the default RPE engine; existing APRE/VBT tags are left
+  // alone so a coach who has hand-picked APRE-3 or VBT for one lift won't
+  // get clobbered. Note: progressionMode lives on the SHARED program
+  // template (program_exercises.progression_mode) — tagging affects every
+  // athlete on the same program, mirroring the per-exercise mode dropdown
+  // in the existing program-builder page.
+  app.post("/api/coach/clients/:clientId/programs/:userProgramId/apply-apre-defaults", isAuthenticated, async (req, res) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const coachId = await authorizeCoachForClient(req, res, clientId);
+      if (!coachId) return;
+
+      const userProgramId = parseInt(String(req.params.userProgramId), 10);
+      if (!Number.isFinite(userProgramId)) return res.status(400).json({ message: "Invalid program id" });
+
+      const userProgram = await storage.getUserProgram(userProgramId);
+      if (!userProgram) return res.status(404).json({ message: "Program not found" });
+      if (userProgram.userId !== clientId) {
+        return res.status(403).json({ message: "Program does not belong to this client" });
+      }
+
+      const program = await storage.getProgram(userProgram.programId);
+      if (!program) return res.status(404).json({ message: "Underlying program template missing" });
+      if (program.pathway !== "hypertrophy") {
+        return res.status(400).json({
+          message: `APRE bulk-tag is restricted to hypertrophy programs (this program is "${program.pathway || "untagged"}").`,
+        });
+      }
+
+      const workouts = await storage.getProgramWorkouts(userProgram.programId);
+      const updates: Array<{ id: number; name: string; mode: string }> = [];
+      let skipped = 0;
+
+      for (const w of workouts) {
+        const pes = await storage.getProgramExercises(w.id);
+        for (const pe of pes) {
+          const ex = await storage.getExercise(pe.exerciseId);
+          if (!ex) continue;
+          const recommended = defaultApreProtocolForExercise(ex.name, ex.muscleGroup);
+          if (!recommended) continue;
+          // Idempotency: only touch exercises currently on the RPE default.
+          const currentMode = pe.progressionMode || null;
+          if (currentMode && currentMode !== "rpe") {
+            skipped++;
+            continue;
+          }
+          const updated = await storage.setProgramExerciseProgressionMode(pe.id, recommended);
+          if (updated) {
+            updates.push({ id: pe.id, name: ex.name, mode: recommended });
+          }
+        }
+      }
+
+      res.json({
+        updated: updates.length,
+        skipped,
+        exercisesUpdated: updates,
+        programName: program.name,
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to apply APRE defaults" });
     }
   });
 

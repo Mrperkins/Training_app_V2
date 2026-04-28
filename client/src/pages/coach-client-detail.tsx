@@ -2316,6 +2316,16 @@ export default function CoachClientDetail() {
         <PostpartumTriageCard clientId={clientId} profile={profile} />
       )}
 
+      {/* Task #275 — Hypertrophy autoreg card. Renders only for athletes
+          on the hypertrophy pathway. Surfaces APRE adoption across the
+          active program, a one-click "Tag main lifts with APRE-10" action,
+          and the live creatine phase + recommended dose so the coach can
+          see at a glance what's autoregulating and where supplementation
+          stands. */}
+      {pathway === "hypertrophy" && (
+        <HypertrophyAutoregCard clientId={clientId} />
+      )}
+
       {/* Task #265: Nutrition mode + EA snapshot card */}
       <div>
         <div className="flex items-center justify-between mb-3">
@@ -3287,6 +3297,199 @@ function PostpartumTriageCard({ clientId, profile }: { clientId: string; profile
               </ul>
             )}
           </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Task #275 — Hypertrophy autoreg coach card ───
+interface HypertrophySummary {
+  pathway: string | null;
+  program: {
+    userProgramId: number;
+    programId: number;
+    programName: string;
+    programPathway: string | null;
+    apreModeCount: number;
+    vbtModeCount: number;
+    mainLiftCandidateCount: number;
+    untaggedMainLifts: Array<{ programExerciseId: number; name: string; muscleGroup: string }>;
+  } | null;
+  creatinePhase: {
+    phase: "not_started" | "loading" | "maintenance";
+    phaseStartDate: string | null;
+    daysIntoPhase: number;
+    daysRemainingInPhase: number | null;
+    recommendedDoseG: number;
+    todayDoseG: number;
+    weekAdherenceCount: number;
+    summary: string;
+  };
+  recentLogsLast7: Array<{ logDate: string; doseG: number }>;
+}
+
+function HypertrophyAutoregCard({ clientId }: { clientId: string }) {
+  const { toast } = useToast();
+  const summaryQ = useQuery<HypertrophySummary>({
+    queryKey: ["/api/coach/clients", clientId, "hypertrophy-summary"],
+    queryFn: async () => {
+      const res = await fetch(`/api/coach/clients/${clientId}/hypertrophy-summary`, { credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+  });
+
+  const applyApreMutation = useMutation({
+    mutationFn: async (userProgramId: number) => {
+      const res = await apiRequest(
+        "POST",
+        `/api/coach/clients/${clientId}/programs/${userProgramId}/apply-apre-defaults`,
+        {},
+      );
+      return res.json() as Promise<{ updated: number; skipped: number; programName: string }>;
+    },
+    onSuccess: (data) => {
+      toast({
+        title: data.updated > 0 ? `Tagged ${data.updated} main lift${data.updated === 1 ? "" : "s"}` : "Nothing to tag",
+        description:
+          data.updated > 0
+            ? `APRE-10 enabled on ${data.updated} exercise${data.updated === 1 ? "" : "s"} in ${data.programName}. ${data.skipped} skipped (already on APRE/VBT).`
+            : `${data.programName}: every detected main lift is already on an autoregulated mode.`,
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/clients", clientId, "hypertrophy-summary"] });
+    },
+    onError: (e: Error) =>
+      toast({ title: "Failed to apply APRE defaults", description: e.message, variant: "destructive" }),
+  });
+
+  const data = summaryQ.data;
+  const phase = data?.creatinePhase;
+  const program = data?.program ?? null;
+  const phaseColor = phase?.phase === "loading" ? C.volt : phase?.phase === "maintenance" ? C.emerald : C.t4;
+
+  return (
+    <div data-testid="card-hypertrophy-autoreg">
+      <div className="flex items-center justify-between mb-3">
+        <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)]">Hypertrophy Autoreg</h3>
+      </div>
+      <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `3px solid ${C.volt}` }}>
+        <div className="p-4 space-y-3">
+          {summaryQ.isLoading ? (
+            <Skeleton className="h-32 w-full" data-testid="skeleton-hypertrophy-summary" />
+          ) : !data ? (
+            <p className="text-[11px] text-[var(--t4)]" data-testid="text-hypertrophy-empty">
+              Could not load hypertrophy summary.
+            </p>
+          ) : (
+            <>
+              {/* APRE adoption block */}
+              <div>
+                <p className="text-[10px] uppercase tracking-widest text-[var(--t4)] mb-1">APRE adoption</p>
+                {program ? (
+                  <>
+                    <div className="flex items-baseline gap-3 mb-2">
+                      <p className="text-sm font-bold tabular-nums" data-testid="text-apre-mode-count">
+                        {program.apreModeCount}
+                        <span className="text-[10px] text-[var(--t4)] ml-1">on APRE</span>
+                      </p>
+                      {program.vbtModeCount > 0 && (
+                        <p className="text-sm font-bold tabular-nums" data-testid="text-vbt-mode-count">
+                          {program.vbtModeCount}
+                          <span className="text-[10px] text-[var(--t4)] ml-1">on VBT</span>
+                        </p>
+                      )}
+                      <p className="text-sm font-bold tabular-nums" data-testid="text-candidate-count">
+                        {program.mainLiftCandidateCount}
+                        <span className="text-[10px] text-[var(--t4)] ml-1">main-lift slots</span>
+                      </p>
+                    </div>
+                    <p className="text-[11px] text-[var(--t4)]" data-testid="text-program-name">
+                      {program.programName}
+                      {program.programPathway && ` · ${program.programPathway}`}
+                    </p>
+                    {program.untaggedMainLifts.length > 0 && (
+                      <div className="mt-2">
+                        <p className="text-[10px] text-[var(--t4)] mb-1">Untagged compound lifts:</p>
+                        <ul className="text-[11px] leading-snug space-y-0.5" data-testid="list-untagged-lifts">
+                          {program.untaggedMainLifts.slice(0, 6).map((u) => (
+                            <li key={u.programExerciseId} data-testid={`row-untagged-${u.programExerciseId}`}>
+                              · {u.name}
+                            </li>
+                          ))}
+                          {program.untaggedMainLifts.length > 6 && (
+                            <li className="text-[var(--t4)]">+ {program.untaggedMainLifts.length - 6} more</li>
+                          )}
+                        </ul>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => applyApreMutation.mutate(program.userProgramId)}
+                      disabled={applyApreMutation.isPending || program.untaggedMainLifts.length === 0}
+                      className="mt-3 inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider transition-colors"
+                      style={{
+                        background: program.untaggedMainLifts.length === 0 ? "transparent" : C.volt,
+                        color: program.untaggedMainLifts.length === 0 ? C.t4 : "#0a0a0a",
+                        border: `1px solid ${program.untaggedMainLifts.length === 0 ? C.seam : C.volt}`,
+                        cursor: program.untaggedMainLifts.length === 0 ? "default" : "pointer",
+                      }}
+                      data-testid="button-apply-apre-defaults"
+                    >
+                      {applyApreMutation.isPending
+                        ? "Tagging…"
+                        : program.untaggedMainLifts.length === 0
+                          ? "All main lifts tagged"
+                          : `Tag ${program.untaggedMainLifts.length} lift${program.untaggedMainLifts.length === 1 ? "" : "s"} with APRE-10`}
+                    </button>
+                  </>
+                ) : (
+                  <p className="text-[11px] text-[var(--t4)]" data-testid="text-no-active-program">
+                    No active program assigned. APRE bulk-tag is unavailable until you assign a hypertrophy program.
+                  </p>
+                )}
+              </div>
+
+              {/* Creatine phase block */}
+              {phase && (
+                <div className="border-t pt-3" style={{ borderColor: C.seam }}>
+                  <div className="flex items-baseline justify-between gap-3 mb-1">
+                    <p className="text-[10px] uppercase tracking-widest text-[var(--t4)]">Creatine phase</p>
+                    <span
+                      className="text-[10px] font-bold uppercase tracking-widest"
+                      style={{ color: phaseColor }}
+                      data-testid="text-creatine-phase"
+                    >
+                      {phase.phase === "not_started" ? "Not started" : phase.phase}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-3">
+                    <div>
+                      <p className="text-[9px] uppercase tracking-widest text-[var(--t4)]">Today rec.</p>
+                      <p className="text-sm font-bold tabular-nums" data-testid="text-creatine-rec-dose">
+                        {phase.recommendedDoseG}<span className="text-[10px] text-[var(--t4)] ml-0.5">g</span>
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[9px] uppercase tracking-widest text-[var(--t4)]">Logged today</p>
+                      <p className="text-sm font-bold tabular-nums" data-testid="text-creatine-today-logged">
+                        {phase.todayDoseG}<span className="text-[10px] text-[var(--t4)] ml-0.5">g</span>
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[9px] uppercase tracking-widest text-[var(--t4)]">Last 7 days</p>
+                      <p className="text-sm font-bold tabular-nums" data-testid="text-creatine-week-adherence">
+                        {phase.weekAdherenceCount}<span className="text-[10px] text-[var(--t4)] ml-0.5">/7</span>
+                      </p>
+                    </div>
+                  </div>
+                  <p className="text-[11px] leading-snug text-[var(--t2)] mt-2" data-testid="text-creatine-summary">
+                    {phase.summary}
+                  </p>
+                </div>
+              )}
+            </>
+          )}
         </div>
       </div>
     </div>

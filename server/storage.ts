@@ -182,7 +182,7 @@ export interface IStorage {
   getCreatineLogs(userId: string): Promise<CreatineLog[]>;
   getCreatineLogByDate(logDate: string, userId: string): Promise<CreatineLog | undefined>;
   upsertCreatineLog(data: InsertCreatineLog): Promise<CreatineLog>;
-  deleteCreatineLog(id: number): Promise<void>;
+  deleteCreatineLog(id: number, userId: string): Promise<boolean>;
 
   getUserProfile(userId: string): Promise<UserProfile | undefined>;
   getUserProfileByCalendarToken(token: string): Promise<UserProfile | undefined>;
@@ -1019,8 +1019,16 @@ export class DatabaseStorage implements IStorage {
     return created;
   }
 
-  async deleteCreatineLog(id: number): Promise<void> {
-    await db.delete(creatineLogs).where(eq(creatineLogs.id, id));
+  async deleteCreatineLog(id: number, userId: string): Promise<boolean> {
+    // Compound predicate prevents IDOR: an authenticated user can only
+    // delete creatine_logs rows that belong to them. Returns true when a
+    // row was actually removed so the route can map missing/foreign rows
+    // to a 404.
+    const rows = await db
+      .delete(creatineLogs)
+      .where(and(eq(creatineLogs.id, id), eq(creatineLogs.userId, userId)))
+      .returning({ id: creatineLogs.id });
+    return rows.length > 0;
   }
 
   async getUserProfile(userId: string): Promise<UserProfile | undefined> {

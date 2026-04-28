@@ -7,7 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { Pill, Brain, Dumbbell, TrendingUp, Calendar, Trash2, ChevronDown, ChevronUp, Beaker, Info } from "lucide-react";
+import { Pill, Brain, Dumbbell, TrendingUp, Calendar, Trash2, ChevronDown, ChevronUp, Beaker, Info, Zap } from "lucide-react";
+import type { CreatinePhaseResult } from "@shared/creatine-phase";
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid, Line, ComposedChart
 } from "recharts";
@@ -95,6 +96,12 @@ export default function Creatine() {
     queryKey: ["/api/creatine/saturation"],
   });
 
+  // Task #275 — Live phase classification (loading vs maintenance) derived
+  // from the user's actual log history. Drives the hero card up top.
+  const { data: phase, isLoading: phaseLoading } = useQuery<CreatinePhaseResult>({
+    queryKey: ["/api/creatine/phase"],
+  });
+
   const { data: logs, isLoading: logsLoading } = useQuery<CreatineLog[]>({
     queryKey: ["/api/creatine/logs"],
   });
@@ -107,6 +114,7 @@ export default function Creatine() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/creatine/saturation"] });
       queryClient.invalidateQueries({ queryKey: ["/api/creatine/logs"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/creatine/phase"] });
       toast({ title: "Dose logged", description: "Your creatine intake has been recorded." });
     },
     onError: () => {
@@ -121,6 +129,7 @@ export default function Creatine() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/creatine/saturation"] });
       queryClient.invalidateQueries({ queryKey: ["/api/creatine/logs"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/creatine/phase"] });
       toast({ title: "Entry removed" });
     },
   });
@@ -183,6 +192,67 @@ export default function Creatine() {
           <p className="text-xs text-muted-foreground">Monitor muscle & brain creatine saturation</p>
         </div>
       </div>
+
+      {/* Task #275 — Live phase hero. Replaces the previously static
+          "20g/day for 5-7 days" prose with a recommendation derived from
+          the user's actual log history. */}
+      {phaseLoading ? (
+        <Skeleton className="h-28 w-full" data-testid="skeleton-phase-hero" />
+      ) : phase ? (
+        <Card data-testid="card-phase-hero">
+          <CardContent className="pt-4 pb-4">
+            <div className="flex items-start justify-between gap-3 mb-3">
+              <div className="flex items-center gap-2">
+                <Zap className="h-4 w-4 text-primary" />
+                <Badge
+                  variant={phase.phase === "loading" ? "default" : phase.phase === "maintenance" ? "secondary" : "outline"}
+                  className="text-[10px] uppercase tracking-wider"
+                  data-testid="badge-phase"
+                >
+                  {phase.phase === "not_started" ? "Not started" : phase.phase}
+                </Badge>
+                {phase.phase === "loading" && phase.daysRemainingInPhase != null && (
+                  <span className="text-[10px] text-muted-foreground tabular-nums" data-testid="text-phase-days-remaining">
+                    Day {phase.daysIntoPhase}/7 · {phase.daysRemainingInPhase} left
+                  </span>
+                )}
+                {phase.phase === "maintenance" && phase.daysIntoPhase > 0 && (
+                  <span className="text-[10px] text-muted-foreground tabular-nums" data-testid="text-phase-days-in">
+                    Day {phase.daysIntoPhase} on maintenance
+                  </span>
+                )}
+              </div>
+              <div className="text-right">
+                <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Today</p>
+                <p className="text-2xl font-bold tabular-nums" data-testid="text-recommended-dose">
+                  {phase.recommendedDoseG}<span className="text-xs font-normal text-muted-foreground">g</span>
+                </p>
+              </div>
+            </div>
+            <p className="text-[11px] leading-snug text-muted-foreground mb-3" data-testid="text-phase-summary">
+              {phase.summary}
+            </p>
+            <div className="flex items-center justify-between gap-3 pt-2 border-t border-border">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[10px] text-muted-foreground">Logged today:</span>
+                <Badge
+                  variant={phase.todayDoseG >= phase.recommendedDoseG ? "secondary" : "outline"}
+                  className="text-[10px] tabular-nums"
+                  data-testid="badge-today-logged"
+                >
+                  {phase.todayDoseG}g
+                </Badge>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[10px] text-muted-foreground">Last 7 days:</span>
+                <Badge variant="outline" className="text-[10px] tabular-nums" data-testid="badge-week-adherence">
+                  {phase.weekAdherenceCount}/7
+                </Badge>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
 
       {satLoading ? (
         <div className="space-y-3">
