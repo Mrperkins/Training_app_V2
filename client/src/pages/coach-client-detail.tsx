@@ -1626,10 +1626,10 @@ export default function CoachClientDetail() {
             <div className="p-4 space-y-2">
               <div className="grid grid-cols-2 gap-2">
                 {([
-                  ["none",            "Generic"],
+                  ["none",            "None (clear sub-pathway)"],
                   ["post-acl",        "Post-ACL"],
                   ["postpartum-dra",  "Postpartum DRA"],
-                  ["general",         "General overlay"],
+                  ["general",         "General rehab overlay"],
                 ] as const).map(([val, lbl]) => {
                   const active = (draPhaseQuery.data?.rehabPathway ?? "none") === val;
                   return (
