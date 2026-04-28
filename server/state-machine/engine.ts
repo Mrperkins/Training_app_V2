@@ -235,8 +235,14 @@ async function evaluateUserSerialized(
     return { userId, experienceTier: null, activeSubProgramKey: null, changed: false };
   }
 
-  // Tier recompute — runs even without an active program.
+  // Tier recompute — runs even without an active program. Mutate the
+  // in-memory profile so downstream gates (notably tierAllowed) see the
+  // freshly-computed tier instead of the stale or null value loaded at
+  // ctx assembly time.
   const tier = await recomputeExperienceTier(userId, ctx.profile, ctx.workoutCount14d);
+  if (ctx.profile && ctx.profile.experienceTier !== tier) {
+    ctx.profile.experienceTier = tier;
+  }
 
   if (!ctx.program) {
     return {

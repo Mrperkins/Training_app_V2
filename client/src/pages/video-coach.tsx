@@ -874,18 +874,10 @@ export default function VideoCoach() {
 
   // Refs the rAF loop reads each frame.
   const phaseRef = useRef<"up" | "down" | "neutral">("neutral");
-  // Task #300 — Vision-based abdominal-doming detector for postpartum
-  // athletes. Lazily constructed on first frame so we don't pay the cost
-  // for athletes outside the postpartum pathway. Detection POSTs a
-  // doming flag with source: "vision" which kicks the state machine to
-  // re-evaluate the noActiveDoming30d gate.
+  // Task #300 — Vision doming detector + camera bar-speed estimator,
+  // lazy-init on first frame.
   const domingDetectorRef = useRef<import("@/lib/doming-detection").DomingDetector | null>(null);
   const lastDomingPostRef = useRef<number>(0);
-  // Task #300 — Camera bar-speed estimator. Lazy-init alongside the
-  // doming detector. When BarSpeedEstimator returns a completed rep, we
-  // POST the rep's mean concentric velocity to /api/workout/vbt/sample
-  // tagged source:"camera" so the same VBT pipeline (LVP refit +
-  // velocity-drop check) handles it identically to BLE samples.
   const barSpeedEstimatorRef = useRef<import("@/lib/bar-speed").BarSpeedEstimator | null>(null);
   const repCountRef = useRef(0);
   const dwellStartRef = useRef<number>(0);

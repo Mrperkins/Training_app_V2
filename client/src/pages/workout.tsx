@@ -25,11 +25,7 @@ interface TodayCheckInResponse {
 
 import { getMuscleGroupImageUrl } from "@shared/muscle-groups";
 import { AutoregPanel } from "@/components/workout/autoreg-panel";
-// Task #300 — VBT pairing UI lives next to AutoregPanel so an athlete on
-// a velocity-based or APRE block can pair their bar-mounted sensor (or
-// fall back to the camera bar-speed estimator) directly inside the
-// active workout. Samples received are POSTed to /api/workout/vbt/sample
-// which kicks the state-machine to evaluate vbtVelocityLoss in real time.
+// Task #300 — VBT pairing inside the active workout (BLE or camera fallback).
 import { VbtPairingCard } from "@/components/vbt-pairing-card";
 
 interface SetEntry {
@@ -1977,22 +1973,11 @@ export default function Workout() {
                 activeWeightLb={parseFloat((sets[currentPE.id] || [])[currentSets.findIndex((x) => !x.completed)]?.weight || "0") || 0}
                 workoutLogId={workoutLogId}
               />
-              {/* Task #300 — VBT pairing for the active exercise. Only shown
-                  on velocity-based / APRE blocks (same gate as AutoregPanel)
-                  since those are the only modes that consume velocity loss
-                  to drive autoregulation + state-machine transitions. The
-                  fallback sends the athlete to /video-coach where the
-                  MediaPipe BarSpeedEstimator pose loop runs and posts
-                  camera-derived velocity samples to the same endpoint. */}
               {currentPE.progressionMode === "vbt" && (
                 <div className="mt-3">
                   <VbtPairingCard
                     onSample={(s) => {
-                      // Server schema: programExerciseId + weightLb +
-                      // velocityMps. Pull weight from the active set's
-                      // input; rep number from the first uncompleted set.
-                      const setIdx = currentSets.findIndex((x) => !x.completed);
-                      const activeSet = currentSets[setIdx];
+                      const activeSet = currentSets[currentSets.findIndex((x) => !x.completed)];
                       const weightLb = parseFloat(activeSet?.weight ?? "0");
                       if (!Number.isFinite(weightLb) || weightLb <= 0) return;
                       void fetch("/api/workout/vbt/sample", {
@@ -2006,11 +1991,7 @@ export default function Workout() {
                           setNumber: activeSet?.setNumber ?? null,
                           workoutLogId: workoutLogId ?? null,
                         }),
-                      }).catch(() => {
-                        // Network glitch swallowed — pairing card itself
-                        // surfaces connection state; we don't want a
-                        // dropped sample to interrupt the lift.
-                      });
+                      }).catch(() => {});
                     }}
                     onCameraFallback={() => {
                       setLocation(`/video-coach?exerciseId=${currentPE.exerciseId}`);

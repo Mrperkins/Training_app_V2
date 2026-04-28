@@ -470,7 +470,7 @@ const domingDetected: TriggerEvalFn = async (ctx) => {
 const vbtVelocityLoss: TriggerEvalFn = async (ctx) => {
   const { db } = await import("../db");
   const { velocitySamples } = await import("@shared/schema");
-  const { eq, and, gte, desc, sql: drizzleSql } = await import("drizzle-orm");
+  const { eq, and, gte, desc } = await import("drizzle-orm");
   const cutoff = new Date(ctx.now.getTime() - ms(2));
   const rows = await db
     .select()
@@ -507,10 +507,6 @@ const vbtVelocityLoss: TriggerEvalFn = async (ctx) => {
       };
     }
   }
-  // Reference drizzleSql to keep the import explicit even though the
-  // current implementation doesn't need raw SQL — the next iteration of
-  // this trigger will move the windowing into Postgres.
-  void drizzleSql;
   return { fired: false, severity: "info", reason: "Velocity within tolerance" };
 };
 
