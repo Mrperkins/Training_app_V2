@@ -2345,14 +2345,22 @@ export async function registerRoutes(
         .where(dAnd(dEq(userPrograms.userId, clientUserId), dEq(userPrograms.isActive, true)))
         .limit(1);
       if (!program) return res.status(404).json({ message: "Athlete has no active program" });
+      // Resolve the athlete's pathway graph ONCE — used both to validate
+      // a pin target and to derive a real fallback key for the audit row
+      // when the override is block-only and the athlete hasn't been
+      // seeded yet (subProgramTransitions.toKey is NOT NULL, so we must
+      // never write a synthetic sentinel like "(no change)" — that would
+      // pollute the audit history with non-graph keys and break
+      // downstream consumers that assume toKey ∈ graph.subPrograms).
+      const { getPathwayGraph } = await import("./state-machine/registry");
+      const clientProfile = await storage.getUserProfile(clientUserId);
+      const graph = getPathwayGraph(clientProfile?.pathway);
+      const initialKey = graph.subPrograms[0]?.key ?? null;
       // If pinning to a key, validate it against the athlete's pathway
       // graph so the coach can't accidentally strand the athlete on a
       // sub-program the engine doesn't know about. Null is always
       // allowed (clears the pin).
       if (subProgramKey) {
-        const { getPathwayGraph } = await import("./state-machine/registry");
-        const clientProfile = await storage.getUserProfile(clientUserId);
-        const graph = getPathwayGraph(clientProfile?.pathway);
         const known = graph.subPrograms.some((s) => s.key === subProgramKey);
         if (!known) {
           return res.status(400).json({
@@ -2375,15 +2383,28 @@ export async function registerRoutes(
       const reasonParts: string[] = [];
       if (subProgramKey !== undefined) reasonParts.push(subProgramKey ? `pinned to ${subProgramKey}` : "override cleared");
       if (blockTransitions !== undefined) reasonParts.push(blockTransitions ? "transitions blocked" : "transitions unblocked");
-      await db.insert(subProgramTransitions).values({
-        userId: clientUserId,
-        userProgramId: program.id,
-        fromKey: program.activeSubProgramKey ?? null,
-        toKey: subProgramKey ?? program.activeSubProgramKey ?? "(no change)",
-        trigger: "coach_override",
-        reason: `Coach override: ${reasonParts.join(", ")}`,
-        applied: true,
-      });
+      // Resolve the audit toKey to a REAL graph key in priority order:
+      //   1. The pin target (validated above to be a known graph key)
+      //   2. The athlete's current active key (already a known graph key
+      //      — the engine's seeding step ensures it)
+      //   3. The graph's initial sub-program key (true for any pathway
+      //      that registers at least one sub-program)
+      // If all three are unavailable the pathway has no sub-programs at
+      // all, in which case writing an audit row would itself be invalid;
+      // skip the insert and report success — the user_programs row was
+      // already updated with the override flag.
+      const auditToKey = subProgramKey ?? program.activeSubProgramKey ?? initialKey;
+      if (auditToKey) {
+        await db.insert(subProgramTransitions).values({
+          userId: clientUserId,
+          userProgramId: program.id,
+          fromKey: program.activeSubProgramKey ?? null,
+          toKey: auditToKey,
+          trigger: "coach_override",
+          reason: `Coach override: ${reasonParts.join(", ")}`,
+          applied: true,
+        });
+      }
       res.json({ ok: true });
     } catch (e: any) {
       res.status(500).json({ message: e?.message || "Failed to set override" });
