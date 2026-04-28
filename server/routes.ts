@@ -3775,8 +3775,18 @@ export async function registerRoutes(
     const parsed = insertUserProfileSchema
       // `aclProtocol` is a coach-managed clinical flag — athletes must
       // not be able to disable their own ACL return-to-sport gate by
-      // posting a profile update.
-      .omit({ role: true, aclProtocol: true })
+      // posting a profile update. Same advisor-only contract applies to
+      // the Task #269 rehab sub-pathway (`rehabPathway`) and DRA
+      // tracker (`draPhase`, `draPhaseUpdatedAt`) — these are mutated
+      // exclusively through the coach-only PATCH/POST routes guarded
+      // by `authorizeCoachForClient`.
+      .omit({
+        role: true,
+        aclProtocol: true,
+        rehabPathway: true,
+        draPhase: true,
+        draPhaseUpdatedAt: true,
+      })
       .extend({ pathway: z.enum(PATHWAY_KEYS as [PathwayKey, ...PathwayKey[]]).nullable().optional() })
       .safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
