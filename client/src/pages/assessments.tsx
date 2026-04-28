@@ -97,6 +97,7 @@ interface AssessmentMeta {
   short: string;
   tagline: string;
   capability: string;
+  desc: string;
   icon: string;
   color: string;
   durationMin: number;
@@ -110,6 +111,7 @@ const ASSESSMENTS: AssessmentMeta[] = [
     short: "PAR-Q+",
     tagline: "Physical Activity Readiness Questionnaire",
     capability: "7 yes/no medical screening questions",
+    desc: "Screen for cardiovascular, metabolic, and musculoskeletal risk before starting exercise.",
     icon: "heart",
     color: C.crimson,
     durationMin: 3,
@@ -121,6 +123,7 @@ const ASSESSMENTS: AssessmentMeta[] = [
     short: "NASM OPT",
     tagline: "Static & dynamic posture screen",
     capability: "AI vision spots 8 postural compensations",
+    desc: "AI detects postural compensations from overhead squat video. Instant analysis of 8 movement faults.",
     icon: "person",
     color: C.orchid,
     durationMin: 5,
@@ -132,6 +135,7 @@ const ASSESSMENTS: AssessmentMeta[] = [
     short: "FMS",
     tagline: "Functional Movement Screen — 7 patterns",
     capability: "AI vision scores Deep Squat live, manual override anytime",
+    desc: "AI scores each of 7 movement patterns in real time. Records reps and provides instant scoring with confidence.",
     icon: "activity",
     color: C.sapphire,
     durationMin: 8,
@@ -143,6 +147,7 @@ const ASSESSMENTS: AssessmentMeta[] = [
     short: "Y-Balance",
     tagline: "Anterior, posteromedial, posterolateral reach",
     capability: "AI vision measures reach distance, both sides",
+    desc: "AI measures reach distances in all 3 directions from overhead camera. Calculates composite scores automatically.",
     icon: "trend",
     color: C.amber,
     durationMin: 6,
@@ -154,6 +159,7 @@ const ASSESSMENTS: AssessmentMeta[] = [
     short: "ROM",
     tagline: "Joint-by-joint goniometry",
     capability: "AI vision estimates 8 joint angles, both sides",
+    desc: "AI measures joint angles from video — replaces manual goniometry. Shoulder, hip, knee, ankle bilaterally.",
     icon: "ruler",
     color: C.emerald,
     durationMin: 5,
@@ -165,6 +171,7 @@ const ASSESSMENTS: AssessmentMeta[] = [
     short: "Adaptive",
     tagline: "Classification & accommodations",
     capability: "Manual classification + accommodations notes",
+    desc: "Identify functional limitations and required equipment accommodations for programming.",
     icon: "person",
     color: "#ec4899",
     durationMin: 4,
@@ -444,7 +451,7 @@ function AssessmentHero({
             )}
           </div>
           <div style={{
-            color: C.t1, fontSize: 28, fontWeight: 800,
+            color: C.t1, fontSize: 30, fontWeight: 800,
             fontFamily: "'Bebas Neue','Rajdhani',sans-serif",
             letterSpacing: 0.8, lineHeight: 0.98,
           }}>
@@ -3069,11 +3076,11 @@ function HubView({
               }}>Clinical Screening</div>
               <div style={{
                 fontFamily: "'Bebas Neue','Rajdhani',sans-serif",
-                fontSize: 44, color: C.t1, letterSpacing: 1.5, lineHeight: 0.88,
+                fontSize: 48, color: C.t1, letterSpacing: 1.5, lineHeight: 0.88,
               }}>ASSESS</div>
               <div style={{
                 fontFamily: "'Bebas Neue','Rajdhani',sans-serif",
-                fontSize: 44, color: C.volt, letterSpacing: 1.5, lineHeight: 0.88,
+                fontSize: 48, color: C.volt, letterSpacing: 1.5, lineHeight: 0.88,
               }}>YOURSELF</div>
             </div>
             <div style={{ marginTop: 8, textAlign: "right" }} data-testid="text-completion-counter">
@@ -3230,6 +3237,12 @@ function HubView({
                           {status === "complete" ? "Done " : "Updated "}{stamp}
                         </span>
                       )}
+                    </div>
+                    <div style={{
+                      color: C.t3, fontSize: 12, lineHeight: 1.55,
+                      marginTop: 4, marginBottom: a.supportsAi ? 10 : 0,
+                    }}>
+                      {a.desc}
                     </div>
                     {a.supportsAi && (
                       <div style={{
