@@ -1977,10 +1977,11 @@ export default function Workout() {
                 <div className="mt-3">
                   <VbtPairingCard
                     onSample={(s) => {
-                      const activeSet = currentSets[currentSets.findIndex((x) => !x.completed)];
+                      const setIdx = currentSets.findIndex((x) => !x.completed);
+                      const activeSet = currentSets[setIdx];
                       const weightLb = parseFloat(activeSet?.weight ?? "0");
-                      if (!Number.isFinite(weightLb) || weightLb <= 0) return;
-                      void fetch("/api/workout/vbt/sample", {
+                      if (setIdx < 0 || !activeSet || !Number.isFinite(weightLb) || weightLb <= 0) return;
+                      fetch("/api/workout/vbt/sample", {
                         method: "POST",
                         credentials: "include",
                         headers: { "Content-Type": "application/json" },
@@ -1988,10 +1989,31 @@ export default function Workout() {
                           programExerciseId: currentPE.id,
                           weightLb,
                           velocityMps: s.velocityMps,
-                          setNumber: activeSet?.setNumber ?? null,
+                          setNumber: activeSet.setNumber,
                           workoutLogId: workoutLogId ?? null,
                         }),
-                      }).catch(() => {});
+                      })
+                        .then(r => r.ok ? r.json() : null)
+                        .then((data: { drop?: { level: "stop" | "watch" | null; dropPct: number; recommendation: string } | null } | null) => {
+                          // Task #300 — VBT auto-stop. When the server's
+                          // velocity-drop check returns level==="stop"
+                          // (≥15% off baseline) we terminate the active
+                          // set immediately and toast the athlete.
+                          if (data?.drop?.level === "stop") {
+                            toast({
+                              title: "VBT auto-stop",
+                              description: `Velocity dropped ${data.drop.dropPct.toFixed(1)}% — set terminated. ${data.drop.recommendation}`,
+                              variant: "destructive",
+                            });
+                            void handleCompleteSet(currentPE, setIdx);
+                          } else if (data?.drop?.level === "watch") {
+                            toast({
+                              title: "Bar speed warning",
+                              description: `${data.drop.dropPct.toFixed(1)}% velocity drop — fatigue creeping in.`,
+                            });
+                          }
+                        })
+                        .catch(() => {});
                     }}
                     onCameraFallback={() => {
                       setLocation(`/video-coach?exerciseId=${currentPE.exerciseId}`);

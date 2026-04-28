@@ -255,20 +255,28 @@ const anchorDate: TriggerEvalFn = async (ctx) => {
 // their own dedicated trigger and skip this one.
 // Targets are validated against registered sub-program keys; an invalid
 // target writes a blocked transition row, so keep this map narrow.
-const MESO_NEXT: Record<string, string> = {
-  // Fat-loss: medBase → apre10 once intermediate/advanced (tierAllowed
-  // enforces). apre10 cycles back to medBase for a maintenance phase.
-  "fl.medBase": "fl.apre10",
-  "fl.apre10": "fl.medBase",
-  // Hypertrophy: accumulation → intensification → vbtPower (advanced
-  // only via tierAllowed). vbtPower cycles back to accumulation for the
-  // next 4-week block.
-  "hyp.accumulation": "hyp.intensification",
-  "hyp.intensification": "hyp.vbtPower",
-  "hyp.vbtPower": "hyp.accumulation",
+// Tier-aware next-key resolver. Each entry returns the appropriate
+// successor for the given tier; this avoids dead-end transitions where
+// the engine repeatedly proposes a key the tierAllowed gate rejects.
+// Returning the same key (no-op) keeps the athlete in their current
+// block until they tier up; the engine treats key→key as no transition.
+const MESO_NEXT_FN: Record<string, (tier: string | null) => string> = {
+  // Fat-loss: novice loops in medBase. Once intermediate/advanced, swap
+  // medBase ↔ apre10. apre10 returns to metResens (no tier req) for
+  // intermediates+ instead of medBase (novice-only) to keep progression
+  // moving without tripping tierAllowed.
+  "fl.medBase": (tier) => tier === "novice" ? "fl.medBase" : "fl.apre10",
+  "fl.apre10": () => "fl.metResens",
+  "fl.metResens": (tier) => tier === "novice" ? "fl.medBase" : "fl.apre10",
+  // Hypertrophy: novice cycles accumulation only. Intermediate adds
+  // intensification → loops back to accumulation. Advanced gets the
+  // full accumulation → intensification → vbtPower → accumulation cycle.
+  "hyp.accumulation": (tier) => tier === "novice" ? "hyp.accumulation" : "hyp.intensification",
+  "hyp.intensification": (tier) => tier === "advanced" ? "hyp.vbtPower" : "hyp.accumulation",
+  "hyp.vbtPower": () => "hyp.accumulation",
   // Recomp swaps between baseline and DUP for intermediates+ each meso.
-  "rec.baseline": "rec.dup",
-  "rec.dup": "rec.baseline",
+  "rec.baseline": (tier) => tier === "novice" ? "rec.baseline" : "rec.dup",
+  "rec.dup": () => "rec.baseline",
 };
 
 const mesocycleComplete: TriggerEvalFn = (ctx) => {
@@ -296,7 +304,9 @@ const mesocycleComplete: TriggerEvalFn = (ctx) => {
     };
   }
   const currentKey = program?.activeSubProgramKey ?? null;
-  const nextKey = currentKey ? (MESO_NEXT[currentKey] ?? null) : null;
+  const nextFn = currentKey ? MESO_NEXT_FN[currentKey] : null;
+  const tier = ctx.profile?.experienceTier ?? null;
+  const nextKey = nextFn ? nextFn(tier) : null;
   return {
     fired: true,
     severity: "info",

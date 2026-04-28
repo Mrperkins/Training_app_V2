@@ -1334,7 +1334,7 @@ export default function VideoCoach() {
           if (rep) {
             const weightLb = parseFloat(String(currentGuidedStep.programExercise.weight ?? "0"));
             if (Number.isFinite(weightLb) && weightLb > 0) {
-              void fetch("/api/workout/vbt/sample", {
+              fetch("/api/workout/vbt/sample", {
                 method: "POST",
                 credentials: "include",
                 headers: { "Content-Type": "application/json" },
@@ -1344,7 +1344,28 @@ export default function VideoCoach() {
                   velocityMps: rep.meanConcentricVelocityMps,
                   workoutLogId: guidedWorkoutLogId ?? null,
                 }),
-              }).catch(() => {});
+              })
+                .then(r => r.ok ? r.json() : null)
+                .then((data: { drop?: { level: "stop" | "watch" | null; dropPct: number; recommendation: string } | null } | null) => {
+                  // Task #300 — Camera-path VBT auto-stop. Same contract
+                  // as the BLE path in workout.tsx: on level==="stop" we
+                  // halt rep tracking and toast the athlete.
+                  if (data?.drop?.level === "stop") {
+                    toast({
+                      title: "VBT auto-stop",
+                      description: `Velocity dropped ${data.drop.dropPct.toFixed(1)}% — set terminated. ${data.drop.recommendation}`,
+                      variant: "destructive",
+                    });
+                    setIsTracking(false);
+                    trackingRef.current = false;
+                  } else if (data?.drop?.level === "watch") {
+                    toast({
+                      title: "Bar speed warning",
+                      description: `${data.drop.dropPct.toFixed(1)}% velocity drop — fatigue creeping in.`,
+                    });
+                  }
+                })
+                .catch(() => {});
             }
           }
         }
