@@ -253,19 +253,20 @@ const anchorDate: TriggerEvalFn = async (ctx) => {
 // completes, the engine consults this map to pick the next key. Pathways
 // that need branching logic (e.g. tier-dependent next step) can register
 // their own dedicated trigger and skip this one.
+// Targets are validated against registered sub-program keys; an invalid
+// target writes a blocked transition row, so keep this map narrow.
 const MESO_NEXT: Record<string, string> = {
-  // Fat-loss: medBase (novice) → medMaintenance (post-loss); intermediate/
-  // advanced jump from medBase → apre10 once meso completes (gated on
-  // tierAllowed so novices can't accidentally enter apre10).
+  // Fat-loss: medBase → apre10 once intermediate/advanced (tierAllowed
+  // enforces). apre10 cycles back to medBase for a maintenance phase.
   "fl.medBase": "fl.apre10",
-  "fl.apre10": "fl.medMaintenance",
-  // Hypertrophy: classic accumulation → intensification → vbtPower (advanced
-  // only — tierAllowed gate blocks lower tiers from entering vbtPower).
+  "fl.apre10": "fl.medBase",
+  // Hypertrophy: accumulation → intensification → vbtPower (advanced
+  // only via tierAllowed). vbtPower cycles back to accumulation for the
+  // next 4-week block.
   "hyp.accumulation": "hyp.intensification",
   "hyp.intensification": "hyp.vbtPower",
-  "hyp.vbtPower": "hyp.deload",
-  "hyp.deload": "hyp.accumulation",
-  // Recomp mirrors hypertrophy but with the recomp deload back to base.
+  "hyp.vbtPower": "hyp.accumulation",
+  // Recomp swaps between baseline and DUP for intermediates+ each meso.
   "rec.baseline": "rec.dup",
   "rec.dup": "rec.baseline",
 };
@@ -441,7 +442,7 @@ const postOpWeek: TriggerEvalFn = (ctx) => {
 // dialog both write to.
 const domingDetected: TriggerEvalFn = async (ctx) => {
   const { storage } = await import("../storage");
-  const flags = await storage.getDomingFlags(ctx.userId);
+  const flags = await storage.getRecentDomingFlags(ctx.userId, 50);
   const cutoff = ctx.now.getTime() - ms(24);
   const recent = flags.find((f) => f.recordedAt && f.recordedAt.getTime() >= cutoff);
   if (!recent) {

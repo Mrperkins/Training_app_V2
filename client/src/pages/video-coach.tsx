@@ -881,6 +881,12 @@ export default function VideoCoach() {
   // re-evaluate the noActiveDoming30d gate.
   const domingDetectorRef = useRef<import("@/lib/doming-detection").DomingDetector | null>(null);
   const lastDomingPostRef = useRef<number>(0);
+  // Task #300 — Camera bar-speed estimator. Lazy-init alongside the
+  // doming detector. When BarSpeedEstimator returns a completed rep, we
+  // POST the rep's mean concentric velocity to /api/workout/vbt/sample
+  // tagged source:"camera" so the same VBT pipeline (LVP refit +
+  // velocity-drop check) handles it identically to BLE samples.
+  const barSpeedEstimatorRef = useRef<import("@/lib/bar-speed").BarSpeedEstimator | null>(null);
   const repCountRef = useRef(0);
   const dwellStartRef = useRef<number>(0);
   const trackingRef = useRef(false);
@@ -1278,6 +1284,40 @@ export default function VideoCoach() {
                 notes: `auto-detected curvature=${det.curvatureNorm.toFixed(3)}`,
               }),
             }).catch(() => {});
+          }
+        }
+
+        // Task #300 — Camera bar-speed estimator. Runs only during a
+        // guided VBT step where we have a programExerciseId + weight to
+        // attach to the sample.
+        if (!barSpeedEstimatorRef.current) {
+          import("@/lib/bar-speed").then(m => {
+            if (!barSpeedEstimatorRef.current) {
+              barSpeedEstimatorRef.current = new m.BarSpeedEstimator();
+            }
+          }).catch(() => {});
+        }
+        const estimator = barSpeedEstimatorRef.current;
+        if (estimator && currentGuidedStep && currentGuidedStep.programExercise.progressionMode === "vbt") {
+          const rep = estimator.ingest(
+            mirroredLm as unknown as import("@/lib/pose-engine").Landmarks33,
+            now,
+          );
+          if (rep) {
+            const weightLb = parseFloat(String(currentGuidedStep.programExercise.weight ?? "0"));
+            if (Number.isFinite(weightLb) && weightLb > 0) {
+              void fetch("/api/workout/vbt/sample", {
+                method: "POST",
+                credentials: "include",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  programExerciseId: currentGuidedStep.programExercise.id,
+                  weightLb,
+                  velocityMps: rep.meanConcentricVelocityMps,
+                  workoutLogId: guidedWorkoutLogId ?? null,
+                }),
+              }).catch(() => {});
+            }
           }
         }
 

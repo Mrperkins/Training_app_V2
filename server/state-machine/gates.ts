@@ -182,7 +182,7 @@ const weeks12PlusPostpartum: GateEvalFn = (ctx) => {
 // blocks the promotion until the regression window passes.
 const noActiveDoming30d: GateEvalFn = async (ctx) => {
   const { storage } = await import("../storage");
-  const flags = await storage.getDomingFlags(ctx.userId);
+  const flags = await storage.getRecentDomingFlags(ctx.userId, 50);
   const cutoff = ctx.now.getTime() - ms(24 * 30);
   const recent = flags.find((f) => f.recordedAt && f.recordedAt.getTime() >= cutoff);
   if (!recent) return { pass: true, reason: "No doming flag in last 30 days" };
