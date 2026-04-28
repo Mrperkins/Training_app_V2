@@ -548,7 +548,7 @@ function deriveAssessmentDerived(
       const merged: Record<string, unknown> = { ...legacy, ...flat };
       const flagged = PARQ_QUESTION_IDS.filter((q) => merged[q] === "yes");
       if (flagged.length > 0) {
-        tags.push("medical-clearance-required");
+        tags.push("medical-clearance-needed");
         hasDisqualifier = true;
       }
       break;
@@ -579,10 +579,6 @@ function deriveAssessmentDerived(
       }
       for (const [k, v] of Object.entries(pain)) {
         if (v === true) { anyPain = true; tags.push(`fms-pain-${k}`); }
-      }
-      const numeric = Object.values(scores).filter((v): v is number => typeof v === "number");
-      if (numeric.length > 0 && Math.max(...numeric) - Math.min(...numeric) >= 2) {
-        tags.push("unilateral-bias");
       }
       if (anyZero || anyPain) tags.push("medical-clearance-needed");
       break;
