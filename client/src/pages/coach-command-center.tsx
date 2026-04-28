@@ -106,7 +106,9 @@ type AlertRow = {
 };
 
 type AlertGroup = {
-  key: "missed" | "never" | "lowReadiness" | "wearableSync";
+  // Task #266 added "biomarker" — surfaces clients whose latest lab panel
+  // landed in an alertable Free T:C tier (orange/red/hard_stop).
+  key: "missed" | "never" | "lowReadiness" | "wearableSync" | "biomarker";
   label: string;
   color: string;
   rows: AlertRow[];
@@ -232,10 +234,42 @@ function buildAlertGroups(
     });
   }
 
+  // Task #266: Biomarker triage — one row per athlete whose latest lab panel
+  // landed in an alertable tier. The alert engine writes these with payload
+  // `{ tier, tcRatio, labDate }`; we render the tier as the chip color so the
+  // coach can scan severity without opening each row.
+  const biomarkerSeen = new Set<string>();
+  const biomarker: AlertRow[] = [];
+  for (const a of openAlerts) {
+    if (a.type !== "biomarker") continue;
+    if (biomarkerSeen.has(a.clientUserId)) continue;
+    biomarkerSeen.add(a.clientUserId);
+    const client = clients.find((c) => c.clientUserId === a.clientUserId);
+    const name = client?.displayName || `Client #${a.clientUserId.slice(0, 6)}`;
+    const tier = (a.payload as { tier?: string } | null)?.tier ?? null;
+    // Hard Stop and Red use crimson; Orange uses amber; everything else
+    // (shouldn't happen — these aren't alertable) falls back to amber.
+    const chipColor = tier === "hard_stop" || tier === "red" ? C.crimson : C.amber;
+    const chipLabel =
+      tier === "hard_stop" ? "Hard Stop"
+      : tier === "red" ? "Red"
+      : tier === "orange" ? "Orange"
+      : "Biomarker";
+    biomarker.push({
+      rowKey: `bio:${a.id}`,
+      clientUserId: a.clientUserId,
+      clientName: name,
+      alertId: a.id,
+      riskChip: { label: chipLabel, color: chipColor },
+      subline: a.message || "Latest lab panel needs review",
+    });
+  }
+
   return [
     { key: "missed", label: "Missed Sessions", color: C.crimson, rows: missed },
     { key: "never", label: "Never Started", color: C.amber, rows: never },
     { key: "lowReadiness", label: "Low Readiness", color: C.orchid, rows: lowReadiness },
+    { key: "biomarker", label: "Biomarker Triage", color: C.crimson, rows: biomarker },
     { key: "wearableSync", label: "Wearable Sync Failing", color: C.amber, rows: wearableSync },
   ];
 }
@@ -411,7 +445,10 @@ export default function CoachCommandCenter() {
   const activeCount = (clientsQuery.data ?? []).filter((c) => daysSince(c.lastWorkout) <= 14).length;
   const atRiskCount =
     groups.find((g) => g.key === "missed")!.rows.length +
-    groups.find((g) => g.key === "never")!.rows.length;
+    groups.find((g) => g.key === "never")!.rows.length +
+    // Task #266: orange/red/hard_stop biomarker tiers count toward at-risk —
+    // these clients warrant volume reductions or referral.
+    groups.find((g) => g.key === "biomarker")!.rows.length;
 
   // Week strip
   const today = useMemo(() => new Date(), []);

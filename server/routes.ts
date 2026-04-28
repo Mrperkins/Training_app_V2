@@ -6,6 +6,7 @@ import { storage } from "./storage";
 import { seedDatabase } from "./seed";
 import { seedDummyClients, seedDevPayments } from "./seed-dev-clients";
 import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, insertCoachRateSchema, type ProgressionSuggestion, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS } from "@shared/schema";
+import { buildTriageResult, ALERTABLE_TIERS, tierToAlertSeverity } from "./biomarker-triage";
 import { openai } from "./replit_integrations/image/client";
 import Anthropic from "@anthropic-ai/sdk";
 
@@ -565,6 +566,36 @@ export async function registerRoutes(
     console.log("[migration] PAR-Q+ clearance audit columns ensured (acknowledged_at, acknowledged_by_user_id, clearance_note)");
   } catch (e: unknown) {
     console.error("[migration] PAR-Q+ clearance audit columns FAILED:", e instanceof Error ? e.message : e);
+    throw e;
+  }
+
+  // ── Task #266: biomarker_panels (coach-entered lab triage) ──────────────
+  // Coach manually enters Free T, cortisol, ferritin, 25(OH)D, hs-CRP, hgb
+  // per client per date. Compute layer derives the 5-tier T:C traffic light
+  // and athletic-optimal micronutrient flags. db:push is not in the deploy
+  // pipeline, so ensure the table idempotently here.
+  try {
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS biomarker_panels (
+        id SERIAL PRIMARY KEY,
+        client_user_id TEXT NOT NULL,
+        coach_user_id TEXT NOT NULL,
+        lab_date TEXT NOT NULL,
+        sex TEXT,
+        free_testosterone_ng_dl REAL,
+        cortisol_ug_dl REAL,
+        ferritin_ng_ml REAL,
+        vitamin_d_ng_ml REAL,
+        hs_crp_mg_l REAL,
+        hemoglobin_g_dl REAL,
+        notes TEXT,
+        created_at TIMESTAMP DEFAULT NOW()
+      )
+    `);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS biomarker_panels_client_idx ON biomarker_panels (client_user_id, lab_date DESC)`);
+    console.log("[migration] biomarker_panels table ensured");
+  } catch (e: unknown) {
+    console.error("[migration] biomarker_panels FAILED:", e instanceof Error ? e.message : e);
     throw e;
   }
 
@@ -4683,6 +4714,187 @@ Use evidence-based exercise selection. Include compound movements first, then is
     } catch (e: any) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid assessment type" });
       res.status(500).json({ message: e.message });
+    }
+  });
+
+  // ─── Task #266: Biomarker triage (coach-entered lab panels) ───
+  // Coaches manually enter free testosterone, cortisol, ferritin, vitamin D
+  // 25(OH)D, hs-CRP and hemoglobin per client per date. The compute layer in
+  // server/biomarker-triage.ts derives a 5-tier Free T:C traffic light plus
+  // micronutrient flags. The endpoints below preserve panel history and
+  // enforce coach-roster ownership on every read/write.
+  function panelDateSchema() {
+    return z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "lab_date must be YYYY-MM-DD");
+  }
+  const biomarkerCreateSchema = z.object({
+    labDate: panelDateSchema(),
+    sex: z.enum(["male", "female"]).nullable().optional(),
+    freeTestosteroneNgDl: z.number().min(0).max(10000).nullable().optional(),
+    cortisolUgDl: z.number().min(0).max(1000).nullable().optional(),
+    ferritinNgMl: z.number().min(0).max(10000).nullable().optional(),
+    vitaminDNgMl: z.number().min(0).max(500).nullable().optional(),
+    hsCrpMgL: z.number().min(0).max(500).nullable().optional(),
+    hemoglobinGDl: z.number().min(0).max(30).nullable().optional(),
+    notes: z.string().max(1000).nullable().optional(),
+  });
+
+  async function authorizeCoachForClient(req: any, res: any, clientId: string): Promise<string | null> {
+    const userId = getUserId(req);
+    const me = await storage.getUserProfile(userId);
+    if (me?.role !== "coach") {
+      res.status(403).json({ message: "Not a coach" });
+      return null;
+    }
+    const rel = await storage.getCoachClient(userId, clientId);
+    if (!rel) {
+      res.status(403).json({ message: "Client not in your roster" });
+      return null;
+    }
+    return userId;
+  }
+
+  app.post("/api/coach/clients/:clientId/biomarker-panels", isAuthenticated, async (req, res) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const coachId = await authorizeCoachForClient(req, res, clientId);
+      if (!coachId) return;
+      const parsed = biomarkerCreateSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+
+      const { labDate, sex, freeTestosteroneNgDl, cortisolUgDl, ferritinNgMl, vitaminDNgMl, hsCrpMgL, hemoglobinGDl, notes } = parsed.data;
+      // Require at least one numeric field so empty submissions don't pollute
+      // the timeline. The triage view becomes meaningless without any data.
+      const hasAny = [freeTestosteroneNgDl, cortisolUgDl, ferritinNgMl, vitaminDNgMl, hsCrpMgL, hemoglobinGDl]
+        .some(v => v != null);
+      if (!hasAny) return res.status(400).json({ message: "Enter at least one lab value." });
+
+      const panel = await storage.createBiomarkerPanel({
+        clientUserId: clientId,
+        coachUserId: coachId,
+        labDate,
+        sex: sex ?? null,
+        freeTestosteroneNgDl: freeTestosteroneNgDl ?? null,
+        cortisolUgDl: cortisolUgDl ?? null,
+        ferritinNgMl: ferritinNgMl ?? null,
+        vitaminDNgMl: vitaminDNgMl ?? null,
+        hsCrpMgL: hsCrpMgL ?? null,
+        hemoglobinGDl: hemoglobinGDl ?? null,
+        notes: notes ?? null,
+      });
+
+      // If the new (latest) panel lands in an alertable tier, emit/refresh a
+      // coach alert so the client surfaces in the at-risk triage view. We
+      // resolve any prior open biomarker alert first so the new tier wins.
+      const triage = buildTriageResult(panel);
+      const isLatest = (await storage.getLatestBiomarkerPanel(clientId))?.id === panel.id;
+      if (isLatest) {
+        const existing = await storage.findOpenAlertByTypeClient(coachId, clientId, "biomarker");
+        if (existing) {
+          await storage.resolveCoachAlert(existing.id, coachId, "Superseded by new panel");
+        }
+        if (ALERTABLE_TIERS.has(triage.tier)) {
+          await storage.createCoachAlert({
+            coachUserId: coachId,
+            clientUserId: clientId,
+            type: "biomarker",
+            severity: tierToAlertSeverity(triage.tier),
+            message: `Biomarker triage: ${triage.tierLabel} — ${triage.rationale}`,
+            suggestedAction: triage.recommendedAction,
+            payload: {
+              panelId: panel.id,
+              labDate: panel.labDate,
+              tier: triage.tier,
+              tcRatio: triage.tcRatio,
+            },
+            resolved: false,
+          });
+        }
+      }
+
+      res.status(201).json({ panel, triage });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to create biomarker panel" });
+    }
+  });
+
+  app.get("/api/coach/clients/:clientId/biomarker-panels", isAuthenticated, async (req, res) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const coachId = await authorizeCoachForClient(req, res, clientId);
+      if (!coachId) return;
+      const panels = await storage.getBiomarkerPanels(clientId);
+      res.json(panels);
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to load biomarker panels" });
+    }
+  });
+
+  app.get("/api/coach/clients/:clientId/biomarker-triage", isAuthenticated, async (req, res) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const coachId = await authorizeCoachForClient(req, res, clientId);
+      if (!coachId) return;
+      const latest = await storage.getLatestBiomarkerPanel(clientId);
+      if (!latest) return res.json({ latest: null, triage: null });
+      const triage = buildTriageResult(latest);
+      res.json({ latest, triage });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to load biomarker triage" });
+    }
+  });
+
+  app.delete("/api/coach/clients/:clientId/biomarker-panels/:panelId", isAuthenticated, async (req, res) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const coachId = await authorizeCoachForClient(req, res, clientId);
+      if (!coachId) return;
+      const panelId = Number(req.params.panelId);
+      if (!Number.isFinite(panelId)) return res.status(400).json({ message: "Invalid panel id" });
+      // Only allow delete when the panel belongs to this client (defensive).
+      const panels = await storage.getBiomarkerPanels(clientId);
+      if (!panels.some(p => p.id === panelId)) {
+        return res.status(404).json({ message: "Panel not found" });
+      }
+      const wasLatest = panels[0]?.id === panelId;
+      await storage.deleteBiomarkerPanel(panelId);
+
+      // Reconcile any open biomarker alert against the new latest panel so we
+      // don't leave a stale alert pointing at a deleted panel. If the deleted
+      // panel was the latest, the next-most-recent panel becomes "current":
+      //   - no remaining panels  → resolve open alert
+      //   - new latest non-alertable → resolve open alert
+      //   - new latest alertable    → resolve old + emit fresh alert
+      if (wasLatest) {
+        const existing = await storage.findOpenAlertByTypeClient(coachId, clientId, "biomarker");
+        const newLatest = await storage.getLatestBiomarkerPanel(clientId);
+        if (existing) {
+          await storage.resolveCoachAlert(existing.id, coachId, "Panel deleted by coach");
+        }
+        if (newLatest) {
+          const triage = buildTriageResult(newLatest);
+          if (ALERTABLE_TIERS.has(triage.tier)) {
+            await storage.createCoachAlert({
+              coachUserId: coachId,
+              clientUserId: clientId,
+              type: "biomarker",
+              severity: tierToAlertSeverity(triage.tier),
+              message: `Biomarker triage: ${triage.tierLabel} — ${triage.rationale}`,
+              suggestedAction: triage.recommendedAction,
+              payload: {
+                panelId: newLatest.id,
+                labDate: newLatest.labDate,
+                tier: triage.tier,
+                tcRatio: triage.tcRatio,
+              },
+              resolved: false,
+            });
+          }
+        }
+      }
+
+      res.json({ ok: true });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to delete biomarker panel" });
     }
   });
 

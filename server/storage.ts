@@ -76,6 +76,8 @@ import {
   type Biometric, type InsertBiometric,
   type WearableMetricPreference, type InsertWearableMetricPreference,
   type BillingDunningEvent, type InsertBillingDunningEvent,
+  biomarkerPanels,
+  type BiomarkerPanel, type InsertBiomarkerPanel,
   affiliates, attributedSignups, commissionEvents, affiliatePayouts,
   type Affiliate, type InsertAffiliate,
   type AttributedSignup, type CommissionEvent, type AffiliatePayout,
@@ -280,6 +282,13 @@ export interface IStorage {
   ): Promise<CoachAlert[]>;
   findOpenAlertByTypeClient(coachUserId: string, clientUserId: string, type: string): Promise<CoachAlert | undefined>;
   findOpenAlertBySessionId(coachUserId: string, sessionId: number, type: string): Promise<CoachAlert | undefined>;
+
+  // Task #266 — Biomarker panels (coach-entered lab results)
+  createBiomarkerPanel(data: InsertBiomarkerPanel): Promise<BiomarkerPanel>;
+  getBiomarkerPanels(clientUserId: string): Promise<BiomarkerPanel[]>;
+  getLatestBiomarkerPanel(clientUserId: string): Promise<BiomarkerPanel | undefined>;
+  getLatestBiomarkerPanelsForClients(clientUserIds: string[]): Promise<Map<string, BiomarkerPanel>>;
+  deleteBiomarkerPanel(id: number): Promise<void>;
 
   getCoachBriefingForDate(coachUserId: string, briefingDate: string): Promise<CoachBriefing | undefined>;
   upsertCoachBriefing(data: InsertCoachBriefing): Promise<CoachBriefing>;
@@ -1571,6 +1580,44 @@ export class DatabaseStorage implements IStorage {
       sql`(${coachAlerts.payload} ->> 'sessionId')::int = ${sessionId}`,
     )).orderBy(desc(coachAlerts.createdAt)).limit(1);
     return row;
+  }
+
+  // Task #266 — Biomarker panels
+  async createBiomarkerPanel(data: InsertBiomarkerPanel): Promise<BiomarkerPanel> {
+    const [created] = await db.insert(biomarkerPanels).values(data).returning();
+    return created;
+  }
+
+  async getBiomarkerPanels(clientUserId: string): Promise<BiomarkerPanel[]> {
+    return db.select().from(biomarkerPanels)
+      .where(eq(biomarkerPanels.clientUserId, clientUserId))
+      .orderBy(desc(biomarkerPanels.labDate), desc(biomarkerPanels.id));
+  }
+
+  async getLatestBiomarkerPanel(clientUserId: string): Promise<BiomarkerPanel | undefined> {
+    const [row] = await db.select().from(biomarkerPanels)
+      .where(eq(biomarkerPanels.clientUserId, clientUserId))
+      .orderBy(desc(biomarkerPanels.labDate), desc(biomarkerPanels.id))
+      .limit(1);
+    return row;
+  }
+
+  async getLatestBiomarkerPanelsForClients(clientUserIds: string[]): Promise<Map<string, BiomarkerPanel>> {
+    const map = new Map<string, BiomarkerPanel>();
+    if (clientUserIds.length === 0) return map;
+    const rows = await db.select().from(biomarkerPanels)
+      .where(inArray(biomarkerPanels.clientUserId, clientUserIds))
+      .orderBy(desc(biomarkerPanels.labDate), desc(biomarkerPanels.id));
+    for (const row of rows) {
+      // Rows are sorted newest-first per labDate desc + id desc; first hit per
+      // client wins.
+      if (!map.has(row.clientUserId)) map.set(row.clientUserId, row);
+    }
+    return map;
+  }
+
+  async deleteBiomarkerPanel(id: number): Promise<void> {
+    await db.delete(biomarkerPanels).where(eq(biomarkerPanels.id, id));
   }
 
   async getCoachBriefingForDate(coachUserId: string, briefingDate: string): Promise<CoachBriefing | undefined> {

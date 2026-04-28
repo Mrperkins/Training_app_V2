@@ -15,8 +15,32 @@ import {
   ChevronDown, ChevronUp, Trophy, Calendar, Pencil, type LucideIcon
 } from "lucide-react";
 import { C, Dots, Label, Num, tint } from "@/lib/volt";
-import type { Program } from "@shared/schema";
+import type { Program, BiomarkerPanel, BiomarkerTier } from "@shared/schema";
 import { PATHWAYS, type PathwayKey, ADAPTED_SESSION_LABELS, type AdaptedSessionType } from "@shared/pathways";
+
+// Task #266: shape returned by /api/coach/clients/:id/biomarker-triage. Mirrors
+// `BiomarkerTriageResult` in server/biomarker-triage.ts but lives here so the
+// client bundle never imports the compute module's drizzle dependency.
+type BiomarkerMicronutrientFlag = {
+  label: string;
+  key: "ferritin" | "vitamin_d" | "hs_crp" | "hemoglobin";
+  value: number;
+  unit: string;
+  status: "optimal" | "watch" | "low" | "deficient" | "high" | "unknown";
+  note: string;
+};
+type BiomarkerTriagePayload = {
+  latest: BiomarkerPanel | null;
+  triage: {
+    tcRatio: number | null;
+    tier: BiomarkerTier;
+    tierLabel: string;
+    recommendedAction: string;
+    rationale: string;
+    micronutrientFlags: BiomarkerMicronutrientFlag[];
+    hasMicronutrientFlag: boolean;
+  } | null;
+};
 
   // VOLT button + pill primitives (file-local — keeps prop surface simple)
   function VoltBtn({ style, children, ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
@@ -730,6 +754,20 @@ export default function CoachClientDetail() {
   const [showCheckinHistory, setShowCheckinHistory] = useState(false);
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [expandedWorkoutId, setExpandedWorkoutId] = useState<number | null>(null);
+  // Task #266: Biomarker triage dialog state. Inputs are kept as raw strings so
+  // an empty field stays distinguishable from `0` (a valid lab value); we coerce
+  // them to numbers right before the mutation fires.
+  const [bmOpen, setBmOpen] = useState(false);
+  const [bmShowHistory, setBmShowHistory] = useState(false);
+  const [bmDate, setBmDate] = useState<string>(() => new Date().toISOString().split("T")[0]);
+  const [bmSex, setBmSex] = useState<"" | "male" | "female">("");
+  const [bmFreeT, setBmFreeT] = useState("");
+  const [bmCort, setBmCort] = useState("");
+  const [bmFerritin, setBmFerritin] = useState("");
+  const [bmVitD, setBmVitD] = useState("");
+  const [bmHsCrp, setBmHsCrp] = useState("");
+  const [bmHgb, setBmHgb] = useState("");
+  const [bmNotes, setBmNotes] = useState("");
 
   const { data, isLoading, error } = useQuery<ClientDetail>({
     queryKey: ["/api/coach/clients", clientId],
@@ -945,6 +983,102 @@ export default function CoachClientDetail() {
     onError: (e: Error) => toast({ title: e.message, variant: "destructive" }),
   });
 
+  // ── Task #266: Biomarker triage data + mutations ──────────────────────────
+  const biomarkerTriageQuery = useQuery<BiomarkerTriagePayload>({
+    queryKey: ["/api/coach/clients", clientId, "biomarker-triage"],
+    queryFn: async () => {
+      const res = await fetch(`/api/coach/clients/${clientId}/biomarker-triage`, { credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    enabled: !!clientId,
+  });
+
+  const biomarkerPanelsQuery = useQuery<BiomarkerPanel[]>({
+    queryKey: ["/api/coach/clients", clientId, "biomarker-panels"],
+    queryFn: async () => {
+      const res = await fetch(`/api/coach/clients/${clientId}/biomarker-panels`, { credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    enabled: !!clientId,
+  });
+
+  const createBiomarkerMutation = useMutation({
+    mutationFn: async () => {
+      if (!clientId) throw new Error("No client");
+      // Coerce blank strings to null so the server's "at least one value"
+      // check fires correctly. parseFloat("") is NaN, which we also reject.
+      const num = (s: string) => {
+        if (s.trim() === "") return null;
+        const n = parseFloat(s);
+        return Number.isFinite(n) ? n : null;
+      };
+      const body = {
+        labDate: bmDate,
+        sex: bmSex || null,
+        freeTestosteroneNgDl: num(bmFreeT),
+        cortisolUgDl: num(bmCort),
+        ferritinNgMl: num(bmFerritin),
+        vitaminDNgMl: num(bmVitD),
+        hsCrpMgL: num(bmHsCrp),
+        hemoglobinGDl: num(bmHgb),
+        notes: bmNotes.trim() || null,
+      };
+      const hasAny = [body.freeTestosteroneNgDl, body.cortisolUgDl, body.ferritinNgMl, body.vitaminDNgMl, body.hsCrpMgL, body.hemoglobinGDl].some(v => v != null);
+      if (!hasAny) throw new Error("Enter at least one lab value.");
+      const res = await apiRequest("POST", `/api/coach/clients/${clientId}/biomarker-panels`, body);
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/clients", clientId, "biomarker-triage"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/clients", clientId, "biomarker-panels"] });
+      // Refresh roster-wide alerts so the new tier shows up in the command-
+      // center triage list right away.
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/alerts"] });
+      toast({ title: "Lab panel saved" });
+      setBmOpen(false);
+      setBmFreeT(""); setBmCort(""); setBmFerritin(""); setBmVitD(""); setBmHsCrp(""); setBmHgb(""); setBmNotes("");
+    },
+    onError: (e: Error) => toast({ title: e.message || "Failed to save panel", variant: "destructive" }),
+  });
+
+  const deleteBiomarkerMutation = useMutation({
+    mutationFn: async (panelId: number) => {
+      if (!clientId) throw new Error("No client");
+      const res = await apiRequest("DELETE", `/api/coach/clients/${clientId}/biomarker-panels/${panelId}`);
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/clients", clientId, "biomarker-triage"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/clients", clientId, "biomarker-panels"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/alerts"] });
+      toast({ title: "Panel removed" });
+    },
+    onError: (e: Error) => toast({ title: e.message || "Failed to delete panel", variant: "destructive" }),
+  });
+
+  // Tier → color map for the badge / accent border. Hard Stop reuses crimson
+  // but the badge layer renders an extra solid-fill chip to distinguish it.
+  const BIOMARKER_TIER_COLOR: Record<BiomarkerTier, string> = {
+    green: C.emerald,
+    yellow: C.volt,
+    orange: C.amber,
+    red: C.crimson,
+    hard_stop: C.crimson,
+  };
+
+  function openBiomarkerDialog() {
+    setBmDate(new Date().toISOString().split("T")[0]);
+    // Carry forward last-known sex so coaches don't re-pick it every visit.
+    const lastSex = biomarkerTriageQuery.data?.latest?.sex as ("male" | "female" | null | undefined);
+    setBmSex(lastSex ?? "");
+    setBmFreeT(""); setBmCort(""); setBmFerritin(""); setBmVitD(""); setBmHsCrp(""); setBmHgb(""); setBmNotes("");
+    setBmOpen(true);
+  }
+
   function openNutritionModeDialog() {
     const p = data?.profile;
     setNmMode((p?.nutritionMode as "standard" | "recomp" | "postpartum_lactating" | null) ?? "standard");
@@ -1110,6 +1244,156 @@ export default function CoachClientDetail() {
         <ClientParqClearanceHistory clientId={clientId} />
         <ClientBiometricsCard clientId={clientId} />
         <ClientAssessmentsSection clientId={clientId} />
+      {/* Task #266: Biomarker Triage card. Coach manually enters Free T,
+          cortisol, ferritin, 25(OH)D, hs-CRP and hemoglobin per date. The
+          server derives a 5-tier Free T:C tier and athletic-optimal
+          micronutrient flags; we render the latest tier with color-coded chip
+          + a coach action line, and let the coach drill into history. */}
+      <div data-testid="section-biomarker-triage">
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)]">Biomarker Triage</h3>
+          <GhostBtn style={{ padding: "6px 10px", fontSize: 11 }} onClick={openBiomarkerDialog} data-testid="button-add-biomarker-panel">
+            <Plus className="h-3 w-3" strokeWidth={1.6} />Add panel
+          </GhostBtn>
+        </div>
+
+        {biomarkerTriageQuery.isLoading ? (
+          <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }}><div className="p-4"><Skeleton className="h-20 w-full" /></div></div>
+        ) : biomarkerTriageQuery.data?.triage && biomarkerTriageQuery.data.latest ? (
+          (() => {
+            const latest = biomarkerTriageQuery.data!.latest!;
+            const triage = biomarkerTriageQuery.data!.triage!;
+            const tierColor = BIOMARKER_TIER_COLOR[triage.tier];
+            return (
+              <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `3px solid ${tierColor}` }} data-testid="card-biomarker-latest">
+                <div className="p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-3 flex-wrap">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <Pill
+                        color={triage.tier === "hard_stop" ? C.ink : tierColor}
+                        bg={triage.tier === "hard_stop" ? tierColor : undefined}
+                        style={triage.tier === "hard_stop" ? { textTransform: "uppercase", fontWeight: 800, letterSpacing: "0.1em" } : undefined}
+                      >
+                        <span data-testid="badge-biomarker-tier">{triage.tierLabel}</span>
+                      </Pill>
+                      {triage.tcRatio != null && (
+                        <span className="text-[10px] text-[var(--t4)]" data-testid="text-tc-ratio">
+                          T:C ratio <span className="tabular-nums font-bold text-[var(--t2)]">{triage.tcRatio.toFixed(2)}</span>
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[10px] text-[var(--t4)]" data-testid="text-biomarker-lab-date">Lab date {latest.labDate}</p>
+                  </div>
+
+                  <div>
+                    <p className="text-[10px] uppercase tracking-widest text-[var(--t4)] mb-1">Recommended action</p>
+                    <p className="text-xs leading-snug" data-testid="text-biomarker-action">{triage.recommendedAction}</p>
+                    <p className="text-[10px] text-[var(--t4)] mt-1 leading-snug" data-testid="text-biomarker-rationale">{triage.rationale}</p>
+                  </div>
+
+                  {triage.micronutrientFlags.length > 0 && (
+                    <div className="border-t pt-3" style={{ borderColor: C.seam }}>
+                      <p className="text-[10px] uppercase tracking-widest text-[var(--t4)] mb-2">Micronutrient panel</p>
+                      <div className="grid grid-cols-2 gap-2">
+                        {triage.micronutrientFlags.map((f) => {
+                          // Status → color: green (optimal) / volt-yellow (watch) /
+                          // amber (low) / crimson (deficient/high). "unknown"
+                          // shouldn't actually appear because the compute
+                          // module only emits a flag when the value is set.
+                          const statusColor =
+                            f.status === "optimal" ? C.emerald
+                            : f.status === "watch" ? C.volt
+                            : f.status === "low" ? C.amber
+                            : f.status === "deficient" ? C.crimson
+                            : f.status === "high" ? C.crimson
+                            : C.t4;
+                          return (
+                            <div
+                              key={f.key}
+                              className="p-2"
+                              style={{ background: C.ink, border: `1px solid ${C.seam}`, borderRadius: 6 }}
+                              data-testid={`card-micronutrient-${f.key}`}
+                            >
+                              <div className="flex items-center justify-between mb-1">
+                                <p className="text-[10px] uppercase tracking-widest text-[var(--t4)]">{f.label}</p>
+                                <span
+                                  className="text-[9px] font-bold uppercase"
+                                  style={{ color: statusColor }}
+                                  data-testid={`status-micronutrient-${f.key}`}
+                                >
+                                  {f.status === "optimal" ? "OK" : f.status}
+                                </span>
+                              </div>
+                              <p className="text-sm font-bold tabular-nums" data-testid={`value-micronutrient-${f.key}`}>
+                                {f.value} <span className="text-[10px] font-normal text-[var(--t4)]">{f.unit}</span>
+                              </p>
+                              <p className="text-[10px] text-[var(--t4)] mt-1 leading-snug">{f.note}</p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {latest.notes && (
+                    <p className="text-[10px] text-[var(--t4)] italic border-t pt-2" style={{ borderColor: C.seam }} data-testid="text-biomarker-notes">"{latest.notes}"</p>
+                  )}
+
+                  {biomarkerPanelsQuery.data && biomarkerPanelsQuery.data.length > 1 && (
+                    <div className="border-t pt-2" style={{ borderColor: C.seam }}>
+                      <button
+                        type="button"
+                        onClick={() => setBmShowHistory((v) => !v)}
+                        className="text-[10px] uppercase tracking-widest text-[var(--t4)] flex items-center gap-1"
+                        data-testid="button-toggle-biomarker-history"
+                      >
+                        {bmShowHistory ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                        Panel history ({biomarkerPanelsQuery.data.length})
+                      </button>
+                      {bmShowHistory && (
+                        <div className="mt-2 space-y-1">
+                          {biomarkerPanelsQuery.data.map((p) => (
+                            <div key={p.id} className="flex items-center justify-between text-[11px]" data-testid={`row-biomarker-panel-${p.id}`}>
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="tabular-nums text-[var(--t2)]">{p.labDate}</span>
+                                {p.freeTestosteroneNgDl != null && p.cortisolUgDl != null && p.cortisolUgDl > 0 && (
+                                  <span className="text-[var(--t4)]">T:C {(p.freeTestosteroneNgDl / p.cortisolUgDl).toFixed(2)}</span>
+                                )}
+                                {p.ferritinNgMl != null && <span className="text-[var(--t4)]">Fer {p.ferritinNgMl}</span>}
+                                {p.vitaminDNgMl != null && <span className="text-[var(--t4)]">VitD {p.vitaminDNgMl}</span>}
+                                {p.hsCrpMgL != null && <span className="text-[var(--t4)]">CRP {p.hsCrpMgL}</span>}
+                                {p.hemoglobinGDl != null && <span className="text-[var(--t4)]">Hgb {p.hemoglobinGDl}</span>}
+                              </div>
+                              <IconBtn
+                                onClick={() => {
+                                  if (window.confirm(`Delete panel from ${p.labDate}?`)) {
+                                    deleteBiomarkerMutation.mutate(p.id);
+                                  }
+                                }}
+                                disabled={deleteBiomarkerMutation.isPending}
+                                data-testid={`button-delete-biomarker-panel-${p.id}`}
+                                title="Delete panel"
+                              >
+                                <Trash2 className="h-3 w-3" strokeWidth={1.6} />
+                              </IconBtn>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()
+        ) : (
+          <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }} data-testid="card-biomarker-empty">
+            <div className="p-4 text-xs text-[var(--t4)] text-center">
+              No lab panels recorded yet. Use "Add panel" to enter Free T, cortisol and micronutrient values.
+            </div>
+          </div>
+        )}
+      </div>
       </div>
       )}
 
@@ -1923,6 +2207,76 @@ export default function CoachClientDetail() {
               data-testid="button-save-nutrition-mode"
             >
               {updateNutritionModeMutation.isPending ? "Saving..." : "Save"}
+            </VoltBtn>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Task #266: Biomarker panel entry dialog. All numeric fields are
+          optional — at least one is required by the server. The displayed
+          tier and micronutrient flags refresh from /biomarker-triage on save. */}
+      <Dialog open={bmOpen} onOpenChange={setBmOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader><DialogTitle>Lab panel · {displayName}</DialogTitle></DialogHeader>
+          <div className="space-y-3">
+            <p className="text-xs text-[var(--t4)]">Enter values from the latest blood draw. The Free T:C ratio drives the traffic-light tier; micronutrients are flagged against athletic-optimal ranges.</p>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <FormLabel htmlFor="bm-date">Lab date</FormLabel>
+                <Input id="bm-date" type="date" value={bmDate} onChange={(e) => setBmDate(e.target.value)} data-testid="input-biomarker-date" />
+              </div>
+              <div>
+                <FormLabel htmlFor="bm-sex">Sex (for Hgb range)</FormLabel>
+                <select
+                  id="bm-sex"
+                  value={bmSex}
+                  onChange={(e) => setBmSex(e.target.value as "" | "male" | "female")}
+                  className="w-full rounded-md border bg-[var(--ink)] px-3 py-2 text-sm"
+                  data-testid="select-biomarker-sex"
+                >
+                  <option value="">—</option>
+                  <option value="male">Male</option>
+                  <option value="female">Female</option>
+                </select>
+              </div>
+              <div>
+                <FormLabel htmlFor="bm-ft">Free T (ng/dL)</FormLabel>
+                <Input id="bm-ft" type="number" inputMode="decimal" step="0.01" value={bmFreeT} onChange={(e) => setBmFreeT(e.target.value)} placeholder="e.g. 18" data-testid="input-biomarker-free-t" />
+              </div>
+              <div>
+                <FormLabel htmlFor="bm-cort">Cortisol (µg/dL)</FormLabel>
+                <Input id="bm-cort" type="number" inputMode="decimal" step="0.01" value={bmCort} onChange={(e) => setBmCort(e.target.value)} placeholder="e.g. 14" data-testid="input-biomarker-cortisol" />
+              </div>
+              <div>
+                <FormLabel htmlFor="bm-fer">Ferritin (ng/mL)</FormLabel>
+                <Input id="bm-fer" type="number" inputMode="decimal" step="0.1" value={bmFerritin} onChange={(e) => setBmFerritin(e.target.value)} data-testid="input-biomarker-ferritin" />
+              </div>
+              <div>
+                <FormLabel htmlFor="bm-vd">Vitamin D 25(OH) (ng/mL)</FormLabel>
+                <Input id="bm-vd" type="number" inputMode="decimal" step="0.1" value={bmVitD} onChange={(e) => setBmVitD(e.target.value)} data-testid="input-biomarker-vitamin-d" />
+              </div>
+              <div>
+                <FormLabel htmlFor="bm-crp">hs-CRP (mg/L)</FormLabel>
+                <Input id="bm-crp" type="number" inputMode="decimal" step="0.01" value={bmHsCrp} onChange={(e) => setBmHsCrp(e.target.value)} data-testid="input-biomarker-hs-crp" />
+              </div>
+              <div>
+                <FormLabel htmlFor="bm-hgb">Hemoglobin (g/dL)</FormLabel>
+                <Input id="bm-hgb" type="number" inputMode="decimal" step="0.1" value={bmHgb} onChange={(e) => setBmHgb(e.target.value)} data-testid="input-biomarker-hemoglobin" />
+              </div>
+            </div>
+            <div>
+              <FormLabel htmlFor="bm-notes">Notes (optional)</FormLabel>
+              <Textarea id="bm-notes" rows={2} value={bmNotes} onChange={(e) => setBmNotes(e.target.value)} placeholder="Lab vendor, fasting status, anything to remember…" data-testid="input-biomarker-notes" />
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <GhostBtn onClick={() => setBmOpen(false)} data-testid="button-biomarker-cancel">Cancel</GhostBtn>
+            <VoltBtn
+              onClick={() => createBiomarkerMutation.mutate()}
+              disabled={createBiomarkerMutation.isPending}
+              data-testid="button-biomarker-submit"
+            >
+              {createBiomarkerMutation.isPending ? "Saving..." : "Save panel"}
             </VoltBtn>
           </div>
         </DialogContent>

@@ -660,6 +660,49 @@ export const insertCoachAlertSchema = createInsertSchema(coachAlerts).omit({ id:
 export type CoachAlert = typeof coachAlerts.$inferSelect;
 export type InsertCoachAlert = z.infer<typeof insertCoachAlertSchema>;
 
+// ──────────────────────────────────────────────────────────────────────────────
+// Task #266 — Coach-facing biomarker triage
+// ──────────────────────────────────────────────────────────────────────────────
+// Coach-entered lab panels per client per date. The compute layer in
+// server/biomarker-triage.ts derives a Free T:C ratio tier (5-tier traffic
+// light: green | yellow | orange | red | hard_stop) and athletic-optimal
+// micronutrient flags. No PDF/FHIR parsing — manual entry only. The coach
+// engine emits an open alert when a fresh panel lands in orange / red /
+// hard_stop so the client surfaces in the at-risk triage view.
+//
+// `sex` is captured per-panel (not pulled from the user profile) so the
+// hemoglobin / ferritin reference ranges stay correct even if the athlete's
+// profile sex hasn't been filled in. Optional — falls back to "unspecified"
+// where it would otherwise gate flagging.
+export const BIOMARKER_TIERS = ["green", "yellow", "orange", "red", "hard_stop"] as const;
+export type BiomarkerTier = typeof BIOMARKER_TIERS[number];
+
+export const biomarkerPanels = pgTable("biomarker_panels", {
+  id: serial("id").primaryKey(),
+  clientUserId: text("client_user_id").notNull(),
+  coachUserId: text("coach_user_id").notNull(),
+  // YYYY-MM-DD — date of the actual lab draw, not when it was entered.
+  labDate: text("lab_date").notNull(),
+  // "male" | "female" — drives sex-specific reference ranges.
+  sex: text("sex"),
+  // Free testosterone in ng/dL (commonly reported alongside total T).
+  freeTestosteroneNgDl: real("free_testosterone_ng_dl"),
+  // Cortisol in µg/dL (morning serum).
+  cortisolUgDl: real("cortisol_ug_dl"),
+  ferritinNgMl: real("ferritin_ng_ml"),
+  vitaminDNgMl: real("vitamin_d_ng_ml"),
+  hsCrpMgL: real("hs_crp_mg_l"),
+  hemoglobinGDl: real("hemoglobin_g_dl"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertBiomarkerPanelSchema = createInsertSchema(biomarkerPanels).omit({
+  id: true, createdAt: true,
+});
+export type BiomarkerPanel = typeof biomarkerPanels.$inferSelect;
+export type InsertBiomarkerPanel = z.infer<typeof insertBiomarkerPanelSchema>;
+
 export const coachBriefings = pgTable("coach_briefings", {
   id: serial("id").primaryKey(),
   coachUserId: text("coach_user_id").notNull(),

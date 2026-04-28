@@ -2,6 +2,7 @@ import { storage } from "./storage";
 import { log } from "./index";
 import type { InsertCoachAlert } from "@shared/schema";
 import { muscleBalanceAnalyzer, weakPointIdentifier, inferPattern, type MusclePatternSets } from "./algorithms";
+import { buildTriageResult, ALERTABLE_TIERS, tierToAlertSeverity } from "./biomarker-triage";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -314,6 +315,32 @@ async function ruleWeakPoints(coachUserId: string, clientUserId: string): Promis
   };
 }
 
+// Task #266: surface biomarker triage tier as a coach alert. We only fire
+// when the latest panel lands in an alertable tier (orange/red/hard_stop)
+// so green/yellow panels stay silent — the badge on the roster still shows
+// them. The post route already emits on create; this rule covers periodic
+// scans so the alert is restored if it was previously cleared but the
+// athlete's most recent labs still warrant attention.
+async function ruleBiomarkerTier(clientUserId: string): Promise<RuleResult | null> {
+  const latest = await storage.getLatestBiomarkerPanel(clientUserId);
+  if (!latest) return null;
+  const triage = buildTriageResult(latest);
+  if (!ALERTABLE_TIERS.has(triage.tier)) return null;
+  return {
+    type: "biomarker",
+    severity: tierToAlertSeverity(triage.tier),
+    message: `Biomarker triage: ${triage.tierLabel} — ${triage.rationale}`,
+    suggestedAction: triage.recommendedAction,
+    payload: {
+      panelId: latest.id,
+      labDate: latest.labDate,
+      tier: triage.tier,
+      tcRatio: triage.tcRatio,
+    },
+    resolved: false,
+  };
+}
+
 async function emitIfNew(coachUserId: string, clientUserId: string, rule: RuleResult): Promise<boolean> {
   const existing = await storage.findOpenAlertByTypeClient(coachUserId, clientUserId, rule.type);
   if (existing) return false;
@@ -336,6 +363,7 @@ export async function scanCoachRoster(coachUserId: string): Promise<{ scanned: n
       rulePersonalRecord(cid),
       ruleMuscleImbalance(cid),
       ruleWeakPoints(coachUserId, cid),
+      ruleBiomarkerTier(cid),
     ];
     const results = await Promise.all(rules);
     for (const r of results) {
