@@ -1585,7 +1585,7 @@ export default function Programs() {
                               }}
                             >
                               <Ic n="close" sz={9} col="#000" />
-                              {conflictCount} restricted move{conflictCount === 1 ? "" : "s"}
+                              Contains restricted moves
                             </button>
                           )
                         )}
