@@ -755,31 +755,83 @@ export default function Workout() {
     return fa === "lighter" || fa === "reduce_volume";
   })();
 
+  // Task #278 — Wedding Prep peaking modulator. The timeline endpoint
+  // returns null when the athlete is not on the wedding pathway or has
+  // not set an event date, so this query self-gates without a manual
+  // pathway check. When the athlete is inside Realization (≤14d before
+  // the event) or Transition (≤14d after), we cut working sets and —
+  // during the final event week — prune accessory lifts so the in-session
+  // experience matches what the coach-side progression engine has
+  // already suggested.
+  const { data: weddingPrep } = useQuery<{
+    block: "Accumulation" | "Intensification" | "Realization" | "Transition";
+    daysToEvent: number;
+    weeksToEvent: number;
+    isPeakWeek: boolean;
+    isPostEvent: boolean;
+    volumeMultiplier: number;
+    intensityMultiplier: number;
+    pruneAccessories: boolean;
+    blockSummary: string;
+    nextWeekChange: string;
+  } | null>({
+    queryKey: ["/api/wedding-prep/timeline"],
+  });
+  const weddingActive = !!weddingPrep && (weddingPrep.block === "Realization" || weddingPrep.block === "Transition");
+
   const sortedRaw = programExercises?.sort((a, b) => a.orderIndex - b.orderIndex) || [];
   const sorted = useMemo(() => {
-    if (!adaptation) return sortedRaw;
-    if (adaptation.type === "rest" || adaptation.type === "mobility") {
-      // For rest/mobility we suppress the strength session entirely; the
-      // banner/CTA below handles routing the athlete to a recovery flow.
-      return [];
+    // Apply check-in/feedback adaptation first; wedding-prep peaking
+    // layers on top so the volume cut compounds correctly with any
+    // recovery-driven set drop already in effect.
+    let list: ProgramExercise[] = sortedRaw;
+    if (adaptation) {
+      if (adaptation.type === "rest" || adaptation.type === "mobility") {
+        // For rest/mobility we suppress the strength session entirely; the
+        // banner/CTA below handles routing the athlete to a recovery flow.
+        return [];
+      }
+      // If the athlete has manually overridden a feedback-driven adaptation,
+      // serve the full unmodified exercise list. Check-in driven adaptations
+      // are never overrideable here (isFeedbackDrivenAdaptation guard).
+      if (feedbackAdaptationOverridden && isFeedbackDrivenAdaptation) {
+        list = sortedRaw;
+      } else if (adaptation.type === "lighter") {
+        // Drop one work set per exercise (min 1) to lighten today's load.
+        list = sortedRaw.map(pe => ({ ...pe, sets: Math.max(1, pe.sets - 1) }));
+      } else if (adaptation.type === "reduce_volume") {
+        // Halve the working sets (min 1) — used by clinical pathways when
+        // recovery markers are borderline but training is still safe.
+        list = sortedRaw.map(pe => ({ ...pe, sets: Math.max(1, Math.ceil(pe.sets / 2)) }));
+      }
     }
-    // If the athlete has manually overridden a feedback-driven adaptation,
-    // serve the full unmodified exercise list. Check-in driven adaptations
-    // are never overrideable here (isFeedbackDrivenAdaptation guard).
-    if (feedbackAdaptationOverridden && isFeedbackDrivenAdaptation) {
-      return sortedRaw;
+
+    // Task #278 — Wedding peak week: prune accessory lifts (final event
+    // week only) and cut working sets per the helper's volumeMultiplier.
+    // Accessory detection: any lift whose name doesn't match a known
+    // compound pattern AND whose muscle group is a small isolation
+    // group is considered accessory. Compounds always stay.
+    if (weddingActive && weddingPrep) {
+      if (weddingPrep.pruneAccessories) {
+        const COMPOUND_RX = /squat|deadlift|bench press|overhead press|barbell row|pull[- ]?up|chin[- ]?up|hip thrust|romanian deadlift|\brdl\b|front squat|clean|snatch|press/i;
+        const ACCESSORY_GROUPS = new Set(["arms", "biceps", "triceps", "calves", "core", "abs", "forearms", "rear_delts"]);
+        list = list.filter(pe => {
+          const ex = exercises?.find(e => e.id === pe.exerciseId);
+          if (!ex) return true;
+          const isCompound = COMPOUND_RX.test(ex.name);
+          if (isCompound) return true;
+          const mg = ex.muscleGroup.toLowerCase();
+          return !ACCESSORY_GROUPS.has(mg);
+        });
+      }
+      list = list.map(pe => ({
+        ...pe,
+        sets: Math.max(1, Math.round(pe.sets * weddingPrep.volumeMultiplier)),
+      }));
     }
-    if (adaptation.type === "lighter") {
-      // Drop one work set per exercise (min 1) to lighten today's load.
-      return sortedRaw.map(pe => ({ ...pe, sets: Math.max(1, pe.sets - 1) }));
-    }
-    if (adaptation.type === "reduce_volume") {
-      // Halve the working sets (min 1) — used by clinical pathways when
-      // recovery markers are borderline but training is still safe.
-      return sortedRaw.map(pe => ({ ...pe, sets: Math.max(1, Math.ceil(pe.sets / 2)) }));
-    }
-    return sortedRaw;
-  }, [sortedRaw, adaptation, feedbackAdaptationOverridden, isFeedbackDrivenAdaptation]);
+
+    return list;
+  }, [sortedRaw, adaptation, feedbackAdaptationOverridden, isFeedbackDrivenAdaptation, weddingActive, weddingPrep, exercises]);
 
   const { data: activeOverrides, isFetched: overridesFetched } = useQuery<Record<string, { suggestionId: number | null; weight: number | null; reps: number | null; sets: number | null }>>({
     queryKey: ["/api/active-overrides"],
@@ -1488,6 +1540,36 @@ export default function Workout() {
                 End Now
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {weddingActive && weddingPrep && (
+        <div
+          style={{ background: tint(C.amber, 8), borderBottom: `1px solid ${tint(C.amber, 25)}`, padding: "12px 16px" }}
+          data-testid={`card-wedding-prep-banner-${weddingPrep.block.toLowerCase()}`}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <Ic n="calendar" sz={14} col={C.amber} sx={{ flexShrink: 0 }} />
+            <p style={{ color: C.amber, fontWeight: 700, fontSize: 12, letterSpacing: 0.4 }} data-testid="text-wedding-prep-label">
+              {weddingPrep.block === "Realization"
+                ? (weddingPrep.pruneAccessories
+                    ? `Event week — ${weddingPrep.daysToEvent}d to your day`
+                    : `Peak week — ${weddingPrep.daysToEvent}d to your day`)
+                : `Recovery block — ${Math.abs(weddingPrep.daysToEvent)}d after your day`}
+            </p>
+          </div>
+          <div style={{ marginTop: 8, paddingLeft: 22 }}>
+            <p style={{ color: C.t2, fontSize: 12, lineHeight: 1.55 }} data-testid="text-wedding-prep-summary">
+              {weddingPrep.block === "Realization"
+                ? (weddingPrep.pruneAccessories
+                    ? "Compound lifts only this week — accessories paused. Working sets cut so loads stay heavy."
+                    : "Working sets cut roughly 40%, loads held at the top — peaking, not building.")
+                : "Working sets and loads pulled back so you decompress cleanly. No PR attempts."}
+            </p>
+            <p style={{ color: C.t3, fontSize: 11, marginTop: 6, lineHeight: 1.5, fontStyle: "italic" }} data-testid="text-wedding-prep-detail">
+              {weddingPrep.blockSummary}
+            </p>
           </div>
         </div>
       )}
