@@ -545,6 +545,23 @@ export async function registerRoutes(
     console.error("[migration] task #280 forced_deload_until FAILED:", msg);
   }
 
+  // Task #278 — Wedding Prep anchor date column. Drives the date-anchored
+  // peaking mesocycle (shared/wedding-prep.ts → computeWeddingPrepBlock):
+  // every request reverse-engineers which block (Accumulation / Intensification
+  // / Realization-Peak / post-event Transition) the athlete is in and
+  // applies the appropriate volume / intensity / accessory-prune
+  // modulators. Idempotent ALTER.
+  try {
+    await db.execute(sql`
+      ALTER TABLE user_profiles
+        ADD COLUMN IF NOT EXISTS wedding_event_date text
+    `);
+    console.log("[migration] task #278: user_profiles.wedding_event_date column ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] task #278 wedding_event_date FAILED:", msg);
+  }
+
   // Task #279 — Postpartum lactation capture + DRA doming flag log.
   // Idempotent ALTER + CREATE; we avoid `npm run db:push` because it prompts
   // interactively on the existing biometrics table.
@@ -3035,6 +3052,78 @@ export async function registerRoutes(
       console.error("[progression/cycle-load] modulator failed:", (cycleErr as Error).message);
     }
 
+    // Task #278 — Wedding Prep peaking-mesocycle modulator. Runs after
+    // VBT auto-rescale and the cycle-phase nudge, but BEFORE the forced
+    // deload cap so an emergency cap always wins. Pure date math; the
+    // helper is recomputed per request, so a date change rebases the
+    // whole timeline automatically.
+    //   • Realization (peak window, ≤ 14d before event): leave the
+    //     prescribed weight untouched — intensity is preserved per spec —
+    //     but surface volumeMultiplier / pruneAccessories so the workout
+    //     UI can trim sets and skip accessory work without us having to
+    //     mutate the program rows.
+    //   • Transition (post-event): cap prescribed weight at 0.85× and
+    //     flip suggestedAction to 'deload' so the prescription card on
+    //     the workout screen reflects the recovery block.
+    let weddingPrepBlockOut: {
+      active: boolean;
+      block: "Accumulation" | "Intensification" | "Realization" | "Transition";
+      eventDate: string;
+      daysToEvent: number;
+      weeksToEvent: number;
+      isPeakWeek: boolean;
+      isPostEvent: boolean;
+      volumeMultiplier: number;
+      intensityMultiplier: number;
+      pruneAccessories: boolean;
+      blockSummary: string;
+    } | null = null;
+    try {
+      const profileForWedding = await storage.getUserProfile(userId);
+      if (profileForWedding?.pathway === "wedding" && profileForWedding.weddingEventDate) {
+        const { computeWeddingPrepBlock } = await import("@shared/wedding-prep");
+        const wp = computeWeddingPrepBlock({
+          eventDateISO: profileForWedding.weddingEventDate,
+          today: new Date(),
+        });
+        if (wp && (wp.block === "Realization" || wp.block === "Transition")) {
+          if (wp.block === "Transition") {
+            // Post-event recovery: cap working load and flip the action.
+            if (typeof suggestedWeight === "number" && suggestedWeight > 0) {
+              suggestedWeight = roundWeight(suggestedWeight * wp.intensityMultiplier);
+            }
+            if (rpeBasedSuggestedWeight != null) {
+              rpeBasedSuggestedWeight = roundWeight(rpeBasedSuggestedWeight * wp.intensityMultiplier);
+            }
+            suggestedAction = "deload";
+            progressionReason = wp.blockSummary;
+          } else {
+            // Realization peak: load held, only the volume + accessory
+            // signals propagate. Don't downgrade an existing increase
+            // verdict — the athlete should still try the prescribed top
+            // set; we only annotate the reason.
+            progressionReason = wp.blockSummary
+              + (progressionReason ? ` (${progressionReason})` : "");
+          }
+          weddingPrepBlockOut = {
+            active: true,
+            block: wp.block,
+            eventDate: profileForWedding.weddingEventDate,
+            daysToEvent: wp.daysToEvent,
+            weeksToEvent: wp.weeksToEvent,
+            isPeakWeek: wp.isPeakWeek,
+            isPostEvent: wp.isPostEvent,
+            volumeMultiplier: wp.volumeMultiplier,
+            intensityMultiplier: wp.intensityMultiplier,
+            pruneAccessories: wp.pruneAccessories,
+            blockSummary: wp.blockSummary,
+          };
+        }
+      }
+    } catch (wpErr) {
+      console.error("[progression/wedding-prep] modulator failed:", (wpErr as Error).message);
+    }
+
     // Task #280 — Apply the mandatory deload cap LAST, after both
     // rep-extrapolation and any VBT override have settled. Caps both the
     // primary suggestedWeight and the rpeBasedSuggestedWeight at 70% of
@@ -3079,7 +3168,37 @@ export async function registerRoutes(
       vbt: vbtBlock,
       forcedDeload: forcedDeloadBlock,
       cycleLoadAdjustment,
+      weddingPrepBlock: weddingPrepBlockOut,
     });
+  });
+
+  // Task #278 — Wedding Prep timeline. Returns the date-anchored
+  // peaking-mesocycle state for the current athlete. Returns null when the
+  // pathway isn't wedding or the event date hasn't been captured yet —
+  // the dashboard card only renders on a non-null payload. The helper is
+  // recomputed every call, so PATCH-ing /api/profile.weddingEventDate
+  // automatically rebases the whole timeline on the next read.
+  app.get("/api/wedding-prep/timeline", isAuthenticated, async (req: any, res) => {
+    const userId = getUserId(req);
+    try {
+      const profile = await storage.getUserProfile(userId);
+      if (!profile || profile.pathway !== "wedding" || !profile.weddingEventDate) {
+        return res.json(null);
+      }
+      const { computeWeddingPrepBlock } = await import("@shared/wedding-prep");
+      const wp = computeWeddingPrepBlock({
+        eventDateISO: profile.weddingEventDate,
+        today: new Date(),
+      });
+      if (!wp) return res.json(null);
+      res.json({
+        eventDate: profile.weddingEventDate,
+        ...wp,
+      });
+    } catch (err) {
+      console.error("[wedding-prep/timeline] failed:", (err as Error).message);
+      res.status(500).json({ message: "Failed to compute wedding-prep timeline" });
+    }
   });
 
   app.get("/api/body-composition", isAuthenticated, async (req, res) => {

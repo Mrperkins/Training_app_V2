@@ -46,6 +46,8 @@ interface UserProfile {
   // Task #279 — Postpartum capture (only set when pathway === "postpartum").
   isBreastfeeding: boolean | null;
   postpartumStartDate: string | null;
+  // Task #278 — Wedding Prep anchor date (YYYY-MM-DD).
+  weddingEventDate: string | null;
 }
 
 interface MacroResult {
@@ -161,6 +163,12 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
   );
   const [postpartumStartDate, setPostpartumStartDate] = useState<string>(
     existingProfile?.postpartumStartDate ?? "",
+  );
+  // Task #278 — Wedding Prep anchor date capture (YYYY-MM-DD). Only sent
+  // when the wedding pathway is selected; otherwise nulled out so a
+  // pathway switch clears stale anchors instead of leaving them behind.
+  const [weddingEventDate, setWeddingEventDate] = useState<string>(
+    existingProfile?.weddingEventDate ?? "",
   );
 
   // Enhanced goal state
@@ -287,6 +295,17 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
       });
       return;
     }
+    // Task #278 — Without an event date the Wedding Prep peaking calendar
+    // has nothing to reverse-engineer from; force the field rather than
+    // letting the athlete onboard onto a labelled-only pathway.
+    if (pathway === "wedding" && !weddingEventDate) {
+      toast({
+        title: "Add your event date",
+        description: "We reverse-engineer your peaking block from this date — Wedding Prep needs it to schedule the final 1–2 weeks correctly.",
+        variant: "destructive",
+      });
+      return;
+    }
     const wt = parseFloat(weight);
     const bf = bodyFat ? parseFloat(bodyFat) : undefined;
     const leanMass = (wt && bf) ? +(wt * (1 - bf / 100)).toFixed(1) : undefined;
@@ -329,6 +348,12 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
       isBreastfeeding: pathway === "postpartum" ? isBreastfeeding : null,
       postpartumStartDate: pathway === "postpartum" && postpartumStartDate
         ? postpartumStartDate
+        : null,
+      // Task #278 — Only forward the event date when the wedding pathway is
+      // active; switching pathways nulls it so we never apply a stale peak
+      // window to non-Wedding athletes.
+      weddingEventDate: pathway === "wedding" && weddingEventDate
+        ? weddingEventDate
         : null,
     });
   };
@@ -521,6 +546,39 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
             value={goalSliders}
             onChange={setGoalSliders}
           />
+          {pathway === "wedding" && (
+            <div
+              className="space-y-3"
+              style={{
+                background: C.ink2,
+                border: `1px solid ${C.seam}`,
+                borderLeft: `2px solid ${PATHWAYS.wedding.color}`,
+                padding: 16,
+              }}
+              data-testid="card-wedding-onboarding"
+            >
+              <VLabel>Your Event Date</VLabel>
+              <p className="text-xs text-muted-foreground">
+                We reverse-engineer your training calendar from this date — the
+                final 1–2 weeks switch to a peaking block automatically so you
+                arrive feeling sharp instead of fatigued.
+              </p>
+              <div className="space-y-2">
+                <label className="text-xs font-medium" htmlFor="input-wedding-event-date">
+                  Event date
+                </label>
+                <input
+                  id="input-wedding-event-date"
+                  type="date"
+                  value={weddingEventDate}
+                  onChange={(e) => setWeddingEventDate(e.target.value)}
+                  min={new Date().toISOString().slice(0, 10)}
+                  className="w-full bg-background border border-border rounded px-3 py-2 text-sm"
+                  data-testid="input-wedding-event-date"
+                />
+              </div>
+            </div>
+          )}
           {pathway === "postpartum" && (
             <div
               className="space-y-3"

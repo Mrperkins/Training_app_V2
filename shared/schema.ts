@@ -394,6 +394,13 @@ export const userProfiles = pgTable("user_profiles", {
   // coach suggestion. Cleared automatically once the timestamp passes (no
   // scheduler cleanup needed; the read path checks `now()`).
   forcedDeloadUntil: timestamp("forced_deload_until"),
+  // Task #278 — Wedding Prep pathway anchor date (YYYY-MM-DD). Drives the
+  // peaking-mesocycle calendar in shared/wedding-prep.ts: every request
+  // recomputes which block the athlete is in (Accumulation / Intensification
+  // / Realization-Peak / post-event Transition) so changing the date
+  // automatically rebases the whole timeline. Null on every non-Wedding
+  // pathway and on Wedding athletes who haven't yet entered their date.
+  weddingEventDate: text("wedding_event_date"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });

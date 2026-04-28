@@ -189,6 +189,34 @@ export async function evaluateClient(coachUserId: string, clientUserId: string):
     }
   }
 
+  // Task #278 — Resolve the wedding-prep peaking block ONCE per client
+  // (outside the per-exercise loop). evaluateClient runs against many
+  // exercises per pass, so doing this lookup per-iteration would be
+  // straight N+1 against `user_profiles`. The block is a pure date
+  // function, so a single resolution at the top of the pass is correct.
+  let weddingBlockOnce: { volumeMultiplier: number; intensityMultiplier: number; daysToEvent: number; blockSummary: string; block: "Realization" | "Transition" } | null = null;
+  try {
+    const clientProfile = await storage.getUserProfile(clientUserId);
+    if (clientProfile?.pathway === "wedding" && clientProfile.weddingEventDate) {
+      const { computeWeddingPrepBlock } = await import("@shared/wedding-prep");
+      const wp = computeWeddingPrepBlock({
+        eventDateISO: clientProfile.weddingEventDate,
+        today: new Date(),
+      });
+      if (wp && (wp.block === "Realization" || wp.block === "Transition")) {
+        weddingBlockOnce = {
+          volumeMultiplier: wp.volumeMultiplier,
+          intensityMultiplier: wp.intensityMultiplier,
+          daysToEvent: wp.daysToEvent,
+          blockSummary: wp.blockSummary,
+          block: wp.block,
+        };
+      }
+    }
+  } catch (wpErr) {
+    console.error(`[progression/wedding-prep] resolve failed for ${clientUserId}:`, (wpErr as Error).message);
+  }
+
   let emitted = 0;
   for (const [exerciseId, { programExerciseId, setsByWorkout }] of Array.from(byExercise.entries())) {
     if (setsByWorkout.size < MIN_SESSIONS_REQUIRED) continue;
@@ -216,6 +244,34 @@ export async function evaluateClient(coachUserId: string, clientUserId: string):
     const aggs = aggregateSessions(setsByWorkout, completedAtByLog, targetReps);
     const decision = decide(aggs, targetReps, targetSets, UPPER_BODY_GROUPS.has(exercise.muscleGroup.toLowerCase()), repFloor);
     if (!decision) continue;
+
+    // Task #278 — Wedding Prep override. The per-client block was
+    // resolved once before the loop (`weddingBlockOnce`) so this branch
+    // is just an arithmetic override with no extra storage hits.
+    //   • Realization (≤ 14 days before event): cut sets by 40–50%,
+    //     hold the load — intensity is preserved per spec.
+    //   • Transition (post-event): drop sets to ~60% and load to 85%
+    //     so the athlete decompresses cleanly.
+    if (weddingBlockOnce) {
+      const wp = weddingBlockOnce;
+      const cutSets = Math.max(2, Math.round(targetSets * wp.volumeMultiplier));
+      if (wp.block === "Realization") {
+        decision.type = "maintain";
+        decision.proposedSets = cutSets;
+        decision.proposedWeight = aggs[0]?.topWeight ?? decision.proposedWeight;
+        decision.reasoning = `Peak week (${wp.daysToEvent}d to event) — volume cut to ${cutSets} sets, load held. ${wp.blockSummary}`;
+        decision.confidence = Math.max(decision.confidence, 80);
+      } else {
+        const baseLoad = aggs[0]?.topWeight ?? decision.proposedWeight ?? 0;
+        decision.type = "maintain";
+        decision.proposedSets = cutSets;
+        decision.proposedWeight = baseLoad
+          ? Math.round(baseLoad * wp.intensityMultiplier * 2) / 2
+          : decision.proposedWeight;
+        decision.reasoning = `Post-event recovery — sets at ${cutSets}, load at ${Math.round(wp.intensityMultiplier * 100)}% of recent top. ${wp.blockSummary}`;
+        decision.confidence = Math.max(decision.confidence, 80);
+      }
+    }
     // "maintain" decisions are persisted as informational suggestions (the
     // coach can still see "no change recommended" entries); they carry the
     // proposed values equal to current targets.

@@ -80,6 +80,23 @@ type AclGateResp = {
   tests: Array<{ id: number; lsiPercent: number | null; hqRatioPercent: number | null; recordedAt: string }>;
 };
 type Biometric = { recordedDate: string; hrvMs: number | null; sleepHours: number | null };
+// Task #278 — Wedding Prep date-anchored peaking timeline. Returned by
+// GET /api/wedding-prep/timeline; null whenever the athlete isn't on the
+// Wedding pathway or hasn't entered an event date.
+type WeddingPrepTimelineResp = {
+  eventDate: string;
+  block: "Accumulation" | "Intensification" | "Realization" | "Transition";
+  daysToEvent: number;
+  weeksToEvent: number;
+  isPeakWeek: boolean;
+  isPostEvent: boolean;
+  needsReonboard: boolean;
+  volumeMultiplier: number;
+  intensityMultiplier: number;
+  pruneAccessories: boolean;
+  blockSummary: string;
+  nextWeekChange: string;
+} | null;
 
 const todayISO = () => new Date().toISOString().slice(0, 10);
 
@@ -158,6 +175,12 @@ export default function Dashboard() {
   // reason in the dashboard pathway band so athletes see what their pathway
   // changed about today's session at a glance.
   const { data: todayCheckIn } = useQuery<CheckInTodayResp>({ queryKey: ["/api/check-in/today"] });
+  // Task #278 — Wedding Prep timeline. Self-gating: server returns null
+  // for any athlete not on the wedding pathway or without an event date,
+  // so the countdown card renders only when wp is non-null.
+  const weddingPrepQ = useQuery<WeddingPrepTimelineResp>({
+    queryKey: ["/api/wedding-prep/timeline"],
+  });
 
   // ── Task #277 — Rehab pathway: 24-h pain rule + ACL gate ────────
   // These two queries power the rehab cards (pain prompt, next-session
@@ -1003,6 +1026,103 @@ export default function Dashboard() {
               >
                 Details
               </Link>
+            </div>
+          );
+        })()}
+
+        {/* ─── WEDDING PREP COUNTDOWN (Task #278) ──────────────── */}
+        {(() => {
+          const wp = weddingPrepQ.data;
+          if (!wp) return null;
+          const def = PATHWAYS.wedding;
+          const days = wp.daysToEvent;
+          const headline = wp.isPostEvent
+            ? (days === 0
+                ? "Today is your day."
+                : `${Math.abs(days)} day${Math.abs(days) === 1 ? "" : "s"} since your day`)
+            : (days === 0
+                ? "Today is your day."
+                : `${days} day${days === 1 ? "" : "s"} to your day`);
+          const subline = wp.isPostEvent
+            ? (wp.needsReonboard
+                ? "Pick a new pathway to resume progression."
+                : "Recovery block — light volume, regression-friendly.")
+            : `${wp.weeksToEvent} week${wp.weeksToEvent === 1 ? "" : "s"} out · ${wp.block}`;
+          return (
+            <div
+              data-testid="card-wedding-countdown"
+              style={{
+                margin: "12px 20px 0",
+                background: "rgba(0,0,0,.55)",
+                border: `1px solid ${V.border}`,
+                borderLeft: `2px solid ${def.color}`,
+                borderRadius: 12,
+                padding: "12px 14px",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+                <span
+                  data-testid="text-wedding-countdown-days"
+                  style={{
+                    fontFamily: V.display,
+                    fontSize: 18,
+                    color: def.color,
+                    letterSpacing: 0.5,
+                  }}
+                >
+                  {headline}
+                </span>
+                <span
+                  data-testid="text-wedding-block-label"
+                  style={{
+                    marginLeft: "auto",
+                    background: `${def.color}1f`,
+                    color: def.color,
+                    borderRadius: 4,
+                    padding: "2px 6px",
+                    fontSize: 9,
+                    fontWeight: 800,
+                    letterSpacing: 1,
+                    textTransform: "uppercase",
+                  }}
+                >
+                  {wp.isPeakWeek ? "PEAK" : wp.block}
+                </span>
+              </div>
+              <div
+                data-testid="text-wedding-block-summary"
+                style={{
+                  color: V.muted,
+                  fontSize: 11.5,
+                  lineHeight: 1.4,
+                  marginTop: 4,
+                }}
+              >
+                {subline}
+              </div>
+              <div
+                data-testid="text-wedding-block-detail"
+                style={{
+                  color: "#bbb",
+                  fontSize: 11,
+                  lineHeight: 1.4,
+                  marginTop: 6,
+                }}
+              >
+                {wp.blockSummary}
+              </div>
+              <div
+                data-testid="text-wedding-next-week"
+                style={{
+                  color: V.muted,
+                  fontSize: 10.5,
+                  lineHeight: 1.4,
+                  marginTop: 6,
+                  fontStyle: "italic",
+                }}
+              >
+                Next week: {wp.nextWeekChange}
+              </div>
             </div>
           );
         })()}
