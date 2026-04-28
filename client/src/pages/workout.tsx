@@ -23,6 +23,7 @@ interface TodayCheckInResponse {
 }
 
 import { getMuscleGroupImageUrl } from "@shared/muscle-groups";
+import { AutoregPanel } from "@/components/workout/autoreg-panel";
 
 interface SetEntry {
   setNumber: number;
@@ -1805,6 +1806,26 @@ export default function Workout() {
                   if (voiceCoachRef.current) speak("Rest complete");
                 }}
                 onSkip={() => setShowRestTimer(false)}
+              />
+            </div>
+          )}
+
+          {/* Task #267 — APRE / VBT autoregulation panel for opt-in exercises.
+               Keyed on currentPE.id so navigating between APRE exercises
+               remounts the panel and clears its dedupe refs. */}
+          {currentPE && currentPE.progressionMode && currentPE.progressionMode !== "rpe" && (
+            <div className="px-4 mt-2">
+              <AutoregPanel
+                key={`autoreg-${currentPE.id}`}
+                programExercise={currentPE}
+                completedSets={(sets[currentPE.id] || []).map((s) => ({
+                  setNumber: s.setNumber,
+                  weight: parseFloat(s.weight) || 0,
+                  reps: parseInt(s.reps) || 0,
+                  completed: s.completed,
+                }))}
+                activeWeightLb={parseFloat((sets[currentPE.id] || [])[currentSets.findIndex((x) => !x.completed)]?.weight || "0") || 0}
+                workoutLogId={workoutLogId}
               />
             </div>
           )}

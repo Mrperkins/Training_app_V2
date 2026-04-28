@@ -312,6 +312,70 @@ export async function registerRoutes(
     console.error("[migration] user_profiles.nutrition_engine_v2 FAILED:", msg);
   }
 
+  // Task #267: APRE + VBT autoregulation. Adds opt-in per-exercise mode
+  // and the velocity sample / load-velocity-profile stores. Idempotent.
+  try {
+    await db.execute(sql`
+      ALTER TABLE program_exercises
+        ADD COLUMN IF NOT EXISTS progression_mode text,
+        ADD COLUMN IF NOT EXISTS vbt_mvt_mps real,
+        ADD COLUMN IF NOT EXISTS vbt_target_velocity_mps real
+    `);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS velocity_samples (
+        id serial PRIMARY KEY,
+        user_id text NOT NULL,
+        exercise_id integer NOT NULL REFERENCES exercises(id),
+        program_exercise_id integer,
+        workout_log_id integer,
+        set_log_id integer,
+        set_number integer,
+        rep_number integer,
+        weight_lb real NOT NULL,
+        velocity_mps real NOT NULL,
+        recorded_at timestamp DEFAULT now()
+      )
+    `);
+    await db.execute(sql`
+      CREATE INDEX IF NOT EXISTS velocity_samples_user_exercise_idx
+        ON velocity_samples (user_id, exercise_id, recorded_at DESC)
+    `);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS load_velocity_profiles (
+        id serial PRIMARY KEY,
+        user_id text NOT NULL,
+        exercise_id integer NOT NULL REFERENCES exercises(id),
+        slope real NOT NULL,
+        intercept real NOT NULL,
+        r_squared real NOT NULL,
+        mvt_mps real NOT NULL,
+        e1rm_lb real NOT NULL,
+        baseline_velocity_mps real,
+        baseline_weight_lb real,
+        sample_count integer NOT NULL,
+        last_computed_at timestamp DEFAULT now(),
+        CONSTRAINT load_velocity_profile_unique UNIQUE (user_id, exercise_id)
+      )
+    `);
+    console.log("[migration] APRE/VBT (task #267): columns + tables ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] APRE/VBT FAILED:", msg);
+  }
+
+  // Defensive boot ensure for the user_profiles.acl_protocol column
+  // (Task #277). Some database snapshots predate that column and any
+  // SELECT against userProfiles will fail at boot inside getUserProfile.
+  try {
+    await db.execute(sql`
+      ALTER TABLE user_profiles
+        ADD COLUMN IF NOT EXISTS acl_protocol boolean NOT NULL DEFAULT false
+    `);
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] user_profiles.acl_protocol ensure FAILED:", msg);
+  }
+
   if (process.env.NODE_ENV === "development") {
     await authStorage.upsertUser({ id: DEV_USER_ID, email: DEV_USER.email, firstName: DEV_USER.firstName, lastName: DEV_USER.lastName, profileImageUrl: null });
     const existingProfile = await storage.getUserProfile(DEV_USER_ID);
@@ -1903,6 +1967,362 @@ export async function registerRoutes(
       });
       if (!updated) return res.status(404).json({ message: "Not found" });
       res.json(updated);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // ── Task #267 — APRE / VBT routes ───────────────────────────────────────
+
+  // Coach: opt an exercise into a non-RPE progression mode. Default mode
+  // is RPE (the column is null) — passing mode="rpe" or null clears it.
+  const setProgressionModeSchema = z.object({
+    mode: z.enum(["rpe", "apre-3", "apre-6", "apre-10", "vbt"]).nullable(),
+    vbtMvtMps: z.number().positive().nullable().optional(),
+    vbtTargetVelocityMps: z.number().positive().nullable().optional(),
+  });
+  app.patch("/api/coach/program-exercises/:id/progression-mode", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const profile = await storage.getUserProfile(coachId);
+      if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const id = parseInt(req.params.id, 10);
+      if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
+      const parsed = setProgressionModeSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+
+      // Ownership/authorization: prevent IDOR. The coach may only mutate a
+      // program exercise that belongs to a program currently assigned to one
+      // of their active clients. We walk programExercise → programWorkout →
+      // program, then check userPrograms ∩ coachClients(coach).
+      const pe = await storage.getProgramExercise(id);
+      if (!pe) return res.status(404).json({ message: "Program exercise not found" });
+      const workout = await storage.getProgramWorkout(pe.programWorkoutId);
+      if (!workout) return res.status(404).json({ message: "Program workout not found" });
+      const programOwnerIds = await storage.getActiveUserIdsForProgram(workout.programId);
+      const myClients = await storage.getCoachClients(coachId);
+      const myClientIds = new Set(myClients.map((c) => c.clientUserId));
+      const isOwnedByMyClient = programOwnerIds.some((uid) => myClientIds.has(uid));
+      if (!isOwnedByMyClient) {
+        return res.status(403).json({ message: "Program is not assigned to one of your active clients" });
+      }
+
+      const mode = parsed.data.mode === "rpe" ? null : parsed.data.mode;
+      const updated = await storage.setProgramExerciseProgressionMode(id, mode, {
+        mvtMps: parsed.data.vbtMvtMps ?? null,
+        targetVelocityMps: parsed.data.vbtTargetVelocityMps ?? null,
+      });
+      if (!updated) return res.status(404).json({ message: "Program exercise not found" });
+      res.json(updated);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Athlete (during workout): submit anchor-set reps under an APRE protocol
+  // and receive the recommended Set-4 weight + a queued coach suggestion
+  // for next session's working weight.
+  const apreAnchorSchema = z.object({
+    programExerciseId: z.number().int(),
+    anchorReps: z.number().int().min(0).max(50),
+    currentWeightLb: z.number().positive(),
+    workoutLogId: z.number().int().nullable().optional(),
+  });
+  // Helper: verify the calling user actually has this program assigned
+  // (prevents an athlete from poking at another user's APRE/VBT data via
+  // a guessed programExerciseId). Returns the loaded PE on success or
+  // null when access is denied / the row doesn't exist.
+  async function loadProgramExerciseForUser(userId: string, programExerciseId: number) {
+    const pe = await storage.getProgramExercise(programExerciseId);
+    if (!pe) return null;
+    const workout = await storage.getProgramWorkout(pe.programWorkoutId);
+    if (!workout) return null;
+    const owners = await storage.getActiveUserIdsForProgram(workout.programId);
+    if (!owners.includes(userId)) return null;
+    return pe;
+  }
+
+  app.post("/api/workout/apre/anchor", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const parsed = apreAnchorSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      const { programExerciseId, anchorReps, currentWeightLb } = parsed.data;
+      const pe = await loadProgramExerciseForUser(userId, programExerciseId);
+      if (!pe) return res.status(404).json({ message: "Program exercise not found" });
+      const mode = pe.progressionMode;
+      if (mode !== "apre-3" && mode !== "apre-6" && mode !== "apre-10") {
+        return res.status(400).json({ message: `Exercise is not in APRE mode (mode=${mode ?? "rpe"})` });
+      }
+      const exercise = await storage.getExercise(pe.exerciseId);
+      if (!exercise) return res.status(404).json({ message: "Exercise not found" });
+      const isUpper = ["chest", "back", "shoulders", "arms", "biceps", "triceps"].includes(
+        (exercise.muscleGroup || "").toLowerCase(),
+      );
+      const { apreAdjustment } = await import("./algorithms");
+      const set4 = apreAdjustment(mode, anchorReps, currentWeightLb, isUpper);
+      // For the next-session recommendation we extrapolate one bucket at the
+      // anchor reps too — the actual next-week load is finalized after Set 4
+      // (a separate /apre/next-week call submits Set-4 reps). Here we just
+      // queue a "tentative" coach approval based on Set-3 alone so the
+      // approvals queue surfaces APRE activity in real time.
+      const coach = await storage.getCoachForClient(userId);
+      let suggestion = null;
+      if (coach && set4.deltaLb !== 0) {
+        const existing = await storage.findOpenSuggestion(coach.coachUserId, userId, programExerciseId, pe.exerciseId);
+        if (!existing) {
+          suggestion = await storage.createProgressionSuggestion({
+            coachUserId: coach.coachUserId,
+            clientUserId: userId,
+            programExerciseId,
+            exerciseId: pe.exerciseId,
+            liftLabel: exercise.name,
+            suggestionType: `apre_set4_${mode}`,
+            currentWeight: currentWeightLb,
+            currentReps: anchorReps,
+            currentSets: pe.sets,
+            proposedWeight: set4.proposedWeightLb,
+            proposedReps: pe.reps ? parseInt(pe.reps, 10) || null : null,
+            proposedSets: pe.sets,
+            confidence: 85,
+            reasoning: `APRE ${mode.toUpperCase()} anchor set (${anchorReps} reps): ${set4.reasoning}`,
+            status: "pending",
+          });
+        }
+      }
+      res.json({ set4, suggestionId: suggestion?.id ?? null });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Athlete: submit Set-4 (post-anchor) reps to derive next session's
+  // working weight under the same APRE matrix. The matrix is symmetric —
+  // we just re-run apreAdjustment with the actual Set-4 reps and the
+  // weight that was used on Set 4. Any open APRE suggestion for this
+  // (client, exercise) is replaced with the firmer next-week recommendation
+  // so the coach approves a single canonical proposal.
+  const apreNextWeekSchema = z.object({
+    programExerciseId: z.number().int(),
+    set4Reps: z.number().int().min(0).max(50),
+    currentWeightLb: z.number().positive(),
+    workoutLogId: z.number().int().nullable().optional(),
+  });
+  app.post("/api/workout/apre/next-week", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const parsed = apreNextWeekSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      const { programExerciseId, set4Reps, currentWeightLb } = parsed.data;
+      const pe = await loadProgramExerciseForUser(userId, programExerciseId);
+      if (!pe) return res.status(404).json({ message: "Program exercise not found" });
+      const mode = pe.progressionMode;
+      if (mode !== "apre-3" && mode !== "apre-6" && mode !== "apre-10") {
+        return res.status(400).json({ message: `Exercise is not in APRE mode (mode=${mode ?? "rpe"})` });
+      }
+      const exercise = await storage.getExercise(pe.exerciseId);
+      if (!exercise) return res.status(404).json({ message: "Exercise not found" });
+      const isUpper = ["chest", "back", "shoulders", "arms", "biceps", "triceps"].includes(
+        (exercise.muscleGroup || "").toLowerCase(),
+      );
+      const { apreAdjustment } = await import("./algorithms");
+      const nextWeek = apreAdjustment(mode, set4Reps, currentWeightLb, isUpper);
+
+      const coach = await storage.getCoachForClient(userId);
+      let suggestion = null;
+      if (coach) {
+        // Replace any open APRE-anchor suggestion with the firmer Set-4-based
+        // next-week proposal — the coach should only see one open APRE row
+        // per (client, exercise). We dedupe by reusing the open-suggestion
+        // unique index: if one already exists, dismiss it first.
+        const existing = await storage.findOpenSuggestion(coach.coachUserId, userId, programExerciseId, pe.exerciseId);
+        if (existing && existing.suggestionType.startsWith("apre_set4_")) {
+          await storage.updateProgressionSuggestion(existing.id, coach.coachUserId, {
+            status: "dismissed",
+            dismissedAt: new Date(),
+          });
+        }
+        const stillOpen = await storage.findOpenSuggestion(coach.coachUserId, userId, programExerciseId, pe.exerciseId);
+        if (!stillOpen) {
+          suggestion = await storage.createProgressionSuggestion({
+            coachUserId: coach.coachUserId,
+            clientUserId: userId,
+            programExerciseId,
+            exerciseId: pe.exerciseId,
+            liftLabel: exercise.name,
+            suggestionType: `apre_nextweek_${mode}`,
+            currentWeight: currentWeightLb,
+            currentReps: set4Reps,
+            currentSets: pe.sets,
+            proposedWeight: nextWeek.proposedWeightLb,
+            proposedReps: pe.reps ? parseInt(pe.reps, 10) || null : null,
+            proposedSets: pe.sets,
+            confidence: 90,
+            reasoning: `APRE ${mode.toUpperCase()} next session — Set 4 produced ${set4Reps} reps: ${nextWeek.reasoning}`,
+            status: "pending",
+          });
+        }
+      }
+      res.json({ nextWeek, suggestionId: suggestion?.id ?? null });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Athlete: submit a single rep velocity sample for a VBT-opted exercise.
+  // We persist the sample, refit the LVP, run the velocity-drop check
+  // against the rolling baseline, and return both for the workout player.
+  const velocitySampleSchema = z.object({
+    programExerciseId: z.number().int(),
+    weightLb: z.number().positive(),
+    velocityMps: z.number().positive().max(3.0),
+    setNumber: z.number().int().nullable().optional(),
+    repNumber: z.number().int().nullable().optional(),
+    workoutLogId: z.number().int().nullable().optional(),
+    setLogId: z.number().int().nullable().optional(),
+  });
+  app.post("/api/workout/vbt/sample", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const parsed = velocitySampleSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      const { programExerciseId, weightLb, velocityMps } = parsed.data;
+      const pe = await loadProgramExerciseForUser(userId, programExerciseId);
+      if (!pe) return res.status(404).json({ message: "Program exercise not found" });
+      if (pe.progressionMode !== "vbt") {
+        return res.status(400).json({ message: `Exercise is not in VBT mode (mode=${pe.progressionMode ?? "rpe"})` });
+      }
+      const exercise = await storage.getExercise(pe.exerciseId);
+      if (!exercise) return res.status(404).json({ message: "Exercise not found" });
+
+      const sample = await storage.createVelocitySample({
+        userId,
+        exerciseId: pe.exerciseId,
+        programExerciseId,
+        workoutLogId: parsed.data.workoutLogId ?? null,
+        setLogId: parsed.data.setLogId ?? null,
+        setNumber: parsed.data.setNumber ?? null,
+        repNumber: parsed.data.repNumber ?? null,
+        weightLb,
+        velocityMps,
+      });
+
+      // Refit LVP using all samples for this user × exercise.
+      const recent = await storage.getRecentVelocitySamples(userId, pe.exerciseId, 500);
+      const { vbtLoadVelocityProfile, vbtVelocityDropCheck } = await import("./algorithms");
+      const lvp = vbtLoadVelocityProfile(
+        recent.map(s => ({ weightLb: s.weightLb, velocityMps: s.velocityMps })),
+        pe.vbtMvtMps,
+      );
+
+      // Velocity-drop check: prefer coach-set baseline, otherwise use the
+      // 7-day rolling mean velocity at this exact load (±2.5 lb).
+      const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+      const sameLoad = recent.filter(s =>
+        Math.abs(s.weightLb - weightLb) <= 2.5 &&
+        s.id !== sample.id &&
+        (!s.recordedAt || new Date(s.recordedAt).getTime() >= sevenDaysAgo)
+      );
+      const baselineMps = pe.vbtTargetVelocityMps && pe.vbtTargetVelocityMps > 0
+        ? pe.vbtTargetVelocityMps
+        : (sameLoad.length >= 2
+            ? sameLoad.reduce((s, v) => s + v.velocityMps, 0) / sameLoad.length
+            : 0);
+      const drop = baselineMps > 0
+        ? vbtVelocityDropCheck(velocityMps, baselineMps)
+        : null;
+
+      // Persist the LVP cache row.
+      let lvpRow = null;
+      if (lvp) {
+        lvpRow = await storage.upsertLoadVelocityProfile({
+          userId,
+          exerciseId: pe.exerciseId,
+          slope: lvp.slope,
+          intercept: lvp.intercept,
+          rSquared: lvp.rSquared,
+          mvtMps: lvp.mvtMps,
+          e1RmLb: lvp.e1RmLb,
+          baselineVelocityMps: baselineMps > 0 ? Math.round(baselineMps * 1000) / 1000 : null,
+          baselineWeightLb: baselineMps > 0 ? weightLb : null,
+          sampleCount: lvp.sampleCount,
+        });
+      }
+
+      // Coach surfaces:
+      //   • drop ≥ 15% (stop)  → queue a truncate-volume progression
+      //     suggestion (program-mutating, requires coach approval).
+      //   • drop ≥ 10% (watch) → fire a non-mutating coach alert so the
+      //     coach knows fatigue is creeping but no auto-suggestion lands
+      //     in the approvals queue. Watch alerts don't gate the workout.
+      // One open progression suggestion at a time per (client, exercise) —
+      // we reuse findOpenSuggestion to dedupe progression rows.
+      const coach = await storage.getCoachForClient(userId);
+      let suggestion = null;
+      if (coach && drop && drop.level === "stop") {
+        const existing = await storage.findOpenSuggestion(coach.coachUserId, userId, programExerciseId, pe.exerciseId);
+        if (!existing) {
+          suggestion = await storage.createProgressionSuggestion({
+            coachUserId: coach.coachUserId,
+            clientUserId: userId,
+            programExerciseId,
+            exerciseId: pe.exerciseId,
+            liftLabel: exercise.name,
+            suggestionType: "vbt_fatigue",
+            currentWeight: weightLb,
+            currentReps: pe.reps ? parseInt(pe.reps, 10) || null : null,
+            currentSets: pe.sets,
+            proposedWeight: weightLb,
+            proposedReps: pe.reps ? parseInt(pe.reps, 10) || null : null,
+            proposedSets: Math.max(1, pe.sets - 1),
+            confidence: 90,
+            reasoning: `VBT fatigue (${drop.dropPct.toFixed(1)}% drop vs baseline ${baselineMps.toFixed(2)} m/s): ${drop.recommendation}`,
+            status: "pending",
+          });
+        }
+      } else if (coach && drop && drop.level === "watch") {
+        await storage.createCoachAlert({
+          coachUserId: coach.coachUserId,
+          clientUserId: userId,
+          type: "vbt_watch",
+          severity: "warn",
+          workoutLogId: parsed.data.workoutLogId ?? null,
+          payload: {
+            exerciseId: pe.exerciseId,
+            programExerciseId,
+            weightLb,
+            velocityMps,
+            baselineMps: Math.round(baselineMps * 1000) / 1000,
+            dropPct: Math.round(drop.dropPct * 10) / 10,
+          },
+          message: `${exercise.name}: ${drop.dropPct.toFixed(1)}% velocity drop vs baseline (watch band).`,
+          suggestedAction: drop.recommendation,
+        });
+      }
+
+      res.json({
+        sample,
+        lvp: lvpRow,
+        lvpFit: lvp,
+        baselineMps: baselineMps > 0 ? Math.round(baselineMps * 1000) / 1000 : null,
+        drop,
+        suggestionId: suggestion?.id ?? null,
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Read-only: latest LVP for a user × exercise (used by workout UI to
+  // surface the current e1RM and baseline before any reps are logged).
+  app.get("/api/workout/vbt/lvp/:exerciseId", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const exerciseId = parseInt(req.params.exerciseId, 10);
+      if (!Number.isFinite(exerciseId)) return res.status(400).json({ message: "Invalid exerciseId" });
+      const lvp = await storage.getLoadVelocityProfile(userId, exerciseId);
+      const recent = await storage.getRecentVelocitySamples(userId, exerciseId, 50);
+      res.json({ lvp: lvp ?? null, recentSamples: recent });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }
@@ -5616,6 +6036,10 @@ Use evidence-based exercise selection. Include compound movements first, then is
         restTime: z.string().nullable().optional(),
         orderIndex: z.number().int().default(0),
         notes: z.string().nullable().optional(),
+        // Task #267 — opt-in autoregulation per exercise.
+        progressionMode: z.enum(["rpe", "apre-3", "apre-6", "apre-10", "vbt"]).nullable().optional(),
+        vbtMvtMps: z.number().positive().nullable().optional(),
+        vbtTargetVelocityMps: z.number().positive().nullable().optional(),
       })).optional().default([]),
     })).min(1),
   });
@@ -5689,6 +6113,10 @@ Use evidence-based exercise selection. Include compound movements first, then is
             restTime: ex.restTime ?? null,
             notes: ex.notes ?? null,
             supersetGroup: null,
+            // Task #267 — persist autoregulation opt-in. "rpe" / null → default engine.
+            progressionMode: ex.progressionMode && ex.progressionMode !== "rpe" ? ex.progressionMode : null,
+            vbtMvtMps: ex.progressionMode === "vbt" ? (ex.vbtMvtMps ?? null) : null,
+            vbtTargetVelocityMps: ex.progressionMode === "vbt" ? (ex.vbtTargetVelocityMps ?? null) : null,
           });
         }
       }

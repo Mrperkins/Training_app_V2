@@ -61,6 +61,29 @@ export const programExercises = pgTable("program_exercises", {
   restTime: text("rest_time"),
   notes: text("notes"),
   supersetGroup: integer("superset_group"),
+  // Task #267 — Per-exercise opt-in autoregulation mode (Coach choice).
+  //   • null / "rpe"  → existing RPE + double-progression engine (default).
+  //   • "apre-3"      → APRE 3RM strength protocol.
+  //   • "apre-6"      → APRE 6RM strength/hypertrophy hybrid.
+  //   • "apre-10"     → APRE 10RM hypertrophy protocol.
+  //   • "vbt"         → Velocity-Based Training: per-rep mean concentric
+  //                      velocity is captured, an LVP is fit, and a rolling
+  //                      baseline-vs-current drop check fires "junk volume"
+  //                      flags during the session.
+  // Recommendations from APRE/VBT still flow through the coach approvals
+  // queue exactly like RPE suggestions; nothing auto-applies to next week.
+  progressionMode: text("progression_mode"),
+  // Minimum Velocity Threshold (m/s) for VBT — the bar speed at a true 1RM
+  // for this lift. Used as the x-intercept extrapolation when computing
+  // e1RM from the LVP. Coach-entered; defaults vary by lift (≈0.15 squat,
+  // ≈0.17 bench, ≈0.10 deadlift) — the engine falls back to 0.15 m/s when
+  // null so VBT works out of the box.
+  vbtMvtMps: real("vbt_mvt_mps"),
+  // Optional baseline mean concentric velocity at the prescribed working
+  // load. When set, the per-rep velocity-drop check compares against this
+  // value; when null, the engine uses the rolling 7-day mean from the
+  // velocity_samples table.
+  vbtTargetVelocityMps: real("vbt_target_velocity_mps"),
 });
 
 export const userPrograms = pgTable("user_programs", {
@@ -844,6 +867,53 @@ export const insertClientProgramTargetSchema = createInsertSchema(clientProgramT
 });
 export type ClientProgramTarget = typeof clientProgramTargets.$inferSelect;
 export type InsertClientProgramTarget = z.infer<typeof insertClientProgramTargetSchema>;
+
+// ── Task #267 — Velocity-Based Training data ────────────────────────────────
+// Per-rep manually-entered mean concentric velocity samples, used to fit
+// the per-user-per-exercise Load-Velocity Profile and to detect acute
+// neuromuscular fatigue (mean velocity dropping >10–15% vs baseline at the
+// same load). One row per rep on a VBT-opted set.
+export const velocitySamples = pgTable("velocity_samples", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  exerciseId: integer("exercise_id").notNull().references(() => exercises.id),
+  programExerciseId: integer("program_exercise_id"),
+  workoutLogId: integer("workout_log_id"),
+  setLogId: integer("set_log_id"),
+  setNumber: integer("set_number"),
+  repNumber: integer("rep_number"),
+  weightLb: real("weight_lb").notNull(),
+  velocityMps: real("velocity_mps").notNull(),
+  recordedAt: timestamp("recorded_at").defaultNow(),
+});
+export const insertVelocitySampleSchema = createInsertSchema(velocitySamples).omit({ id: true, recordedAt: true });
+export type VelocitySample = typeof velocitySamples.$inferSelect;
+export type InsertVelocitySample = z.infer<typeof insertVelocitySampleSchema>;
+
+// Cached Load-Velocity Profile per user × exercise. Refit whenever a new
+// VBT sample lands. Stores the linear regression of velocity vs weight
+// (slope is negative — heavier loads → slower bar speed) plus the
+// extrapolated e1RM at the exercise's MVT and a rolling mean velocity used
+// as the velocity-drop baseline.
+export const loadVelocityProfiles = pgTable("load_velocity_profiles", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  exerciseId: integer("exercise_id").notNull().references(() => exercises.id),
+  slope: real("slope").notNull(),                    // m/s per lb (negative)
+  intercept: real("intercept").notNull(),            // m/s at 0 lb
+  rSquared: real("r_squared").notNull(),
+  mvtMps: real("mvt_mps").notNull(),                 // MVT used for the fit
+  e1RmLb: real("e1rm_lb").notNull(),                 // weight at v = MVT
+  baselineVelocityMps: real("baseline_velocity_mps"), // rolling mean used for drop check
+  baselineWeightLb: real("baseline_weight_lb"),
+  sampleCount: integer("sample_count").notNull(),
+  lastComputedAt: timestamp("last_computed_at").defaultNow(),
+}, (t) => [
+  unique("load_velocity_profile_unique").on(t.userId, t.exerciseId),
+]);
+export const insertLoadVelocityProfileSchema = createInsertSchema(loadVelocityProfiles).omit({ id: true, lastComputedAt: true });
+export type LoadVelocityProfile = typeof loadVelocityProfiles.$inferSelect;
+export type InsertLoadVelocityProfile = z.infer<typeof insertLoadVelocityProfileSchema>;
 
 export const clientNotifications = pgTable("client_notifications", {
   id: serial("id").primaryKey(),

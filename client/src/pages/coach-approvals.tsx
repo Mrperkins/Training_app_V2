@@ -308,6 +308,53 @@ export default function CoachApprovals() {
                       >
                         pending
                       </span>
+                      {(() => {
+                        // Task #267: surface APRE / VBT origin so the coach
+                        // sees at a glance when a suggestion comes from an
+                        // autoregulated protocol rather than the RPE engine.
+                        const t = s.suggestionType || "";
+                        if (t.startsWith("apre_")) {
+                          const proto = t.includes("apre-3") ? "APRE-3"
+                            : t.includes("apre-6") ? "APRE-6"
+                            : t.includes("apre-10") ? "APRE-10"
+                            : "APRE";
+                          return (
+                            <span
+                              data-testid={`badge-suggestion-source-${s.id}`}
+                              style={{
+                                fontSize: 9,
+                                letterSpacing: 2,
+                                textTransform: "uppercase",
+                                color: C.emerald,
+                                background: tint(C.emerald, 13),
+                                padding: "2px 6px",
+                                borderRadius: 4,
+                              }}
+                            >
+                              {proto}
+                            </span>
+                          );
+                        }
+                        if (t.startsWith("vbt_")) {
+                          return (
+                            <span
+                              data-testid={`badge-suggestion-source-${s.id}`}
+                              style={{
+                                fontSize: 9,
+                                letterSpacing: 2,
+                                textTransform: "uppercase",
+                                color: C.emerald,
+                                background: tint(C.emerald, 13),
+                                padding: "2px 6px",
+                                borderRadius: 4,
+                              }}
+                            >
+                              VBT{t === "vbt_fatigue" ? " · fatigue" : ""}
+                            </span>
+                          );
+                        }
+                        return null;
+                      })()}
                     </div>
                     {s.reasoning && (
                       <div style={{ fontSize: 11, color: C.t4, fontStyle: "italic", marginTop: 6, fontFamily: "'DM Sans',sans-serif" }}>

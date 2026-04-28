@@ -25,6 +25,9 @@ import {
   type ClientImportRow, type InsertClientImportRow,
   type MagicLinkToken, type InsertMagicLinkToken,
   progressionSuggestions, clientProgramTargets, clientNotifications,
+  velocitySamples, loadVelocityProfiles,
+  type VelocitySample, type InsertVelocitySample,
+  type LoadVelocityProfile, type InsertLoadVelocityProfile,
   messageThreads, clientMessages, broadcasts, broadcastDeliveries,
   nonScaleVictories, microSessions, userSupplements, supplementLogs,
   type Exercise, type InsertExercise,
@@ -312,6 +315,22 @@ export interface IStorage {
 
   upsertClientProgramTarget(data: InsertClientProgramTarget): Promise<ClientProgramTarget>;
   getClientProgramTargets(clientUserId: string): Promise<ClientProgramTarget[]>;
+
+  // ── Task #267 — APRE / VBT autoregulation ─────────────────────────────
+  // Per-exercise progression mode override. `mode` is one of "rpe" | "apre-3"
+  // | "apre-6" | "apre-10" | "vbt" — null clears it back to RPE default.
+  setProgramExerciseProgressionMode(programExerciseId: number, mode: string | null, vbtOpts?: { mvtMps?: number | null; targetVelocityMps?: number | null }): Promise<ProgramExercise | undefined>;
+  getProgramExercise(id: number): Promise<ProgramExercise | undefined>;
+  // Active client user ids who have this program assigned via userPrograms.
+  // Used by coach-only mutation endpoints to check ownership / prevent IDOR.
+  getActiveUserIdsForProgram(programId: number): Promise<string[]>;
+  // Manual velocity sample recording (one row per rep on a VBT-opted set).
+  createVelocitySample(data: InsertVelocitySample): Promise<VelocitySample>;
+  // All samples for a user × exercise, newest first, capped at `limit`.
+  getRecentVelocitySamples(userId: string, exerciseId: number, limit?: number): Promise<VelocitySample[]>;
+  // Cached LVP upsert + read.
+  upsertLoadVelocityProfile(data: InsertLoadVelocityProfile): Promise<LoadVelocityProfile>;
+  getLoadVelocityProfile(userId: string, exerciseId: number): Promise<LoadVelocityProfile | undefined>;
 
   createVideoAudit(data: InsertVideoAudit): Promise<VideoAudit>;
   getVideoAudit(id: number): Promise<VideoAudit | undefined>;
@@ -1801,6 +1820,79 @@ export class DatabaseStorage implements IStorage {
 
   async getClientProgramTargets(clientUserId: string): Promise<ClientProgramTarget[]> {
     return db.select().from(clientProgramTargets).where(eq(clientProgramTargets.clientUserId, clientUserId));
+  }
+
+  // ── Task #267 — APRE / VBT autoregulation ─────────────────────────────────
+  async setProgramExerciseProgressionMode(
+    programExerciseId: number,
+    mode: string | null,
+    vbtOpts?: { mvtMps?: number | null; targetVelocityMps?: number | null },
+  ): Promise<ProgramExercise | undefined> {
+    const patch: Partial<ProgramExercise> = { progressionMode: mode };
+    if (vbtOpts && "mvtMps" in vbtOpts) patch.vbtMvtMps = vbtOpts.mvtMps ?? null;
+    if (vbtOpts && "targetVelocityMps" in vbtOpts) patch.vbtTargetVelocityMps = vbtOpts.targetVelocityMps ?? null;
+    const [row] = await db.update(programExercises)
+      .set(patch)
+      .where(eq(programExercises.id, programExerciseId))
+      .returning();
+    return row;
+  }
+
+  async getProgramExercise(id: number): Promise<ProgramExercise | undefined> {
+    const [row] = await db.select().from(programExercises).where(eq(programExercises.id, id)).limit(1);
+    return row;
+  }
+
+  async getActiveUserIdsForProgram(programId: number): Promise<string[]> {
+    const rows = await db
+      .select({ userId: userPrograms.userId })
+      .from(userPrograms)
+      .where(and(eq(userPrograms.programId, programId), eq(userPrograms.isActive, true)));
+    const out: string[] = [];
+    for (const r of rows) {
+      if (typeof r.userId === "string" && r.userId.length > 0) out.push(r.userId);
+    }
+    return out;
+  }
+
+  async createVelocitySample(data: InsertVelocitySample): Promise<VelocitySample> {
+    const [row] = await db.insert(velocitySamples).values(data).returning();
+    return row;
+  }
+
+  async getRecentVelocitySamples(userId: string, exerciseId: number, limit: number = 200): Promise<VelocitySample[]> {
+    return db.select().from(velocitySamples)
+      .where(and(eq(velocitySamples.userId, userId), eq(velocitySamples.exerciseId, exerciseId)))
+      .orderBy(desc(velocitySamples.recordedAt))
+      .limit(limit);
+  }
+
+  async upsertLoadVelocityProfile(data: InsertLoadVelocityProfile): Promise<LoadVelocityProfile> {
+    const [row] = await db.insert(loadVelocityProfiles)
+      .values(data)
+      .onConflictDoUpdate({
+        target: [loadVelocityProfiles.userId, loadVelocityProfiles.exerciseId],
+        set: {
+          slope: data.slope,
+          intercept: data.intercept,
+          rSquared: data.rSquared,
+          mvtMps: data.mvtMps,
+          e1RmLb: data.e1RmLb,
+          baselineVelocityMps: data.baselineVelocityMps ?? null,
+          baselineWeightLb: data.baselineWeightLb ?? null,
+          sampleCount: data.sampleCount,
+          lastComputedAt: new Date(),
+        },
+      })
+      .returning();
+    return row;
+  }
+
+  async getLoadVelocityProfile(userId: string, exerciseId: number): Promise<LoadVelocityProfile | undefined> {
+    const [row] = await db.select().from(loadVelocityProfiles)
+      .where(and(eq(loadVelocityProfiles.userId, userId), eq(loadVelocityProfiles.exerciseId, exerciseId)))
+      .limit(1);
+    return row;
   }
 
   async createVideoAudit(data: InsertVideoAudit): Promise<VideoAudit> {

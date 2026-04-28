@@ -1514,3 +1514,278 @@ export function injuryRiskStratifier(input: InjuryRiskInput): InjuryRiskResult {
 
   return { score, riskLevel, mandatoryRest, recommendation, breakdown: { acwrPoints, sleepPoints, hrvPoints, consecutiveDaysPoints } };
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 21. APRE — AUTOREGULATORY PROGRESSIVE RESISTANCE EXERCISE  (Task #267)
+// ─────────────────────────────────────────────────────────────────────────────
+//
+// Mann/Bryant APRE protocol family. Each protocol prescribes 4 sets:
+//   Set 1  — 6 reps @ 50% of working weight (warmup-tier)
+//   Set 2  — 6 reps @ 75% of working weight (warmup-tier)  [APRE-3 uses 3]
+//   Set 3  — AMRAP   @ 100% of working weight  ← anchor set
+//   Set 4  — AMRAP   @ working weight ± Set-3 adjustment
+//
+// The reps achieved on Set 3 drive the Set-4 weight delta; the reps on
+// Set 4 drive next session's working weight. Both deltas come from the
+// same per-protocol matrix.
+
+export type ApreProtocol = "apre-3" | "apre-6" | "apre-10";
+export type ApreAdjustmentBucket = "decrease_lg" | "decrease_sm" | "same" | "increase_sm" | "increase_lg";
+
+export interface ApreAdjustmentRow {
+  /** Inclusive lower bound of reps that fall into this bucket. */
+  minReps: number;
+  bucket: ApreAdjustmentBucket;
+  /** Generic delta in lb for upper-body lifts (small increment). */
+  upperLb: number;
+  /** Generic delta in lb for lower-body lifts (large increment). */
+  lowerLb: number;
+}
+
+// Adjustment matrices, ascending by minReps. The bucket below `minReps` of
+// the first row never fires (we enforce reps >= 0 → row 0 always matches).
+const APRE_MATRIX: Record<ApreProtocol, ApreAdjustmentRow[]> = {
+  // 10RM (hypertrophy). Target reps on the AMRAP = 8–12.
+  "apre-10": [
+    { minReps: 0,  bucket: "decrease_lg", upperLb: -10, lowerLb: -15 },
+    { minReps: 5,  bucket: "decrease_sm", upperLb:  -5, lowerLb: -10 },
+    { minReps: 8,  bucket: "same",        upperLb:   0, lowerLb:   0 },
+    { minReps: 13, bucket: "increase_sm", upperLb:   5, lowerLb:  10 },
+    { minReps: 18, bucket: "increase_lg", upperLb:  10, lowerLb:  15 },
+  ],
+  // 6RM (strength/hypertrophy hybrid). Target = 5–7.
+  "apre-6": [
+    { minReps: 0, bucket: "decrease_lg", upperLb: -10, lowerLb: -15 },
+    { minReps: 3, bucket: "decrease_sm", upperLb:  -5, lowerLb: -10 },
+    { minReps: 5, bucket: "same",        upperLb:   0, lowerLb:   0 },
+    { minReps: 8, bucket: "increase_sm", upperLb:   5, lowerLb:  10 },
+    { minReps: 11, bucket: "increase_lg", upperLb: 10, lowerLb:  15 },
+  ],
+  // 3RM (max strength). Target = 2–4.
+  "apre-3": [
+    { minReps: 0, bucket: "decrease_lg", upperLb: -10, lowerLb: -15 },
+    { minReps: 2, bucket: "decrease_sm", upperLb:  -5, lowerLb: -10 },
+    { minReps: 3, bucket: "same",        upperLb:   0, lowerLb:   0 },
+    { minReps: 5, bucket: "increase_sm", upperLb:   5, lowerLb:  10 },
+    { minReps: 7, bucket: "increase_lg", upperLb: 10, lowerLb:  15 },
+  ],
+};
+
+function pickApreRow(protocol: ApreProtocol, reps: number): ApreAdjustmentRow {
+  const matrix = APRE_MATRIX[protocol];
+  let chosen = matrix[0];
+  for (const row of matrix) {
+    if (reps >= row.minReps) chosen = row;
+    else break;
+  }
+  return chosen;
+}
+
+export interface ApreAdjustmentResult {
+  protocol: ApreProtocol;
+  anchorReps: number;
+  bucket: ApreAdjustmentBucket;
+  deltaLb: number;
+  proposedWeightLb: number;        // currentWeight + delta, snapped to nearest 2.5 lb
+  reasoning: string;
+}
+
+/**
+ * Returns the Set-4 weight given the Set-3 (anchor-set) reps. Use the same
+ * function on Set-4 reps to derive next session's working weight — pass the
+ * Set-4 weight as `currentWeightLb` for the second call.
+ */
+export function apreAdjustment(
+  protocol: ApreProtocol,
+  anchorReps: number,
+  currentWeightLb: number,
+  isUpperBody: boolean,
+): ApreAdjustmentResult {
+  if (currentWeightLb <= 0 || !Number.isFinite(currentWeightLb)) {
+    return {
+      protocol,
+      anchorReps,
+      bucket: "same",
+      deltaLb: 0,
+      proposedWeightLb: currentWeightLb,
+      reasoning: "Invalid current weight — no adjustment computed.",
+    };
+  }
+  const reps = Math.max(0, Math.floor(anchorReps));
+  const row = pickApreRow(protocol, reps);
+  const delta = isUpperBody ? row.upperLb : row.lowerLb;
+  // Round to nearest 2.5 lb plate increment, but never below 0.
+  const raw = currentWeightLb + delta;
+  const proposed = Math.max(0, Math.round(raw / 2.5) * 2.5);
+
+  const labels: Record<ApreAdjustmentBucket, string> = {
+    decrease_lg: "well below target reps",
+    decrease_sm: "below target reps",
+    same:        "in target rep range",
+    increase_sm: "above target reps",
+    increase_lg: "well above target reps",
+  };
+  const sign = delta > 0 ? `+${delta}` : `${delta}`;
+  const reasoning = delta === 0
+    ? `${reps} reps on the anchor set — ${labels[row.bucket]} for ${protocol.toUpperCase()}. Hold the load.`
+    : `${reps} reps on the anchor set — ${labels[row.bucket]} for ${protocol.toUpperCase()}. ${sign} lb (${isUpperBody ? "upper" : "lower"} increment).`;
+
+  return {
+    protocol,
+    anchorReps: reps,
+    bucket: row.bucket,
+    deltaLb: delta,
+    proposedWeightLb: proposed,
+    reasoning,
+  };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 22. VBT — VELOCITY-BASED TRAINING  (Task #267)
+// ─────────────────────────────────────────────────────────────────────────────
+//
+// We fit a per-user-per-exercise Load-Velocity Profile by ordinary least-
+// squares regression of mean concentric velocity (m/s) on weight (lb).
+// Slope is negative (heavier load → slower bar). e1RM = weight at v = MVT,
+// solving: MVT = intercept + slope * weight  →  weight = (MVT − intercept) / slope.
+//
+// We require ≥3 distinct loads with samples; with fewer the fit collapses
+// or is meaningless. r² < 0.7 → low-confidence flag in the result.
+
+export interface VbtSample {
+  weightLb: number;
+  velocityMps: number;
+}
+
+export interface LoadVelocityProfileResult {
+  slope: number;          // m/s per lb (negative)
+  intercept: number;      // m/s at 0 lb
+  rSquared: number;
+  mvtMps: number;
+  e1RmLb: number;
+  sampleCount: number;
+  distinctLoads: number;
+  confidence: "high" | "medium" | "low";
+  reasoning: string;
+}
+
+const DEFAULT_MVT_MPS = 0.15;  // generic ~ squat MVT, sensible fallback
+
+/**
+ * Linear regression of velocity on weight. Returns null if there are
+ * insufficient samples (need ≥3 reps spanning ≥2 distinct loads).
+ */
+export function vbtLoadVelocityProfile(
+  samples: VbtSample[],
+  mvtMpsOpt?: number | null,
+): LoadVelocityProfileResult | null {
+  const valid = samples.filter(s =>
+    Number.isFinite(s.weightLb) && s.weightLb > 0 &&
+    Number.isFinite(s.velocityMps) && s.velocityMps > 0
+  );
+  if (valid.length < 3) return null;
+  const distinctLoads = new Set(valid.map(s => Math.round(s.weightLb * 10) / 10)).size;
+  if (distinctLoads < 2) return null;
+
+  const n = valid.length;
+  const sumX = valid.reduce((s, v) => s + v.weightLb, 0);
+  const sumY = valid.reduce((s, v) => s + v.velocityMps, 0);
+  const sumXY = valid.reduce((s, v) => s + v.weightLb * v.velocityMps, 0);
+  const sumXX = valid.reduce((s, v) => s + v.weightLb * v.weightLb, 0);
+  const meanX = sumX / n;
+  const meanY = sumY / n;
+  const denom = sumXX - n * meanX * meanX;
+  if (Math.abs(denom) < 1e-9) return null;
+
+  const slope = (sumXY - n * meanX * meanY) / denom;
+  const intercept = meanY - slope * meanX;
+
+  // R² — coefficient of determination
+  const ssTot = valid.reduce((s, v) => s + Math.pow(v.velocityMps - meanY, 2), 0);
+  const ssRes = valid.reduce((s, v) => {
+    const yhat = intercept + slope * v.weightLb;
+    return s + Math.pow(v.velocityMps - yhat, 2);
+  }, 0);
+  const rSquared = ssTot > 0 ? Math.max(0, 1 - ssRes / ssTot) : 0;
+
+  const mvtMps = (mvtMpsOpt && mvtMpsOpt > 0) ? mvtMpsOpt : DEFAULT_MVT_MPS;
+
+  // Solve weight at v = MVT. Slope must be negative for a sensible LVP.
+  let e1RmLb = 0;
+  if (slope < 0) {
+    e1RmLb = (mvtMps - intercept) / slope;
+  }
+  if (!Number.isFinite(e1RmLb) || e1RmLb <= 0) e1RmLb = 0;
+  e1RmLb = Math.round(e1RmLb * 10) / 10;
+
+  let confidence: "high" | "medium" | "low";
+  if (rSquared >= 0.85 && distinctLoads >= 3) confidence = "high";
+  else if (rSquared >= 0.7) confidence = "medium";
+  else confidence = "low";
+
+  const reasoning = `LVP fit on ${n} reps across ${distinctLoads} loads (r²=${rSquared.toFixed(2)}). ` +
+    (slope < 0
+      ? `Slope ${slope.toFixed(5)} m/s/lb → e1RM ${e1RmLb} lb at MVT ${mvtMps} m/s.`
+      : `Slope is non-negative — LVP cannot extrapolate e1RM (need a wider load spread).`);
+
+  return {
+    slope: Math.round(slope * 1e6) / 1e6,
+    intercept: Math.round(intercept * 1e4) / 1e4,
+    rSquared: Math.round(rSquared * 1000) / 1000,
+    mvtMps,
+    e1RmLb,
+    sampleCount: n,
+    distinctLoads,
+    confidence,
+    reasoning,
+  };
+}
+
+export type VbtFatigueLevel = "ok" | "watch" | "stop";
+
+export interface VbtVelocityDropResult {
+  currentMeanMps: number;
+  baselineMeanMps: number;
+  dropPct: number;          // positive = slower than baseline
+  level: VbtFatigueLevel;
+  recommendation: string;
+}
+
+/**
+ * Compares mean concentric velocity for the current set against a rolling
+ * baseline at the same load. Thresholds (Mann/Sánchez-Medina):
+ *   <10%   → "ok"   — productive set.
+ *   10–15% → "watch"— approaching junk-volume territory.
+ *   >15%   → "stop" — terminate remaining sets to avoid junk volume.
+ */
+export function vbtVelocityDropCheck(
+  currentMps: number,
+  baselineMps: number,
+): VbtVelocityDropResult {
+  if (!Number.isFinite(currentMps) || !Number.isFinite(baselineMps) || baselineMps <= 0) {
+    return {
+      currentMeanMps: currentMps,
+      baselineMeanMps: baselineMps,
+      dropPct: 0,
+      level: "ok",
+      recommendation: "Insufficient baseline — log more sets at this load to enable the drop check.",
+    };
+  }
+  const drop = ((baselineMps - currentMps) / baselineMps) * 100;
+  const dropPct = Math.round(drop * 10) / 10;
+  let level: VbtFatigueLevel;
+  let recommendation: string;
+  if (dropPct >= 15) {
+    level = "stop";
+    recommendation = `Velocity ${dropPct.toFixed(1)}% below baseline — stop remaining sets. Junk volume risk: bar speed has crossed the productive threshold.`;
+  } else if (dropPct >= 10) {
+    level = "watch";
+    recommendation = `Velocity ${dropPct.toFixed(1)}% below baseline — monitor. One more set max before truncating.`;
+  } else {
+    level = "ok";
+    recommendation = dropPct > 0
+      ? `Velocity ${dropPct.toFixed(1)}% off baseline — within productive range.`
+      : `Velocity at or above baseline — sustained output, continue as planned.`;
+  }
+  return { currentMeanMps: currentMps, baselineMeanMps: baselineMps, dropPct, level, recommendation };
+}

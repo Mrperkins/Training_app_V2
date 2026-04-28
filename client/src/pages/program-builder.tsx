@@ -36,6 +36,12 @@ import {
   Layers,
 } from "lucide-react";
 
+// Task #267: per-exercise opt-in progression mode. "rpe" (default) keeps
+// the existing RPE + double-progression engine; "apre-3/6/10" run the
+// Mann/Bryant matrix on anchor reps; "vbt" enables Velocity-Based Training
+// with manual mean concentric velocity entry.
+type ProgressionMode = "rpe" | "apre-3" | "apre-6" | "apre-10" | "vbt";
+
 interface DayExercise {
   exerciseId: number;
   exerciseName: string;
@@ -46,6 +52,9 @@ interface DayExercise {
   rpe: number;
   restTime: string;
   orderIndex: number;
+  progressionMode?: ProgressionMode;
+  vbtMvtMps?: number | null;
+  vbtTargetVelocityMps?: number | null;
 }
 
 interface ProgramDay {
@@ -387,6 +396,68 @@ function DayCard({
                   />
                 </div>
               </div>
+
+              {/* Task #267 — Per-exercise progression mode opt-in */}
+              <div className="grid grid-cols-1 gap-2 pt-1">
+                <div>
+                  <label className="text-[10px] text-muted-foreground uppercase tracking-wider">
+                    Progression mode
+                  </label>
+                  <Select
+                    value={exercise.progressionMode || "rpe"}
+                    onValueChange={(v) =>
+                      updateExercise(idx, { progressionMode: v as ProgressionMode })
+                    }
+                  >
+                    <SelectTrigger
+                      data-testid={`select-progression-mode-${day.dayNumber}-${idx}`}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="rpe">RPE + Double Progression (default)</SelectItem>
+                      <SelectItem value="apre-3">APRE-3 (max strength)</SelectItem>
+                      <SelectItem value="apre-6">APRE-6 (strength/hyp)</SelectItem>
+                      <SelectItem value="apre-10">APRE-10 (hypertrophy)</SelectItem>
+                      <SelectItem value="vbt">VBT (Velocity-Based, manual entry)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                {exercise.progressionMode === "vbt" && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[10px] text-muted-foreground uppercase tracking-wider">
+                        MVT (m/s)
+                      </label>
+                      <Input
+                        value={exercise.vbtMvtMps != null ? String(exercise.vbtMvtMps) : ""}
+                        onChange={(e) => {
+                          const n = parseFloat(e.target.value);
+                          updateExercise(idx, { vbtMvtMps: Number.isFinite(n) ? n : null });
+                        }}
+                        placeholder="0.15"
+                        inputMode="decimal"
+                        data-testid={`input-vbt-mvt-${day.dayNumber}-${idx}`}
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] text-muted-foreground uppercase tracking-wider">
+                        Target v (m/s)
+                      </label>
+                      <Input
+                        value={exercise.vbtTargetVelocityMps != null ? String(exercise.vbtTargetVelocityMps) : ""}
+                        onChange={(e) => {
+                          const n = parseFloat(e.target.value);
+                          updateExercise(idx, { vbtTargetVelocityMps: Number.isFinite(n) ? n : null });
+                        }}
+                        placeholder="auto"
+                        inputMode="decimal"
+                        data-testid={`input-vbt-target-vel-${day.dayNumber}-${idx}`}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           ))}
         </div>
@@ -455,6 +526,11 @@ export default function ProgramBuilder() {
             rpe: e.rpe,
             restTime: e.restTime,
             orderIndex: i,
+            // Task #267 — only persist non-default mode so old programs
+            // stay null in the column (RPE engine remains the implicit default).
+            progressionMode: e.progressionMode && e.progressionMode !== "rpe" ? e.progressionMode : null,
+            vbtMvtMps: e.progressionMode === "vbt" ? (e.vbtMvtMps ?? null) : null,
+            vbtTargetVelocityMps: e.progressionMode === "vbt" ? (e.vbtTargetVelocityMps ?? null) : null,
           })),
         })),
       };
