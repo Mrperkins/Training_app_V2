@@ -294,11 +294,66 @@ export async function evaluateUser(
   // as normal because they're observations, not transitions.
   const blockedMode = ctx.program.coachBlockedTransitions === true;
 
+  // SAFETY-FIRST: pain24h evaluates UNCONDITIONALLY, before any override /
+  // block / trigger-loop short-circuit. The 24-h pain rule is a non-
+  // negotiable safety regression — without this hoist, a coach pin
+  // (override key == current key) would silently suppress the forced-rest
+  // enforcement and let athletes train through a ≥6/10 check-in. Only the
+  // SIDE EFFECTS run here (forcedRestUntil write + coach alert); the
+  // sub-program key is left to the override / trigger-loop logic below,
+  // and the same idempotency guard is shared with the in-loop pain
+  // handler so a second pain evaluation in the loop is a no-op.
+  {
+    const painFn = getTrigger("pain24h");
+    if (painFn) {
+      const painSafety = await painFn(triggerCtx);
+      if (
+        painSafety.fired &&
+        painSafety.payload?.decision === "regress"
+      ) {
+        const restHours = Number(painSafety.payload?.forceRestHours ?? 0);
+        if (restHours > 0) {
+          const checkInAtRaw = painSafety.payload?.checkInAt;
+          const checkInAt =
+            typeof checkInAtRaw === "string" ? new Date(checkInAtRaw) : null;
+          const anchor =
+            checkInAt && Number.isFinite(checkInAt.getTime()) ? checkInAt : now;
+          const target = new Date(anchor.getTime() + ms(restHours));
+          const currentRest = ctx.profile?.forcedRestUntil
+            ? new Date(ctx.profile.forcedRestUntil)
+            : null;
+          const alreadyAtTarget =
+            currentRest != null && currentRest.getTime() === target.getTime();
+          if (!alreadyAtTarget) {
+            await db
+              .update(userProfiles)
+              .set({ forcedRestUntil: target })
+              .where(eq(userProfiles.userId, userId));
+            await emitCoachAlert(
+              userId,
+              "pain_rule_regression",
+              "high",
+              painSafety,
+            );
+            // Refresh the cached profile so the in-loop pain handler's
+            // alreadyAtTarget check reads the value we just wrote rather
+            // than the pre-update snapshot, preserving idempotency.
+            if (ctx.profile) ctx.profile.forcedRestUntil = target;
+          }
+        }
+      }
+    }
+  }
+
   // Coach override takes precedence over every trigger. If the override key
   // differs from the current key, apply the override (gates bypassed by
   // design — coach is asserting clinical judgement). If it matches the
   // current key, the override is "pinning" — short-circuit the trigger
   // loop so engine signals can't drift the athlete off the coach's choice.
+  // Pain-rule safety side effects already ran above, so this short-circuit
+  // is safe: the workout-log/serve gates still block the athlete via the
+  // forcedRestUntil column even though the active sub-program key stays
+  // pinned.
   const overrideKey = ctx.program.coachOverrideSubProgramKey;
   if (overrideKey) {
     if (overrideKey !== currentKey) {
