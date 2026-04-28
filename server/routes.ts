@@ -5485,6 +5485,27 @@ Use evidence-based exercise selection. Include compound movements first, then is
         });
       }
 
+      // Cross-tenant safety: programs are a shared catalog (no
+      // owner/creator column on the table — see shared/schema.ts:30).
+      // Mutating program_exercises.progression_mode here would silently
+      // change autoregulation for every other athlete (and every other
+      // coach) currently running this template. Refuse the bulk-tag when
+      // anyone outside this client is on the same program. The coach can
+      // still set per-exercise APRE modes individually via the existing
+      // PATCH /api/coach/program-exercises/:id/progression-mode flow if
+      // they truly intend a global change to a shared template.
+      const activeUserIds = await storage.getActiveUserIdsForProgram(userProgram.programId);
+      const otherUsers = activeUserIds.filter((u) => u !== clientId);
+      if (otherUsers.length > 0) {
+        return res.status(409).json({
+          message:
+            `This program is shared by ${otherUsers.length} other active athlete(s). ` +
+            `Bulk APRE tagging would change their autoregulation too. ` +
+            `Tag main lifts individually for this client, or duplicate the program first.`,
+          sharedWith: otherUsers.length,
+        });
+      }
+
       const workouts = await storage.getProgramWorkouts(userProgram.programId);
       const updates: Array<{ id: number; name: string; mode: string }> = [];
       let skipped = 0;
