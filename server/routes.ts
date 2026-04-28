@@ -6018,8 +6018,26 @@ Use evidence-based exercise selection. Include compound movements first, then is
       if (parsed.data.action === "regress" && fromPhase != null && parsed.data.toPhase >= fromPhase) {
         return res.status(400).json({ message: "Regress must drop to a lower phase." });
       }
-      if (parsed.data.action === "set" && (parsed.data.toPhase < 1 || parsed.data.toPhase > 4)) {
-        return res.status(400).json({ message: "toPhase must be 1-4." });
+      if (parsed.data.action === "set") {
+        if (parsed.data.toPhase < 1 || parsed.data.toPhase > 4) {
+          return res.status(400).json({ message: "toPhase must be 1-4." });
+        }
+        // Task #269 — `set` is intentionally narrow: it's the
+        // initialization/recovery path (no current phase yet), or it
+        // re-asserts the same phase. Any upward jump (e.g. straight to
+        // Phase 3) must go through `promote` so the criteria checklist
+        // is enforced. Downward moves use `regress`. This prevents the
+        // criteria gate from being bypassed by sending action="set".
+        if (fromPhase != null && parsed.data.toPhase > fromPhase) {
+          return res.status(400).json({
+            message: "Use action=\"promote\" to advance phases — set cannot skip the criteria checklist.",
+          });
+        }
+        if (fromPhase != null && parsed.data.toPhase < fromPhase) {
+          return res.status(400).json({
+            message: "Use action=\"regress\" to drop a phase.",
+          });
+        }
       }
       if (!getDraPhase(parsed.data.toPhase)) return res.status(400).json({ message: "Unknown phase" });
 
