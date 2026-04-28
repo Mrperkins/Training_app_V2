@@ -9995,11 +9995,19 @@ async function registerWearableAndBillingRoutes(
     try {
       const userId = getUserId(req);
       const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-      const [rows, prefs] = await Promise.all([
+      const [allRows, prefs, conns] = await Promise.all([
         storage.getBiometricsForUser(userId, since),
         storage.listMetricPreferences(userId),
+        storage.listWearableConnections(userId),
       ]);
       const prefByMetric = new Map(prefs.map(p => [p.metric, p.provider]));
+      // Only consider data from currently connected providers — historical
+      // overlap from a since-disconnected device would otherwise keep
+      // prompting for a pick that no longer matters.
+      const connectedProviders = new Set(
+        conns.filter(c => c.status === "connected").map(c => c.provider),
+      );
+      const rows = allRows.filter(r => connectedProviders.has(r.source));
 
       // Tolerances express "values that disagree enough to matter to a coach."
       // Heart-rate readings within 3 bpm of each other and sleep within 0.5 h
