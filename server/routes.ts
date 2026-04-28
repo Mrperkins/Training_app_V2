@@ -5878,6 +5878,12 @@ Use evidence-based exercise selection. Include compound movements first, then is
         aclProtocol: !!fresh?.aclProtocol,
       });
     } catch (e: any) {
+      // Storage throws when no profile row exists for the target client —
+      // surface as 404 so the coach UI can render a "missing profile"
+      // message instead of a generic 500.
+      if (typeof e?.message === "string" && e.message.includes("upsertRehabPathway: no user profile")) {
+        return res.status(404).json({ message: "No athlete profile found for this client." });
+      }
       res.status(500).json({ message: e?.message || "Failed to set rehab pathway" });
     }
   });

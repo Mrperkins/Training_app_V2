@@ -2868,9 +2868,10 @@ function PostWorkoutRating({
         ratingNote: note,
         sessionStats,
       });
-      // Fire-and-forget the in-session NPRS write so it's logged even if
-      // the AI insight call is slow. Failures surface as a toast but
-      // don't block the rating from completing.
+      // Persist the in-session NPRS score before returning so the
+      // 24h pain-checkin flow has the numeric in-session input
+      // available when computing the traffic-light tier. Failures
+      // surface as a toast but don't block the rating from completing.
       if (isRehab && inSessionPain != null) {
         try {
           await apiRequest("POST", "/api/rehab/in-session-pain", {
