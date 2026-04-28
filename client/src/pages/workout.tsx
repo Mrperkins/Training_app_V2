@@ -763,7 +763,7 @@ export default function Workout() {
   // during the final event week — prune accessory lifts so the in-session
   // experience matches what the coach-side progression engine has
   // already suggested.
-  const { data: weddingPrep } = useQuery<{
+  const { data: weddingPrep, isFetched: weddingFetched } = useQuery<{
     block: "Accumulation" | "Intensification" | "Realization" | "Transition";
     daysToEvent: number;
     weeksToEvent: number;
@@ -838,10 +838,15 @@ export default function Workout() {
   });
 
   useEffect(() => {
-    // Wait for both the override query AND the feedback-adaptation query to resolve
-    // before initializing sets — ensures adaptation-driven set reductions (lighter/
-    // reduce_volume) are applied before the set map is populated.
-    if (sorted.length > 0 && Object.keys(sets).length === 0 && overridesFetched && feedbackAdaptationFetched) {
+    // Wait for the override query, the feedback-adaptation query, AND the
+    // wedding-prep timeline query to resolve before initializing sets.
+    // This guarantees the set map reflects every modulator that should
+    // be applied for this session — adaptation-driven set reductions
+    // (lighter/reduce_volume) AND the wedding-prep peak-week volume cut
+    // (Task #278). Without the wedding gate, a slow timeline response
+    // would let the UI initialize at the program's pre-peak set count
+    // for the entire session, defeating the forced peaking calendar.
+    if (sorted.length > 0 && Object.keys(sets).length === 0 && overridesFetched && feedbackAdaptationFetched && weddingFetched) {
       const initial: Record<number, SetEntry[]> = {};
       sorted.forEach(pe => {
         const ov = activeOverrides?.[String(pe.id)];
@@ -861,7 +866,7 @@ export default function Workout() {
       });
       setSets(initial);
     }
-  }, [sorted, activeOverrides, overridesFetched, feedbackAdaptationFetched]);
+  }, [sorted, activeOverrides, overridesFetched, feedbackAdaptationFetched, weddingFetched]);
 
   // Called when the athlete taps "Use full session" in the adaptation banner.
   // Clears the feedback-driven set reduction from local state and appends any
