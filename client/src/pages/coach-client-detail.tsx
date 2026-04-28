@@ -3450,7 +3450,7 @@ function HypertrophyAutoregCard({ clientId }: { clientId: string }) {
                       <div className="mt-2">
                         <p className="text-[10px] text-[var(--t4)] mb-1">Tagged main lifts:</p>
                         <ul className="text-[11px] leading-snug space-y-0.5" data-testid="list-tagged-lifts">
-                          {program.taggedMainLifts.slice(0, 6).map((t) => (
+                          {program.taggedMainLifts.slice(0, 10).map((t) => (
                             <li
                               key={t.programExerciseId}
                               className="flex justify-between gap-2"
@@ -3462,8 +3462,8 @@ function HypertrophyAutoregCard({ clientId }: { clientId: string }) {
                               </span>
                             </li>
                           ))}
-                          {program.taggedMainLifts.length > 6 && (
-                            <li className="text-[var(--t4)]">+ {program.taggedMainLifts.length - 6} more</li>
+                          {program.taggedMainLifts.length > 10 && (
+                            <li className="text-[var(--t4)]">+ {program.taggedMainLifts.length - 10} more</li>
                           )}
                         </ul>
                       </div>

@@ -96,10 +96,46 @@ export default function Creatine() {
     queryKey: ["/api/creatine/saturation"],
   });
 
-  // Task #275 — Live phase classification (loading vs maintenance) derived
-  // from the user's actual log history. Drives the hero card up top.
-  const { data: phase, isLoading: phaseLoading } = useQuery<CreatinePhaseResult>({
+  // Task #275 — Live phase classification. When a persisted protocol
+  // exists it drives phase + dose; otherwise the classifier falls back
+  // to a log-derived heuristic. The endpoint also echoes back the raw
+  // protocol so the hero can show "Day 3 of 7" against a clinical band.
+  const { data: phase, isLoading: phaseLoading } = useQuery<
+    CreatinePhaseResult & {
+      protocol: {
+        startDate: string;
+        loadingDays: number;
+        loadingDoseG: number;
+        maintenanceDoseG: number;
+      } | null;
+    }
+  >({
     queryKey: ["/api/creatine/phase"],
+  });
+
+  // Task #275 — Persist a creatine protocol so the loading/maintenance
+  // verdict is anchored to a coach-prescribed (or athlete-elected) plan
+  // instead of inferred from logs alone. Defaults match the AIS/ACSM
+  // consensus bands surfaced in shared/schema.ts:insertCreatineProtocolSchema.
+  const startProtocolMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/creatine/protocol", {
+        startDate: new Date().toISOString().slice(0, 10),
+        loadingDays: 7,
+        loadingDoseG: 20,
+        maintenanceDoseG: 5,
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/creatine/phase"] });
+      toast({
+        title: "Protocol started",
+        description: "7-day loading at 20g/day, then 5g/day maintenance.",
+      });
+    },
+    onError: (e: Error) =>
+      toast({ title: "Could not start protocol", description: e.message, variant: "destructive" }),
   });
 
   const { data: logs, isLoading: logsLoading } = useQuery<CreatineLog[]>({
@@ -213,7 +249,7 @@ export default function Creatine() {
                 </Badge>
                 {phase.phase === "loading" && phase.daysRemainingInPhase != null && (
                   <span className="text-[10px] text-muted-foreground tabular-nums" data-testid="text-phase-days-remaining">
-                    Day {phase.daysIntoPhase}/7 · {phase.daysRemainingInPhase} left
+                    Day {phase.daysIntoPhase}/{phase.protocol?.loadingDays ?? 7} · {phase.daysRemainingInPhase} left
                   </span>
                 )}
                 {phase.phase === "maintenance" && phase.daysIntoPhase > 0 && (
@@ -249,6 +285,30 @@ export default function Creatine() {
                   {phase.weekAdherenceCount}/7
                 </Badge>
               </div>
+            </div>
+            {/* Protocol footer — when persisted, show the active plan;
+                otherwise offer a one-tap "Start protocol" so the verdict
+                stops being purely log-derived. */}
+            <div className="flex items-center justify-between gap-3 pt-2 mt-2 border-t border-border">
+              {phase.protocol ? (
+                <div className="text-[10px] text-muted-foreground" data-testid="text-protocol-active">
+                  Active protocol: {phase.protocol.loadingDays}d × {phase.protocol.loadingDoseG}g, then {phase.protocol.maintenanceDoseG}g/d · started {phase.protocol.startDate}
+                </div>
+              ) : (
+                <>
+                  <span className="text-[10px] text-muted-foreground">No protocol set — phase is inferred from your logs.</span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-[10px]"
+                    disabled={startProtocolMutation.isPending}
+                    onClick={() => startProtocolMutation.mutate()}
+                    data-testid="button-start-protocol"
+                  >
+                    {startProtocolMutation.isPending ? "Starting…" : "Start 7d × 20g loading"}
+                  </Button>
+                </>
+              )}
             </div>
           </CardContent>
         </Card>
