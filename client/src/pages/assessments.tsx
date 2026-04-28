@@ -505,6 +505,362 @@ function useSaveAssessment(onDone: (resp: ClinicalAssessment) => void) {
 }
 
 
+interface ClinicalAssessmentHistoryItem {
+  id: number;
+  userId: string;
+  assessmentType: AssessmentType;
+  version: number;
+  resultJson: AnyResultJson;
+  contraindications: string[];
+  hasDisqualifier: boolean;
+  status: string;
+  capturedVia: "manual" | "ai_vision";
+  acceptedDisclaimerAt: string | null;
+  recordedAt: string | null;
+}
+
+function fmsTotalFrom(r: FmsResult | undefined): number | null {
+  if (!r) return null;
+  if (typeof r.total === "number") return r.total;
+  const scores = r.scores ?? {};
+  const keys = Object.keys(scores);
+  if (keys.length === 0) return null;
+  return keys.reduce((acc, k) => acc + (Number((scores as Record<string, number | undefined>)[k]) || 0), 0);
+}
+
+function yBalanceAvgFrom(r: YBalanceResult | undefined): number | null {
+  if (!r) return null;
+  const c = r.composite;
+  if (c) {
+    const left = Number(c.left);
+    const right = Number(c.right);
+    const have = (isFinite(left) && left > 0 ? 1 : 0) + (isFinite(right) && right > 0 ? 1 : 0);
+    if (have > 0) return Math.round(((isFinite(left) ? left : 0) + (isFinite(right) ? right : 0)) / have);
+  }
+  // Fall back to computing from raw reaches if composite missing
+  const len = Number(r.limbLengthCm);
+  if (!isFinite(len) || len <= 0) return null;
+  const calcSide = (s: { anterior?: NumOrEmpty; posteromedial?: NumOrEmpty; posterolateral?: NumOrEmpty } | undefined): number | null => {
+    if (!s) return null;
+    const a = Number(s.anterior), b = Number(s.posteromedial), cc = Number(s.posterolateral);
+    if (!isFinite(a) || !isFinite(b) || !isFinite(cc)) return null;
+    return ((a + b + cc) / (3 * len)) * 100;
+  };
+  const lc = calcSide(r.left);
+  const rc = calcSide(r.right);
+  if (lc === null && rc === null) return null;
+  return Math.round(((lc ?? 0) + (rc ?? 0)) / ((lc !== null ? 1 : 0) + (rc !== null ? 1 : 0)));
+}
+
+function romAvgPctFrom(r: RomResult | undefined): number | null {
+  const vals = r?.values ?? {};
+  let sum = 0;
+  let n = 0;
+  ROM_JOINTS.forEach((j) => {
+    const v = vals[j.id];
+    if (typeof v === "number" && j.norm > 0) {
+      sum += Math.min(1.5, v / j.norm);
+      n += 1;
+    }
+  });
+  return n === 0 ? null : Math.round((sum / n) * 100);
+}
+
+function nasmCountFrom(r: NasmResult | undefined): number {
+  if (!r) return 0;
+  const rec = r as unknown as Record<string, unknown>;
+  return NASM_CHECKS.reduce((acc, c) => acc + (rec[c.id] ? 1 : 0), 0);
+}
+
+function formatHistoryDate(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return "—";
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "2-digit" });
+}
+
+function Sparkline({
+  values, color, width = 140, height = 32,
+}: {
+  values: number[];
+  color: string;
+  width?: number;
+  height?: number;
+}) {
+  if (values.length < 2) return null;
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const range = max - min || 1;
+  const stepX = (width - 6) / (values.length - 1);
+  const pts = values.map((v, i) => {
+    const x = 3 + i * stepX;
+    const y = height - 4 - ((v - min) / range) * (height - 8);
+    return [x, y] as const;
+  });
+  const path = pts.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+  const areaPath = `${path} L${pts[pts.length - 1][0].toFixed(1)},${height} L${pts[0][0].toFixed(1)},${height} Z`;
+  return (
+    <svg
+      data-testid="img-sparkline"
+      width={width}
+      height={height}
+      style={{ display: "block", flexShrink: 0 }}
+      aria-hidden="true"
+    >
+      <path d={areaPath} fill={color} opacity={0.14} />
+      <path d={path} fill="none" stroke={color} strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" />
+      {pts.map(([x, y], i) => (
+        <circle
+          key={i}
+          cx={x}
+          cy={y}
+          r={i === pts.length - 1 ? 3 : 2}
+          fill={i === pts.length - 1 ? color : C.ink}
+          stroke={color}
+          strokeWidth={1.4}
+        />
+      ))}
+    </svg>
+  );
+}
+
+interface HistoryRowDisplay {
+  version: number;
+  recordedAt: string | null;
+  capturedVia: "manual" | "ai_vision";
+  metric: number | null;
+  detail?: string;
+  isCurrent: boolean;
+}
+
+function HistoryPanel({
+  type,
+  color,
+  metricLabel,
+  metricSuffix = "",
+  current,
+  computeMetric,
+  computeDetail,
+}: {
+  type: AssessmentType;
+  color: string;
+  metricLabel: string;
+  metricSuffix?: string;
+  current?: ClinicalAssessment;
+  computeMetric: (resultJson: AnyResultJson) => number | null;
+  computeDetail?: (resultJson: AnyResultJson) => string | undefined;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const { data: history, isLoading, isError } = useQuery<ClinicalAssessmentHistoryItem[]>({
+    queryKey: ["/api/assessments", type, "history"],
+  });
+
+  const rows = useMemo<HistoryRowDisplay[]>(() => {
+    const list: HistoryRowDisplay[] = [];
+    const priorCount = history?.length ?? 0;
+    if (current) {
+      list.push({
+        version: priorCount + 1,
+        recordedAt: current.completedAt ?? current.updatedAt ?? null,
+        capturedVia: current.capturedVia,
+        metric: computeMetric(current.resultJson),
+        detail: computeDetail?.(current.resultJson),
+        isCurrent: true,
+      });
+    }
+    (history ?? []).forEach((h) => {
+      list.push({
+        version: h.version,
+        recordedAt: h.recordedAt,
+        capturedVia: h.capturedVia,
+        metric: computeMetric(h.resultJson),
+        detail: computeDetail?.(h.resultJson),
+        isCurrent: false,
+      });
+    });
+    return list;
+  }, [history, current, computeMetric, computeDetail]);
+
+  if (isLoading) return null;
+  if (isError) {
+    return (
+      <div
+        data-testid={`panel-history-${type}-error`}
+        style={{
+          background: C.ink2,
+          border: `1px solid ${C.seam}`,
+          borderLeft: `3px solid ${C.amber}`,
+          padding: 12,
+          fontSize: 11,
+          color: C.t3,
+        }}
+      >
+        Couldn't load history right now. Your saved versions are safe — try again in a moment.
+      </div>
+    );
+  }
+  if (rows.length === 0) return null;
+
+  const latest = rows[0];
+  const previous = rows[1];
+  const delta =
+    latest && previous && latest.metric !== null && previous.metric !== null
+      ? latest.metric - previous.metric
+      : null;
+
+  const numericOldFirst = [...rows]
+    .reverse()
+    .map((r) => r.metric)
+    .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+
+  const visible = expanded ? rows : rows.slice(0, 3);
+  const nextVersion = (latest?.version ?? 0) + 1;
+
+  return (
+    <div
+      data-testid={`panel-history-${type}`}
+      style={{
+        background: C.ink2,
+        border: `1px solid ${C.seam}`,
+        borderLeft: `3px solid ${color}`,
+        padding: 14,
+        display: "grid",
+        gap: 12,
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <Eyebrow color={color}>
+            History · {rows.length} version{rows.length === 1 ? "" : "s"}
+          </Eyebrow>
+          <div style={{ color: C.t1, fontSize: 13, fontWeight: 700, marginTop: 4 }}>
+            {metricLabel}
+          </div>
+          {delta !== null && (
+            <div
+              data-testid={`text-history-delta-${type}`}
+              style={{
+                color: delta > 0 ? C.emerald : delta < 0 ? C.crimson : C.t3,
+                fontSize: 11,
+                fontWeight: 700,
+                marginTop: 4,
+              }}
+            >
+              {delta > 0 ? "▲" : delta < 0 ? "▼" : "·"} {Math.abs(delta)}
+              {metricSuffix} vs previous version
+            </div>
+          )}
+        </div>
+        {numericOldFirst.length >= 2 && (
+          <Sparkline values={numericOldFirst} color={color} />
+        )}
+      </div>
+
+      <div
+        style={{
+          display: "grid",
+          gap: 1,
+          background: C.seam,
+          border: `1px solid ${C.seam}`,
+        }}
+      >
+        {visible.map((r) => (
+          <div
+            key={r.version}
+            data-testid={`row-history-${type}-${r.version}`}
+            style={{
+              background: C.ink,
+              padding: "10px 12px",
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              flexWrap: "wrap",
+            }}
+          >
+            <span
+              style={{
+                color: r.isCurrent ? color : C.t4,
+                fontSize: 9,
+                fontWeight: 800,
+                letterSpacing: 1.2,
+                textTransform: "uppercase",
+                minWidth: 36,
+              }}
+            >
+              v{r.version}
+              {r.isCurrent && <span style={{ marginLeft: 4 }}>·now</span>}
+            </span>
+            <span style={{ color: C.t2, fontSize: 12, flex: 1, minWidth: 0 }}>
+              {formatHistoryDate(r.recordedAt)}
+              {r.capturedVia === "ai_vision" && (
+                <span
+                  style={{
+                    marginLeft: 8,
+                    fontSize: 9,
+                    fontWeight: 800,
+                    letterSpacing: 1,
+                    textTransform: "uppercase",
+                    color: color,
+                    background: tint(color, 14),
+                    padding: "2px 5px",
+                  }}
+                >
+                  AI
+                </span>
+              )}
+            </span>
+            {r.detail && (
+              <span style={{ color: C.t4, fontSize: 11 }}>{r.detail}</span>
+            )}
+            {r.metric !== null && (
+              <span
+                style={{
+                  color: r.isCurrent ? color : C.t1,
+                  fontFamily: "'Rajdhani',sans-serif",
+                  fontSize: 16,
+                  fontWeight: 800,
+                }}
+              >
+                {r.metric}
+                {metricSuffix}
+              </span>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {rows.length > 3 && (
+        <button
+          type="button"
+          data-testid={`button-history-toggle-${type}`}
+          onClick={() => setExpanded((v) => !v)}
+          style={{
+            background: "transparent",
+            color: color,
+            border: `1px solid ${tint(color, 24)}`,
+            padding: "8px 10px",
+            fontSize: 10,
+            fontWeight: 800,
+            letterSpacing: 1.2,
+            textTransform: "uppercase",
+            cursor: "pointer",
+          }}
+        >
+          {expanded ? "Show fewer" : `Show all ${rows.length} versions`}
+        </button>
+      )}
+
+      <div
+        data-testid={`text-reassess-hint-${type}`}
+        style={{ color: C.t4, fontSize: 11, lineHeight: 1.4 }}
+      >
+        ▶ Saving below creates{" "}
+        <strong style={{ color }}>v{nextVersion}</strong> in your history.
+      </div>
+    </div>
+  );
+}
+
 function recommendPathway(args: {
   parq?: ClinicalAssessment;
   nasm?: ClinicalAssessment;
@@ -1258,6 +1614,22 @@ function NASMScreen({ existing, current, onSaved, onBack }: {
     <div data-testid="screen-nasm_opt">
       <AssessmentHero meta={meta} step={step} totalSteps={totalSteps} mode={mode} onBack={onBack} />
 
+      {existing && (
+        <div style={{ padding: 16, paddingBottom: 0 }}>
+          <HistoryPanel
+            type="nasm_opt"
+            color={meta.color}
+            metricLabel="Compensations flagged"
+            current={existing}
+            computeMetric={(rj) => nasmCountFrom(rj as NasmResult)}
+            computeDetail={(rj) => {
+              const count = nasmCountFrom(rj as NasmResult);
+              return count === 0 ? "no flags" : `${count}/${NASM_CHECKS.length}`;
+            }}
+          />
+        </div>
+      )}
+
       {mode === null && (
         <div style={{ padding: 16, display: "grid", gap: 12 }}>
           <Disclaimer />
@@ -1679,6 +2051,19 @@ function FMSScreen({ existing, current, onSaved, onBack }: {
     <div data-testid="screen-fms">
       <AssessmentHero meta={meta} step={step} totalSteps={totalSteps} mode={mode} onBack={onBack} />
 
+      {existing && (
+        <div style={{ padding: 16, paddingBottom: 0 }}>
+          <HistoryPanel
+            type="fms"
+            color={meta.color}
+            metricLabel="FMS composite score"
+            metricSuffix=" / 21"
+            current={existing}
+            computeMetric={(rj) => fmsTotalFrom(rj as FmsResult)}
+          />
+        </div>
+      )}
+
       {mode === null && (
         <div style={{ padding: 16, display: "grid", gap: 12 }}>
           <Disclaimer />
@@ -2036,6 +2421,19 @@ function YBalanceScreen({ existing, current, onSaved, onBack }: {
     <div data-testid="screen-y_balance">
       <AssessmentHero meta={meta} step={step} totalSteps={totalSteps} mode={mode} onBack={onBack} />
 
+      {existing && (
+        <div style={{ padding: 16, paddingBottom: 0 }}>
+          <HistoryPanel
+            type="y_balance"
+            color={meta.color}
+            metricLabel="Y-Balance composite (avg L/R)"
+            metricSuffix="%"
+            current={existing}
+            computeMetric={(rj) => yBalanceAvgFrom(rj as YBalanceResult)}
+          />
+        </div>
+      )}
+
       {mode === null && (
         <div style={{ padding: 16, display: "grid", gap: 12 }}>
           <Disclaimer />
@@ -2324,6 +2722,19 @@ function ROMScreen({ existing, current, onSaved, onBack }: {
   return (
     <div data-testid="screen-rom">
       <AssessmentHero meta={meta} step={step} totalSteps={totalSteps} mode={mode} onBack={onBack} />
+
+      {existing && (
+        <div style={{ padding: 16, paddingBottom: 0 }}>
+          <HistoryPanel
+            type="rom"
+            color={meta.color}
+            metricLabel="ROM average vs norm"
+            metricSuffix="%"
+            current={existing}
+            computeMetric={(rj) => romAvgPctFrom(rj as RomResult)}
+          />
+        </div>
+      )}
 
       {mode === null && (
         <div style={{ padding: 16, display: "grid", gap: 12 }}>
