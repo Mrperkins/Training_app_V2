@@ -252,8 +252,17 @@ async function evaluateUserSerialized(
 
   // If the program has no sub-program assigned yet, seed it from the
   // graph's initial key and record the seed as a transition row so the
-  // coach feed shows the entry.
+  // coach feed shows the entry. We DO NOT return early here — execution
+  // falls through to the override / pain / trigger-loop logic below so
+  // anchor-date and other immediate-placement triggers can advance the
+  // newly-seeded athlete in the SAME evaluation pass (architect noted
+  // the previous early return delayed first-load placement by one cycle).
+  // Refresh ctx.program with the seeded values so downstream code sees a
+  // consistent view, and remember the seed-row id so we can return it
+  // when no later trigger fires.
   let currentKey = ctx.program.activeSubProgramKey ?? null;
+  let seedTransitionId: number | undefined;
+  let seedReason: string | undefined;
   if (!currentKey) {
     currentKey = graph.initialKey;
     await db
@@ -273,14 +282,14 @@ async function evaluateUserSerialized(
       reason: `Seeded initial sub-program for pathway "${graph.pathway}"`,
       applied: true,
     });
-    return {
-      userId,
-      experienceTier: tier,
-      activeSubProgramKey: currentKey,
-      changed: true,
-      transitionId: seedRow.id,
-      reason: seedRow.reason ?? undefined,
-    };
+    seedTransitionId = seedRow.id;
+    seedReason = seedRow.reason ?? undefined;
+    // Sync the in-memory program snapshot so trigger evaluations,
+    // override checks, and any downstream reads of ctx.program see the
+    // seeded state without an extra DB round-trip.
+    ctx.program.activeSubProgramKey = currentKey;
+    ctx.program.subProgramStartedAt = now;
+    ctx.program.subProgramTrigger = "seed";
   }
 
   // Self-heal a stale active key that no longer appears in the graph
@@ -953,7 +962,20 @@ async function evaluateUserSerialized(
     };
   }
 
-  // No trigger fired — quiet day, nothing to record.
+  // No trigger fired. If we seeded the athlete earlier in this same call,
+  // surface the seed transition id + reason so the caller still sees the
+  // first-load placement as a real change (the seed audit row is already
+  // persisted). Otherwise it's a quiet evaluation day.
+  if (seedTransitionId !== undefined) {
+    return {
+      userId,
+      experienceTier: tier,
+      activeSubProgramKey: currentKey,
+      changed: true,
+      transitionId: seedTransitionId,
+      reason: seedReason,
+    };
+  }
   return {
     userId,
     experienceTier: tier,

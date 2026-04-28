@@ -2405,6 +2405,14 @@ export async function registerRoutes(
           applied: true,
         });
       }
+      // Schedule an immediate re-evaluation so a coach who clears a
+      // pin or unblocks transitions sees the engine pick the right
+      // sub-program for the athlete's current signals on the next
+      // request, rather than waiting for the nightly sweep or an
+      // unrelated event hook to fire. Fire-and-forget — the response
+      // doesn't need to wait for evaluation to complete.
+      const { scheduleEvaluation } = await import("./state-machine/scheduler");
+      scheduleEvaluation(clientUserId);
       res.json({ ok: true });
     } catch (e: any) {
       res.status(500).json({ message: e?.message || "Failed to set override" });
