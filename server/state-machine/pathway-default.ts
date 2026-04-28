@@ -18,6 +18,15 @@ import { registerPathwayGraph } from "./registry";
 registerPathwayGraph({
   pathway: "wedding",
   initialKey: "wed.accumulation",
+  // Cross-cutting detectors route here when they fire without a
+  // pathway-specific target. weightLossPlateau is added to the
+  // accumulation block's transitions so a stuck cut routes into the
+  // RED-S guard's diet-break behaviour the same way insufficient EA
+  // would.
+  guardKeys: {
+    lowEa: "wed.redsGuard",
+    weightLossPlateau: "wed.redsGuard",
+  },
   subPrograms: [
     {
       key: "wed.accumulation",
@@ -26,14 +35,26 @@ registerPathwayGraph({
       gates: [],
       // anchorDate first so we route into Realization the moment the
       // calendar is within 14d of the event; safety triggers second.
-      transitions: ["anchorDate", "pain24h", "lowEa", "coachOverride"],
+      transitions: [
+        "anchorDate",
+        "pain24h",
+        "lowEa",
+        "weightLossPlateau",
+        "coachOverride",
+      ],
     },
     {
       key: "wed.realization",
       label: "Realization / Peak Week",
       pathway: "wedding",
       gates: [],
-      transitions: ["anchorDate", "pain24h", "lowEa", "coachOverride"],
+      transitions: [
+        "anchorDate",
+        "pain24h",
+        "lowEa",
+        "weightLossPlateau",
+        "coachOverride",
+      ],
     },
     {
       key: "wed.transition",
@@ -41,6 +62,19 @@ registerPathwayGraph({
       pathway: "wedding",
       gates: [],
       transitions: ["anchorDate", "pain24h", "lowEa", "coachOverride"],
+    },
+    {
+      // RED-S / plateau guard. No outbound triggers — the athlete sits
+      // here until a coach explicitly clears the override (or the
+      // detector that routed them in stops firing on the next sweep
+      // and the coach manually reseeds via "Force initial"). Keeping
+      // exit manual is intentional: cross-cutting detectors are loud
+      // by design, so re-entry should be a coach decision.
+      key: "wed.redsGuard",
+      label: "RED-S / Plateau Guard",
+      pathway: "wedding",
+      gates: [],
+      transitions: ["pain24h", "coachOverride"],
     },
   ],
 });

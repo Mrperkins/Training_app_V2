@@ -488,6 +488,7 @@ export default function CoachCommandCenter() {
     evaluatedAt: string;
     athleteName: string | null;
     pathway: string | null;
+    initialKey: string;
   }>>({ queryKey: ["/api/coach/state-machine/transitions"] });
   const clientsQuery = useQuery<CoachClientRow[]>({ queryKey: ["/api/coach/clients"] });
   const sessionsQuery = useQuery<CoachSessionRow[]>({ queryKey: ["/api/coach/sessions"] });
@@ -1352,16 +1353,30 @@ function RecentTransitionsSection({
     evaluatedAt: string;
     athleteName: string | null;
     pathway: string | null;
+    initialKey: string;
   }>;
   isLoading: boolean;
   onChange: () => void;
   onOpenClient: (clientUserId: string) => void;
 }) {
   const visible = transitions.slice(0, 10);
+  const { toast } = useToast();
   const overrideMutation = useMutation({
     mutationFn: async (body: { clientUserId: string; subProgramKey?: string | null; blockTransitions?: boolean }) =>
       apiRequest("POST", "/api/coach/state-machine/override", body),
     onSuccess: () => onChange(),
+    // Surface 400/403/500 from the override endpoint (e.g. invalid
+    // sub-program key, lost coach-client relationship) directly in the
+    // coach feed instead of failing silently.
+    onError: (err: unknown) => {
+      const message =
+        err instanceof Error
+          ? err.message
+          : typeof err === "string"
+            ? err
+            : "Override failed";
+      toast({ title: "Override failed", description: message, variant: "destructive" });
+    },
   });
 
   return (
@@ -1439,11 +1454,20 @@ function RecentTransitionsSection({
               <div style={{ display: "flex", flexDirection: "column", gap: 4, flexShrink: 0 }}>
                 <button
                   type="button"
-                  data-testid={`button-force-base-${t.userId}`}
+                  data-testid={`button-force-initial-${t.userId}`}
                   disabled={overrideMutation.isPending}
                   onClick={(e) => {
                     e.stopPropagation();
-                    overrideMutation.mutate({ clientUserId: t.userId, subProgramKey: "base" });
+                    // Use the athlete's pathway-specific initial key
+                    // (decorated server-side from getPathwayGraph) so
+                    // wedding athletes route to "wed.accumulation",
+                    // ACL athletes to their initial RTS block, etc. —
+                    // not the literal "base" which only exists in the
+                    // unregistered default pathway.
+                    overrideMutation.mutate({
+                      clientUserId: t.userId,
+                      subProgramKey: t.initialKey,
+                    });
                   }}
                   style={{
                     background: "transparent",
@@ -1458,7 +1482,7 @@ function RecentTransitionsSection({
                     cursor: "pointer",
                   }}
                 >
-                  Force base
+                  Force initial
                 </button>
                 <button
                   type="button"

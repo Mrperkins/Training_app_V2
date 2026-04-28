@@ -2195,7 +2195,17 @@ export async function registerRoutes(
         ))
         .orderBy(dDesc(subProgramTransitions.evaluatedAt))
         .limit(100);
-      res.json(rows);
+      // Decorate each row with the athlete's pathway initial key so the
+      // Command Center "Force initial" button can route to a key that
+      // actually exists in the athlete's graph (the literal "base" only
+      // works for the unregistered default pathway, not for wedding /
+      // ACL / postpartum / etc.).
+      const { getPathwayGraph } = await import("./state-machine/registry");
+      const decorated = rows.map((r) => ({
+        ...r,
+        initialKey: getPathwayGraph(r.pathway).initialKey,
+      }));
+      res.json(decorated);
     } catch (e: any) {
       res.status(500).json({ message: e?.message || "Failed to load transitions" });
     }

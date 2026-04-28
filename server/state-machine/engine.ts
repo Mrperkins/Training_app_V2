@@ -390,6 +390,19 @@ export async function evaluateUser(
     const evalResult: TriggerEvaluation = await fn(triggerCtx);
     if (!evalResult.fired) continue;
 
+    // Substrate-level transition contract: when a cross-cutting detector
+    // (lowEa, weightLossPlateau, etc.) fires without picking a pathway-
+    // specific target, route it into the graph's registered guard sub-
+    // program. Pain24h is excluded — it owns its regression target via
+    // findPredecessor + an explicit nextKey override path.
+    if (
+      !evalResult.nextKey &&
+      triggerKey !== "pain24h" &&
+      graph.guardKeys?.[triggerKey]
+    ) {
+      evalResult.nextKey = graph.guardKeys[triggerKey];
+    }
+
     // Pain rule has a side effect even when no key change happens: a high
     // score (≥6) sets userProfiles.forcedRestUntil = now + 48h and
     // raises a coach alert. We do this here (not inside the trigger) so

@@ -22,18 +22,34 @@ export const DEFAULT_SUB_PROGRAM_KEY = "base";
 const defaultGraph: PathwayGraph = {
   pathway: DEFAULT_PATHWAY_KEY,
   initialKey: DEFAULT_SUB_PROGRAM_KEY,
+  // Cross-cutting detectors route into the substrate's bundled guard so
+  // even unregistered pathways get an actionable RED-S/plateau response
+  // — not just an audit row. Pathway plug-ins (Task #300) override this
+  // by registering their own graph with their own guardKeys map.
+  guardKeys: {
+    lowEa: "_guard.redsLow",
+    weightLossPlateau: "_guard.redsLow",
+  },
   subPrograms: [
     {
       key: DEFAULT_SUB_PROGRAM_KEY,
       label: "Base",
       pathway: DEFAULT_PATHWAY_KEY,
       gates: [],
-      // The default graph still listens for the cross-cutting safety
-      // triggers (pain24h, lowEa, coachOverride) so even an unregistered
-      // pathway gets the substrate's pain rule + RED-S guard for free.
-      // pain24h has no nextKey, so it's informational here — the engine
-      // surfaces the alert without changing the active key.
-      transitions: ["pain24h", "lowEa", "coachOverride"],
+      // The default graph listens for the cross-cutting safety triggers
+      // so every athlete on an unregistered pathway gets pain24h +
+      // RED-S guard + plateau detection for free.
+      transitions: ["pain24h", "lowEa", "weightLossPlateau", "coachOverride"],
+    },
+    {
+      // Substrate-level guard sub-program. Holds the athlete until a
+      // coach explicitly clears the override; only listens for pain24h
+      // (still highest priority) and coachOverride (the exit door).
+      key: "_guard.redsLow",
+      label: "RED-S / Plateau Guard",
+      pathway: DEFAULT_PATHWAY_KEY,
+      gates: [],
+      transitions: ["pain24h", "coachOverride"],
     },
   ],
 };

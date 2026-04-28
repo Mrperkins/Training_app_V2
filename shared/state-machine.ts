@@ -108,4 +108,12 @@ export interface PathwayGraph {
   // the pathway (or after a coach clears the override).
   initialKey: string;
   subPrograms: SubProgramDefinition[];
+  // Substrate-level transition contract for cross-cutting detectors.
+  // When `lowEa`, `weightLossPlateau`, etc. fire WITHOUT picking a
+  // pathway-specific `nextKey`, the engine consults this map to route
+  // the athlete into a guard sub-program (e.g. RED-S guard, diet-break
+  // block). Without an entry here a fired detector remains
+  // informational, which is sometimes desirable (e.g. anchor-date-only
+  // pathways that don't carry nutrition guards).
+  guardKeys?: Partial<Record<TriggerKey, string>>;
 }
