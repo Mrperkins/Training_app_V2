@@ -2908,39 +2908,20 @@ export async function registerRoutes(
       rpeBasedSuggestedWeight = rpeToLoad(baseE1RmLb, effectiveTargetRpe, Math.round(effectiveTargetReps));
     }
 
-    // Task #280 — Mandatory deload enforcement. When the daily HRV×ACWR
-    // auto-deload scheduler has stamped a forcedDeloadUntil timestamp on
-    // this athlete's profile that's still in the future, cap the
-    // prescribed weight at 70% of the rep-extrapolated load and force
-    // suggestedAction='deload'. This is the actually-enforced half of the
-    // auto-deload trigger — the coach-side suggestion is a hint; this is
-    // what the athlete sees on their workout screen.
-    let forcedDeloadBlock: {
-      active: boolean;
-      until: string;
-      capPct: number;
-      reason: string;
-    } | null = null;
+    // Task #280 — Mandatory deload window lookup. We resolve the
+    // forcedDeloadUntil timestamp here, but defer the actual weight cap
+    // until *after* the VBT auto-rescale branch below — otherwise a fresh
+    // VBT override would silently overwrite the capped value with an
+    // un-capped one and the response would be inconsistent. The cap must
+    // be the last word on prescribed weight in this endpoint.
+    let forcedDeloadActiveUntil: Date | null = null;
     try {
       const profileForDeload = await storage.getUserProfile(userId);
       const fdu = profileForDeload?.forcedDeloadUntil ?? null;
       if (fdu) {
         const fduDate = fdu instanceof Date ? fdu : new Date(fdu);
         if (!Number.isNaN(fduDate.getTime()) && fduDate.getTime() > Date.now()) {
-          const cap = 0.7;
-          if (typeof suggestedWeight === "number" && suggestedWeight > 0) {
-            suggestedWeight = roundWeight(suggestedWeight * cap);
-          }
-          if (rpeBasedSuggestedWeight != null) {
-            rpeBasedSuggestedWeight = roundWeight(rpeBasedSuggestedWeight * cap);
-          }
-          suggestedAction = "deload";
-          forcedDeloadBlock = {
-            active: true,
-            until: fduDate.toISOString(),
-            capPct: cap,
-            reason: "Recovery is trending low while training load is spiking — prescribed loads are auto-capped while you recover.",
-          };
+          forcedDeloadActiveUntil = fduDate;
         }
       }
     } catch (deloadErr) {
@@ -2994,6 +2975,35 @@ export async function registerRoutes(
       console.error("[vbt/auto-rescale] lookup failed:", (err as Error).message);
     }
 
+    // Task #280 — Apply the mandatory deload cap LAST, after both
+    // rep-extrapolation and any VBT override have settled. Caps both the
+    // primary suggestedWeight and the rpeBasedSuggestedWeight at 70% of
+    // whatever the upstream prescription would have been, and forces
+    // suggestedAction='deload' so the UI reflects the change. Doing this
+    // last means a fresh VBT profile cannot override the cap mid-flow.
+    let forcedDeloadBlock: {
+      active: boolean;
+      until: string;
+      capPct: number;
+      reason: string;
+    } | null = null;
+    if (forcedDeloadActiveUntil) {
+      const cap = 0.7;
+      if (typeof suggestedWeight === "number" && suggestedWeight > 0) {
+        suggestedWeight = roundWeight(suggestedWeight * cap);
+      }
+      if (rpeBasedSuggestedWeight != null) {
+        rpeBasedSuggestedWeight = roundWeight(rpeBasedSuggestedWeight * cap);
+      }
+      suggestedAction = "deload";
+      forcedDeloadBlock = {
+        active: true,
+        until: forcedDeloadActiveUntil.toISOString(),
+        capPct: cap,
+        reason: "Recovery is trending low while training load is spiking — prescribed loads are auto-capped while you recover.",
+      };
+    }
+
     res.json({
       suggestedWeight,
       suggestedAction,
@@ -3007,6 +3017,7 @@ export async function registerRoutes(
       progressionReason,
       rpeBasedSuggestedWeight,
       vbt: vbtBlock,
+      forcedDeload: forcedDeloadBlock,
     });
   });
 
