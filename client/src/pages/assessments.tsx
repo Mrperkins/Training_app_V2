@@ -295,6 +295,24 @@ function formatRelative(iso: string | null | undefined): string {
 }
 
 
+function AIBadge({ size = "sm" }: { size?: "sm" | "lg" }) {
+  const small = size === "sm";
+  return (
+    <span style={{
+      display: "inline-flex", alignItems: "center", gap: small ? 4 : 6,
+      background: `linear-gradient(135deg, ${tint(C.sapphire, 18)}, ${tint(C.orchid, 12)})`,
+      border: `1px solid ${tint(C.sapphire, 32)}`,
+      borderRadius: 20, padding: small ? "3px 8px" : "4px 12px", lineHeight: 1,
+    }}>
+      <Ic n="cpu" sz={small ? 10 : 14} col={C.sapphire} />
+      <span style={{
+        fontSize: small ? 8 : 10, fontWeight: 800, color: C.sapphire,
+        textTransform: "uppercase", letterSpacing: small ? 0.8 : 1,
+      }}>AI Vision</span>
+    </span>
+  );
+}
+
 function AssessmentHero({
   meta, step, totalSteps, mode, onBack,
 }: {
@@ -308,49 +326,68 @@ function AssessmentHero({
     <div
       data-testid={`hero-${meta.type}`}
       style={{
-        background: `linear-gradient(135deg, ${tint(meta.color, 14)} 0%, ${C.ink} 70%)`,
+        position: "relative", overflow: "hidden",
+        background: `radial-gradient(ellipse at 18% 0%, ${tint(meta.color, 12)}, transparent 55%), linear-gradient(170deg, #111, ${C.ink})`,
         borderBottom: `1px solid ${C.seam}`,
-        padding: "16px 16px 18px",
+        padding: "22px 16px 20px",
       }}
     >
-      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14 }}>
+      <div style={{
+        position: "absolute", left: 0, top: 0, bottom: 0, width: 3,
+        background: `linear-gradient(180deg, transparent, ${meta.color}, transparent)`,
+      }} />
+      <div style={{ position: "relative", display: "flex", alignItems: "flex-start", gap: 12, marginBottom: 14 }}>
         <button
           type="button"
           data-testid="button-back"
           onClick={onBack}
           style={{
-            width: 32, height: 32, background: tint("#fff", 6),
-            border: `1px solid ${C.seam}`, display: "flex", alignItems: "center",
-            justifyContent: "center", cursor: "pointer", flexShrink: 0,
+            width: 36, height: 36, background: tint(meta.color, 12),
+            border: `1px solid ${tint(meta.color, 28)}`,
+            borderRadius: 10, display: "flex", alignItems: "center",
+            justifyContent: "center", cursor: "pointer", flexShrink: 0, marginTop: 4,
           }}
         >
-          <Ic n="chevR" sz={14} col={C.t1} sx={{ transform: "rotate(180deg)" }} />
+          <Ic n="chevR" sz={16} col={meta.color} sx={{ transform: "rotate(180deg)" }} />
         </button>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <Eyebrow color={meta.color}>{meta.short}</Eyebrow>
-          <div style={{ color: C.t1, fontSize: 16, fontWeight: 800, fontFamily: "'DM Sans',sans-serif", marginTop: 4 }}>
-            {meta.tagline}
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4, flexWrap: "wrap" }}>
+            <span style={{
+              fontSize: 9, fontWeight: 800, color: meta.color,
+              textTransform: "uppercase", letterSpacing: 1.4,
+            }}>{meta.short} · {meta.durationMin} min</span>
+            {meta.supportsAi && <AIBadge />}
+            {mode && (
+              <span style={{
+                fontSize: 9, fontWeight: 800, letterSpacing: 1.2, textTransform: "uppercase",
+                color: mode === "ai_vision" ? C.sapphire : C.t3,
+                background: mode === "ai_vision" ? tint(C.sapphire, 14) : C.ink2,
+                padding: "3px 8px", borderRadius: 4,
+              }}>
+                {mode === "ai_vision" ? "AI Mode" : "Manual"}
+              </span>
+            )}
           </div>
-        </div>
-        {mode && (
-          <span style={{
-            fontSize: 9, fontWeight: 700, letterSpacing: 1.2, textTransform: "uppercase",
-            color: mode === "ai_vision" ? meta.color : C.t3,
-            background: mode === "ai_vision" ? tint(meta.color, 18) : C.ink2,
-            padding: "4px 8px", borderRadius: 2,
+          <div style={{
+            color: C.t1, fontSize: 28, fontWeight: 800,
+            fontFamily: "'Bebas Neue','Rajdhani',sans-serif",
+            letterSpacing: 0.8, lineHeight: 0.98,
           }}>
-            {mode === "ai_vision" ? "AI Vision" : "Manual"}
-          </span>
-        )}
+            {meta.label.replace(/^.*?·\s*/, "").toUpperCase()}
+          </div>
+          <div style={{ color: C.t4, fontSize: 12, marginTop: 4 }}>{meta.tagline}</div>
+        </div>
       </div>
       {typeof step === "number" && typeof totalSteps === "number" && totalSteps > 0 && (
-        <div>
+        <div style={{ position: "relative" }}>
           <div style={{
-            display: "flex", justifyContent: "space-between", marginBottom: 6,
-            color: C.t4, fontSize: 9, fontWeight: 700, letterSpacing: 2, textTransform: "uppercase",
+            display: "flex", justifyContent: "space-between", marginBottom: 5,
+            color: C.t4, fontSize: 9, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase",
           }}>
             <span>Step {step} of {totalSteps}</span>
-            <span>{Math.round((step / totalSteps) * 100)}%</span>
+            <span style={{ color: step === totalSteps ? meta.color : C.t3 }}>
+              {Math.round((step / totalSteps) * 100)}%
+            </span>
           </div>
           <ProgressBar pct={step / totalSteps} color={meta.color} />
         </div>
@@ -643,7 +680,7 @@ function AiVisionScan({
 
       <div style={{
         position: "relative", aspectRatio: "4 / 3", background: "#000",
-        border: `1px solid ${C.seam}`, overflow: "hidden",
+        border: `1px solid ${C.seam}`, borderRadius: 14, overflow: "hidden",
       }}>
         <video
           ref={videoRef}
@@ -661,6 +698,23 @@ function AiVisionScan({
             transform: "scaleX(-1)", pointerEvents: "none",
           }}
         />
+
+        {/* Corner brackets */}
+        {(["tl", "tr", "bl", "br"] as const).map((pos) => {
+          const sz = 22, w = 3;
+          const isTop = pos[0] === "t";
+          const isLeft = pos[1] === "l";
+          return (
+            <div key={pos} style={{
+              position: "absolute", width: sz, height: sz, pointerEvents: "none",
+              [isTop ? "top" : "bottom"]: 12,
+              [isLeft ? "left" : "right"]: 12,
+              [isTop ? "borderTop" : "borderBottom"]: `${w}px solid ${color}`,
+              [isLeft ? "borderLeft" : "borderRight"]: `${w}px solid ${color}`,
+              boxShadow: `0 0 8px ${tint(color, 50)}`,
+            } as React.CSSProperties} />
+          );
+        })}
 
         {/* Scan-line sweep */}
         {phase === "scanning" && (
@@ -860,24 +914,30 @@ function PARQScreen({ existing, current, onSaved, onBack }: {
         <Disclaimer accepted={accepted} onToggle={setAccepted} />
 
         <div style={{ display: "grid", gap: 10 }}>
-          {PARQ_QUESTIONS.map((q, idx) => (
+          {PARQ_QUESTIONS.map((q, idx) => {
+            const answered = answers[q.id];
+            return (
             <div
               key={q.id}
               data-testid={`row-parq-${q.id}`}
               style={{
-                background: C.ink2, border: `1px solid ${C.seam}`, padding: 14,
+                position: "relative", overflow: "hidden",
+                background: C.ink2, border: `1px solid ${answered ? tint(meta.color, 18) : C.seam}`,
+                borderRadius: 14, padding: 14,
               }}
             >
-              <div style={{ display: "flex", gap: 10, alignItems: "flex-start", marginBottom: 12 }}>
-                <span style={{
-                  width: 20, height: 20, background: tint(meta.color, 18), color: meta.color,
-                  fontSize: 11, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
-                }}>{idx + 1}</span>
-                <p style={{ color: C.t1, fontSize: 13, lineHeight: 1.5, margin: 0, flex: 1 }}>{q.q}</p>
-              </div>
+              <div style={{
+                position: "absolute", top: 0, left: 0, bottom: 0, width: 3,
+                background: answered === "yes" ? C.crimson : answered === "no" ? C.emerald : tint(meta.color, 22),
+              }} />
+              <div style={{
+                color: meta.color, fontSize: 10, fontWeight: 800,
+                letterSpacing: 1.4, textTransform: "uppercase", marginBottom: 6,
+              }}>Q{idx + 1}.</div>
+              <p style={{ color: C.t1, fontSize: 13, lineHeight: 1.5, margin: "0 0 12px" }}>{q.q}</p>
               <div style={{ display: "flex", gap: 8 }}>
                 {(["no", "yes"] as const).map((v) => {
-                  const active = answers[q.id] === v;
+                  const active = answered === v;
                   const isYes = v === "yes";
                   const col = isYes ? C.crimson : C.emerald;
                   return (
@@ -887,19 +947,21 @@ function PARQScreen({ existing, current, onSaved, onBack }: {
                       data-testid={`button-parq-${q.id}-${v}`}
                       onClick={() => setAnswers({ ...answers, [q.id]: v })}
                       style={{
-                        flex: 1, padding: "10px",
+                        flex: 1, padding: "12px",
                         background: active ? col : "transparent",
                         color: active ? "#000" : C.t2,
                         border: `1px solid ${active ? col : C.seam}`,
-                        fontSize: 12, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase",
+                        borderRadius: 10,
+                        fontSize: 12, fontWeight: 800, letterSpacing: 1.2, textTransform: "uppercase",
                         cursor: "pointer",
+                        boxShadow: active ? `0 0 0 1px ${tint(col, 30)}` : "none",
                       }}
                     >{v}</button>
                   );
                 })}
               </div>
             </div>
-          ))}
+          );})}
         </div>
 
         <div>
@@ -1119,6 +1181,47 @@ function NASMScreen({ existing, current, onSaved, onBack }: {
 
           <Disclaimer accepted={accepted} onToggle={setAccepted} />
 
+          {(() => {
+            const detected = NASM_CHECKS.filter((c) => checks[c.id]).length;
+            const verdict =
+              detected === 0 ? { label: "Excellent posture", color: C.emerald, sub: "No compensations identified — full progression cleared." }
+              : detected <= 2 ? { label: "Mild compensations", color: meta.color, sub: "A handful of patterns to address — corrective work is recommended." }
+              : detected <= 4 ? { label: "Notable compensations", color: C.amber, sub: "Several patterns out of alignment — prioritize stability/mobility first." }
+              : { label: "High compensation load", color: C.crimson, sub: "Multiple postural deviations — Rehab pathway may be appropriate." };
+            return (
+              <div data-testid="card-nasm-detected" style={{
+                position: "relative", overflow: "hidden",
+                background: `linear-gradient(135deg, ${tint(verdict.color, 14)}, ${C.ink2})`,
+                border: `1px solid ${tint(verdict.color, 28)}`,
+                borderRadius: 16, padding: 18,
+              }}>
+                <div style={{
+                  position: "absolute", top: 0, left: 0, right: 0, height: 2,
+                  background: `linear-gradient(90deg, ${verdict.color}, transparent)`,
+                }} />
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
+                  <div>
+                    <div style={{ color: C.t4, fontSize: 10, fontWeight: 800, letterSpacing: 1.4, textTransform: "uppercase", marginBottom: 6 }}>
+                      Compensations Detected
+                    </div>
+                    <div style={{ color: verdict.color, fontSize: 12, fontWeight: 800, letterSpacing: 0.8, textTransform: "uppercase" }}>
+                      {verdict.label}
+                    </div>
+                  </div>
+                  <div style={{
+                    fontFamily: "'Bebas Neue','Rajdhani',sans-serif",
+                    fontSize: 56, color: verdict.color, lineHeight: 0.85,
+                  }}>
+                    {detected}<span style={{ color: C.t4, fontSize: 22 }}> / {NASM_CHECKS.length}</span>
+                  </div>
+                </div>
+                <div style={{ color: C.t3, fontSize: 12, lineHeight: 1.5, marginTop: 10 }}>
+                  {verdict.sub}
+                </div>
+              </div>
+            );
+          })()}
+
           <div style={{ display: "grid", gap: 6 }}>
             <Eyebrow>Postural compensations ({NASM_CHECKS.length} total)</Eyebrow>
             {NASM_CHECKS.map((c) => {
@@ -1200,31 +1303,53 @@ function NASMScreen({ existing, current, onSaved, onBack }: {
 function ModeChooser({ meta, onChoose }: { meta: AssessmentMeta; onChoose: (mode: "manual" | "ai_vision") => void }) {
   return (
     <div style={{ display: "grid", gap: 10 }}>
+      <Eyebrow style={{ marginBottom: 2 }}>Choose method</Eyebrow>
       {meta.supportsAi && (
         <button
           type="button"
           data-testid="button-mode-ai"
           onClick={() => onChoose("ai_vision")}
           style={{
-            background: C.ink2, border: `1px solid ${tint(meta.color, 30)}`,
-            borderLeft: `3px solid ${meta.color}`, padding: 16,
-            display: "flex", gap: 12, alignItems: "center", cursor: "pointer", textAlign: "left",
+            position: "relative", overflow: "hidden",
+            background: `linear-gradient(135deg, ${tint(C.sapphire, 14)}, ${tint(C.orchid, 8)})`,
+            border: `1px solid ${tint(C.sapphire, 32)}`,
+            borderRadius: 18, padding: 18, cursor: "pointer", textAlign: "left",
           }}
         >
           <div style={{
-            width: 40, height: 40, background: tint(meta.color, 14),
-            display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
-          }}>
-            <Ic n="cpu" sz={20} col={meta.color} />
-          </div>
-          <div style={{ flex: 1 }}>
-            <div style={{ color: meta.color, fontSize: 10, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase" }}>
-              Recommended
+            position: "absolute", top: 0, left: 0, right: 0, height: 2,
+            background: `linear-gradient(90deg, ${C.sapphire}, ${C.orchid})`,
+          }} />
+          <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 10 }}>
+            <div style={{
+              width: 44, height: 44, borderRadius: 12,
+              background: tint(C.sapphire, 18), border: `1px solid ${tint(C.sapphire, 32)}`,
+              display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+            }}>
+              <Ic n="cpu" sz={20} col={C.sapphire} />
             </div>
-            <div style={{ color: C.t1, fontSize: 14, fontWeight: 800, marginTop: 2 }}>AI Vision scan</div>
-            <div style={{ color: C.t4, fontSize: 11, marginTop: 2 }}>{meta.capability}</div>
+            <div>
+              <div style={{ color: C.t1, fontSize: 14, fontWeight: 800, marginBottom: 4 }}>
+                AI Vision Analysis
+              </div>
+              <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                <AIBadge />
+                <span style={{
+                  background: tint(C.emerald, 16), border: `1px solid ${tint(C.emerald, 28)}`,
+                  borderRadius: 20, padding: "2px 8px", lineHeight: 1,
+                  fontSize: 8, fontWeight: 800, color: C.emerald, letterSpacing: 0.8,
+                }}>RECOMMENDED</span>
+              </div>
+            </div>
           </div>
-          <Ic n="chevR" sz={14} col={meta.color} />
+          <div style={{ color: C.t3, fontSize: 12, lineHeight: 1.6, marginBottom: 12 }}>
+            {meta.capability}. Records on-device — no video leaves your phone. Override anything before saving.
+          </div>
+          <div style={{
+            background: C.sapphire, borderRadius: 10, padding: "10px 0",
+            fontFamily: "'Bebas Neue','Rajdhani',sans-serif",
+            fontSize: 15, letterSpacing: 1.5, color: "#fff", textAlign: "center",
+          }}>USE AI CAMERA →</div>
         </button>
       )}
       <button
@@ -1232,24 +1357,30 @@ function ModeChooser({ meta, onChoose }: { meta: AssessmentMeta; onChoose: (mode
         data-testid="button-mode-manual"
         onClick={() => onChoose("manual")}
         style={{
-          background: C.ink2, border: `1px solid ${C.seam}`, padding: 16,
-          display: "flex", gap: 12, alignItems: "center", cursor: "pointer", textAlign: "left",
+          background: C.ink2, border: `1px solid ${C.seam}`,
+          borderRadius: 18, padding: 16, cursor: "pointer", textAlign: "left",
         }}
       >
-        <div style={{
-          width: 40, height: 40, background: C.ink3,
-          display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
-        }}>
-          <Ic n="pencil" sz={18} col={C.t2} />
-        </div>
-        <div style={{ flex: 1 }}>
-          <div style={{ color: C.t4, fontSize: 10, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase" }}>
-            Manual entry
+        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 8 }}>
+          <div style={{
+            width: 44, height: 44, borderRadius: 12,
+            background: tint(meta.color, 12), border: `1px solid ${tint(meta.color, 22)}`,
+            display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+          }}>
+            <Ic n="pencil" sz={18} col={meta.color} />
           </div>
-          <div style={{ color: C.t1, fontSize: 14, fontWeight: 800, marginTop: 2 }}>Enter values yourself</div>
-          <div style={{ color: C.t4, fontSize: 11, marginTop: 2 }}>Use a coach, mirror, or measuring tape — no camera needed.</div>
+          <div>
+            <div style={{ color: C.t1, fontSize: 14, fontWeight: 800 }}>Manual Entry</div>
+            <div style={{ color: C.t4, fontSize: 10, fontWeight: 700, letterSpacing: 1.2, textTransform: "uppercase", marginTop: 2 }}>
+              No camera needed
+            </div>
+          </div>
         </div>
-        <Ic n="chevR" sz={14} col={C.t4} />
+        <div style={{ color: C.t3, fontSize: 12, lineHeight: 1.55 }}>
+          {meta.supportsAi
+            ? "Enter values yourself using a coach, mirror, or measuring tape."
+            : "Answer the prompts below — your responses personalize your program."}
+        </div>
       </button>
     </div>
   );
@@ -1466,22 +1597,76 @@ function FMSScreen({ existing, current, onSaved, onBack }: {
         />
       )}
 
-      {((mode === "ai_vision" && aiDone) || mode === "manual") && (
+      {((mode === "ai_vision" && aiDone) || mode === "manual") && (() => {
+        const totalRisk: { label: string; color: string; sub: string } =
+          total >= 17 ? { label: "Excellent", color: C.emerald, sub: "Low injury risk — full progression cleared." }
+          : total >= 14 ? { label: "Good", color: meta.color, sub: "Moderate movement quality — train normally with corrective drills." }
+          : total >= 11 ? { label: "Fair", color: C.amber, sub: "Below norm — prioritize corrective work before adding load." }
+          : { label: "Elevated risk", color: C.crimson, sub: "High injury risk — Rehab pathway recommended." };
+        const anyZero = Object.values(scores).some((v) => v === 0);
+        return (
         <div style={{ padding: 16, display: "grid", gap: 14, paddingBottom: 80 }}>
           {mode === "ai_vision" && (
             <div style={{
-              background: tint(meta.color, 10), border: `1px solid ${tint(meta.color, 24)}`,
-              padding: 12,
+              background: `linear-gradient(135deg, ${tint(C.sapphire, 14)}, ${tint(C.orchid, 8)})`,
+              border: `1px solid ${tint(C.sapphire, 32)}`, borderRadius: 14, padding: 14,
+              display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10,
             }}>
-              <div style={{ color: meta.color, fontSize: 12, fontWeight: 800 }}>
-                AI vision scored all 7 patterns. Override any value below.
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <Ic n="cpu" sz={20} col={C.sapphire} />
+                <div>
+                  <div style={{ color: C.t1, fontSize: 13, fontWeight: 800 }}>AI Movement Analysis</div>
+                  <div style={{ color: C.t3, fontSize: 11, marginTop: 2 }}>All 7 patterns scored — override any value below.</div>
+                </div>
               </div>
+              <button
+                type="button"
+                data-testid="button-fms-retake"
+                onClick={() => setAiDone(false)}
+                style={{
+                  background: tint(C.sapphire, 16), border: `1px solid ${tint(C.sapphire, 32)}`,
+                  borderRadius: 8, color: C.sapphire, padding: "6px 10px",
+                  fontSize: 10, fontWeight: 800, letterSpacing: 1, textTransform: "uppercase", cursor: "pointer",
+                }}
+              >↻ Retake</button>
             </div>
           )}
 
           <Disclaimer accepted={accepted} onToggle={setAccepted} />
 
-          <div style={{ display: "grid", gap: 8 }}>
+          {/* Big total card */}
+          <div style={{
+            position: "relative", overflow: "hidden",
+            background: `linear-gradient(135deg, ${tint(totalRisk.color, 14)}, ${C.ink2})`,
+            border: `1px solid ${tint(totalRisk.color, 28)}`,
+            borderRadius: 16, padding: 18,
+          }}>
+            <div style={{
+              position: "absolute", top: 0, left: 0, right: 0, height: 2,
+              background: `linear-gradient(90deg, ${totalRisk.color}, transparent)`,
+            }} />
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
+              <div>
+                <div style={{ color: C.t4, fontSize: 10, fontWeight: 800, letterSpacing: 1.4, textTransform: "uppercase", marginBottom: 6 }}>
+                  FMS Total Score
+                </div>
+                <div style={{ color: totalRisk.color, fontSize: 12, fontWeight: 800, letterSpacing: 0.8, textTransform: "uppercase" }}>
+                  {totalRisk.label}{anyZero ? " · 0-score flag" : ""}
+                </div>
+              </div>
+              <div data-testid="text-fms-total" style={{
+                fontFamily: "'Bebas Neue','Rajdhani',sans-serif",
+                fontSize: 56, color: totalRisk.color, lineHeight: 0.85,
+              }}>
+                {total}<span style={{ color: C.t4, fontSize: 22 }}> / 21</span>
+              </div>
+            </div>
+            <div style={{ color: C.t3, fontSize: 12, lineHeight: 1.5, marginTop: 10 }}>
+              {totalRisk.sub}
+            </div>
+          </div>
+
+          <div style={{ display: "grid", gap: 10 }}>
             <Eyebrow>Score each pattern (0 = pain, 3 = perfect)</Eyebrow>
             {FMS_PATTERN_DEFS.map((def) => {
               const p = def.id;
@@ -1490,7 +1675,10 @@ function FMSScreen({ existing, current, onSaved, onBack }: {
               <div
                 key={p}
                 data-testid={`row-fms-${p}`}
-                style={{ background: C.ink2, border: `1px solid ${C.seam}`, padding: 12 }}
+                style={{
+                  background: C.ink2, border: `1px solid ${C.seam}`,
+                  borderRadius: 14, padding: 14,
+                }}
               >
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
                   <span style={{ color: C.t1, fontSize: 13, fontWeight: 700 }}>{def.label}</span>
@@ -1503,7 +1691,7 @@ function FMSScreen({ existing, current, onSaved, onBack }: {
                       color: pain[p] ? C.crimson : C.t4,
                       background: pain[p] ? tint(C.crimson, 14) : C.ink3,
                       border: `1px solid ${pain[p] ? C.crimson : C.seam}`,
-                      padding: "3px 8px", cursor: "pointer",
+                      borderRadius: 20, padding: "3px 10px", cursor: "pointer",
                     }}
                   >Pain {pain[p] ? "✓" : ""}</button>
                 </div>
@@ -1522,6 +1710,7 @@ function FMSScreen({ existing, current, onSaved, onBack }: {
                           background: active ? col : "transparent",
                           color: active ? "#000" : C.t2,
                           border: `1px solid ${active ? col : C.seam}`,
+                          borderRadius: 10,
                           fontSize: 14, fontWeight: 800, cursor: "pointer",
                         }}
                       >{s}</button>
@@ -1529,32 +1718,37 @@ function FMSScreen({ existing, current, onSaved, onBack }: {
                   })}
                 </div>
                 {mode === "ai_vision" && conf > 0 && (
-                  <div data-testid={`bar-fms-confidence-${p}`} style={{ marginTop: 8 }}>
+                  <>
+                    <div data-testid={`bar-fms-confidence-${p}`} style={{ marginTop: 10 }}>
+                      <div style={{
+                        display: "flex", justifyContent: "space-between",
+                        fontSize: 9, fontWeight: 700, letterSpacing: 1.4, color: C.t4,
+                        textTransform: "uppercase", marginBottom: 3,
+                      }}>
+                        <span>AI confidence</span>
+                        <span style={{ color: conf >= 0.7 ? C.emerald : conf >= 0.4 ? C.amber : C.crimson }}>
+                          {Math.round(conf * 100)}%
+                        </span>
+                      </div>
+                      <div style={{ height: 4, background: C.ink3, borderRadius: 2, overflow: "hidden" }}>
+                        <div style={{
+                          width: `${conf * 100}%`, height: "100%",
+                          background: conf >= 0.7 ? C.emerald : conf >= 0.4 ? C.amber : C.crimson,
+                        }} />
+                      </div>
+                    </div>
                     <div style={{
-                      display: "flex", justifyContent: "space-between",
-                      fontSize: 9, fontWeight: 700, letterSpacing: 1.4, color: C.t4,
-                      textTransform: "uppercase", marginBottom: 3,
+                      marginTop: 8, padding: "6px 10px",
+                      background: tint(C.sapphire, 8),
+                      borderLeft: `2px solid ${C.sapphire}`, borderRadius: 4,
+                      color: C.sapphire, fontSize: 11, fontStyle: "italic", lineHeight: 1.4,
                     }}>
-                      <span>AI confidence</span>
-                      <span>{Math.round(conf * 100)}%</span>
+                      AI: scored {scores[p]}/3 from on-device pose analysis — adjust if you observed differently.
                     </div>
-                    <div style={{ height: 4, background: C.ink3 }}>
-                      <div style={{ width: `${conf * 100}%`, height: "100%", background: meta.color }} />
-                    </div>
-                  </div>
+                  </>
                 )}
               </div>
             );})}
-          </div>
-
-          <div style={{
-            background: C.ink2, border: `1px solid ${C.seam}`, padding: 14,
-            display: "flex", justifyContent: "space-between", alignItems: "center",
-          }}>
-            <Eyebrow>FMS Total</Eyebrow>
-            <div style={{ color: meta.color, fontSize: 28, fontWeight: 800, fontFamily: "'Rajdhani',sans-serif" }}>
-              {total} <span style={{ color: C.t4, fontSize: 12 }}>/ 21</span>
-            </div>
           </div>
 
           <div>
@@ -1584,7 +1778,8 @@ function FMSScreen({ existing, current, onSaved, onBack }: {
             }}
           >{save.isPending ? "Saving…" : "Save FMS"}</button>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }
@@ -2205,34 +2400,55 @@ function HubView({
   return (
     <div data-testid="screen-assessments-hub">
       {/* Hero */}
-      <div style={{
-        background: `linear-gradient(135deg, #0a0a0a 0%, ${tint(C.volt, 6)} 70%, #0a0a0a 100%)`,
-        borderBottom: `1px solid ${C.seam}`,
-        padding: "28px 16px 24px",
-      }}>
-        <Eyebrow color={C.volt}>Athlete · Self assessment</Eyebrow>
-        <h1 style={{
-          color: C.t1, fontSize: 32, fontWeight: 800,
-          fontFamily: "'Bebas Neue','Rajdhani',sans-serif",
-          letterSpacing: 1, margin: "10px 0 6px", lineHeight: 1.05,
-        }}>
-          ASSESS YOURSELF
-        </h1>
-        <p style={{ color: C.t3, fontSize: 13, lineHeight: 1.5, margin: "0 0 18px", maxWidth: 420 }}>
-          Six clinical screens that shape your training — readiness, posture,
-          movement, stability, range of motion, and adaptive needs.
-        </p>
-        <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-          <CompletionRing done={completedCount} total={ASSESSMENTS.length} />
-          <div style={{ flex: 1 }}>
-            <div style={{ color: C.t1, fontSize: 13, fontWeight: 700, marginBottom: 6 }}>
-              {completedCount === ASSESSMENTS.length
-                ? "All screens complete — coach can build a precise plan."
-                : `${ASSESSMENTS.length - completedCount} screen${ASSESSMENTS.length - completedCount === 1 ? "" : "s"} remaining`}
+      <div style={{ position: "relative", overflow: "hidden", borderBottom: `1px solid ${C.seam}` }}>
+        <div style={{
+          position: "absolute", inset: 0,
+          background: `radial-gradient(ellipse at 20% 0%, ${tint(C.volt, 8)}, transparent 55%), radial-gradient(ellipse at 85% 70%, ${tint(C.volt, 4)}, transparent 50%), linear-gradient(170deg, #0c1600, ${C.ink})`,
+        }} />
+        <svg style={{ position: "absolute", inset: 0, opacity: 0.05 }} width="100%" height="100%" viewBox="0 0 430 240" preserveAspectRatio="none">
+          {Array.from({ length: 16 }).map((_, i) => (
+            <line key={i} x1={i * 34 - 180} y1={0} x2={i * 34 + 200} y2={240} stroke={C.volt} strokeWidth=".8" />
+          ))}
+        </svg>
+        <div style={{
+          position: "absolute", left: 0, top: 0, bottom: 0, width: 3,
+          background: `linear-gradient(180deg, transparent, ${C.volt}, transparent)`,
+        }} />
+        <div style={{ position: "relative", padding: "32px 16px 22px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 18 }}>
+            <div>
+              <div style={{
+                fontSize: 10, fontWeight: 800, color: C.t5,
+                letterSpacing: 1.8, textTransform: "uppercase", marginBottom: 6,
+              }}>Clinical Screening</div>
+              <div style={{
+                fontFamily: "'Bebas Neue','Rajdhani',sans-serif",
+                fontSize: 44, color: C.t1, letterSpacing: 1.5, lineHeight: 0.88,
+              }}>ASSESS</div>
+              <div style={{
+                fontFamily: "'Bebas Neue','Rajdhani',sans-serif",
+                fontSize: 44, color: C.volt, letterSpacing: 1.5, lineHeight: 0.88,
+              }}>YOURSELF</div>
             </div>
-            <div style={{ color: C.t4, fontSize: 11, lineHeight: 1.5 }}>
-              You can update any of these any time. Coaches can review and request reassessments.
+            <div style={{ marginTop: 8, textAlign: "right" }} data-testid="text-completion-counter">
+              <div style={{
+                fontFamily: "'Bebas Neue','Rajdhani',sans-serif",
+                fontSize: 40, color: C.volt, lineHeight: 1,
+              }}>{completedCount}/{ASSESSMENTS.length}</div>
+              <div style={{ fontSize: 10, fontWeight: 800, color: C.t4, textTransform: "uppercase", letterSpacing: 1 }}>
+                Complete
+              </div>
             </div>
+          </div>
+          {/* progress bar */}
+          <div style={{ height: 4, background: C.seam, borderRadius: 2, overflow: "hidden" }}>
+            <div style={{
+              height: "100%",
+              width: `${(completedCount / ASSESSMENTS.length) * 100}%`,
+              background: C.volt, borderRadius: 2,
+              boxShadow: completedCount > 0 ? `0 0 8px ${tint(C.volt, 60)}` : "none",
+              transition: "width .35s ease",
+            }} />
           </div>
         </div>
       </div>
@@ -2294,7 +2510,7 @@ function HubView({
         )}
 
         {/* Assessment cards */}
-        <div style={{ display: "grid", gap: 1, background: C.seam, border: `1px solid ${C.seam}` }}>
+        <div style={{ display: "grid", gap: 12 }}>
           {ASSESSMENTS.map((a) => {
             const row = byType[a.type];
             const status: CardStatus =
@@ -2311,49 +2527,76 @@ function HubView({
                 data-testid={`card-assessment-${a.type}`}
                 onClick={() => onPick(a.type)}
                 style={{
-                  width: "100%", display: "flex", alignItems: "stretch", gap: 0,
-                  background: C.ink2, border: "none", padding: 0, cursor: "pointer", textAlign: "left",
+                  position: "relative", overflow: "hidden", width: "100%",
+                  background: C.ink2, border: `1px solid ${C.seam}`,
+                  borderRadius: 18, padding: 16,
+                  display: "block", cursor: "pointer", textAlign: "left",
                 }}
               >
-                <div style={{ width: 3, background: a.color, flexShrink: 0 }} />
-                <div style={{ padding: "14px 14px 14px 12px", display: "flex", alignItems: "center", gap: 12, flex: 1 }}>
+                {/* top gradient stripe */}
+                <div style={{
+                  position: "absolute", top: 0, left: 0, right: 0, height: 2,
+                  background: `linear-gradient(90deg, ${a.color}, transparent)`,
+                }} />
+                <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
                   <div style={{
-                    width: 38, height: 38, background: tint(a.color, 12),
-                    border: `1px solid ${tint(a.color, 22)}`,
+                    width: 46, height: 46, borderRadius: 12,
+                    background: tint(a.color, 14), border: `1px solid ${tint(a.color, 26)}`,
                     display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
                   }}>
-                    <Ic n={a.icon} sz={18} col={a.color} />
+                    <Ic n={a.icon} sz={22} col={a.color} />
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
-                      <div style={{ color: C.t1, fontSize: 14, fontWeight: 800, fontFamily: "'DM Sans',sans-serif" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4, flexWrap: "wrap" }}>
+                      <div style={{ color: C.t1, fontSize: 15, fontWeight: 800, fontFamily: "'DM Sans',sans-serif" }}>
                         {a.short}
                       </div>
                       <StatusBadge status={status} />
-                      {a.supportsAi && (
-                        <span style={{
-                          fontSize: 8, fontWeight: 800, letterSpacing: 1.2, textTransform: "uppercase",
-                          color: C.volt, border: `1px solid ${tint(C.volt, 40)}`,
-                          padding: "2px 5px",
-                        }}>AI</span>
-                      )}
                     </div>
-                    <div style={{ color: C.t3, fontSize: 11, marginBottom: 3 }}>{a.tagline}</div>
-                    <div style={{ color: C.t4, fontSize: 10, display: "flex", gap: 8, flexWrap: "wrap" }}>
-                      <span>{a.durationMin} min</span>
-                      <span style={{ color: C.t5 }}>·</span>
-                      <span>{a.capability}</span>
+                    <div style={{ color: C.t3, fontSize: 12, marginBottom: 8, lineHeight: 1.4 }}>
+                      {a.tagline}
+                    </div>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: a.supportsAi ? 10 : 0 }}>
+                      <span style={{
+                        fontSize: 9, fontWeight: 800, color: C.t3,
+                        background: C.ink3, border: `1px solid ${C.seam}`,
+                        padding: "3px 8px", borderRadius: 20, letterSpacing: 0.6,
+                        display: "inline-flex", alignItems: "center", gap: 4,
+                      }}>
+                        <Ic n="calendar" sz={9} col={C.t3} />
+                        {a.durationMin} MIN
+                      </span>
+                      <span style={{
+                        fontSize: 9, fontWeight: 800, color: a.color,
+                        background: tint(a.color, 14), border: `1px solid ${tint(a.color, 24)}`,
+                        padding: "3px 8px", borderRadius: 20, letterSpacing: 0.6,
+                        textTransform: "uppercase",
+                      }}>{a.short.split(" ")[0]}</span>
+                      {a.supportsAi && <AIBadge />}
                       {stamp && (
-                        <>
-                          <span style={{ color: C.t5 }}>·</span>
-                          <span data-testid={`text-card-stamp-${a.type}`} style={{ color: status === "complete" ? C.emerald : C.sapphire }}>
-                            {status === "complete" ? "Done " : "Updated "}{stamp}
-                          </span>
-                        </>
+                        <span
+                          data-testid={`text-card-stamp-${a.type}`}
+                          style={{
+                            fontSize: 9, fontWeight: 700, color: status === "complete" ? C.emerald : C.sapphire,
+                            display: "inline-flex", alignItems: "center", padding: "3px 8px",
+                          }}
+                        >
+                          {status === "complete" ? "Done " : "Updated "}{stamp}
+                        </span>
                       )}
                     </div>
+                    {a.supportsAi && (
+                      <div style={{
+                        background: tint(C.sapphire, 8),
+                        borderLeft: `3px solid ${C.sapphire}`,
+                        borderRadius: 6, padding: "8px 10px",
+                        color: C.sapphire, fontSize: 11, fontStyle: "italic", lineHeight: 1.4,
+                      }}>
+                        AI Vision: {a.capability}
+                      </div>
+                    )}
                   </div>
-                  <Ic n="chevR" sz={14} col={C.t4} />
+                  <Ic n="chevR" sz={14} col={C.t4} sx={{ marginTop: 6 }} />
                 </div>
               </button>
             );
