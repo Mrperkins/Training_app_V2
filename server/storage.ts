@@ -93,6 +93,7 @@ import {
   aclTestResults, type AclTestResult, type InsertAclTestResult,
   draPhaseRecords, type DraPhaseRecord, type InsertDraPhaseRecord,
   domingFlags, type DomingFlag, type InsertDomingFlag,
+  creatineProtocols, type CreatineProtocol, type InsertCreatineProtocol,
 } from "@shared/schema";
 
 // First-of-month UTC anchor (YYYY-MM-DD) used by coach pooled-AI billing
@@ -183,6 +184,8 @@ export interface IStorage {
   getCreatineLogByDate(logDate: string, userId: string): Promise<CreatineLog | undefined>;
   upsertCreatineLog(data: InsertCreatineLog): Promise<CreatineLog>;
   deleteCreatineLog(id: number, userId: string): Promise<boolean>;
+  getCreatineProtocol(userId: string): Promise<CreatineProtocol | undefined>;
+  upsertCreatineProtocol(data: InsertCreatineProtocol): Promise<CreatineProtocol>;
 
   getUserProfile(userId: string): Promise<UserProfile | undefined>;
   getUserProfileByCalendarToken(token: string): Promise<UserProfile | undefined>;
@@ -1029,6 +1032,36 @@ export class DatabaseStorage implements IStorage {
       .where(and(eq(creatineLogs.id, id), eq(creatineLogs.userId, userId)))
       .returning({ id: creatineLogs.id });
     return rows.length > 0;
+  }
+
+  async getCreatineProtocol(userId: string): Promise<CreatineProtocol | undefined> {
+    const [row] = await db
+      .select()
+      .from(creatineProtocols)
+      .where(eq(creatineProtocols.userId, userId))
+      .limit(1);
+    return row;
+  }
+
+  async upsertCreatineProtocol(data: InsertCreatineProtocol): Promise<CreatineProtocol> {
+    // user_id is the PK so onConflictDoUpdate gives us a clean upsert
+    // (no race-prone select-then-update). updatedAt is bumped on every
+    // write so coach overrides surface a fresh timestamp in audit views.
+    const [row] = await db
+      .insert(creatineProtocols)
+      .values({ ...data, updatedAt: new Date() })
+      .onConflictDoUpdate({
+        target: creatineProtocols.userId,
+        set: {
+          startDate: data.startDate,
+          loadingDays: data.loadingDays,
+          loadingDoseG: data.loadingDoseG,
+          maintenanceDoseG: data.maintenanceDoseG,
+          updatedAt: new Date(),
+        },
+      })
+      .returning();
+    return row;
   }
 
   async getUserProfile(userId: string): Promise<UserProfile | undefined> {

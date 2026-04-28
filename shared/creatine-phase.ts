@@ -35,6 +35,24 @@ export interface CreatinePhaseLog {
   doseG: number;
 }
 
+/**
+ * Persisted protocol state (creatine_protocols row). When provided,
+ * `classifyCreatinePhase` uses this as the source of truth for "what
+ * phase am I in?" — logs become an adherence input only. When omitted,
+ * the classifier falls back to the log-derived heuristic so the function
+ * stays usable for prospective athletes who haven't started a protocol.
+ */
+export interface CreatineProtocolConfig {
+  /** YYYY-MM-DD when the loading phase began. */
+  startDate: string;
+  /** Length of the loading phase in days (clinical band 5–7). */
+  loadingDays: number;
+  /** Daily dose during loading (g/day; clinical band 20–25). */
+  loadingDoseG: number;
+  /** Daily dose during maintenance (g/day; clinical band 3–5). */
+  maintenanceDoseG: number;
+}
+
 export interface CreatinePhaseResult {
   phase: CreatinePhase;
   /** YYYY-MM-DD when the current phase began (null when not_started). */
@@ -86,6 +104,7 @@ function addDays(dateStr: string, days: number): string {
 export function classifyCreatinePhase(
   logs: CreatinePhaseLog[],
   todayDate: string,
+  protocol?: CreatineProtocolConfig | null,
 ): CreatinePhaseResult {
   // Sort ascending so logs[0] is the earliest dose. Defensive: callers may
   // hand us newest-first lists from storage.getCreatineLogs.
@@ -107,6 +126,55 @@ export function classifyCreatinePhase(
     }
   }
   const weekAdherenceCount = adherenceDates.size;
+
+  // Persisted protocol wins over the log-derived heuristic. The protocol
+  // row is the source of truth for "what phase am I in?" — logs reduce to
+  // adherence input. We still report `todayDoseG` so the UI can show
+  // "logged X / recommended Y" against the protocol's prescribed dose.
+  if (protocol && protocol.startDate) {
+    const dayIndex = diffDays(protocol.startDate, todayDate) + 1; // start day = day 1
+    if (dayIndex < 1) {
+      // Protocol scheduled in the future — treat as not_started until it
+      // begins. This can happen when a coach pre-loads tomorrow's start.
+      return {
+        phase: "not_started",
+        phaseStartDate: null,
+        daysIntoPhase: 0,
+        daysRemainingInPhase: null,
+        recommendedDoseG: protocol.loadingDoseG,
+        todayDoseG: todayDose,
+        weekAdherenceCount,
+        summary: `Protocol starts ${protocol.startDate}. Plan: ${protocol.loadingDoseG} g/day for ${protocol.loadingDays} days, then ${protocol.maintenanceDoseG} g/day.`,
+      };
+    }
+    if (dayIndex <= protocol.loadingDays) {
+      const remaining = protocol.loadingDays - dayIndex + 1;
+      return {
+        phase: "loading",
+        phaseStartDate: protocol.startDate,
+        daysIntoPhase: dayIndex,
+        daysRemainingInPhase: remaining,
+        recommendedDoseG: protocol.loadingDoseG,
+        todayDoseG: todayDose,
+        weekAdherenceCount,
+        summary: `Loading day ${dayIndex} of ${protocol.loadingDays}. Take ${protocol.loadingDoseG} g today — ${remaining} day${remaining === 1 ? "" : "s"} until you switch to ${protocol.maintenanceDoseG} g/day maintenance.`,
+      };
+    }
+    // Past loading window — maintenance, dated from the day after loading
+    // ends.
+    const maintStart = addDays(protocol.startDate, protocol.loadingDays);
+    const maintDayIndex = diffDays(maintStart, todayDate) + 1;
+    return {
+      phase: "maintenance",
+      phaseStartDate: maintStart,
+      daysIntoPhase: Math.max(1, maintDayIndex),
+      daysRemainingInPhase: null,
+      recommendedDoseG: protocol.maintenanceDoseG,
+      todayDoseG: todayDose,
+      weekAdherenceCount,
+      summary: `Maintenance phase. Take ${protocol.maintenanceDoseG} g today — your loading week wrapped on ${addDays(protocol.startDate, protocol.loadingDays - 1)}.`,
+    };
+  }
 
   if (sorted.length === 0) {
     return {

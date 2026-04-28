@@ -433,6 +433,31 @@ export const insertCreatineLogSchema = createInsertSchema(creatineLogs).omit({ i
 export type CreatineLog = typeof creatineLogs.$inferSelect;
 export type InsertCreatineLog = z.infer<typeof insertCreatineLogSchema>;
 
+// Persisted creatine protocol state per user (Task #275). The phase
+// classifier prefers this row when present; logs remain the adherence
+// input but are no longer the only source of truth for "what phase am I
+// in?". Loading duration is constrained to 5–7 days and dose bands to
+// the clinical 20–25 g (loading) / 3–5 g (maintenance) ranges from the
+// supplements protocol spec.
+export const creatineProtocols = pgTable("creatine_protocols", {
+  userId: text("user_id").primaryKey(),
+  startDate: text("start_date").notNull(),
+  loadingDays: integer("loading_days").notNull().default(7),
+  loadingDoseG: real("loading_dose_g").notNull().default(20),
+  maintenanceDoseG: real("maintenance_dose_g").notNull().default(5),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const insertCreatineProtocolSchema = createInsertSchema(creatineProtocols)
+  .omit({ updatedAt: true })
+  .extend({
+    loadingDays: z.number().int().min(5).max(7).default(7),
+    loadingDoseG: z.number().min(20).max(25).default(20),
+    maintenanceDoseG: z.number().min(3).max(5).default(5),
+  });
+export type CreatineProtocol = typeof creatineProtocols.$inferSelect;
+export type InsertCreatineProtocol = z.infer<typeof insertCreatineProtocolSchema>;
+
 export const videoCoachUsage = pgTable("video_coach_usage", {
   id: serial("id").primaryKey(),
   userId: text("user_id").notNull(),

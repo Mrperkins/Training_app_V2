@@ -5,7 +5,7 @@ import { type Server } from "http";
 import { storage } from "./storage";
 import { seedDatabase } from "./seed";
 import { seedDummyClients, seedDevPayments } from "./seed-dev-clients";
-import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, insertCoachRateSchema, type ProgressionSuggestion, type InsertUserProfile, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS } from "@shared/schema";
+import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertCreatineProtocolSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, insertCoachRateSchema, type ProgressionSuggestion, type InsertUserProfile, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS } from "@shared/schema";
 import { buildTriageResult, ALERTABLE_TIERS, tierToAlertSeverity } from "./biomarker-triage";
 import { openai } from "./replit_integrations/image/client";
 import Anthropic from "@anthropic-ai/sdk";
@@ -375,6 +375,25 @@ export async function registerRoutes(
       )
     `);
     console.log("[migration] APRE/VBT (task #267): columns + tables ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] APRE/VBT FAILED:", msg);
+  }
+  try {
+    // Task #275: persisted creatine protocol state. The phase classifier
+    // prefers this row when present; logs remain the adherence input but
+    // are no longer the only source of truth for "what phase am I in?".
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS creatine_protocols (
+        user_id text PRIMARY KEY,
+        start_date text NOT NULL,
+        loading_days integer NOT NULL DEFAULT 7,
+        loading_dose_g real NOT NULL DEFAULT 20,
+        maintenance_dose_g real NOT NULL DEFAULT 5,
+        updated_at timestamp DEFAULT now()
+      )
+    `);
+    console.log("[migration] task #275: creatine_protocols ensured");
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("[migration] APRE/VBT FAILED:", msg);
@@ -4033,19 +4052,58 @@ export async function registerRoutes(
   });
 
   // Task #275 — Hypertrophy pathway: live creatine phase classification.
-  // Translates the user's creatine_logs into a "loading vs maintenance"
-  // verdict + today's recommended dose so the athlete page can replace
-  // its static loading-protocol prose with a recommendation derived from
-  // what the user has actually been doing.
+  // When a persisted protocol exists (creatine_protocols row), it drives
+  // phase + recommended dose; logs reduce to adherence input. When no
+  // protocol is set, the classifier falls back to the log-derived
+  // heuristic so prospective athletes still get a useful recommendation.
   app.get("/api/creatine/phase", isAuthenticated, async (req, res) => {
     const userId = getUserId(req);
-    const logs = await storage.getCreatineLogs(userId);
+    const [logs, protocol] = await Promise.all([
+      storage.getCreatineLogs(userId),
+      storage.getCreatineProtocol(userId),
+    ]);
     const today = new Date().toISOString().slice(0, 10);
     const phase = classifyCreatinePhase(
       logs.map((l) => ({ logDate: l.logDate, doseG: Number(l.doseG) || 0 })),
       today,
+      protocol
+        ? {
+            startDate: protocol.startDate,
+            loadingDays: protocol.loadingDays,
+            loadingDoseG: Number(protocol.loadingDoseG),
+            maintenanceDoseG: Number(protocol.maintenanceDoseG),
+          }
+        : null,
     );
-    res.json(phase);
+    res.json({ ...phase, protocol: protocol ?? null });
+  });
+
+  // GET own creatine protocol (or null if none persisted).
+  app.get("/api/creatine/protocol", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const protocol = await storage.getCreatineProtocol(userId);
+    res.json(protocol ?? null);
+  });
+
+  // POST: athlete starts (or updates) their own creatine protocol. Coach
+  // overrides go through the coach-scoped endpoint below; this route only
+  // ever writes the caller's own row.
+  app.post("/api/creatine/protocol", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const parsed = insertCreatineProtocolSchema.safeParse({
+      userId,
+      startDate: req.body?.startDate || new Date().toISOString().slice(0, 10),
+      loadingDays: req.body?.loadingDays ?? 7,
+      loadingDoseG: req.body?.loadingDoseG ?? 20,
+      maintenanceDoseG: req.body?.maintenanceDoseG ?? 5,
+    });
+    if (!parsed.success) {
+      return res.status(400).json({ message: parsed.error.issues.map((i) => i.message).join("; ") });
+    }
+    // Force userId back to the caller — Zod's parsed payload took it from
+    // the body, but the caller can't write a protocol for someone else.
+    const protocol = await storage.upsertCreatineProtocol({ ...parsed.data, userId });
+    res.json(protocol);
   });
 
   app.post("/api/creatine/loading-plan", isAuthenticated, async (req, res) => {
@@ -5242,6 +5300,12 @@ Use evidence-based exercise selection. Include compound movements first, then is
       // hypertrophy so the UI can decide whether to render the card; the
       // coach detail page already gates rendering on pathway === "hypertrophy".
       const activeProgram = await storage.getActiveUserProgram(clientId);
+      type TaggedMainLift = {
+        programExerciseId: number;
+        name: string;
+        muscleGroup: string;
+        mode: "apre-3" | "apre-6" | "apre-10" | "vbt";
+      };
       let programInfo: {
         userProgramId: number;
         programId: number;
@@ -5249,8 +5313,14 @@ Use evidence-based exercise selection. Include compound movements first, then is
         programPathway: string | null;
         apreModeCount: number;
         vbtModeCount: number;
+        // Per-protocol breakdown so the coach card can show "APRE-10 × 13"
+        // instead of a single aggregate count. APRE-3/6/10 are distinct
+        // matrices in the engine (see server/algorithms.ts:1591) so the
+        // coach needs to see WHICH variant is active per main lift.
+        apreModeBreakdown: { "apre-3": number; "apre-6": number; "apre-10": number };
         mainLiftCandidateCount: number;
         untaggedMainLifts: Array<{ programExerciseId: number; name: string; muscleGroup: string }>;
+        taggedMainLifts: Array<TaggedMainLift>;
       } | null = null;
 
       if (activeProgram) {
@@ -5258,8 +5328,10 @@ Use evidence-based exercise selection. Include compound movements first, then is
         const workouts = await storage.getProgramWorkouts(activeProgram.programId);
         let apreModeCount = 0;
         let vbtModeCount = 0;
+        const apreModeBreakdown = { "apre-3": 0, "apre-6": 0, "apre-10": 0 };
         let mainLiftCandidateCount = 0;
         const untaggedMainLifts: Array<{ programExerciseId: number; name: string; muscleGroup: string }> = [];
+        const taggedMainLifts: Array<TaggedMainLift> = [];
 
         for (const w of workouts) {
           const pes = await storage.getProgramExercises(w.id);
@@ -5267,7 +5339,12 @@ Use evidence-based exercise selection. Include compound movements first, then is
             const ex = await storage.getExercise(pe.exerciseId);
             if (!ex) continue;
             const mode = pe.progressionMode || null;
-            if (mode && mode.startsWith("apre-")) apreModeCount++;
+            if (mode && mode.startsWith("apre-")) {
+              apreModeCount++;
+              if (mode === "apre-3" || mode === "apre-6" || mode === "apre-10") {
+                apreModeBreakdown[mode]++;
+              }
+            }
             if (mode === "vbt") vbtModeCount++;
             if (isMainCompoundLift(ex.name, ex.muscleGroup)) {
               mainLiftCandidateCount++;
@@ -5276,6 +5353,16 @@ Use evidence-based exercise selection. Include compound movements first, then is
                   programExerciseId: pe.id,
                   name: ex.name,
                   muscleGroup: ex.muscleGroup,
+                });
+              } else if (mode === "apre-3" || mode === "apre-6" || mode === "apre-10" || mode === "vbt") {
+                // Coach needs the per-lift mode (not just an aggregate
+                // count) so they can spot mismatches like "OHP on apre-10
+                // but everything else on apre-6".
+                taggedMainLifts.push({
+                  programExerciseId: pe.id,
+                  name: ex.name,
+                  muscleGroup: ex.muscleGroup,
+                  mode,
                 });
               }
             }
@@ -5289,16 +5376,29 @@ Use evidence-based exercise selection. Include compound movements first, then is
           programPathway: program?.pathway ?? null,
           apreModeCount,
           vbtModeCount,
+          apreModeBreakdown,
           mainLiftCandidateCount,
           untaggedMainLifts,
+          taggedMainLifts,
         };
       }
 
-      const logs = await storage.getCreatineLogs(clientId);
+      const [logs, protocol] = await Promise.all([
+        storage.getCreatineLogs(clientId),
+        storage.getCreatineProtocol(clientId),
+      ]);
       const today = new Date().toISOString().slice(0, 10);
       const creatinePhase = classifyCreatinePhase(
         logs.map((l) => ({ logDate: l.logDate, doseG: Number(l.doseG) || 0 })),
         today,
+        protocol
+          ? {
+              startDate: protocol.startDate,
+              loadingDays: protocol.loadingDays,
+              loadingDoseG: Number(protocol.loadingDoseG),
+              maintenanceDoseG: Number(protocol.maintenanceDoseG),
+            }
+          : null,
       );
       // Last-7-day raw log entries for the small adherence list in the UI.
       const sevenAgo = new Date(Date.now() - 6 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -5310,6 +5410,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
         pathway,
         program: programInfo,
         creatinePhase,
+        creatineProtocol: protocol ?? null,
         recentLogsLast7,
       });
     } catch (e: any) {

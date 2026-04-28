@@ -3313,8 +3313,15 @@ interface HypertrophySummary {
     programPathway: string | null;
     apreModeCount: number;
     vbtModeCount: number;
+    apreModeBreakdown: { "apre-3": number; "apre-6": number; "apre-10": number };
     mainLiftCandidateCount: number;
     untaggedMainLifts: Array<{ programExerciseId: number; name: string; muscleGroup: string }>;
+    taggedMainLifts: Array<{
+      programExerciseId: number;
+      name: string;
+      muscleGroup: string;
+      mode: "apre-3" | "apre-6" | "apre-10" | "vbt";
+    }>;
   } | null;
   creatinePhase: {
     phase: "not_started" | "loading" | "maintenance";
@@ -3326,6 +3333,14 @@ interface HypertrophySummary {
     weekAdherenceCount: number;
     summary: string;
   };
+  creatineProtocol: {
+    userId: string;
+    startDate: string;
+    loadingDays: number;
+    loadingDoseG: number;
+    maintenanceDoseG: number;
+    updatedAt: string | null;
+  } | null;
   recentLogsLast7: Array<{ logDate: string; doseG: number }>;
 }
 
@@ -3388,7 +3403,7 @@ function HypertrophyAutoregCard({ clientId }: { clientId: string }) {
                 <p className="text-[10px] uppercase tracking-widest text-[var(--t4)] mb-1">APRE adoption</p>
                 {program ? (
                   <>
-                    <div className="flex items-baseline gap-3 mb-2">
+                    <div className="flex items-baseline gap-3 mb-2 flex-wrap">
                       <p className="text-sm font-bold tabular-nums" data-testid="text-apre-mode-count">
                         {program.apreModeCount}
                         <span className="text-[10px] text-[var(--t4)] ml-1">on APRE</span>
@@ -3404,10 +3419,55 @@ function HypertrophyAutoregCard({ clientId }: { clientId: string }) {
                         <span className="text-[10px] text-[var(--t4)] ml-1">main-lift slots</span>
                       </p>
                     </div>
+                    {/* Per-protocol breakdown — APRE-3/6/10 are distinct
+                        matrices, so coaches need to see WHICH variant is
+                        active per main lift, not just an aggregate. */}
+                    {program.apreModeCount > 0 && (
+                      <div className="flex items-center gap-2 mb-2 flex-wrap" data-testid="row-apre-breakdown">
+                        {(["apre-10", "apre-6", "apre-3"] as const).map((m) =>
+                          program.apreModeBreakdown[m] > 0 ? (
+                            <span
+                              key={m}
+                              className="text-[10px] font-bold uppercase tracking-widest px-1.5 py-0.5 tabular-nums"
+                              style={{ background: C.ink2, border: `1px solid ${C.seam}`, color: C.volt }}
+                              data-testid={`badge-breakdown-${m}`}
+                            >
+                              {m.replace("apre-", "APRE-")}
+                              <span className="ml-1 text-[var(--t2)]">×{program.apreModeBreakdown[m]}</span>
+                            </span>
+                          ) : null,
+                        )}
+                      </div>
+                    )}
                     <p className="text-[11px] text-[var(--t4)]" data-testid="text-program-name">
                       {program.programName}
                       {program.programPathway && ` · ${program.programPathway}`}
                     </p>
+                    {/* Per-lift mode roster so the coach can spot
+                        mismatches like "OHP on apre-10 but everything
+                        else on apre-6". */}
+                    {program.taggedMainLifts.length > 0 && (
+                      <div className="mt-2">
+                        <p className="text-[10px] text-[var(--t4)] mb-1">Tagged main lifts:</p>
+                        <ul className="text-[11px] leading-snug space-y-0.5" data-testid="list-tagged-lifts">
+                          {program.taggedMainLifts.slice(0, 6).map((t) => (
+                            <li
+                              key={t.programExerciseId}
+                              className="flex justify-between gap-2"
+                              data-testid={`row-tagged-${t.programExerciseId}`}
+                            >
+                              <span>· {t.name}</span>
+                              <span className="text-[10px] uppercase tracking-widest" style={{ color: C.volt }}>
+                                {t.mode === "vbt" ? "VBT" : t.mode.replace("apre-", "APRE-")}
+                              </span>
+                            </li>
+                          ))}
+                          {program.taggedMainLifts.length > 6 && (
+                            <li className="text-[var(--t4)]">+ {program.taggedMainLifts.length - 6} more</li>
+                          )}
+                        </ul>
+                      </div>
+                    )}
                     {program.untaggedMainLifts.length > 0 && (
                       <div className="mt-2">
                         <p className="text-[10px] text-[var(--t4)] mb-1">Untagged compound lifts:</p>
