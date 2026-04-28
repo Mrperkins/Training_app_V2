@@ -17,10 +17,7 @@ import {
 } from "lucide-react";
 
 type ProviderId = "garmin" | "whoop" | "healthkit" | "manual";
-// Steps aren't ingested by our wearable fetchers yet, so they're omitted
-// from the picker until we have real samples to choose between. The schema
-// keeps "steps" as a valid metric so the schema is forward-compatible.
-type Metric = "heart_rate" | "sleep";
+type Metric = "steps" | "heart_rate" | "sleep";
 
 interface ProviderRow {
   id: ProviderId;
@@ -48,6 +45,7 @@ const ICON: Record<ProviderId, any> = {
 };
 
 const METRIC_LABEL: Record<Metric, string> = {
+  steps: "Steps",
   heart_rate: "Resting heart rate",
   sleep: "Sleep duration",
 };
@@ -323,7 +321,7 @@ export default function ConnectionsPage() {
               </p>
             </div>
             <div className="space-y-2">
-              {(["heart_rate", "sleep"] as const).map(m => {
+              {(["steps", "heart_rate", "sleep"] as const).map(m => {
                 const current = prefByMetric.get(m);
                 return (
                   <div key={m} className="flex items-center justify-between gap-3 text-sm" data-testid={`row-pref-${m}`}>

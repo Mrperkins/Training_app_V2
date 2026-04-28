@@ -9974,12 +9974,6 @@ async function registerWearableAndBillingRoutes(
       if (typeof metric !== "string" || !isMetric(metric)) {
         return res.status(400).json({ message: "Unknown metric" });
       }
-      // Steps aren't ingested by any wearable fetcher yet — reject so the
-      // preference table can't accumulate dead picks via direct API calls
-      // before steps ingestion lands.
-      if (metric === "steps") {
-        return res.status(400).json({ message: "Steps source-of-truth isn't supported yet." });
-      }
       if (typeof provider !== "string" || !isProvider(provider)) {
         return res.status(400).json({ message: "Unknown provider" });
       }
