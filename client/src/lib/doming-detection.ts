@@ -31,6 +31,8 @@ const LEFT_SHOULDER = 11;
 const RIGHT_SHOULDER = 12;
 const LEFT_HIP = 23;
 const RIGHT_HIP = 24;
+const LEFT_KNEE = 25;
+const RIGHT_KNEE = 26;
 
 export interface DomingDetection {
   detected: boolean;
@@ -97,17 +99,26 @@ export class DomingDetector {
       this.framesAboveThreshold = 0;
       return { detected: false, curvatureNorm: 0, framesSustained: 0, confidence: visibility };
     }
+    const lk = landmarks[LEFT_KNEE];
+    const rk = landmarks[RIGHT_KNEE];
+    if (!lk || !rk) {
+      this.framesAboveThreshold = 0;
+      return { detected: false, curvatureNorm: 0, framesSustained: 0, confidence: visibility };
+    }
     const shoulderMid = midpoint(ls, rs);
     const hipMid = midpoint(lh, rh);
-    // The "anterior trunk" midpoint we have access to is the average of
-    // the four torso corners. Doming of the linea alba shifts this point
-    // anteriorly — in image space, that means the perpendicular distance
-    // from the shoulder-to-hip line increases.
-    const torsoCenter: XY = {
-      x: (ls.x + rs.x + lh.x + rh.x) / 4,
-      y: (ls.y + rs.y + lh.y + rh.y) / 4,
-    };
-    const curvature = perpendicularDistance(torsoCenter, shoulderMid, hipMid);
+    const kneeMid = midpoint(lk, rk);
+    // The midline of a well-braced trunk runs roughly straight from the
+    // shoulders through the hips to the knees. Anterior pelvic tilt and
+    // lumbar extension — the postural pattern that accompanies
+    // intra-abdominal pressure leak / linea-alba doming during postpartum
+    // loaded core work — pushes the hip midpoint anteriorly off that
+    // shoulder→knee line. We measure the perpendicular distance of the
+    // hip midpoint from that line as a 2D-pose-friendly proxy. Unlike
+    // (shoulderMid + hipMid) / 2 which lies on the line by construction,
+    // hipMid is a real third point and produces a non-zero signal when
+    // the pelvis tilts anteriorly relative to the trunk-leg midline.
+    const curvature = perpendicularDistance(hipMid, shoulderMid, kneeMid);
     if (curvature > this.opts.curvatureThreshold) {
       this.framesAboveThreshold += 1;
     } else {

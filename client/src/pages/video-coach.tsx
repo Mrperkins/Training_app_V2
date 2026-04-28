@@ -892,6 +892,15 @@ export default function VideoCoach() {
   useEffect(() => { voiceRef.current = voice; }, [voice]);
 
   const { data: exercises } = useQuery<Exercise[]>({ queryKey: ["/api/exercises"] });
+  // Task #300 — scope vision doming detection to postpartum Phase 2 only.
+  // Other pathways must not pay false-positive cost; outside Phase 2 the
+  // detector remains uninstantiated and ingest() is never called.
+  const { data: stateMachineSnapshot } = useQuery<{
+    pathway: string | null;
+    activeSubProgramKey: string | null;
+  }>({ queryKey: ["/api/state-machine/me"] });
+  const domingDetectionEnabled = stateMachineSnapshot?.pathway === "postpartum"
+    && stateMachineSnapshot?.activeSubProgramKey === "pp.phase2";
 
   const { data: videoCoachUsage } = useQuery<{
     tier: string;
@@ -1254,19 +1263,23 @@ export default function VideoCoach() {
         // ingest every frame; on a positive detection, dedupe to one POST
         // per 30 s and tag source:"vision" so the coach feed can tell
         // self-reports apart from camera-detected events.
-        if (!domingDetectorRef.current) {
+        if (domingDetectionEnabled && !domingDetectorRef.current) {
           import("@/lib/doming-detection").then(m => {
             if (!domingDetectorRef.current) {
               domingDetectorRef.current = new m.DomingDetector();
             }
           }).catch(() => {});
         }
-        const detector = domingDetectorRef.current;
+        const detector = domingDetectionEnabled ? domingDetectorRef.current : null;
         if (detector) {
           const det = detector.ingest(mirroredLm as unknown as import("@/lib/pose-engine").Landmarks33);
           if (det.detected && now - lastDomingPostRef.current > 30_000) {
             lastDomingPostRef.current = now;
-            void fetch("/api/postpartum/doming-flag", {
+            // Task #300 — instant regression: consume the server's
+            // regression payload, surface it to the athlete, and (in
+            // guided mode) advance past the current exercise so the next
+            // step's setup uses the safer variation.
+            fetch("/api/postpartum/doming-flag", {
               method: "POST",
               credentials: "include",
               headers: { "Content-Type": "application/json" },
@@ -1275,7 +1288,30 @@ export default function VideoCoach() {
                 source: "vision",
                 notes: `auto-detected curvature=${det.curvatureNorm.toFixed(3)}`,
               }),
-            }).catch(() => {});
+            })
+              .then(r => r.ok ? r.json() : null)
+              .then((data: { regression?: { name: string; rationale: string } | null } | null) => {
+                if (!data) return;
+                if (data.regression) {
+                  toast({
+                    title: "Doming detected — regressing",
+                    description: `Switching to ${data.regression.name}. ${data.regression.rationale}`,
+                    variant: "destructive",
+                  });
+                  if (guidedMode && currentGuidedStep) {
+                    setIsTracking(false);
+                    trackingRef.current = false;
+                    setGuidedIndex(i => Math.min(i + 1, (guidedSteps?.length ?? 1) - 1));
+                  }
+                } else {
+                  toast({
+                    title: "Doming detected",
+                    description: "Stop the current set and rest. Re-cue your brace before the next attempt.",
+                    variant: "destructive",
+                  });
+                }
+              })
+              .catch(() => {});
           }
         }
 
