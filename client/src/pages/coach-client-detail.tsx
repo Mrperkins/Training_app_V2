@@ -163,14 +163,22 @@ interface CustomExercise {
   rpe: number;
 }
 
+// Subset of UserProfile that the coach-client-detail page renders. Add a
+// field here when the UI starts reading it; keeping it explicit avoids
+// `as any` casts at the consumer sites.
+interface CoachClientProfile {
+  name?: string; age?: number; sex?: string; currentWeightLb?: number;
+  goalType?: string; recommendedCalories?: number; role?: string;
+  nutritionMode?: string | null; fatFreeMassLb?: number | null;
+  trainingDayPattern?: boolean[] | null; lactationStage?: string | null;
+  // Task #279 — Postpartum capture surfaced in the triage card.
+  isBreastfeeding?: boolean | null;
+  postpartumStartDate?: string | null;
+  recommendedProteinG?: number | null;
+}
 interface ClientDetail {
   rel: { coachUserId: string; clientUserId: string; joinedAt: string | null; notes: string | null };
-  profile: {
-    name?: string; age?: number; sex?: string; currentWeightLb?: number;
-    goalType?: string; recommendedCalories?: number; role?: string;
-    nutritionMode?: string | null; fatFreeMassLb?: number | null;
-    trainingDayPattern?: boolean[] | null; lactationStage?: string | null;
-  } | null;
+  profile: CoachClientProfile | null;
   displayName: string | null;
   avatarUrl: string | null;
   pathway: PathwayKey | null;
@@ -3155,7 +3163,7 @@ interface CoachDomingFlag {
   notes: string | null;
   recordedAt: string | null;
 }
-function PostpartumTriageCard({ clientId, profile }: { clientId: string; profile: any }) {
+function PostpartumTriageCard({ clientId, profile }: { clientId: string; profile: CoachClientProfile | null }) {
   // Doming flag history pulled from the dedicated coach route (last 5).
   const flagsQ = useQuery<{ flags: CoachDomingFlag[] }>({
     queryKey: ["/api/coach/clients", clientId, "doming-flags"],

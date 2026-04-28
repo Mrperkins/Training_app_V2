@@ -43,6 +43,9 @@ interface UserProfile {
   startingWeightLb: number | null;
   startingBodyFatPercent: number | null;
   startingLeanMassLb: number | null;
+  // Task #279 — Postpartum capture (only set when pathway === "postpartum").
+  isBreastfeeding: boolean | null;
+  postpartumStartDate: string | null;
 }
 
 interface MacroResult {
@@ -154,10 +157,10 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
   // is anything else; the save mutation only forwards the fields when the
   // postpartum pathway is selected.
   const [isBreastfeeding, setIsBreastfeeding] = useState<boolean>(
-    (existingProfile as any)?.isBreastfeeding ?? true,
+    existingProfile?.isBreastfeeding ?? true,
   );
   const [postpartumStartDate, setPostpartumStartDate] = useState<string>(
-    (existingProfile as any)?.postpartumStartDate ?? "",
+    existingProfile?.postpartumStartDate ?? "",
   );
 
   // Enhanced goal state

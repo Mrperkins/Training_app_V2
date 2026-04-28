@@ -109,12 +109,16 @@ export function coreBlockLockState(weeksPp: number | null): CoreBlockLockState {
       explainer: "Add your delivery date so we can stage the postpartum core return.",
     };
   }
-  if (weeksPp < 6) {
+  // Weeks 0-6 inclusive — the protected window covers days 0 through the
+  // end of week 6 (day 48). `weeksPostpartum` floors days/7, so weeksPp
+  // values 0,1,2,3,4,5,6 must all return locked=true. Week 7 (day 49+)
+  // is the first unlocked week.
+  if (weeksPp <= 6) {
     return {
       weeksPostpartum: weeksPp,
       locked: true,
       allowedDrills: [...DEEP_TRA_DRILLS],
-      explainer: `Week ${weeksPp} postpartum — core block is locked to diaphragmatic breathing + deep transverse abdominis activation. Standard crunches, planks, and loaded compound work remain off-limits until week 6.`,
+      explainer: `Week ${weeksPp} postpartum — core block is locked to diaphragmatic breathing + deep transverse abdominis activation. Standard crunches, planks, and loaded compound work remain off-limits through the end of week 6.`,
     };
   }
   return {
@@ -169,4 +173,31 @@ export function isDomingPromptCandidate(exerciseName: string, muscleGroup: strin
   const mg = (muscleGroup || "").toLowerCase();
   if (mg.includes("core") || mg.includes("abs") || mg.includes("abdom")) return true;
   return /\b(squat|deadlift|press|row|plank|crunch|sit[-\s]?up|leg raise|wood ?chop|russian twist|push[-\s]?up|jerk)\b/.test(n);
+}
+
+// Extract the lowercase verb-phrase prefix of each DEEP_TRA_DRILLS entry
+// (everything before the em-dash) so the allow-list is derived from the
+// single source of truth instead of a hand-maintained parallel list. Also
+// admit any safe regression target that is itself a doming-check
+// recommendation in the protected window.
+const CORE_BLOCK_ALLOW_PREFIXES = [
+  ...DEEP_TRA_DRILLS.map((d) => d.split("—")[0].trim().toLowerCase()),
+  // Doming regression target — also safe in the protected window.
+  "wall plank",
+  // Common cue / variant naming we want to admit alongside the canonical
+  // dashboard list.
+  "pelvic tilt",
+];
+
+// True when an exercise is locked during the weeks 0-6 protected window.
+// Allow-list approach: any drill whose lowercased name contains a verb
+// phrase from CORE_BLOCK_ALLOW_PREFIXES passes; everything else with a
+// core-ish muscle group or a known IAP-driving compound name is blocked.
+// Used by both the dashboard explainer and the server-side set-log gate so
+// the rule lives in exactly one place.
+export function isCoreLockedExercise(exerciseName: string, muscleGroup: string | null): boolean {
+  const n = exerciseName.trim().toLowerCase();
+  if (!n) return false;
+  if (CORE_BLOCK_ALLOW_PREFIXES.some((a) => a && n.includes(a))) return false;
+  return isDomingPromptCandidate(exerciseName, muscleGroup);
 }

@@ -2275,6 +2275,13 @@ function PreviousPerformance({ exerciseId }: { exerciseId: number }) {
 // athletes with the postpartum pathway and only on candidate exercises (core
 // + loaded compounds). On confirm we POST a flag, then if the server returns
 // a regression we ask the parent to swap the program slot to that exercise.
+// Response shape from POST /api/postpartum/doming-flag — kept colocated
+// with the only consumer so the route contract stays obvious.
+interface DomingFlagResponse {
+  ok: boolean;
+  regression: { id: number | null; name: string; rationale: string } | null;
+}
+
 function DomingCheckButton({
   exerciseId, exerciseName, muscleGroup, workoutLogId, onRegress,
 }: {
@@ -2289,17 +2296,17 @@ function DomingCheckButton({
   const { data: gate } = useQuery<{ enabled: boolean; pathway: string | null }>({
     queryKey: ["/api/postpartum/doming-candidates"],
   });
-  const flagMutation = useMutation({
+  const flagMutation = useMutation<DomingFlagResponse>({
     mutationFn: async () => {
-      return apiRequest("POST", "/api/postpartum/doming-flag", {
+      const res = await apiRequest("POST", "/api/postpartum/doming-flag", {
         workoutLogId: workoutLogId ?? null,
         exerciseId,
         exerciseName,
       });
+      return (await res.json()) as DomingFlagResponse;
     },
-    onSuccess: async (raw: any) => {
-      const data = raw?.json ? await raw.json() : raw;
-      const reg = data?.regression as { id: number | null; name: string; rationale: string } | null;
+    onSuccess: (data) => {
+      const reg = data.regression;
       setOpen(false);
       if (reg && reg.id) {
         onRegress(reg.id);

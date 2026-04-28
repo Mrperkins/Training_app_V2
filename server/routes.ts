@@ -54,6 +54,7 @@ import {
   coreBlockLockState,
   domingRegressionFor,
   isDomingPromptCandidate,
+  isCoreLockedExercise,
 } from "@shared/postpartum";
 import {
   sleepDebtAdjuster,
@@ -494,7 +495,30 @@ export async function registerRoutes(
       CREATE INDEX IF NOT EXISTS doming_flags_user_recorded_idx
         ON doming_flags (user_id, recorded_at DESC)
     `);
-    console.log("[migration] task #279: postpartum capture + doming_flags ensured");
+    // Idempotent seed of the doming-regression exercises so the runtime
+    // lookup in POST /api/postpartum/doming-flag deterministically resolves
+    // an `id` for each REGRESSION_RULES entry. Without this, a fresh DB or
+    // a DB missing one of these names would silently return null and the
+    // client could not auto-swap. Names must match REGRESSION_RULES exactly.
+    const REGRESSION_SEEDS: Array<{ name: string; muscleGroup: string; equipment: string; description: string }> = [
+      { name: "Wall Plank", muscleGroup: "Core", equipment: "Bodyweight", description: "Postpartum doming regression — vertical plank against the wall to reduce intra-abdominal pressure while reapproximating the linea alba." },
+      { name: "Heel Slide", muscleGroup: "Core", equipment: "Bodyweight", description: "Postpartum doming regression — supine heel slides preserve hip-flexion intent without rectus shortening." },
+      { name: "Pallof Press", muscleGroup: "Core", equipment: "Cable", description: "Postpartum doming regression — anti-rotation TrA work that swaps in for rotational loading." },
+      { name: "Dead Bug (Tabletop)", muscleGroup: "Core", equipment: "Bodyweight", description: "Postpartum doming regression — short-lever dead bug keeps the abdominal wall flat." },
+      { name: "Box Squat (above parallel)", muscleGroup: "Legs", equipment: "Barbell", description: "Postpartum doming regression — depth-controlled squat with exhale-on-ascent IAP management." },
+      { name: "Hip Hinge w/ Dowel", muscleGroup: "Legs", equipment: "Bodyweight", description: "Postpartum doming regression — unloaded hip-hinge re-grooves the deadlift pattern at zero load." },
+      { name: "Half-Kneeling Landmine Press", muscleGroup: "Shoulders", equipment: "Barbell", description: "Postpartum doming regression — half-kneeling landmine press cuts the spinal extension that recruits the rectus." },
+      { name: "Incline Push-Up", muscleGroup: "Chest", equipment: "Bodyweight", description: "Postpartum doming regression — elevated hands reduce anterior-chain load and give TrA more time to brace." },
+      { name: "Chest-Supported DB Row", muscleGroup: "Back", equipment: "Dumbbell", description: "Postpartum doming regression — chest-supported row removes the anti-extension demand on the trunk." },
+    ];
+    for (const seed of REGRESSION_SEEDS) {
+      await db.execute(sql`
+        INSERT INTO exercises (name, muscle_group, equipment, description)
+        SELECT ${seed.name}, ${seed.muscleGroup}, ${seed.equipment}, ${seed.description}
+        WHERE NOT EXISTS (SELECT 1 FROM exercises WHERE name = ${seed.name})
+      `);
+    }
+    console.log("[migration] task #279: postpartum capture + doming_flags + regression seeds ensured");
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("[migration] task #279 FAILED:", msg);
@@ -2548,12 +2572,34 @@ export async function registerRoutes(
   app.post("/api/set-logs", isAuthenticated, async (req, res) => {
     const parsed = insertSetLogSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    const userId = getUserId(req);
+
+    // Task #279 — Server-side weeks 0-6 deep-TrA core block enforcement.
+    // Refuse to record a set for any locked exercise (core / loaded compound
+    // not on the allow-list) while the postpartum athlete is in the
+    // protected window. The dashboard / workout UI already hide these but
+    // we cannot trust the client; this is the authoritative gate.
+    const profile = await storage.getUserProfile(userId);
+    if (profile?.pathway === "postpartum") {
+      const weeksPp = weeksPostpartum(profile.postpartumStartDate ?? null);
+      if (weeksPp != null && weeksPp <= 6 && parsed.data.exerciseId) {
+        const exercise = await storage.getExercise(parsed.data.exerciseId);
+        if (exercise && isCoreLockedExercise(exercise.name, exercise.muscleGroup ?? null)) {
+          return res.status(409).json({
+            message: `Postpartum core block (week ${weeksPp}) — "${exercise.name}" is locked through the end of week 6. Stick to the deep-TrA / diaphragmatic drills on your dashboard.`,
+            code: "postpartum_core_block_locked",
+            weeksPostpartum: weeksPp,
+            exerciseName: exercise.name,
+          });
+        }
+      }
+    }
+
     const created = await storage.createSetLog(parsed.data);
     // If this set was logged against a programExercise that has an active
     // approved progression override, mark the override applied — this is the
     // moment the new target actually takes effect in the client's program.
     if (parsed.data.completed && parsed.data.programExerciseId) {
-      const userId = getUserId(req);
       const ov = await storage.findApprovedOverrideForSetLog(userId, parsed.data.programExerciseId);
       if (ov) await storage.markSuggestionApplied(ov.id);
     }
@@ -4905,6 +4951,24 @@ Use evidence-based exercise selection. Include compound movements first, then is
       const parsed = domingFlagSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
       const { workoutLogId, exerciseId, exerciseName, notes } = parsed.data;
+      // IDOR guard — if the client sent a workoutLogId, it must belong to
+      // the caller (or to a user_program the caller owns). Without this,
+      // any authenticated user could attribute a doming flag to another
+      // athlete's session.
+      if (workoutLogId != null) {
+        const log = await storage.getWorkoutLog(workoutLogId);
+        if (!log) return res.status(404).json({ message: "Workout log not found" });
+        let ownerId: string | null = null;
+        if (log.userProgramId != null) {
+          const up = await storage.getUserProgram(log.userProgramId);
+          ownerId = up?.userId ?? null;
+        } else {
+          ownerId = log.userId ?? null;
+        }
+        if (ownerId !== userId) {
+          return res.status(403).json({ message: "Workout log does not belong to caller" });
+        }
+      }
       const regression = domingRegressionFor(exerciseName);
       // When we have a regression match we resolve it to an exercise row by
       // name (best-effort) so the coach can deep-link. If no match, we fall
