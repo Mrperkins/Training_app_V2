@@ -4,6 +4,7 @@
 A comprehensive fitness tracking app with evidence-based Powerbuilding and Fundamentals programs. Features AI-powered video coaching with real-time form analysis, smart progressive overload, recovery guidance, volume tracking, body composition analysis, nutrition logging, and gamified challenges.
 
 ## Recent Changes
+- **Apr 29 2026 (Task #355 — GitHub mirror updated)**: Pushed `main` to `https://github.com/Mrperkins/Training_app_V1.git` (fast-forward `d5c1bea..00e9676`, 283 commits). Verified via `git ls-remote origin main` — remote `refs/heads/main` = `00e9676dc659a6681d2770a4956d1164d46e2dbe` = local HEAD.
 - **Apr 29 2026 (Task #354 — Production data reset, PREPARED but NOT EXECUTED)**:
   - **Status**: Inventory + classification + snapshot + wipe SQL are all complete and saved. **The actual TRUNCATE was not run** — the user chose to leave production data in place at the execution prompt. The artifacts are kept on disk so the wipe can be re-run later without re-doing the audit.
   - **Production database**: Neon-hosted (`neondb`), separate from the dev `heliumdb`. Confirmed via `SELECT current_database()` against the prod read-replica. The Replit `executeSql` skill only allows read-only queries against prod, so any future execution of the wipe needs either (a) the prod `DATABASE_URL` exposed to the dev environment as a secret, or (b) the SQL run manually in the Neon console.
