@@ -609,6 +609,10 @@ export default function Workout() {
   // exists for a DIFFERENT programWorkoutId than today's; the user must
   // explicitly choose before any new log is created.
   const [resumeConflict, setResumeConflict] = useState<WorkoutLog | null>(null);
+  // Task #357 — when the athlete resumes a conflicting in-progress workout,
+  // override `todayWorkout` to match the resumed log's `programWorkoutId`
+  // so set hydration maps onto the right `programExerciseId`s.
+  const [resumedWorkoutId, setResumedWorkoutId] = useState<number | null>(null);
   const exerciseIndexHydratedRef = useRef<number | null>(null);
   const [showRestTimer, setShowRestTimer] = useState(false);
   const [restDuration, setRestDuration] = useState(120);
@@ -734,6 +738,13 @@ export default function Workout() {
 
   const todayWorkout = (() => {
     if (!workouts) return undefined;
+    // Resume override: if the athlete chose to resume a conflicting log,
+    // use the workout that log belongs to so the rendered template
+    // (and the programExerciseIds we hydrate against) matches.
+    if (resumedWorkoutId != null) {
+      const resumed = workouts.find(w => w.id === resumedWorkoutId);
+      if (resumed) return resumed;
+    }
     const exact = workouts.find(w => w.weekNumber === currentWeek && w.dayNumber === currentDay);
     if (exact) return exact;
     const availableWeeks = Array.from(new Set(workouts.map(w => w.weekNumber))).sort((a, b) => a - b);
@@ -1009,6 +1020,10 @@ export default function Workout() {
     const log = resumeConflict;
     setResumeConflict(null);
     workoutLogResolvedRef.current = true;
+    // Override `todayWorkout` to the resumed log's workout so the rendered
+    // template (and therefore programExerciseIds) matches what we're
+    // hydrating sets against.
+    if (log.programWorkoutId != null) setResumedWorkoutId(log.programWorkoutId);
     setWorkoutLogId(log.id);
     if (log.startedAt && !startTimeRebasedRef.current) {
       const t = new Date(log.startedAt).getTime();
@@ -1286,9 +1301,16 @@ export default function Workout() {
       });
     },
     onSuccess: () => {
+      // Task #357 — celebrate first, then show summary. Confetti runs for
+      // ~3.5s before the summary screen takes over so the celebration
+      // beat is visible on its own (matches spec). Reduced-motion users
+      // see no confetti but still get the same delay so timing is
+      // consistent regardless of preference.
       setShowConfetti(true);
-      setShowShareCard(true);
-      setTimeout(() => setShowConfetti(false), 3000);
+      setTimeout(() => {
+        setShowConfetti(false);
+        setShowShareCard(true);
+      }, 3500);
       queryClient.invalidateQueries({ queryKey: ["/api/active-program"] });
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
       toast({ title: "Workout Complete!", description: "Great session! Keep pushing." });
@@ -1434,9 +1456,12 @@ export default function Workout() {
   };
 
   const handleRatingComplete = (insight?: string) => {
+    // Task #357 — finish was already run before summary; rating is the
+    // final step. Just close it and head home (don't re-trigger the
+    // finish mutation, which would advance the program a second time).
     if (insight) setLatestInsight(insight);
     setShowRating(false);
-    finishWorkoutMutation.mutate();
+    setLocation("/");
   };
 
   const totalVolume = Object.values(sets).flat().filter(s => s.completed).reduce((sum, s) => {
@@ -1665,7 +1690,12 @@ export default function Workout() {
         totalVolume={totalVolume}
         totalReps={totalReps}
         showConfetti={showConfetti}
-        onDone={() => setLocation("/")}
+        onDone={() => {
+          // Task #357 — hand off from summary into the existing
+          // post-workout rating flow. Rating's onComplete navigates home.
+          setShowShareCard(false);
+          setShowRating(true);
+        }}
         toast={toast}
       />
     );
