@@ -103,6 +103,9 @@ const updateWorkoutLogSchema = z.object({
   // schema migration.
   warmupChecked: z.array(z.string().max(200)).max(50).optional(),
   cooldownChecked: z.array(z.string().max(200)).max(50).optional(),
+  // Task #357 — flipped to true when the athlete taps Finish (or End early)
+  // so the in-progress endpoint stops surfacing the log.
+  isFinished: z.boolean().optional(),
 });
 
 const videoCoachLastAnalyzeAt = new Map<string, number>();
@@ -1161,6 +1164,44 @@ export async function registerRoutes(
     throw e;
   }
 
+  // Task #357 — pause-and-resume support. `started_at` is the authoritative
+  // session start timestamp surfaced to the athlete UI so the elapsed timer
+  // survives navigation; `is_finished` flips true when the athlete taps
+  // Finish/End early. Existing rows pre-dating this migration get
+  // `started_at = completed_at` (their best available proxy) and
+  // `is_finished = TRUE` (they were created under the old "always finished
+  // on insert" semantics, so they must not surface in the in-progress
+  // resume endpoint).
+  //
+  // CAREFUL: `ADD COLUMN ... DEFAULT FALSE` populates existing rows with
+  // FALSE — not NULL — so a "WHERE is_finished IS NULL" guard would miss
+  // the historical backfill entirely on a freshly migrated database, and
+  // every old completed workout would surface as resumable. Backfill key:
+  // any row with a `completed_at` was a finished session under the old
+  // schema and must be flipped to TRUE. Truly in-progress rows created
+  // post-migration have NULL completed_at and are correctly left alone.
+  try {
+    await db.execute(sql`
+      ALTER TABLE workout_logs
+        ADD COLUMN IF NOT EXISTS started_at TIMESTAMP DEFAULT now(),
+        ADD COLUMN IF NOT EXISTS is_finished BOOLEAN DEFAULT FALSE
+    `);
+    await db.execute(sql`
+      UPDATE workout_logs
+        SET started_at = COALESCE(started_at, completed_at, now())
+        WHERE started_at IS NULL
+    `);
+    await db.execute(sql`
+      UPDATE workout_logs
+        SET is_finished = TRUE
+        WHERE completed_at IS NOT NULL AND is_finished IS DISTINCT FROM TRUE
+    `);
+    console.log("[migration] workout_logs.started_at + is_finished ensured");
+  } catch (e: unknown) {
+    console.error("[migration] workout_logs.startedAt/isFinished FAILED:", e instanceof Error ? e.message : e);
+    throw e;
+  }
+
   // Task #263: PAR-Q+ clearance audit log. We added explicit columns so the
   // coach client-detail page can render an audit trail (timestamp, coach,
   // optional note) without parsing resultJson, and so the same note can be
@@ -1864,6 +1905,23 @@ export async function registerRoutes(
     res.json(updated);
   });
 
+  // Task #357 — Resume / pause-and-resume support. Returns the most recent
+  // unfinished workout log owned by the caller, or `null` when there is
+  // nothing to resume. Powers the dashboard "Resume Workout" CTA and the
+  // /workout page's auto-resume flow that restores elapsed time and any
+  // already-logged sets. Defined BEFORE the `/api/workout-logs/:id` route
+  // so the literal "in-progress" string is not parsed as a numeric id.
+  app.get("/api/workout-logs/in-progress", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const log = await storage.getInProgressWorkoutLog(userId);
+      res.json(log ?? null);
+    } catch (e: any) {
+      console.error("in-progress workout-log lookup failed:", e);
+      res.status(500).json({ message: e.message || "Failed to load in-progress workout" });
+    }
+  });
+
   // Single-log fetch — used by the active workout screen to hydrate
   // warm-up / cool-down checklist state on refresh, and by the guided
   // summary view to read final duration. Auth: caller must own the log
@@ -1925,6 +1983,12 @@ export async function registerRoutes(
         setsCompleted: number; setsTotal: number;
         bestWeight: number; bestReps: number; isSessionPR: boolean;
         volume: number;
+        // Task #357 — fields surfaced for the new expandable per-exercise
+        // summary cards. `previousBest*` is the all-time best across prior
+        // logs (drives the PR delta). Optional so summaries for first-ever
+        // sessions render cleanly without a noisy "+0 vs nothing" badge.
+        previousBestWeight?: number;
+        previousBestReps?: number;
       };
       const byExercise = new Map<number, ExerciseSummaryItem>();
       for (const s of setLogs) {
@@ -1985,29 +2049,117 @@ export async function registerRoutes(
         }))
         .sort((a, b) => b.volumeLbs - a.volumeLbs);
 
-      // PR detection vs all prior logs
+      // Task #357 — Surface BOTH:
+      //   (a) all-time historical best per exercise → drives PR detection,
+      //   (b) the SAME exercise's best from the most recent prior session
+      //       only → drives the per-exercise "vs last" delta line.
+      // Last-session is intentionally not "all-time best": the spec calls
+      // for a session-over-session comparison so the athlete sees how the
+      // current effort moved against what they actually did last time.
+      // Returning undefined when no prior session contains the exercise
+      // ensures the UI suppresses the delta line for first-ever
+      // performances rather than showing a misleading "+X lb vs last".
       const allLogs = await storage.getAllWorkoutLogs(athleteUserId);
-      const prevLogs = allLogs.filter(l => l.id !== id && l.completedAt);
+      // CAREFUL: `completedAt` defaults to NOW() at INSERT time, so it
+      // alone cannot distinguish in-progress from finished sessions any
+      // more (Task #357 added that distinction). Require `isFinished`
+      // explicitly. Also constrain to logs that finished BEFORE the
+      // target log so a later session can't be treated as "previous"
+      // when the user re-opens an older summary. We compare against the
+      // target's completedAt when present, falling back to startedAt
+      // (the in-progress case where we're computing summary mid-session
+      // is rare but defensively handled).
+      const targetTs = log.completedAt
+        ? new Date(log.completedAt).getTime()
+        : (log.startedAt ? new Date(log.startedAt).getTime() : Date.now());
+      const prevLogs = allLogs
+        .filter(l => {
+          if (l.id === id) return false;
+          if (!l.isFinished) return false;
+          const ts = l.completedAt ? new Date(l.completedAt).getTime() : 0;
+          return ts < targetTs;
+        })
+        .sort((a, b) => {
+          const ta = a.completedAt ? new Date(a.completedAt).getTime() : 0;
+          const tb = b.completedAt ? new Date(b.completedAt).getTime() : 0;
+          return tb - ta; // newest first
+        });
       const prExercises: string[] = [];
-      for (const e of byExercise.values()) {
-        if (e.bestWeight <= 0) continue;
-        let histMax = 0;
-        for (const pl of prevLogs) {
-          const pSets = await storage.getSetLogs(pl.id);
-          for (const ps of pSets) {
-            if (ps.exerciseId === e.exerciseId && (ps.weight ?? 0) > histMax) histMax = ps.weight ?? 0;
+      // Cache prior log set arrays so we don't re-query per exercise.
+      const prevSetsByLog = new Map<number, Awaited<ReturnType<typeof storage.getSetLogs>>>();
+      for (const pl of prevLogs) {
+        prevSetsByLog.set(pl.id, await storage.getSetLogs(pl.id));
+      }
+      // Pre-aggregate ALL-TIME bests by exerciseId across prior logs (PRs).
+      const histBestByExercise = new Map<number, { weight: number; reps: number }>();
+      for (const pl of prevLogs) {
+        for (const ps of prevSetsByLog.get(pl.id) ?? []) {
+          if (ps.exerciseId == null) continue;
+          const cur = histBestByExercise.get(ps.exerciseId) || { weight: 0, reps: 0 };
+          if ((ps.weight ?? 0) > cur.weight) cur.weight = ps.weight ?? 0;
+          if ((ps.reps ?? 0) > cur.reps) cur.reps = ps.reps ?? 0;
+          histBestByExercise.set(ps.exerciseId, cur);
+        }
+      }
+      // Compute LAST-SESSION best per exercise: walk prevLogs newest-first
+      // and, for each exerciseId, snapshot the best from the FIRST prior
+      // log that contains it. Once captured, later (older) logs are
+      // ignored for that exerciseId so cross-log pollution can't happen.
+      const lastSessionBestByExercise = new Map<number, { weight: number; reps: number }>();
+      for (const pl of prevLogs) {
+        // Aggregate THIS log's bests per exercise in a local map first.
+        const localBests = new Map<number, { weight: number; reps: number }>();
+        for (const ps of prevSetsByLog.get(pl.id) ?? []) {
+          if (ps.exerciseId == null) continue;
+          const cur = localBests.get(ps.exerciseId) || { weight: 0, reps: 0 };
+          if ((ps.weight ?? 0) > cur.weight) cur.weight = ps.weight ?? 0;
+          if ((ps.reps ?? 0) > cur.reps) cur.reps = ps.reps ?? 0;
+          localBests.set(ps.exerciseId, cur);
+        }
+        // Commit only the entries we haven't already captured from a
+        // newer log. This preserves "newest log wins" semantics.
+        // Array.from for downlevel-iteration compatibility (matches the
+        // pattern used elsewhere in this file under ES5 target).
+        for (const [exId, best] of Array.from(localBests.entries())) {
+          if (!lastSessionBestByExercise.has(exId)) {
+            lastSessionBestByExercise.set(exId, best);
           }
         }
-        if (e.bestWeight > histMax) { e.isSessionPR = true; prExercises.push(e.exerciseName); }
+      }
+      for (const e of byExercise.values()) {
+        const hist = histBestByExercise.get(e.exerciseId) || { weight: 0, reps: 0 };
+        const last = lastSessionBestByExercise.get(e.exerciseId);
+        // Leave previousBest fields undefined when the athlete has no
+        // prior session for this exercise — the UI uses null/undefined as
+        // the explicit "no prior data" signal to suppress the delta line.
+        if (last) {
+          e.previousBestWeight = last.weight;
+          e.previousBestReps = last.reps;
+        }
+        if (e.bestWeight > 0 && e.bestWeight > hist.weight) {
+          e.isSessionPR = true;
+          prExercises.push(e.exerciseName);
+        }
       }
 
       // Session-wide sets count
       const setsCompleted = setLogs.filter(s => s.completed).length;
       const setsTotal = setLogs.length;
 
-      // Previous session (same programWorkoutId) — spec field name: previousSession
+      // Previous session (same programWorkoutId) — spec field name: previousSession.
+      // Reuses the same prior-finished-and-temporally-earlier predicate as
+      // `prevLogs` above so PR/delta math and the "previous session" KPI
+      // never disagree about which session is "previous". (Pre-Task-#357
+      // this filtered on `completedAt` presence only — broken now that
+      // completedAt defaults to NOW() at INSERT for in-progress logs.)
       const prevSameWorkout = allLogs
-        .filter(l => l.id !== id && l.programWorkoutId === log.programWorkoutId && l.completedAt)
+        .filter(l => {
+          if (l.id === id) return false;
+          if (l.programWorkoutId !== log.programWorkoutId) return false;
+          if (!l.isFinished) return false;
+          const ts = l.completedAt ? new Date(l.completedAt).getTime() : 0;
+          return ts < targetTs;
+        })
         .sort((a, b) => new Date(b.completedAt!).getTime() - new Date(a.completedAt!).getTime())[0];
 
       let previousSession: {

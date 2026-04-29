@@ -163,6 +163,10 @@ export interface IStorage {
   getWorkoutLog(id: number): Promise<WorkoutLog | undefined>;
   createWorkoutLog(log: InsertWorkoutLog): Promise<WorkoutLog>;
   updateWorkoutLog(id: number, data: Partial<WorkoutLog>): Promise<WorkoutLog>;
+  // Task #357 — most recent unfinished workout log for the user, used by the
+  // dashboard Resume CTA and the workout page's auto-resume flow. Returns
+  // undefined when there's nothing to resume.
+  getInProgressWorkoutLog(userId: string): Promise<WorkoutLog | undefined>;
 
   getSetLogs(workoutLogId: number): Promise<SetLog[]>;
   getAllSetLogs(userId: string): Promise<SetLog[]>;
@@ -957,6 +961,26 @@ export class DatabaseStorage implements IStorage {
   async updateWorkoutLog(id: number, data: Partial<WorkoutLog>): Promise<WorkoutLog> {
     const [updated] = await db.update(workoutLogs).set(data).where(eq(workoutLogs.id, id)).returning();
     return updated;
+  }
+
+  async getInProgressWorkoutLog(userId: string): Promise<WorkoutLog | undefined> {
+    if (!userId) return undefined;
+    // Find unfinished logs the user owns. Two ownership shapes exist:
+    //   (a) freeform sessions stamp workout_logs.user_id directly,
+    //   (b) program-linked sessions hold the owner on user_programs.user_id.
+    // We union both via an inArray over the user's program ids OR a direct
+    // user_id match, then take the most recent unfinished row.
+    const userProgramsList = await db.select().from(userPrograms).where(eq(userPrograms.userId, userId));
+    const userProgramIds = userProgramsList.map(up => up.id);
+    const conditions = [eq(workoutLogs.userId, userId)];
+    if (userProgramIds.length > 0) {
+      conditions.push(inArray(workoutLogs.userProgramId, userProgramIds));
+    }
+    const rows = await db.select().from(workoutLogs)
+      .where(and(eq(workoutLogs.isFinished, false), or(...conditions)))
+      .orderBy(desc(workoutLogs.startedAt))
+      .limit(1);
+    return rows[0];
   }
 
   async getSetLogs(workoutLogId: number): Promise<SetLog[]> {

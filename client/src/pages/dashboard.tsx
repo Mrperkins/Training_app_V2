@@ -447,6 +447,16 @@ export default function Dashboard() {
   const hasProgram = !!activeProgram;
   const hasWorkoutToday = todayExercises.length > 0;
 
+  // Task #357 — Resume CTA. Polled lightly (no window-focus refetch noise)
+  // so the dashboard reflects an unfinished session whether the athlete
+  // bounces back here from /workout or from a different tab. Truthy result
+  // flips the START label to RESUME.
+  const { data: inProgressLog } = useQuery<{ id: number } | null>({
+    queryKey: ["/api/workout-logs/in-progress"],
+    refetchOnWindowFocus: false,
+  });
+  const hasInProgressWorkout = !!inProgressLog;
+
   // Two-line program title — split on space closest to middle if it fits.
   const programTitle = useMemo(() => {
     if (!program?.name) return ["BUILD", "YOUR PLAN"];
@@ -911,10 +921,15 @@ export default function Dashboard() {
                       width: "100%", height: 52, borderRadius: 14,
                       background: V.volt, border: "none", cursor: "pointer",
                       fontFamily: V.display, fontSize: 22, letterSpacing: 2.5, color: V.bg,
-                      animation: hasWorkoutToday ? "pulseGlow 2.5s ease-in-out infinite" : "none",
+                      animation: (hasWorkoutToday || hasInProgressWorkout) ? "pulseGlow 2.5s ease-in-out infinite" : "none",
                     }}
                   >
-                    {hasWorkoutToday ? "START WORKOUT" : "OPEN WORKOUT"}
+                    {/* Task #357 — When the in-progress lookup returns an
+                        unfinished log, the CTA flips to RESUME so the
+                        athlete knows tapping it picks up where they left
+                        off rather than starting fresh. Falls back to the
+                        existing labels otherwise. */}
+                    {hasInProgressWorkout ? "RESUME WORKOUT" : (hasWorkoutToday ? "START WORKOUT" : "OPEN WORKOUT")}
                   </button>
                 </Link>
               </>

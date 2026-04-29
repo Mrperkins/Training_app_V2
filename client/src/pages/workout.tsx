@@ -13,7 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useLocation } from "wouter";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import type { ProgramWorkout, ProgramExercise, Exercise, SetLog, ExerciseSwap, UserProfile } from "@shared/schema";
+import type { ProgramWorkout, ProgramExercise, Exercise, SetLog, ExerciseSwap, UserProfile, WorkoutLog } from "@shared/schema";
 import { ADAPTED_SESSION_LABELS, type AdaptedSessionType, PATHWAYS, type PathwayKey, exerciseConflictsWithPathway } from "@shared/pathways";
 import { isDomingPromptCandidate } from "@shared/postpartum";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -76,15 +76,27 @@ function playTimerSound() {
   } catch {}
 }
 
+// Task #357 — Full-screen finish-of-session confetti. The particle count is
+// scaled UP from the earlier 50-piece version to make the celebration feel
+// substantial across the whole viewport. We hard-respect
+// `prefers-reduced-motion: reduce` by rendering nothing at all (a single
+// quiet emerald check is shown by the summary hero instead) so vestibular-
+// sensitive users do not get a moving cascade dropped on them.
 function ConfettiEffect() {
-  const colors = ["#ff6b6b", "#feca57", "#48dbfb", "#ff9ff3", "#54a0ff", "#5f27cd", "#01a3a4", "#f368e0"];
-  const particles = Array.from({ length: 50 }, (_, i) => ({
+  const reduceMotion = typeof window !== "undefined"
+    && typeof window.matchMedia === "function"
+    && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduceMotion) return null;
+
+  const colors = ["#ff6b6b", "#feca57", "#48dbfb", "#ff9ff3", "#54a0ff", "#5f27cd", "#01a3a4", "#f368e0", "#caff00", "#00d2d3"];
+  const particles = Array.from({ length: 110 }, (_, i) => ({
     id: i,
     left: Math.random() * 100,
     color: colors[Math.floor(Math.random() * colors.length)],
-    delay: Math.random() * 2,
-    size: Math.random() * 6 + 4,
-    drift: (Math.random() - 0.5) * 60,
+    delay: Math.random() * 2.2,
+    size: Math.random() * 7 + 4,
+    drift: (Math.random() - 0.5) * 120,
+    duration: 2.6 + Math.random() * 1.8,
   }));
 
   return (
@@ -94,9 +106,9 @@ function ConfettiEffect() {
       data-testid="confetti-effect"
     >
       <style>{`
-        @keyframes confetti-fall {
-          0% { transform: translateY(-10px) translateX(0) rotate(0deg); opacity: 1; }
-          100% { transform: translateY(100vh) translateX(var(--drift)) rotate(720deg); opacity: 0; }
+        @keyframes confetti-fall-357 {
+          0% { transform: translateY(-12px) translateX(0) rotate(0deg); opacity: 1; }
+          100% { transform: translateY(105vh) translateX(var(--drift)) rotate(900deg); opacity: 0; }
         }
       `}</style>
       {particles.map(p => (
@@ -105,12 +117,12 @@ function ConfettiEffect() {
           style={{
             position: "absolute",
             left: `${p.left}%`,
-            top: "-10px",
+            top: "-12px",
             width: `${p.size}px`,
             height: `${p.size}px`,
             backgroundColor: p.color,
             borderRadius: p.size > 7 ? "50%" : "2px",
-            animation: `confetti-fall 3s ease-in ${p.delay}s forwards`,
+            animation: `confetti-fall-357 ${p.duration}s ease-in ${p.delay}s forwards`,
             ["--drift" as any]: `${p.drift}px`,
           }}
         />
@@ -599,8 +611,24 @@ export default function Workout() {
   const [currentExerciseIndex, setCurrentExerciseIndex] = useState(0);
   const [focusMode, setFocusMode] = useState(false);
   const [sets, setSets] = useState<Record<number, SetEntry[]>>({});
-  const [startTime] = useState(Date.now());
+  // Task #357 — `startTime` is initialized to a local clock as a fallback
+  // for the brand-new-session case, but the canonical value comes from the
+  // server's workout_logs.started_at the moment we resolve a workout log
+  // (either by resume or by fresh create). Without this rebase, navigating
+  // away and back would reset the timer to "0s elapsed" even though the
+  // server still had the original start.
+  const [startTime, setStartTime] = useState(() => Date.now());
+  const startTimeRebasedRef = useRef(false);
   const [elapsed, setElapsed] = useState(0);
+  // Task #357 — once the resume-or-create dance lands a log, we set this so
+  // the fresh-create useEffect can't ALSO fire and double-create a log on
+  // the same mount. (`workoutLogId` alone isn't sufficient because the
+  // POST is async and the effect can re-run before `data.id` arrives.)
+  const workoutLogResolvedRef = useRef<boolean>(!!guidedSummaryWorkoutLogId);
+  // Task #357 — guard so we only hydrate set state from server-persisted
+  // set logs ONCE per resumed log. Without this, every refetch (e.g. after
+  // saveSetMutation resolves) would clobber in-progress local edits.
+  const setsHydratedRef = useRef<number | null>(null);
   const [showRestTimer, setShowRestTimer] = useState(false);
   const [restDuration, setRestDuration] = useState(120);
   const [exerciseNotes, setExerciseNotes] = useState<Record<number, string>>({});
@@ -959,8 +987,49 @@ export default function Workout() {
     },
     onSuccess: (data: any) => {
       setWorkoutLogId(data.id);
+      // Task #357 — rebase the elapsed timer to the server-assigned start so
+      // even the brand-new-session case shows a wall-clock-accurate timer
+      // (avoids drift if the POST took non-trivial time).
+      if (data?.startedAt && !startTimeRebasedRef.current) {
+        const t = new Date(data.startedAt).getTime();
+        if (Number.isFinite(t)) {
+          setStartTime(t);
+          startTimeRebasedRef.current = true;
+        }
+      }
     },
   });
+
+  // Task #357 — Pause-and-resume gate. Look up any unfinished workout log
+  // owned by the caller. If one exists and matches today's scheduled
+  // programWorkoutId, we adopt it (resume); otherwise we let the create
+  // path below run as before. Querying upfront also tells the dashboard
+  // when to show a "Resume" CTA (separate query, same key, see dashboard).
+  const { data: inProgressLog, isFetched: inProgressFetched } = useQuery<WorkoutLog | null>({
+    queryKey: ["/api/workout-logs/in-progress"],
+    enabled: !guidedSummaryWorkoutLogId,
+    refetchOnWindowFocus: false,
+  });
+  useEffect(() => {
+    if (workoutLogResolvedRef.current) return;
+    if (!inProgressFetched) return;
+    if (!todayWorkout) return;
+    if (inProgressLog && inProgressLog.programWorkoutId === todayWorkout.id) {
+      // Resume: adopt the existing log id and rebase the timer to the
+      // server-recorded start. Set logs and warmup/cooldown checklist
+      // hydrate via their own existing queries downstream.
+      workoutLogResolvedRef.current = true;
+      setWorkoutLogId(inProgressLog.id);
+      if (inProgressLog.startedAt && !startTimeRebasedRef.current) {
+        const t = new Date(inProgressLog.startedAt).getTime();
+        if (Number.isFinite(t)) {
+          setStartTime(t);
+          startTimeRebasedRef.current = true;
+        }
+      }
+      toast({ title: "Workout resumed", description: "Picked up where you left off." });
+    }
+  }, [inProgressFetched, inProgressLog, todayWorkout, toast]);
 
   // Hydrate the warm-up / cool-down checklist on first mount of an existing
   // workout log. We only fetch (and only set state) the FIRST time the
@@ -980,6 +1049,66 @@ export default function Workout() {
     if (Array.isArray(hydrationLog.cooldownChecked)) setCooldownChecked(hydrationLog.cooldownChecked);
     checklistHydratedRef.current = true;
   }, [workoutLogId, hydrationLog]);
+
+  // Task #357 — Resume: hydrate per-set state from server-persisted set logs
+  // for an in-progress workout. Indexed by `programExerciseId` and
+  // `setNumber` so already-saved sets reappear with weight/reps/RPE/completed
+  // intact when the athlete navigates back. Hydrates exactly once per log id.
+  const { data: existingSetLogsForResume } = useQuery<SetLog[]>({
+    queryKey: ["/api/workout-logs", workoutLogId, "sets"],
+    enabled: !!workoutLogId && setsHydratedRef.current !== workoutLogId,
+  });
+  useEffect(() => {
+    if (!workoutLogId) return;
+    if (setsHydratedRef.current === workoutLogId) return;
+    // Gate on template init having populated `sets`. The init effect
+    // above runs only when `Object.keys(sets).length === 0`; if we
+    // hydrate first, init will see sets[peId] for the hydrated
+    // exercises only and never populate the rest, leaving missing
+    // exercises with no set rows. Waiting for template init ensures
+    // every exercise has its template arrays before we overlay
+    // server-saved values onto matching (peId, setNumber) slots.
+    if (Object.keys(sets).length === 0 && sorted.length > 0) return;
+    if (!existingSetLogsForResume || existingSetLogsForResume.length === 0) {
+      // Mark hydrated so we don't keep waiting on an empty in-progress log.
+      setsHydratedRef.current = workoutLogId;
+      return;
+    }
+    setSets(prev => {
+      const next: Record<number, SetEntry[]> = { ...prev };
+      for (const sl of existingSetLogsForResume) {
+        const peId = sl.programExerciseId;
+        if (!peId) continue;
+        const arr = next[peId] ? [...next[peId]] : [];
+        const idx = (sl.setNumber ?? 1) - 1;
+        // Pad the array out so set N maps to index N-1 even if earlier
+        // sets were skipped (defensive — normal flow always orders 1..N).
+        while (arr.length <= idx) arr.push({ setNumber: arr.length + 1, weight: "", reps: "", rpe: "", completed: false });
+        arr[idx] = {
+          setNumber: sl.setNumber ?? idx + 1,
+          weight: sl.weight != null ? String(sl.weight) : "",
+          reps: sl.reps != null ? String(sl.reps) : "",
+          rpe: sl.rpe != null ? String(sl.rpe) : "",
+          completed: !!sl.completed,
+        };
+        next[peId] = arr;
+      }
+      return next;
+    });
+    // Resume to the first exercise with any incomplete set so the
+    // athlete lands on the right spot, not always exercise 1. We use
+    // the just-hydrated slice (existingSetLogsForResume) to compute
+    // per-pe completion counts; an exercise is "done" when its
+    // completed-set count meets or exceeds the template count.
+    const completedByPe = new Map<number, number>();
+    for (const sl of existingSetLogsForResume) {
+      if (!sl.programExerciseId || !sl.completed) continue;
+      completedByPe.set(sl.programExerciseId, (completedByPe.get(sl.programExerciseId) ?? 0) + 1);
+    }
+    const resumeIdx = sorted.findIndex(pe => (completedByPe.get(pe.id) ?? 0) < (pe.sets ?? 0));
+    if (resumeIdx >= 0) setCurrentExerciseIndex(resumeIdx);
+    setsHydratedRef.current = workoutLogId;
+  }, [workoutLogId, existingSetLogsForResume, sets, sorted]);
 
   // Per-kind serialized PATCH queue. Without serialization, two rapid
   // toggles can land out-of-order on the server (last-arrival wins instead
@@ -1085,6 +1214,9 @@ export default function Workout() {
         endedEarly: endedEarlyRef.current,
         exercisesCompleted,
         exercisesTotal: sorted.length,
+        // Task #357 — clear the resume marker so the in-progress endpoint
+        // stops surfacing this log on the dashboard / next /workout open.
+        isFinished: true,
       });
       const program = await (await fetch(`/api/programs/${programId}`)).json();
       let nextDay = currentDay + 1;
@@ -1120,10 +1252,20 @@ export default function Workout() {
     // Wait until both /api/check-in/today and /api/athlete/next-session-adaptation have
     // resolved so the created workout log and the sorted exercise list both reflect the
     // correct adaptation (or null) before sets are initialized.
-    if (activeProgram && todayWorkout && !workoutLogId && checkInFetched && !loadingCheckIn && feedbackAdaptationFetched) {
+    // Task #357 — also wait for the in-progress lookup to settle and skip
+    // creation if the resume effect already adopted a log. The
+    // `workoutLogResolvedRef` guard prevents the brief gap between
+    // `inProgressFetched=true` and `setWorkoutLogId(...)` from spawning a
+    // duplicate POST.
+    if (
+      activeProgram && todayWorkout && !workoutLogId && checkInFetched && !loadingCheckIn
+      && feedbackAdaptationFetched && inProgressFetched && !workoutLogResolvedRef.current
+      && !createWorkoutLogMutation.isPending
+    ) {
+      workoutLogResolvedRef.current = true;
       createWorkoutLogMutation.mutate();
     }
-  }, [activeProgram, todayWorkout, checkInFetched, loadingCheckIn, feedbackAdaptationFetched]);
+  }, [activeProgram, todayWorkout, checkInFetched, loadingCheckIn, feedbackAdaptationFetched, inProgressFetched, workoutLogId]);
 
   const handleSetUpdate = (peId: number, setIndex: number, field: keyof SetEntry, value: string | boolean) => {
     setSets(prev => {
@@ -1134,11 +1276,33 @@ export default function Workout() {
     });
   };
 
-  const handleCompleteSet = async (pe: ProgramExercise, setIndex: number) => {
-    const setEntry = sets[pe.id]?.[setIndex];
+  const handleCompleteSet = async (pe: ProgramExercise, setIndex: number, override?: SetEntry) => {
+    // `override` lets callers (e.g. handleLogAllSets) pass an explicit
+    // snapshot of the set values. Without it, we read from React state —
+    // which is fine for the single-button user flow, but stale inside
+    // the synchronous loop in handleLogAllSets where the prior setSets
+    // hasn't committed yet.
+    const setEntry = override ?? sets[pe.id]?.[setIndex];
     if (!setEntry || !workoutLogId) return;
 
+    // Refuse to log a blank set as 0/0. A silent-fallback to zero would
+    // pollute history (false PRs of nothing, false vs-last-session
+    // deltas) and undermine the "never silently logs zero" contract for
+    // both manual completion and Log-All-Sets autofill.
+    const hasWeight = setEntry.weight != null && String(setEntry.weight).trim() !== "";
+    const hasReps = setEntry.reps != null && String(setEntry.reps).trim() !== "";
+    if (!hasWeight && !hasReps) return;
+
     handleSetUpdate(pe.id, setIndex, "completed", true);
+    if (override) {
+      // Mirror the snapshot's filled-in values into state so the UI
+      // shows what was actually persisted. Skip fields that didn't
+      // change (cheap re-renders) by writing only when different.
+      const live = sets[pe.id]?.[setIndex];
+      if (!live || live.weight !== override.weight) handleSetUpdate(pe.id, setIndex, "weight", override.weight);
+      if (!live || live.reps !== override.reps) handleSetUpdate(pe.id, setIndex, "reps", override.reps);
+      if (!live || live.rpe !== override.rpe) handleSetUpdate(pe.id, setIndex, "rpe", override.rpe);
+    }
 
     await saveSetMutation.mutateAsync({
       workoutLogId,
@@ -1179,14 +1343,32 @@ export default function Workout() {
     handleSetUpdate(peId, setIndex, "weight", "");
   };
 
-  const handleLogAllSets = async (pe: ProgramExercise) => {
-    const exerciseSets = sets[pe.id] || [];
-    for (let i = 0; i < exerciseSets.length; i++) {
-      if (!exerciseSets[i].completed) {
-        await handleCompleteSet(pe, i);
-      }
+  // Task #357 — Resolve the autofill values for a given (exerciseId,
+  // setIndex) per the spec ladder:
+  //   1. last session, matching set number
+  //   2. last session, closest set number
+  //   3. template target weight (if known) / template target reps
+  // Returns empty strings when we genuinely have nothing — never silent
+  // zero. Callers (Log All Sets, Same buttons) refuse to act when nothing
+  // is available so blanks aren't persisted as PRs of nothing.
+  const autofillForSet = (pe: ProgramExercise, setIndex: number, lastSets: SetLog[]):
+    { weight: string; reps: string; rpe: string } => {
+    const targetSetNum = setIndex + 1;
+    let match = lastSets.find(s => (s.setNumber ?? 0) === targetSetNum);
+    if (!match && lastSets.length > 0) {
+      match = [...lastSets].sort((a, b) =>
+        Math.abs((a.setNumber ?? 0) - targetSetNum) - Math.abs((b.setNumber ?? 0) - targetSetNum)
+      )[0];
     }
+    const weight = match?.weight != null ? String(match.weight) : "";
+    const reps = match?.reps != null ? String(match.reps) : (pe.reps ? String(pe.reps).split("-")[0] : "");
+    const rpe = match?.rpe != null ? String(match.rpe) : (pe.rpe != null ? String(pe.rpe) : "");
+    return { weight, reps, rpe };
   };
+
+  // Note: Log All Sets + per-set Same buttons need both `currentPE` and
+  // the last-session lookup — see further below where those are wired up
+  // (after `currentPE` is declared).
 
   const handleFinish = (early = false) => {
     if (early) {
@@ -1317,6 +1499,69 @@ export default function Workout() {
   }
 
   const currentPE = sorted[currentExerciseIndex];
+
+  // Task #357 — Last-session lookup for the active exercise. Drives both
+  // "Log All Sets" autofill and per-set Same buttons fallback. Fetches up
+  // to 10 most recent COMPLETED sets for this exerciseId; we then keep
+  // only those from the most recent workoutLogId (= "last session") and
+  // sort by setNumber for stable matching.
+  const currentExerciseId = currentPE
+    ? (exerciseSwaps[currentPE.id] ?? currentPE.exerciseId)
+    : null;
+  const { data: lastSessionSetsRaw } = useQuery<SetLog[]>({
+    queryKey: ["/api/exercises", currentExerciseId, "last-sets"],
+    enabled: !!currentExerciseId,
+  });
+  const lastSessionSets = useMemo(() => {
+    if (!lastSessionSetsRaw || lastSessionSetsRaw.length === 0) return [] as SetLog[];
+    const targetLogId = lastSessionSetsRaw[0].workoutLogId;
+    return lastSessionSetsRaw
+      .filter(s => s.workoutLogId === targetLogId)
+      .sort((a, b) => (a.setNumber ?? 0) - (b.setNumber ?? 0));
+  }, [lastSessionSetsRaw]);
+
+  const handleLogAllSets = async (pe: ProgramExercise) => {
+    const exerciseSets = sets[pe.id] || [];
+    // Fill blanks from the autofill ladder BEFORE the completion sweep,
+    // so saveSetMutation persists real numbers (never silent zero).
+    const filled: SetEntry[] = exerciseSets.map((entry, i) => {
+      if (entry.completed) return entry;
+      const fb = autofillForSet(pe, i, lastSessionSets);
+      return {
+        ...entry,
+        weight: entry.weight || fb.weight,
+        reps: entry.reps || fb.reps,
+        rpe: entry.rpe || fb.rpe,
+      };
+    });
+    setSets(prev => ({ ...prev, [pe.id]: filled }));
+    // We pass `filled[i]` straight to handleCompleteSet via its
+    // `override` param so the loop is immune to the React state-commit
+    // race (setSets above may not have flushed before the iteration
+    // reads `sets`). handleCompleteSet itself refuses blanks so a
+    // first-ever session with no template defaults won't persist 0/0.
+    for (let i = 0; i < filled.length; i++) {
+      if (!filled[i].completed && (filled[i].weight || filled[i].reps)) {
+        await handleCompleteSet(pe, i, filled[i]);
+      }
+    }
+  };
+
+  // Per-set Same-as buttons. Copy weight/reps from the previous set in
+  // this session, falling back to the matching set from the last session
+  // when this is the first set. No-op when neither source has a value.
+  const handleCopySame = (pe: ProgramExercise, setIndex: number, field: "weight" | "reps") => {
+    const arr = sets[pe.id] || [];
+    let value = "";
+    if (setIndex > 0) {
+      value = arr[setIndex - 1]?.[field] ?? "";
+    }
+    if (!value) {
+      const fb = autofillForSet(pe, setIndex, lastSessionSets);
+      value = fb[field];
+    }
+    if (value) handleSetUpdate(pe.id, setIndex, field, value);
+  };
   const currentExercise = currentPE ? exerciseMap.get(exerciseSwaps[currentPE.id] ?? currentPE.exerciseId) : undefined;
   const currentSets = currentPE ? (sets[currentPE.id] || []) : [];
   const completedSetsCount = currentSets.filter(s => s.completed).length;
@@ -2109,6 +2354,45 @@ export default function Workout() {
                         />
                       </div>
                     </div>
+                    {/* Task #357 — Per-set Same buttons. Pull from the previous
+                        set in this session, or (first set) from the matching
+                        set of the last session. Hidden when neither source has
+                        a value so the row stays compact for first-ever logs. */}
+                    {(() => {
+                      const sameWeightAvail = (si > 0 && !!currentSets[si - 1]?.weight)
+                        || (si === 0 && !!autofillForSet(currentPE, si, lastSessionSets).weight);
+                      const sameRepsAvail = (si > 0 && !!currentSets[si - 1]?.reps)
+                        || (si === 0 && !!autofillForSet(currentPE, si, lastSessionSets).reps);
+                      if (!sameWeightAvail && !sameRepsAvail) return null;
+                      return (
+                        <div className="flex gap-2">
+                          {sameWeightAvail && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="flex-1 h-7 text-xs"
+                              onClick={() => handleCopySame(currentPE, si, "weight")}
+                              data-testid={`button-same-weight-${currentPE.id}-${si}`}
+                            >
+                              Same weight
+                            </Button>
+                          )}
+                          {sameRepsAvail && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="flex-1 h-7 text-xs"
+                              onClick={() => handleCopySame(currentPE, si, "reps")}
+                              data-testid={`button-same-reps-${currentPE.id}-${si}`}
+                            >
+                              Same reps
+                            </Button>
+                          )}
+                        </div>
+                      );
+                    })()}
                     <div className="flex gap-2">
                       <div className="flex-1 relative">
                         <Input
@@ -3528,6 +3812,11 @@ interface ExerciseSummaryItem {
   bestReps: number;
   isSessionPR: boolean;
   volume: number;
+  // Task #357 — added by the summary endpoint to power the PR badge
+  // delta and per-card "previous best" line. Optional so legacy clients
+  // and first-ever sessions render gracefully.
+  previousBestWeight?: number;
+  previousBestReps?: number;
 }
 
 interface MuscleVolumeEntry {
@@ -3544,6 +3833,126 @@ interface WorkoutSummaryData {
   volumeByMuscleGroup: MuscleVolumeEntry[];
   prExercises: string[];
   previousSession: { totalVolume: number; setsCompleted: number; duration: number | null; completedAt: string } | null;
+}
+
+// Task #357 — Expandable per-exercise summary card. Collapsed shows the
+// existing top-line stats; expanding fetches the per-set rows for THIS
+// session via the existing /api/workout-logs/:id/sets endpoint and shows
+// each set's weight × reps with completion state. PR badge renders a
+// "+N lb" delta when previousBestWeight is known and the session beat it.
+function ExerciseSummaryCard({ ex, workoutLogId }: { ex: ExerciseSummaryItem; workoutLogId: number }) {
+  const [expanded, setExpanded] = useState(false);
+  const { data: sessionSets } = useQuery<SetLog[]>({
+    queryKey: ["/api/workout-logs", workoutLogId, "sets"],
+    enabled: expanded,
+  });
+  const myRows = useMemo(() => {
+    if (!sessionSets) return [] as SetLog[];
+    return sessionSets
+      .filter(s => s.exerciseId === ex.exerciseId)
+      .sort((a, b) => (a.setNumber ?? 0) - (b.setNumber ?? 0));
+  }, [sessionSets, ex.exerciseId]);
+  const prDelta = (ex.isSessionPR && ex.previousBestWeight != null && ex.bestWeight > ex.previousBestWeight)
+    ? ex.bestWeight - ex.previousBestWeight
+    : null;
+  // vs-last-session deltas drive the per-exercise summary line. Both
+  // can be positive, negative, or zero; we only suppress when there's
+  // no previous data at all (first-ever session for this exercise) so
+  // we don't fake a PR-of-nothing. Computed against the athlete's best
+  // set in the prior session so it tracks the heaviest lift, matching
+  // the "bestWeight"/"bestReps" summary metric used everywhere else.
+  const weightDelta = (ex.previousBestWeight != null && ex.bestWeight > 0)
+    ? ex.bestWeight - ex.previousBestWeight
+    : null;
+  const repsDelta = (ex.previousBestReps != null && ex.bestReps > 0)
+    ? ex.bestReps - ex.previousBestReps
+    : null;
+  const fmtDelta = (n: number, unit: string) => `${n > 0 ? "+" : ""}${n} ${unit}`;
+  const deltaColor = (n: number) => n > 0 ? C.emerald : n < 0 ? C.t4 : C.t5;
+  return (
+    <div
+      style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${ex.isSessionPR ? C.volt : C.t5}` }}
+      data-testid={`row-exercise-${ex.exerciseId}`}
+    >
+      <button
+        type="button"
+        onClick={() => setExpanded(v => !v)}
+        className="w-full text-left"
+        style={{ display: "block", padding: "10px 14px", background: "transparent", border: "none", color: "inherit", cursor: "pointer" }}
+        aria-expanded={expanded}
+        data-testid={`button-toggle-exercise-${ex.exerciseId}`}
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div className="flex items-center gap-2 flex-wrap">
+              <p style={{ color: C.t1, fontSize: 13, fontWeight: 700 }}>{ex.exerciseName}</p>
+              {ex.isSessionPR && (
+                <span style={{ fontSize: 9, padding: "1px 6px", background: tint(C.volt, 18), color: C.volt, fontWeight: 700, letterSpacing: 1 }}>
+                  PR{prDelta !== null ? ` +${prDelta} lb` : ""}
+                </span>
+              )}
+            </div>
+            <p style={{ color: C.t4, fontSize: 11, marginTop: 2 }}>
+              {ex.muscleGroup.replace(/_/g, " ")} · {ex.setsCompleted}/{ex.setsTotal} sets
+            </p>
+          </div>
+          <div style={{ textAlign: "right", flexShrink: 0 }}>
+            <span style={{ color: C.sapphire, fontFamily: "'Rajdhani',sans-serif", fontSize: 15, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
+              {ex.volume.toLocaleString()} lbs
+            </span>
+            <p style={{ color: C.t4, fontSize: 10, marginTop: 2 }}>
+              {ex.bestWeight > 0 ? `best: ${ex.bestWeight} lb × ${ex.bestReps}` : "bodyweight"}
+            </p>
+            {ex.previousBestWeight != null && ex.previousBestWeight > 0 && (
+              <p style={{ color: C.t5, fontSize: 9, marginTop: 1 }} data-testid={`text-prev-best-${ex.exerciseId}`}>
+                prev best: {ex.previousBestWeight} lb × {ex.previousBestReps ?? 0}
+              </p>
+            )}
+            {(weightDelta !== null || repsDelta !== null) && (
+              <p style={{ fontSize: 9, marginTop: 1, fontWeight: 700, letterSpacing: 0.3 }} data-testid={`text-delta-${ex.exerciseId}`}>
+                {weightDelta !== null && (
+                  <span style={{ color: deltaColor(weightDelta) }}>{fmtDelta(weightDelta, "lb")}</span>
+                )}
+                {weightDelta !== null && repsDelta !== null && (
+                  <span style={{ color: C.t5 }}> · </span>
+                )}
+                {repsDelta !== null && (
+                  <span style={{ color: deltaColor(repsDelta) }}>{fmtDelta(repsDelta, "reps")}</span>
+                )}
+                <span style={{ color: C.t5 }}> vs last</span>
+              </p>
+            )}
+          </div>
+        </div>
+      </button>
+      {expanded && (
+        <div style={{ borderTop: `1px solid ${C.seam}`, padding: "8px 14px 12px" }} data-testid={`section-sets-${ex.exerciseId}`}>
+          {myRows.length === 0 ? (
+            <p style={{ color: C.t5, fontSize: 11 }}>No sets logged.</p>
+          ) : (
+            <div className="space-y-1">
+              {myRows.map(s => (
+                <div
+                  key={s.id}
+                  style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, color: C.t3 }}
+                  data-testid={`row-summary-set-${ex.exerciseId}-${s.setNumber ?? 0}`}
+                >
+                  <span style={{ width: 36, color: C.t4 }}>Set {s.setNumber ?? 0}</span>
+                  <span style={{ flex: 1, color: s.completed ? C.t1 : C.t5, fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
+                    {(s.weight ?? 0)} lb × {(s.reps ?? 0)}
+                  </span>
+                  {s.rpe != null && (
+                    <span style={{ color: C.t5 }}>RPE {s.rpe}</span>
+                  )}
+                  {s.completed && <Ic n="check" sz={12} col={C.emerald} />}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function ComprehensiveWorkoutSummary({
@@ -3734,32 +4143,8 @@ function ComprehensiveWorkoutSummary({
             <p style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 14, letterSpacing: 2, textTransform: "uppercase", color: C.t3, fontWeight: 700, marginBottom: 8 }}>Exercises</p>
             <div className="space-y-2">
               {summary.exercises.map(ex => (
-                  <div
-                    key={ex.exerciseId}
-                    style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${ex.isSessionPR ? C.volt : C.t5}`, padding: "10px 14px" }}
-                    data-testid={`row-exercise-${ex.exerciseId}`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <p style={{ color: C.t1, fontSize: 13, fontWeight: 700 }}>{ex.exerciseName}</p>
-                          {ex.isSessionPR && <span style={{ fontSize: 9, padding: "1px 6px", background: tint(C.volt, 18), color: C.volt, fontWeight: 700, letterSpacing: 1 }}>PR</span>}
-                        </div>
-                        <p style={{ color: C.t4, fontSize: 11, marginTop: 2 }}>
-                          {ex.muscleGroup.replace(/_/g, " ")} · {ex.setsCompleted}/{ex.setsTotal} sets
-                        </p>
-                      </div>
-                      <div style={{ textAlign: "right", flexShrink: 0 }}>
-                        <span style={{ color: C.sapphire, fontFamily: "'Rajdhani',sans-serif", fontSize: 15, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
-                          {ex.volume.toLocaleString()} lbs
-                        </span>
-                        <p style={{ color: C.t4, fontSize: 10, marginTop: 2 }}>
-                          {ex.bestWeight > 0 ? `best: ${ex.bestWeight} lb × ${ex.bestReps}` : "bodyweight"}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                ))}
+                <ExerciseSummaryCard key={ex.exerciseId} ex={ex} workoutLogId={workoutLogId} />
+              ))}
             </div>
           </div>
         )}

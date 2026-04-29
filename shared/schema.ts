@@ -138,6 +138,15 @@ export const workoutLogs = pgTable("workout_logs", {
   // distinct from [] which means "opened but checked nothing".
   warmupChecked: jsonb("warmup_checked"),
   cooldownChecked: jsonb("cooldown_checked"),
+  // Task #357 — Pause-and-resume support. `startedAt` is the authoritative
+  // session-start timestamp surfaced to the workout page so the elapsed
+  // timer survives navigation. `isFinished` flips true when the athlete
+  // taps Finish (or End early); the in-progress endpoint returns the
+  // most recent log with isFinished=false so dashboards can surface a
+  // Resume CTA. We keep `completedAt` semantics unchanged (defaults to
+  // creation NOW()) for backward compat with existing analytics.
+  startedAt: timestamp("started_at").defaultNow(),
+  isFinished: boolean("is_finished").default(false),
 });
 
 export const setLogs = pgTable("set_logs", {
