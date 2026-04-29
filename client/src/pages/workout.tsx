@@ -1298,13 +1298,18 @@ export default function Workout() {
       });
     },
     onSuccess: () => {
-      // Celebrate, then hand off to the summary so the confetti beat
-      // is visible before the summary screen replaces it.
-      setShowConfetti(true);
-      setTimeout(() => {
-        setShowConfetti(false);
+      const reduceMotion = typeof window !== "undefined"
+        && typeof window.matchMedia === "function"
+        && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (reduceMotion) {
         setShowShareCard(true);
-      }, 3500);
+      } else {
+        setShowConfetti(true);
+        setTimeout(() => {
+          setShowConfetti(false);
+          setShowShareCard(true);
+        }, 3500);
+      }
       queryClient.invalidateQueries({ queryKey: ["/api/active-program"] });
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
       queryClient.invalidateQueries({ queryKey: ["/api/workout-logs/in-progress"] });
@@ -2467,40 +2472,35 @@ export default function Workout() {
                         />
                       </div>
                     </div>
-                    {/* Per-set Same buttons: prev set in this session,
-                        else the matching set from last session. */}
                     {(() => {
                       const sameWeightAvail = (si > 0 && !!currentSets[si - 1]?.weight)
                         || (si === 0 && !!autofillForSet(currentPE, si, lastSessionSets).weight);
                       const sameRepsAvail = (si > 0 && !!currentSets[si - 1]?.reps)
                         || (si === 0 && !!autofillForSet(currentPE, si, lastSessionSets).reps);
-                      if (!sameWeightAvail && !sameRepsAvail) return null;
                       return (
                         <div className="flex gap-2">
-                          {sameWeightAvail && (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              className="flex-1 h-7 text-xs"
-                              onClick={() => handleCopySame(currentPE, si, "weight")}
-                              data-testid={`button-same-weight-${currentPE.id}-${si}`}
-                            >
-                              Same weight
-                            </Button>
-                          )}
-                          {sameRepsAvail && (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              className="flex-1 h-7 text-xs"
-                              onClick={() => handleCopySame(currentPE, si, "reps")}
-                              data-testid={`button-same-reps-${currentPE.id}-${si}`}
-                            >
-                              Same reps
-                            </Button>
-                          )}
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="flex-1 h-7 text-xs"
+                            disabled={!sameWeightAvail}
+                            onClick={() => handleCopySame(currentPE, si, "weight")}
+                            data-testid={`button-same-weight-${currentPE.id}-${si}`}
+                          >
+                            Same weight
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="flex-1 h-7 text-xs"
+                            disabled={!sameRepsAvail}
+                            onClick={() => handleCopySame(currentPE, si, "reps")}
+                            data-testid={`button-same-reps-${currentPE.id}-${si}`}
+                          >
+                            Same reps
+                          </Button>
                         </div>
                       );
                     })()}
