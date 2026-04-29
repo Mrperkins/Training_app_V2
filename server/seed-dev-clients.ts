@@ -4,6 +4,7 @@ import { db } from "./db";
 import { bodyComposition, workoutLogs, coachPayments, subProgramTransitions } from "@shared/schema";
 import { eq, and } from "drizzle-orm";
 import { classifyExperience } from "@shared/experience-tier";
+import { assertDevOnly } from "./replit_integrations/auth";
 
 const FIRST_NAMES = [
   "James","Liam","Noah","Oliver","William","Benjamin","Elijah","Lucas","Mason","Logan",
@@ -56,11 +57,16 @@ function daysAgo(days: number): Date {
   return new Date(Date.now() - days * 86_400_000);
 }
 
+// Idempotent dev seed: 60 fake coach clients with body comp, workout history,
+// and program assignments. Hard-gated so it can never run in production —
+// the names list ("Liam Smith", "Emma Brown", etc.) is verifiably fake test
+// data and would corrupt the prod coach roster if it ever leaked through.
 export async function seedDummyClients(
   storage: IStorage,
   authStorage: IAuthStorage,
   coachUserId: string,
 ) {
+  assertDevOnly("seedDummyClients");
   // Get seeded programs so we can create realistic workout logs
   const programs = await storage.getPrograms();
   const programsWithWorkouts: Array<{
@@ -282,6 +288,7 @@ export async function seedDummyClients(
 }
 
 export async function seedDevPayments(coachUserId: string) {
+  assertDevOnly("seedDevPayments");
   const clientLinks = await db.select().from(coachPayments)
     .where(eq(coachPayments.coachUserId, coachUserId));
   if (clientLinks.length > 0) return; // already seeded

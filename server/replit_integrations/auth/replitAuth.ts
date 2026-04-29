@@ -13,6 +13,20 @@ import { authStorage } from "./storage";
 const IS_DEV = process.env.NODE_ENV === "development";
 export const DEV_USER_ID = "dev-test-user";
 
+// Hard prod guard. Any code path that exists ONLY for local development
+// (auth bypass, dev seeds, role-toggle endpoints, dummy data) must call
+// this on its first executable line. If this file's `IS_DEV` constant is
+// ever flipped accidentally, or `NODE_ENV` is misconfigured at deploy
+// time, the throw makes the failure loud and immediate instead of
+// silently exposing a bypass route or leaking the dev-test-user id.
+export function assertDevOnly(label: string): void {
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      `[security] ${label} reached in production — dev-only code must not run with NODE_ENV=production`,
+    );
+  }
+}
+
 export const DEV_USER = {
   id: DEV_USER_ID,
   email: "coach@volt.test",
@@ -221,6 +235,7 @@ export async function setupAuth(app: Express) {
 
 export const isAuthenticated: RequestHandler = async (req, res, next) => {
   if (IS_DEV) {
+    assertDevOnly("auth bypass middleware");
     (req as any).user = { claims: { sub: DEV_USER_ID } };
     return next();
   }

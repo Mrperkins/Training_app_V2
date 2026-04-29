@@ -19,7 +19,7 @@ function extractAnthropicText(message: { content: Array<{ type: string; text?: s
   const block = message.content.find(b => b.type === "text");
   return block?.text ?? "";
 }
-import { setupAuth, registerAuthRoutes, isAuthenticated, DEV_USER_ID, DEV_USER } from "./replit_integrations/auth";
+import { setupAuth, registerAuthRoutes, isAuthenticated, DEV_USER_ID, DEV_USER, assertDevOnly } from "./replit_integrations/auth";
 import { authStorage } from "./replit_integrations/auth/storage";
 import { db } from "./db";
 import { sql, and, eq, isNull } from "drizzle-orm";
@@ -929,6 +929,7 @@ export async function registerRoutes(
   }
 
   if (process.env.NODE_ENV === "development") {
+    assertDevOnly("dev-test-user seed block");
     await authStorage.upsertUser({ id: DEV_USER_ID, email: DEV_USER.email, firstName: DEV_USER.firstName, lastName: DEV_USER.lastName, profileImageUrl: null });
     const existingProfile = await storage.getUserProfile(DEV_USER_ID);
     if (!existingProfile) {
@@ -1326,6 +1327,7 @@ export async function registerRoutes(
   }
 
   if (process.env.NODE_ENV === "development") {
+    assertDevOnly("dev role-toggle endpoints");
     app.post("/api/dev/toggle-role", async (_req, res) => {
       const profile = await storage.getUserProfile(DEV_USER_ID);
       const next = profile?.role === "coach" ? "athlete" : "coach";
@@ -14965,7 +14967,17 @@ async function registerImportRoutes(app: Express): Promise<void> {
     CLIENT_IMPORT_FIELDS, CLIENT_IMPORT_GROUPS,
   } = await import("@shared/schema");
 
-  function getUid(req: any): string { return req.user?.claims?.sub ?? DEV_USER_ID; }
+  // Resolve the authenticated user id from the session. Throws if claims are
+  // missing — the previous fallback to DEV_USER_ID was a defense-in-depth
+  // hole because in prod a misconfigured route or middleware skip would
+  // silently impersonate the dev-test-user. In dev, the auth bypass
+  // middleware sets claims.sub on every request so the fallback was
+  // unnecessary anyway.
+  function getUid(req: any): string {
+    const sub = req.user?.claims?.sub;
+    if (!sub) throw new Error("Unauthorized: No user ID found");
+    return sub;
+  }
 
   async function ensureCoach(userId: string): Promise<boolean> {
     const p = await storage.getUserProfile(userId);
