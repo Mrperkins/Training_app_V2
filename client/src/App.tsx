@@ -62,6 +62,7 @@ import CoachTriage from "@/pages/coach-triage";
 import CoachApprovals from "@/pages/coach-approvals";
 import CoachBroadcast from "@/pages/coach-broadcast";
 import CoachClientDetail from "@/pages/coach-client-detail";
+import CoachCueLibraryPage from "@/pages/coach-cue-library";
 import CoachAiReport from "@/pages/coach-ai-report";
 import CoachSettings from "@/pages/coach-settings";
 import CoachExerciseTagsPage from "@/pages/coach-exercise-tags";
@@ -154,6 +155,8 @@ function Router() {
       <Route path="/coach/ai-usage" component={CoachAiUsage} />
       <Route path="/connections" component={ConnectionsPage} />
       <Route path="/coach/client/:clientId" component={CoachClientDetail} />
+      <Route path="/coach/client/:clientId/cues" component={CoachCueLibraryPage} />
+      <Route path="/coach/cues" component={CoachCueLibraryPage} />
       <Route path="/coach/report/:reportId" component={CoachAiReport} />
       <Route path="/coach/migration" component={CoachMigration} />
       <Route path="/coach/onboarding" component={CoachOnboarding} />

@@ -2392,4 +2392,164 @@ export const systemMigrations = pgTable("system_migrations", {
   ranAt: timestamp("ran_at").notNull().default(sql`now()`),
 });
 
+// =================================================================================================
+// Audio cue library for camera-based assessments + AI Video Coach.
+//
+// `cueLibraryEntries` holds the curated, system-authored default cue set
+// (one row per (contextKey, trigger, sequence) tuple). System rows are
+// written from the seed once per fresh DB; coach + user variants live in
+// `cueOverrides` to keep this table immutable and auditable.
+//
+// `contextKey` namespaces the cue:
+//   • `exercise:<key>` — AI Video Coach (e.g. exercise:squat, exercise:bench-press,
+//                       exercise:plank, exercise:default).
+//   • `assessment:<type>` — clinical assessment screen (assessment:nasm_opt,
+//                       assessment:fms, assessment:y_balance, assessment:rom).
+//   • `assessment:fms:<pattern>` — FMS sub-pattern (e.g. assessment:fms:deepSquat).
+//
+// `trigger` is the playback hook:
+//   setup, start, rep, final-rep, complete, rest-end, motivational,
+//   compensation:<key> (e.g. compensation:knee-valgus), step:<index>,
+//   intro, outro.
+//
+// `channel`:
+//   • "browser" — instant SpeechSynthesis (rep counts, countdowns, cheap timers).
+//   • "ai"      — pre-cached OpenAI TTS audio (motivational, form reminders,
+//                 setup/start/complete) for a natural human tone.
+// -------------------------------------------------------------------------------------------------
+
+export const CUE_TRIGGERS = [
+  "setup", "start", "rep", "final-rep", "complete", "rest-end",
+  "motivational", "intro", "outro",
+] as const;
+export type CueTrigger = typeof CUE_TRIGGERS[number] | `compensation:${string}` | `step:${number}`;
+
+export const CUE_CHANNELS = ["browser", "ai"] as const;
+export type CueChannel = typeof CUE_CHANNELS[number];
+
+export const cueLibraryEntries = pgTable("cue_library_entries", {
+  id: serial("id").primaryKey(),
+  contextKey: text("context_key").notNull(), // e.g. "exercise:squat" | "assessment:nasm_opt"
+  trigger: text("trigger").notNull(),        // CueTrigger string form
+  sequence: integer("sequence").notNull().default(0), // ordering for multi-line triggers
+  text: text("text").notNull(),
+  channel: text("channel").$type<CueChannel>().notNull().default("browser"),
+  enabled: boolean("enabled").notNull().default(true),
+  // Stable lookup id used by clients to map a runtime trigger → a specific
+  // cue line (e.g. "knee-valgus.primary"). Optional, only set on cues we
+  // need to address individually from code.
+  cueKey: text("cue_key"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => ({
+  ctxIdx: uniqueIndex("cue_library_entries_ctx_seq_uidx").on(t.contextKey, t.trigger, t.sequence),
+}));
+
+export const insertCueLibraryEntrySchema = createInsertSchema(cueLibraryEntries).omit({
+  id: true, createdAt: true, updatedAt: true,
+});
+export type CueLibraryEntry = typeof cueLibraryEntries.$inferSelect;
+export type InsertCueLibraryEntry = z.infer<typeof insertCueLibraryEntrySchema>;
+
+// Per-user OR per-coach overrides on top of the curated library.
+//   • owner = "user"  → the athlete personalised this line (toggled off,
+//                       edited the wording, or added a custom one).
+//   • owner = "coach" → the coach curated it for one of their clients.
+//                       `clientUserId` scopes to a single client; `null`
+//                       means "apply to all my clients".
+//
+// Resolution at fetch time: start with system entries → apply coach
+// overrides scoped to (coach, clientUserId=user OR clientUserId=null) →
+// apply user overrides for the requesting user. Disabled overrides hide
+// the underlying cue; non-empty `text` replaces it; rows with `parentEntryId
+// = null` are coach/user-authored additions.
+export const CUE_OVERRIDE_OWNERS = ["user", "coach"] as const;
+export type CueOverrideOwner = typeof CUE_OVERRIDE_OWNERS[number];
+
+export const cueOverrides = pgTable("cue_overrides", {
+  id: serial("id").primaryKey(),
+  ownerType: text("owner_type").$type<CueOverrideOwner>().notNull(),
+  ownerUserId: text("owner_user_id").notNull(), // user id when owner=user; coach user id when owner=coach
+  // For coach overrides only; null means "applies to every client of this coach".
+  clientUserId: text("client_user_id"),
+  // Same context/trigger/sequence semantics as the library row this overrides.
+  // When parentEntryId is null this row is a NEW custom cue authored by the
+  // owner (not editing a system default). The (contextKey, trigger, sequence)
+  // still uniquely identifies the slot it occupies in the merged list.
+  contextKey: text("context_key").notNull(),
+  trigger: text("trigger").notNull(),
+  sequence: integer("sequence").notNull().default(0),
+  parentEntryId: integer("parent_entry_id"),
+  text: text("text"),                   // null = no edit (just toggling enabled)
+  channel: text("channel").$type<CueChannel>(), // null = inherit
+  enabled: boolean("enabled").notNull().default(true),
+  cueKey: text("cue_key"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => ({
+  // Postgres treats NULLs as distinct in unique constraints. We need a true
+  // single-row guarantee per (owner, context, trigger, seq) regardless of
+  // whether `client_user_id` is null (coach-wide / user override) or set
+  // (per-client coach override). Two partial unique indexes give us that:
+  // one for the IS NULL case, one for IS NOT NULL.
+  noClientCtxIdx: uniqueIndex("cue_overrides_no_client_ctx_uidx")
+    .on(t.ownerType, t.ownerUserId, t.contextKey, t.trigger, t.sequence)
+    .where(sql`${t.clientUserId} IS NULL`),
+  clientCtxIdx: uniqueIndex("cue_overrides_client_ctx_uidx")
+    .on(t.ownerType, t.ownerUserId, t.clientUserId, t.contextKey, t.trigger, t.sequence)
+    .where(sql`${t.clientUserId} IS NOT NULL`),
+}));
+
+export const insertCueOverrideSchema = createInsertSchema(cueOverrides).omit({
+  id: true, createdAt: true, updatedAt: true,
+});
+export type CueOverride = typeof cueOverrides.$inferSelect;
+export type InsertCueOverride = z.infer<typeof insertCueOverrideSchema>;
+
+// Per-user voice + playback preferences for the audio coach. Mirrored on
+// the assessments + video-coach Settings sheets so the same toggles apply
+// everywhere. Voice picker / cross-device sync (Tasks #62 + #61) will
+// extend this row when they land — keep the shape extensible.
+export const cueVoicePrefs = pgTable("cue_voice_prefs", {
+  userId: text("user_id").primaryKey(),
+  enabled: boolean("enabled").notNull().default(true),         // master mute
+  repCountsEnabled: boolean("rep_counts_enabled").notNull().default(true),
+  countdownEnabled: boolean("countdown_enabled").notNull().default(true),
+  formRemindersEnabled: boolean("form_reminders_enabled").notNull().default(true),
+  motivationalEnabled: boolean("motivational_enabled").notNull().default(true),
+  aiTipEnabled: boolean("ai_tip_enabled").notNull().default(true),
+  voice: text("voice").notNull().default("nova"),               // OpenAI TTS voice id
+  speed: real("speed").notNull().default(1.0),                  // 0.5 – 1.5
+  introCompletedAt: timestamp("intro_completed_at"),            // first-run experience
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+export const insertCueVoicePrefsSchema = createInsertSchema(cueVoicePrefs).omit({
+  updatedAt: true,
+});
+export type CueVoicePrefs = typeof cueVoicePrefs.$inferSelect;
+export type InsertCueVoicePrefs = z.infer<typeof insertCueVoicePrefsSchema>;
+
+// Cached OpenAI TTS audio bytes, keyed by sha256(text|voice|speed) so
+// repeated cue lines never re-bill. Audio is short (< 200 chars input,
+// ~10–30 KB mp3) so storing inline as bytea is cheaper than ferrying via
+// object storage. Each row tracks last-served timestamp so a future janitor
+// can prune entries unused for 90+ days.
+export const ttsAudioCache = pgTable("tts_audio_cache", {
+  hash: text("hash").primaryKey(),  // sha256 of `${text}|${voice}|${speed.toFixed(2)}`
+  text: text("text").notNull(),
+  voice: text("voice").notNull(),
+  speed: real("speed").notNull(),
+  audio: text("audio").notNull(),   // base64-encoded mp3 (small payloads, simpler than bytea)
+  contentType: text("content_type").notNull().default("audio/mpeg"),
+  byteSize: integer("byte_size").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  lastServedAt: timestamp("last_served_at").defaultNow().notNull(),
+});
+export const insertTtsAudioCacheSchema = createInsertSchema(ttsAudioCache).omit({
+  createdAt: true, lastServedAt: true,
+});
+export type TtsAudioCache = typeof ttsAudioCache.$inferSelect;
+export type InsertTtsAudioCache = z.infer<typeof insertTtsAudioCacheSchema>;
+
 

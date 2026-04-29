@@ -1,6 +1,6 @@
 import { randomBytes } from "crypto";
 import { db } from "./db";
-import { eq, and, desc, inArray, notInArray, isNotNull, sql, or, gte, lte } from "drizzle-orm";
+import { eq, and, desc, inArray, notInArray, isNotNull, isNull, sql, or, gte, lte } from "drizzle-orm";
 import {
   exercises, programs, programWorkouts, programExercises,
   userPrograms, workoutLogs, setLogs, bodyComposition, dailyCheckIns,
@@ -98,6 +98,11 @@ import {
   draPhaseRecords, type DraPhaseRecord, type InsertDraPhaseRecord,
   domingFlags, type DomingFlag, type InsertDomingFlag,
   creatineProtocols, type CreatineProtocol, type InsertCreatineProtocol,
+  cueLibraryEntries, cueOverrides, cueVoicePrefs, ttsAudioCache,
+  type CueLibraryEntry, type InsertCueLibraryEntry,
+  type CueOverride, type InsertCueOverride,
+  type CueVoicePrefs, type InsertCueVoicePrefs,
+  type TtsAudioCache, type InsertTtsAudioCache,
   MEASURED_RMR_FRESHNESS_DAYS,
 } from "@shared/schema";
 
@@ -678,6 +683,27 @@ export interface IStorage {
   // new normalized tables. Runs once via the `coach_pricing_backfill_v1`
   // migration marker. Idempotent — skips coaches that already have rows.
   backfillCoachPricing(): Promise<void>;
+
+  // -------- Audio cue library --------
+  listCueLibraryEntries(contextKeys: string[]): Promise<CueLibraryEntry[]>;
+  upsertCueLibraryEntries(entries: InsertCueLibraryEntry[]): Promise<void>;
+  // User personalisations.
+  listCueOverridesForUser(userId: string, contextKeys: string[]): Promise<CueOverride[]>;
+  // Coach-curated overrides (always scope by coachUserId).
+  listCueOverridesForCoach(
+    coachUserId: string,
+    clientUserId: string | null,
+    contextKeys: string[],
+  ): Promise<CueOverride[]>;
+  upsertCueOverride(data: InsertCueOverride): Promise<CueOverride>;
+  deleteCueOverride(id: number, ownerUserId: string): Promise<boolean>;
+  // Voice preferences (one row per user; auto-created with defaults on read).
+  getCueVoicePrefs(userId: string): Promise<CueVoicePrefs>;
+  upsertCueVoicePrefs(userId: string, data: Partial<InsertCueVoicePrefs>): Promise<CueVoicePrefs>;
+  // OpenAI TTS audio cache.
+  getTtsCache(hash: string): Promise<TtsAudioCache | undefined>;
+  putTtsCache(data: InsertTtsAudioCache): Promise<TtsAudioCache>;
+  touchTtsCache(hash: string): Promise<void>;
 }
 
 // Canonical, server-side derivation of contraindication tags + PARQ
@@ -3946,6 +3972,162 @@ export class DatabaseStorage implements IStorage {
         console.error(`[backfill] coach ${p.coachUserId} failed:`, e instanceof Error ? e.message : e);
       }
     }
+  }
+
+  // ============================================================================
+  // -------- Audio cue library --------
+  async listCueLibraryEntries(contextKeys: string[]): Promise<CueLibraryEntry[]> {
+    // Empty array now means "all contexts" so the coach catalog endpoint
+    // can support a browse-everything mode without hitting an empty
+    // result. The user-facing `/api/cues` endpoint guards against empty
+    // contextKeys at the route level (early-returns 200) so this change
+    // doesn't affect that flow.
+    const q = db.select().from(cueLibraryEntries);
+    if (contextKeys.length === 0) return q;
+    return q.where(inArray(cueLibraryEntries.contextKey, contextKeys));
+  }
+
+  async upsertCueLibraryEntries(entries: InsertCueLibraryEntry[]): Promise<void> {
+    if (entries.length === 0) return;
+    // ON CONFLICT (contextKey, trigger, sequence) → update text/channel/etc.
+    // We re-seed at boot so coach edits via cueOverrides aren't clobbered.
+    for (const e of entries) {
+      await db.insert(cueLibraryEntries).values(e)
+        .onConflictDoUpdate({
+          target: [cueLibraryEntries.contextKey, cueLibraryEntries.trigger, cueLibraryEntries.sequence],
+          set: {
+            text: e.text,
+            channel: e.channel,
+            enabled: e.enabled ?? true,
+            cueKey: e.cueKey ?? null,
+            notes: e.notes ?? null,
+            updatedAt: sql`now()`,
+          },
+        });
+    }
+  }
+
+  async listCueOverridesForUser(userId: string, contextKeys: string[]): Promise<CueOverride[]> {
+    if (contextKeys.length === 0) return [];
+    return db.select().from(cueOverrides).where(and(
+      eq(cueOverrides.ownerType, "user"),
+      eq(cueOverrides.ownerUserId, userId),
+      inArray(cueOverrides.contextKey, contextKeys),
+    ));
+  }
+
+  async listCueOverridesForCoach(
+    coachUserId: string,
+    clientUserId: string | null,
+    contextKeys: string[],
+  ): Promise<CueOverride[]> {
+    // Match coach-authored rows that either target this specific client OR
+    // are coach-wide (clientUserId IS NULL). The latter applies to every
+    // client unless overridden by a more specific row.
+    // Empty `contextKeys` means "all contexts" so the coach catalog
+    // endpoint can support a browse-everything mode; the user-facing
+    // `/api/cues` route guards against empty contexts upstream.
+    const clientFilter = clientUserId
+      ? or(
+          sql`${cueOverrides.clientUserId} IS NULL`,
+          eq(cueOverrides.clientUserId, clientUserId),
+        )
+      : sql`${cueOverrides.clientUserId} IS NULL`;
+    const baseConds = [
+      eq(cueOverrides.ownerType, "coach"),
+      eq(cueOverrides.ownerUserId, coachUserId),
+      clientFilter,
+    ];
+    if (contextKeys.length > 0) {
+      baseConds.splice(2, 0, inArray(cueOverrides.contextKey, contextKeys));
+    }
+    return db.select().from(cueOverrides).where(and(...baseConds));
+  }
+
+  async upsertCueOverride(data: InsertCueOverride): Promise<CueOverride> {
+    // Manual select-then-update-or-insert. We can't rely on Drizzle's
+    // `onConflictDoUpdate` here because the unique constraint we want is
+    // partial (split across two indexes for IS NULL vs IS NOT NULL on
+    // `client_user_id`) and pg's ON CONFLICT can only target a single
+    // index. Wrap in a transaction so concurrent writers either see the
+    // existing row or insert exactly once.
+    const sequence = data.sequence ?? 0;
+    return db.transaction(async (tx) => {
+      const existing = await tx.select().from(cueOverrides).where(and(
+        eq(cueOverrides.ownerType, data.ownerType),
+        eq(cueOverrides.ownerUserId, data.ownerUserId),
+        data.clientUserId == null
+          ? isNull(cueOverrides.clientUserId)
+          : eq(cueOverrides.clientUserId, data.clientUserId),
+        eq(cueOverrides.contextKey, data.contextKey),
+        eq(cueOverrides.trigger, data.trigger),
+        eq(cueOverrides.sequence, sequence),
+      )).limit(1);
+      if (existing[0]) {
+        const [row] = await tx.update(cueOverrides).set({
+          text: data.text ?? null,
+          channel: data.channel ?? null,
+          enabled: data.enabled ?? true,
+          parentEntryId: data.parentEntryId ?? null,
+          cueKey: data.cueKey ?? null,
+          updatedAt: sql`now()`,
+        }).where(eq(cueOverrides.id, existing[0].id)).returning();
+        return row;
+      }
+      const [row] = await tx.insert(cueOverrides).values({
+        ...data,
+        sequence,
+      }).returning();
+      return row;
+    });
+  }
+
+  async deleteCueOverride(id: number, ownerUserId: string): Promise<boolean> {
+    const res = await db.delete(cueOverrides).where(and(
+      eq(cueOverrides.id, id),
+      eq(cueOverrides.ownerUserId, ownerUserId),
+    )).returning({ id: cueOverrides.id });
+    return res.length > 0;
+  }
+
+  async getCueVoicePrefs(userId: string): Promise<CueVoicePrefs> {
+    const [existing] = await db.select().from(cueVoicePrefs)
+      .where(eq(cueVoicePrefs.userId, userId)).limit(1);
+    if (existing) return existing;
+    const [created] = await db.insert(cueVoicePrefs).values({ userId }).returning();
+    return created;
+  }
+
+  async upsertCueVoicePrefs(userId: string, data: Partial<InsertCueVoicePrefs>): Promise<CueVoicePrefs> {
+    // Ensure a row exists, then patch the supplied fields.
+    await this.getCueVoicePrefs(userId);
+    const [row] = await db.update(cueVoicePrefs)
+      .set({ ...data, userId, updatedAt: sql`now()` })
+      .where(eq(cueVoicePrefs.userId, userId))
+      .returning();
+    return row;
+  }
+
+  async getTtsCache(hash: string): Promise<TtsAudioCache | undefined> {
+    const [row] = await db.select().from(ttsAudioCache)
+      .where(eq(ttsAudioCache.hash, hash)).limit(1);
+    return row;
+  }
+
+  async putTtsCache(data: InsertTtsAudioCache): Promise<TtsAudioCache> {
+    const [row] = await db.insert(ttsAudioCache).values(data)
+      .onConflictDoUpdate({
+        target: ttsAudioCache.hash,
+        set: { lastServedAt: sql`now()` },
+      })
+      .returning();
+    return row;
+  }
+
+  async touchTtsCache(hash: string): Promise<void> {
+    await db.update(ttsAudioCache)
+      .set({ lastServedAt: sql`now()` })
+      .where(eq(ttsAudioCache.hash, hash));
   }
 }
 

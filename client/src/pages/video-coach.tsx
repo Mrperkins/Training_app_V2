@@ -17,6 +17,9 @@ import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Link, useLocation } from "wouter";
 import type { Exercise, ProgramExercise, SetLog, UserProgram, Program } from "@shared/schema";
+import { useVoiceCues, exerciseContextKeys } from "@/lib/cue-engine";
+import { VoiceSettingsSheet } from "@/components/voice-settings-sheet";
+import { VoiceCoachIntro } from "@/components/voice-coach-intro";
 
 interface Landmark { x: number; y: number; z?: number; visibility: number }
 
@@ -853,6 +856,14 @@ export default function VideoCoach() {
   const initialExercise = params.get("exercise") || "Barbell Squat";
 
   const [selectedExercise, setSelectedExercise] = useState<string>(initialExercise);
+
+  // Audio cue engine — resolves merged catalog for the active exercise.
+  // Legacy useVoice() still drives rep counts; engine handles AI lines.
+  const cueContextKeys = useMemo(
+    () => exerciseContextKeys(selectedExercise),
+    [selectedExercise],
+  );
+  const cues = useVoiceCues({ contextKeys: cueContextKeys });
   const [isTracking, setIsTracking] = useState(false);
   const [repCount, setRepCount] = useState(0);
   const [setCount, setSetCount] = useState(0);
@@ -890,6 +901,21 @@ export default function VideoCoach() {
   const voice = useVoice();
   const voiceRef = useRef(voice);
   useEffect(() => { voiceRef.current = voice; }, [voice]);
+
+  // Mirror server-backed cueVoicePrefs into legacy useVoice() state so
+  // mute + per-kind toggles stay consistent across both UIs.
+  useEffect(() => {
+    if (!cues.prefs) return;
+    const p = cues.prefs;
+    if (voice.muted !== !p.enabled) voice.setMuted(!p.enabled);
+    if (voice.cueEnabled.repCount !== p.repCountsEnabled) voice.setCueEnabled("repCount", p.repCountsEnabled);
+    if (voice.cueEnabled.countdown !== p.countdownEnabled) voice.setCueEnabled("countdown", p.countdownEnabled);
+    if (voice.cueEnabled.completion !== p.aiTipEnabled) voice.setCueEnabled("completion", p.aiTipEnabled);
+    if (voice.cueEnabled.aiTip !== p.aiTipEnabled) voice.setCueEnabled("aiTip", p.aiTipEnabled);
+  }, [cues.prefs, voice]);
+
+  const cuesRef = useRef(cues);
+  useEffect(() => { cuesRef.current = cues; }, [cues]);
 
   const { data: exercises } = useQuery<Exercise[]>({ queryKey: ["/api/exercises"] });
   // Task #300 — scope vision doming detection to postpartum Phase 2 only.
@@ -1009,7 +1035,17 @@ export default function VideoCoach() {
       setShowResults(true);
       queryClient.invalidateQueries({ queryKey: ["/api/video-coach/usage"] });
       if (data.tips && data.tips[0]) {
-        // Speak the top tip once.
+        // Speak the top AI tip once via the legacy voice queue (carve-out:
+        // existing speak() path is preserved). When the resolved cue
+        // library has a curated form-reminder line for this exercise
+        // (coach- or user-authored — `source !== "system"` since seed
+        // ships zero defaults for form-reminder), fire it through the
+        // cue engine first so curated language wins; then queue the AI
+        // tip with `preempt: false` so it falls in line behind it.
+        const formCue = cuesRef.current.peek("form-reminder");
+        if (formCue && formCue.source !== "system") {
+          cuesRef.current.play("form-reminder", { preempt: false }).catch(() => {});
+        }
         voiceRef.current.speak(data.tips[0], "high", "aiTip");
       }
     },
@@ -1162,6 +1198,8 @@ export default function VideoCoach() {
         if (!cancelled) {
           setCameraReady(true);
           setCameraStarting(false);
+          // Curated setup line — engine debounces if camera reattaches.
+          cuesRef.current.play("setup", { preempt: false }).catch(() => {});
         }
       } catch (err: any) {
         if (cancelled) return;
@@ -1200,18 +1238,49 @@ export default function VideoCoach() {
   const handleRepIncrement = useCallback((newCount: number) => {
     const target = targetRepsRef.current;
     const v = voiceRef.current;
+    const cuesEngine = cuesRef.current;
+    // Route every spoken rep/final-rep line through the resolved cue
+    // library so curated content (system seed, coach overrides, or user
+    // overrides) drives output uniformly. The legacy `voice.speak()`
+    // plumbing is preserved as the fallback path for two cases only:
+    // (a) `peek()` returns no cue at all for this trigger (no catalog
+    // match), or (b) `play()` rejects at runtime. The cue engine
+    // already does AI→browser-TTS fallback internally on fetch
+    // failure, so case (b) is rare. This honors the spec carve-out
+    // (existing speak/queue plumbing untouched) while making the cue
+    // library the source of truth, matching task Step 4.
+    const playRep = (vars: Record<string, string | number>, legacyText: string, kind: "low" | "high" = "low", channel: "repCount" | "countdown" = "repCount") => {
+      const cue = cuesEngine.peek("rep");
+      if (cue) {
+        cuesEngine.play("rep", { preempt: false, vars }).catch(() => {
+          v.speak(legacyText, kind === "high" ? "high" : "low", channel);
+        });
+      } else {
+        v.speak(legacyText, kind === "high" ? "high" : "low", channel);
+      }
+    };
+    const playFinalRep = (n: number, legacyText: string) => {
+      const cue = cuesEngine.peek("final-rep");
+      if (cue) {
+        cuesEngine.play("final-rep", { preempt: false, vars: { n } }).catch(() => {
+          v.speak(legacyText, "high", "countdown");
+        });
+      } else {
+        v.speak(legacyText, "high", "countdown");
+      }
+    };
     if (target > 0) {
       const remaining = target - newCount;
-      if (remaining === 3) v.speak("Three more", "high", "countdown");
-      else if (remaining === 2) v.speak("Two more, push through", "high", "countdown");
-      else if (remaining === 1) v.speak("Last one, finish strong", "high", "countdown");
+      if (remaining === 3) playFinalRep(3, "Three more");
+      else if (remaining === 2) playFinalRep(2, "Two more, push through");
+      else if (remaining === 1) playFinalRep(1, "Last one, finish strong");
       else if (remaining < 0) {
         // already past target — finishSet will fire below
       } else {
-        v.speak(String(newCount), "low", "repCount");
+        playRep({ n: newCount }, String(newCount));
       }
     } else {
-      v.speak(String(newCount), "low", "repCount");
+      playRep({ n: newCount }, String(newCount));
     }
 
     if (target > 0 && newCount >= target && !finishCalledRef.current) {
@@ -1465,6 +1534,12 @@ export default function VideoCoach() {
     setShowResults(false);
     setFormFeedback(null);
     voiceRef.current.speak(currentGuidedStep ? `${currentGuidedStep.exercise.name}, set ${guidedSetsDoneThisStep + 1}` : "Start", "high", "completion");
+    cuesRef.current.play("start", { preempt: true }).catch(() => {});
+    // Schedule a single motivational mid-set cue ~12s in. The engine
+    // debounces so we won't double-fire if the user re-starts a set.
+    setTimeout(() => {
+      if (trackingRef.current) cuesRef.current.play("motivational").catch(() => {});
+    }, 12_000);
   };
 
   // finishSet needs a stable ref because handleRepIncrement (created early) calls it.
@@ -1479,6 +1554,7 @@ export default function VideoCoach() {
     setCompletedSets(prev => [...prev, { reps }]);
     setSetCount(prev => prev + 1);
     voiceRef.current.speak("Good job", "high", "completion");
+    cuesRef.current.play("complete", { preempt: false }).catch(() => {});
 
     // Skip AI analysis if the user has already burned through today's quota —
     // the server would 429 anyway and we want a friendly, immediate message.
@@ -1635,6 +1711,7 @@ export default function VideoCoach() {
         if (prev <= 1) {
           if (restIntervalRef.current) { clearInterval(restIntervalRef.current); restIntervalRef.current = null; }
           voiceRef.current.speak("Rest complete, ready when you are", "high", "completion");
+          cuesRef.current.play("rest-end").catch(() => {});
           return 0;
         }
         return prev - 1;
@@ -1827,6 +1904,8 @@ export default function VideoCoach() {
 
   return (
     <div className="max-w-lg mx-auto animate-fade-in">
+      {/* First-run modal — auto-hidden after introCompletedAt is set. */}
+      <VoiceCoachIntro />
       <div className="relative bg-black overflow-hidden" style={{ aspectRatio: "4/3" }}>
         <video
           ref={videoRef}
@@ -1912,8 +1991,11 @@ export default function VideoCoach() {
           >
             {voice.muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
           </Button>
-          <Sheet>
-            <SheetTrigger asChild>
+          {/* Shared settings sheet — also surfaces the cue library editor. */}
+          <VoiceSettingsSheet
+            contextKeys={cueContextKeys}
+            pageLabel={selectedExercise}
+            trigger={
               <Button
                 variant="ghost"
                 size="icon"
@@ -1923,44 +2005,8 @@ export default function VideoCoach() {
               >
                 <SettingsIcon className="h-4 w-4" />
               </Button>
-            </SheetTrigger>
-            <SheetContent side="right" className="w-[320px] sm:w-[360px]">
-              <SheetHeader>
-                <SheetTitle>Voice cue settings</SheetTitle>
-                <SheetDescription>
-                  Pick which spoken cues you want to hear during a session.
-                </SheetDescription>
-              </SheetHeader>
-              <div className="mt-6 flex flex-col gap-5">
-                {([
-                  { kind: "repCount" as const, label: "Rep counts", desc: "Counts each rep out loud (e.g. \"five\")." },
-                  { kind: "countdown" as const, label: "Countdown cues", desc: "\"Three more, two more, last one.\"" },
-                  { kind: "completion" as const, label: "Completion cues", desc: "\"Good job\", \"Workout complete\", rest end." },
-                  { kind: "aiTip" as const, label: "AI tip readout", desc: "Reads the top form tip after analysis." },
-                ]).map(({ kind, label, desc }) => (
-                  <div key={kind} className="flex items-start justify-between gap-4">
-                    <div className="flex-1">
-                      <Label htmlFor={`voice-cue-${kind}`} className="text-sm font-semibold">
-                        {label}
-                      </Label>
-                      <p className="text-xs text-muted-foreground mt-0.5">{desc}</p>
-                    </div>
-                    <Switch
-                      id={`voice-cue-${kind}`}
-                      checked={voice.cueEnabled[kind]}
-                      onCheckedChange={(v) => voice.setCueEnabled(kind, v)}
-                      data-testid={`switch-voice-${kind}`}
-                    />
-                  </div>
-                ))}
-                {voice.muted && (
-                  <p className="text-xs text-amber-500 mt-2">
-                    Coach voice is currently muted globally. Unmute to hear any of these cues.
-                  </p>
-                )}
-              </div>
-            </SheetContent>
-          </Sheet>
+            }
+          />
           <Button
             variant="ghost"
             size="icon"

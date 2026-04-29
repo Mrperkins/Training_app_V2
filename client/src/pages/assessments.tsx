@@ -6,6 +6,16 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { C, Ic, tint } from "@/lib/volt";
 import { usePoseEngine, drawSkeleton, angleDeg, type Landmarks33 } from "@/lib/pose-engine";
 import { PATHWAYS, type PathwayKey } from "@shared/pathways";
+// Cue engine + settings sheet helpers for assessment screens.
+import {
+  useVoiceCues,
+  assessmentContextKeys,
+  fmsContextKeys,
+} from "@/lib/cue-engine";
+import { VoiceSettingsSheet } from "@/components/voice-settings-sheet";
+import { VoiceCoachIntro } from "@/components/voice-coach-intro";
+import { Button } from "@/components/ui/button";
+import { Settings as SettingsIcon } from "lucide-react";
 
 
 type AssessmentType = "parq_plus" | "nasm_opt" | "fms" | "y_balance" | "rom" | "adaptive";
@@ -192,6 +202,37 @@ function Eyebrow({ children, color = C.t4, style }: { children: ReactNode; color
       textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
       lineHeight: 1, ...style,
     }}>{children}</div>
+  );
+}
+
+// Inline button rendered above each assessment's ModeChooser; opens the
+// shared voice-cue settings sheet without leaving the screen. Mirrors the
+// settings sheet wired into video-coach.
+function AssessmentVoiceCueButton({
+  contextKeys,
+  pageLabel,
+}: {
+  contextKeys: string[];
+  pageLabel: string;
+}) {
+  return (
+    <div style={{ display: "flex", justifyContent: "flex-end" }}>
+      <VoiceSettingsSheet
+        contextKeys={contextKeys}
+        pageLabel={pageLabel}
+        trigger={
+          <Button
+            variant="outline"
+            size="sm"
+            data-testid={`button-voice-settings-${pageLabel.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
+            className="gap-2"
+          >
+            <SettingsIcon className="h-3.5 w-3.5" />
+            Voice cues
+          </Button>
+        }
+      />
+    </div>
   );
 }
 
@@ -996,6 +1037,10 @@ function PathwayModal({
 function AiVisionScan({
   color, instructions, scanSeconds = 8, countdownSeconds = 3, instructionSteps,
   onComplete,
+  cueContextKeys,
+  stepCueContextKeys,
+  stepCueTriggers,
+  voiceSettingsLabel,
 }: {
   color: string;
   instructions: string;
@@ -1003,6 +1048,18 @@ function AiVisionScan({
   countdownSeconds?: number;
   instructionSteps?: string[];
   onComplete: (samples: Landmarks33[], stepSamples: Landmarks33[][]) => void;
+  cueContextKeys?: string[];
+  // Optional label that, when provided, mounts the voice settings sheet
+  // trigger inside the scan view so coaches/athletes can adjust cues
+  // without backing out to the mode chooser. Active during all phases.
+  voiceSettingsLabel?: string;
+  // Per-step context resolution. FMS gives a different context per step
+  // (one per pattern). Y-Balance gives the same y_balance context for
+  // every step but distinguishes them via stepCueTriggers below.
+  stepCueContextKeys?: string[][];
+  // Per-step trigger names. Defaults to "start" — Y-Balance overrides with
+  // ["step:0", "step:1", …] so the seeded `step:N` direction lines fire.
+  stepCueTriggers?: string[];
 }) {
   const engine = usePoseEngine();
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -1019,6 +1076,41 @@ function AiVisionScan({
   const steps = instructionSteps ?? [];
   const stepCount = steps.length;
   const stepSeconds = stepCount > 0 ? scanSeconds / stepCount : scanSeconds;
+
+  // Cue engines: one for the assessment, one for the active step.
+  const cues = useVoiceCues({ contextKeys: cueContextKeys ?? [] });
+  const cuesRef = useRef(cues);
+  useEffect(() => { cuesRef.current = cues; }, [cues]);
+  // We store one combined engine that re-resolves when the step changes.
+  const activeStepKeys = useMemo(
+    () => (stepCueContextKeys && stepCueContextKeys[stepIdx]) ?? [],
+    [stepCueContextKeys, stepIdx],
+  );
+  const stepCues = useVoiceCues({ contextKeys: activeStepKeys });
+  const stepCuesRef = useRef(stepCues);
+  useEffect(() => { stepCuesRef.current = stepCues; }, [stepCues]);
+  const lastStepCuedRef = useRef<number>(-1);
+  // Pending step intent — set on step change, played once the per-step
+  // catalog resolves. Without this, FMS step cues drop when the new step's
+  // catalog hasn't loaded yet (play() exits silently when catalog is null).
+  const [pendingStepCue, setPendingStepCue] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (phase !== "scanning") return;
+    if (!stepCueContextKeys || stepCueContextKeys.length === 0) return;
+    if (lastStepCuedRef.current === stepIdx) return;
+    setPendingStepCue(stepIdx);
+  }, [phase, stepIdx, stepCueContextKeys]);
+
+  useEffect(() => {
+    if (pendingStepCue === null) return;
+    if (pendingStepCue !== stepIdx) return;
+    if (!stepCues.catalog) return;
+    lastStepCuedRef.current = pendingStepCue;
+    const trigger = stepCueTriggers?.[pendingStepCue] ?? "start";
+    stepCues.play(trigger, { preempt: true }).catch(() => {});
+    setPendingStepCue(null);
+  }, [pendingStepCue, stepIdx, stepCues, stepCueTriggers]);
 
   useEffect(() => () => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
@@ -1063,6 +1155,7 @@ function AiVisionScan({
           completedRef.current = true;
           setPhase("done");
           engine.stopCamera();
+          cuesRef.current.play("complete", { preempt: true }).catch(() => {});
           onComplete(samplesRef.current, stepSamplesRef.current);
         }
         return;
@@ -1077,8 +1170,10 @@ function AiVisionScan({
     completedRef.current = false;
     setProgress(0);
     setStepIdx(0);
+    lastStepCuedRef.current = -1;
     const ok = await engine.startCamera(videoRef.current);
     if (!ok) return;
+    cuesRef.current.play("setup", { preempt: true }).catch(() => {});
     setPhase("countdown");
     setCountdown(countdownSeconds);
     let remaining = countdownSeconds;
@@ -1086,6 +1181,7 @@ function AiVisionScan({
       remaining -= 1;
       if (remaining <= 0) {
         setCountdown(0);
+        cuesRef.current.play("start", { preempt: true }).catch(() => {});
         beginScan();
       } else {
         setCountdown(remaining);
@@ -1115,6 +1211,13 @@ function AiVisionScan({
       <p style={{ color: C.t2, fontSize: 13, lineHeight: 1.55, margin: 0 }} data-testid="text-instructions">
         {instructions}
       </p>
+
+      {voiceSettingsLabel && (
+        <AssessmentVoiceCueButton
+          contextKeys={cueContextKeys ?? []}
+          pageLabel={voiceSettingsLabel}
+        />
+      )}
 
       <div style={{
         position: "relative", aspectRatio: "4 / 3", background: "#000",
@@ -1592,6 +1695,9 @@ function NASMScreen({ existing, current, onSaved, onBack }: {
   }, [existingNasm]);
   const [checks, setChecks] = useState<Record<string, boolean>>(seed);
   const [aiConfidence, setAiConfidence] = useState<Record<string, number>>({});
+  const screenCues = useVoiceCues({ contextKeys: assessmentContextKeys("nasm_opt") });
+  const screenCuesRef = useRef(screenCues);
+  useEffect(() => { screenCuesRef.current = screenCues; }, [screenCues]);
   const [notes, setNotes] = useState<string>(existingNasm?.notes ?? "");
   const [aiDone, setAiDone] = useState(false);
   const [accepted, setAccepted] = useState(false);
@@ -1640,6 +1746,10 @@ function NASMScreen({ existing, current, onSaved, onBack }: {
       {mode === null && (
         <div style={{ padding: 16, display: "grid", gap: 12 }}>
           <Disclaimer />
+          <AssessmentVoiceCueButton
+            contextKeys={assessmentContextKeys("nasm_opt")}
+            pageLabel="NASM OPT"
+          />
           <ModeChooser meta={meta} onChoose={setMode} recommended />
         </div>
       )}
@@ -1648,11 +1758,24 @@ function NASMScreen({ existing, current, onSaved, onBack }: {
         <AiVisionScan
           color={meta.color}
           instructions="Stand 6 feet from your phone, full body in frame, arms relaxed. We'll watch you for 8 seconds and flag postural compensations. You can override anything before saving."
+          cueContextKeys={assessmentContextKeys("nasm_opt")}
+          voiceSettingsLabel="NASM OPT"
           onComplete={(samples) => {
             const { flags, confidence } = nasmFromPose(samples);
             setChecks({ ...checks, ...flags });
             setAiConfidence(confidence);
             setAiDone(true);
+            // Speak the curated `compensation:<flagId>` cue for each flag the
+            // detector raised. Cue ids match nasmFromPose() flag keys
+            // (feetTurnOut, kneesMoveInward, …) so the seeded coach line for
+            // that specific compensation is what the user hears.
+            const flagged = Object.entries(flags).filter(([, v]) => v).map(([k]) => k);
+            (async () => {
+              for (const id of flagged) {
+                try { await screenCuesRef.current.play(`compensation:${id}`, { preempt: false }); }
+                catch { /* engine throttles itself; skip silently */ }
+              }
+            })();
           }}
         />
       )}
@@ -2149,6 +2272,10 @@ function FMSScreen({ existing, current, onSaved, onBack }: {
       {mode === null && (
         <div style={{ padding: 16, display: "grid", gap: 12 }}>
           <Disclaimer />
+          <AssessmentVoiceCueButton
+            contextKeys={assessmentContextKeys("fms")}
+            pageLabel="FMS"
+          />
           <ModeChooser meta={meta} onChoose={setMode} />
         </div>
       )}
@@ -2159,6 +2286,9 @@ function FMSScreen({ existing, current, onSaved, onBack }: {
           instructions="Stand 6 feet from your phone in clear view. Move through each FMS pattern as the on-screen prompt advances — about 8 seconds per pattern. AI will estimate each score with a confidence; you can override every value before saving."
           scanSeconds={56}
           instructionSteps={FMS_PATTERN_DEFS.map((p) => `${p.label} — ${p.instruction}`)}
+          cueContextKeys={assessmentContextKeys("fms")}
+          voiceSettingsLabel="FMS"
+          stepCueContextKeys={FMS_PATTERN_DEFS.map((p) => fmsContextKeys(p.id))}
           onComplete={(_, stepSamples) => {
             const nextScores = { ...scores };
             const nextConf = { ...aiConf };
@@ -2634,6 +2764,10 @@ function YBalanceScreen({ existing, current, onSaved, onBack }: {
       {mode === null && (
         <div style={{ padding: 16, display: "grid", gap: 12 }}>
           <Disclaimer />
+          <AssessmentVoiceCueButton
+            contextKeys={assessmentContextKeys("y_balance")}
+            pageLabel="Y-Balance"
+          />
           <ModeChooser meta={meta} onChoose={setMode} />
         </div>
       )}
@@ -2678,6 +2812,10 @@ function YBalanceScreen({ existing, current, onSaved, onBack }: {
             instructions={`Stand 6 feet from your phone. Reach in each of the 6 directions as the on-screen prompt advances — about 8 seconds each. AI will estimate cm reach per direction; refine values below.`}
             scanSeconds={48}
             instructionSteps={YB_SCAN_STEPS.map((s) => `${s.label} — ${s.instruction}`)}
+            cueContextKeys={assessmentContextKeys("y_balance")}
+            voiceSettingsLabel="Y-Balance"
+            stepCueContextKeys={YB_SCAN_STEPS.map(() => assessmentContextKeys("y_balance"))}
+            stepCueTriggers={YB_SCAN_STEPS.map((_, i) => `step:${i}`)}
             onComplete={(_, stepSamples) => {
               const lenCm = parseFloat(limb);
               if (isFinite(lenCm) && lenCm > 0) {
@@ -2936,6 +3074,10 @@ function ROMScreen({ existing, current, onSaved, onBack }: {
       {mode === null && (
         <div style={{ padding: 16, display: "grid", gap: 12 }}>
           <Disclaimer />
+          <AssessmentVoiceCueButton
+            contextKeys={assessmentContextKeys("rom")}
+            pageLabel="Range of Motion"
+          />
           <ModeChooser meta={meta} onChoose={setMode} />
         </div>
       )}
@@ -2945,6 +3087,8 @@ function ROMScreen({ existing, current, onSaved, onBack }: {
           color={meta.color}
           instructions="Stand side-on. Slowly raise both arms overhead, then bring left knee to chest, then right knee. AI will estimate joint angles — refine in degrees below."
           scanSeconds={10}
+          cueContextKeys={assessmentContextKeys("rom")}
+          voiceSettingsLabel="ROM"
           onComplete={(samples) => {
             const avg = averagePose(samples);
             if (avg) {
@@ -3515,6 +3659,11 @@ export default function AssessmentsPage() {
 
   return (
     <div style={{ minHeight: "100vh", background: C.ink, color: C.t1 }}>
+      {/* First-run audio coach intro — auto-opens once on the user's first
+          camera-driven session and is then hidden via cueVoicePrefs.
+          introCompletedAt. Mounted at the page level so it surfaces no
+          matter which assessment screen the user lands on. */}
+      <VoiceCoachIntro />
       {activeType === null && (
         <HubView
           assessments={assessments}

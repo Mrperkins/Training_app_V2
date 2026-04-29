@@ -12,7 +12,8 @@ import {
   ArrowLeft, Dumbbell, Moon, Flame, Heart, BarChart2, Users,
   Plus, Trash2, ClipboardList, CheckCircle2, Check, X, Brain, Sparkles,
   TrendingUp, TrendingDown, Minus, AlertTriangle, Lightbulb, Link2,
-  ChevronDown, ChevronUp, Trophy, Calendar, Pencil, Ruler, ShieldAlert, type LucideIcon
+  ChevronDown, ChevronUp, Trophy, Calendar, Pencil, Ruler, ShieldAlert, Volume2,
+  type LucideIcon
 } from "lucide-react";
 import { C, Dots, Label, Num, tint } from "@/lib/volt";
 import type { Program, BiomarkerPanel, BiomarkerTier } from "@shared/schema";
@@ -2618,6 +2619,14 @@ export default function CoachClientDetail() {
             </GhostBtn>
             <GhostBtn style={{ padding: "6px 8px", fontSize: 10, borderColor: tint(C.sapphire, 40), color: C.sapphire }} onClick={() => setLocation("/coach/form-audit")} data-testid="button-form-audits">
               <Sparkles className="h-3 w-3" strokeWidth={1.6} /> Form Audits
+            </GhostBtn>
+            {/* Per-client cue library editor. */}
+            <GhostBtn
+              style={{ padding: "6px 8px", fontSize: 10, borderColor: tint(C.volt, 40), color: C.volt }}
+              onClick={() => setLocation(`/coach/client/${clientId}/cues`)}
+              data-testid="button-voice-cues"
+            >
+              <Volume2 className="h-3 w-3" strokeWidth={1.6} /> Voice Cues
             </GhostBtn>
             <GhostBtn style={{ padding: "6px 8px", fontSize: 10 }} onClick={() => setShowCustomDialog(true)} data-testid="button-assign-custom">
               <Plus className="h-3 w-3" strokeWidth={1.6} /> Custom

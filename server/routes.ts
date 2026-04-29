@@ -1215,6 +1215,116 @@ export async function registerRoutes(
     throw e;
   }
 
+  // Audio cue library tables — idempotent ensure-or-create. System rows
+  // are seeded write-once; user/coach overrides are append-only.
+  try {
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS cue_library_entries (
+        id SERIAL PRIMARY KEY,
+        context_key TEXT NOT NULL,
+        trigger TEXT NOT NULL,
+        sequence INTEGER NOT NULL DEFAULT 0,
+        text TEXT NOT NULL,
+        channel TEXT NOT NULL DEFAULT 'browser',
+        enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        cue_key TEXT,
+        notes TEXT,
+        created_at TIMESTAMP DEFAULT NOW() NOT NULL,
+        updated_at TIMESTAMP DEFAULT NOW() NOT NULL
+      )
+    `);
+    await db.execute(sql`
+      CREATE UNIQUE INDEX IF NOT EXISTS cue_library_entries_ctx_seq_uidx
+        ON cue_library_entries (context_key, trigger, sequence)
+    `);
+
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS cue_overrides (
+        id SERIAL PRIMARY KEY,
+        owner_type TEXT NOT NULL,
+        owner_user_id TEXT NOT NULL,
+        client_user_id TEXT,
+        context_key TEXT NOT NULL,
+        trigger TEXT NOT NULL,
+        sequence INTEGER NOT NULL DEFAULT 0,
+        parent_entry_id INTEGER,
+        text TEXT,
+        channel TEXT,
+        enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        cue_key TEXT,
+        created_at TIMESTAMP DEFAULT NOW() NOT NULL,
+        updated_at TIMESTAMP DEFAULT NOW() NOT NULL
+      )
+    `);
+    // Two partial unique indexes — one for client-scoped rows, one for
+    // coach-wide / user rows where `client_user_id IS NULL`. Postgres treats
+    // NULLs as distinct in regular unique indexes which would let duplicate
+    // (owner, context, trigger, seq) rows accumulate every time a user
+    // toggled their own override; the IS NULL partial index closes that
+    // hole. Drop the legacy single index if it exists from an earlier boot.
+    await db.execute(sql`DROP INDEX IF EXISTS cue_overrides_owner_ctx_uidx`);
+    await db.execute(sql`
+      CREATE UNIQUE INDEX IF NOT EXISTS cue_overrides_no_client_ctx_uidx
+        ON cue_overrides (owner_type, owner_user_id, context_key, trigger, sequence)
+        WHERE client_user_id IS NULL
+    `);
+    await db.execute(sql`
+      CREATE UNIQUE INDEX IF NOT EXISTS cue_overrides_client_ctx_uidx
+        ON cue_overrides (owner_type, owner_user_id, client_user_id, context_key, trigger, sequence)
+        WHERE client_user_id IS NOT NULL
+    `);
+    // One-time cleanup: an earlier seed wrote FMS sub-pattern setup lines
+    // under trigger="step:0", but the per-step playback layer fires `start`
+    // when the active scan segment changes. Drop the orphaned rows so the
+    // catalog only holds the live trigger names.
+    await db.execute(sql`
+      DELETE FROM cue_library_entries
+      WHERE context_key LIKE 'assessment:fms:%'
+        AND trigger = 'step:0'
+    `);
+
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS cue_voice_prefs (
+        user_id TEXT PRIMARY KEY,
+        enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        rep_counts_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        countdown_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        form_reminders_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        motivational_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        ai_tip_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        voice TEXT NOT NULL DEFAULT 'nova',
+        speed REAL NOT NULL DEFAULT 1.0,
+        intro_completed_at TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT NOW() NOT NULL
+      )
+    `);
+
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS tts_audio_cache (
+        hash TEXT PRIMARY KEY,
+        text TEXT NOT NULL,
+        voice TEXT NOT NULL,
+        speed REAL NOT NULL,
+        audio TEXT NOT NULL,
+        content_type TEXT NOT NULL DEFAULT 'audio/mpeg',
+        byte_size INTEGER NOT NULL,
+        created_at TIMESTAMP DEFAULT NOW() NOT NULL,
+        last_served_at TIMESTAMP DEFAULT NOW() NOT NULL
+      )
+    `);
+    console.log("[migration] task #349: cue library + voice prefs + tts cache tables ensured");
+
+    // Re-seed system cues every boot. The unique index on
+    // (context_key, trigger, sequence) makes this an upsert in practice;
+    // user/coach overrides live in cue_overrides and are never touched.
+    const { SEED_CUE_LIBRARY } = await import("./cue-library-seed");
+    await storage.upsertCueLibraryEntries(SEED_CUE_LIBRARY);
+    console.log(`[migration] task #349: seeded ${SEED_CUE_LIBRARY.length} system cue rows`);
+  } catch (e: unknown) {
+    console.error("[migration] task #349 cue library FAILED:", e instanceof Error ? e.message : e);
+    throw e;
+  }
+
   if (process.env.NODE_ENV === "development") {
     app.post("/api/dev/toggle-role", async (_req, res) => {
       const profile = await storage.getUserProfile(DEV_USER_ID);
@@ -14582,6 +14692,255 @@ Return ONLY valid JSON with this exact structure:
     res.setHeader("Content-Type", "text/csv");
     res.setHeader("Content-Disposition", `attachment; filename="volt-leads-${new Date().toISOString().slice(0, 10)}.csv"`);
     res.send(lines.join("\n"));
+  });
+
+  // ============================================================================
+  // Audio cue library + voice prefs + TTS proxy.
+  // GET /api/cues?context=exercise:squat&context=exercise:default
+  // → returns the merged, owner-resolved cue list for the current user.
+  // The merge order is: system entries → coach overrides for this user
+  // (the user's coach, scoped to this user OR coach-wide) → user overrides.
+  // Disabled overrides hide the underlying cue; non-empty `text` replaces it.
+  app.get("/api/cues", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = getUserId(req);
+      const raw = req.query.context;
+      const contextKeys = (Array.isArray(raw) ? raw : raw ? [raw] : [])
+        .map((c: unknown) => String(c))
+        .filter((c: string) => c.length > 0);
+      if (contextKeys.length === 0) {
+        return res.json({ entries: [], overrides: [], coachOverrides: [] });
+      }
+      // The user's coach for cue curation is the most-recent active link.
+      // We don't enumerate every historical coach to keep the merge
+      // deterministic (last coach wins).
+      const coachProfile = await storage.getCoachForClient(userId).catch(() => undefined);
+      const coachId = coachProfile?.coachUserId;
+      const [systemEntries, userOverrides, coachOverrides] = await Promise.all([
+        storage.listCueLibraryEntries(contextKeys),
+        storage.listCueOverridesForUser(userId, contextKeys),
+        coachId
+          ? storage.listCueOverridesForCoach(coachId, userId, contextKeys)
+          : Promise.resolve([]),
+      ]);
+      res.json({ entries: systemEntries, overrides: userOverrides, coachOverrides });
+    } catch (e: any) {
+      console.error("[cues] list failed:", e?.message ?? e);
+      res.status(500).json({ message: "Failed to load cues" });
+    }
+  });
+
+  // POST /api/cues/user — upsert one of the requesting user's cue overrides.
+  // Body must match insertCueOverrideSchema with ownerType="user" and
+  // ownerUserId=current user. Allows the user to: edit a default line,
+  // mute it (enabled=false), or add a custom one (parentEntryId=null).
+  app.post("/api/cues/user", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = getUserId(req);
+      const { insertCueOverrideSchema } = await import("@shared/schema");
+      const parsed = insertCueOverrideSchema.parse({
+        ...req.body,
+        ownerType: "user",
+        ownerUserId: userId,
+        clientUserId: null,
+      });
+      const row = await storage.upsertCueOverride(parsed);
+      res.json(row);
+    } catch (e: any) {
+      console.error("[cues] user upsert failed:", e?.message ?? e);
+      res.status(400).json({ message: e?.message ?? "Failed to save cue override" });
+    }
+  });
+
+  app.delete("/api/cues/user/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = getUserId(req);
+      const id = parseInt(req.params.id, 10);
+      if (!Number.isFinite(id)) return res.status(400).json({ message: "Bad id" });
+      const ok = await storage.deleteCueOverride(id, userId);
+      res.json({ ok });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message ?? "Failed to delete" });
+    }
+  });
+
+  // POST /api/coach/clients/:clientId/cues — coach upsert of a client-scoped
+  // (or coach-wide if clientId=all) cue override. Auth check: caller must
+  // own a coach-client relationship with `clientId`, or pass clientId="all"
+  // to author a coach-wide default for every athlete on their roster.
+  app.post("/api/coach/clients/:clientId/cues", isAuthenticated, async (req: any, res) => {
+    try {
+      const coachUserId = getUserId(req);
+      const rawClientId = req.params.clientId;
+      const clientUserId = rawClientId === "all" ? null : rawClientId;
+      if (clientUserId) {
+        const link = await storage.getCoachClient(coachUserId, clientUserId);
+        if (!link) return res.status(403).json({ message: "Not your client" });
+      } else {
+        // Authoring a coach-wide cue requires coach role at minimum.
+        const profile = await storage.getUserProfile(coachUserId);
+        if (profile?.role !== "coach") return res.status(403).json({ message: "Coach only" });
+      }
+      const { insertCueOverrideSchema } = await import("@shared/schema");
+      const parsed = insertCueOverrideSchema.parse({
+        ...req.body,
+        ownerType: "coach",
+        ownerUserId: coachUserId,
+        clientUserId,
+      });
+      const row = await storage.upsertCueOverride(parsed);
+      res.json(row);
+    } catch (e: any) {
+      console.error("[cues] coach upsert failed:", e?.message ?? e);
+      res.status(400).json({ message: e?.message ?? "Failed to save coach cue override" });
+    }
+  });
+
+  app.delete("/api/coach/clients/:clientId/cues/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const coachUserId = getUserId(req);
+      const rawClientId = req.params.clientId;
+      const clientUserId = rawClientId === "all" ? null : rawClientId;
+      // Mirror POST authorization so callers can't probe other coaches'
+      // overrides via this path even if storage already scopes by ownerUserId.
+      if (clientUserId) {
+        const link = await storage.getCoachClient(coachUserId, clientUserId);
+        if (!link) return res.status(403).json({ message: "Not your client" });
+      } else {
+        const profile = await storage.getUserProfile(coachUserId);
+        if (profile?.role !== "coach") return res.status(403).json({ message: "Coach only" });
+      }
+      const id = parseInt(req.params.id, 10);
+      if (!Number.isFinite(id)) return res.status(400).json({ message: "Bad id" });
+      const ok = await storage.deleteCueOverride(id, coachUserId);
+      res.json({ ok });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message ?? "Failed to delete" });
+    }
+  });
+
+  // GET /api/cues/coach/:clientId — list all coach overrides this coach has
+  // authored for the given client (or "all" for coach-wide). Used by the
+  // coach curation screen.
+  app.get("/api/cues/coach/:clientId", isAuthenticated, async (req: any, res) => {
+    try {
+      const coachUserId = getUserId(req);
+      const rawClientId = req.params.clientId;
+      const clientUserId = rawClientId === "all" ? null : rawClientId;
+      // Mirror POST authorization so the catalog endpoint refuses to enumerate
+      // overrides for a client the caller doesn't actually coach.
+      if (clientUserId) {
+        const link = await storage.getCoachClient(coachUserId, clientUserId);
+        if (!link) return res.status(403).json({ message: "Not your client" });
+      } else {
+        const profile = await storage.getUserProfile(coachUserId);
+        if (profile?.role !== "coach") return res.status(403).json({ message: "Coach only" });
+      }
+      const raw = req.query.context;
+      const contextKeys = (Array.isArray(raw) ? raw : raw ? [raw] : [])
+        .map((c: unknown) => String(c)).filter((c: string) => c.length > 0);
+      const overrides = await storage.listCueOverridesForCoach(coachUserId, clientUserId, contextKeys);
+      const entries = await storage.listCueLibraryEntries(contextKeys);
+      res.json({ entries, overrides });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message ?? "Failed to load coach cues" });
+    }
+  });
+
+  // GET/PATCH /api/voice-prefs — current user's voice/playback prefs.
+  app.get("/api/voice-prefs", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = getUserId(req);
+      const prefs = await storage.getCueVoicePrefs(userId);
+      res.json(prefs);
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message ?? "Failed" });
+    }
+  });
+
+  app.patch("/api/voice-prefs", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = getUserId(req);
+      const { insertCueVoicePrefsSchema } = await import("@shared/schema");
+      // Build a Partial<InsertCueVoicePrefs>-shaped patch by validating each
+      // submitted field against the insert schema's per-field shape. The
+      // primary key (userId) is forced to the auth principal regardless of
+      // body contents and accepts ISO strings or Date for introCompletedAt.
+      const partialSchema = insertCueVoicePrefsSchema
+        .omit({ userId: true })
+        .extend({
+          introCompletedAt: z
+            .union([z.string().datetime(), z.date()])
+            .transform((v) => (v instanceof Date ? v : new Date(v)))
+            .optional()
+            .nullable(),
+        })
+        .partial();
+      const patch = partialSchema.parse(req.body);
+      const row = await storage.upsertCueVoicePrefs(userId, patch);
+      res.json(row);
+    } catch (e: any) {
+      console.error("[voice-prefs] patch failed:", e?.message ?? e);
+      res.status(400).json({ message: e?.message ?? "Failed" });
+    }
+  });
+
+  // POST /api/cues/tts — synthesise a single line via OpenAI TTS, cached
+  // by sha256(text|voice|speed). Returns audio bytes inline so the client
+  // can preload the Audio element. ~10–30 KB per cue line; well under the
+  // typical Express body limit. We keep this as POST (not GET) so we don't
+  // surface user voice text in URL access logs.
+  app.post("/api/cues/tts", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = getUserId(req);
+      const text = String(req.body?.text ?? "").trim();
+      if (!text || text.length > 600) {
+        return res.status(400).json({ message: "Text required (≤ 600 chars)" });
+      }
+      const prefs = await storage.getCueVoicePrefs(userId);
+      const voice = String(req.body?.voice ?? prefs.voice);
+      const speed = Number.isFinite(+req.body?.speed) ? +req.body.speed : prefs.speed;
+      const speedClamped = Math.max(0.5, Math.min(1.5, speed));
+      const { createHash } = await import("node:crypto");
+      const hash = createHash("sha256")
+        .update(`${text}|${voice}|${speedClamped.toFixed(2)}`)
+        .digest("hex");
+      const cached = await storage.getTtsCache(hash);
+      if (cached) {
+        await storage.touchTtsCache(hash);
+        const buf = Buffer.from(cached.audio, "base64");
+        res.setHeader("Content-Type", cached.contentType);
+        res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+        res.setHeader("X-Cache", "HIT");
+        return res.send(buf);
+      }
+      // Cache miss — call the OpenAI TTS endpoint via our proxy client.
+      const { openai } = await import("./replit_integrations/image/client");
+      const speech = await openai.audio.speech.create({
+        model: "gpt-4o-mini-tts",
+        voice,
+        input: text,
+        speed: speedClamped,
+      });
+      const arrayBuf = await speech.arrayBuffer();
+      const buf = Buffer.from(arrayBuf);
+      await storage.putTtsCache({
+        hash,
+        text,
+        voice,
+        speed: speedClamped,
+        audio: buf.toString("base64"),
+        contentType: "audio/mpeg",
+        byteSize: buf.byteLength,
+      });
+      res.setHeader("Content-Type", "audio/mpeg");
+      res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      res.setHeader("X-Cache", "MISS");
+      res.send(buf);
+    } catch (e: any) {
+      console.error("[tts] synth failed:", e?.message ?? e);
+      res.status(500).json({ message: e?.message ?? "TTS failed" });
+    }
   });
 
   return httpServer;
