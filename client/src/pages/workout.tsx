@@ -2277,14 +2277,6 @@ export default function Workout() {
             />
           )}
 
-          {/* Spacer: keeps the last content row from being covered by the fixed
-              "Ask VOLT anything" pill. Sized to actual pill height (~56px) plus
-              the iOS home-indicator safe area, so it adapts to the device. */}
-          <div
-            style={{ height: "calc(56px + env(safe-area-inset-bottom, 0px))" }}
-            aria-hidden="true"
-          />
-
           {allDone && sorted.length > 0 && (
             <>
               {!showCooldown ? (
@@ -2308,7 +2300,7 @@ export default function Workout() {
                   onToggleItem={handleToggleCooldown}
                 />
               )}
-              <div className="px-4 mt-4 pb-safe">
+              <div className="px-4 mt-4">
                 <Button
                   className="w-full"
                   size="lg"
@@ -2322,6 +2314,17 @@ export default function Workout() {
               </div>
             </>
           )}
+
+          {/* Bottom spacer: clears the floating "Ask VOLT anything" pill so the
+              true last element on screen (Up Next preview when mid-workout, or
+              the Finish Workout button when allDone) is never covered. Sized
+              to the collapsed pill (~56px) + its 6px bottom offset + the iOS
+              home-indicator safe area. Lives at the very end of the scroll
+              content so it always protects whichever block is last. */}
+          <div
+            style={{ height: "calc(62px + env(safe-area-inset-bottom, 0px))" }}
+            aria-hidden="true"
+          />
         </div>
       )}
     </div>
