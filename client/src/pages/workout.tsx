@@ -1765,7 +1765,11 @@ export default function Workout() {
       </div>
 
       {currentPE && currentExercise && (
-        <div className="flex-1 overflow-y-auto pb-40">
+        // Bottom protection (clearing the floating chat pill) is handled by the
+        // safe-area-aware spacer rendered below the Up Next preview, so we no
+        // longer need a hardcoded `pb-40` here — that double-padded the page
+        // and produced a large empty band beneath the workout content.
+        <div className="flex-1 overflow-y-auto">
           {!focusMode && showWarmup && currentExerciseIndex === 0 && (
             <WarmupCooldown
               type="warmup"
