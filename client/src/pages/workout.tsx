@@ -1222,9 +1222,9 @@ export default function Workout() {
       programExerciseId: number;
       exerciseId: number;
       setNumber: number;
-      weight: number;
-      reps: number;
-      rpe: number;
+      weight: number | null;
+      reps: number | null;
+      rpe: number | null;
       completed: boolean;
     }) => {
       const res = await apiRequest("POST", "/api/set-logs", data);
@@ -1326,20 +1326,24 @@ export default function Workout() {
       if (!live || live.rpe !== override.rpe) handleSetUpdate(pe.id, setIndex, "rpe", override.rpe);
     }
 
+    // Send null for blanks so we never persist a silent zero.
+    const weightNum = parseFloat(String(setEntry.weight ?? "").trim());
+    const repsNum = parseInt(String(setEntry.reps ?? "").trim(), 10);
+    const rpeNum = parseFloat(String(setEntry.rpe ?? "").trim());
     await saveSetMutation.mutateAsync({
       workoutLogId,
       programExerciseId: pe.id,
       exerciseId: pe.exerciseId,
       setNumber: setEntry.setNumber,
-      weight: parseFloat(setEntry.weight) || 0,
-      reps: parseInt(setEntry.reps) || 0,
-      rpe: parseFloat(setEntry.rpe) || 0,
+      weight: Number.isFinite(weightNum) ? weightNum : null,
+      reps: Number.isFinite(repsNum) ? repsNum : null,
+      rpe: Number.isFinite(rpeNum) ? rpeNum : null,
       completed: true,
     });
 
     if (voiceCoachRef.current) {
-      const w = parseFloat(setEntry.weight) || 0;
-      const r = parseInt(setEntry.reps) || 0;
+      const w = Number.isFinite(weightNum) ? weightNum : 0;
+      const r = Number.isFinite(repsNum) ? repsNum : 0;
       speak(`Set complete. ${w} pounds, ${r} reps`);
     }
 
