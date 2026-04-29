@@ -960,20 +960,38 @@ export default function Workout() {
 
   const createWorkoutLogMutation = useMutation({
     mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/workout-logs", {
-        userProgramId: activeProgram.id,
-        programWorkoutId: todayWorkout!.id,
-        // When the athlete overrides a feedback-driven adaptation, record the
-        // session as non-adapted so analytics correctly reflect full training.
-        adaptedSessionType: (feedbackAdaptationOverridden && isFeedbackDrivenAdaptation) ? null : (adaptation?.type ?? null),
-        adaptationReason: (feedbackAdaptationOverridden && isFeedbackDrivenAdaptation) ? null : (adaptation?.reason ?? null),
+      // Use fetch directly so we can read the 409 conflict body without
+      // throwing. apiRequest throws `Error("<status>: <text>")` which
+      // loses the parsed body shape we need for the resume prompt.
+      const res = await fetch("/api/workout-logs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          userProgramId: activeProgram.id,
+          programWorkoutId: todayWorkout!.id,
+          adaptedSessionType: (feedbackAdaptationOverridden && isFeedbackDrivenAdaptation) ? null : (adaptation?.type ?? null),
+          adaptationReason: (feedbackAdaptationOverridden && isFeedbackDrivenAdaptation) ? null : (adaptation?.reason ?? null),
+        }),
       });
-      return res.json();
+      if (res.status === 409) {
+        let existing: WorkoutLog | null = null;
+        try { existing = (await res.json())?.existingLog ?? null; } catch {}
+        return { conflict: true as const, existingLog: existing };
+      }
+      if (!res.ok) {
+        throw new Error(`${res.status}: ${await res.text()}`);
+      }
+      return { conflict: false as const, log: await res.json() };
     },
-    onSuccess: (data: any) => {
+    onSuccess: (result) => {
+      if (result.conflict) {
+        workoutLogResolvedRef.current = false;
+        if (result.existingLog) setResumeConflict(result.existingLog);
+        return;
+      }
+      const data = result.log;
       setWorkoutLogId(data.id);
-      // Mark index hydration "done" for new logs so the index PATCH effect
-      // is enabled immediately (no resume → nothing to hydrate).
       exerciseIndexHydratedRef.current = data.id;
       if (data?.startedAt && !startTimeRebasedRef.current) {
         const t = new Date(data.startedAt).getTime();
@@ -982,17 +1000,21 @@ export default function Workout() {
           startTimeRebasedRef.current = true;
         }
       }
+      // Refresh the in-progress lookup so dashboard/workout reflect the
+      // newly-created log without waiting for cache invalidation.
+      queryClient.invalidateQueries({ queryKey: ["/api/workout-logs/in-progress"] });
     },
-    onError: async (err: any) => {
-      // Defense-in-depth for the 409 single-open-workout invariant. If the
-      // server rejects because an unfinished log already exists, surface
-      // the resume/discard prompt instead of silently failing.
-      const status = err?.status ?? err?.response?.status;
-      const existing = err?.data?.existingLog ?? err?.response?.data?.existingLog;
-      if (status === 409 && existing) {
-        workoutLogResolvedRef.current = false;
-        setResumeConflict(existing);
-      }
+    onError: async () => {
+      // Recover from any non-409 failure by re-checking server truth and
+      // surfacing the resume prompt if a conflicting log actually exists.
+      workoutLogResolvedRef.current = false;
+      try {
+        const res = await fetch("/api/workout-logs/in-progress", { credentials: "include" });
+        if (res.ok) {
+          const log = (await res.json()) as WorkoutLog | null;
+          if (log) setResumeConflict(log);
+        }
+      } catch {}
     },
   });
 
@@ -1285,10 +1307,12 @@ export default function Workout() {
       }, 3500);
       queryClient.invalidateQueries({ queryKey: ["/api/active-program"] });
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/workout-logs/in-progress"] });
       toast({ title: "Workout Complete!", description: "Great session! Keep pushing." });
     },
     onError: () => {
       setShowShareCard(true);
+      queryClient.invalidateQueries({ queryKey: ["/api/workout-logs/in-progress"] });
       toast({ title: "Workout logged", description: "Sets saved. Program day will sync on next open.", variant: "default" });
     },
   });
