@@ -2317,12 +2317,12 @@ export default function Workout() {
 
           {/* Bottom spacer: clears the floating "Ask VOLT anything" pill so the
               true last element on screen (Up Next preview when mid-workout, or
-              the Finish Workout button when allDone) is never covered. Sized
-              to the collapsed pill (~56px) + its 6px bottom offset + the iOS
-              home-indicator safe area. Lives at the very end of the scroll
-              content so it always protects whichever block is last. */}
+              the Finish Workout button when allDone) is never covered. Height
+              is derived from the shared CHAT_PILL_* constants so it stays in
+              sync with the actual pill geometry. Lives at the very end of the
+              scroll content so it always protects whichever block is last. */}
           <div
-            style={{ height: "calc(62px + env(safe-area-inset-bottom, 0px))" }}
+            style={{ height: CHAT_PILL_CLEARANCE_CSS }}
             aria-hidden="true"
           />
         </div>
@@ -2799,6 +2799,16 @@ interface ChatMsg {
   streaming?: boolean;
 }
 
+// Geometry of the floating "Ask VOLT anything" pill, shared between the
+// pill style and the in-flow bottom spacer that protects the last content
+// row from being covered. Centralising here avoids drift between the two.
+const CHAT_PILL_HEIGHT_PX = 56;
+const CHAT_PILL_BOTTOM_GAP_PX = 6;
+const CHAT_PILL_OFFSET_BOTTOM_CSS =
+  `calc(env(safe-area-inset-bottom, 0px) + ${CHAT_PILL_BOTTOM_GAP_PX}px)`;
+const CHAT_PILL_CLEARANCE_CSS =
+  `calc(${CHAT_PILL_HEIGHT_PX + CHAT_PILL_BOTTOM_GAP_PX}px + env(safe-area-inset-bottom, 0px))`;
+
 function WorkoutChatBar({
   open, onOpenChange, exerciseContext, sessionContext, availableExercises, onApplySwap,
 }: {
@@ -2983,10 +2993,10 @@ function WorkoutChatBar({
         onClick={() => onOpenChange(true)}
         className="fixed inset-x-0 mx-auto z-50 hover-elevate active-elevate-2 text-left"
         style={{
-          // Sit just above the iOS home indicator with a small 6px breathing
-          // gap. Keeping the offset tight (instead of an extra 1rem) removes
-          // the dead band that previously made the pill look "floating high".
-          bottom: "calc(env(safe-area-inset-bottom, 0px) + 6px)",
+          // Sit just above the iOS home indicator with a small breathing gap
+          // (CHAT_PILL_BOTTOM_GAP_PX). Keeping the offset tight removes the
+          // dead band that previously made the pill look "floating high".
+          bottom: CHAT_PILL_OFFSET_BOTTOM_CSS,
           width: "calc(100% - 2rem)", maxWidth: "28rem",
           background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.volt}`,
           padding: "10px 14px", display: "flex", alignItems: "center", gap: 12,
