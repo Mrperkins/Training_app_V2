@@ -370,7 +370,25 @@ function hrMaxPctBpm({ hrMax, pct }: { hrMax: number; pct: number }): number {
   return Math.round(hrMax * pct);
 }
 
-function intensityTargets({ hrMax, hrRest, zone }: { hrMax: number | null; hrRest: number | null; zone: string }) {
+// Task #344 — VT-anchored zone bands. When the athlete has a measured
+// VO2 max test with ventilatory thresholds we re-anchor the Z2 / TEMPO /
+// VO2 targets to those numbers so the cardio engine prescribes off real
+// physiology instead of % of HRmax. Mapping rationale:
+//   • Z2     → finishes at VT1 (true aerobic ceiling), starts ~12 bpm below.
+//   • TEMPO  → between VT1 and VT2 (the heavy/threshold band).
+//   • VO2    → at-or-above VT2 up to peak HR.
+// HRmax-derived bands are still computed alongside so callers (and the UI)
+// can show both. `intensityMethod` tells the consumer which one is the
+// primary, prescriptive band.
+function intensityTargets({
+  hrMax, hrRest, zone, vt1Hr, vt2Hr,
+}: {
+  hrMax: number | null;
+  hrRest: number | null;
+  zone: string;
+  vt1Hr?: number | null;
+  vt2Hr?: number | null;
+}) {
   const map: Record<string, { hrr: [number, number]; hrMaxPct: [number, number]; rpe: typeof RPE_BANDS.Z2 }> = {
     Z2: { hrr: [0.60, 0.75], hrMaxPct: [0.65, 0.80], rpe: RPE_BANDS.Z2 },
     TEMPO: { hrr: [0.75, 0.85], hrMaxPct: [0.80, 0.88], rpe: RPE_BANDS.TEMPO },
@@ -379,8 +397,42 @@ function intensityTargets({ hrMax, hrRest, zone }: { hrMax: number | null; hrRes
 
   const cfg = map[zone] || map.Z2;
 
+  // Build VT-anchored band whenever the threshold(s) needed for this zone
+  // are present. We support partial-threshold cases (VT1 only or VT2 only)
+  // so a single measured threshold still beats falling back fully to
+  // HRmax%, instead of being ignored unless both are known.
+  //   • Z2 anchors on VT1 (true aerobic ceiling).
+  //   • TEMPO anchors between VT1 and VT2 — when only one is known we
+  //     pair it with the HR-max-derived band edge for the other side.
+  //   • VO2 anchors on VT2 (heavy/threshold floor).
+  // HRmax-derived bands are still computed alongside as a comparison.
+  let hrBpmFromVt: { min: number; max: number } | null = null;
+  if (zone === "Z2" && vt1Hr) {
+    hrBpmFromVt = { min: Math.max(60, vt1Hr - 12), max: vt1Hr };
+  } else if (zone === "TEMPO") {
+    if (vt1Hr && vt2Hr) {
+      hrBpmFromVt = { min: vt1Hr, max: vt2Hr };
+    } else if (vt1Hr) {
+      // Only the lower threshold is measured — use VT1 as the floor and
+      // an HR-max-derived ceiling so the upper end still has a number.
+      const upper = hrMax ? hrMaxPctBpm({ hrMax, pct: cfg.hrMaxPct[1] }) : vt1Hr + 15;
+      if (upper > vt1Hr) hrBpmFromVt = { min: vt1Hr, max: upper };
+    } else if (vt2Hr) {
+      // Only the upper threshold is measured — use VT2 as the ceiling and
+      // an HR-max-derived floor.
+      const lower = hrMax ? hrMaxPctBpm({ hrMax, pct: cfg.hrMaxPct[0] }) : Math.max(60, vt2Hr - 15);
+      if (lower < vt2Hr) hrBpmFromVt = { min: lower, max: vt2Hr };
+    }
+  } else if (zone === "VO2" && vt2Hr) {
+    // Cap the upper bound at HRmax when known so the band can't exceed
+    // the athlete's tested ceiling.
+    const ceiling = hrMax && hrMax > vt2Hr ? hrMax : vt2Hr + 12;
+    hrBpmFromVt = { min: vt2Hr, max: ceiling };
+  }
+
   return {
     rpe: cfg.rpe,
+    intensityMethod: hrBpmFromVt ? ("vt_thresholds" as const) : ("hr_max_percent" as const),
     hrMaxPct: hrMax ? { min: cfg.hrMaxPct[0], max: cfg.hrMaxPct[1] } : null,
     hrBpmFromHrMax: hrMax
       ? { min: hrMaxPctBpm({ hrMax, pct: cfg.hrMaxPct[0] }), max: hrMaxPctBpm({ hrMax, pct: cfg.hrMaxPct[1] }) }
@@ -388,6 +440,7 @@ function intensityTargets({ hrMax, hrRest, zone }: { hrMax: number | null; hrRes
     hrBpmFromHrr: (hrMax && hrRest)
       ? { min: hrrBpm({ hrMax, hrRest, intensity: cfg.hrr[0] }), max: hrrBpm({ hrMax, hrRest, intensity: cfg.hrr[1] }) }
       : null,
+    hrBpmFromVt,
   };
 }
 
@@ -600,17 +653,24 @@ export function runTest(testId: string, payload: Record<string, unknown>) {
   };
 }
 
-export function buildZones({ hrMax, hrRest }: { hrMax: number | null; hrRest: number | null }) {
+export function buildZones({
+  hrMax, hrRest, vt1Hr, vt2Hr,
+}: {
+  hrMax: number | null;
+  hrRest: number | null;
+  vt1Hr?: number | null;
+  vt2Hr?: number | null;
+}) {
   return {
-    Z2: intensityTargets({ hrMax, hrRest, zone: "Z2" }),
-    TEMPO: intensityTargets({ hrMax, hrRest, zone: "TEMPO" }),
-    VO2: intensityTargets({ hrMax, hrRest, zone: "VO2" }),
+    Z2: intensityTargets({ hrMax, hrRest, zone: "Z2", vt1Hr, vt2Hr }),
+    TEMPO: intensityTargets({ hrMax, hrRest, zone: "TEMPO", vt1Hr, vt2Hr }),
+    VO2: intensityTargets({ hrMax, hrRest, zone: "VO2", vt1Hr, vt2Hr }),
   };
 }
 
-function makeVO2Session({ modalityId, week, hrMax, hrRest }: { modalityId: string; week: number; hrMax: number | null; hrRest: number | null }) {
+function makeVO2Session({ modalityId, week, hrMax, hrRest, vt1Hr, vt2Hr }: { modalityId: string; week: number; hrMax: number | null; hrRest: number | null; vt1Hr?: number | null; vt2Hr?: number | null }) {
   const modality = getModality(modalityId);
-  const zones = buildZones({ hrMax, hrRest });
+  const zones = buildZones({ hrMax, hrRest, vt1Hr, vt2Hr });
   const deload = (week % 4 === 0);
   const reps = clamp(4 + Math.floor((week - 1) / 4), 4, 6);
   const finalReps = deload ? Math.max(3, reps - 1) : reps;
@@ -641,9 +701,9 @@ function makeVO2Session({ modalityId, week, hrMax, hrRest }: { modalityId: strin
   };
 }
 
-function makeZ2Session({ modalityId, week, hrMax, hrRest }: { modalityId: string; week: number; hrMax: number | null; hrRest: number | null }) {
+function makeZ2Session({ modalityId, week, hrMax, hrRest, vt1Hr, vt2Hr }: { modalityId: string; week: number; hrMax: number | null; hrRest: number | null; vt1Hr?: number | null; vt2Hr?: number | null }) {
   const modality = getModality(modalityId);
-  const zones = buildZones({ hrMax, hrRest });
+  const zones = buildZones({ hrMax, hrRest, vt1Hr, vt2Hr });
   const deload = (week % 4 === 0);
   const base = 30;
   const add = Math.floor((week - 1) / 2) * 5;
@@ -666,9 +726,9 @@ function makeZ2Session({ modalityId, week, hrMax, hrRest }: { modalityId: string
   };
 }
 
-function makeTempoSession({ modalityId, week, hrMax, hrRest }: { modalityId: string; week: number; hrMax: number | null; hrRest: number | null }) {
+function makeTempoSession({ modalityId, week, hrMax, hrRest, vt1Hr, vt2Hr }: { modalityId: string; week: number; hrMax: number | null; hrRest: number | null; vt1Hr?: number | null; vt2Hr?: number | null }) {
   const modality = getModality(modalityId);
-  const zones = buildZones({ hrMax, hrRest });
+  const zones = buildZones({ hrMax, hrRest, vt1Hr, vt2Hr });
   const deload = (week % 4 === 0);
   const tempoMin = deload ? 12 : clamp(15 + Math.floor((week - 1) / 3) * 5, 15, 30);
 
@@ -705,6 +765,12 @@ interface GenerateProgramParams {
   hrMax?: number | null;
   hrRest?: number | null;
   weeks?: number | null;
+  // Task #344 — when the athlete has measured ventilatory thresholds
+  // (typically from a confirmed VO2max lab upload), thread them through
+  // every generated session so the prescribed HR / pace bands are
+  // anchored on real physiology instead of % HRmax.
+  vt1Hr?: number | null;
+  vt2Hr?: number | null;
 }
 
 export function generateVo2Program({
@@ -716,6 +782,8 @@ export function generateVo2Program({
   hrMax = null,
   hrRest = null,
   weeks = null,
+  vt1Hr = null,
+  vt2Hr = null,
 }: GenerateProgramParams) {
   const planWeeks = weeks || estimateWeeksToGoal(currentVo2, goalVo2);
   const modalityId = preferModalityId && equipment.includes(preferModalityId)
@@ -729,20 +797,20 @@ export function generateVo2Program({
 
   for (let w = 1; w <= planWeeks; w++) {
     const sessions = [];
-    sessions.push(makeZ2Session({ modalityId, week: w, hrMax, hrRest }));
-    sessions.push(makeVO2Session({ modalityId, week: w, hrMax, hrRest }));
-    sessions.push(makeZ2Session({ modalityId, week: w, hrMax, hrRest }));
+    sessions.push(makeZ2Session({ modalityId, week: w, hrMax, hrRest, vt1Hr, vt2Hr }));
+    sessions.push(makeVO2Session({ modalityId, week: w, hrMax, hrRest, vt1Hr, vt2Hr }));
+    sessions.push(makeZ2Session({ modalityId, week: w, hrMax, hrRest, vt1Hr, vt2Hr }));
 
     if (daysPerWeek >= 4) {
-      sessions.push(makeZ2Session({ modalityId, week: w, hrMax, hrRest }));
+      sessions.push(makeZ2Session({ modalityId, week: w, hrMax, hrRest, vt1Hr, vt2Hr }));
     }
 
     if (hiitPerWeek === 2) {
-      sessions.push(makeVO2Session({ modalityId, week: w, hrMax, hrRest }));
+      sessions.push(makeVO2Session({ modalityId, week: w, hrMax, hrRest, vt1Hr, vt2Hr }));
     }
 
     if (wantTempo) {
-      sessions.push(makeTempoSession({ modalityId, week: w, hrMax, hrRest }));
+      sessions.push(makeTempoSession({ modalityId, week: w, hrMax, hrRest, vt1Hr, vt2Hr }));
     }
 
     program.push({

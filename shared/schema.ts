@@ -173,6 +173,13 @@ export const bodyComposition = pgTable("body_composition", {
   mood: integer("mood"),
   energy: integer("energy"),
   notes: text("notes"),
+  // Task #344 — DEXA-derived body composition fields. Optional; populated
+  // when the body comp entry was created from an uploaded lab report.
+  fatMassLb: real("fat_mass_lb"),
+  leanMassLb: real("lean_mass_lb"),
+  visceralFatRating: real("visceral_fat_rating"),
+  boneDensityGCm2: real("bone_density_g_cm2"),
+  source: text("source"),
 });
 
 export const dailyCheckIns = pgTable("daily_check_ins", {
@@ -215,6 +222,16 @@ export const vo2TestResults = pgTable("vo2_test_results", {
   inputs: jsonb("inputs").notNull(),
   recordedAt: timestamp("recorded_at").defaultNow(),
   notes: text("notes"),
+  // Task #344 — Lab-based VO2 max + ventilatory thresholds. `source` is
+  // "measured" when populated from a lab report, "field_test" otherwise
+  // (the legacy field-test rows leave it null).
+  source: text("source"),
+  vt1Hr: integer("vt1_hr"),
+  vt1PaceSecPerMile: integer("vt1_pace_sec_per_mile"),
+  vt1Watts: integer("vt1_watts"),
+  vt2Hr: integer("vt2_hr"),
+  vt2PaceSecPerMile: integer("vt2_pace_sec_per_mile"),
+  vt2Watts: integer("vt2_watts"),
 });
 
 export const cardioPlans = pgTable("cardio_plans", {
@@ -488,6 +505,12 @@ export const userProfiles = pgTable("user_profiles", {
   experienceTier: text("experience_tier"),
   experienceTierRecomputedAt: timestamp("experience_tier_recomputed_at"),
   forcedRestUntil: timestamp("forced_rest_until"),
+  // Task #344 — Measured RMR from indirect calorimetry. When set and dated
+  // within MEASURED_RMR_FRESHNESS_DAYS (see below), the calorie engine
+  // uses this in place of the Mifflin-St Jeor estimate so targets reflect
+  // the athlete's true BMR.
+  measuredRmrKcal: integer("measured_rmr_kcal"),
+  measuredRmrDate: timestamp("measured_rmr_date"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
@@ -1110,6 +1133,94 @@ export const insertBiomarkerPanelSchema = createInsertSchema(biomarkerPanels).om
 });
 export type BiomarkerPanel = typeof biomarkerPanels.$inferSelect;
 export type InsertBiomarkerPanel = z.infer<typeof insertBiomarkerPanelSchema>;
+
+// ── Task #344 — Lab & Test report uploads ────────────────────────────────
+// Athletes (or coaches on their behalf) upload PDF/image reports of
+// gold-standard testing — DEXA scans, indirect-calorimetry RMR, lab-based
+// VO2 max with ventilatory thresholds, and blood-lab biomarker panels.
+// We persist:
+//   • the original file as a base64 data URI in `fileDataUrl` so users
+//     can re-open it from the history view (no disk dependency on the
+//     ephemeral container filesystem).
+//   • the raw extracted text the AI was given (audit trail + reparse).
+//   • `parsedValues` jsonb — the typed JSON the AI returned, type-shaped
+//     per `LAB_REPORT_TYPES`. Confidence-flagged fields come back as
+//     null with the field listed in `needsReviewFields`.
+//   • the IDs of the downstream rows the confirmation step created so
+//     the history view can deep-link back into them and the engines
+//     know which records were lab-sourced.
+export const LAB_REPORT_TYPES = ["dexa", "rmr", "vo2max", "blood_panel"] as const;
+export type LabReportType = typeof LAB_REPORT_TYPES[number];
+export const LAB_REPORT_STATUSES = ["draft", "confirmed"] as const;
+export type LabReportStatus = typeof LAB_REPORT_STATUSES[number];
+
+// Task #344 — How long a measured RMR (from a lab indirect-calorimetry
+// test) remains the BMR source before the engine falls back to a Mifflin
+// estimate. RMR drifts as body composition / training load change, so we
+// cap reuse at one year: a fresh test is required annually for the
+// measured value to keep driving fat-loss targets and TDEE math.
+export const MEASURED_RMR_FRESHNESS_DAYS = 365;
+
+// JSON shape of `parsedValues`: a flat record of extracted lab fields.
+// Values may be string (testDate / sex / notes), number, or null when the
+// extractor was not confident. Keys are type-specific (see lab-report-extractor.ts).
+// We use an index-signature interface so any of the type-specific parsed
+// shapes (DexaParsed, RmrParsed, Vo2maxParsed, BloodPanelParsed) is
+// structurally assignable to it without an unsafe cast.
+export interface LabParsedValues {
+  [field: string]: string | number | null | undefined;
+}
+
+// JSON shape of `changeSummary` written at confirmation time.
+export interface LabChangeSummaryItem {
+  label: string;
+  from: string | number | null;
+  to: string | number | null;
+}
+export interface LabChangeSummary {
+  items: LabChangeSummaryItem[];
+}
+
+export const labReports = pgTable("lab_reports", {
+  id: serial("id").primaryKey(),
+  // Athlete the report belongs to. Coaches uploading on behalf of a
+  // client populate this with the client's userId, not their own.
+  userId: text("user_id").notNull(),
+  // Coach who uploaded on the athlete's behalf (null for self-uploads).
+  uploadedByCoachUserId: text("uploaded_by_coach_user_id"),
+  type: text("type").notNull(), // LabReportType
+  status: text("status").notNull().default("draft"), // LabReportStatus
+  // YYYY-MM-DD date of the actual test (parsed from the report when
+  // possible, otherwise prompted for at confirmation).
+  testDate: text("test_date"),
+  fileName: text("file_name"),
+  fileMimeType: text("file_mime_type"),
+  // Original report stored as a data URI ("data:application/pdf;base64,…").
+  // We avoid disk writes because the container filesystem is ephemeral.
+  fileDataUrl: text("file_data_url"),
+  // Raw OCR / pdf-parse text the AI extractor was given.
+  rawText: text("raw_text"),
+  // Type-shaped JSON returned by the extractor; null for fields the AI
+  // couldn't pull confidently.
+  parsedValues: jsonb("parsed_values").$type<LabParsedValues>(),
+  // Field paths (e.g. "ferritinNgMl") the user must review/fill in.
+  needsReviewFields: text("needs_review_fields").array(),
+  // Downstream record IDs created when the report was confirmed.
+  bodyCompositionId: integer("body_composition_id"),
+  vo2TestResultId: integer("vo2_test_result_id"),
+  biomarkerPanelId: integer("biomarker_panel_id"),
+  // "what changed" summary written at confirmation so the history view
+  // can re-show the deltas without re-running the engines.
+  changeSummary: jsonb("change_summary").$type<LabChangeSummary>(),
+  createdAt: timestamp("created_at").defaultNow(),
+  confirmedAt: timestamp("confirmed_at"),
+});
+
+export const insertLabReportSchema = createInsertSchema(labReports).omit({
+  id: true, createdAt: true, confirmedAt: true,
+});
+export type LabReport = typeof labReports.$inferSelect;
+export type InsertLabReport = z.infer<typeof insertLabReportSchema>;
 
 // ── Task #277 / #269 — Rehab pathway pain rule ─────────────────────────────
 // One row per (user, workoutLogId). Captures BOTH:

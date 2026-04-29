@@ -5,6 +5,8 @@ import {
   exercises, programs, programWorkouts, programExercises,
   userPrograms, workoutLogs, setLogs, bodyComposition, dailyCheckIns,
   cardioProfiles, vo2TestResults, cardioPlans, creatineLogs, userProfiles, menstrualCycleLogs,
+  labReports,
+  type LabReport, type InsertLabReport,
   progressPhotos, recompSnapshots, nutritionLogs, exerciseSwaps,
   coachProfiles, coachClients, clientInvites, coachAssignments, coachAiReports, coachPayments, coachAlerts, coachBriefings,
   savedCoaches,
@@ -96,6 +98,7 @@ import {
   draPhaseRecords, type DraPhaseRecord, type InsertDraPhaseRecord,
   domingFlags, type DomingFlag, type InsertDomingFlag,
   creatineProtocols, type CreatineProtocol, type InsertCreatineProtocol,
+  MEASURED_RMR_FRESHNESS_DAYS,
 } from "@shared/schema";
 
 // First-of-month UTC anchor (YYYY-MM-DD) used by coach pooled-AI billing
@@ -248,7 +251,7 @@ export interface IStorage {
   // current weight on user_profiles, and returns enough context to render
   // the "Updated for your new weight — target adjusted from X to Y kcal"
   // toast.
-  recalibrateFatLossTargetIfDue(userId: string): Promise<{
+  recalibrateFatLossTargetIfDue(userId: string, opts?: { force?: boolean }): Promise<{
     recalibrated: boolean;
     reason?: "not-fat-loss" | "missing-inputs" | "no-baseline" | "too-soon" | "no-new-weight";
     previousCalories?: number;
@@ -350,6 +353,13 @@ export interface IStorage {
   getLatestBiomarkerPanel(clientUserId: string): Promise<BiomarkerPanel | undefined>;
   getLatestBiomarkerPanelsForClients(clientUserIds: string[]): Promise<Map<string, BiomarkerPanel>>;
   deleteBiomarkerPanel(id: number): Promise<void>;
+
+  // Task #344 — Lab & Test report uploads.
+  createLabReport(data: InsertLabReport): Promise<LabReport>;
+  updateLabReport(id: number, data: Partial<LabReport>): Promise<LabReport>;
+  getLabReport(id: number): Promise<LabReport | undefined>;
+  getLabReports(userId: string): Promise<LabReport[]>;
+  deleteLabReport(id: number): Promise<void>;
 
   // Task #277 — Rehab pathway 24-hour pain rule + ACL Return-to-Sport gate
   upsertRehabPainCheckin(data: InsertRehabPainCheckin): Promise<RehabPainCheckin>;
@@ -1404,7 +1414,7 @@ export class DatabaseStorage implements IStorage {
     return row;
   }
 
-  async recalibrateFatLossTargetIfDue(userId: string): Promise<{
+  async recalibrateFatLossTargetIfDue(userId: string, opts?: { force?: boolean }): Promise<{
     recalibrated: boolean;
     reason?: "not-fat-loss" | "missing-inputs" | "no-baseline" | "too-soon" | "no-new-weight";
     previousCalories?: number;
@@ -1464,14 +1474,19 @@ export class DatabaseStorage implements IStorage {
       ? Math.floor((Date.now() - lastSetAt.getTime()) / dayMs)
       : Number.POSITIVE_INFINITY;
 
-    if (daysSinceLastTarget < FAT_LOSS_RECALIBRATION_INTERVAL_DAYS) {
-      return { recalibrated: false, reason: "too-soon", daysSinceLastTarget };
-    }
-    // Only recalibrate when the latest weight reading was actually taken
-    // *after* the current target was set — otherwise a stale historical
-    // entry would trigger a redundant recompute.
-    if (lastSetAt && latestWeightRecordedAt.getTime() <= lastSetAt.getTime()) {
-      return { recalibrated: false, reason: "no-new-weight", daysSinceLastTarget };
+    // Task #344 — `force` skips the cadence + freshness gates so a confirmed
+    // DEXA / RMR lab upload immediately re-anchors the deficit instead of
+    // waiting for the next 14-day window to roll over.
+    if (!opts?.force) {
+      if (daysSinceLastTarget < FAT_LOSS_RECALIBRATION_INTERVAL_DAYS) {
+        return { recalibrated: false, reason: "too-soon", daysSinceLastTarget };
+      }
+      // Only recalibrate when the latest weight reading was actually taken
+      // *after* the current target was set — otherwise a stale historical
+      // entry would trigger a redundant recompute.
+      if (lastSetAt && latestWeightRecordedAt.getTime() <= lastSetAt.getTime()) {
+        return { recalibrated: false, reason: "no-new-weight", daysSinceLastTarget };
+      }
     }
     // Task #274 spec requires "every 2-4 weeks app re-reads latest weight,
     // recomputes BMR/TDEE, writes new target." We deliberately recalibrate
@@ -1505,6 +1520,19 @@ export class DatabaseStorage implements IStorage {
       sex: profile.sex as "male" | "female",
       activityLevel,
       deficitKcal,
+      // Task #344 — Use the athlete's measured RMR (from indirect
+      // calorimetry uploads) when available so the recalibrator targets
+      // their true metabolic rate instead of the Mifflin-St Jeor estimate.
+      // Gate by MEASURED_RMR_FRESHNESS_DAYS — RMR drifts as composition
+      // changes, so a stale lab value should fall back to the estimate.
+      measuredRmrKcal: (() => {
+        if (!profile.measuredRmrKcal) return null;
+        if (!profile.measuredRmrDate) return null;
+        const d = new Date(profile.measuredRmrDate);
+        if (Number.isNaN(d.getTime())) return null;
+        const ageDays = (Date.now() - d.getTime()) / 86_400_000;
+        return ageDays > MEASURED_RMR_FRESHNESS_DAYS ? null : profile.measuredRmrKcal;
+      })(),
     });
 
     const previousCalories = profile.recommendedCalories;
@@ -2081,6 +2109,31 @@ export class DatabaseStorage implements IStorage {
 
   async deleteBiomarkerPanel(id: number): Promise<void> {
     await db.delete(biomarkerPanels).where(eq(biomarkerPanels.id, id));
+  }
+
+  // ── Task #344 — Lab & Test reports ────────────────────────────────────
+  // Drafts are created on upload and updated/transitioned to "confirmed"
+  // by the review screen. Querying by user is the common access path
+  // (athlete history view + coach client-detail history).
+  async createLabReport(data: InsertLabReport): Promise<LabReport> {
+    const [created] = await db.insert(labReports).values(data).returning();
+    return created;
+  }
+  async updateLabReport(id: number, data: Partial<LabReport>): Promise<LabReport> {
+    const [updated] = await db.update(labReports).set(data).where(eq(labReports.id, id)).returning();
+    return updated;
+  }
+  async getLabReport(id: number): Promise<LabReport | undefined> {
+    const [row] = await db.select().from(labReports).where(eq(labReports.id, id));
+    return row;
+  }
+  async getLabReports(userId: string): Promise<LabReport[]> {
+    return db.select().from(labReports)
+      .where(eq(labReports.userId, userId))
+      .orderBy(desc(labReports.createdAt), desc(labReports.id));
+  }
+  async deleteLabReport(id: number): Promise<void> {
+    await db.delete(labReports).where(eq(labReports.id, id));
   }
 
   // ── Task #277 — Rehab pain check-ins (24-hour pain rule) ──────────────

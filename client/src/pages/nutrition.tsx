@@ -13,7 +13,7 @@ import { useToast } from "@/hooks/use-toast";
 import {
   Camera, Plus, Trash2, Pencil, ChevronLeft, ChevronRight, Cpu, Check, Leaf,
   Pill, ShieldCheck, Sparkles, ChevronDown, ChevronUp, Activity, AlertTriangle, Baby,
-  Flame, TrendingDown, RefreshCw, Dumbbell,
+  Flame, TrendingDown, RefreshCw, Dumbbell, FlaskConical,
 } from "lucide-react";
 import type { UserSupplement } from "@shared/schema";
 
@@ -83,6 +83,9 @@ interface PostpartumPlan {
 interface FatLossPlan {
   bmr: number;
   tdee: number;
+  // Task #344 — surfaced so the UI can show "Powered by your measured RMR"
+  // when a recent lab RMR is anchoring the plan instead of a Mifflin estimate.
+  bmrSource?: "measured" | "mifflin_st_jeor";
   // Deficit the athlete chose (positive integer kcal/day, before clamp).
   deficitKcal: number;
   // Deficit actually applied after the 1200 kcal/day floor — can be smaller
@@ -401,6 +404,19 @@ function FatLossPathwayCard({ data }: { data: FatLossPlan }) {
         </div>
       )}
 
+      {/* Task #344 — when a recent lab RMR is anchoring the plan, show it
+          explicitly so the athlete knows their measured rate (not a Mifflin
+          estimate) is driving today's calorie target. */}
+      {data.bmrSource === "measured" && (
+        <div className="mb-2 flex items-start gap-2 rounded-lg border border-[hsl(73,100%,50%)]/40 bg-[hsl(73,100%,50%)]/5 p-2" data-testid="banner-bmr-source-measured">
+          <FlaskConical className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[hsl(73,100%,50%)]" />
+          <p className="text-[11px] leading-relaxed text-muted-foreground">
+            <span className="font-semibold text-foreground">Powered by your measured RMR.</span>{" "}
+            Your daily calories anchor on your most recent lab metabolic test instead of a generic Mifflin estimate.
+          </p>
+        </div>
+      )}
+
       <div className="mb-3 grid grid-cols-2 gap-2">
         <div className="rounded-lg border bg-card/50 p-3" data-testid="card-fat-loss-target">
           <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Daily target</div>
@@ -408,8 +424,12 @@ function FatLossPathwayCard({ data }: { data: FatLossPlan }) {
             {data.calories}
             <span className="ml-1 text-[10px] text-muted-foreground">kcal</span>
           </div>
-          <div className="mt-1 text-[11px] text-muted-foreground">
-            TDEE {data.tdee} · {data.proteinG}p · {data.carbsG}c · {data.fatG}f
+          <div className="mt-1 text-[11px] text-muted-foreground" data-testid="text-fat-loss-bmr-line">
+            TDEE {data.tdee}
+            {data.bmrSource === "measured" && (
+              <span className="ml-1 text-[hsl(73,100%,50%)]" data-testid="text-fat-loss-bmr-source">(measured RMR)</span>
+            )}
+            {" · "}{data.proteinG}p · {data.carbsG}c · {data.fatG}f
           </div>
         </div>
         <div className="rounded-lg border border-[hsl(28,90%,55%)]/30 bg-[hsl(28,90%,55%)]/10 p-3" data-testid="card-fat-loss-projected">

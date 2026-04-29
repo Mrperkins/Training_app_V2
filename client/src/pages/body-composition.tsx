@@ -339,10 +339,23 @@ export default function BodyCompositionPage() {
           <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">Body Composition</p>
           <h1 className="text-2xl font-bold" data-testid="text-body-title">Body Stats</h1>
         </div>
-        <Button onClick={() => setShowForm(!showForm)} data-testid="button-toggle-form">
-          <Plus className="h-4 w-4 mr-1" />
-          Log
-        </Button>
+        <div className="flex items-center gap-2">
+          {/* Task #344 — quick path to upload a DEXA / RMR / VO₂max / blood
+              panel; the lab-uploads flow extracts the values and writes back
+              into body-composition / VO₂ / biomarker-panel records. */}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => { window.location.href = "/lab-uploads"; }}
+            data-testid="link-lab-uploads"
+          >
+            Upload labs
+          </Button>
+          <Button onClick={() => setShowForm(!showForm)} data-testid="button-toggle-form">
+            <Plus className="h-4 w-4 mr-1" />
+            Log
+          </Button>
+        </div>
       </div>
 
       {showForm && (

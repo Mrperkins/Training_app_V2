@@ -5,7 +5,7 @@ import { type Server } from "http";
 import { storage } from "./storage";
 import { seedDatabase } from "./seed";
 import { seedDummyClients, seedDevPayments } from "./seed-dev-clients";
-import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertCreatineProtocolSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, insertCoachRateSchema, type ProgressionSuggestion, type InsertUserProfile, type UserSupplement, userProfiles, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS } from "@shared/schema";
+import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertCreatineProtocolSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, insertCoachRateSchema, type ProgressionSuggestion, type InsertUserProfile, type UserSupplement, userProfiles, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS, MEASURED_RMR_FRESHNESS_DAYS } from "@shared/schema";
 import { buildTriageResult, ALERTABLE_TIERS, tierToAlertSeverity } from "./biomarker-triage";
 import { openai } from "./replit_integrations/image/client";
 import Anthropic from "@anthropic-ai/sdk";
@@ -855,6 +855,76 @@ export async function registerRoutes(
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("[migration] task #281 gross_margin_pct FAILED:", msg);
+    throw e;
+  }
+
+  // Task #344 — Lab & Test report uploads. Adds:
+  //   • body_composition columns for DEXA-derived FFM / fat mass / VAT /
+  //     bone density and a `source` tag so the body comp timeline can show
+  //     which entries came from a measured DEXA vs. a self-reported scale.
+  //   • vo2_test_results columns for VT1/VT2 (HR, pace, watts) and a
+  //     `source` so the cardio engine can prefer measured VT over the
+  //     legacy field-test estimates.
+  //   • user_profiles.measured_rmr_kcal + measured_rmr_date so the
+  //     calorie engine can use indirect-calorimetry RMR in place of
+  //     Mifflin-St Jeor when fresh.
+  //   • lab_reports table that stores the original upload, the AI's
+  //     parsed values, the IDs of the downstream rows it created, and a
+  //     "what changed" summary for the history view.
+  // All ALTERs are IF NOT EXISTS so this block is safe to re-run.
+  try {
+    await db.execute(sql`
+      ALTER TABLE body_composition
+        ADD COLUMN IF NOT EXISTS fat_mass_lb real,
+        ADD COLUMN IF NOT EXISTS lean_mass_lb real,
+        ADD COLUMN IF NOT EXISTS visceral_fat_rating real,
+        ADD COLUMN IF NOT EXISTS bone_density_g_cm2 real,
+        ADD COLUMN IF NOT EXISTS source text
+    `);
+    await db.execute(sql`
+      ALTER TABLE vo2_test_results
+        ADD COLUMN IF NOT EXISTS source text,
+        ADD COLUMN IF NOT EXISTS vt1_hr integer,
+        ADD COLUMN IF NOT EXISTS vt1_pace_sec_per_mile integer,
+        ADD COLUMN IF NOT EXISTS vt1_watts integer,
+        ADD COLUMN IF NOT EXISTS vt2_hr integer,
+        ADD COLUMN IF NOT EXISTS vt2_pace_sec_per_mile integer,
+        ADD COLUMN IF NOT EXISTS vt2_watts integer
+    `);
+    await db.execute(sql`
+      ALTER TABLE user_profiles
+        ADD COLUMN IF NOT EXISTS measured_rmr_kcal integer,
+        ADD COLUMN IF NOT EXISTS measured_rmr_date timestamp
+    `);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS lab_reports (
+        id serial PRIMARY KEY,
+        user_id text NOT NULL,
+        uploaded_by_coach_user_id text,
+        type text NOT NULL,
+        status text NOT NULL DEFAULT 'draft',
+        test_date text,
+        file_name text,
+        file_mime_type text,
+        file_data_url text,
+        raw_text text,
+        parsed_values jsonb,
+        needs_review_fields text[],
+        body_composition_id integer,
+        vo2_test_result_id integer,
+        biomarker_panel_id integer,
+        change_summary jsonb,
+        created_at timestamp DEFAULT now(),
+        confirmed_at timestamp
+      )
+    `);
+    await db.execute(sql`
+      CREATE INDEX IF NOT EXISTS lab_reports_user_id_idx ON lab_reports (user_id)
+    `);
+    console.log("[migration] task #344: lab_reports + body_comp/vo2/profile lab fields ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] task #344 lab uploads FAILED:", msg);
     throw e;
   }
 
@@ -4893,6 +4963,10 @@ export async function registerRoutes(
     const profile = await storage.getCardioProfile(userId);
     if (!profile) return res.status(400).json({ message: "No cardio profile found. Create a profile first." });
 
+    // Task #344 — pull the latest measured VT thresholds (if any) so every
+    // generated session inherits VT-anchored HR/pace bands rather than
+    // pure %HRmax math. Same source as /api/cardio/zones.
+    const vt = await getLatestMeasuredVtThresholds(userId);
     const result = generateVo2Program({
       currentVo2: profile.currentVo2,
       goalVo2: profile.goalVo2,
@@ -4901,6 +4975,8 @@ export async function registerRoutes(
       preferModalityId: profile.preferredModality,
       hrMax: profile.hrMax,
       hrRest: profile.hrRest,
+      vt1Hr: vt.vt1Hr,
+      vt2Hr: vt.vt2Hr,
     });
 
     const plan = await storage.createCardioPlan({
@@ -4923,9 +4999,51 @@ export async function registerRoutes(
   app.get("/api/cardio/zones", isAuthenticated, async (req, res) => {
     const userId = getUserId(req);
     const profile = await storage.getCardioProfile(userId);
-    if (!profile) return res.json(buildZones({ hrMax: null, hrRest: null }));
-    res.json(buildZones({ hrMax: profile.hrMax, hrRest: profile.hrRest }));
+    // Task #344 — pull the most recent measured VO2 max test (if any) and
+    // pass its VT1/VT2 HRs into buildZones so the cardio engine prescribes
+    // off ventilatory thresholds when available, falling back to %HRmax
+    // bands when not.
+    const vt = await getLatestMeasuredVtThresholds(userId);
+    if (!profile) return res.json(buildZones({ hrMax: null, hrRest: null, vt1Hr: vt.vt1Hr, vt2Hr: vt.vt2Hr }));
+    res.json(buildZones({
+      hrMax: profile.hrMax,
+      hrRest: profile.hrRest,
+      vt1Hr: vt.vt1Hr,
+      vt2Hr: vt.vt2Hr,
+    }));
   });
+
+  // Task #344 — Recency window for measured RMR. RMR drifts as body
+  // composition / metabolic state change, so an indirect-calorimetry test
+  // older than this window should not silently override the
+  // Mifflin-St Jeor estimate. The athlete is still free to re-upload to
+  // refresh — we just stop trusting stale lab values for engine math.
+  // Constant centralized in shared/schema.ts to avoid drift.
+  function effectiveMeasuredRmr(p: { measuredRmrKcal?: number | null; measuredRmrDate?: string | null } | null | undefined): number | null {
+    if (!p?.measuredRmrKcal) return null;
+    if (!p.measuredRmrDate) return null;
+    const d = new Date(p.measuredRmrDate);
+    if (Number.isNaN(d.getTime())) return null;
+    const ageDays = (Date.now() - d.getTime()) / 86_400_000;
+    if (ageDays > MEASURED_RMR_FRESHNESS_DAYS) return null;
+    return p.measuredRmrKcal;
+  }
+
+  // Task #344 — Pull the latest measured VO2 max row's VT1/VT2 HRs.
+  // We prefer the most recently recorded `source = "measured"` entry; if
+  // none exists, returns nulls and the cardio engine falls back to %HRmax.
+  async function getLatestMeasuredVtThresholds(userId: string): Promise<{ vt1Hr: number | null; vt2Hr: number | null }> {
+    try {
+      const all = await storage.getVo2TestResults(userId);
+      const measured = all.filter((r) => r.source === "measured" && (r.vt1Hr || r.vt2Hr));
+      if (measured.length === 0) return { vt1Hr: null, vt2Hr: null };
+      // getVo2TestResults already returns newest-first.
+      const latest = measured[0];
+      return { vt1Hr: latest.vt1Hr ?? null, vt2Hr: latest.vt2Hr ?? null };
+    } catch {
+      return { vt1Hr: null, vt2Hr: null };
+    }
+  }
 
   // Task #271 — ACSM-derived treadmill / leg-ergometer prescription.
   // Athlete or coach posts a target intensity; we return the matching
@@ -5246,6 +5364,12 @@ export async function registerRoutes(
     const weightKg = currentWeightLb * 0.453592;
     const heightCm = heightInches * 2.54;
 
+    // Task #344 — When the athlete has a measured RMR on file (from an
+    // uploaded indirect-calorimetry lab), use it instead of Mifflin-St Jeor.
+    const macrosUserId = getUserId(req);
+    const macrosUserProfile = await storage.getUserProfile(macrosUserId);
+    const measuredRmrKcal = effectiveMeasuredRmr(macrosUserProfile ?? null);
+
     const tdeeResult = calculateTDEE({
       weightKg,
       heightCm,
@@ -5253,6 +5377,7 @@ export async function registerRoutes(
       sex: sex as "male" | "female",
       activityLevel: activityLevel as "sedentary" | "lightly_active" | "moderately_active" | "very_active" | "extremely_active",
       sessionDurationMin: 60,
+      measuredRmrKcal,
     });
     const bmr = tdeeResult.bmr;
     const tdee = tdeeResult.tdee;
@@ -5294,6 +5419,7 @@ export async function registerRoutes(
         sex: sex as "male" | "female",
         activityLevel: activityLevel as "sedentary" | "lightly_active" | "moderately_active" | "very_active" | "extremely_active",
         deficitKcal: fatLossDeficits[level],
+        measuredRmrKcal,
       });
       calories = fatLossEngineResult.calories;
       proteinG = fatLossEngineResult.proteinG;
@@ -6159,6 +6285,9 @@ Use evidence-based exercise selection. Include compound movements first, then is
           sex: profile.sex as "male" | "female",
           activityLevel,
           sessionDurationMin: 60,
+          // Task #344 — prefer measured RMR over Mifflin-St Jeor when set
+          // *and* the lab is recent (else fall back to estimated BMR).
+          measuredRmrKcal: effectiveMeasuredRmr(profile),
         });
         tdee = tdeeResult.tdee;
       }
@@ -6330,10 +6459,13 @@ Use evidence-based exercise selection. Include compound movements first, then is
           sex: profile.sex as "male" | "female",
           activityLevel: fatLossActivityLevel,
           deficitKcal,
+          // Task #344 — Use measured RMR when present and the lab is recent.
+          measuredRmrKcal: effectiveMeasuredRmr(profile),
         });
         fatLoss = {
           bmr: fatLossResult.bmr,
           tdee: fatLossResult.tdee,
+          bmrSource: fatLossResult.bmrSource,
           deficitKcal: fatLossResult.requestedDeficitKcal,
           appliedDeficitKcal: fatLossResult.appliedDeficitKcal,
           calories: fatLossResult.calories,
@@ -7645,6 +7777,584 @@ Use evidence-based exercise selection. Include compound movements first, then is
       res.status(500).json({ message: e?.message || "Failed to delete biomarker panel" });
     }
   });
+
+  // ─── Task #344 — Lab/Test report uploads (DEXA / RMR / VO2max / blood) ──
+  // Athletes upload PDF/image reports for self; coaches can upload on behalf
+  // of any client in their roster. Flow:
+  //   1. POST /upload  → run AI extraction, persist a `draft` lab_report
+  //                      with the parsed JSON + needsReviewFields list.
+  //   2. POST /:id/confirm → user (or coach) submits the verified values;
+  //                      we create the matching downstream record(s) —
+  //                      body_composition for DEXA, vo2_test_results for
+  //                      VO2 max (with VT thresholds), biomarker_panels for
+  //                      blood, plus userProfile.measuredRmrKcal for RMR.
+  //                      Then re-fire the calorie/macro recalibrator (force)
+  //                      so the engines pick up the new physiology now
+  //                      instead of waiting for the 14-day window.
+  //   3. GET /          → history list, newest first.
+  //   4. DELETE /:id    → only deletes the lab_reports row (downstream
+  //                      records are kept so deleting an upload doesn't
+  //                      retroactively wipe an athlete's body-comp history).
+  {
+    const labMulterMod = await import("multer");
+    const labMulter = (labMulterMod as unknown as { default: typeof import("multer") }).default;
+    const labUpload = labMulter({
+      storage: labMulter.memoryStorage(),
+      limits: { fileSize: 15 * 1024 * 1024 },
+    });
+
+    const LAB_TYPE_VALUES = ["dexa", "rmr", "vo2max", "blood_panel"] as const;
+    type LabType = typeof LAB_TYPE_VALUES[number];
+
+    // Sniff a canonical MIME type from the file's magic bytes. We *only*
+    // trust this — never the client-supplied multer mimetype or the
+    // filename extension — when persisting `fileDataUrl` and when handing
+    // bytes to the AI extractor. Returning null means the file failed
+    // every signature check and the upload is rejected.
+    function sniffLabFileMime(buf: Buffer): "application/pdf" | "image/png" | "image/jpeg" | "image/webp" | "image/gif" | null {
+      if (buf.length < 12) return null;
+      // %PDF-
+      if (buf[0] === 0x25 && buf[1] === 0x50 && buf[2] === 0x44 && buf[3] === 0x46 && buf[4] === 0x2d) return "application/pdf";
+      // PNG: 89 50 4E 47 0D 0A 1A 0A
+      if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47 && buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a) return "image/png";
+      // JPEG: FF D8 FF
+      if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "image/jpeg";
+      // GIF87a / GIF89a
+      if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x38 && (buf[4] === 0x37 || buf[4] === 0x39) && buf[5] === 0x61) return "image/gif";
+      // WEBP: "RIFF" .... "WEBP"
+      if (buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46 && buf[8] === 0x57 && buf[9] === 0x45 && buf[10] === 0x42 && buf[11] === 0x50) return "image/webp";
+      return null;
+    }
+
+    // POST body shape for confirmation. Each shape's fields are validated
+    // server-side again so a coach can't smuggle extra fields by patching
+    // the client. All numeric fields are nullable — the user may have left
+    // a "needs review" field intentionally blank.
+    const dexaConfirmSchema = z.object({
+      testDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      weightLb: z.number().min(50).max(700).nullable().optional(),
+      bodyFatPercent: z.number().min(2).max(70).nullable().optional(),
+      fatMassLb: z.number().min(0).max(500).nullable().optional(),
+      leanMassLb: z.number().min(0).max(500).nullable().optional(),
+      visceralFatRating: z.number().min(0).max(50).nullable().optional(),
+      boneDensityGCm2: z.number().min(0).max(3).nullable().optional(),
+      notes: z.string().max(2000).nullable().optional(),
+    });
+    const rmrConfirmSchema = z.object({
+      testDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      measuredRmrKcal: z.number().min(600).max(5000),
+      rerRq: z.number().min(0.5).max(1.3).nullable().optional(),
+      notes: z.string().max(2000).nullable().optional(),
+    });
+    const vo2maxConfirmSchema = z.object({
+      testDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      vo2maxMlKgMin: z.number().min(10).max(95),
+      maxHr: z.number().int().min(80).max(230).nullable().optional(),
+      vt1Hr: z.number().int().min(60).max(220).nullable().optional(),
+      vt1PaceSecPerMile: z.number().int().min(180).max(2400).nullable().optional(),
+      vt1Watts: z.number().int().min(20).max(800).nullable().optional(),
+      vt2Hr: z.number().int().min(60).max(230).nullable().optional(),
+      vt2PaceSecPerMile: z.number().int().min(120).max(2400).nullable().optional(),
+      vt2Watts: z.number().int().min(20).max(900).nullable().optional(),
+      notes: z.string().max(2000).nullable().optional(),
+    });
+    const bloodConfirmSchema = z.object({
+      testDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      sex: z.enum(["male", "female"]).nullable().optional(),
+      freeTestosteroneNgDl: z.number().min(0).max(2000).nullable().optional(),
+      cortisolUgDl: z.number().min(0).max(100).nullable().optional(),
+      ferritinNgMl: z.number().min(0).max(3000).nullable().optional(),
+      vitaminDNgMl: z.number().min(0).max(200).nullable().optional(),
+      hsCrpMgL: z.number().min(0).max(200).nullable().optional(),
+      hemoglobinGDl: z.number().min(2).max(25).nullable().optional(),
+      notes: z.string().max(2000).nullable().optional(),
+    });
+
+    function confirmSchemaFor(type: LabType) {
+      return type === "dexa" ? dexaConfirmSchema
+        : type === "rmr" ? rmrConfirmSchema
+        : type === "vo2max" ? vo2maxConfirmSchema
+        : bloodConfirmSchema;
+    }
+
+    // Shared upload handler used by both the self and coach routes.
+    async function handleLabUpload(opts: {
+      ownerUserId: string;          // athlete the lab belongs to
+      uploadedByCoachUserId: string | null; // coach uploader, null for self
+      file: Express.Multer.File;
+      type: LabType;
+    }) {
+      const { extractLabReport } = await import("./lab-report-extractor");
+      // Trust only the file's actual signature, never the client-provided
+      // mimetype or filename extension. This blocks data-URL spoofs that
+      // would otherwise execute when a downstream viewer renders the file.
+      const sniffedMime = sniffLabFileMime(opts.file.buffer);
+      if (!sniffedMime) {
+        throw new Error("Unsupported file type. Please upload a PDF or image (PNG/JPG/WebP/GIF).");
+      }
+      const safeFileName = opts.file.originalname.replace(/[\r\n\x00-\x1f]/g, "").slice(0, 255) || "lab-report";
+      const result = await extractLabReport({
+        buf: opts.file.buffer,
+        mimeType: sniffedMime,
+        filename: safeFileName,
+        type: opts.type,
+      });
+      const dataUrl = `data:${sniffedMime};base64,${opts.file.buffer.toString("base64")}`;
+      const created = await storage.createLabReport({
+        userId: opts.ownerUserId,
+        uploadedByCoachUserId: opts.uploadedByCoachUserId,
+        type: opts.type,
+        status: "draft",
+        testDate: result.parsed.values.testDate ?? null,
+        fileName: safeFileName,
+        fileMimeType: sniffedMime,
+        fileDataUrl: dataUrl,
+        rawText: result.rawText || null,
+        parsedValues: result.parsed.values,
+        needsReviewFields: result.needsReviewFields,
+      });
+      return created;
+    }
+
+    // Apply confirmed values to downstream tables and return the change
+    // summary the UI shows after save. Same code path for self + coach.
+    async function applyConfirmation(opts: {
+      report: import("@shared/schema").LabReport;
+      ownerUserId: string;
+      uploadedByCoachUserId: string | null;
+      values: any;
+    }) {
+      const { report, ownerUserId, uploadedByCoachUserId, values } = opts;
+      const changeSummary: any = { type: report.type, items: [] as Array<{ label: string; from: any; to: any }> };
+      let bodyCompositionId: number | null = null;
+      let vo2TestResultId: number | null = null;
+      let biomarkerPanelId: number | null = null;
+      let measuredRmrAfter: number | null = null;
+      let measuredRmrBefore: number | null = null;
+      let recalibration: { previousCalories?: number; newCalories?: number } | null = null;
+      const profileBefore = await storage.getUserProfile(ownerUserId);
+
+      if (report.type === "dexa") {
+        const v = values as z.infer<typeof dexaConfirmSchema>;
+        const created = await storage.createBodyComposition({
+          userId: ownerUserId,
+          weight: v.weightLb ?? null,
+          bodyFatPercent: v.bodyFatPercent ?? null,
+          fatMassLb: v.fatMassLb ?? null,
+          leanMassLb: v.leanMassLb ?? null,
+          visceralFatRating: v.visceralFatRating ?? null,
+          boneDensityGCm2: v.boneDensityGCm2 ?? null,
+          source: "dexa",
+          notes: v.notes ?? null,
+        });
+        bodyCompositionId = created.id;
+        // Mirror weight + body fat into the live profile so all downstream
+        // calculators (TDEE, macros, training-load) see the latest scan
+        // values without waiting on a separate weigh-in. We also push
+        // DEXA-measured lean mass into `fatFreeMassLb` so the recomp /
+        // protein-on-LBM (use_lbm_anchor_protein) and energy-availability
+        // engines anchor on the scanned FFM rather than a body-fat-derived
+        // estimate.
+        if (profileBefore && (v.weightLb || v.bodyFatPercent != null || v.leanMassLb != null)) {
+          await storage.upsertUserProfile({
+            userId: ownerUserId,
+            role: profileBefore.role || "athlete",
+            ...(v.weightLb ? { currentWeightLb: v.weightLb } : {}),
+            ...(v.bodyFatPercent != null ? { bodyFatPercent: v.bodyFatPercent } : {}),
+            ...(v.leanMassLb != null ? { fatFreeMassLb: v.leanMassLb } : {}),
+          });
+          if (v.weightLb && profileBefore.currentWeightLb !== v.weightLb) {
+            changeSummary.items.push({ label: "Body weight (lb)", from: profileBefore.currentWeightLb, to: v.weightLb });
+          }
+          if (v.bodyFatPercent != null && profileBefore.bodyFatPercent !== v.bodyFatPercent) {
+            changeSummary.items.push({ label: "Body fat %", from: profileBefore.bodyFatPercent, to: v.bodyFatPercent });
+          }
+          if (v.leanMassLb != null && profileBefore.fatFreeMassLb !== v.leanMassLb) {
+            changeSummary.items.push({ label: "Lean mass (lb)", from: profileBefore.fatFreeMassLb, to: v.leanMassLb });
+          }
+        }
+        // Force the fat-loss recalibrator to re-anchor against the new
+        // weight/composition. No-op for non-fat-loss athletes.
+        const r = await storage.recalibrateFatLossTargetIfDue(ownerUserId, { force: true });
+        if (r.recalibrated) {
+          recalibration = { previousCalories: r.previousCalories, newCalories: r.newCalories };
+          changeSummary.items.push({ label: "Daily calorie target", from: r.previousCalories, to: r.newCalories });
+        }
+      } else if (report.type === "rmr") {
+        const v = values as z.infer<typeof rmrConfirmSchema>;
+        measuredRmrBefore = profileBefore?.measuredRmrKcal ?? null;
+        measuredRmrAfter = v.measuredRmrKcal;
+        await storage.upsertUserProfile({
+          userId: ownerUserId,
+          role: profileBefore?.role || "athlete",
+          measuredRmrKcal: v.measuredRmrKcal,
+          measuredRmrDate: v.testDate ? new Date(v.testDate) : null,
+        });
+        changeSummary.items.push({
+          label: "Measured RMR (kcal/day)",
+          from: measuredRmrBefore,
+          to: measuredRmrAfter,
+        });
+        const r = await storage.recalibrateFatLossTargetIfDue(ownerUserId, { force: true });
+        if (r.recalibrated) {
+          recalibration = { previousCalories: r.previousCalories, newCalories: r.newCalories };
+          changeSummary.items.push({ label: "Daily calorie target", from: r.previousCalories, to: r.newCalories });
+        }
+      } else if (report.type === "vo2max") {
+        const v = values as z.infer<typeof vo2maxConfirmSchema>;
+        const created = await storage.createVo2TestResult({
+          userId: ownerUserId,
+          testId: "lab_vo2max",
+          testName: "Lab VO2 Max",
+          estimatedVo2: v.vo2maxMlKgMin,
+          inputs: { source: "lab_report", labReportId: report.id, testDate: v.testDate },
+          notes: v.notes ?? null,
+          source: "measured",
+          vt1Hr: v.vt1Hr ?? null,
+          vt1PaceSecPerMile: v.vt1PaceSecPerMile ?? null,
+          vt1Watts: v.vt1Watts ?? null,
+          vt2Hr: v.vt2Hr ?? null,
+          vt2PaceSecPerMile: v.vt2PaceSecPerMile ?? null,
+          vt2Watts: v.vt2Watts ?? null,
+        });
+        vo2TestResultId = created.id;
+        // Refresh cardio profile baseline so the engine prescribes off the
+        // measured VO2 / HRmax instead of stale field-test estimates.
+        const cardio = await storage.getCardioProfile(ownerUserId);
+        const beforeVo2 = cardio?.currentVo2 ?? null;
+        const beforeHrMax = cardio?.hrMax ?? null;
+        if (cardio) {
+          await storage.upsertCardioProfile({
+            ...cardio,
+            currentVo2: v.vo2maxMlKgMin,
+            ...(v.maxHr ? { hrMax: v.maxHr } : {}),
+          });
+        }
+        if (beforeVo2 !== v.vo2maxMlKgMin) {
+          changeSummary.items.push({ label: "VO₂max (ml/kg/min)", from: beforeVo2, to: v.vo2maxMlKgMin });
+        }
+        if (v.maxHr && beforeHrMax !== v.maxHr) {
+          changeSummary.items.push({ label: "HRmax (bpm)", from: beforeHrMax, to: v.maxHr });
+        }
+        if (v.vt1Hr) changeSummary.items.push({ label: "VT1 HR (bpm)", from: null, to: v.vt1Hr });
+        if (v.vt2Hr) changeSummary.items.push({ label: "VT2 HR (bpm)", from: null, to: v.vt2Hr });
+        // Task #344 — surface cardio-zone changes in the coach alert feed
+        // so the assigned coach knows the engine just rebuilt this
+        // athlete's HR / pace prescription off measured lab data.
+        const zoneAffectingChange =
+          beforeVo2 !== v.vo2maxMlKgMin ||
+          (v.maxHr != null && beforeHrMax !== v.maxHr) ||
+          v.vt1Hr != null ||
+          v.vt2Hr != null;
+        if (zoneAffectingChange) {
+          const coachUserIdForAlert =
+            uploadedByCoachUserId ||
+            (await storage.getCoachForClient(ownerUserId).catch(() => undefined))?.coachUserId ||
+            null;
+          if (coachUserIdForAlert) {
+            const existing = await storage.findOpenAlertByTypeClient(coachUserIdForAlert, ownerUserId, "cardio_zones");
+            if (existing) {
+              await storage.resolveCoachAlert(existing.id, coachUserIdForAlert, "Superseded by new VO₂max lab");
+            }
+            const usingVt = v.vt1Hr != null || v.vt2Hr != null;
+            await storage.createCoachAlert({
+              coachUserId: coachUserIdForAlert,
+              clientUserId: ownerUserId,
+              type: "cardio_zones",
+              severity: "info",
+              message: usingVt
+                ? `Cardio zones rebuilt from measured VO₂max (${v.vo2maxMlKgMin} ml/kg/min) and lab VT thresholds.`
+                : `Cardio zones rebuilt from measured VO₂max (${v.vo2maxMlKgMin} ml/kg/min).`,
+              suggestedAction: "Review the athlete's updated HR / pace bands before the next cardio session.",
+              payload: {
+                labReportId: report.id,
+                vo2maxMlKgMin: v.vo2maxMlKgMin,
+                hrMaxBefore: beforeHrMax,
+                hrMaxAfter: v.maxHr ?? beforeHrMax,
+                vt1Hr: v.vt1Hr ?? null,
+                vt2Hr: v.vt2Hr ?? null,
+                intensityMethod: usingVt ? "vt_thresholds" : "hr_max",
+              },
+              resolved: false,
+            });
+          }
+        }
+      } else if (report.type === "blood_panel") {
+        const v = values as z.infer<typeof bloodConfirmSchema>;
+        const hasAny = [v.freeTestosteroneNgDl, v.cortisolUgDl, v.ferritinNgMl, v.vitaminDNgMl, v.hsCrpMgL, v.hemoglobinGDl]
+          .some((x) => x != null);
+        if (!hasAny) throw new Error("Enter at least one lab value before saving.");
+        // Resolve the alerting coach — when a coach uploaded the panel we
+        // alert that coach directly; for athlete self-uploads we look up
+        // the athlete's assigned coach so the new panel still surfaces in
+        // the coach's existing biomarker triage feed (the coach-only
+        // triage view filters by the assigned coach). If the athlete has
+        // no coach, we simply skip the alert and store the panel under
+        // their own user id to satisfy the not-null constraint.
+        const assignedCoach = uploadedByCoachUserId
+          ? null
+          : await storage.getCoachForClient(ownerUserId).catch(() => undefined);
+        const alertingCoachUserId =
+          uploadedByCoachUserId || assignedCoach?.coachUserId || null;
+        const coachIdForPanel = alertingCoachUserId || ownerUserId;
+        const panel = await storage.createBiomarkerPanel({
+          clientUserId: ownerUserId,
+          coachUserId: coachIdForPanel,
+          labDate: v.testDate,
+          sex: v.sex ?? null,
+          freeTestosteroneNgDl: v.freeTestosteroneNgDl ?? null,
+          cortisolUgDl: v.cortisolUgDl ?? null,
+          ferritinNgMl: v.ferritinNgMl ?? null,
+          vitaminDNgMl: v.vitaminDNgMl ?? null,
+          hsCrpMgL: v.hsCrpMgL ?? null,
+          hemoglobinGDl: v.hemoglobinGDl ?? null,
+          notes: v.notes ?? null,
+        });
+        biomarkerPanelId = panel.id;
+        // Triage + alert mirroring the coach-uploaded biomarker route.
+        const triage = buildTriageResult(panel);
+        changeSummary.items.push({ label: "Biomarker triage tier", from: null, to: triage.tierLabel });
+        if (alertingCoachUserId) {
+          const isLatest = (await storage.getLatestBiomarkerPanel(ownerUserId))?.id === panel.id;
+          if (isLatest) {
+            const existing = await storage.findOpenAlertByTypeClient(alertingCoachUserId, ownerUserId, "biomarker");
+            if (existing) {
+              await storage.resolveCoachAlert(existing.id, alertingCoachUserId, "Superseded by new panel");
+            }
+            if (ALERTABLE_TIERS.has(triage.tier)) {
+              await storage.createCoachAlert({
+                coachUserId: alertingCoachUserId,
+                clientUserId: ownerUserId,
+                type: "biomarker",
+                severity: tierToAlertSeverity(triage.tier),
+                message: `Biomarker triage: ${triage.tierLabel} — ${triage.rationale}`,
+                suggestedAction: triage.recommendedAction,
+                payload: { panelId: panel.id, labDate: panel.labDate, tier: triage.tier, tcRatio: triage.tcRatio },
+                resolved: false,
+              });
+            }
+          }
+        }
+      }
+
+      // Task #344 — surface calorie recalibrations driven by a confirmed
+      // DEXA or RMR lab in the coach alert feed. We only fire when the
+      // fat-loss recalibrator actually moved the daily target so coaches
+      // aren't paged for no-op confirmations.
+      if (
+        (report.type === "dexa" || report.type === "rmr") &&
+        recalibration &&
+        recalibration.previousCalories != null &&
+        recalibration.newCalories != null &&
+        recalibration.previousCalories !== recalibration.newCalories
+      ) {
+        const coachUserIdForAlert =
+          uploadedByCoachUserId ||
+          (await storage.getCoachForClient(ownerUserId).catch(() => undefined))?.coachUserId ||
+          null;
+        if (coachUserIdForAlert) {
+          const existing = await storage.findOpenAlertByTypeClient(
+            coachUserIdForAlert,
+            ownerUserId,
+            "calorie_recalibration",
+          );
+          if (existing) {
+            await storage.resolveCoachAlert(existing.id, coachUserIdForAlert, "Superseded by new lab confirmation");
+          }
+          const delta = recalibration.newCalories - recalibration.previousCalories;
+          const sign = delta > 0 ? "+" : "";
+          const sourceLabel = report.type === "dexa" ? "DEXA scan" : "RMR test";
+          await storage.createCoachAlert({
+            coachUserId: coachUserIdForAlert,
+            clientUserId: ownerUserId,
+            type: "calorie_recalibration",
+            severity: "info",
+            message: `Daily calorie target recalibrated from confirmed ${sourceLabel}: ${recalibration.previousCalories} → ${recalibration.newCalories} kcal (${sign}${delta}).`,
+            suggestedAction: "Review the athlete's updated nutrition plan and macros.",
+            payload: {
+              labReportId: report.id,
+              labType: report.type,
+              previousCalories: recalibration.previousCalories,
+              newCalories: recalibration.newCalories,
+              deltaCalories: delta,
+              measuredRmrBefore,
+              measuredRmrAfter,
+            },
+            resolved: false,
+          });
+        }
+      }
+
+      const updated = await storage.updateLabReport(report.id, {
+        status: "confirmed",
+        testDate: values.testDate,
+        parsedValues: values,
+        needsReviewFields: [],
+        bodyCompositionId,
+        vo2TestResultId,
+        biomarkerPanelId,
+        changeSummary,
+        confirmedAt: new Date(),
+      });
+      return { report: updated, changeSummary, recalibration };
+    }
+
+    // ── Athlete self routes ────────────────────────────────────────────
+    app.post("/api/lab-reports/upload", isAuthenticated, labUpload.single("file"), async (req, res) => {
+      try {
+        const userId = getUserId(req);
+        const file = (req as any).file as Express.Multer.File | undefined;
+        if (!file) return res.status(400).json({ message: "No file uploaded." });
+        const typeRaw = String((req.body?.type ?? "")).toLowerCase();
+        if (!(LAB_TYPE_VALUES as readonly string[]).includes(typeRaw)) {
+          return res.status(400).json({ message: "Invalid lab type." });
+        }
+        const created = await handleLabUpload({
+          ownerUserId: userId,
+          uploadedByCoachUserId: null,
+          file,
+          type: typeRaw as LabType,
+        });
+        res.status(201).json(created);
+      } catch (e: any) {
+        console.error("Lab upload error:", e);
+        res.status(400).json({ message: e?.message || "Failed to extract lab report." });
+      }
+    });
+
+    app.post("/api/lab-reports/:id/confirm", isAuthenticated, async (req, res) => {
+      try {
+        const userId = getUserId(req);
+        const id = Number(req.params.id);
+        if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
+        const report = await storage.getLabReport(id);
+        if (!report || report.userId !== userId) return res.status(404).json({ message: "Lab report not found" });
+        if (report.status === "confirmed") return res.status(400).json({ message: "Already confirmed" });
+        const schema = confirmSchemaFor(report.type as LabType);
+        const parsed = schema.safeParse(req.body);
+        if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+        const out = await applyConfirmation({
+          report,
+          ownerUserId: userId,
+          uploadedByCoachUserId: report.uploadedByCoachUserId ?? null,
+          values: parsed.data,
+        });
+        res.json(out);
+      } catch (e: any) {
+        console.error("Lab confirm error:", e);
+        res.status(400).json({ message: e?.message || "Failed to confirm lab report." });
+      }
+    });
+
+    app.get("/api/lab-reports", isAuthenticated, async (req, res) => {
+      const userId = getUserId(req);
+      const reports = await storage.getLabReports(userId);
+      // Strip the heavy file data URL from the list response — the detail
+      // route still serves it for review/preview.
+      res.json(reports.map((r) => ({ ...r, fileDataUrl: undefined })));
+    });
+
+    app.get("/api/lab-reports/:id", isAuthenticated, async (req, res) => {
+      const userId = getUserId(req);
+      const id = Number(req.params.id);
+      if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
+      const report = await storage.getLabReport(id);
+      if (!report || report.userId !== userId) return res.status(404).json({ message: "Not found" });
+      res.json(report);
+    });
+
+    app.delete("/api/lab-reports/:id", isAuthenticated, async (req, res) => {
+      const userId = getUserId(req);
+      const id = Number(req.params.id);
+      if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
+      const report = await storage.getLabReport(id);
+      if (!report || report.userId !== userId) return res.status(404).json({ message: "Not found" });
+      await storage.deleteLabReport(id);
+      res.json({ ok: true });
+    });
+
+    // ── Coach-on-behalf-of-client routes ───────────────────────────────
+    app.post("/api/coach/clients/:clientId/lab-reports/upload", isAuthenticated, labUpload.single("file"), async (req, res) => {
+      try {
+        const clientId = String(req.params.clientId);
+        const coachId = await authorizeCoachForClient(req, res, clientId);
+        if (!coachId) return;
+        const file = (req as any).file as Express.Multer.File | undefined;
+        if (!file) return res.status(400).json({ message: "No file uploaded." });
+        const typeRaw = String((req.body?.type ?? "")).toLowerCase();
+        if (!(LAB_TYPE_VALUES as readonly string[]).includes(typeRaw)) {
+          return res.status(400).json({ message: "Invalid lab type." });
+        }
+        const created = await handleLabUpload({
+          ownerUserId: clientId,
+          uploadedByCoachUserId: coachId,
+          file,
+          type: typeRaw as LabType,
+        });
+        res.status(201).json(created);
+      } catch (e: any) {
+        console.error("Coach lab upload error:", e);
+        res.status(400).json({ message: e?.message || "Failed to extract lab report." });
+      }
+    });
+
+    app.post("/api/coach/clients/:clientId/lab-reports/:id/confirm", isAuthenticated, async (req, res) => {
+      try {
+        const clientId = String(req.params.clientId);
+        const coachId = await authorizeCoachForClient(req, res, clientId);
+        if (!coachId) return;
+        const id = Number(req.params.id);
+        if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
+        const report = await storage.getLabReport(id);
+        if (!report || report.userId !== clientId) return res.status(404).json({ message: "Lab report not found" });
+        if (report.status === "confirmed") return res.status(400).json({ message: "Already confirmed" });
+        const schema = confirmSchemaFor(report.type as LabType);
+        const parsed = schema.safeParse(req.body);
+        if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+        const out = await applyConfirmation({
+          report,
+          ownerUserId: clientId,
+          uploadedByCoachUserId: coachId,
+          values: parsed.data,
+        });
+        res.json(out);
+      } catch (e: any) {
+        console.error("Coach lab confirm error:", e);
+        res.status(400).json({ message: e?.message || "Failed to confirm lab report." });
+      }
+    });
+
+    app.get("/api/coach/clients/:clientId/lab-reports", isAuthenticated, async (req, res) => {
+      const clientId = String(req.params.clientId);
+      const coachId = await authorizeCoachForClient(req, res, clientId);
+      if (!coachId) return;
+      const reports = await storage.getLabReports(clientId);
+      res.json(reports.map((r) => ({ ...r, fileDataUrl: undefined })));
+    });
+
+    app.get("/api/coach/clients/:clientId/lab-reports/:id", isAuthenticated, async (req, res) => {
+      const clientId = String(req.params.clientId);
+      const coachId = await authorizeCoachForClient(req, res, clientId);
+      if (!coachId) return;
+      const id = Number(req.params.id);
+      if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
+      const report = await storage.getLabReport(id);
+      if (!report || report.userId !== clientId) return res.status(404).json({ message: "Not found" });
+      res.json(report);
+    });
+
+    app.delete("/api/coach/clients/:clientId/lab-reports/:id", isAuthenticated, async (req, res) => {
+      const clientId = String(req.params.clientId);
+      const coachId = await authorizeCoachForClient(req, res, clientId);
+      if (!coachId) return;
+      const id = Number(req.params.id);
+      if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
+      const report = await storage.getLabReport(id);
+      if (!report || report.userId !== clientId) return res.status(404).json({ message: "Not found" });
+      await storage.deleteLabReport(id);
+      res.json({ ok: true });
+    });
+  }
 
   // ─── Task #272 — Coach view + override of client supplement dosing ──────
   // Coaches need to inspect each client's recommended ISSN dose, the

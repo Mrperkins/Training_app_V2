@@ -245,6 +245,12 @@ export interface TDEEParams {
   sex: "male" | "female";
   activityLevel: "sedentary" | "lightly_active" | "moderately_active" | "very_active" | "extremely_active";
   sessionDurationMin?: number;
+  // Task #344 — When the athlete has an indirect-calorimetry RMR within
+  // the freshness window (MEASURED_RMR_FRESHNESS_DAYS in shared/schema.ts —
+  // currently 365 days), pass it here and we use it as BMR in place of
+  // Mifflin-St Jeor. The TDEE result tags `bmrSource` so callers / UI
+  // can show "calories driven by your measured RMR".
+  measuredRmrKcal?: number | null;
 }
 
 export interface TDEEResult {
@@ -252,6 +258,7 @@ export interface TDEEResult {
   tdee: number;
   trainingDayTDEE: number;
   restDayTDEE: number;
+  bmrSource: "measured" | "mifflin_st_jeor";
 }
 
 const ACTIVITY_MULTIPLIERS: Record<string, number> = {
@@ -265,11 +272,23 @@ const ACTIVITY_MULTIPLIERS: Record<string, number> = {
 const KCAL_PER_MIN_RESISTANCE = 6;
 
 export function calculateTDEE(params: TDEEParams): TDEEResult {
-  const { weightKg, heightCm, age, sex, activityLevel, sessionDurationMin = 60 } = params;
-  const bmr =
+  const { weightKg, heightCm, age, sex, activityLevel, sessionDurationMin = 60, measuredRmrKcal } = params;
+  const mifflin =
     sex === "male"
       ? 10 * weightKg + 6.25 * heightCm - 5 * age + 5
       : 10 * weightKg + 6.25 * heightCm - 5 * age - 161;
+
+  // Sanity-floor the measured value so a malformed RMR upload (e.g. units
+  // typo) can't crater the calorie target. 800 kcal is well below any
+  // realistic adult RMR; 4000 kcal is well above the highest reported
+  // values in elite-athlete RMR studies. Out-of-band → fall back to
+  // Mifflin-St Jeor.
+  const measuredOk = typeof measuredRmrKcal === "number"
+    && Number.isFinite(measuredRmrKcal)
+    && measuredRmrKcal >= 800
+    && measuredRmrKcal <= 4000;
+  const bmrSource: "measured" | "mifflin_st_jeor" = measuredOk ? "measured" : "mifflin_st_jeor";
+  const bmr = measuredOk ? (measuredRmrKcal as number) : mifflin;
 
   const multiplier = ACTIVITY_MULTIPLIERS[activityLevel] ?? 1.55;
   const tdee = Math.round(bmr * multiplier);
@@ -280,6 +299,7 @@ export function calculateTDEE(params: TDEEParams): TDEEResult {
     tdee,
     trainingDayTDEE: tdee + trainingBonus,
     restDayTDEE: Math.round(tdee * 0.9),
+    bmrSource,
   };
 }
 
@@ -395,11 +415,17 @@ export interface FatLossTargetParams {
   sex: "male" | "female";
   activityLevel: TDEEParams["activityLevel"];
   deficitKcal: number;
+  /** Task #344 — measured RMR from indirect calorimetry, kcal/day. When
+   *  set and within the sanity floor, the engine uses it in place of
+   *  Mifflin-St Jeor so the deficit is computed against the athlete's
+   *  true metabolic rate. */
+  measuredRmrKcal?: number | null;
 }
 
 export interface FatLossTargetResult {
   bmr: number;
   tdee: number;
+  bmrSource: "measured" | "mifflin_st_jeor";
   /** Daily deficit actually applied (clamped at the calorie floor when the
    *  raw deficit would have driven calories below 1200/day). May be smaller
    *  than the user-requested deficit for very light athletes. */
@@ -420,10 +446,10 @@ const FAT_LOSS_CALORIE_FLOOR = 1200;
 const KCAL_PER_LB_FAT = 3500;
 
 export function computeFatLossTarget(params: FatLossTargetParams): FatLossTargetResult {
-  const { weightLb, heightInches, age, sex, activityLevel, deficitKcal } = params;
+  const { weightLb, heightInches, age, sex, activityLevel, deficitKcal, measuredRmrKcal } = params;
   const weightKg = weightLb * 0.453592;
   const heightCm = heightInches * 2.54;
-  const tdeeResult = calculateTDEE({ weightKg, heightCm, age, sex, activityLevel });
+  const tdeeResult = calculateTDEE({ weightKg, heightCm, age, sex, activityLevel, measuredRmrKcal });
 
   // Task #274 — enforce the 500–1000 kcal/day band at the engine source so
   // every caller (calculate-macros, /api/nutrition/targets, the every-2-weeks
@@ -456,6 +482,7 @@ export function computeFatLossTarget(params: FatLossTargetParams): FatLossTarget
   return {
     bmr: tdeeResult.bmr,
     tdee: tdeeResult.tdee,
+    bmrSource: tdeeResult.bmrSource,
     appliedDeficitKcal,
     requestedDeficitKcal,
     calories,

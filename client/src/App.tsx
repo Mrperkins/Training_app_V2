@@ -25,6 +25,7 @@ import AffiliateAdminPage from "@/pages/affiliate-admin";
 import AffiliateProgramPage from "@/pages/affiliate-program";
 import AdminLeadsPage from "@/pages/admin-leads";
 import RecompQuest from "@/pages/recomp";
+import LabUploadsPage from "@/pages/lab-uploads";
 import AIProgramBuilder from "@/pages/ai-program";
 import Analytics from "@/pages/analytics";
 import ShareCard from "@/pages/share-card";
@@ -99,6 +100,7 @@ function Router() {
       <Route path="/programs/:id" component={ProgramDetail} />
       <Route path="/workout" component={Workout} />
       <Route path="/body" component={BodyCompositionPage} />
+      <Route path="/lab-uploads" component={LabUploadsPage} />
       <Route path="/exercises" component={ExercisesPage} />
       <Route path="/activity" component={ActivityPage} />
       <Route path="/recovery" component={Recovery} />

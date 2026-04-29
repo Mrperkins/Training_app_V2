@@ -1133,6 +1133,29 @@ export default function CoachClientDetail() {
     enabled: !!clientId,
   });
 
+  // Task #344 — In-place lab history for the coach. Lists this client's
+  // recent lab uploads (any status) so the coach can see the full picture
+  // without leaving the detail view; the "Open" link still hands off to
+  // /lab-uploads?clientId=… for review/confirm/delete.
+  type LabReportRow = {
+    id: number;
+    type: "dexa" | "rmr" | "vo2max" | "blood_panel";
+    status: "draft" | "confirmed";
+    testDate: string | null;
+    fileName: string | null;
+    createdAt: string | null;
+    confirmedAt: string | null;
+  };
+  const labReportsQuery = useQuery<LabReportRow[]>({
+    queryKey: ["/api/coach/clients", clientId, "lab-reports"],
+    queryFn: async () => {
+      const res = await fetch(`/api/coach/clients/${clientId}/lab-reports`, { credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    enabled: !!clientId,
+  });
+
   // Task #273 — per-client churn-risk drill-down. The endpoint refreshes
   // snapshots older than 6h on demand so coaches always see fresh signals
   // when they open a client detail view.
@@ -1770,9 +1793,22 @@ export default function CoachClientDetail() {
       <div data-testid="section-biomarker-triage">
         <div className="flex items-center justify-between mb-3">
           <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)]">Biomarker Triage</h3>
-          <GhostBtn style={{ padding: "6px 10px", fontSize: 11 }} onClick={openBiomarkerDialog} data-testid="button-add-biomarker-panel">
-            <Plus className="h-3 w-3" strokeWidth={1.6} />Add panel
-          </GhostBtn>
+          <div className="flex items-center gap-2">
+            {/* Task #344 — quick path for the coach to upload a DEXA / RMR /
+                VO₂max / blood-panel report on behalf of this client. The
+                lab-uploads page reads ?clientId= and writes back into the
+                client's body-comp / VO₂ / biomarker tables. */}
+            <GhostBtn
+              style={{ padding: "6px 10px", fontSize: 11 }}
+              onClick={() => { window.location.href = `/lab-uploads?clientId=${encodeURIComponent(clientId)}`; }}
+              data-testid="link-lab-uploads"
+            >
+              Upload lab report
+            </GhostBtn>
+            <GhostBtn style={{ padding: "6px 10px", fontSize: 11 }} onClick={openBiomarkerDialog} data-testid="button-add-biomarker-panel">
+              <Plus className="h-3 w-3" strokeWidth={1.6} />Add panel
+            </GhostBtn>
+          </div>
         </div>
 
         {biomarkerTriageQuery.isLoading ? (
@@ -1908,6 +1944,78 @@ export default function CoachClientDetail() {
           <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }} data-testid="card-biomarker-empty">
             <div className="p-4 text-xs text-[var(--t4)] text-center">
               No lab panels recorded yet. Use "Add panel" to enter Free T, cortisol and micronutrient values.
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Task #344 — Embedded "Lab History" so the coach can see every
+          DEXA / RMR / VO₂max / blood-panel upload right inside the client
+          detail view. The full review/confirm/delete flow still lives on
+          /lab-uploads?clientId=… (deep-linked via the row "Open" button
+          and the section "View all" link). */}
+      <div data-testid="section-lab-history">
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)]">Lab History</h3>
+          <GhostBtn
+            style={{ padding: "6px 10px", fontSize: 11 }}
+            onClick={() => { window.location.href = `/lab-uploads?clientId=${encodeURIComponent(clientId)}`; }}
+            data-testid="link-lab-history-view-all"
+          >
+            View all
+          </GhostBtn>
+        </div>
+        {labReportsQuery.isLoading ? (
+          <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }}><div className="p-4"><Skeleton className="h-16 w-full" /></div></div>
+        ) : labReportsQuery.data && labReportsQuery.data.length > 0 ? (
+          <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }}>
+            <ul className="divide-y" style={{ borderColor: C.seam }}>
+              {labReportsQuery.data.slice(0, 6).map((r) => {
+                const typeLabel: Record<LabReportRow["type"], string> = {
+                  dexa: "DEXA",
+                  rmr: "RMR",
+                  vo2max: "VO₂max",
+                  blood_panel: "Blood panel",
+                };
+                const dateLabel = r.testDate || (r.confirmedAt ?? r.createdAt ?? "").slice(0, 10) || "—";
+                return (
+                  <li key={r.id} className="flex items-center justify-between gap-3 px-4 py-2.5" data-testid={`row-lab-history-${r.id}`}>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] font-bold uppercase tracking-wider" style={{ color: C.t2 }} data-testid={`text-lab-history-type-${r.id}`}>
+                          {typeLabel[r.type]}
+                        </span>
+                        <Pill
+                          color={r.status === "confirmed" ? C.ink : C.t3}
+                          bg={r.status === "confirmed" ? "#9bd34a" : undefined}
+                          style={{ fontSize: 9, padding: "1px 6px" }}
+                        >
+                          <span data-testid={`badge-lab-history-status-${r.id}`}>{r.status === "confirmed" ? "Confirmed" : "Draft"}</span>
+                        </Pill>
+                        <span className="text-[10px] text-[var(--t4)]" data-testid={`text-lab-history-date-${r.id}`}>{dateLabel}</span>
+                      </div>
+                      {r.fileName && (
+                        <div className="mt-0.5 truncate text-[10px]" style={{ color: C.t4 }} data-testid={`text-lab-history-file-${r.id}`}>
+                          {r.fileName}
+                        </div>
+                      )}
+                    </div>
+                    <GhostBtn
+                      style={{ padding: "4px 8px", fontSize: 10 }}
+                      onClick={() => { window.location.href = `/lab-uploads?clientId=${encodeURIComponent(clientId)}`; }}
+                      data-testid={`button-lab-history-open-${r.id}`}
+                    >
+                      Open
+                    </GhostBtn>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ) : (
+          <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }} data-testid="card-lab-history-empty">
+            <div className="p-4 text-xs text-[var(--t4)] text-center">
+              No lab uploads yet. Use "Upload lab report" above to add a DEXA, RMR, VO₂max or blood panel.
             </div>
           </div>
         )}
