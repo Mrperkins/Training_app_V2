@@ -1,4 +1,4 @@
-import { useState, useMemo, type ReactNode } from "react";
+import { useState, useMemo, useEffect, type ReactNode } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -1337,8 +1337,542 @@ function CoachSection() {
   );
 }
 
+// ─── Task #356 — Change-pathway Sheet ──────────────────────────────────
+// Discoverable, two-step flow that lets the athlete switch pathways from
+// the Profile screen. Step 1 lists every pathway with its badge, tagline,
+// idealFor copy, and (for clinical/specialized lanes) the contraindications
+// they accept. Wedding requires an inline event date, intrapartum a due
+// date, postpartum a delivery date + breastfeeding flag. Step 2 is a
+// reset/preserved confirmation so users see exactly what will and won't
+// carry over.
+//
+// The actual commit hits POST /api/profile/change-pathway, which:
+//   • clears the recommended program + Fat-Loss recalibration anchors
+//   • resets the active sub-program (engine re-seeds from new initial key)
+//   • writes a sub_program_transitions audit row with trigger
+//     "user_pathway_change"
+//   • re-evaluates the engine
+// Coach-only fields (rehabPathway, aclProtocol, draPhase) are NEVER touched
+// from this surface — they remain protected on the server side.
+//
+// If the new pathway is clinical (rehab / intrapartum / postpartum) and the
+// athlete has no qualifying intake on file the server returns 409 with
+// `code: "INTAKE_REQUIRED"`. We persist the in-flight selection to
+// sessionStorage and route them to the intake page; on return the Profile
+// page re-opens the sheet pre-filled so they can confirm without re-typing.
+const PATHWAY_RESETS = [
+  "Recommended program (re-evaluated for the new pathway)",
+  "Nutrition targets (kcal + macros recalculate on next request)",
+  "Pathway-specific timers (wedding peak-week countdown, postpartum stage, rehab phase)",
+  "Forced-deload window from the previous pathway",
+] as const;
+
+const PATHWAY_PRESERVED = [
+  "Day-0 baseline (starting weight, body fat, lean mass)",
+  "Body composition history and weigh-ins",
+  "Workout logs and personal records",
+  "Coach assignment and any coach-only clinical fields",
+] as const;
+
+const PENDING_PATHWAY_STORAGE_KEY = "volt.pendingPathwayChange.v1";
+
+interface PendingPathwayChange {
+  pathway: PathwayKey;
+  weddingEventDate?: string;
+  dueDate?: string;
+  postpartumStartDate?: string;
+  isBreastfeeding?: boolean;
+}
+
+function ChangePathwaySheet({
+  open,
+  onOpenChange,
+  currentPathway,
+  initialDraft,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  currentPathway: PathwayKey | null;
+  initialDraft?: PendingPathwayChange | null;
+}) {
+  const { toast } = useToast();
+  const [, setLocation] = useLocation();
+  const [step, setStep] = useState<1 | 2>(1);
+  const [picked, setPicked] = useState<PathwayKey | null>(null);
+  const [weddingEventDate, setWeddingEventDate] = useState<string>("");
+  const [dueDate, setDueDate] = useState<string>("");
+  const [postpartumStartDate, setPostpartumStartDate] = useState<string>("");
+  const [isBreastfeeding, setIsBreastfeeding] = useState<boolean>(false);
+
+  // Hydrate from a pending draft (e.g. user just returned from the intake
+  // page) the first time the sheet opens.
+  useEffect(() => {
+    if (open && initialDraft) {
+      setPicked(initialDraft.pathway);
+      setWeddingEventDate(initialDraft.weddingEventDate ?? "");
+      setDueDate(initialDraft.dueDate ?? "");
+      setPostpartumStartDate(initialDraft.postpartumStartDate ?? "");
+      setIsBreastfeeding(!!initialDraft.isBreastfeeding);
+      setStep(2);
+    }
+    // Intentionally only depending on `open` so we don't keep resetting
+    // mid-edit if the parent re-renders with a stale draft reference.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const resetState = () => {
+    setStep(1);
+    setPicked(null);
+    setWeddingEventDate("");
+    setDueDate("");
+    setPostpartumStartDate("");
+    setIsBreastfeeding(false);
+  };
+
+  const close = () => {
+    onOpenChange(false);
+    // Defer reset so the close animation runs against the existing state.
+    setTimeout(resetState, 200);
+  };
+
+  const mutation = useMutation({
+    mutationFn: async (payload: PendingPathwayChange & { reason?: string }) => {
+      const res = await apiRequest("POST", "/api/profile/change-pathway", payload);
+      return res.json();
+    },
+    onSuccess: (data) => {
+      // Invalidate every surface that reads pathway-derived state so the
+      // user sees the new pathway propagate immediately.
+      queryClient.invalidateQueries({ queryKey: ["/api/profile"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/user-profile"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/programs"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/programs/pathway-compatibility"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/active-program"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/user-programs"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/nutrition/targets"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/state-machine/me"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/wedding-prep/timeline"] });
+      sessionStorage.removeItem(PENDING_PATHWAY_STORAGE_KEY);
+      toast({
+        title: "Pathway changed",
+        description: `Switched to ${PATHWAYS[data.toPathway as PathwayKey]?.label ?? data.toPathway}.`,
+      });
+      close();
+    },
+    onError: async (err: any) => {
+      // The fetch wrapper throws Error("STATUS: body"). Try to extract the
+      // server JSON to detect the INTAKE_REQUIRED gate so we can route the
+      // user into the intake form instead of just showing an error.
+      const message: string = err?.message ?? "";
+      let code: string | undefined;
+      let intakeRoute: string | undefined;
+      try {
+        const jsonStart = message.indexOf("{");
+        if (jsonStart >= 0) {
+          const parsed = JSON.parse(message.slice(jsonStart));
+          code = parsed?.code;
+          intakeRoute = parsed?.intakeRoute;
+        }
+      } catch {
+        /* fall through to generic toast */
+      }
+      if (code === "INTAKE_REQUIRED" && intakeRoute && picked) {
+        // Persist the selection so we can resume after intake.
+        const draft: PendingPathwayChange = {
+          pathway: picked,
+          weddingEventDate: weddingEventDate || undefined,
+          dueDate: dueDate || undefined,
+          postpartumStartDate: postpartumStartDate || undefined,
+          isBreastfeeding,
+        };
+        sessionStorage.setItem(PENDING_PATHWAY_STORAGE_KEY, JSON.stringify(draft));
+        toast({
+          title: "Clinical intake required",
+          description: "Complete the intake first, then we'll resume your pathway change.",
+        });
+        close();
+        setLocation(intakeRoute);
+        return;
+      }
+      toast({
+        title: "Could not change pathway",
+        description: message || "Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const todayISO = new Date().toISOString().slice(0, 10);
+
+  // Date inputs return YYYY-MM-DD strings; comparing them lexicographically
+  // is identical to comparing them temporally and avoids any local-vs-UTC
+  // off-by-one error from `new Date(str)` parsing.
+  const isFutureOrToday = (d: string) => d >= todayISO;
+  const isPastOrToday = (d: string) => d <= todayISO;
+
+  // Per-field validation messages shown inline so users see exactly why
+  // the Continue button is disabled. Server enforces the same rules
+  // (ANCHOR_INVALID) — these are the UX mirror.
+  const weddingDateError =
+    picked === "wedding" && weddingEventDate && !isFutureOrToday(weddingEventDate)
+      ? "Event date must be today or in the future."
+      : null;
+  const dueDateError =
+    picked === "intrapartum" && dueDate && !isFutureOrToday(dueDate)
+      ? "Estimated due date must be today or in the future."
+      : null;
+  const postpartumDateError =
+    picked === "postpartum" && postpartumStartDate && !isPastOrToday(postpartumStartDate)
+      ? "Delivery date can't be in the future."
+      : null;
+
+  const canProceedToConfirm = (() => {
+    if (!picked) return false;
+    if (picked === currentPathway) return false;
+    if (picked === "wedding") {
+      if (!weddingEventDate || !isFutureOrToday(weddingEventDate)) return false;
+    }
+    if (picked === "intrapartum") {
+      if (!dueDate || !isFutureOrToday(dueDate)) return false;
+    }
+    if (picked === "postpartum") {
+      if (!postpartumStartDate || !isPastOrToday(postpartumStartDate)) return false;
+    }
+    return true;
+  })();
+
+  const pickedDef = picked ? PATHWAYS[picked] : null;
+
+  return (
+    <Sheet open={open} onOpenChange={(v) => (v ? onOpenChange(true) : close())}>
+      <SheetContent
+        side="bottom"
+        className="h-[92vh] overflow-y-auto"
+        data-testid="sheet-change-pathway"
+      >
+        <SheetHeader>
+          <SheetTitle>{step === 1 ? "Change pathway" : "Confirm pathway change"}</SheetTitle>
+        </SheetHeader>
+
+        {step === 1 && (
+          <div className="space-y-3 mt-4">
+            <p className="text-xs text-muted-foreground">
+              Pick the program family that best fits your situation right now. We'll re-evaluate your active program and nutrition targets to match.
+            </p>
+            <div className="grid grid-cols-1 gap-2.5">
+              {PATHWAY_KEYS.map((key) => {
+                const def = PATHWAYS[key];
+                const isCurrent = currentPathway === key;
+                const isActive = picked === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setPicked(key)}
+                    disabled={isCurrent}
+                    className={`text-left rounded-xl border p-3.5 transition-all ${isActive ? "border-2" : "border-border/60 hover:border-border"} ${isCurrent ? "opacity-60 cursor-not-allowed" : ""}`}
+                    style={isActive ? { borderColor: def.color, backgroundColor: `${def.color}10` } : undefined}
+                    data-testid={`button-change-pathway-${key}`}
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="inline-block w-2.5 h-2.5 rounded-full"
+                          style={{ backgroundColor: def.color }}
+                        />
+                        <span className="text-sm font-bold uppercase tracking-wide">{def.label}</span>
+                        {isCurrent && (
+                          <span
+                            data-testid={`badge-current-pathway-${key}`}
+                            style={{
+                              fontSize: 9, fontWeight: 700, letterSpacing: 1.2,
+                              textTransform: "uppercase", padding: "2px 6px",
+                              color: C.t3, border: `1px solid ${C.seam}`,
+                              fontFamily: "'DM Sans',sans-serif",
+                            }}
+                          >Current</span>
+                        )}
+                      </div>
+                      {def.badge && (
+                        <span style={{
+                          fontSize: 9, fontWeight: 700, letterSpacing: 1.2,
+                          textTransform: "uppercase", padding: "2px 6px",
+                          color: def.color, border: `1px solid ${def.color}`,
+                          background: "transparent",
+                          fontFamily: "'DM Sans',sans-serif",
+                        }}>
+                          {def.badge}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-muted-foreground mb-1">{def.tagline}</p>
+                    <p className="text-[11px] text-muted-foreground/80">{def.description}</p>
+                    <p className="text-[10px] text-muted-foreground/70 mt-1">{def.idealFor}</p>
+                    {isActive && def.contraindications.length > 0 && (
+                      <p className="text-[10px] mt-2" style={{ color: C.amber }} data-testid={`text-contraindications-${key}`}>
+                        Avoids: {def.contraindications.join(", ")}.
+                      </p>
+                    )}
+                    {isActive && key === "wedding" && (
+                      <div className="mt-3 space-y-1">
+                        <label className="text-[10px] uppercase tracking-wide text-muted-foreground" htmlFor="cp-wedding-date">
+                          Event date
+                        </label>
+                        <input
+                          id="cp-wedding-date"
+                          type="date"
+                          min={todayISO}
+                          value={weddingEventDate}
+                          onChange={(e) => setWeddingEventDate(e.target.value)}
+                          className="w-full bg-background border border-border rounded px-3 py-2 text-sm"
+                          data-testid="input-change-wedding-date"
+                          aria-invalid={!!weddingDateError}
+                        />
+                        {weddingDateError && (
+                          <p className="text-[10px]" style={{ color: C.crimson }} data-testid="error-wedding-date">
+                            {weddingDateError}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                    {isActive && key === "intrapartum" && (
+                      <div className="mt-3 space-y-1">
+                        <label className="text-[10px] uppercase tracking-wide text-muted-foreground" htmlFor="cp-due-date">
+                          Estimated due date
+                        </label>
+                        <input
+                          id="cp-due-date"
+                          type="date"
+                          min={todayISO}
+                          value={dueDate}
+                          onChange={(e) => setDueDate(e.target.value)}
+                          className="w-full bg-background border border-border rounded px-3 py-2 text-sm"
+                          data-testid="input-change-due-date"
+                          aria-invalid={!!dueDateError}
+                        />
+                        {dueDateError && (
+                          <p className="text-[10px]" style={{ color: C.crimson }} data-testid="error-due-date">
+                            {dueDateError}
+                          </p>
+                        )}
+                        <p className="text-[10px] text-muted-foreground/70">
+                          Requires PAR-Q+ medical readiness on file.
+                        </p>
+                      </div>
+                    )}
+                    {isActive && key === "postpartum" && (
+                      <div className="mt-3 space-y-2">
+                        <div className="space-y-1">
+                          <label className="text-[10px] uppercase tracking-wide text-muted-foreground" htmlFor="cp-pp-date">
+                            Delivery date
+                          </label>
+                          <input
+                            id="cp-pp-date"
+                            type="date"
+                            max={todayISO}
+                            value={postpartumStartDate}
+                            onChange={(e) => setPostpartumStartDate(e.target.value)}
+                            className="w-full bg-background border border-border rounded px-3 py-2 text-sm"
+                            data-testid="input-change-postpartum-date"
+                            aria-invalid={!!postpartumDateError}
+                          />
+                          {postpartumDateError && (
+                            <p className="text-[10px]" style={{ color: C.crimson }} data-testid="error-postpartum-date">
+                              {postpartumDateError}
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="text-xs">Currently breastfeeding</span>
+                          <button
+                            type="button"
+                            onClick={() => setIsBreastfeeding((v) => !v)}
+                            className={`px-3 py-1 text-xs rounded border ${isBreastfeeding ? "bg-primary text-primary-foreground border-primary" : "bg-background border-border"}`}
+                            data-testid="button-change-breastfeeding"
+                            aria-pressed={isBreastfeeding}
+                          >{isBreastfeeding ? "Yes" : "No"}</button>
+                        </div>
+                        <p className="text-[10px] text-muted-foreground/70">
+                          Requires PAR-Q+ medical readiness on file.
+                        </p>
+                      </div>
+                    )}
+                    {isActive && key === "rehab" && (
+                      <p className="text-[10px] text-muted-foreground/70 mt-2">
+                        Requires the rehab clinical intake on file.
+                      </p>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {step === 2 && pickedDef && (
+          <div className="space-y-4 mt-4" data-testid="panel-confirm-pathway">
+            <div
+              style={{
+                background: C.ink2,
+                border: `1px solid ${C.seam}`,
+                borderLeft: `2px solid ${pickedDef.color}`,
+                padding: 14,
+              }}
+            >
+              <div className="flex items-center gap-2 mb-1">
+                <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ backgroundColor: pickedDef.color }} />
+                <span className="text-sm font-bold uppercase tracking-wide" data-testid="text-confirm-pathway-label">{pickedDef.label}</span>
+              </div>
+              <p className="text-xs text-muted-foreground">{pickedDef.description}</p>
+              {picked === "wedding" && weddingEventDate && (
+                <p className="text-[11px] mt-2" style={{ color: pickedDef.color }} data-testid="text-confirm-wedding-date">
+                  Event date: {weddingEventDate}
+                </p>
+              )}
+              {picked === "intrapartum" && dueDate && (
+                <p className="text-[11px] mt-2" style={{ color: pickedDef.color }} data-testid="text-confirm-due-date">
+                  Estimated due date: {dueDate}
+                </p>
+              )}
+              {picked === "postpartum" && postpartumStartDate && (
+                <p className="text-[11px] mt-2" style={{ color: pickedDef.color }} data-testid="text-confirm-postpartum-date">
+                  Delivery date: {postpartumStartDate}{isBreastfeeding ? " · Breastfeeding" : ""}
+                </p>
+              )}
+            </div>
+
+            <div
+              style={{
+                background: C.ink2,
+                border: `1px solid ${C.seam}`,
+                padding: 14,
+              }}
+              data-testid="panel-pathway-resets"
+            >
+              <VLabel>What resets</VLabel>
+              <ul className="mt-2 space-y-1.5">
+                {PATHWAY_RESETS.map((item) => (
+                  <li key={item} className="text-xs flex gap-2" style={{ color: C.t2 }}>
+                    <span style={{ color: C.amber }}>•</span>
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div
+              style={{
+                background: C.ink2,
+                border: `1px solid ${C.seam}`,
+                padding: 14,
+              }}
+              data-testid="panel-pathway-preserved"
+            >
+              <VLabel>What's preserved</VLabel>
+              <ul className="mt-2 space-y-1.5">
+                {PATHWAY_PRESERVED.map((item) => (
+                  <li key={item} className="text-xs flex gap-2" style={{ color: C.t2 }}>
+                    <span style={{ color: C.emerald }}>•</span>
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        )}
+
+        <SheetFooter className="mt-6">
+          {step === 1 ? (
+            <button
+              type="button"
+              disabled={!canProceedToConfirm}
+              onClick={() => setStep(2)}
+              data-testid="button-pathway-continue"
+              style={{
+                width: "100%", padding: "12px 16px",
+                background: canProceedToConfirm ? C.volt : C.seam,
+                color: canProceedToConfirm ? C.void : C.t4,
+                border: "none", cursor: canProceedToConfirm ? "pointer" : "not-allowed",
+                fontSize: 12, fontWeight: 700, letterSpacing: 0.8, textTransform: "uppercase",
+                fontFamily: "'DM Sans',sans-serif",
+              }}
+            >
+              Review change
+            </button>
+          ) : (
+            <div className="flex flex-col gap-2 w-full">
+              <button
+                type="button"
+                disabled={mutation.isPending || !picked}
+                onClick={() => {
+                  if (!picked) return;
+                  mutation.mutate({
+                    pathway: picked,
+                    weddingEventDate: weddingEventDate || undefined,
+                    dueDate: dueDate || undefined,
+                    postpartumStartDate: postpartumStartDate || undefined,
+                    isBreastfeeding: picked === "postpartum" ? isBreastfeeding : undefined,
+                  });
+                }}
+                data-testid="button-pathway-confirm"
+                style={{
+                  width: "100%", padding: "12px 16px",
+                  background: C.volt, color: C.void, border: "none",
+                  cursor: mutation.isPending ? "wait" : "pointer",
+                  fontSize: 12, fontWeight: 700, letterSpacing: 0.8, textTransform: "uppercase",
+                  fontFamily: "'DM Sans',sans-serif",
+                  opacity: mutation.isPending ? 0.7 : 1,
+                }}
+              >
+                {mutation.isPending ? "Switching..." : "Confirm pathway change"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setStep(1)}
+                disabled={mutation.isPending}
+                data-testid="button-pathway-back"
+                style={{
+                  width: "100%", padding: "10px 16px",
+                  background: "transparent", color: C.t3, border: `1px solid ${C.seam}`,
+                  cursor: "pointer",
+                  fontSize: 11, fontWeight: 600, letterSpacing: 0.6, textTransform: "uppercase",
+                  fontFamily: "'DM Sans',sans-serif",
+                }}
+              >
+                Back
+              </button>
+            </div>
+          )}
+        </SheetFooter>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
 function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; latestBody: any; bodyEntries: any[] }) {
   const [editOpen, setEditOpen] = useState(false);
+  // Task #356 — Change-pathway sheet state. Lives on GoalCard so it sits
+  // contextually next to the existing pathway badge users already look at.
+  const [pathwaySheetOpen, setPathwaySheetOpen] = useState(false);
+  const [pendingDraft, setPendingDraft] = useState<PendingPathwayChange | null>(null);
+
+  // If the user was sent to the clinical intake page mid-flow, resume the
+  // change-pathway sheet pre-filled with their selection on Profile mount.
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(PENDING_PATHWAY_STORAGE_KEY);
+      if (!raw) return;
+      const draft = JSON.parse(raw) as PendingPathwayChange;
+      if (draft && draft.pathway) {
+        setPendingDraft(draft);
+        setPathwaySheetOpen(true);
+      }
+    } catch {
+      sessionStorage.removeItem(PENDING_PATHWAY_STORAGE_KEY);
+    }
+  }, []);
+
   const { toast } = useToast();
 
   const currentWeightLb = latestBody?.weight || profile.currentWeightLb || 175;
@@ -1522,6 +2056,28 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
                 }}
               >{PATHWAYS[profile.pathway].label}</span>
             )}
+            {/* Task #356 — Discoverable entry-point sitting next to the
+                pathway badge users already orient on. Opens the change-
+                pathway sheet (see ChangePathwaySheet above). */}
+            <button
+              type="button"
+              onClick={() => { setPendingDraft(null); setPathwaySheetOpen(true); }}
+              data-testid="button-change-pathway"
+              style={{
+                background: "transparent",
+                border: `1px solid ${C.seam}`,
+                color: C.t3,
+                padding: "3px 8px",
+                fontSize: 9,
+                fontWeight: 700,
+                letterSpacing: 1.2,
+                textTransform: "uppercase",
+                fontFamily: "'DM Sans',sans-serif",
+                cursor: "pointer",
+              }}
+            >
+              Change
+            </button>
             <span
               data-testid="badge-goal-type"
               style={{
@@ -1749,6 +2305,15 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
           </SheetFooter>
         </SheetContent>
       </Sheet>
+
+      {/* Task #356 — Change-pathway sheet, mounted alongside the existing
+          edit-goal sheet so it shares the same contextual surface. */}
+      <ChangePathwaySheet
+        open={pathwaySheetOpen}
+        onOpenChange={setPathwaySheetOpen}
+        currentPathway={profile.pathway ?? null}
+        initialDraft={pendingDraft}
+      />
     </>
   );
 }

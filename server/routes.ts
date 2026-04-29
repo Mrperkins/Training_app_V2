@@ -5616,6 +5616,245 @@ export async function registerRoutes(
     res.json(profile);
   });
 
+  // Task #356 — User-initiated pathway change.
+  //
+  // Distinct from POST /api/profile so the side-effects (re-evaluate active
+  // program, invalidate nutrition timers, reset pathway-specific anchors,
+  // write a sub_program_transitions audit row) only fire on a deliberate
+  // pathway switch and never on an unrelated profile edit.
+  //
+  // Coach-managed clinical sub-fields (aclProtocol, rehabPathway, draPhase)
+  // are NOT touched here — they remain protected via the same coach-only
+  // contract enforced on POST /api/profile.
+  //
+  // Clinical pathways gate on a fresh intake assessment:
+  //   • rehab        → requires a `rehab_intake` assessment (status=complete
+  //                    OR cleared via /api/rehab-program/generate).
+  //   • intrapartum
+  //     postpartum   → require a `parq_plus` assessment with no
+  //                    unacknowledged disqualifier.
+  // When the gate fails the route returns 409 with code "INTAKE_REQUIRED"
+  // and an `intakeRoute` the client navigates the user to. The user comes
+  // back, re-submits, and the change commits.
+  app.post("/api/profile/change-pathway", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const bodySchema = z.object({
+        pathway: z.enum(PATHWAY_KEYS as [PathwayKey, ...PathwayKey[]]),
+        weddingEventDate: z.string().min(1).optional().nullable(),
+        postpartumStartDate: z.string().min(1).optional().nullable(),
+        isBreastfeeding: z.boolean().optional().nullable(),
+        dueDate: z.string().min(1).optional().nullable(),
+        reason: z.string().max(500).optional(),
+      });
+      const parsed = bodySchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ message: parsed.error.message });
+      }
+      const { pathway: nextPathway } = parsed.data;
+      const existingProfile = await storage.getUserProfile(userId);
+      if (!existingProfile) {
+        return res.status(404).json({ message: "Profile not found" });
+      }
+      const fromPathway = existingProfile.pathway as PathwayKey | null;
+      if (fromPathway === nextPathway) {
+        return res.status(400).json({ message: "Already on this pathway" });
+      }
+
+      // ── Pathway-specific anchor validation ────────────────────────────
+      // Temporal semantics differ by pathway: wedding/intrapartum anchor on a
+      // *future* event we're peaking toward; postpartum anchors on a *past*
+      // delivery we're recovering from. Server-side enforcement is the source
+      // of truth so a direct API call can't bypass the UI's date-picker hint.
+      const { parseEventDate } = await import("@shared/wedding-prep");
+      const todayMidnight = new Date();
+      todayMidnight.setHours(0, 0, 0, 0);
+      if (nextPathway === "wedding") {
+        const dt = parseEventDate(parsed.data.weddingEventDate ?? null);
+        if (!dt) {
+          return res.status(400).json({
+            message: "Wedding pathway requires a valid event date (YYYY-MM-DD).",
+            code: "ANCHOR_REQUIRED",
+            field: "weddingEventDate",
+          });
+        }
+        if (dt.getTime() < todayMidnight.getTime()) {
+          return res.status(400).json({
+            message: "Wedding event date must be today or in the future.",
+            code: "ANCHOR_INVALID",
+            field: "weddingEventDate",
+          });
+        }
+      }
+      if (nextPathway === "intrapartum") {
+        const dt = parseEventDate(parsed.data.dueDate ?? null);
+        if (!dt) {
+          return res.status(400).json({
+            message: "Intrapartum pathway requires a valid estimated due date (YYYY-MM-DD).",
+            code: "ANCHOR_REQUIRED",
+            field: "dueDate",
+          });
+        }
+        if (dt.getTime() < todayMidnight.getTime()) {
+          return res.status(400).json({
+            message: "Estimated due date must be today or in the future.",
+            code: "ANCHOR_INVALID",
+            field: "dueDate",
+          });
+        }
+      }
+      if (nextPathway === "postpartum") {
+        const dt = parseEventDate(parsed.data.postpartumStartDate ?? null);
+        if (!dt) {
+          return res.status(400).json({
+            message: "Postpartum pathway requires a valid delivery date (YYYY-MM-DD).",
+            code: "ANCHOR_REQUIRED",
+            field: "postpartumStartDate",
+          });
+        }
+        if (dt.getTime() > todayMidnight.getTime()) {
+          return res.status(400).json({
+            message: "Delivery date can't be in the future.",
+            code: "ANCHOR_INVALID",
+            field: "postpartumStartDate",
+          });
+        }
+      }
+
+      // ── Clinical intake gate ─────────────────────────────────────────
+      // Rehab → requires a rehab_intake row that the user produced via
+      // /api/rehab-program/generate (which writes the assessment).
+      // Intrapartum / postpartum → require a parq_plus row (any status that
+      // isn't an unacknowledged disqualifier).
+      if (nextPathway === "rehab") {
+        const rehabIntake = await storage.getClinicalAssessment(userId, "rehab_intake");
+        const cleared = rehabIntake && (rehabIntake.status === "complete"
+          || rehabIntake.acknowledgedByCoach === true);
+        if (!cleared) {
+          return res.status(409).json({
+            message: "Rehab pathway requires the clinical intake before it can be activated.",
+            code: "INTAKE_REQUIRED",
+            intakeRoute: "/rehab-intake",
+            assessmentType: "rehab_intake",
+          });
+        }
+      }
+      if (nextPathway === "intrapartum" || nextPathway === "postpartum") {
+        const parq = await storage.getClinicalAssessment(userId, "parq_plus");
+        const blocked = parq?.hasDisqualifier === true && parq?.acknowledgedByCoach !== true;
+        if (!parq || blocked) {
+          return res.status(409).json({
+            message: parq
+              ? "PAR-Q+ flags must be cleared by your coach before this pathway can be activated."
+              : "This pathway requires the PAR-Q+ medical readiness screen first.",
+            code: "INTAKE_REQUIRED",
+            intakeRoute: "/assessments?type=parq_plus",
+            assessmentType: "parq_plus",
+          });
+        }
+      }
+
+      // ── Snapshot the active sub-program key BEFORE the reset so we can
+      // record it as `from_key` in the audit row.
+      const { userPrograms: userProgramsTbl, subProgramTransitions: transitionsTbl } =
+        await import("@shared/schema");
+      const [activeProgram] = await db
+        .select()
+        .from(userProgramsTbl)
+        .where(and(eq(userProgramsTbl.userId, userId), eq(userProgramsTbl.isActive, true)))
+        .limit(1);
+      const previousSubProgramKey = activeProgram?.activeSubProgramKey ?? null;
+
+      // ── Build the persisted profile patch ────────────────────────────
+      // Reset every pathway-specific anchor unconditionally, then re-set
+      // only the one matching the new pathway. Clear the recommended
+      // program + Fat-Loss recalibration anchors so nutrition targets are
+      // re-derived from the new pathway on the next /api/nutrition/targets
+      // request. Clear the deload window so a stale forced-deload from the
+      // old pathway doesn't bleed into the new one.
+      const { id: _idIgnored, createdAt: _caIgnored, updatedAt: _uaIgnored, ...rest } =
+        existingProfile as unknown as { id?: number; createdAt?: unknown; updatedAt?: unknown };
+      const patch: Parameters<typeof storage.upsertUserProfile>[0] = {
+        ...(rest as Parameters<typeof storage.upsertUserProfile>[0]),
+        userId,
+        pathway: nextPathway,
+        weddingEventDate: nextPathway === "wedding"
+          ? (parsed.data.weddingEventDate ?? null)
+          : null,
+        postpartumStartDate: nextPathway === "postpartum"
+          ? (parsed.data.postpartumStartDate ?? null)
+          : null,
+        isBreastfeeding: nextPathway === "postpartum"
+          ? (parsed.data.isBreastfeeding ?? existingProfile.isBreastfeeding ?? null)
+          : null,
+        dueDate: nextPathway === "intrapartum"
+          ? (parsed.data.dueDate ?? null)
+          : null,
+        recommendedProgramId: null,
+        fatLossDeficitKcal: null,
+        fatLossTargetWeightLb: null,
+        fatLossTargetSetAt: null,
+        forcedDeloadUntil: null,
+      };
+      await storage.upsertUserProfile(patch);
+
+      // ── Reset the active sub-program so evaluateUser re-seeds it from
+      // the new pathway's initial key. Clear the wedding peak-week / rehab
+      // phase trigger metadata at the same time so the dashboard shows the
+      // new graph's seed event rather than a stale trigger.
+      if (activeProgram) {
+        await db
+          .update(userProgramsTbl)
+          .set({
+            activeSubProgramKey: null,
+            subProgramStartedAt: null,
+            subProgramTrigger: null,
+          })
+          .where(eq(userProgramsTbl.id, activeProgram.id));
+      }
+
+      // ── Audit row: record the user-initiated change BEFORE the engine
+      // re-evaluates so the coach feed shows the user's intent first, then
+      // the engine's seed row second. to_key is the new graph's initial
+      // key so the audit row points at where the user is *now* heading.
+      const { getPathwayGraph } = await import("./state-machine/registry");
+      const newGraph = getPathwayGraph(nextPathway);
+      await db.insert(transitionsTbl).values({
+        userId,
+        userProgramId: activeProgram?.id ?? null,
+        fromKey: previousSubProgramKey,
+        toKey: newGraph.initialKey,
+        trigger: "user_pathway_change",
+        reason: parsed.data.reason ?? "user-initiated pathway change",
+        applied: true,
+      });
+
+      // ── Re-evaluate so the engine seeds the new pathway's initial sub-
+      // program (writes its own seed row + updates user_programs). Best-
+      // effort — the audit row above is the source of truth for the
+      // pathway change itself, so an engine error doesn't undo the switch.
+      try {
+        const { evaluateUser } = await import("./state-machine/engine");
+        await evaluateUser(userId);
+      } catch (engineErr: unknown) {
+        console.warn(
+          "[change-pathway] state-machine evaluate failed:",
+          (engineErr as Error)?.message,
+        );
+      }
+
+      const updated = await storage.getUserProfile(userId);
+      res.json({
+        profile: updated,
+        fromPathway,
+        toPathway: nextPathway,
+      });
+    } catch (e: any) {
+      console.error("[change-pathway] failed:", e);
+      res.status(500).json({ message: e?.message || "Failed to change pathway" });
+    }
+  });
+
   app.post("/api/profile/calculate-macros", isAuthenticated, async (req, res) => {
     const schema = z.object({
       sex: z.enum(["male", "female"]),
