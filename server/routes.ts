@@ -1167,22 +1167,14 @@ export async function registerRoutes(
     throw e;
   }
 
-  // Task #357 — pause-and-resume support. `started_at` is the authoritative
-  // session start timestamp surfaced to the athlete UI so the elapsed timer
-  // survives navigation; `is_finished` flips true when the athlete taps
-  // Finish/End early. Existing rows pre-dating this migration get
-  // `started_at = completed_at` (their best available proxy) and
-  // `is_finished = TRUE` (they were created under the old "always finished
-  // on insert" semantics, so they must not surface in the in-progress
-  // resume endpoint).
-  //
-  // CAREFUL: `ADD COLUMN ... DEFAULT FALSE` populates existing rows with
-  // FALSE — not NULL — so a "WHERE is_finished IS NULL" guard would miss
-  // the historical backfill entirely on a freshly migrated database, and
-  // every old completed workout would surface as resumable. Backfill key:
-  // any row with a `completed_at` was a finished session under the old
-  // schema and must be flipped to TRUE. Truly in-progress rows created
-  // post-migration have NULL completed_at and are correctly left alone.
+  // Pause-and-resume columns. `started_at` is the authoritative session
+  // start surfaced to the UI; `is_finished` flips true on Finish/End
+  // early. NOTE: `completed_at` defaults to NOW() at row creation, so we
+  // CANNOT use its presence to mark rows finished (that would close
+  // active sessions on every restart). Instead we backfill is_finished
+  // only on rows that have a duration recorded (set exclusively by the
+  // finish flow), which reliably identifies pre-feature finished logs
+  // without ever touching in-progress ones.
   try {
     await db.execute(sql`
       ALTER TABLE workout_logs
@@ -1198,7 +1190,7 @@ export async function registerRoutes(
     await db.execute(sql`
       UPDATE workout_logs
         SET is_finished = TRUE
-        WHERE completed_at IS NOT NULL AND is_finished IS DISTINCT FROM TRUE
+        WHERE duration IS NOT NULL AND is_finished IS DISTINCT FROM TRUE
     `);
     console.log("[migration] workout_logs.started_at + is_finished + current_exercise_index ensured");
   } catch (e: unknown) {

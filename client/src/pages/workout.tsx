@@ -1092,8 +1092,20 @@ export default function Workout() {
     // every exercise has its template arrays before we overlay
     // server-saved values onto matching (peId, setNumber) slots.
     if (Object.keys(sets).length === 0 && sorted.length > 0) return;
-    if (!existingSetLogsForResume || existingSetLogsForResume.length === 0) {
-      // Mark hydrated so we don't keep waiting on an empty in-progress log.
+    const noSetsYet = !existingSetLogsForResume || existingSetLogsForResume.length === 0;
+    if (noSetsYet) {
+      // Even with zero saved sets, apply persisted currentExerciseIndex so
+      // resume lands on the exercise the athlete was on, and enable the
+      // index PATCH effect for this log id.
+      if (exerciseIndexHydratedRef.current !== workoutLogId) {
+        const persisted = inProgressLog?.id === workoutLogId
+          ? inProgressLog?.currentExerciseIndex
+          : null;
+        if (typeof persisted === "number" && persisted >= 0 && persisted < sorted.length) {
+          setCurrentExerciseIndex(persisted);
+        }
+        exerciseIndexHydratedRef.current = workoutLogId;
+      }
       setsHydratedRef.current = workoutLogId;
       return;
     }
