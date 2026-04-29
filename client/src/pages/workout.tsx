@@ -1,5 +1,6 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -2272,8 +2273,13 @@ export default function Workout() {
             />
           )}
 
-          {/* Spacer: keeps content above the fixed "Ask VOLT anything" pill */}
-          <div style={{ height: 80 }} aria-hidden="true" />
+          {/* Spacer: keeps the last content row from being covered by the fixed
+              "Ask VOLT anything" pill. Sized to actual pill height (~56px) plus
+              the iOS home-indicator safe area, so it adapts to the device. */}
+          <div
+            style={{ height: "calc(56px + env(safe-area-inset-bottom, 0px))" }}
+            aria-hidden="true"
+          />
 
           {allDone && sorted.length > 0 && (
             <>
@@ -2962,13 +2968,18 @@ function WorkoutChatBar({
   };
 
   if (!open) {
-    return (
+    // Render the floating pill into document.body so its `position: fixed`
+    // anchors to the viewport regardless of any ancestor that might create
+    // a new containing block (transforms, filters, contain, etc.).
+    return createPortal(
       <button
         onClick={() => onOpenChange(true)}
         className="fixed inset-x-0 mx-auto z-50 hover-elevate active-elevate-2 text-left"
         style={{
-          // Float above the iOS home indicator: bottom-4 baseline + safe-area inset.
-          bottom: "calc(1rem + env(safe-area-inset-bottom, 0px))",
+          // Sit just above the iOS home indicator with a small 6px breathing
+          // gap. Keeping the offset tight (instead of an extra 1rem) removes
+          // the dead band that previously made the pill look "floating high".
+          bottom: "calc(env(safe-area-inset-bottom, 0px) + 6px)",
           width: "calc(100% - 2rem)", maxWidth: "28rem",
           background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.volt}`,
           padding: "10px 14px", display: "flex", alignItems: "center", gap: 12,
@@ -2986,11 +2997,12 @@ function WorkoutChatBar({
           <p style={{ color: C.t4, fontSize: 10 }}>Swaps · form cues · pacing · questions</p>
         </div>
         <Ic n="chevD" sz={14} col={C.t4} sx={{ transform: "rotate(180deg)" }} />
-      </button>
+      </button>,
+      document.body,
     );
   }
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-x-0 bottom-0 z-50 mx-auto max-w-lg border-t border-border bg-background/95 backdrop-blur-xl shadow-2xl flex flex-col"
       style={{ height: "min(380px, 65vh)" }}
@@ -3121,7 +3133,8 @@ function WorkoutChatBar({
           <Ic n="arrow" sz={16} />
         </Button>
       </form>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

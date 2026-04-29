@@ -753,7 +753,12 @@ function DevRoleSwitcher() {
   return (
     <div
       data-testid="role-switcher"
-      className="fixed bottom-24 right-3 z-[9999] flex items-center gap-0 rounded-full border border-white/20 bg-black/80 shadow-lg backdrop-blur overflow-hidden"
+      className="fixed right-3 z-[9999] flex items-center gap-0 rounded-full border border-white/20 bg-black/80 shadow-lg backdrop-blur overflow-hidden"
+      style={{
+        // Sit above the workout chat pill (~56px tall) plus the iOS safe-area
+        // and a small gap, so the dev switcher never visually clashes with it.
+        bottom: "calc(env(safe-area-inset-bottom, 0px) + 72px)",
+      }}
     >
       <button
         onClick={() => navigate("/landing")}
