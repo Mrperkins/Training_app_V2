@@ -147,6 +147,7 @@ export const workoutLogs = pgTable("workout_logs", {
   // creation NOW()) for backward compat with existing analytics.
   startedAt: timestamp("started_at").defaultNow(),
   isFinished: boolean("is_finished").default(false),
+  currentExerciseIndex: integer("current_exercise_index").default(0),
 });
 
 export const setLogs = pgTable("set_logs", {

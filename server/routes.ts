@@ -106,6 +106,9 @@ const updateWorkoutLogSchema = z.object({
   // Task #357 — flipped to true when the athlete taps Finish (or End early)
   // so the in-progress endpoint stops surfacing the log.
   isFinished: z.boolean().optional(),
+  // Task #357 — persisted active-exercise pointer so resume lands on the
+  // exact exercise the athlete was viewing, not one inferred from set counts.
+  currentExerciseIndex: z.number().int().min(0).max(200).optional(),
 });
 
 const videoCoachLastAnalyzeAt = new Map<string, number>();
@@ -1184,7 +1187,8 @@ export async function registerRoutes(
     await db.execute(sql`
       ALTER TABLE workout_logs
         ADD COLUMN IF NOT EXISTS started_at TIMESTAMP DEFAULT now(),
-        ADD COLUMN IF NOT EXISTS is_finished BOOLEAN DEFAULT FALSE
+        ADD COLUMN IF NOT EXISTS is_finished BOOLEAN DEFAULT FALSE,
+        ADD COLUMN IF NOT EXISTS current_exercise_index INTEGER DEFAULT 0
     `);
     await db.execute(sql`
       UPDATE workout_logs
@@ -1196,7 +1200,7 @@ export async function registerRoutes(
         SET is_finished = TRUE
         WHERE completed_at IS NOT NULL AND is_finished IS DISTINCT FROM TRUE
     `);
-    console.log("[migration] workout_logs.started_at + is_finished ensured");
+    console.log("[migration] workout_logs.started_at + is_finished + current_exercise_index ensured");
   } catch (e: unknown) {
     console.error("[migration] workout_logs.startedAt/isFinished FAILED:", e instanceof Error ? e.message : e);
     throw e;
@@ -1833,6 +1837,17 @@ export async function registerRoutes(
     // attempted it. Closes the gap where `forced_rest_until` was set but
     // never consulted by the workout-execution path.
     if (!(await assertNotInForcedRest(ownerId, res))) return;
+    // Task #357 — single-open-workout invariant. Refuse to create a second
+    // unfinished log when one already exists for this owner. Returns 409
+    // with the existing log so the client can prompt the user to either
+    // resume it or discard (PATCH isFinished=true) and retry.
+    const existingOpen = await storage.getInProgressWorkoutLog(ownerId);
+    if (existingOpen) {
+      return res.status(409).json({
+        message: "An unfinished workout already exists for this user",
+        existingLog: existingOpen,
+      });
+    }
     // Stamp the persisted log with the resolved owner so storage never
     // sees the (now-validated-equal) body userId as the source of truth.
     const created = await storage.createWorkoutLog({ ...parsed.data, userId: ownerId });

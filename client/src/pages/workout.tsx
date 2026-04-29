@@ -1,6 +1,7 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
+import confetti from "canvas-confetti";
 import {
   CHAT_PILL_OFFSET_BOTTOM_CSS,
   CHAT_PILL_CLEARANCE_CSS,
@@ -83,52 +84,27 @@ function playTimerSound() {
 // quiet emerald check is shown by the summary hero instead) so vestibular-
 // sensitive users do not get a moving cascade dropped on them.
 function ConfettiEffect() {
-  const reduceMotion = typeof window !== "undefined"
-    && typeof window.matchMedia === "function"
-    && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (reduceMotion) return null;
+  useEffect(() => {
+    const reduceMotion = typeof window !== "undefined"
+      && typeof window.matchMedia === "function"
+      && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduceMotion) return;
 
-  const colors = ["#ff6b6b", "#feca57", "#48dbfb", "#ff9ff3", "#54a0ff", "#5f27cd", "#01a3a4", "#f368e0", "#caff00", "#00d2d3"];
-  const particles = Array.from({ length: 110 }, (_, i) => ({
-    id: i,
-    left: Math.random() * 100,
-    color: colors[Math.floor(Math.random() * colors.length)],
-    delay: Math.random() * 2.2,
-    size: Math.random() * 7 + 4,
-    drift: (Math.random() - 0.5) * 120,
-    duration: 2.6 + Math.random() * 1.8,
-  }));
+    let cancelled = false;
+    const colors = ["#ff6b6b", "#feca57", "#48dbfb", "#ff9ff3", "#54a0ff", "#5f27cd", "#caff00"];
+    const end = Date.now() + 1500;
+    const tick = () => {
+      if (cancelled) return;
+      confetti({ particleCount: 6, angle: 60, spread: 55, origin: { x: 0, y: 0.7 }, colors });
+      confetti({ particleCount: 6, angle: 120, spread: 55, origin: { x: 1, y: 0.7 }, colors });
+      if (Date.now() < end) requestAnimationFrame(tick);
+    };
+    confetti({ particleCount: 120, spread: 90, origin: { x: 0.5, y: 0.6 }, colors });
+    tick();
+    return () => { cancelled = true; };
+  }, []);
 
-  return (
-    <div
-      className="fixed inset-0 pointer-events-none overflow-hidden"
-      style={{ zIndex: 9999 }}
-      data-testid="confetti-effect"
-    >
-      <style>{`
-        @keyframes confetti-fall-357 {
-          0% { transform: translateY(-12px) translateX(0) rotate(0deg); opacity: 1; }
-          100% { transform: translateY(105vh) translateX(var(--drift)) rotate(900deg); opacity: 0; }
-        }
-      `}</style>
-      {particles.map(p => (
-        <div
-          key={p.id}
-          style={{
-            position: "absolute",
-            left: `${p.left}%`,
-            top: "-12px",
-            width: `${p.size}px`,
-            height: `${p.size}px`,
-            backgroundColor: p.color,
-            borderRadius: p.size > 7 ? "50%" : "2px",
-            animation: `confetti-fall-357 ${p.duration}s ease-in ${p.delay}s forwards`,
-            ["--drift" as any]: `${p.drift}px`,
-          }}
-        />
-      ))}
-    </div>
-  );
+  return <div className="sr-only" aria-hidden="true" data-testid="confetti-effect" />;
 }
 
 function ExerciseSwapDialog({
@@ -629,6 +605,11 @@ export default function Workout() {
   // set logs ONCE per resumed log. Without this, every refetch (e.g. after
   // saveSetMutation resolves) would clobber in-progress local edits.
   const setsHydratedRef = useRef<number | null>(null);
+  // Task #357 — resume/discard conflict prompt. Set when an unfinished log
+  // exists for a DIFFERENT programWorkoutId than today's; the user must
+  // explicitly choose before any new log is created.
+  const [resumeConflict, setResumeConflict] = useState<WorkoutLog | null>(null);
+  const exerciseIndexHydratedRef = useRef<number | null>(null);
   const [showRestTimer, setShowRestTimer] = useState(false);
   const [restDuration, setRestDuration] = useState(120);
   const [exerciseNotes, setExerciseNotes] = useState<Record<number, string>>({});
@@ -669,6 +650,15 @@ export default function Workout() {
     }, 1000);
     return () => clearInterval(interval);
   }, [startTime]);
+
+  // Task #357 — persist currentExerciseIndex to the server so resume lands
+  // on the exact exercise (not one inferred from set counts). Fire-and-forget.
+  useEffect(() => {
+    if (!workoutLogId) return;
+    if (exerciseIndexHydratedRef.current !== workoutLogId) return;
+    apiRequest("PATCH", `/api/workout-logs/${workoutLogId}`, { currentExerciseIndex })
+      .catch(() => { /* non-blocking */ });
+  }, [workoutLogId, currentExerciseIndex]);
 
   const prevExerciseIndexRef = useRef(currentExerciseIndex);
   useEffect(() => {
@@ -998,6 +988,54 @@ export default function Workout() {
         }
       }
     },
+    onError: async (err: any) => {
+      // Defense-in-depth for the 409 single-open-workout invariant. If the
+      // server rejects because an unfinished log already exists, surface
+      // the resume/discard prompt instead of silently failing.
+      const status = err?.status ?? err?.response?.status;
+      const existing = err?.data?.existingLog ?? err?.response?.data?.existingLog;
+      if (status === 409 && existing) {
+        workoutLogResolvedRef.current = false;
+        setResumeConflict(existing);
+      }
+    },
+  });
+
+  // Task #357 — resume the conflicting in-progress workout (navigate to
+  // its programWorkoutId so the rest of the page hydrates against the
+  // matching template).
+  const handleResumeConflict = () => {
+    if (!resumeConflict) return;
+    const log = resumeConflict;
+    setResumeConflict(null);
+    workoutLogResolvedRef.current = true;
+    setWorkoutLogId(log.id);
+    if (log.startedAt && !startTimeRebasedRef.current) {
+      const t = new Date(log.startedAt).getTime();
+      if (Number.isFinite(t)) {
+        setStartTime(t);
+        startTimeRebasedRef.current = true;
+      }
+    }
+    queryClient.invalidateQueries({ queryKey: ["/api/workout-logs/in-progress"] });
+    toast({ title: "Workout resumed", description: "Picked up where you left off." });
+  };
+
+  // Task #357 — discard the conflicting in-progress workout by marking it
+  // finished, then unblock the auto-create effect for today's workout.
+  const discardConflictMutation = useMutation({
+    mutationFn: async () => {
+      if (!resumeConflict) return;
+      await apiRequest("PATCH", `/api/workout-logs/${resumeConflict.id}`, { isFinished: true });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/workout-logs/in-progress"] });
+      setResumeConflict(null);
+      toast({ title: "Previous workout discarded", description: "Starting today's session." });
+    },
+    onError: () => {
+      toast({ title: "Could not discard", description: "Please try again.", variant: "destructive" });
+    },
   });
 
   // Task #357 — Pause-and-resume gate. Look up any unfinished workout log
@@ -1014,10 +1052,9 @@ export default function Workout() {
     if (workoutLogResolvedRef.current) return;
     if (!inProgressFetched) return;
     if (!todayWorkout) return;
-    if (inProgressLog && inProgressLog.programWorkoutId === todayWorkout.id) {
-      // Resume: adopt the existing log id and rebase the timer to the
-      // server-recorded start. Set logs and warmup/cooldown checklist
-      // hydrate via their own existing queries downstream.
+    if (!inProgressLog) return;
+    if (inProgressLog.programWorkoutId === todayWorkout.id) {
+      // Same workout — silent resume.
       workoutLogResolvedRef.current = true;
       setWorkoutLogId(inProgressLog.id);
       if (inProgressLog.startedAt && !startTimeRebasedRef.current) {
@@ -1028,6 +1065,12 @@ export default function Workout() {
         }
       }
       toast({ title: "Workout resumed", description: "Picked up where you left off." });
+    } else {
+      // Different workout — block auto-create and prompt the user to
+      // explicitly resume the existing session or discard it. The
+      // single-open-workout invariant is also enforced server-side
+      // (POST /api/workout-logs returns 409 if one already exists).
+      setResumeConflict(inProgressLog);
     }
   }, [inProgressFetched, inProgressLog, todayWorkout, toast]);
 
@@ -1095,20 +1138,29 @@ export default function Workout() {
       }
       return next;
     });
-    // Resume to the first exercise with any incomplete set so the
-    // athlete lands on the right spot, not always exercise 1. We use
-    // the just-hydrated slice (existingSetLogsForResume) to compute
-    // per-pe completion counts; an exercise is "done" when its
-    // completed-set count meets or exceeds the template count.
-    const completedByPe = new Map<number, number>();
-    for (const sl of existingSetLogsForResume) {
-      if (!sl.programExerciseId || !sl.completed) continue;
-      completedByPe.set(sl.programExerciseId, (completedByPe.get(sl.programExerciseId) ?? 0) + 1);
+    // Resume the exact exercise the athlete was on. Prefer the
+    // server-persisted `currentExerciseIndex` (authoritative — set
+    // every time the athlete navigates), fall back to the first
+    // exercise with any incomplete set.
+    if (exerciseIndexHydratedRef.current !== workoutLogId) {
+      const persisted = inProgressLog?.id === workoutLogId
+        ? inProgressLog?.currentExerciseIndex
+        : null;
+      if (typeof persisted === "number" && persisted >= 0 && persisted < sorted.length) {
+        setCurrentExerciseIndex(persisted);
+      } else {
+        const completedByPe = new Map<number, number>();
+        for (const sl of existingSetLogsForResume) {
+          if (!sl.programExerciseId || !sl.completed) continue;
+          completedByPe.set(sl.programExerciseId, (completedByPe.get(sl.programExerciseId) ?? 0) + 1);
+        }
+        const resumeIdx = sorted.findIndex(pe => (completedByPe.get(pe.id) ?? 0) < (pe.sets ?? 0));
+        if (resumeIdx >= 0) setCurrentExerciseIndex(resumeIdx);
+      }
+      exerciseIndexHydratedRef.current = workoutLogId;
     }
-    const resumeIdx = sorted.findIndex(pe => (completedByPe.get(pe.id) ?? 0) < (pe.sets ?? 0));
-    if (resumeIdx >= 0) setCurrentExerciseIndex(resumeIdx);
     setsHydratedRef.current = workoutLogId;
-  }, [workoutLogId, existingSetLogsForResume, sets, sorted]);
+  }, [workoutLogId, existingSetLogsForResume, sets, sorted, inProgressLog]);
 
   // Per-kind serialized PATCH queue. Without serialization, two rapid
   // toggles can land out-of-order on the server (last-arrival wins instead
@@ -1261,11 +1313,14 @@ export default function Workout() {
       activeProgram && todayWorkout && !workoutLogId && checkInFetched && !loadingCheckIn
       && feedbackAdaptationFetched && inProgressFetched && !workoutLogResolvedRef.current
       && !createWorkoutLogMutation.isPending
+      // Do not auto-create while the conflict prompt is open — the user
+      // must explicitly resume the existing session or discard it.
+      && !resumeConflict
     ) {
       workoutLogResolvedRef.current = true;
       createWorkoutLogMutation.mutate();
     }
-  }, [activeProgram, todayWorkout, checkInFetched, loadingCheckIn, feedbackAdaptationFetched, inProgressFetched, workoutLogId]);
+  }, [activeProgram, todayWorkout, checkInFetched, loadingCheckIn, feedbackAdaptationFetched, inProgressFetched, workoutLogId, resumeConflict]);
 
   const handleSetUpdate = (peId: number, setIndex: number, field: keyof SetEntry, value: string | boolean) => {
     setSets(prev => {
@@ -1787,6 +1842,62 @@ export default function Workout() {
             Review →
           </span>
         </button>
+      )}
+
+      {resumeConflict && (
+        <div
+          className="fixed inset-0 z-[200] flex items-center justify-center"
+          style={{ background: "rgba(0,0,0,0.75)", backdropFilter: "blur(4px)" }}
+          data-testid="overlay-resume-conflict"
+        >
+          <div
+            style={{
+              width: "min(90vw, 380px)", background: C.ink2,
+              border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.amber}`,
+              padding: 24, display: "flex", flexDirection: "column", gap: 16,
+            }}
+            data-testid="dialog-resume-conflict"
+          >
+            <div>
+              <p style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 20, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", color: C.t1 }}>
+                Unfinished workout
+              </p>
+              <p style={{ color: C.t4, fontSize: 12, marginTop: 6, lineHeight: 1.5 }}>
+                You have a workout in progress that's different from today's session. Resume it, or discard it to start today's session fresh.
+              </p>
+            </div>
+            <div className="flex flex-col gap-2">
+              <button
+                onClick={handleResumeConflict}
+                data-testid="button-resume-conflict"
+                style={{
+                  padding: "10px 16px", background: C.emerald, color: "#000",
+                  border: "none", cursor: "pointer",
+                  fontSize: 12, fontWeight: 700, letterSpacing: 0.8,
+                  textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+                }}
+              >
+                Resume previous workout
+              </button>
+              <button
+                onClick={() => discardConflictMutation.mutate()}
+                disabled={discardConflictMutation.isPending}
+                data-testid="button-discard-conflict"
+                style={{
+                  padding: "10px 16px",
+                  background: "transparent", color: C.t2,
+                  border: `1px solid ${C.seam}`,
+                  cursor: discardConflictMutation.isPending ? "wait" : "pointer",
+                  fontSize: 12, fontWeight: 700, letterSpacing: 0.8,
+                  textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+                  opacity: discardConflictMutation.isPending ? 0.6 : 1,
+                }}
+              >
+                {discardConflictMutation.isPending ? "Discarding..." : "Discard and start today's"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {showEndEarlyDialog && (
