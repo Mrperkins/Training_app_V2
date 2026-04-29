@@ -1495,7 +1495,12 @@ export default function Workout() {
   }
 
   return (
-    <div className="max-w-lg mx-auto min-h-screen flex flex-col bg-background">
+    // No `min-h-screen` here on purpose: when the day's workout content is
+    // short, forcing the container to fill the viewport produced a large
+    // empty band beneath the content. The page bg-background still fills the
+    // viewport via the body, and the floating chat pill is portaled to body
+    // so it stays anchored at the safe-area floor regardless of this height.
+    <div className="max-w-lg mx-auto flex flex-col bg-background">
       {showConfetti && <ConfettiEffect />}
 
       {showMedicalBanner && (
