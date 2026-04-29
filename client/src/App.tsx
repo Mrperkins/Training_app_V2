@@ -1,5 +1,6 @@
 import { Switch, Route, useLocation, Link } from "wouter";
 import { queryClient } from "./lib/queryClient";
+import { ABOVE_CHAT_PILL_BOTTOM_CSS } from "@/lib/workout-chat-geometry";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -755,9 +756,10 @@ function DevRoleSwitcher() {
       data-testid="role-switcher"
       className="fixed right-3 z-[9999] flex items-center gap-0 rounded-full border border-white/20 bg-black/80 shadow-lg backdrop-blur overflow-hidden"
       style={{
-        // Sit above the workout chat pill (~56px tall) plus the iOS safe-area
-        // and a small gap, so the dev switcher never visually clashes with it.
-        bottom: "calc(env(safe-area-inset-bottom, 0px) + 72px)",
+        // Sit above the workout chat pill, derived from the shared chat-pill
+        // geometry so this dev switcher cannot drift out of sync if the pill
+        // height ever changes.
+        bottom: ABOVE_CHAT_PILL_BOTTOM_CSS,
       }}
     >
       <button

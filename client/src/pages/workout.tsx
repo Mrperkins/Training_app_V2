@@ -1,6 +1,10 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
+import {
+  CHAT_PILL_OFFSET_BOTTOM_CSS,
+  CHAT_PILL_CLEARANCE_CSS,
+} from "@/lib/workout-chat-geometry";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -2799,15 +2803,6 @@ interface ChatMsg {
   streaming?: boolean;
 }
 
-// Geometry of the floating "Ask VOLT anything" pill, shared between the
-// pill style and the in-flow bottom spacer that protects the last content
-// row from being covered. Centralising here avoids drift between the two.
-const CHAT_PILL_HEIGHT_PX = 56;
-const CHAT_PILL_BOTTOM_GAP_PX = 6;
-const CHAT_PILL_OFFSET_BOTTOM_CSS =
-  `calc(env(safe-area-inset-bottom, 0px) + ${CHAT_PILL_BOTTOM_GAP_PX}px)`;
-const CHAT_PILL_CLEARANCE_CSS =
-  `calc(${CHAT_PILL_HEIGHT_PX + CHAT_PILL_BOTTOM_GAP_PX}px + env(safe-area-inset-bottom, 0px))`;
 
 function WorkoutChatBar({
   open, onOpenChange, exerciseContext, sessionContext, availableExercises, onApplySwap,
