@@ -77,12 +77,7 @@ function playTimerSound() {
   } catch {}
 }
 
-// Task #357 — Full-screen finish-of-session confetti. The particle count is
-// scaled UP from the earlier 50-piece version to make the celebration feel
-// substantial across the whole viewport. We hard-respect
-// `prefers-reduced-motion: reduce` by rendering nothing at all (a single
-// quiet emerald check is shown by the summary hero instead) so vestibular-
-// sensitive users do not get a moving cascade dropped on them.
+// Finish-of-session confetti. Honors prefers-reduced-motion.
 function ConfettiEffect() {
   useEffect(() => {
     const reduceMotion = typeof window !== "undefined"
@@ -92,7 +87,7 @@ function ConfettiEffect() {
 
     let cancelled = false;
     const colors = ["#ff6b6b", "#feca57", "#48dbfb", "#ff9ff3", "#54a0ff", "#5f27cd", "#caff00"];
-    const end = Date.now() + 1500;
+    const end = Date.now() + 3500;
     const tick = () => {
       if (cancelled) return;
       confetti({ particleCount: 6, angle: 60, spread: 55, origin: { x: 0, y: 0.7 }, colors });
@@ -587,31 +582,21 @@ export default function Workout() {
   const [currentExerciseIndex, setCurrentExerciseIndex] = useState(0);
   const [focusMode, setFocusMode] = useState(false);
   const [sets, setSets] = useState<Record<number, SetEntry[]>>({});
-  // Task #357 — `startTime` is initialized to a local clock as a fallback
-  // for the brand-new-session case, but the canonical value comes from the
-  // server's workout_logs.started_at the moment we resolve a workout log
-  // (either by resume or by fresh create). Without this rebase, navigating
-  // away and back would reset the timer to "0s elapsed" even though the
-  // server still had the original start.
+  // startTime is rebased to server `workout_logs.started_at` once a log
+  // is resolved, so resume/refresh keeps an accurate elapsed timer.
   const [startTime, setStartTime] = useState(() => Date.now());
   const startTimeRebasedRef = useRef(false);
   const [elapsed, setElapsed] = useState(0);
-  // Task #357 — once the resume-or-create dance lands a log, we set this so
-  // the fresh-create useEffect can't ALSO fire and double-create a log on
-  // the same mount. (`workoutLogId` alone isn't sufficient because the
-  // POST is async and the effect can re-run before `data.id` arrives.)
+  // Guards against double-creating a log when the resume-or-create
+  // effect re-runs before the POST resolves.
   const workoutLogResolvedRef = useRef<boolean>(!!guidedSummaryWorkoutLogId);
-  // Task #357 — guard so we only hydrate set state from server-persisted
-  // set logs ONCE per resumed log. Without this, every refetch (e.g. after
-  // saveSetMutation resolves) would clobber in-progress local edits.
+  // Hydrate persisted sets from the server once per resumed log id.
   const setsHydratedRef = useRef<number | null>(null);
-  // Task #357 — resume/discard conflict prompt. Set when an unfinished log
-  // exists for a DIFFERENT programWorkoutId than today's; the user must
-  // explicitly choose before any new log is created.
+  // Resume/discard prompt when an unfinished log exists for a different
+  // programWorkoutId than today's.
   const [resumeConflict, setResumeConflict] = useState<WorkoutLog | null>(null);
-  // Task #357 — when the athlete resumes a conflicting in-progress workout,
-  // override `todayWorkout` to match the resumed log's `programWorkoutId`
-  // so set hydration maps onto the right `programExerciseId`s.
+  // When a conflicting workout is resumed, override `todayWorkout` to
+  // the resumed log's programWorkoutId so set hydration maps correctly.
   const [resumedWorkoutId, setResumedWorkoutId] = useState<number | null>(null);
   const exerciseIndexHydratedRef = useRef<number | null>(null);
   const [showRestTimer, setShowRestTimer] = useState(false);
@@ -655,8 +640,7 @@ export default function Workout() {
     return () => clearInterval(interval);
   }, [startTime]);
 
-  // Task #357 — persist currentExerciseIndex to the server so resume lands
-  // on the exact exercise (not one inferred from set counts). Fire-and-forget.
+  // Persist currentExerciseIndex so resume lands on the exact exercise.
   useEffect(() => {
     if (!workoutLogId) return;
     if (exerciseIndexHydratedRef.current !== workoutLogId) return;
@@ -988,9 +972,9 @@ export default function Workout() {
     },
     onSuccess: (data: any) => {
       setWorkoutLogId(data.id);
-      // Task #357 — rebase the elapsed timer to the server-assigned start so
-      // even the brand-new-session case shows a wall-clock-accurate timer
-      // (avoids drift if the POST took non-trivial time).
+      // Mark index hydration "done" for new logs so the index PATCH effect
+      // is enabled immediately (no resume → nothing to hydrate).
+      exerciseIndexHydratedRef.current = data.id;
       if (data?.startedAt && !startTimeRebasedRef.current) {
         const t = new Date(data.startedAt).getTime();
         if (Number.isFinite(t)) {
@@ -1012,17 +996,11 @@ export default function Workout() {
     },
   });
 
-  // Task #357 — resume the conflicting in-progress workout (navigate to
-  // its programWorkoutId so the rest of the page hydrates against the
-  // matching template).
   const handleResumeConflict = () => {
     if (!resumeConflict) return;
     const log = resumeConflict;
     setResumeConflict(null);
     workoutLogResolvedRef.current = true;
-    // Override `todayWorkout` to the resumed log's workout so the rendered
-    // template (and therefore programExerciseIds) matches what we're
-    // hydrating sets against.
     if (log.programWorkoutId != null) setResumedWorkoutId(log.programWorkoutId);
     setWorkoutLogId(log.id);
     if (log.startedAt && !startTimeRebasedRef.current) {
@@ -1036,8 +1014,6 @@ export default function Workout() {
     toast({ title: "Workout resumed", description: "Picked up where you left off." });
   };
 
-  // Task #357 — discard the conflicting in-progress workout by marking it
-  // finished, then unblock the auto-create effect for today's workout.
   const discardConflictMutation = useMutation({
     mutationFn: async () => {
       if (!resumeConflict) return;
@@ -1053,11 +1029,8 @@ export default function Workout() {
     },
   });
 
-  // Task #357 — Pause-and-resume gate. Look up any unfinished workout log
-  // owned by the caller. If one exists and matches today's scheduled
-  // programWorkoutId, we adopt it (resume); otherwise we let the create
-  // path below run as before. Querying upfront also tells the dashboard
-  // when to show a "Resume" CTA (separate query, same key, see dashboard).
+  // Pause-and-resume: adopt an unfinished log if it matches today's
+  // workout, otherwise prompt the user (resume vs discard).
   const { data: inProgressLog, isFetched: inProgressFetched } = useQuery<WorkoutLog | null>({
     queryKey: ["/api/workout-logs/in-progress"],
     enabled: !guidedSummaryWorkoutLogId,
@@ -1069,7 +1042,6 @@ export default function Workout() {
     if (!todayWorkout) return;
     if (!inProgressLog) return;
     if (inProgressLog.programWorkoutId === todayWorkout.id) {
-      // Same workout — silent resume.
       workoutLogResolvedRef.current = true;
       setWorkoutLogId(inProgressLog.id);
       if (inProgressLog.startedAt && !startTimeRebasedRef.current) {
@@ -1081,10 +1053,6 @@ export default function Workout() {
       }
       toast({ title: "Workout resumed", description: "Picked up where you left off." });
     } else {
-      // Different workout — block auto-create and prompt the user to
-      // explicitly resume the existing session or discard it. The
-      // single-open-workout invariant is also enforced server-side
-      // (POST /api/workout-logs returns 409 if one already exists).
       setResumeConflict(inProgressLog);
     }
   }, [inProgressFetched, inProgressLog, todayWorkout, toast]);
@@ -1108,10 +1076,7 @@ export default function Workout() {
     checklistHydratedRef.current = true;
   }, [workoutLogId, hydrationLog]);
 
-  // Task #357 — Resume: hydrate per-set state from server-persisted set logs
-  // for an in-progress workout. Indexed by `programExerciseId` and
-  // `setNumber` so already-saved sets reappear with weight/reps/RPE/completed
-  // intact when the athlete navigates back. Hydrates exactly once per log id.
+  // Resume: hydrate per-set state once per log id from saved set logs.
   const { data: existingSetLogsForResume } = useQuery<SetLog[]>({
     queryKey: ["/api/workout-logs", workoutLogId, "sets"],
     enabled: !!workoutLogId && setsHydratedRef.current !== workoutLogId,
@@ -1281,8 +1246,6 @@ export default function Workout() {
         endedEarly: endedEarlyRef.current,
         exercisesCompleted,
         exercisesTotal: sorted.length,
-        // Task #357 — clear the resume marker so the in-progress endpoint
-        // stops surfacing this log on the dashboard / next /workout open.
         isFinished: true,
       });
       const program = await (await fetch(`/api/programs/${programId}`)).json();
@@ -1301,11 +1264,8 @@ export default function Workout() {
       });
     },
     onSuccess: () => {
-      // Task #357 — celebrate first, then show summary. Confetti runs for
-      // ~3.5s before the summary screen takes over so the celebration
-      // beat is visible on its own (matches spec). Reduced-motion users
-      // see no confetti but still get the same delay so timing is
-      // consistent regardless of preference.
+      // Celebrate, then hand off to the summary so the confetti beat
+      // is visible before the summary screen replaces it.
       setShowConfetti(true);
       setTimeout(() => {
         setShowConfetti(false);
@@ -1316,27 +1276,18 @@ export default function Workout() {
       toast({ title: "Workout Complete!", description: "Great session! Keep pushing." });
     },
     onError: () => {
-      // Sets are already logged — still show the summary even if program advancement failed
       setShowShareCard(true);
       toast({ title: "Workout logged", description: "Sets saved. Program day will sync on next open.", variant: "default" });
     },
   });
 
   useEffect(() => {
-    // Wait until both /api/check-in/today and /api/athlete/next-session-adaptation have
-    // resolved so the created workout log and the sorted exercise list both reflect the
-    // correct adaptation (or null) before sets are initialized.
-    // Task #357 — also wait for the in-progress lookup to settle and skip
-    // creation if the resume effect already adopted a log. The
-    // `workoutLogResolvedRef` guard prevents the brief gap between
-    // `inProgressFetched=true` and `setWorkoutLogId(...)` from spawning a
-    // duplicate POST.
+    // Auto-create today's log only after check-in/adaptation/in-progress
+    // queries settle and only if no resume conflict is awaiting choice.
     if (
       activeProgram && todayWorkout && !workoutLogId && checkInFetched && !loadingCheckIn
       && feedbackAdaptationFetched && inProgressFetched && !workoutLogResolvedRef.current
       && !createWorkoutLogMutation.isPending
-      // Do not auto-create while the conflict prompt is open — the user
-      // must explicitly resume the existing session or discard it.
       && !resumeConflict
     ) {
       workoutLogResolvedRef.current = true;
@@ -1354,18 +1305,12 @@ export default function Workout() {
   };
 
   const handleCompleteSet = async (pe: ProgramExercise, setIndex: number, override?: SetEntry) => {
-    // `override` lets callers (e.g. handleLogAllSets) pass an explicit
-    // snapshot of the set values. Without it, we read from React state —
-    // which is fine for the single-button user flow, but stale inside
-    // the synchronous loop in handleLogAllSets where the prior setSets
-    // hasn't committed yet.
+    // `override` carries an explicit snapshot for synchronous callers
+    // (handleLogAllSets) where React state hasn't committed yet.
     const setEntry = override ?? sets[pe.id]?.[setIndex];
     if (!setEntry || !workoutLogId) return;
 
-    // Refuse to log a blank set as 0/0. A silent-fallback to zero would
-    // pollute history (false PRs of nothing, false vs-last-session
-    // deltas) and undermine the "never silently logs zero" contract for
-    // both manual completion and Log-All-Sets autofill.
+    // Never persist a blank set as 0/0.
     const hasWeight = setEntry.weight != null && String(setEntry.weight).trim() !== "";
     const hasReps = setEntry.reps != null && String(setEntry.reps).trim() !== "";
     if (!hasWeight && !hasReps) return;
@@ -1420,14 +1365,9 @@ export default function Workout() {
     handleSetUpdate(peId, setIndex, "weight", "");
   };
 
-  // Task #357 — Resolve the autofill values for a given (exerciseId,
-  // setIndex) per the spec ladder:
-  //   1. last session, matching set number
-  //   2. last session, closest set number
-  //   3. template target weight (if known) / template target reps
-  // Returns empty strings when we genuinely have nothing — never silent
-  // zero. Callers (Log All Sets, Same buttons) refuse to act when nothing
-  // is available so blanks aren't persisted as PRs of nothing.
+  // Resolve autofill values for a set: last session matching set number →
+  // closest set number → template target. Returns empty strings (never
+  // silent zero) so callers can refuse to persist blank PRs.
   const autofillForSet = (pe: ProgramExercise, setIndex: number, lastSets: SetLog[]):
     { weight: string; reps: string; rpe: string } => {
     const targetSetNum = setIndex + 1;
@@ -1456,9 +1396,7 @@ export default function Workout() {
   };
 
   const handleRatingComplete = (insight?: string) => {
-    // Task #357 — finish was already run before summary; rating is the
-    // final step. Just close it and head home (don't re-trigger the
-    // finish mutation, which would advance the program a second time).
+    // Finish already ran before the summary — just dismiss and exit.
     if (insight) setLatestInsight(insight);
     setShowRating(false);
     setLocation("/");
@@ -1580,11 +1518,7 @@ export default function Workout() {
 
   const currentPE = sorted[currentExerciseIndex];
 
-  // Task #357 — Last-session lookup for the active exercise. Drives both
-  // "Log All Sets" autofill and per-set Same buttons fallback. Fetches up
-  // to 10 most recent COMPLETED sets for this exerciseId; we then keep
-  // only those from the most recent workoutLogId (= "last session") and
-  // sort by setNumber for stable matching.
+  // Last-session sets for the active exercise (used by Log All / Same).
   const currentExerciseId = currentPE
     ? (exerciseSwaps[currentPE.id] ?? currentPE.exerciseId)
     : null;
@@ -1691,8 +1625,6 @@ export default function Workout() {
         totalReps={totalReps}
         showConfetti={showConfetti}
         onDone={() => {
-          // Task #357 — hand off from summary into the existing
-          // post-workout rating flow. Rating's onComplete navigates home.
           setShowShareCard(false);
           setShowRating(true);
         }}
@@ -2495,10 +2427,8 @@ export default function Workout() {
                         />
                       </div>
                     </div>
-                    {/* Task #357 — Per-set Same buttons. Pull from the previous
-                        set in this session, or (first set) from the matching
-                        set of the last session. Hidden when neither source has
-                        a value so the row stays compact for first-ever logs. */}
+                    {/* Per-set Same buttons: prev set in this session,
+                        else the matching set from last session. */}
                     {(() => {
                       const sameWeightAvail = (si > 0 && !!currentSets[si - 1]?.weight)
                         || (si === 0 && !!autofillForSet(currentPE, si, lastSessionSets).weight);
@@ -3953,9 +3883,6 @@ interface ExerciseSummaryItem {
   bestReps: number;
   isSessionPR: boolean;
   volume: number;
-  // Task #357 — added by the summary endpoint to power the PR badge
-  // delta and per-card "previous best" line. Optional so legacy clients
-  // and first-ever sessions render gracefully.
   previousBestWeight?: number;
   previousBestReps?: number;
 }
@@ -3976,11 +3903,7 @@ interface WorkoutSummaryData {
   previousSession: { totalVolume: number; setsCompleted: number; duration: number | null; completedAt: string } | null;
 }
 
-// Task #357 — Expandable per-exercise summary card. Collapsed shows the
-// existing top-line stats; expanding fetches the per-set rows for THIS
-// session via the existing /api/workout-logs/:id/sets endpoint and shows
-// each set's weight × reps with completion state. PR badge renders a
-// "+N lb" delta when previousBestWeight is known and the session beat it.
+// Expandable per-exercise summary card with PR badge + vs-last delta.
 function ExerciseSummaryCard({ ex, workoutLogId }: { ex: ExerciseSummaryItem; workoutLogId: number }) {
   const [expanded, setExpanded] = useState(false);
   const { data: sessionSets } = useQuery<SetLog[]>({
