@@ -689,10 +689,28 @@ function WeekChart({ summary, calGoal, selectedDate }: { summary: WeekSummary | 
   const filled = days.filter(d => d.calories > 0);
   const avg = filled.length > 0 ? Math.round(filled.reduce((a, b) => a + b.calories, 0) / filled.length) : 0;
   return (
-    <div className="rounded-xl border bg-card p-4" data-testid="card-week-chart">
+    <div
+      data-testid="card-week-chart"
+      style={{
+        background: C.ink2,
+        border: `1px solid ${C.seam}`,
+        borderRadius: 14,
+        padding: 16,
+      }}
+    >
       <div className="mb-3 flex items-center justify-between">
-        <span className="font-bebas text-xl tracking-wide">THIS WEEK</span>
-        <span className="text-[10px] text-muted-foreground">7-day kcal</span>
+        <span
+          className="font-bebas text-xl tracking-wide"
+          style={{ color: C.t1, letterSpacing: 1.2 }}
+        >
+          THIS WEEK
+        </span>
+        <span style={{
+          fontSize: 10, fontWeight: 700, color: C.t4,
+          letterSpacing: 1.2, textTransform: "uppercase",
+        }}>
+          7-day kcal
+        </span>
       </div>
       <div className="mb-2 flex h-20 items-end gap-1">
         {days.map((d, i) => {
@@ -1250,7 +1268,12 @@ function MealPlanTab({
       {/* Header */}
       <div className="flex items-start justify-between">
         <div>
-          <div className="font-bebas text-2xl tracking-wide">MEAL PLAN</div>
+          <div
+            className="font-bebas text-2xl tracking-wide"
+            style={{ color: C.t1, letterSpacing: 1.5 }}
+          >
+            MEAL PLAN
+          </div>
           <div className="text-[11px] text-muted-foreground" data-testid="text-plan-day-target">
             7-day · {effCalGoal} kcal target{activeDayTarget?.isTrainingDay !== undefined ? ` · ${activeDayTarget.isTrainingDay ? "Training day" : "Rest day"}` : ""} · tap any item to edit
           </div>
@@ -1280,23 +1303,44 @@ function MealPlanTab({
         </div>
       </div>
 
-      {/* Create new plan CTA — opens AI wizard */}
+      {/* Create new plan CTA — opens AI wizard (volt-glow tile) */}
       <button
         type="button"
         onClick={onCreatePlan}
-        className="flex w-full items-center justify-between rounded-2xl border-2 border-dashed border-[hsl(73,100%,50%)]/40 bg-[hsl(73,100%,50%)]/5 p-3.5 text-left transition hover-elevate active-elevate-2"
         data-testid="button-open-wizard"
+        className="flex w-full items-center justify-between text-left transition hover-elevate active-elevate-2"
+        style={{
+          background: `linear-gradient(135deg, ${tint(C.volt, 8)}, ${C.ink2})`,
+          border: `1px solid ${tint(C.volt, 28)}`,
+          borderRadius: 16,
+          padding: 14,
+          boxShadow: `inset 0 0 0 1px ${tint(C.volt, 12)}, 0 8px 24px -16px ${C.volt}`,
+        }}
       >
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[hsl(73,100%,50%)]/40 bg-[hsl(73,100%,50%)]/15">
-            <Sparkles className="h-4 w-4 text-[hsl(73,100%,50%)]" />
+          <div
+            className="flex h-10 w-10 items-center justify-center"
+            style={{
+              borderRadius: 12,
+              background: tint(C.volt, 18),
+              border: `1px solid ${tint(C.volt, 36)}`,
+            }}
+          >
+            <Sparkles className="h-4 w-4" style={{ color: C.volt }} />
           </div>
           <div>
-            <div className="font-bebas text-base tracking-wide text-[hsl(73,100%,50%)]">CREATE A NEW PLAN</div>
-            <div className="text-[11px] text-muted-foreground">AI-built 7-day plan tailored to your goal</div>
+            <div
+              className="font-bebas text-base tracking-wide"
+              style={{ color: C.volt, letterSpacing: 1.4 }}
+            >
+              CREATE A NEW PLAN
+            </div>
+            <div style={{ fontSize: 11, color: C.t4 }}>
+              AI-built 7-day plan tailored to your goal
+            </div>
           </div>
         </div>
-        <ChevronRight className="h-4 w-4 text-[hsl(73,100%,50%)]" />
+        <ChevronRight className="h-4 w-4" style={{ color: C.volt }} />
       </button>
 
       {/* Day tabs */}
@@ -1308,14 +1352,18 @@ function MealPlanTab({
             <button
               key={d.day}
               onClick={() => setOpenDay(i)}
-              className={`flex-shrink-0 rounded-full border px-3 py-1.5 text-xs font-bold transition ${
-                active
-                  ? "border-[hsl(73,100%,50%)] bg-[hsl(73,100%,50%)] text-[hsl(220,40%,8%)]"
-                  : dayItems === 0
-                    ? "border-border/60 bg-background text-muted-foreground hover-elevate"
-                    : "border-border bg-card text-foreground hover-elevate"
-              }`}
               data-testid={`button-plan-day-${i}`}
+              className="flex-shrink-0 transition hover-elevate"
+              style={{
+                borderRadius: 999,
+                padding: "6px 14px",
+                fontSize: 11, fontWeight: 700,
+                letterSpacing: 0.8,
+                background: active ? C.volt : (dayItems === 0 ? "transparent" : C.ink2),
+                color: active ? C.ink : (dayItems === 0 ? C.t4 : C.t1),
+                border: `1px solid ${active ? C.volt : (dayItems === 0 ? C.seam : C.seamB)}`,
+                cursor: "pointer",
+              }}
             >
               {d.day.slice(0, 3)}
             </button>
@@ -1324,7 +1372,15 @@ function MealPlanTab({
       </div>
 
       {/* Macro strip */}
-      <div className="rounded-xl border border-l-4 border-l-[hsl(73,100%,50%)] bg-card p-2">
+      <div
+        style={{
+          background: C.ink2,
+          border: `1px solid ${C.seam}`,
+          borderLeft: `3px solid ${C.volt}`,
+          borderRadius: 12,
+          padding: 10,
+        }}
+      >
         <div className="grid grid-cols-4 gap-1">
           {[
             { l: "Cal",     v: dayMacros.cal, goal: effCalGoal,     color: "hsl(73,100%,50%)" },
@@ -1349,9 +1405,31 @@ function MealPlanTab({
 
       {/* Meals */}
       {day.meals.map((meal, mi) => (
-        <div key={mi} className="overflow-hidden rounded-xl border bg-card" data-testid={`card-plan-meal-${mi}`}>
-          <div className="flex items-center justify-between border-b bg-card px-3 py-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[hsl(73,100%,50%)]">{meal.name}</span>
+        <div
+          key={mi}
+          data-testid={`card-plan-meal-${mi}`}
+          style={{
+            overflow: "hidden",
+            background: C.ink2,
+            border: `1px solid ${C.seam}`,
+            borderRadius: 14,
+          }}
+        >
+          <div
+            className="flex items-center justify-between px-3 py-2"
+            style={{
+              background: tint(C.volt, 4),
+              borderBottom: `1px solid ${C.seam}`,
+            }}
+          >
+            <span
+              style={{
+                fontSize: 11, fontWeight: 700, letterSpacing: 1.2,
+                textTransform: "uppercase", color: C.volt,
+              }}
+            >
+              {meal.name}
+            </span>
             <div className="flex items-center gap-2">
               <span className="text-[10px] text-muted-foreground">
                 {meal.items.length} item{meal.items.length === 1 ? "" : "s"}
@@ -2750,11 +2828,11 @@ export default function NutritionPage() {
   }).toUpperCase();
 
   return (
-    <div className="container mx-auto max-w-2xl space-y-4 p-4 pb-32">
-      {/* ══ HERO — matches Exercises/Library style ══════════════════════ */}
+    <div style={{ maxWidth: 480, margin: "0 auto" }} className="pb-32">
+      {/* ══ HERO — full-bleed, matches Exercises/Library style ══════════ */}
       <div
         data-testid="nutrition-hero"
-        style={{ position: "relative", overflow: "hidden", borderRadius: 16 }}
+        style={{ position: "relative", overflow: "hidden" }}
       >
         <div
           style={{
@@ -2901,10 +2979,17 @@ export default function NutritionPage() {
         </div>
       </div>
 
-      {/* Tab bar */}
+      {/* Tab bar — VOLT premium sticky, full-bleed */}
       <div
-        className="sticky top-0 z-30 -mx-4 flex border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80"
         data-testid="nav-nutrition-tabs"
+        style={{
+          position: "sticky", top: 56, zIndex: 40,
+          display: "flex",
+          background: tint(C.ink, 94),
+          backdropFilter: "blur(18px) saturate(180%)",
+          WebkitBackdropFilter: "blur(18px) saturate(180%)",
+          borderBottom: `1px solid ${C.seam}`,
+        }}
       >
         {[
           { id: "today" as const, label: "Dashboard" },
@@ -2912,32 +2997,47 @@ export default function NutritionPage() {
           { id: "plan"  as const, label: "Meal Plan" },
           { id: "shop"  as const, label: "Shop" },
           { id: "supplements" as const, label: "Supplements" },
-        ].map(t => (
-          <button
-            key={t.id}
-            onClick={() => setTab(t.id)}
-            className={`flex-1 border-b-2 py-2.5 text-xs font-bold uppercase tracking-wider transition ${
-              tab === t.id
-                ? "border-[hsl(73,100%,50%)] bg-[hsl(73,100%,50%)]/5 text-[hsl(73,100%,50%)]"
-                : "border-transparent text-muted-foreground hover-elevate"
-            }`}
-            data-testid={`tab-${t.id}`}
-          >
-            {t.label}
-          </button>
-        ))}
+        ].map(t => {
+          const isActive = tab === t.id;
+          return (
+            <button
+              key={t.id}
+              onClick={() => setTab(t.id)}
+              data-testid={`tab-${t.id}`}
+              style={{
+                flex: 1,
+                padding: "12px 4px 10px",
+                fontSize: 11, fontWeight: 700,
+                letterSpacing: 1.1, textTransform: "uppercase",
+                background: isActive ? tint(C.volt, 5) : "transparent",
+                color: isActive ? C.volt : C.t4,
+                border: "none",
+                borderBottom: `2px solid ${isActive ? C.volt : "transparent"}`,
+                cursor: "pointer",
+                transition: "color 120ms, background 120ms",
+              }}
+            >
+              {t.label}
+            </button>
+          );
+        })}
       </div>
 
       {/* ════════════ TODAY TAB ════════════ */}
       {tab === "today" && (
-        <div className="space-y-4">
+        <div className="space-y-4 px-4 pt-4">
           {/* This week chart */}
           <WeekChart summary={weekSummary} calGoal={targetCal} selectedDate={selectedDate} />
 
           {/* Today's meals — accordion-grouped meal cards */}
           <div>
             <div className="mb-2 flex items-center justify-between">
-              <span className="font-bebas text-xl tracking-wide">TODAY'S MEALS</span>
+              <span
+                className="font-bebas text-xl tracking-wide"
+                style={{ color: C.t1, letterSpacing: 1.2 }}
+              >
+                TODAY'S MEALS
+              </span>
             </div>
             {logsLoading ? (
               <div className="space-y-2"><Skeleton className="h-20" /><Skeleton className="h-20" /></div>
@@ -2954,7 +3054,17 @@ export default function NutritionPage() {
                   const mealF = Math.round(items.reduce((s, l) => s + (l.fatG ?? 0), 0));
                   const isEmpty = items.length === 0;
                   return (
-                    <div key={meal} className={`overflow-hidden rounded-xl border ${isEmpty ? "border-dashed bg-muted/20" : "bg-card"}`} data-testid={`card-meal-group-${meal.toLowerCase()}`}>
+                    <div
+                      key={meal}
+                      data-testid={`card-meal-group-${meal.toLowerCase()}`}
+                      style={{
+                        overflow: "hidden",
+                        borderRadius: 14,
+                        background: isEmpty ? tint(C.ink, 60) : C.ink2,
+                        border: `1px solid ${isEmpty ? C.seam : C.seamB}`,
+                        opacity: isEmpty ? 0.9 : 1,
+                      }}
+                    >
                       <button
                         onClick={() => { if (!isEmpty) setOpenMealId(open ? null : meal); }}
                         disabled={isEmpty}
@@ -3018,8 +3128,21 @@ export default function NutritionPage() {
           </div>
 
           {/* Remaining macros + ask dietitian CTA */}
-          <div className="rounded-xl border border-l-4 border-l-[hsl(73,100%,50%)] bg-card p-4">
-            <div className="mb-3 font-bebas text-lg tracking-wide">REMAINING TODAY</div>
+          <div
+            style={{
+              background: C.ink2,
+              border: `1px solid ${C.seam}`,
+              borderLeft: `3px solid ${C.volt}`,
+              borderRadius: 14,
+              padding: 16,
+            }}
+          >
+            <div
+              className="mb-3 font-bebas text-lg tracking-wide"
+              style={{ color: C.t1, letterSpacing: 1.2 }}
+            >
+              REMAINING TODAY
+            </div>
 
             {/* Calories remaining bar */}
             <div className="mb-3" data-testid="row-remaining-calories">
@@ -3083,6 +3206,7 @@ export default function NutritionPage() {
 
       {/* ════════════ DIETITIAN TAB ════════════ */}
       {tab === "chat" && (
+        <div className="px-4 pt-4">
         <DietitianTab
           prefs={dietaryPrefs}
           restrictions={dietaryRestrictions}
@@ -3100,10 +3224,12 @@ export default function NutritionPage() {
           onApproveShop={async (cats) => { setPendingShopSeed(cats); }}
           onJumpTab={(id) => setTab(id as NutritionTab)}
         />
+        </div>
       )}
 
       {/* ════════════ MEAL PLAN TAB ════════════ */}
       {tab === "plan" && (
+        <div className="px-4 pt-4">
         <MealPlanTab
           calGoal={targetCal}
           proteinGoal={targetP}
@@ -3126,6 +3252,7 @@ export default function NutritionPage() {
           externalSeed={pendingPlanSeed}
           onSeedConsumed={() => setPendingPlanSeed(null)}
         />
+        </div>
       )}
 
       {wizardOpen && (
@@ -3154,15 +3281,17 @@ export default function NutritionPage() {
 
       {/* ════════════ SHOPPING TAB ════════════ */}
       {tab === "shop" && (
-        <ShoppingTab
-          externalSeed={pendingShopSeed}
-          onSeedConsumed={() => setPendingShopSeed(null)}
-        />
+        <div className="px-4 pt-4">
+          <ShoppingTab
+            externalSeed={pendingShopSeed}
+            onSeedConsumed={() => setPendingShopSeed(null)}
+          />
+        </div>
       )}
 
       {/* ════════════ SUPPLEMENTS TAB ════════════ */}
       {tab === "supplements" && (
-        <div data-testid="tab-content-supplements">
+        <div data-testid="tab-content-supplements" className="px-4 pt-4">
           <SupplementsPage embedded />
         </div>
       )}
