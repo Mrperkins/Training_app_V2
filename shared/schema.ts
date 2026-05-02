@@ -772,6 +772,8 @@ export const dietitianMessages = pgTable("dietitian_messages", {
   content: text("content").notNull(),
   hasPlan: boolean("has_plan").notNull().default(false),
   hasShop: boolean("has_shop").notNull().default(false),
+  proposedPlan: jsonb("proposed_plan"),
+  proposedShop: jsonb("proposed_shop"),
   createdAt: timestamp("created_at").defaultNow(),
 });
 

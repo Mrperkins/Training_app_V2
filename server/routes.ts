@@ -1428,6 +1428,16 @@ export async function registerRoutes(
       CREATE INDEX IF NOT EXISTS dietitian_messages_user_created_idx
         ON dietitian_messages (user_id, created_at)
     `);
+    // task #363: persist parsed plan/shop JSON so approval cards survive
+    // a hard refresh (no need to re-parse fences from content).
+    await db.execute(sql`
+      ALTER TABLE dietitian_messages
+        ADD COLUMN IF NOT EXISTS proposed_plan jsonb
+    `);
+    await db.execute(sql`
+      ALTER TABLE dietitian_messages
+        ADD COLUMN IF NOT EXISTS proposed_shop jsonb
+    `);
     console.log("[migration] task #361: dietitian + meal_plans + shopping_lists + dietary prefs ensured");
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
@@ -7929,9 +7939,18 @@ Use evidence-based exercise selection. Include compound movements first, then is
     const rows = await storage.getDietitianMessages(userId);
     const messages = rows.map(m => {
       if (m.role !== "assistant") return { ...m, proposedPlan: null, proposedShop: null };
-      const proposedPlanRaw = extractFenced(m.content, "mealplan");
-      const proposedShop = extractFenced(m.content, "shoppinglist");
-      const proposedPlan = proposedPlanRaw ? normalizePlanTo7Days(proposedPlanRaw) : null;
+      // Prefer the persisted jsonb columns (task #363). Fall back to
+      // re-parsing fences from `content` for legacy rows written before
+      // the columns existed.
+      let proposedPlan: unknown = m.proposedPlan ?? null;
+      let proposedShop: unknown = m.proposedShop ?? null;
+      if (!proposedPlan) {
+        const raw = extractFenced(m.content, "mealplan");
+        proposedPlan = raw ? normalizePlanTo7Days(raw) : null;
+      }
+      if (!proposedShop) {
+        proposedShop = extractFenced(m.content, "shoppinglist");
+      }
       return { ...m, content: stripFences(m.content) || m.content, proposedPlan, proposedShop };
     });
     res.json({ messages });
@@ -8085,6 +8104,8 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const saved = await storage.appendDietitianMessage({
         userId, role: "assistant", content: raw,
         hasPlan: !!planJson, hasShop: !!shopJson,
+        proposedPlan: planJson ?? null,
+        proposedShop: (shopJson as object | null) ?? null,
       });
 
       res.json({
