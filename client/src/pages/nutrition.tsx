@@ -191,7 +191,9 @@ interface ProposedShop {
 }
 
 interface ChatSendResponse {
-  message: DietitianMessage;
+  // null when the request was made with `silent: true` (wizard generation
+  // path) — in that case the server skips persisting either turn.
+  message: DietitianMessage | null;
   proposedPlan: ProposedPlan | null;
   proposedShop: ProposedShop | null;
 }
@@ -794,10 +796,11 @@ function DietitianTab({
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["/api/nutrition/dietitian/messages"] });
-      if (data.message?.id != null && (data.proposedPlan || data.proposedShop)) {
+      const msgId = data.message?.id;
+      if (msgId != null && (data.proposedPlan || data.proposedShop)) {
         setProposedByMessageId(prev => ({
           ...prev,
-          [data.message.id]: { plan: data.proposedPlan, shop: data.proposedShop },
+          [msgId]: { plan: data.proposedPlan, shop: data.proposedShop },
         }));
       }
     },

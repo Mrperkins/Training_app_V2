@@ -8081,7 +8081,9 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       // Build the API replay. Prefer the client-supplied transcript when
       // present (lets the UI hold the source of truth); fall back to the
       // last ~20 persisted turns so the legacy `{ content }` shape still
-      // works.
+      // works. In silent mode we skip persistence above, so the current
+      // userTurn must be explicitly appended here or the model would
+      // never see the wizard's prompt.
       let apiMsgs: Array<{ role: "user" | "assistant"; content: string }>;
       if (parsed.data.messages) {
         apiMsgs = parsed.data.messages;
@@ -8091,6 +8093,9 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
           role: m.role === "assistant" ? ("assistant" as const) : ("user" as const),
           content: m.content,
         }));
+        if (silent) {
+          apiMsgs.push({ role: "user", content: userTurn });
+        }
       }
 
       const completion = await anthropic.messages.create({
