@@ -2724,10 +2724,14 @@ export default function NutritionPage() {
         <div className="flex items-start justify-between gap-3">
           <div>
             <div className="text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground" data-testid="text-page-eyebrow">
-              {new Date(selectedDate + "T00:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
+              {new Date(selectedDate + "T00:00:00").toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}
             </div>
             <h1 className="font-bebas text-4xl leading-none tracking-wide" data-testid="text-page-title">
-              YOUR <span className="text-[hsl(73,100%,50%)]">NUTRITION</span>
+              {(() => {
+                const h = new Date().getHours();
+                const greet = h < 12 ? "GOOD MORNING" : h < 18 ? "GOOD AFTERNOON" : "GOOD EVENING";
+                return <>{greet},<br /><span className="text-[hsl(73,100%,50%)]">FUEL UP</span></>;
+              })()}
             </h1>
             {dayTypeLabel && (
               <Badge variant="outline" className="mt-2 border-[hsl(73,100%,50%)]/40 text-[9px] text-[hsl(73,100%,50%)]" data-testid="badge-day-type">
@@ -2790,82 +2794,10 @@ export default function NutritionPage() {
           {/* This week chart */}
           <WeekChart summary={weekSummary} calGoal={targetCal} selectedDate={selectedDate} />
 
-          {/* Recovery Stack */}
-          <div style={{ display: "none" }}>
-            <div className="mb-2 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Pill className="h-4 w-4 text-[hsl(280,90%,70%)]" />
-                <span className="text-sm font-semibold">Recovery Stack</span>
-                <Badge variant="outline" className="border-[hsl(280,90%,70%)]/40 text-[10px] text-[hsl(280,90%,70%)]">Science-Backed</Badge>
-              </div>
-              <div className="flex gap-1">
-                <Button variant="ghost" size="icon" onClick={() => setSuppExpanded(!suppExpanded)} data-testid="button-toggle-stack">
-                  {suppExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-                </Button>
-                <Button variant="outline" size="sm" onClick={openAddSupplement} data-testid="button-add-supplement">
-                  <Plus className="h-3 w-3" /> Add
-                </Button>
-              </div>
-            </div>
-            {suppExpanded && (
-              <div className="overflow-hidden rounded-xl border bg-card">
-                {suppLoading ? (
-                  <div className="space-y-2 p-3"><Skeleton className="h-12" /><Skeleton className="h-12" /></div>
-                ) : !supplements || supplements.length === 0 ? (
-                  <div className="p-4 text-center text-sm text-muted-foreground" data-testid="text-supplements-empty">
-                    Add your first supplement to track adherence and discover correlations with recovery.
-                  </div>
-                ) : supplements.map((s, i) => (
-                  <div
-                    key={s.id}
-                    className={`flex items-center gap-3 px-3 py-3 ${i < supplements.length - 1 ? "border-b" : ""}`}
-                    data-testid={`row-supplement-${s.id}`}
-                  >
-                    <div className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md border ${s.takenToday ? "border-emerald-500/60 bg-emerald-500/10" : "border-border bg-muted/30"}`}>
-                      {s.takenToday ? <Check className="h-4 w-4 text-emerald-500" /> : <Leaf className="h-4 w-4 text-muted-foreground" />}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-semibold truncate" data-testid={`text-supplement-name-${s.id}`}>{s.name}</span>
-                      </div>
-                      <div className="text-[11px] text-muted-foreground">
-                        {[s.dose, s.timing].filter(Boolean).join(" · ") || s.schedule || "—"}
-                      </div>
-                      {s.insightText && (
-                        <div className="mt-0.5 flex items-center gap-1 text-[11px] text-[hsl(280,90%,70%)]" data-testid={`text-insight-${s.id}`}>
-                          <Sparkles className="h-3 w-3" />{s.insightText}
-                        </div>
-                      )}
-                    </div>
-                    <Button
-                      size="sm"
-                      variant={s.takenToday ? "outline" : "default"}
-                      disabled={s.takenToday || logSupplementMutation.isPending}
-                      onClick={() => logSupplementMutation.mutate(s.id)}
-                      className={s.takenToday ? "border-emerald-500/60 text-emerald-500" : ""}
-                      data-testid={`button-log-supplement-${s.id}`}
-                    >
-                      {s.takenToday ? "Done" : "Log"}
-                    </Button>
-                    <Button size="icon" variant="ghost" onClick={() => openEditSupplement(s)} data-testid={`button-edit-supplement-${s.id}`}>
-                      <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
-                    </Button>
-                    <Button size="icon" variant="ghost" onClick={() => deleteSupplementMutation.mutate(s.id)} data-testid={`button-delete-supplement-${s.id}`}>
-                      <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
           {/* Today's meals — accordion-grouped meal cards */}
           <div>
             <div className="mb-2 flex items-center justify-between">
-              <span className="font-bebas text-xl tracking-wide">TODAY'S LOG</span>
-              <Button variant="outline" size="sm" onClick={() => setManualOpen(true)} data-testid="button-open-manual">
-                <Plus className="h-3 w-3" /> Manual
-              </Button>
+              <span className="font-bebas text-xl tracking-wide">TODAY'S MEALS</span>
             </div>
             {logsLoading ? (
               <div className="space-y-2"><Skeleton className="h-20" /><Skeleton className="h-20" /></div>
@@ -2884,18 +2816,16 @@ export default function NutritionPage() {
                   return (
                     <div key={meal} className={`overflow-hidden rounded-xl border ${isEmpty ? "border-dashed bg-muted/20" : "bg-card"}`} data-testid={`card-meal-group-${meal.toLowerCase()}`}>
                       <button
-                        onClick={() => isEmpty
-                          ? (() => { setMealType(meal); setManualOpen(true); })()
-                          : setOpenMealId(open ? null : meal)
-                        }
-                        className="flex w-full items-center justify-between gap-2 px-3 py-3 hover-elevate"
+                        onClick={() => { if (!isEmpty) setOpenMealId(open ? null : meal); }}
+                        disabled={isEmpty}
+                        className={`flex w-full items-center justify-between gap-2 px-3 py-3 ${isEmpty ? "" : "hover-elevate"}`}
                         data-testid={`button-meal-toggle-${meal.toLowerCase()}`}
                       >
                         <div className="text-left">
                           <div className={`text-sm font-bold ${isEmpty ? "text-muted-foreground" : ""}`}>{meal}</div>
                           <div className="text-[11px] text-muted-foreground">
                             {isEmpty
-                              ? "Tap to log this meal"
+                              ? "Nothing logged yet"
                               : (
                                 <span data-testid={`text-meal-totals-${meal.toLowerCase()}`}>
                                   {items.length} item{items.length === 1 ? "" : "s"} · {mealP}p / {mealC}c / {mealF}f
@@ -2904,11 +2834,7 @@ export default function NutritionPage() {
                           </div>
                         </div>
                         <div className="flex items-center gap-3">
-                          {isEmpty ? (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-[hsl(73,100%,50%)]/40 bg-[hsl(73,100%,50%)]/5 px-2 py-0.5 text-[10px] font-semibold text-[hsl(73,100%,50%)]" data-testid={`pill-log-${meal.toLowerCase()}`}>
-                              <Plus className="h-3 w-3" /> Log
-                            </span>
-                          ) : (
+                          {!isEmpty && (
                             <>
                               <div className="text-right">
                                 <div className="font-bebas text-lg leading-none" data-testid={`text-meal-cals-${meal.toLowerCase()}`}>{mealCals}</div>
@@ -2954,6 +2880,29 @@ export default function NutritionPage() {
           {/* Remaining macros + ask dietitian CTA */}
           <div className="rounded-xl border border-l-4 border-l-[hsl(73,100%,50%)] bg-card p-4">
             <div className="mb-3 font-bebas text-lg tracking-wide">REMAINING TODAY</div>
+
+            {/* Calories remaining bar */}
+            <div className="mb-3" data-testid="row-remaining-calories">
+              <div className="mb-1 flex items-center justify-between text-[11px]">
+                <span className="font-semibold text-muted-foreground">Calories</span>
+                <div className="flex items-baseline gap-1">
+                  <span className="font-bebas text-base text-[hsl(73,100%,50%)]" data-testid="text-remaining-cal">
+                    {Math.max(0, Math.round(targetCal - totals.cal))}
+                  </span>
+                  <span className="text-[10px] text-muted-foreground">/ {targetCal} kcal left</span>
+                </div>
+              </div>
+              <div className="h-2 overflow-hidden rounded-full bg-muted/40">
+                <div
+                  className="h-full rounded-full transition-all"
+                  style={{
+                    width: `${Math.min(100, (totals.cal / Math.max(1, targetCal)) * 100)}%`,
+                    backgroundColor: "hsl(73,100%,50%)",
+                  }}
+                />
+              </div>
+            </div>
+
             <div className="space-y-2">
               {[
                 { l: "Protein", remain: Math.max(0, targetP - totals.p), goal: targetP, color: "hsl(217,91%,60%)" },
