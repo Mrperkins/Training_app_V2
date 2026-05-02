@@ -108,6 +108,10 @@ import {
   type CueOverride, type InsertCueOverride,
   type CueVoicePrefs, type InsertCueVoicePrefs,
   type TtsAudioCache, type InsertTtsAudioCache,
+  recoveryToolInventory, recoveryModalityCompletions, recoveryChatMessages,
+  type RecoveryToolInventory, type InsertRecoveryToolInventory,
+  type RecoveryModalityCompletion, type InsertRecoveryModalityCompletion,
+  type RecoveryChatMessage, type InsertRecoveryChatMessage,
   MEASURED_RMR_FRESHNESS_DAYS,
 } from "@shared/schema";
 
@@ -190,6 +194,17 @@ export interface IStorage {
   getLatestCheckIn(userId: string): Promise<DailyCheckIn | undefined>;
   createDailyCheckIn(entry: InsertDailyCheckIn): Promise<DailyCheckIn>;
   deleteDailyCheckIn(id: number): Promise<void>;
+
+  // Task #371 — Recovery Hub
+  getRecoveryToolInventory(userId: string): Promise<RecoveryToolInventory | undefined>;
+  upsertRecoveryToolInventory(data: InsertRecoveryToolInventory): Promise<RecoveryToolInventory>;
+  getRecoveryCompletionsForDate(userId: string, date: string): Promise<RecoveryModalityCompletion[]>;
+  getRecoveryCompletionsSince(userId: string, sinceDate: string): Promise<RecoveryModalityCompletion[]>;
+  upsertRecoveryCompletion(data: InsertRecoveryModalityCompletion): Promise<RecoveryModalityCompletion>;
+  deleteRecoveryCompletion(userId: string, modalityId: string, completedDate: string): Promise<void>;
+  getRecoveryChatMessages(userId: string, limit?: number): Promise<RecoveryChatMessage[]>;
+  appendRecoveryChatMessage(data: InsertRecoveryChatMessage): Promise<RecoveryChatMessage>;
+  clearRecoveryChat(userId: string): Promise<void>;
 
   getCardioProfile(userId: string): Promise<CardioProfile | undefined>;
   upsertCardioProfile(data: InsertCardioProfile): Promise<CardioProfile>;
@@ -1095,6 +1110,83 @@ export class DatabaseStorage implements IStorage {
   async createDailyCheckIn(entry: InsertDailyCheckIn): Promise<DailyCheckIn> {
     const [created] = await db.insert(dailyCheckIns).values(entry).returning();
     return created;
+  }
+
+  // ── Task #371 — Recovery Hub ─────────────────────────────────────────
+  async getRecoveryToolInventory(userId: string): Promise<RecoveryToolInventory | undefined> {
+    const [row] = await db.select().from(recoveryToolInventory)
+      .where(eq(recoveryToolInventory.userId, userId)).limit(1);
+    return row;
+  }
+
+  async upsertRecoveryToolInventory(data: InsertRecoveryToolInventory): Promise<RecoveryToolInventory> {
+    const [row] = await db.insert(recoveryToolInventory).values(data)
+      .onConflictDoUpdate({
+        target: recoveryToolInventory.userId,
+        set: { toolIds: data.toolIds, updatedAt: new Date() },
+      })
+      .returning();
+    return row;
+  }
+
+  async getRecoveryCompletionsForDate(userId: string, date: string): Promise<RecoveryModalityCompletion[]> {
+    return db.select().from(recoveryModalityCompletions)
+      .where(and(
+        eq(recoveryModalityCompletions.userId, userId),
+        eq(recoveryModalityCompletions.completedDate, date),
+      ));
+  }
+
+  async getRecoveryCompletionsSince(userId: string, sinceDate: string): Promise<RecoveryModalityCompletion[]> {
+    return db.select().from(recoveryModalityCompletions)
+      .where(and(
+        eq(recoveryModalityCompletions.userId, userId),
+        sql`${recoveryModalityCompletions.completedDate} >= ${sinceDate}`,
+      ))
+      .orderBy(desc(recoveryModalityCompletions.completedDate));
+  }
+
+  async upsertRecoveryCompletion(data: InsertRecoveryModalityCompletion): Promise<RecoveryModalityCompletion> {
+    const [row] = await db.insert(recoveryModalityCompletions).values(data)
+      .onConflictDoUpdate({
+        target: [
+          recoveryModalityCompletions.userId,
+          recoveryModalityCompletions.modalityId,
+          recoveryModalityCompletions.completedDate,
+        ],
+        set: {
+          durationSec: data.durationSec ?? null,
+          category: data.category,
+          completedAt: new Date(),
+        },
+      })
+      .returning();
+    return row;
+  }
+
+  async deleteRecoveryCompletion(userId: string, modalityId: string, completedDate: string): Promise<void> {
+    await db.delete(recoveryModalityCompletions).where(and(
+      eq(recoveryModalityCompletions.userId, userId),
+      eq(recoveryModalityCompletions.modalityId, modalityId),
+      eq(recoveryModalityCompletions.completedDate, completedDate),
+    ));
+  }
+
+  async getRecoveryChatMessages(userId: string, limit: number = 50): Promise<RecoveryChatMessage[]> {
+    const rows = await db.select().from(recoveryChatMessages)
+      .where(eq(recoveryChatMessages.userId, userId))
+      .orderBy(desc(recoveryChatMessages.createdAt))
+      .limit(limit);
+    return rows.reverse();
+  }
+
+  async appendRecoveryChatMessage(data: InsertRecoveryChatMessage): Promise<RecoveryChatMessage> {
+    const [row] = await db.insert(recoveryChatMessages).values(data).returning();
+    return row;
+  }
+
+  async clearRecoveryChat(userId: string): Promise<void> {
+    await db.delete(recoveryChatMessages).where(eq(recoveryChatMessages.userId, userId));
   }
 
   async deleteDailyCheckIn(id: number): Promise<void> {

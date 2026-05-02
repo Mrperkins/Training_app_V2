@@ -36,12 +36,13 @@ import NutritionPage from "@/pages/nutrition";
 import ReportCardPage from "@/pages/report-card";
 import {
   Dumbbell, BarChart3, Zap, User, Loader2,
-  Settings, BookOpen, Users, Briefcase, Inbox, Megaphone, Home, Apple,
+  Settings, BookOpen, Users, Briefcase, Inbox, Megaphone, Home, Apple, Heart, HeartPulse,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import VideoCoach from "@/pages/video-coach";
 import ProgramBuilder from "@/pages/program-builder";
 import RecoveryScore from "@/pages/recovery-score";
+import RecoveryHub from "@/pages/recovery-hub";
 import Challenges from "@/pages/challenges";
 import WorkoutMusic from "@/pages/workout-music";
 import AISpotter from "@/pages/ai-spotter";
@@ -121,6 +122,7 @@ function Router() {
       <Route path="/video-coach" component={VideoCoach} />
       <Route path="/program-builder" component={ProgramBuilder} />
       <Route path="/recovery-score" component={RecoveryScore} />
+      <Route path="/recovery-hub" component={RecoveryHub} />
       <Route path="/challenges" component={Challenges} />
       <Route path="/workout-music" component={WorkoutMusic} />
       <Route path="/ai-spotter" component={AISpotter} />
@@ -241,6 +243,7 @@ function ClientBottomNav() {
         <NavItem href="/" icon={Home} label="Home" match={["/", "/workout", "/customize-plan", "/video-coach", "/ai-spotter"]} testId="nav-home" />
         <NavItem href="/exercises" icon={Dumbbell} label="Exercises" match={["/exercises"]} testId="nav-exercises" />
         <NavItem href="/programs" icon={BookOpen} label="Library" match={["/programs", "/program-builder", "/ai-program", "/import-program"]} testId="nav-library" />
+        <NavItem href="/recovery-hub" icon={HeartPulse} label="Recovery" match={["/recovery-hub"]} testId="nav-recovery" />
         <NavItem href="/analytics" icon={BarChart3} label="Progress" match={["/analytics", "/body", "/activity", "/volume", "/records", "/report-card", "/challenges", "/recomp"]} testId="nav-progress" />
         <NavItem href="/nutrition" icon={Apple} label="Nutrition" match={["/nutrition"]} testId="nav-nutrition" />
         <NavItem href="/profile" icon={User} label="Profile" match={["/profile", "/pricing", "/recovery", "/recovery-score", "/cardio", "/creatine", "/workout-music", "/assessments"]} testId="nav-profile" />

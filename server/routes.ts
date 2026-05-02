@@ -951,6 +951,52 @@ export async function registerRoutes(
     throw e;
   }
 
+  // ── Task #371 — Recovery Hub tables ────────────────────────────────
+  try {
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS recovery_tool_inventory (
+        id serial PRIMARY KEY,
+        user_id text NOT NULL UNIQUE,
+        tool_ids text[] NOT NULL,
+        updated_at timestamp NOT NULL DEFAULT now()
+      )
+    `);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS recovery_modality_completions (
+        id serial PRIMARY KEY,
+        user_id text NOT NULL,
+        modality_id text NOT NULL,
+        category text NOT NULL,
+        completed_date text NOT NULL,
+        duration_sec integer,
+        completed_at timestamp NOT NULL DEFAULT now(),
+        CONSTRAINT recovery_completion_user_modality_date UNIQUE (user_id, modality_id, completed_date)
+      )
+    `);
+    await db.execute(sql`
+      CREATE INDEX IF NOT EXISTS recovery_completion_user_date_idx
+        ON recovery_modality_completions (user_id, completed_date)
+    `);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS recovery_chat_messages (
+        id serial PRIMARY KEY,
+        user_id text NOT NULL,
+        role text NOT NULL,
+        content text NOT NULL,
+        created_at timestamp NOT NULL DEFAULT now()
+      )
+    `);
+    await db.execute(sql`
+      CREATE INDEX IF NOT EXISTS recovery_chat_user_created_idx
+        ON recovery_chat_messages (user_id, created_at)
+    `);
+    console.log("[migration] task #371: recovery hub tables ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] task #371 recovery hub FAILED:", msg);
+    throw e;
+  }
+
   if (process.env.NODE_ENV === "development") {
     assertDevOnly("dev-test-user seed block");
     await authStorage.upsertUser({ id: DEV_USER_ID, email: DEV_USER.email, firstName: DEV_USER.firstName, lastName: DEV_USER.lastName, profileImageUrl: null });
@@ -17022,6 +17068,345 @@ async function registerWearableAndBillingRoutes(
       res.status(500).json({ message: e.message });
     }
   });
+
+  // Task #371 — Recovery Hub. All AI calls are server-side.
+  {
+    const {
+      ALL_TOOLS, MODALITY_BY_ID, MODALITIES, READINESS_RECS,
+      getReadinessLevel, generateTodaysPlan, buildCoachSystemPrompt,
+    } = await import("@shared/recovery-modalities");
+    const { computeCyclePhase } = await import("@shared/cycle-phase");
+
+    type CyclePhase = "menstrual" | "follicular" | "ovulation" | "luteal" | null;
+
+    const todayStr = () => new Date().toISOString().slice(0, 10);
+
+    async function loadHubContext(userId: string) {
+      const [profile, latestCheckIn, toolRow, latestBio, latestCycleLog, periodStart, recentLogs] =
+        await Promise.all([
+          storage.getUserProfile(userId).catch(() => undefined),
+          storage.getLatestCheckIn(userId).catch(() => undefined),
+          storage.getRecoveryToolInventory(userId).catch(() => undefined),
+          storage.getLatestBiometric(userId).catch(() => undefined),
+          storage.getLatestMenstrualCycleLog(userId).catch(() => undefined),
+          storage.getLatestMenstrualPeriodStart(userId).catch(() => undefined),
+          storage.getAllWorkoutLogs(userId).catch(() => []),
+        ]);
+
+      // Readiness score (0–100). Prefer the HRV/ACWR engine when it can
+      // produce a real verdict (mapped to a numeric score); otherwise
+      // fall back to the wellness check-in formula already used by
+      // /api/recovery-status. Only null when neither is available.
+      let readinessScoreVal: number | null = null;
+      try {
+        const { computeReadinessForUser } = await import("./readiness-engine");
+        const r = await computeReadinessForUser(userId);
+        if (r.verdict === "green") readinessScoreVal = 85;
+        else if (r.verdict === "caution") readinessScoreVal = 55;
+        else if (r.verdict === "stop") readinessScoreVal = 25;
+      } catch {}
+      if (readinessScoreVal == null && latestCheckIn) {
+        const sleepScore = latestCheckIn.sleepHours == null ? 50
+          : (latestCheckIn.sleepHours >= 7 && latestCheckIn.sleepHours <= 9) ? 100
+          : (latestCheckIn.sleepHours >= 6 && latestCheckIn.sleepHours < 7) ? 60
+          : (latestCheckIn.sleepHours > 9 && latestCheckIn.sleepHours <= 10) ? 70
+          : 20;
+        const inv = (v: number | null) => v == null ? 50 : Math.round(((5 - v) / 4) * 100);
+        const dir = (v: number | null) => v == null ? 50 : Math.round(((v - 1) / 4) * 100);
+        readinessScoreVal = Math.round(
+          sleepScore * 0.3
+          + inv(latestCheckIn.stressLevel) * 0.2
+          + inv(latestCheckIn.sorenessLevel) * 0.2
+          + dir(latestCheckIn.mood) * 0.15
+          + dir(latestCheckIn.energy) * 0.15,
+        );
+      }
+
+      let lastSession: string | null = null;
+      try {
+        const last = recentLogs?.[0];
+        if (last) {
+          if (last.programWorkoutId) {
+            const pw = await storage.getProgramWorkout(last.programWorkoutId).catch(() => undefined);
+            lastSession = pw?.name ?? last.sessionType ?? null;
+          } else {
+            lastSession = last.sessionType ?? null;
+          }
+        }
+      } catch {}
+
+      const fdu = profile?.forcedDeloadUntil ?? null;
+      const inForcedDeload = !!fdu && new Date(fdu).getTime() > Date.now();
+      // Only consult cycle symptom severity when the user has opted in
+      // to cycle tracking — otherwise we'd surface health data the user
+      // never agreed to expose.
+      const lutealSev = profile?.cycleTrackingOptIn
+        ? (latestCycleLog?.lutealSymptomSeverity ?? null)
+        : null;
+      const passiveOnly = inForcedDeload || (typeof lutealSev === "number" && lutealSev >= 4);
+
+      let cyclePhase: CyclePhase = null;
+      if (profile?.cycleTrackingOptIn && periodStart?.periodStartDate) {
+        const phase = computeCyclePhase({
+          periodStartDate: periodStart.periodStartDate,
+          cycleLengthDays: periodStart.cycleLengthDays,
+        });
+        if (phase.phase === "menstrual" || phase.phase === "follicular"
+          || phase.phase === "ovulation" || phase.phase === "luteal") {
+          cyclePhase = phase.phase;
+        }
+      }
+
+      const trainingGoal = profile?.pathway
+        ? profile.pathway.charAt(0).toUpperCase() + profile.pathway.slice(1)
+        : "Hypertrophy";
+
+      const score = readinessScoreVal;
+      const sorenessLocation = latestCheckIn?.painLocation ?? null;
+      const sorenessScore = latestCheckIn?.sorenessLevel ?? null;
+      const hrv = latestBio?.hrvMs ?? null;
+      const sleep = latestBio?.sleepHours ?? latestCheckIn?.sleepHours ?? null;
+
+      const today = todayStr();
+      const checkInDate = latestCheckIn?.recordedAt
+        ? new Date(latestCheckIn.recordedAt).toISOString().slice(0, 10)
+        : null;
+      const hasCheckInToday = checkInDate === today;
+
+      return {
+        toolIds: toolRow?.toolIds ?? [],
+        readiness: score,
+        readinessLevel: getReadinessLevel(score),
+        hrv,
+        sleep,
+        sorenessLocation,
+        sorenessScore,
+        lastSession,
+        passiveOnly,
+        inForcedDeload,
+        lutealHigh: typeof lutealSev === "number" && lutealSev >= 4,
+        cyclePhase,
+        trainingGoal,
+        hasCheckInToday,
+      };
+    }
+
+    app.get("/api/recovery/tools", isAuthenticated, async (req, res) => {
+      try {
+        const userId = getUserId(req);
+        const row = await storage.getRecoveryToolInventory(userId);
+        if (!row) return res.json({ toolIds: null });
+        res.json({ toolIds: row.toolIds, updatedAt: row.updatedAt });
+      } catch (e: any) {
+        res.status(500).json({ message: e.message });
+      }
+    });
+
+    app.put("/api/recovery/tools", isAuthenticated, async (req, res) => {
+      try {
+        const userId = getUserId(req);
+        const knownIds = new Set(ALL_TOOLS.map(t => t.id));
+        const parsed = z.object({
+          toolIds: z.array(z.string().refine(s => knownIds.has(s), {
+            message: "Unknown tool id",
+          })).min(1),
+        }).safeParse(req.body);
+        if (!parsed.success) {
+          return res.status(400).json({ message: "Invalid tool selection", errors: parsed.error.errors });
+        }
+        const row = await storage.upsertRecoveryToolInventory({
+          userId, toolIds: parsed.data.toolIds,
+        });
+        res.json({ toolIds: row.toolIds, updatedAt: row.updatedAt });
+      } catch (e: any) {
+        res.status(500).json({ message: e.message });
+      }
+    });
+
+    app.get("/api/recovery/modalities", (_req, res) => {
+      res.set("Cache-Control", "public, max-age=3600");
+      res.json({ tools: ALL_TOOLS, modalities: MODALITIES, readinessRecs: READINESS_RECS });
+    });
+
+    app.get("/api/recovery/today", isAuthenticated, async (req, res) => {
+      try {
+        const userId = getUserId(req);
+        const ctx = await loadHubContext(userId);
+        const plan = generateTodaysPlan({
+          toolIds: ctx.toolIds,
+          readinessLevel: ctx.readinessLevel,
+          passiveOnly: ctx.passiveOnly,
+          cyclePhase: ctx.cyclePhase,
+        });
+        const completions = await storage.getRecoveryCompletionsForDate(userId, todayStr());
+        const completedIds = completions.map(c => c.modalityId);
+        res.json({
+          date: todayStr(),
+          context: ctx,
+          plan,
+          completedModalityIds: completedIds,
+          recommendation: ctx.passiveOnly
+            ? {
+                ...READINESS_RECS.low,
+                desc: ctx.inForcedDeload
+                  ? "Forced deload in effect — passive recovery only. Mobility, breathwork, and nervous-system work."
+                  : "High luteal symptom severity — passive recovery only. Mobility, breathwork, and nervous-system work.",
+              }
+            : READINESS_RECS[ctx.readinessLevel],
+        });
+      } catch (e: any) {
+        res.status(500).json({ message: e.message });
+      }
+    });
+
+    app.get("/api/recovery/completions", isAuthenticated, async (req, res) => {
+      try {
+        const userId = getUserId(req);
+        const since = typeof req.query.since === "string" ? req.query.since : null;
+        const rows = since
+          ? await storage.getRecoveryCompletionsSince(userId, since)
+          : await storage.getRecoveryCompletionsForDate(userId, todayStr());
+        res.json(rows);
+      } catch (e: any) {
+        res.status(500).json({ message: e.message });
+      }
+    });
+
+    app.post("/api/recovery/completions", isAuthenticated, async (req, res) => {
+      try {
+        const userId = getUserId(req);
+        const parsed = z.object({
+          modalityId: z.string(),
+          durationSec: z.number().int().nonnegative().optional(),
+          completedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+        }).safeParse(req.body);
+        if (!parsed.success) {
+          return res.status(400).json({ message: "Invalid payload" });
+        }
+        const modality = MODALITY_BY_ID[parsed.data.modalityId];
+        if (!modality) return res.status(404).json({ message: "Unknown modality" });
+        const category = (Object.entries(MODALITIES).find(
+          ([, list]) => list.some(m => m.id === parsed.data.modalityId),
+        )?.[0]) ?? "unknown";
+        const row = await storage.upsertRecoveryCompletion({
+          userId,
+          modalityId: parsed.data.modalityId,
+          category,
+          completedDate: parsed.data.completedDate ?? todayStr(),
+          durationSec: parsed.data.durationSec ?? modality.duration,
+        });
+        res.json(row);
+      } catch (e: any) {
+        res.status(500).json({ message: e.message });
+      }
+    });
+
+    app.delete("/api/recovery/completions/:modalityId", isAuthenticated, async (req, res) => {
+      try {
+        const userId = getUserId(req);
+        const date = typeof req.query.date === "string" ? req.query.date : todayStr();
+        await storage.deleteRecoveryCompletion(userId, req.params.modalityId, date);
+        res.status(204).end();
+      } catch (e: any) {
+        res.status(500).json({ message: e.message });
+      }
+    });
+
+    app.get("/api/recovery/chat", isAuthenticated, async (req, res) => {
+      try {
+        const userId = getUserId(req);
+        const rows = await storage.getRecoveryChatMessages(userId, 50);
+        res.json(rows);
+      } catch (e: any) {
+        res.status(500).json({ message: e.message });
+      }
+    });
+
+    app.post("/api/recovery/chat", isAuthenticated, async (req, res) => {
+      try {
+        const userId = getUserId(req);
+        const parsed = z.object({
+          content: z.string().trim().min(1).max(4000),
+        }).safeParse(req.body);
+        if (!parsed.success) {
+          return res.status(400).json({ message: "Invalid payload" });
+        }
+
+        await storage.appendRecoveryChatMessage({
+          userId, role: "user", content: parsed.data.content,
+        });
+
+        const ctx = await loadHubContext(userId);
+        const history = await storage.getRecoveryChatMessages(userId, 20);
+        const messages = history.map(m => ({
+          role: m.role === "assistant" ? "assistant" as const : "user" as const,
+          content: m.content,
+        }));
+
+        const system = buildCoachSystemPrompt({
+          readiness: ctx.readiness,
+          hrvMs: ctx.hrv,
+          sleepHours: ctx.sleep,
+          sorenessLocation: ctx.sorenessLocation,
+          sorenessScore: ctx.sorenessScore,
+          lastSession: ctx.lastSession,
+          toolIds: ctx.toolIds,
+          passiveOnly: ctx.passiveOnly,
+          trainingGoal: ctx.trainingGoal,
+          cyclePhase: ctx.cyclePhase,
+        });
+
+        let assistantText = "";
+        try {
+          const response = await anthropic.messages.create({
+            model: "claude-sonnet-4-5",
+            max_tokens: 1000,
+            system,
+            messages,
+          });
+          assistantText = response.content
+            .flatMap(b => (b.type === "text" ? [b.text] : []))
+            .join("\n")
+            .trim()
+            || "I had trouble responding. Please try again.";
+        } catch (aiErr: any) {
+          console.error("[recovery/chat] Anthropic call failed:", aiErr?.message || aiErr);
+          assistantText = "Connection issue. Please try again.";
+        }
+
+        const saved = await storage.appendRecoveryChatMessage({
+          userId, role: "assistant", content: assistantText,
+        });
+        res.json({ message: saved, passiveOnly: ctx.passiveOnly });
+      } catch (e: any) {
+        res.status(500).json({ message: e.message });
+      }
+    });
+
+    app.post("/api/recovery/chat-error", isAuthenticated, async (req, res) => {
+      try {
+        const userId = getUserId(req);
+        const parsed = z.object({ content: z.string().trim().min(1).max(500) }).safeParse(req.body);
+        if (!parsed.success) return res.status(400).json({ message: "Invalid payload" });
+        const saved = await storage.appendRecoveryChatMessage({
+          userId, role: "assistant", content: parsed.data.content,
+        });
+        res.json(saved);
+      } catch (e: any) {
+        res.status(500).json({ message: e.message });
+      }
+    });
+
+    app.delete("/api/recovery/chat", isAuthenticated, async (req, res) => {
+      try {
+        await storage.clearRecoveryChat(getUserId(req));
+
+        res.status(204).end();
+      } catch (e: any) {
+        res.status(500).json({ message: e.message });
+      }
+    });
+  }
 
   // Coach: AI training emphasis — fully scrubbed of cycle terminology. Returns
   // null when the athlete hasn't opted in to share, when their tracking is

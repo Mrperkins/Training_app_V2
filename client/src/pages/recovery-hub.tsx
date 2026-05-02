@@ -1,0 +1,1065 @@
+// Task #371 — Recovery Hub.
+import { useState, useEffect, useMemo, useRef } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { useLocation } from "wouter";
+import { ArrowLeft, MessageCircle, Send, Check, Clock, AlertTriangle, Heart, Wrench } from "lucide-react";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+import { C, Ic, Arc, Num, Label, Rule, tint } from "@/lib/volt";
+import {
+  ALL_TOOLS, MODALITIES, READINESS_RECS, TOOL_BY_ID,
+  type RecoveryModality, type ModalityCategory, type PlanSection,
+  type ReadinessRec,
+} from "@shared/recovery-modalities";
+
+const TONE_TO_COLOR: Record<string, string> = {
+  emerald: C.emerald,
+  amber:   C.amber,
+  crimson: C.crimson,
+  sapphire: C.sapphire,
+  orchid:  C.orchid,
+};
+
+const CAT_COLOR: Record<string, string> = {
+  SMR:         C.sapphire,
+  Mobility:    C.orchid,
+  Thermal:     C.amber,
+  Compression: C.emerald,
+  Other:       C.t4,
+};
+
+const LIB_TABS: { id: ModalityCategory; label: string; color: string }[] = [
+  { id: "foam_rolling", label: "SMR",        color: C.sapphire },
+  { id: "stretching",   label: "Stretching", color: C.sapphire },
+  { id: "yoga",         label: "Yoga",       color: C.orchid },
+  { id: "breathwork",   label: "Breathwork", color: C.emerald },
+  { id: "cold_hot",     label: "Thermal",    color: C.amber },
+  { id: "pt_protocols", label: "PT / CAR",   color: C.crimson },
+];
+
+interface TodayPayload {
+  date: string;
+  context: {
+    toolIds: string[];
+    readiness: number | null;
+    readinessLevel: "high" | "medium" | "low";
+    hrv: number | null;
+    sleep: number | null;
+    sorenessLocation: string | null;
+    sorenessScore: number | null;
+    lastSession: string | null;
+    passiveOnly: boolean;
+    inForcedDeload: boolean;
+    lutealHigh: boolean;
+    cyclePhase: "menstrual" | "follicular" | "ovulation" | "luteal" | null;
+    trainingGoal: string;
+    hasCheckInToday: boolean;
+  };
+  plan: PlanSection[];
+  completedModalityIds: string[];
+  recommendation: ReadinessRec;
+}
+
+interface ChatMessage {
+  id: number;
+  role: "user" | "assistant";
+  content: string;
+  createdAt: string;
+}
+
+function ToolSetup({
+  initial, onSave, saving,
+}: { initial: string[]; onSave: (ids: string[]) => void; saving: boolean }) {
+  const [sel, setSel] = useState<string[]>(initial);
+  const cats = Array.from(new Set(ALL_TOOLS.map(t => t.cat)));
+
+  const toggle = (id: string) => {
+    if (id === "nothing") { setSel(["nothing"]); return; }
+    setSel(prev => {
+      const without = prev.filter(x => x !== "nothing");
+      return without.includes(id) ? without.filter(x => x !== id) : [...without, id];
+    });
+  };
+
+  return (
+    <div style={{
+      maxWidth: 430, margin: "0 auto", minHeight: "100vh",
+      background: C.void, color: C.t1, paddingBottom: 120,
+      fontFamily: "'DM Sans',sans-serif",
+    }} data-testid="recovery-hub-tool-setup">
+      <div style={{ position: "relative", overflow: "hidden" }}>
+        <div style={{ position: "absolute", inset: 0, background: `
+          radial-gradient(ellipse at 20% 0%, ${tint(C.sapphire, 18)}, transparent 55%),
+          linear-gradient(170deg, ${C.ink}, ${C.void})` }} />
+        <div style={{
+          position: "absolute", left: 0, top: 0, bottom: 0, width: 3,
+          background: `linear-gradient(180deg, transparent, ${C.volt}, transparent)`,
+        }} />
+        <div style={{ position: "relative", padding: "52px 20px 24px" }}>
+          <Label color={C.t5} style={{ marginBottom: 6 }}>One-time setup</Label>
+          <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 48, color: C.t1, letterSpacing: 1.5, lineHeight: .88 }}>WHAT TOOLS</div>
+          <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 48, color: C.volt, letterSpacing: 1.5, lineHeight: .88, marginBottom: 12 }}>DO YOU HAVE?</div>
+          <div style={{ fontSize: 13, color: C.t4, lineHeight: 1.6 }}>
+            Your plan will only include exercises you can actually do. Select everything available to you.
+          </div>
+        </div>
+      </div>
+
+      <div style={{ padding: "16px 20px 0" }}>
+        {cats.map(cat => (
+          <div key={cat} style={{ marginBottom: 20 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
+              <div style={{ width: 4, height: 16, borderRadius: 2, background: CAT_COLOR[cat] || C.t4 }} />
+              <Label color={CAT_COLOR[cat] || C.t4}>{cat}</Label>
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {ALL_TOOLS.filter(t => t.cat === cat).map(tool => {
+                const isSel = sel.includes(tool.id);
+                const c = CAT_COLOR[cat] || C.t4;
+                return (
+                  <button
+                    key={tool.id}
+                    type="button"
+                    role="checkbox"
+                    aria-checked={isSel}
+                    onClick={() => toggle(tool.id)}
+                    data-testid={`button-tool-${tool.id}`}
+                    style={{
+                      background: isSel ? tint(c, 10) : C.ink,
+                      border: `1.5px solid ${isSel ? tint(c, 32) : C.seam}`,
+                      borderRadius: 14, padding: "10px 14px", cursor: "pointer",
+                      display: "flex", alignItems: "center", gap: 9,
+                      transition: "all .15s",
+                      boxShadow: isSel ? `0 0 12px ${tint(c, 13)}` : "none",
+                    }}
+                  >
+                    <div style={{
+                      width: 32, height: 32, borderRadius: 9, flexShrink: 0,
+                      background: isSel ? tint(c, 13) : C.ink2,
+                      border: `1px solid ${isSel ? tint(c, 20) : C.seam}`,
+                      display: "flex", alignItems: "center", justifyContent: "center",
+                    }}>
+                      {isSel
+                        ? <Check size={14} color={c} strokeWidth={2.5} />
+                        : <Wrench size={14} color={C.t5} />}
+                    </div>
+                    <span style={{ fontSize: 12, fontWeight: 600, color: isSel ? c : C.t3, whiteSpace: "nowrap" }}>
+                      {tool.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div style={{
+        position: "fixed", bottom: 0, left: "50%", transform: "translateX(-50%)",
+        width: "100%", maxWidth: 430, zIndex: 50,
+        padding: "12px 20px 34px",
+        background: `linear-gradient(transparent, ${C.void} 40%)`,
+      }}>
+        {sel.length > 0 && (
+          <div style={{ textAlign: "center", marginBottom: 8, fontSize: 11, color: C.volt, fontWeight: 700 }}>
+            {sel.includes("nothing") ? "Bodyweight only selected" : `${sel.length} tool${sel.length !== 1 ? "s" : ""} selected`}
+          </div>
+        )}
+        <button
+          onClick={() => sel.length > 0 && onSave(sel)}
+          disabled={sel.length === 0 || saving}
+          data-testid="button-save-tools"
+          style={{
+            width: "100%", height: 54, borderRadius: 16,
+            background: sel.length > 0 ? C.volt : C.ink,
+            border: `1px solid ${sel.length > 0 ? C.volt : C.seam}`,
+            cursor: sel.length > 0 && !saving ? "pointer" : "not-allowed",
+            fontFamily: "'Rajdhani',sans-serif", fontSize: 20, letterSpacing: 2,
+            color: sel.length > 0 ? C.void : C.t4,
+            boxShadow: sel.length > 0 ? `0 4px 24px ${tint(C.volt, 25)}` : "none",
+          }}
+        >{saving ? "SAVING…" : "SAVE MY TOOLS →"}</button>
+      </div>
+    </div>
+  );
+}
+
+function ExerciseTimer({ duration, onDone }: { duration: number; onDone?: () => void }) {
+  const [remaining, setRemaining] = useState(duration);
+  const [running, setRunning] = useState(false);
+
+  useEffect(() => {
+    if (!running) return;
+    if (remaining <= 0) { onDone?.(); setRunning(false); return; }
+    const t = setTimeout(() => setRemaining(r => r - 1), 1000);
+    return () => clearTimeout(t);
+  }, [running, remaining, onDone]);
+
+  const pct = duration > 0 ? remaining / duration : 0;
+  const mm = String(Math.floor(remaining / 60)).padStart(2, "0");
+  const ss = String(remaining % 60).padStart(2, "0");
+
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 12 }} data-testid="exercise-timer">
+      <Arc pct={1 - pct} size={64} stroke={4} color={C.volt} glow>
+        <span style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 16, color: C.volt, lineHeight: 1 }}>
+          {mm}:{ss}
+        </span>
+      </Arc>
+      <div style={{ display: "flex", gap: 8 }}>
+        <button
+          onClick={() => setRunning(r => !r)}
+          data-testid="button-timer-toggle"
+          style={{
+            height: 34, padding: "0 14px", borderRadius: 10,
+            background: tint(C.volt, 12), border: `1px solid ${tint(C.volt, 22)}`,
+            cursor: "pointer", fontFamily: "'Rajdhani',sans-serif",
+            fontSize: 13, letterSpacing: 1, color: C.volt,
+          }}
+        >{running ? "PAUSE" : "START"}</button>
+        <button
+          onClick={() => { setRemaining(duration); setRunning(false); }}
+          data-testid="button-timer-reset"
+          style={{
+            height: 34, padding: "0 12px", borderRadius: 10,
+            background: C.ink, border: `1px solid ${C.seam}`, cursor: "pointer",
+            fontSize: 11, fontWeight: 700, color: C.t4,
+          }}
+        >Reset</button>
+      </div>
+    </div>
+  );
+}
+
+function ExerciseCard({
+  ex, idx, done, onToggleDone,
+}: {
+  ex: RecoveryModality; idx: number;
+  done: boolean; onToggleDone: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [timing, setTiming] = useState(false);
+
+  return (
+    <div
+      data-testid={`card-recovery-modality-${ex.id}`}
+      style={{
+        background: done ? tint(C.emerald, 5) : C.ink,
+        border: `1px solid ${done ? tint(C.emerald, 22) : open ? C.seamB : C.seam}`,
+        borderRadius: 16, marginBottom: 8, overflow: "hidden",
+        transition: "border-color .2s, background .2s",
+      }}
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={`modality-detail-${ex.id}`}
+        onClick={() => setOpen(o => !o)}
+        style={{
+          width: "100%", padding: "13px 16px",
+          display: "flex", alignItems: "center", gap: 12, cursor: "pointer",
+          background: "transparent", border: "none", textAlign: "left",
+          color: "inherit", font: "inherit",
+        }}
+        data-testid={`row-modality-toggle-${ex.id}`}
+      >
+        <div style={{
+          width: 28, height: 28, borderRadius: 8, flexShrink: 0,
+          background: done ? tint(C.emerald, 14) : C.ink2,
+          border: `1px solid ${done ? tint(C.emerald, 25) : C.seam}`,
+          display: "flex", alignItems: "center", justifyContent: "center",
+        }}>
+          {done
+            ? <Check size={13} color={C.emerald} strokeWidth={3} />
+            : <span style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 14, color: C.t4, lineHeight: 1 }}>{idx + 1}</span>}
+        </div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{
+            fontSize: 13, fontWeight: 700,
+            color: done ? C.t4 : C.t1,
+            textDecoration: done ? "line-through" : "none",
+          }} data-testid={`text-modality-name-${ex.id}`}>{ex.name}</div>
+          <div style={{ fontSize: 10, color: C.t4, marginTop: 1 }}>
+            {ex.target} · {ex.sets}
+          </div>
+        </div>
+        <div style={{
+          background: C.ink2, border: `1px solid ${C.seam}`, borderRadius: 8,
+          padding: "3px 8px", flexShrink: 0,
+        }}>
+          <span style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 13, color: C.t4 }}>
+            {ex.duration >= 60 ? `${Math.round(ex.duration / 60)}m` : `${ex.duration}s`}
+          </span>
+        </div>
+      </button>
+
+      {open && (
+        <div
+          id={`modality-detail-${ex.id}`}
+          style={{ borderTop: `1px solid ${C.seam}`, padding: "14px 16px" }}
+        >
+          <div style={{
+            background: C.void, border: `1px solid ${C.seamB}`,
+            borderRadius: 12, padding: "12px 14px", marginBottom: 12,
+            borderLeft: `3px solid ${C.volt}`,
+          }}>
+            <Label color={C.volt} style={{ marginBottom: 5 }}>Coaching Cue</Label>
+            <div style={{ fontSize: 12, color: C.t2, lineHeight: 1.7 }}>{ex.cue}</div>
+          </div>
+
+          <div style={{
+            background: tint(C.emerald, 4), border: `1px solid ${tint(C.emerald, 13)}`,
+            borderRadius: 12, padding: "10px 14px", marginBottom: 12,
+          }}>
+            <Label color={C.emerald} style={{ marginBottom: 4 }}>Why</Label>
+            <div style={{ fontSize: 12, color: C.t2, lineHeight: 1.65 }}>{ex.benefit}</div>
+          </div>
+
+          {ex.evidence && (
+            <div style={{
+              background: tint(C.orchid, 4), border: `1px solid ${tint(C.orchid, 13)}`,
+              borderRadius: 12, padding: "10px 14px", marginBottom: 12,
+            }}>
+              <Label color={C.orchid} style={{ marginBottom: 4 }}>Research</Label>
+              <div style={{ fontSize: 11, color: C.t2, lineHeight: 1.65, fontStyle: "italic" }}>{ex.evidence}</div>
+            </div>
+          )}
+
+          {ex.warning && (
+            <div style={{
+              background: tint(C.crimson, 6), border: `1px solid ${tint(C.crimson, 18)}`,
+              borderRadius: 12, padding: "10px 14px", marginBottom: 12,
+              display: "flex", gap: 8, alignItems: "flex-start",
+            }}>
+              <AlertTriangle size={14} color={C.crimson} style={{ flexShrink: 0, marginTop: 2 }} />
+              <div>
+                <Label color={C.crimson} style={{ marginBottom: 4 }}>Warning</Label>
+                <div style={{ fontSize: 11, color: C.t2, lineHeight: 1.65 }}>{ex.warning}</div>
+              </div>
+            </div>
+          )}
+
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14 }}>
+            <Label color={C.t4}>Difficulty</Label>
+            <div style={{ display: "flex", gap: 4 }}>
+              {[1, 2, 3].map(d => (
+                <div key={d} style={{
+                  width: 8, height: 8, borderRadius: "50%",
+                  background: d <= ex.difficulty ? C.volt : C.seam,
+                  boxShadow: d <= ex.difficulty ? `0 0 4px ${tint(C.volt, 50)}` : "none",
+                }} />
+              ))}
+            </div>
+          </div>
+
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+            {timing
+              ? <ExerciseTimer duration={ex.duration} onDone={() => { setTiming(false); if (!done) onToggleDone(); }} />
+              : <button
+                  onClick={() => setTiming(true)}
+                  data-testid={`button-start-timer-${ex.id}`}
+                  style={{
+                    height: 38, padding: "0 16px", borderRadius: 10,
+                    background: tint(C.volt, 10), border: `1px solid ${tint(C.volt, 20)}`,
+                    cursor: "pointer", display: "flex", alignItems: "center", gap: 6,
+                  }}
+                >
+                  <Clock size={13} color={C.volt} />
+                  <span style={{ fontSize: 12, fontWeight: 700, color: C.volt }}>Start Timer</span>
+                </button>}
+            <button
+              onClick={onToggleDone}
+              data-testid={`button-mark-done-${ex.id}`}
+              style={{
+                height: 38, padding: "0 16px", borderRadius: 10,
+                background: done ? tint(C.emerald, 14) : tint(C.emerald, 8),
+                border: `1px solid ${done ? tint(C.emerald, 25) : tint(C.emerald, 18)}`,
+                cursor: "pointer",
+                fontFamily: "'Rajdhani',sans-serif", fontSize: 14, letterSpacing: 1,
+                color: done ? C.emerald : C.t2,
+              }}
+            >{done ? "✓ DONE" : "MARK DONE"}</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function RecoveryHub() {
+  const [, navigate] = useLocation();
+  const { toast } = useToast();
+  const [tab, setTab] = useState<"today" | "coach" | "library">("today");
+  const [libCat, setLibCat] = useState<ModalityCategory>("foam_rolling");
+  const [editingTools, setEditingTools] = useState(false);
+  const [chatInput, setChatInput] = useState("");
+  const chatEnd = useRef<HTMLDivElement | null>(null);
+
+  const toolsQuery = useQuery<{ toolIds: string[] | null }>({
+    queryKey: ["/api/recovery/tools"],
+  });
+
+  const todayQuery = useQuery<TodayPayload>({
+    queryKey: ["/api/recovery/today"],
+    enabled: !!toolsQuery.data?.toolIds,
+  });
+
+  const chatQuery = useQuery<ChatMessage[]>({
+    queryKey: ["/api/recovery/chat"],
+    enabled: !!toolsQuery.data?.toolIds && tab === "coach",
+  });
+
+  const saveToolsMutation = useMutation({
+    mutationFn: async (toolIds: string[]) => {
+      return apiRequest("PUT", "/api/recovery/tools", { toolIds });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/recovery/tools"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/recovery/today"] });
+      setEditingTools(false);
+      toast({ title: "Tools saved", description: "Your recovery plan has been updated." });
+    },
+    onError: (err: any) => toast({
+      title: "Could not save tools", description: err.message, variant: "destructive",
+    }),
+  });
+
+  const markDoneMutation = useMutation({
+    mutationFn: async ({ id, done }: { id: string; done: boolean }) => {
+      if (done) return apiRequest("DELETE", `/api/recovery/completions/${id}`);
+      return apiRequest("POST", "/api/recovery/completions", { modalityId: id });
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/recovery/today"] }),
+  });
+
+  const sendChatMutation = useMutation({
+    mutationFn: async (content: string) => {
+      return apiRequest("POST", "/api/recovery/chat", { content });
+    },
+    onSuccess: () => {
+      setChatInput("");
+      queryClient.invalidateQueries({ queryKey: ["/api/recovery/chat"] });
+    },
+    onError: async () => {
+      await apiRequest("POST", "/api/recovery/chat-error", {
+        content: "Connection issue. Please try again.",
+      }).catch(() => undefined);
+      queryClient.invalidateQueries({ queryKey: ["/api/recovery/chat"] });
+    },
+  });
+
+  useEffect(() => {
+    if (tab === "coach") chatEnd.current?.scrollIntoView({ behavior: "smooth" });
+  }, [chatQuery.data, tab, sendChatMutation.isPending]);
+
+  const completedSet = useMemo(
+    () => new Set(todayQuery.data?.completedModalityIds ?? []),
+    [todayQuery.data?.completedModalityIds],
+  );
+
+  if (toolsQuery.isLoading || (toolsQuery.data?.toolIds && todayQuery.isLoading)) {
+    const skel = (h: number, w: string = "100%") => (
+      <div style={{
+        height: h, width: w, borderRadius: 8,
+        background: `linear-gradient(90deg, ${tint(C.t4, 4)}, ${tint(C.t4, 10)}, ${tint(C.t4, 4)})`,
+        backgroundSize: "200% 100%", animation: "voltSkeleton 1.4s linear infinite",
+      }} />
+    );
+    return (
+      <div data-testid="recovery-hub-loading" style={{
+        background: C.void, color: C.t4, minHeight: "100vh", paddingBottom: 96,
+      }}>
+        <style>{`@keyframes voltSkeleton{0%{background-position:200% 0}100%{background-position:-200% 0}}`}</style>
+        <div style={{ padding: "20px 20px 0" }}>
+          <div style={{
+            background: C.ink, border: `1px solid ${tint(C.t4, 12)}`, borderRadius: 16,
+            padding: 18, display: "flex", flexDirection: "column", gap: 12,
+          }} data-testid="skeleton-hero">
+            {skel(14, "40%")}
+            {skel(48, "55%")}
+            <div style={{ display: "flex", gap: 10 }}>{skel(36, "33%")}{skel(36, "33%")}{skel(36, "33%")}</div>
+            {skel(28, "70%")}
+          </div>
+          <div style={{ marginTop: 14, display: "flex", flexDirection: "column", gap: 12 }} data-testid="skeleton-plan">
+            {skel(56)}{skel(56)}{skel(56)}
+          </div>
+        </div>
+      </div>
+    );
+  }
+  if (!toolsQuery.data?.toolIds || editingTools) {
+    return (
+      <ToolSetup
+        initial={toolsQuery.data?.toolIds ?? []}
+        onSave={ids => saveToolsMutation.mutate(ids)}
+        saving={saveToolsMutation.isPending}
+      />
+    );
+  }
+
+  const ctx = todayQuery.data?.context;
+  const rec = todayQuery.data?.recommendation;
+  const recColor = rec ? TONE_TO_COLOR[rec.tone] : C.amber;
+  const readinessScore = ctx?.readiness ?? null;
+  const plan = todayQuery.data?.plan ?? [];
+  const totalExercises = plan.reduce((s, sec) => s + sec.exercises.length, 0);
+  const totalTime = Math.round(plan.reduce(
+    (s, sec) => s + sec.exercises.reduce((ss, e) => ss + (e?.duration || 0), 0), 0,
+  ) / 60);
+  const userTools = toolsQuery.data.toolIds;
+
+  const QUICK_PROMPTS = [
+    "My knee aches after squats",
+    "Best yoga flow post-legs",
+    "Add a hip mobility sequence",
+    "Shoulder impingement help",
+    "How long should I foam roll?",
+    "Optimize my sleep for recovery",
+  ];
+
+  return (
+    <div style={{
+      maxWidth: 430, margin: "0 auto", minHeight: "100vh",
+      background: C.void, color: C.t1, paddingBottom: 100,
+      fontFamily: "'DM Sans',sans-serif",
+    }} data-testid="recovery-hub-page">
+      {/* HERO */}
+      <div style={{ position: "relative", overflow: "hidden" }}>
+        <div style={{
+          position: "absolute", inset: 0, background: `
+            radial-gradient(ellipse at 15% 0%, ${tint(C.sapphire, 12)}, transparent 55%),
+            radial-gradient(ellipse at 88% 70%, ${tint(C.orchid, 10)}, transparent 50%),
+            linear-gradient(170deg, ${C.ink}, ${C.void})`,
+        }} />
+        <div style={{
+          position: "absolute", left: 0, top: 0, bottom: 0, width: 3,
+          background: `linear-gradient(180deg, transparent, ${C.volt}, transparent)`,
+        }} />
+        <div style={{ position: "relative", padding: "20px 20px 22px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 18 }}>
+            <button
+              onClick={() => navigate("/")}
+              data-testid="button-back-home"
+              style={{ background: "none", border: "none", padding: 4, cursor: "pointer" }}
+            >
+              <ArrowLeft size={20} color={C.t3} />
+            </button>
+            <Label color={C.t5}>{new Date().toDateString()}</Label>
+          </div>
+
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 18 }}>
+            <div>
+              <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 48, color: C.t1, letterSpacing: 1.5, lineHeight: .88 }}>YOUR</div>
+              <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 48, color: C.volt, letterSpacing: 1.5, lineHeight: .88 }}>RECOVERY</div>
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
+              <Arc pct={(readinessScore ?? 0) / 100} size={80} stroke={6} color={recColor} glow>
+                <div style={{ textAlign: "center" }} data-testid="text-readiness-score">
+                  <Num size={26} color={recColor}>{readinessScore ?? "—"}</Num>
+                  <div style={{ fontSize: 9, color: C.t4 }}>/ 100</div>
+                </div>
+              </Arc>
+              {rec && (
+                <div style={{
+                  background: tint(recColor, 12), border: `1px solid ${tint(recColor, 25)}`,
+                  borderRadius: 20, padding: "2px 10px",
+                  fontSize: 8, fontWeight: 700, color: recColor,
+                  textTransform: "uppercase", letterSpacing: .8,
+                }} data-testid="text-readiness-label">{rec.label}</div>
+              )}
+            </div>
+          </div>
+
+          {/* Stat strip */}
+          <div style={{
+            display: "flex", background: tint(C.void, 60), backdropFilter: "blur(8px)",
+            border: `1px solid ${C.seam}`, borderRadius: 14, overflow: "hidden",
+          }}>
+            {[
+              { val: ctx?.hrv != null ? `${Math.round(ctx.hrv)}ms` : "—", sub: "HRV", col: recColor },
+              { val: ctx?.sleep != null ? `${ctx.sleep}h` : "—", sub: "Sleep", col: C.t1 },
+              { val: `${totalTime}m`, sub: "Plan", col: C.volt },
+              { val: String(totalExercises), sub: "Exercises", col: C.t1 },
+            ].map((s, i) => (
+              <div key={i} style={{
+                flex: 1, padding: "11px 4px", textAlign: "center",
+                borderRight: i < 3 ? `1px solid ${C.seam}` : "none",
+              }}>
+                <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 19, color: s.col, lineHeight: 1 }}>{s.val}</div>
+                <div style={{ fontSize: 8, fontWeight: 700, color: C.t4, textTransform: "uppercase", letterSpacing: .6, marginTop: 2 }}>{s.sub}</div>
+              </div>
+            ))}
+          </div>
+
+          {ctx && ctx.readiness == null && (
+            <div
+              data-testid="card-no-checkin-cta"
+              style={{
+                marginTop: 14,
+                background: tint(C.amber, 5),
+                border: `1px solid ${tint(C.amber, 18)}`,
+                borderLeft: `3px solid ${C.amber}`,
+                borderRadius: 14, padding: "12px 14px",
+                display: "flex", gap: 10, alignItems: "center",
+              }}
+            >
+              <AlertTriangle size={16} color={C.amber} style={{ flexShrink: 0 }} />
+              <div style={{ flex: 1 }}>
+                <Label color={C.amber} style={{ marginBottom: 3 }}>No check-in today</Label>
+                <div style={{ fontSize: 11, color: C.t2, lineHeight: 1.5 }}>
+                  Log how you slept, soreness, and stress so the plan adapts to you.
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate("/recovery-score")}
+                data-testid="button-go-recovery-score"
+                style={{
+                  background: C.amber, border: "none", borderRadius: 10,
+                  padding: "7px 12px", cursor: "pointer", flexShrink: 0,
+                  fontFamily: "'Rajdhani',sans-serif", fontSize: 12,
+                  letterSpacing: 1, color: C.void,
+                }}
+              >LOG →</button>
+            </div>
+          )}
+
+          {ctx?.sorenessLocation && (
+            <div
+              data-testid="row-soreness-chips"
+              style={{
+                marginTop: 12, display: "flex", alignItems: "center",
+                gap: 6, flexWrap: "wrap",
+              }}
+            >
+              <Label color={C.t4}>Sore today</Label>
+              {(() => {
+                const s = typeof ctx.sorenessScore === "number" ? ctx.sorenessScore : 0;
+                const chipColor = s >= 7 ? C.crimson : s >= 4 ? C.amber : C.emerald;
+                return ctx.sorenessLocation!.split(/[,/]+/).map(t => t.trim()).filter(Boolean).map(area => (
+                  <span
+                    key={area}
+                    data-testid={`chip-soreness-${area.toLowerCase().replace(/\s+/g, "-")}`}
+                    title={`${area} — ${s || "?"}/10`}
+                    style={{
+                      background: tint(chipColor, 6), border: `1px solid ${tint(chipColor, 22)}`,
+                      borderRadius: 14, padding: "3px 10px",
+                      fontSize: 10, fontWeight: 700, color: chipColor,
+                      display: "inline-flex", gap: 6, alignItems: "center",
+                    }}
+                  >
+                    <span>{area}</span>
+                    {typeof ctx.sorenessScore === "number" && (
+                      <span style={{ opacity: 0.75, fontWeight: 800 }}>{ctx.sorenessScore}/10</span>
+                    )}
+                  </span>
+                ));
+              })()}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {ctx?.passiveOnly && (
+        <div
+          style={{
+            margin: "12px 20px 0",
+            background: tint(C.crimson, 6),
+            border: `1px solid ${tint(C.crimson, 22)}`,
+            borderLeft: `3px solid ${C.crimson}`,
+            borderRadius: 14, padding: "12px 14px",
+            display: "flex", gap: 10, alignItems: "flex-start",
+          }}
+          data-testid="banner-passive-recovery"
+        >
+          <AlertTriangle size={16} color={C.crimson} style={{ flexShrink: 0, marginTop: 2 }} />
+          <div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4, flexWrap: "wrap" }}>
+              <Label color={C.crimson}>Passive recovery only</Label>
+              <span
+                data-testid="chip-passive-reason"
+                style={{
+                  background: tint(C.crimson, 12), border: `1px solid ${tint(C.crimson, 22)}`,
+                  borderRadius: 10, padding: "1px 7px",
+                  fontSize: 9, fontWeight: 700, color: C.crimson,
+                  textTransform: "uppercase", letterSpacing: .6,
+                }}
+              >
+                {ctx.inForcedDeload ? "Auto-deload" : "Cycle: high symptom load"}
+              </span>
+            </div>
+            <div style={{ fontSize: 12, color: C.t2, lineHeight: 1.55 }}>
+              {ctx.inForcedDeload
+                ? "You're inside a forced deload window. Mobility, breathwork, and nervous-system work only — no loaded training today."
+                : "Luteal-phase symptoms are flagged high (>=4/5). Stick to gentle movement, breathwork, and rest until they ease."}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {ctx?.cyclePhase && !ctx.passiveOnly && (
+        <div style={{ margin: "12px 20px 0" }}>
+          <span
+            data-testid="chip-cycle-phase"
+            style={{
+              display: "inline-block",
+              background: tint(C.orchid, 6), border: `1px solid ${tint(C.orchid, 20)}`,
+              borderRadius: 12, padding: "4px 10px",
+              fontSize: 10, fontWeight: 700, color: C.orchid,
+              textTransform: "uppercase", letterSpacing: .8,
+            }}
+          >
+            Cycle: {ctx.cyclePhase}
+          </span>
+        </div>
+      )}
+
+      {/* TABS */}
+      <div style={{
+        display: "flex", background: C.ink, borderBottom: `1px solid ${C.seam}`,
+        position: "sticky", top: 0, zIndex: 40,
+      }}>
+        {[
+          { id: "today" as const, l: "Today's Plan" },
+          { id: "coach" as const, l: "Coach" },
+          { id: "library" as const, l: "Library" },
+        ].map(t => (
+          <button
+            key={t.id}
+            onClick={() => setTab(t.id)}
+            data-testid={`tab-recovery-${t.id}`}
+            style={{
+              flex: 1, height: 44, border: "none",
+              background: tab === t.id ? C.volt : "transparent",
+              fontSize: 11, fontWeight: 700,
+              color: tab === t.id ? C.void : C.t4,
+              letterSpacing: .3, transition: "all .15s", cursor: "pointer",
+            }}
+          >{t.l}</button>
+        ))}
+      </div>
+
+      {/* TODAY */}
+      {tab === "today" && (
+        <div style={{ padding: "20px 20px 0" }} data-testid="panel-today-plan">
+          {rec && (
+            <div style={{
+              background: tint(recColor, 5),
+              border: `1px solid ${tint(recColor, 18)}`,
+              borderLeft: `3px solid ${recColor}`,
+              borderRadius: 16, padding: "14px 16px", marginBottom: 20,
+            }} data-testid="card-recommendation">
+              <Label color={recColor} style={{ marginBottom: 4 }}>Today's Recommendation</Label>
+              <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 20, color: C.t1, letterSpacing: .5, marginBottom: 4 }}>
+                {rec.label.toUpperCase()}
+              </div>
+              <div style={{ fontSize: 12, color: C.t2, lineHeight: 1.65 }}>{rec.desc}</div>
+              {ctx?.lastSession && (
+                <div style={{ marginTop: 10, display: "inline-flex", gap: 4,
+                  background: tint(C.void, 30), border: `1px solid ${C.seam}`,
+                  borderRadius: 10, padding: "5px 10px",
+                }}>
+                  <span style={{ fontSize: 10, color: C.t4 }}>Last session: </span>
+                  <span style={{ fontSize: 10, fontWeight: 700, color: C.t3 }}>{ctx.lastSession}</span>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+            <Label color={C.t4}>Using your tools</Label>
+            <button
+              onClick={() => setEditingTools(true)}
+              data-testid="button-edit-tools"
+              style={{ background: "none", border: "none", cursor: "pointer", fontSize: 10, fontWeight: 700, color: C.volt }}
+            >Edit tools</button>
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 20 }}>
+            {userTools.map(tid => {
+              const tool = TOOL_BY_ID[tid];
+              if (!tool) return null;
+              const c = CAT_COLOR[tool.cat] || C.t4;
+              return (
+                <div key={tid} style={{
+                  background: tint(c, 5), border: `1px solid ${tint(c, 18)}`,
+                  borderRadius: 20, padding: "4px 10px",
+                  fontSize: 10, fontWeight: 600, color: C.t2,
+                }} data-testid={`chip-tool-${tid}`}>{tool.label}</div>
+              );
+            })}
+          </div>
+
+          {plan.map((section, si) => (
+            <div key={si} style={{ marginBottom: 22 }} data-testid={`section-plan-${si}`}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
+                <div style={{ width: 4, height: 18, borderRadius: 2, background: TONE_TO_COLOR[section.tone] || C.t4 }} />
+                <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 18, letterSpacing: .5, color: C.t1 }}>
+                  {section.section.toUpperCase()}
+                </div>
+                <div style={{
+                  background: tint(TONE_TO_COLOR[section.tone] || C.t4, 10),
+                  border: `1px solid ${tint(TONE_TO_COLOR[section.tone] || C.t4, 18)}`,
+                  borderRadius: 20, padding: "2px 8px",
+                  fontSize: 8, fontWeight: 700, color: TONE_TO_COLOR[section.tone] || C.t4, letterSpacing: .8,
+                }}>{section.exercises.length} exercises</div>
+              </div>
+              {section.exercises.map((ex, ei) => (
+                <ExerciseCard
+                  key={ex.id}
+                  ex={ex}
+                  idx={ei}
+                  done={completedSet.has(ex.id)}
+                  onToggleDone={() => markDoneMutation.mutate({ id: ex.id, done: completedSet.has(ex.id) })}
+                />
+              ))}
+            </div>
+          ))}
+
+          <div style={{
+            background: tint(C.volt, 5), border: `1px solid ${tint(C.volt, 15)}`,
+            borderRadius: 18, padding: "16px", marginBottom: 24,
+            display: "flex", gap: 14, alignItems: "center",
+          }}>
+            <div style={{
+              width: 42, height: 42, borderRadius: 12, flexShrink: 0,
+              background: tint(C.volt, 12), border: `1px solid ${tint(C.volt, 22)}`,
+              display: "flex", alignItems: "center", justifyContent: "center",
+            }}>
+              <MessageCircle size={18} color={C.volt} />
+            </div>
+            <div style={{ flex: 1 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: C.t1, marginBottom: 2 }}>
+                Questions? Ask your coach.
+              </div>
+              <div style={{ fontSize: 11, color: C.t4 }}>
+                "My knee feels off" · "Add yoga flow" · "What about my shoulder?"
+              </div>
+            </div>
+            <button
+              onClick={() => setTab("coach")}
+              data-testid="button-jump-to-coach"
+              style={{
+                background: C.volt, border: "none", borderRadius: 11,
+                padding: "8px 14px", cursor: "pointer", flexShrink: 0,
+                fontFamily: "'Rajdhani',sans-serif", fontSize: 13, letterSpacing: 1, color: C.void,
+              }}
+            >ASK →</button>
+          </div>
+        </div>
+      )}
+
+      {/* COACH CHAT */}
+      {tab === "coach" && (
+        <div style={{ display: "flex", flexDirection: "column", height: "calc(100vh - 320px)" }} data-testid="panel-coach">
+          <div style={{
+            padding: "10px 16px", borderBottom: `1px solid ${C.seam}`,
+            background: C.ink, flexShrink: 0,
+            display: "flex", alignItems: "center", gap: 10,
+          }}>
+            <div style={{
+              width: 34, height: 34, borderRadius: 10,
+              background: tint(C.volt, 12), border: `1px solid ${tint(C.volt, 20)}`,
+              display: "flex", alignItems: "center", justifyContent: "center",
+            }}>
+              <Heart size={15} color={C.volt} />
+            </div>
+            <div>
+              <div style={{ fontSize: 12, fontWeight: 700, color: C.t1 }}>VOLT Recovery Coach</div>
+              <div style={{ fontSize: 10, color: C.volt }}>● PT · S&amp;C · Recovery Specialist</div>
+            </div>
+          </div>
+
+          <div style={{
+            display: "flex", gap: 7, padding: "10px 16px",
+            overflowX: "auto", borderBottom: `1px solid ${C.seam}`, flexShrink: 0,
+          }}>
+            {QUICK_PROMPTS.map(q => (
+              <button
+                key={q}
+                onClick={() => setChatInput(q)}
+                data-testid={`button-quick-prompt-${q.slice(0, 8).replace(/\s/g, "-")}`}
+                style={{
+                  flexShrink: 0, background: C.ink, border: `1px solid ${C.seam}`,
+                  borderRadius: 20, padding: "6px 12px", cursor: "pointer",
+                  fontSize: 11, fontWeight: 600, color: C.t2, whiteSpace: "nowrap",
+                }}
+              >{q}</button>
+            ))}
+          </div>
+
+          <div style={{ flex: 1, overflowY: "auto", padding: "16px" }}>
+            {(chatQuery.data ?? []).length === 0 && !chatQuery.isLoading && (
+              <div style={{
+                background: C.ink, border: `1px solid ${C.seam}`,
+                borderRadius: "16px 16px 16px 4px", padding: "12px 16px",
+                fontSize: 13, color: C.t2, lineHeight: 1.6, marginBottom: 12,
+              }} data-testid="text-coach-greeting">
+                I'm your VOLT Recovery Coach. {readinessScore != null
+                  ? `I can see your readiness is ${readinessScore} today — ${rec?.label.toLowerCase()} is the call.`
+                  : "Tell me how you're feeling and I'll build the right session."}
+                {" "}Ask me anything about mobility, soft tissue, breathwork, or recovery protocols.
+              </div>
+            )}
+            {(chatQuery.data ?? []).map((msg, i) => (
+              <div key={msg.id ?? i} style={{
+                display: "flex", justifyContent: msg.role === "user" ? "flex-end" : "flex-start",
+                marginBottom: 12, gap: 8, alignItems: "flex-end",
+              }} data-testid={`msg-coach-${msg.role}-${i}`}>
+                {msg.role === "assistant" && (
+                  <div style={{
+                    width: 28, height: 28, borderRadius: 8, flexShrink: 0,
+                    background: tint(C.volt, 12), border: `1px solid ${tint(C.volt, 20)}`,
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                  }}>
+                    <Heart size={12} color={C.volt} />
+                  </div>
+                )}
+                <div style={{
+                  maxWidth: "80%",
+                  background: msg.role === "user" ? C.volt : C.ink,
+                  borderRadius: msg.role === "user" ? "16px 16px 4px 16px" : "16px 16px 16px 4px",
+                  padding: "10px 14px",
+                  border: msg.role === "user" ? "none" : `1px solid ${C.seam}`,
+                }}>
+                  <div style={{
+                    fontSize: 13, lineHeight: 1.7,
+                    color: msg.role === "user" ? C.void : C.t2,
+                    whiteSpace: "pre-wrap",
+                  }}>{msg.content}</div>
+                </div>
+              </div>
+            ))}
+            {sendChatMutation.isPending && (
+              <div style={{ display: "flex", alignItems: "flex-end", gap: 8, marginBottom: 12 }} data-testid="indicator-coach-thinking">
+                <div style={{
+                  width: 28, height: 28, borderRadius: 8,
+                  background: tint(C.volt, 12), border: `1px solid ${tint(C.volt, 20)}`,
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                }}>
+                  <Heart size={12} color={C.volt} />
+                </div>
+                <div style={{
+                  background: C.ink, border: `1px solid ${C.seam}`,
+                  borderRadius: "16px 16px 16px 4px", padding: "12px 16px",
+                  display: "flex", gap: 5, alignItems: "center",
+                }}>
+                  {[0, 1, 2].map(i => (
+                    <div key={i} style={{
+                      width: 6, height: 6, borderRadius: "50%", background: C.volt,
+                      animation: `volt-dot 1.2s ease-in-out ${i * 0.2}s infinite`,
+                    }} />
+                  ))}
+                </div>
+              </div>
+            )}
+            <div ref={chatEnd} />
+          </div>
+
+          <div style={{
+            padding: "10px 16px 16px", borderTop: `1px solid ${C.seam}`,
+            background: C.void, flexShrink: 0, display: "flex", gap: 8, alignItems: "flex-end",
+          }}>
+            <div style={{
+              flex: 1, background: C.ink, border: `1px solid ${C.seam}`,
+              borderRadius: 16, padding: "10px 14px",
+            }}>
+              <textarea
+                ref={el => {
+                  if (!el) return;
+                  el.style.height = "auto";
+                  el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+                }}
+                value={chatInput}
+                onChange={e => {
+                  setChatInput(e.target.value);
+                  const t = e.currentTarget;
+                  t.style.height = "auto";
+                  t.style.height = `${Math.min(t.scrollHeight, 120)}px`;
+                }}
+                onKeyDown={e => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    const v = chatInput.trim();
+                    if (v && !sendChatMutation.isPending) sendChatMutation.mutate(v);
+                  }
+                }}
+                placeholder="Ask your recovery coach anything…"
+                rows={1}
+                data-testid="input-coach-chat"
+                style={{
+                  width: "100%", background: "none", border: "none", outline: "none",
+                  resize: "none", fontFamily: "'DM Sans',sans-serif",
+                  fontSize: 13, color: C.t1, lineHeight: 1.5,
+                  maxHeight: 120, overflowY: "auto",
+                }}
+              />
+            </div>
+            <button
+              onClick={() => {
+                const v = chatInput.trim();
+                if (v && !sendChatMutation.isPending) sendChatMutation.mutate(v);
+              }}
+              disabled={!chatInput.trim() || sendChatMutation.isPending}
+              data-testid="button-send-coach"
+              style={{
+                width: 44, height: 44, borderRadius: 13, flexShrink: 0,
+                background: chatInput.trim() && !sendChatMutation.isPending ? C.volt : C.ink,
+                border: `1px solid ${chatInput.trim() && !sendChatMutation.isPending ? C.volt : C.seam}`,
+                display: "flex", alignItems: "center", justifyContent: "center",
+                cursor: chatInput.trim() && !sendChatMutation.isPending ? "pointer" : "default",
+              }}
+            >
+              <Send size={16} color={chatInput.trim() ? C.void : C.t4} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* LIBRARY */}
+      {tab === "library" && (
+        <div style={{ padding: "20px 20px 0" }} data-testid="panel-library">
+          <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 22, letterSpacing: 1, marginBottom: 6 }}>
+            MODALITY LIBRARY
+          </div>
+          <div style={{ fontSize: 12, color: C.t4, marginBottom: 14 }}>
+            Expert-curated recovery protocols · tap any exercise for full coaching cues
+          </div>
+
+          <div style={{ display: "flex", gap: 6, overflowX: "auto", marginBottom: 16, paddingBottom: 2 }}>
+            {LIB_TABS.map(cat => (
+              <button
+                key={cat.id}
+                onClick={() => setLibCat(cat.id)}
+                data-testid={`button-library-cat-${cat.id}`}
+                style={{
+                  flexShrink: 0, padding: "7px 14px", borderRadius: 20,
+                  background: libCat === cat.id ? cat.color : C.ink,
+                  border: `1px solid ${libCat === cat.id ? cat.color : C.seam}`,
+                  fontSize: 11, fontWeight: 700, cursor: "pointer",
+                  color: libCat === cat.id ? C.void : C.t2, whiteSpace: "nowrap",
+                  boxShadow: libCat === cat.id ? `0 0 12px ${tint(cat.color, 25)}` : "none",
+                }}
+              >{cat.label}</button>
+            ))}
+          </div>
+
+          <div style={{ marginBottom: 24 }}>
+            {(MODALITIES[libCat] || []).map((ex, i) => (
+              <ExerciseCard
+                key={ex.id}
+                ex={ex}
+                idx={i}
+                done={completedSet.has(ex.id)}
+                onToggleDone={() => markDoneMutation.mutate({ id: ex.id, done: completedSet.has(ex.id) })}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
+      <style>{`
+        @keyframes volt-dot { 0%, 100% { opacity: 1; } 50% { opacity: .2; } }
+      `}</style>
+    </div>
+  );
+}

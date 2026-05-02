@@ -2642,4 +2642,60 @@ export const insertTtsAudioCacheSchema = createInsertSchema(ttsAudioCache).omit(
 export type TtsAudioCache = typeof ttsAudioCache.$inferSelect;
 export type InsertTtsAudioCache = z.infer<typeof insertTtsAudioCacheSchema>;
 
+// ── Task #371 — Recovery Hub ────────────────────────────────────────────
+// One row per athlete. Stores the owned tool ids picked during the
+// one-time Tool Inventory onboarding. The list is a free-form string array
+// so new tool ids can be added to ALL_TOOLS without a migration. The
+// special id "nothing" means "bodyweight only" and is stored as a single
+// element so the plan generator can branch on it.
+export const recoveryToolInventory = pgTable("recovery_tool_inventory", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull().unique(),
+  toolIds: text("tool_ids").array().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+export const insertRecoveryToolInventorySchema = createInsertSchema(recoveryToolInventory).omit({
+  id: true, updatedAt: true,
+});
+export type RecoveryToolInventory = typeof recoveryToolInventory.$inferSelect;
+export type InsertRecoveryToolInventory = z.infer<typeof insertRecoveryToolInventorySchema>;
+
+// One row per (athlete, modality, day). Drives the "DONE" state on the
+// Today's Plan exercise cards and gives us a long-term recovery-adherence
+// stream. `category` mirrors the ModalityCategory enum from
+// shared/recovery-modalities.ts (text rather than enum so new categories
+// don't require a schema migration).
+export const recoveryModalityCompletions = pgTable("recovery_modality_completions", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  modalityId: text("modality_id").notNull(),
+  category: text("category").notNull(),
+  completedDate: text("completed_date").notNull(), // YYYY-MM-DD
+  durationSec: integer("duration_sec"),
+  completedAt: timestamp("completed_at").defaultNow().notNull(),
+}, (t) => [
+  unique("recovery_completion_user_modality_date").on(t.userId, t.modalityId, t.completedDate),
+]);
+export const insertRecoveryModalityCompletionSchema = createInsertSchema(recoveryModalityCompletions).omit({
+  id: true, completedAt: true,
+});
+export type RecoveryModalityCompletion = typeof recoveryModalityCompletions.$inferSelect;
+export type InsertRecoveryModalityCompletion = z.infer<typeof insertRecoveryModalityCompletionSchema>;
+
+// Persisted Recovery Coach chat. One row per message; the page rehydrates
+// the trailing N when re-opening the Coach tab. Role is "user" or
+// "assistant" (mirrors Anthropic's message format).
+export const recoveryChatMessages = pgTable("recovery_chat_messages", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  role: text("role").notNull(), // user | assistant
+  content: text("content").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+export const insertRecoveryChatMessageSchema = createInsertSchema(recoveryChatMessages).omit({
+  id: true, createdAt: true,
+});
+export type RecoveryChatMessage = typeof recoveryChatMessages.$inferSelect;
+export type InsertRecoveryChatMessage = z.infer<typeof insertRecoveryChatMessageSchema>;
+
 
