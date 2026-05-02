@@ -483,8 +483,9 @@ export default function SupplementsPage({ embedded = false }: { embedded?: boole
             style={{
               textAlign: "center",
               background: V.card,
-              border: `1px dashed ${V.border}`,
-              borderRadius: 16,
+              border: `1px solid ${V.border}`,
+              borderLeft: `3px solid ${V.volt}`,
+              borderRadius: 14,
               padding: "32px 20px",
               marginTop: 8,
             }}
@@ -553,6 +554,7 @@ export default function SupplementsPage({ embedded = false }: { embedded?: boole
             style={{
               background: V.card,
               border: `1px solid ${V.border}`,
+              borderLeft: `3px solid ${V.volt}`,
               borderRadius: 12,
               padding: "10px 14px",
               marginBottom: 12,
@@ -1054,8 +1056,9 @@ function SupplementRow({
       data-testid={`row-supplement-${row.id}`}
       style={{
         background: V.cardAlt,
-        border: `1px solid ${active ? `${accent}25` : V.border}`,
-        borderRadius: 16,
+        border: `1px solid ${V.border}`,
+        borderLeft: active ? `3px solid ${V.volt}` : `1px solid ${V.border}`,
+        borderRadius: 14,
         padding: "14px 16px",
         marginBottom: 12,
         opacity: active ? 1 : 0.7,
@@ -1315,6 +1318,7 @@ function SupplementRow({
       <div style={{
         display: "flex", gap: 8, marginTop: 12,
         paddingTop: 12, borderTop: `1px solid ${V.border}`,
+        flexWrap: "wrap",
       }}>
         {active && (
           <button
@@ -1325,11 +1329,12 @@ function SupplementRow({
             data-testid={`button-supplement-log-for-${row.id}`}
             style={{
               display: "flex", alignItems: "center", gap: 6,
-              background: pickerOpen ? `${V.volt}18` : "transparent",
+              background: pickerOpen ? `${V.volt}18` : V.card,
               color: pickerOpen ? V.volt : V.white,
               border: `1px solid ${pickerOpen ? `${V.volt}50` : V.border}`,
               borderRadius: 8,
-              padding: "6px 10px", fontSize: 11, fontWeight: 600,
+              padding: "6px 10px", fontSize: 11, fontWeight: 700,
+              letterSpacing: 0.6, textTransform: "uppercase",
               cursor: "pointer",
             }}
           >
@@ -1347,9 +1352,10 @@ function SupplementRow({
           data-testid={`button-supplement-edit-${row.id}`}
           style={{
             display: "flex", alignItems: "center", gap: 6,
-            background: "transparent", color: V.white,
+            background: V.card, color: V.white,
             border: `1px solid ${V.border}`, borderRadius: 8,
-            padding: "6px 10px", fontSize: 11, fontWeight: 600,
+            padding: "6px 10px", fontSize: 11, fontWeight: 700,
+            letterSpacing: 0.6, textTransform: "uppercase",
             cursor: "pointer",
           }}
         >
@@ -1364,9 +1370,10 @@ function SupplementRow({
             data-testid={`button-supplement-deactivate-${row.id}`}
             style={{
               display: "flex", alignItems: "center", gap: 6,
-              background: "transparent", color: V.muted,
+              background: V.card, color: V.muted,
               border: `1px solid ${V.border}`, borderRadius: 8,
-              padding: "6px 10px", fontSize: 11, fontWeight: 600,
+              padding: "6px 10px", fontSize: 11, fontWeight: 700,
+              letterSpacing: 0.6, textTransform: "uppercase",
               cursor: "pointer", opacity: toggling ? 0.6 : 1,
             }}
           >
@@ -1381,9 +1388,10 @@ function SupplementRow({
             data-testid={`button-supplement-activate-${row.id}`}
             style={{
               display: "flex", alignItems: "center", gap: 6,
-              background: "transparent", color: V.volt,
+              background: V.card, color: V.volt,
               border: `1px solid ${V.volt}40`, borderRadius: 8,
-              padding: "6px 10px", fontSize: 11, fontWeight: 600,
+              padding: "6px 10px", fontSize: 11, fontWeight: 700,
+              letterSpacing: 0.6, textTransform: "uppercase",
               cursor: "pointer", opacity: toggling ? 0.6 : 1,
             }}
           >
@@ -1399,9 +1407,10 @@ function SupplementRow({
           data-testid={`button-supplement-delete-${row.id}`}
           style={{
             display: "flex", alignItems: "center", gap: 6,
-            background: "transparent", color: V.red,
+            background: V.card, color: V.red,
             border: `1px solid ${V.red}30`, borderRadius: 8,
-            padding: "6px 10px", fontSize: 11, fontWeight: 600,
+            padding: "6px 10px", fontSize: 11, fontWeight: 700,
+            letterSpacing: 0.6, textTransform: "uppercase",
             cursor: "pointer", opacity: deleting ? 0.6 : 1,
           }}
         >

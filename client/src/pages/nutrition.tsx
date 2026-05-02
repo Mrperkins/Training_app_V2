@@ -3207,7 +3207,8 @@ export default function NutritionPage() {
                         borderRadius: 14,
                         background: isEmpty ? tint(C.ink, 60) : C.ink2,
                         border: `1px solid ${isEmpty ? C.seam : C.seamB}`,
-                        opacity: isEmpty ? 0.9 : 1,
+                        borderLeft: isEmpty ? `1px solid ${C.seam}` : `3px solid ${C.volt}`,
+                        opacity: isEmpty ? 0.85 : 1,
                       }}
                     >
                       <button
@@ -3215,10 +3216,20 @@ export default function NutritionPage() {
                         disabled={isEmpty}
                         className={`flex w-full items-center justify-between gap-2 px-3 py-3 ${isEmpty ? "" : "hover-elevate"}`}
                         data-testid={`button-meal-toggle-${meal.toLowerCase()}`}
+                        style={!isEmpty ? { background: tint(C.volt, 4) } : undefined}
                       >
                         <div className="text-left">
-                          <div className={`text-sm font-bold ${isEmpty ? "text-muted-foreground" : ""}`}>{meal}</div>
-                          <div className="text-[11px] text-muted-foreground">
+                          <div
+                            className={isEmpty ? "" : "font-bebas"}
+                            style={
+                              isEmpty
+                                ? { fontSize: 13, fontWeight: 700, color: C.t4, letterSpacing: 0.4, textTransform: "uppercase" }
+                                : { fontSize: 16, color: C.volt, letterSpacing: 1.4, textTransform: "uppercase" }
+                            }
+                          >
+                            {meal}
+                          </div>
+                          <div style={{ fontSize: 11, color: C.t4, marginTop: 2 }}>
                             {isEmpty
                               ? "Nothing logged yet"
                               : (
@@ -3232,34 +3243,39 @@ export default function NutritionPage() {
                           {!isEmpty && (
                             <>
                               <div className="text-right">
-                                <div className="font-bebas text-lg leading-none" data-testid={`text-meal-cals-${meal.toLowerCase()}`}>{mealCals}</div>
-                                <div className="text-[9px] text-muted-foreground">kcal</div>
+                                <div className="font-bebas text-lg leading-none" style={{ color: C.t1 }} data-testid={`text-meal-cals-${meal.toLowerCase()}`}>{mealCals}</div>
+                                <div style={{ fontSize: 9, color: C.t4, fontWeight: 700, letterSpacing: 0.6, textTransform: "uppercase", marginTop: 2 }}>kcal</div>
                               </div>
-                              <ChevronRight className={`h-4 w-4 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`} />
+                              <ChevronRight className={`h-4 w-4 transition-transform ${open ? "rotate-90" : ""}`} style={{ color: C.volt }} />
                             </>
                           )}
                         </div>
                       </button>
                       {open && !isEmpty && (
-                        <div className="divide-y border-t">
-                          {items.map(l => (
-                            <div key={l.id} className="flex items-center justify-between gap-2 p-3" data-testid={`row-meal-${l.id}`}>
+                        <div style={{ borderTop: `1px solid ${C.seam}` }}>
+                          {items.map((l, li) => (
+                            <div
+                              key={l.id}
+                              className="flex items-center justify-between gap-2 p-3"
+                              data-testid={`row-meal-${l.id}`}
+                              style={{ borderBottom: li < items.length - 1 ? `1px solid ${C.seam}` : undefined }}
+                            >
                               <div className="min-w-0 flex-1">
                                 <div className="flex items-center gap-2">
-                                  {l.source === "photo" && <Camera className="h-3 w-3 text-[hsl(73,100%,50%)]" />}
-                                  <span className="truncate text-sm font-medium" data-testid={`text-meal-name-${l.id}`}>{l.foodName}</span>
+                                  {l.source === "photo" && <Camera className="h-3 w-3" style={{ color: C.volt }} />}
+                                  <span className="truncate text-sm font-medium" style={{ color: C.t1 }} data-testid={`text-meal-name-${l.id}`}>{l.foodName}</span>
                                   {l.loggedBy === "trainer" && (
-                                    <Badge variant="outline" className="border-[hsl(73,100%,50%)]/40 text-[9px] text-[hsl(73,100%,50%)]" data-testid={`badge-trainer-logged-${l.id}`}>
+                                    <Badge variant="outline" className="text-[9px]" style={{ borderColor: tint(C.volt, 40), color: C.volt }} data-testid={`badge-trainer-logged-${l.id}`}>
                                       <ShieldCheck className="mr-0.5 h-2.5 w-2.5" />Trainer logged
                                     </Badge>
                                   )}
                                 </div>
-                                <div className="text-[11px] text-muted-foreground">
+                                <div style={{ fontSize: 11, color: C.t4, marginTop: 2 }}>
                                   {l.calories} cal · {Math.round(l.proteinG ?? 0)}p / {Math.round(l.carbsG ?? 0)}c / {Math.round(l.fatG ?? 0)}f
                                 </div>
                               </div>
                               <Button size="icon" variant="ghost" onClick={() => deleteMutation.mutate(l.id)} data-testid={`button-delete-meal-${l.id}`}>
-                                <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
+                                <Trash2 className="h-3.5 w-3.5" style={{ color: C.t4 }} />
                               </Button>
                             </div>
                           ))}
