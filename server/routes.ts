@@ -7782,6 +7782,35 @@ Use evidence-based exercise selection. Include compound movements first, then is
       const carb = profile?.recommendedCarbsG ?? "n/a";
       const fat = profile?.recommendedFatG ?? "n/a";
 
+      // Pathway-specific context — same fields the /api/nutrition/targets
+      // endpoint reads, surfaced to the dietitian so its plans/lists track
+      // the active pathway (Recomp / Postpartum / Fat Loss / cycle phase /
+      // wedding peak / low-EA volume cap) instead of just the standard
+      // recommended macros.
+      const pathwayLines: string[] = [];
+      if (profile?.pathway) pathwayLines.push(`- Active pathway: ${profile.pathway}`);
+      if (profile?.fatLossDeficitKcal && profile.fatLossDeficitKcal > 0) {
+        pathwayLines.push(`- Fat loss daily deficit: ${profile.fatLossDeficitKcal} kcal (target body weight ${profile.fatLossTargetWeightLb ?? "n/a"} lb).`);
+      }
+      if (profile?.isBreastfeeding) {
+        pathwayLines.push(`- Breastfeeding (lactation stage: ${profile.lactationStage ?? "exclusive"}). Add ~330–500 kcal/day for milk production and bias macros toward protein + complex carbs.`);
+      }
+      if (profile?.weddingEventDate) {
+        pathwayLines.push(`- Wedding peak date: ${profile.weddingEventDate}.`);
+      }
+      if (profile?.cycleTrackingOptIn) {
+        pathwayLines.push(`- Cycle tracking is ON. Adjust carbs/calories per luteal vs follicular bias when relevant.`);
+      }
+      if (profile?.useLbmAnchorProtein && profile.fatFreeMassLb) {
+        pathwayLines.push(`- Protein anchored to lean mass (${profile.fatFreeMassLb} lb FFM).`);
+      }
+      try {
+        const eaSnap = await storage.getLatestEnergyAvailabilitySnapshot?.(userId);
+        if (eaSnap && typeof eaSnap.ea === "number" && eaSnap.ea < 30) {
+          pathwayLines.push(`- LOW ENERGY AVAILABILITY (${Math.round(eaSnap.ea)} kcal/kg FFM). Prioritize +calories, do not recommend further deficits.`);
+        }
+      } catch { /* EA context is best-effort */ }
+
       // Today's log totals for the "consumed / remaining" line
       const today = new Date().toISOString().slice(0, 10);
       const todayLogs = await storage.getNutritionLogsByDate(today, userId);
@@ -7803,6 +7832,7 @@ USER PROFILE:
 - Fat target: ${fat}g/day
 - Dietary preferences: ${prefs.length ? prefs.join(", ") : "none specified"}
 - Restrictions: ${restrictions.length ? restrictions.join(", ") : "none"}
+${pathwayLines.length ? `\nPATHWAY CONTEXT:\n${pathwayLines.join("\n")}` : ""}
 
 TODAY'S LOG:
 - Consumed: ${consumed.cal} kcal | Protein: ${consumed.p}g | Carbs: ${consumed.c}g | Fat: ${consumed.f}g
@@ -7977,13 +8007,19 @@ Be conversational but precise. Max 3 sentences for casual replies. For plans and
     });
   });
 
-  // GET 7-day kcal summary (for the Today-tab weekly bar chart)
+  // GET 7-day kcal summary (for the Today-tab weekly bar chart). Window
+  // ends on `?date=YYYY-MM-DD` (defaults to today) so prev/next-day
+  // navigation on the page slides the chart in lockstep with the rest of
+  // the Today readouts.
   app.get("/api/nutrition/week-summary", isAuthenticated, async (req, res) => {
     const userId = getUserId(req);
-    const today = new Date();
+    const dateParam = typeof req.query.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date)
+      ? req.query.date
+      : new Date().toISOString().slice(0, 10);
+    const anchor = new Date(dateParam + "T00:00:00");
     const days: Array<{ date: string; label: string; calories: number }> = [];
     for (let i = 6; i >= 0; i--) {
-      const d = new Date(today);
+      const d = new Date(anchor);
       d.setDate(d.getDate() - i);
       const date = d.toISOString().slice(0, 10);
       const label = d.toLocaleDateString("en-US", { weekday: "short" }).slice(0, 1);

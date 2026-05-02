@@ -565,9 +565,13 @@ function MacroRing({ label, cur, target, color, testId }: {
 }
 
 // ─── WEEK CHART (Today tab) ─────────────────────────────────
-function WeekChart({ summary, calGoal }: { summary: WeekSummary | undefined; calGoal: number }) {
+// `selectedDate` (YYYY-MM-DD) drives both the 7-day window (server returns
+// the trailing 7 days ending on selectedDate via ?date=) and the highlighted
+// bar so prev/next-day navigation stays consistent across logs/totals/chart.
+function WeekChart({ summary, calGoal, selectedDate }: { summary: WeekSummary | undefined; calGoal: number; selectedDate: string }) {
   const days = summary?.days ?? [];
-  const todayIdx = days.length - 1;
+  const matchedIdx = days.findIndex(d => d.date === selectedDate);
+  const todayIdx = matchedIdx >= 0 ? matchedIdx : days.length - 1;
   const maxC = Math.max(...days.map(d => d.calories), 1);
   const filled = days.filter(d => d.calories > 0);
   const avg = filled.length > 0 ? Math.round(filled.reduce((a, b) => a + b.calories, 0) / filled.length) : 0;
@@ -939,10 +943,16 @@ function DietitianTab({
 }
 
 // ─── MEAL PLAN TAB ──────────────────────────────────────────
+// All four macro goals come in from the parent so the tab compares against
+// the athlete's *real* daily targets — including Recomp training/rest-day,
+// Postpartum lactation, and Fat Loss recalibration adjustments.
 function MealPlanTab({
-  calGoal, onAskDietitian, onShop, externalSeed, onSeedConsumed,
+  calGoal, proteinGoal, carbsGoal, fatGoal, onAskDietitian, onShop, externalSeed, onSeedConsumed,
 }: {
   calGoal: number;
+  proteinGoal: number;
+  carbsGoal: number;
+  fatGoal: number;
   onAskDietitian: () => void;
   onShop: () => void;
   externalSeed: PlanDay[] | null;
@@ -1143,10 +1153,10 @@ function MealPlanTab({
       <div className="rounded-xl border border-l-4 border-l-[hsl(73,100%,50%)] bg-card p-2">
         <div className="grid grid-cols-4 gap-1">
           {[
-            { l: "Cal",     v: dayMacros.cal, goal: calGoal, color: "hsl(73,100%,50%)" },
-            { l: "Protein", v: dayMacros.p,   goal: 180,     color: "hsl(217,91%,60%)" },
-            { l: "Carbs",   v: dayMacros.c,   goal: 240,     color: "hsl(38,92%,55%)" },
-            { l: "Fat",     v: dayMacros.f,   goal: 70,      color: "hsl(280,90%,70%)" },
+            { l: "Cal",     v: dayMacros.cal, goal: calGoal,     color: "hsl(73,100%,50%)" },
+            { l: "Protein", v: dayMacros.p,   goal: proteinGoal, color: "hsl(217,91%,60%)" },
+            { l: "Carbs",   v: dayMacros.c,   goal: carbsGoal,   color: "hsl(38,92%,55%)" },
+            { l: "Fat",     v: dayMacros.f,   goal: fatGoal,     color: "hsl(280,90%,70%)" },
           ].map(s => {
             const over = s.v > s.goal;
             return (
@@ -1707,7 +1717,15 @@ export default function NutritionPage() {
   });
   const { data: targets } = useQuery<NutritionTargets>({ queryKey: ["/api/nutrition/targets"] });
   const { data: ea } = useQuery<EAResponse>({ queryKey: ["/api/nutrition/energy-availability"] });
-  const { data: weekSummary } = useQuery<WeekSummary>({ queryKey: ["/api/nutrition/week-summary"] });
+  const { data: weekSummary } = useQuery<WeekSummary>({
+    queryKey: ["/api/nutrition/week-summary", selectedDate],
+    queryFn: async ({ queryKey }) => {
+      const [base, date] = queryKey as [string, string];
+      const res = await fetch(`${base}?date=${date}`, { credentials: "include" });
+      if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
+      return res.json();
+    },
+  });
   const { data: clientNotifs } = useQuery<ClientNotification[]>({ queryKey: ["/api/notifications"] });
   const markNotifReadMutation = useMutation({
     mutationFn: async (id: number) => { await apiRequest("POST", `/api/notifications/${id}/read`, {}); },
@@ -1898,12 +1916,14 @@ export default function NutritionPage() {
     targetF = targets.postpartum.fatG;
   }
 
-  // Group logs by meal for the new day-collapsed list.
+  // Group logs by meal for the new day-collapsed list. We always render
+  // the four canonical slots — even empty ones — so the user has a visible
+  // "+ Log <meal>" affordance for upcoming meals (per spec). "Other" only
+  // appears when there's actually an unassigned log.
   const grouped = useMemo(() => {
     const out: Record<string, NutritionLog[]> = {};
     for (const meal of MEAL_ORDER) {
-      const items = (logs ?? []).filter(l => l.mealType === meal);
-      if (items.length) out[meal] = items;
+      out[meal] = (logs ?? []).filter(l => l.mealType === meal);
     }
     const other = (logs ?? []).filter(l => !l.mealType || !MEAL_ORDER.includes(l.mealType));
     if (other.length) out["Other"] = other;
@@ -2005,7 +2025,7 @@ export default function NutritionPage() {
       {tab === "today" && (
         <div className="space-y-4">
           {/* This week chart */}
-          <WeekChart summary={weekSummary} calGoal={targetCal} />
+          <WeekChart summary={weekSummary} calGoal={targetCal} selectedDate={selectedDate} />
 
           {/* Banners + pathway cards */}
           {ea?.tier === "low_clinical" && <LowEABanner recommendation={ea.recommendation} />}
@@ -2166,34 +2186,45 @@ export default function NutritionPage() {
             </div>
             {logsLoading ? (
               <div className="space-y-2"><Skeleton className="h-20" /><Skeleton className="h-20" /></div>
-            ) : Object.keys(grouped).length === 0 ? (
-              <Card><CardContent className="py-6 text-center text-sm text-muted-foreground" data-testid="text-no-meals">
-                No meals logged yet. Snap a photo or use a quick-add tile.
-              </CardContent></Card>
             ) : (
               <div className="space-y-2">
                 {Object.entries(grouped).map(([meal, items]) => {
                   const open = openMealId === meal;
                   const mealCals = items.reduce((s, l) => s + l.calories, 0);
+                  const isEmpty = items.length === 0;
                   return (
-                    <div key={meal} className="overflow-hidden rounded-xl border bg-card" data-testid={`card-meal-group-${meal.toLowerCase()}`}>
+                    <div key={meal} className={`overflow-hidden rounded-xl border ${isEmpty ? "border-dashed bg-muted/20" : "bg-card"}`} data-testid={`card-meal-group-${meal.toLowerCase()}`}>
                       <button
-                        onClick={() => setOpenMealId(open ? null : meal)}
+                        onClick={() => isEmpty
+                          ? (() => { setMealType(meal); setManualOpen(true); })()
+                          : setOpenMealId(open ? null : meal)
+                        }
                         className="flex w-full items-center justify-between gap-2 px-3 py-3 hover-elevate"
+                        data-testid={`button-meal-toggle-${meal.toLowerCase()}`}
                       >
                         <div className="text-left">
-                          <div className="text-sm font-bold">{meal}</div>
-                          <div className="text-[11px] text-muted-foreground">{items.length} item{items.length === 1 ? "" : "s"}</div>
+                          <div className={`text-sm font-bold ${isEmpty ? "text-muted-foreground" : ""}`}>{meal}</div>
+                          <div className="text-[11px] text-muted-foreground">
+                            {isEmpty ? "Tap to log this meal" : `${items.length} item${items.length === 1 ? "" : "s"}`}
+                          </div>
                         </div>
                         <div className="flex items-center gap-3">
-                          <div className="text-right">
-                            <div className="font-bebas text-lg leading-none">{mealCals}</div>
-                            <div className="text-[9px] text-muted-foreground">kcal</div>
-                          </div>
-                          <ChevronRight className={`h-4 w-4 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`} />
+                          {isEmpty ? (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-[hsl(73,100%,50%)]/40 bg-[hsl(73,100%,50%)]/5 px-2 py-0.5 text-[10px] font-semibold text-[hsl(73,100%,50%)]" data-testid={`pill-log-${meal.toLowerCase()}`}>
+                              <Plus className="h-3 w-3" /> Log
+                            </span>
+                          ) : (
+                            <>
+                              <div className="text-right">
+                                <div className="font-bebas text-lg leading-none">{mealCals}</div>
+                                <div className="text-[9px] text-muted-foreground">kcal</div>
+                              </div>
+                              <ChevronRight className={`h-4 w-4 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`} />
+                            </>
+                          )}
                         </div>
                       </button>
-                      {open && (
+                      {open && !isEmpty && (
                         <div className="divide-y border-t">
                           {items.map(l => (
                             <div key={l.id} className="flex items-center justify-between gap-2 p-3" data-testid={`row-meal-${l.id}`}>
@@ -2288,6 +2319,9 @@ export default function NutritionPage() {
       {tab === "plan" && (
         <MealPlanTab
           calGoal={targetCal}
+          proteinGoal={targetP}
+          carbsGoal={targetC}
+          fatGoal={targetF}
           onAskDietitian={() => setTab("chat")}
           onShop={() => setTab("shop")}
           externalSeed={pendingPlanSeed}

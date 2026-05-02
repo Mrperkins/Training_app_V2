@@ -12,6 +12,7 @@ import {
   type MealPlan, type InsertMealPlan,
   type ShoppingList, type InsertShoppingList,
   type DietitianMessage, type InsertDietitianMessage,
+  type PlanDay, type ShopCategories,
   coachProfiles, coachClients, clientInvites, coachAssignments, coachAiReports, coachPayments, coachAlerts, coachBriefings,
   savedCoaches,
   type SavedCoach, type InsertSavedCoach,
@@ -234,11 +235,11 @@ export interface IStorage {
 
   // Task #361 — Persisted dietitian / meal plan / shopping list ─────
   getMealPlan(userId: string): Promise<MealPlan | undefined>;
-  upsertMealPlan(userId: string, days: unknown, source?: string): Promise<MealPlan>;
+  upsertMealPlan(userId: string, days: PlanDay[], source?: string): Promise<MealPlan>;
   getShoppingList(userId: string): Promise<ShoppingList | undefined>;
   upsertShoppingList(userId: string, data: {
     mode?: string;
-    categories?: unknown;
+    categories?: ShopCategories;
     checkedKeys?: string[];
     mealPlanId?: number | null;
     source?: string;
@@ -1454,17 +1455,17 @@ export class DatabaseStorage implements IStorage {
     return row;
   }
 
-  async upsertMealPlan(userId: string, days: unknown, source: string = "manual"): Promise<MealPlan> {
+  async upsertMealPlan(userId: string, days: PlanDay[], source: string = "manual"): Promise<MealPlan> {
     const existing = await this.getMealPlan(userId);
     if (existing) {
       const [updated] = await db.update(mealPlans)
-        .set({ days: days as any, source, updatedAt: new Date() })
+        .set({ days, source, updatedAt: new Date() })
         .where(eq(mealPlans.userId, userId))
         .returning();
       return updated;
     }
     const [created] = await db.insert(mealPlans)
-      .values({ userId, days: days as any, source })
+      .values({ userId, days, source })
       .returning();
     return created;
   }
@@ -1476,13 +1477,21 @@ export class DatabaseStorage implements IStorage {
 
   async upsertShoppingList(userId: string, data: {
     mode?: string;
-    categories?: unknown;
+    categories?: ShopCategories;
     checkedKeys?: string[];
     mealPlanId?: number | null;
     source?: string;
   }): Promise<ShoppingList> {
     const existing = await this.getShoppingList(userId);
-    const patch: Record<string, unknown> = { updatedAt: new Date() };
+    type ShoppingPatch = Partial<{
+      mode: string;
+      categories: ShopCategories;
+      checkedKeys: string[];
+      mealPlanId: number | null;
+      source: string;
+      updatedAt: Date;
+    }>;
+    const patch: ShoppingPatch = { updatedAt: new Date() };
     if (data.mode !== undefined) patch.mode = data.mode;
     if (data.categories !== undefined) patch.categories = data.categories;
     if (data.checkedKeys !== undefined) patch.checkedKeys = data.checkedKeys;
@@ -1490,7 +1499,7 @@ export class DatabaseStorage implements IStorage {
     if (data.source !== undefined) patch.source = data.source;
     if (existing) {
       const [updated] = await db.update(shoppingLists)
-        .set(patch as any)
+        .set(patch)
         .where(eq(shoppingLists.userId, userId))
         .returning();
       return updated;
@@ -1499,7 +1508,7 @@ export class DatabaseStorage implements IStorage {
       .values({
         userId,
         mode: data.mode ?? "weekly",
-        categories: (data.categories ?? {}) as any,
+        categories: data.categories ?? {},
         checkedKeys: data.checkedKeys ?? [],
         mealPlanId: data.mealPlanId ?? null,
         source: data.source ?? "manual",
