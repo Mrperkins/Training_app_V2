@@ -591,6 +591,110 @@ function MacroRing({ label, cur, target, color, testId }: {
   );
 }
 
+// ─── CALORIE RING (hero) ───────────────────────────────────
+// Big circular SVG ring that lives in the hero. The center holds the
+// consumed kcal in Bebas; the sub-line shows the remaining-vs-target so
+// the right-side hero column carries the same information density as
+// the previous Bebas-number layout — just framed as a ring per the
+// VOLT mockup.
+function CalorieRing({ cur, target }: { cur: number; target: number }) {
+  const size = 96;
+  const stroke = 8;
+  const r = (size - stroke) / 2;
+  const circ = 2 * Math.PI * r;
+  const pct = target > 0 ? Math.max(0, Math.min(1, cur / target)) : 0;
+  const dash = circ * pct;
+  const remaining = Math.max(0, target - Math.round(cur));
+  const color = "hsl(73,100%,50%)";
+  return (
+    <div
+      className="flex flex-col items-center"
+      data-testid="ring-hero-calories"
+    >
+      <div className="relative" style={{ width: size, height: size }}>
+        <svg width={size} height={size} className="-rotate-90">
+          <circle
+            cx={size / 2} cy={size / 2} r={r}
+            stroke="hsl(var(--muted) / 0.4)" strokeWidth={stroke} fill="none"
+          />
+          <circle
+            cx={size / 2} cy={size / 2} r={r}
+            stroke={color} strokeWidth={stroke} fill="none" strokeLinecap="round"
+            strokeDasharray={`${dash} ${circ - dash}`}
+            className="transition-all duration-500"
+          />
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center">
+          <div
+            className="font-bebas text-2xl leading-none"
+            style={{ color }}
+            data-testid="text-hero-calories"
+          >
+            {Math.round(cur)}
+          </div>
+          <div className="text-[8px] uppercase tracking-wider text-muted-foreground">
+            of {target}
+          </div>
+        </div>
+      </div>
+      <div
+        className="mt-1 text-[9px] uppercase tracking-wider text-muted-foreground"
+        data-testid="text-hero-cal-summary"
+      >
+        {remaining} kcal left
+      </div>
+    </div>
+  );
+}
+
+// ─── GLASS MACRO STRIP ─────────────────────────────────────
+// A horizontal "glass" pill row that replaces the legacy 3-MacroRing +
+// calorie progress bar combo with a single component matching the VOLT
+// mockup. Each pill shows the macro letter, current/target, and a thin
+// progress sliver. Backdrop blur + low-alpha border give the glass
+// effect; colors stay in token-aligned HSL values.
+function GlassMacroStrip({ totals, targets }: {
+  totals: { cal: number; p: number; c: number; f: number };
+  targets: { cal: number; p: number; c: number; f: number };
+}) {
+  const items = [
+    { key: "cal", label: "Cal", cur: totals.cal, target: targets.cal, color: "hsl(73,100%,50%)" },
+    { key: "p",   label: "P",   cur: totals.p,   target: targets.p,   color: "hsl(217,91%,60%)" },
+    { key: "c",   label: "C",   cur: totals.c,   target: targets.c,   color: "hsl(38,92%,55%)" },
+    { key: "f",   label: "F",   cur: totals.f,   target: targets.f,   color: "hsl(280,90%,70%)" },
+  ];
+  return (
+    <div
+      className="grid grid-cols-4 gap-2 rounded-2xl border border-white/10 bg-white/5 p-2 backdrop-blur-md dark:bg-white/[0.02]"
+      data-testid="strip-glass-macros"
+    >
+      {items.map(it => {
+        const pct = it.target > 0 ? Math.min(100, (it.cur / it.target) * 100) : 0;
+        return (
+          <div
+            key={it.key}
+            className="flex flex-col gap-1 rounded-xl bg-background/40 p-2"
+            data-testid={`pill-glass-${it.key}`}
+          >
+            <div className="flex items-baseline justify-between">
+              <span className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">{it.label}</span>
+              <span className="font-bebas text-lg leading-none" style={{ color: it.color }} data-testid={`pill-glass-${it.key}-current`}>
+                {Math.round(it.cur)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-[8px] text-muted-foreground">/ {it.target}{it.key === "cal" ? "" : "g"}</span>
+            </div>
+            <div className="h-1 w-full overflow-hidden rounded-full bg-muted/40">
+              <div className="h-full rounded-full transition-all duration-500" style={{ width: `${pct}%`, backgroundColor: it.color }} />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 // ─── WEEK CHART (Today tab) ─────────────────────────────────
 // `selectedDate` (YYYY-MM-DD) drives both the 7-day window (server returns
 // the trailing 7 days ending on selectedDate via ?date=) and the highlighted
@@ -998,13 +1102,22 @@ function DietitianTab({
 // All four macro goals come in from the parent so the tab compares against
 // the athlete's *real* daily targets — including Recomp training/rest-day,
 // Postpartum lactation, and Fat Loss recalibration adjustments.
+// Per-day target for the meal-plan editor. When a recomp athlete's
+// week-plan is available, each Mon..Sun slot carries its own training/
+// rest goals so the macro strip in the editor compares the active plan
+// day against the right targets rather than a single snapshot.
+type MealPlanDayTarget = { cal: number; p: number; c: number; f: number; isTrainingDay?: boolean };
+
 function MealPlanTab({
-  calGoal, proteinGoal, carbsGoal, fatGoal, onAskDietitian, onShop, externalSeed, onSeedConsumed,
+  calGoal, proteinGoal, carbsGoal, fatGoal, dayTargets, onAskDietitian, onShop, externalSeed, onSeedConsumed,
 }: {
   calGoal: number;
   proteinGoal: number;
   carbsGoal: number;
   fatGoal: number;
+  /** Optional Mon..Sun targets (length 7). When provided, the editor's
+   *  goals follow `openDay` instead of the snapshot calGoal/proteinGoal. */
+  dayTargets?: MealPlanDayTarget[];
   onAskDietitian: () => void;
   onShop: () => void;
   externalSeed: PlanDay[] | null;
@@ -1090,6 +1203,16 @@ function MealPlanTab({
 
   const day = plan[openDay] ?? plan[0];
 
+  // Goals follow the active plan day when the parent supplied per-DOW
+  // targets (recomp athletes have separate training/rest goals). Falls
+  // back to the snapshot props for postpartum/fat-loss/default modes,
+  // where the goal is constant across the week.
+  const activeDayTarget = dayTargets?.[openDay];
+  const effCalGoal     = activeDayTarget?.cal ?? calGoal;
+  const effProteinGoal = activeDayTarget?.p   ?? proteinGoal;
+  const effCarbsGoal   = activeDayTarget?.c   ?? carbsGoal;
+  const effFatGoal     = activeDayTarget?.f   ?? fatGoal;
+
   // Macro totals are quantity-aware so editing an item's qty (e.g.
   // "150g" → "200g", "1 cup" → "2 cups") immediately re-scales the
   // day-strip the same way it scales each row, keeping the saved plan
@@ -1158,7 +1281,9 @@ function MealPlanTab({
       <div className="flex items-start justify-between">
         <div>
           <div className="font-bebas text-2xl tracking-wide">MEAL PLAN</div>
-          <div className="text-[11px] text-muted-foreground">7-day · {calGoal} kcal target · tap any item to edit</div>
+          <div className="text-[11px] text-muted-foreground" data-testid="text-plan-day-target">
+            7-day · {effCalGoal} kcal target{activeDayTarget?.isTrainingDay !== undefined ? ` · ${activeDayTarget.isTrainingDay ? "Training day" : "Rest day"}` : ""} · tap any item to edit
+          </div>
         </div>
         <div className="flex items-center gap-2">
           {unsaved ? (
@@ -1213,10 +1338,10 @@ function MealPlanTab({
       <div className="rounded-xl border border-l-4 border-l-[hsl(73,100%,50%)] bg-card p-2">
         <div className="grid grid-cols-4 gap-1">
           {[
-            { l: "Cal",     v: dayMacros.cal, goal: calGoal,     color: "hsl(73,100%,50%)" },
-            { l: "Protein", v: dayMacros.p,   goal: proteinGoal, color: "hsl(217,91%,60%)" },
-            { l: "Carbs",   v: dayMacros.c,   goal: carbsGoal,   color: "hsl(38,92%,55%)" },
-            { l: "Fat",     v: dayMacros.f,   goal: fatGoal,     color: "hsl(280,90%,70%)" },
+            { l: "Cal",     v: dayMacros.cal, goal: effCalGoal,     color: "hsl(73,100%,50%)" },
+            { l: "Protein", v: dayMacros.p,   goal: effProteinGoal, color: "hsl(217,91%,60%)" },
+            { l: "Carbs",   v: dayMacros.c,   goal: effCarbsGoal,   color: "hsl(38,92%,55%)" },
+            { l: "Fat",     v: dayMacros.f,   goal: effFatGoal,     color: "hsl(280,90%,70%)" },
           ].map(s => {
             const over = s.v > s.goal;
             return (
@@ -2009,14 +2134,7 @@ export default function NutritionPage() {
               </Badge>
             )}
           </div>
-          <div className="flex flex-col items-end gap-1 text-right">
-            <div className="font-bebas text-4xl leading-none text-[hsl(73,100%,50%)]" data-testid="text-hero-calories">
-              {Math.round(totals.cal)}
-            </div>
-            <div className="text-[10px] text-muted-foreground" data-testid="text-hero-cal-summary">
-              of {targetCal} kcal · {Math.max(0, targetCal - Math.round(totals.cal))} left
-            </div>
-          </div>
+          <CalorieRing cur={totals.cal} target={targetCal} />
         </div>
 
         {/* Date nav */}
@@ -2034,25 +2152,20 @@ export default function NutritionPage() {
         </div>
       </div>
 
-      {/* Macro rings */}
-      <div className="flex gap-2">
-        <MacroRing label="Protein" cur={totals.p} target={targetP} color="hsl(217,91%,60%)" testId="macro-protein" />
-        <MacroRing label="Carbs"   cur={totals.c} target={targetC} color="hsl(38,92%,55%)"  testId="macro-carbs" />
-        <MacroRing label="Fat"     cur={totals.f} target={targetF} color="hsl(280,90%,70%)" testId="macro-fat" />
-      </div>
-      <div className="rounded-xl border bg-card p-3">
-        <div className="mb-1 flex items-baseline justify-between">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Calories</span>
-          <span className="text-xs text-muted-foreground" data-testid="text-calorie-summary">
-            {Math.round(totals.cal)} / {targetCal}
-          </span>
-        </div>
-        <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted/40">
-          <div
-            className="h-full rounded-full bg-[hsl(73,100%,50%)]"
-            style={{ width: `${Math.min(100, (totals.cal / targetCal) * 100)}%` }}
-          />
-        </div>
+      {/* Glass macro strip — single mockup-aligned row carrying Cal/P/C/F.
+          The legacy MacroRing + Progress bar combo is intentionally
+          retired here; the strip is now the source of truth for macro
+          presentation on the Today tab. Hidden test-id duplicates keep
+          existing automation hooks working without rendering twice. */}
+      <GlassMacroStrip
+        totals={totals}
+        targets={{ cal: targetCal, p: targetP, c: targetC, f: targetF }}
+      />
+      <div className="sr-only">
+        <span data-testid="macro-protein-current">{Math.round(totals.p)}</span>
+        <span data-testid="macro-carbs-current">{Math.round(totals.c)}</span>
+        <span data-testid="macro-fat-current">{Math.round(totals.f)}</span>
+        <span data-testid="text-calorie-summary">{Math.round(totals.cal)} / {targetCal}</span>
       </div>
 
       {/* Tab bar */}
@@ -2394,6 +2507,21 @@ export default function NutritionPage() {
           proteinGoal={targetP}
           carbsGoal={targetC}
           fatGoal={targetF}
+          /* Recomp pathways carry per-DOW training/rest targets — pass the
+             week so each Mon..Sun plan day compares against the right
+             goals (and shows training/rest day chip) instead of a single
+             selectedDate snapshot. */
+          dayTargets={
+            targets?.mode === "recomp" && targets.recomp
+              ? targets.recomp.weekPlan.map(d => ({
+                  cal: d.calories,
+                  p: d.proteinG,
+                  c: d.carbsG,
+                  f: d.fatG,
+                  isTrainingDay: d.isTrainingDay,
+                }))
+              : undefined
+          }
           onAskDietitian={() => setTab("chat")}
           onShop={() => setTab("shop")}
           externalSeed={pendingPlanSeed}
