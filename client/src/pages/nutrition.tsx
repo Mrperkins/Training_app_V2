@@ -1084,7 +1084,7 @@ function DietitianTab({
 type MealPlanDayTarget = { cal: number; p: number; c: number; f: number; isTrainingDay?: boolean };
 
 function MealPlanTab({
-  calGoal, proteinGoal, carbsGoal, fatGoal, dayTargets, onAskDietitian, onShop, externalSeed, onSeedConsumed,
+  calGoal, proteinGoal, carbsGoal, fatGoal, dayTargets, onAskDietitian, onShop, onCreatePlan, externalSeed, onSeedConsumed,
 }: {
   calGoal: number;
   proteinGoal: number;
@@ -1093,6 +1093,7 @@ function MealPlanTab({
   dayTargets?: MealPlanDayTarget[];
   onAskDietitian: () => void;
   onShop: () => void;
+  onCreatePlan: () => void;
   externalSeed: PlanDay[] | null;
   onSeedConsumed: () => void;
 }) {
@@ -1274,6 +1275,25 @@ function MealPlanTab({
           </Button>
         </div>
       </div>
+
+      {/* Create new plan CTA — opens AI wizard */}
+      <button
+        type="button"
+        onClick={onCreatePlan}
+        className="flex w-full items-center justify-between rounded-2xl border-2 border-dashed border-[hsl(73,100%,50%)]/40 bg-[hsl(73,100%,50%)]/5 p-3.5 text-left transition hover-elevate active-elevate-2"
+        data-testid="button-open-wizard"
+      >
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[hsl(73,100%,50%)]/40 bg-[hsl(73,100%,50%)]/15">
+            <Sparkles className="h-4 w-4 text-[hsl(73,100%,50%)]" />
+          </div>
+          <div>
+            <div className="font-bebas text-base tracking-wide text-[hsl(73,100%,50%)]">CREATE A NEW PLAN</div>
+            <div className="text-[11px] text-muted-foreground">AI-built 7-day plan tailored to your goal</div>
+          </div>
+        </div>
+        <ChevronRight className="h-4 w-4 text-[hsl(73,100%,50%)]" />
+      </button>
 
       {/* Day tabs */}
       <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
@@ -1819,6 +1839,580 @@ function ShoppingTab({
   );
 }
 
+// ─── MEAL PLAN WIZARD ───────────────────────────────────────
+const VOLT_GREEN = "hsl(142,71%,51%)";
+const VOLT_VOLT  = "hsl(73,100%,50%)";
+const WIZARD_GOAL_OPTIONS = [
+  { id: "muscle", label: "Build Muscle",     sub: "High protein, caloric surplus" },
+  { id: "fat",    label: "Lose Fat",         sub: "Deficit, preserve muscle" },
+  { id: "recomp", label: "Body Recomp",      sub: "Simultaneous cut & build" },
+  { id: "perf",   label: "Peak Performance", sub: "Fuel training, maximize output" },
+  { id: "health", label: "General Health",   sub: "Balanced, sustainable eating" },
+];
+const WIZARD_STYLE_OPTIONS = [
+  "Standard (no restrictions)", "High protein", "Low carb / keto", "Mediterranean",
+  "Paleo", "Vegetarian", "Vegan", "Intermittent fasting",
+];
+const WIZARD_AVOID_OPTIONS = [
+  "Gluten", "Dairy", "Eggs", "Nuts", "Shellfish", "Red meat",
+  "Pork", "Soy", "Fish", "Raw vegetables", "Spicy food",
+];
+const WIZARD_BUDGET_OPTIONS = [
+  { id: "low",  label: "Budget",   sub: "~$50/wk",      detail: "Whole grains, eggs, canned protein, seasonal veg" },
+  { id: "mid",  label: "Moderate", sub: "$75–100/wk",   detail: "Lean meats, fresh produce, quality staples" },
+  { id: "high", label: "Premium",  sub: "$120+/wk",     detail: "Grass-fed, organic, specialty proteins, variety" },
+];
+const WIZARD_PREP_OPTIONS = [
+  { id: "minimal",  label: "Minimal",          sub: "<20 min/day",   detail: "Mostly quick-prep, batch-friendly meals" },
+  { id: "moderate", label: "Moderate",         sub: "30–45 min/day", detail: "Some cooking, mix of fresh and prepped" },
+  { id: "enjoy",    label: "I enjoy cooking",  sub: "1h+/day",       detail: "Full recipes, variety, culinary exploration" },
+];
+
+function MealPlanWizard({
+  onClose, onPlanReady, calGoal, proteinGoal,
+}: {
+  onClose: () => void;
+  onPlanReady: (days: PlanDay[]) => void;
+  calGoal: number;
+  proteinGoal: number;
+}) {
+  const { toast } = useToast();
+  const [step, setStep] = useState(0);
+  const [goal, setGoal] = useState("");
+  const [styles, setStyles] = useState<string[]>([]);
+  const [avoids, setAvoids] = useState<string[]>([]);
+  const [budget, setBudget] = useState("mid");
+  const [prepTime, setPrepTime] = useState("moderate");
+  const [mealsPerDay, setMealsPerDay] = useState(3);
+  const [includeSnacks, setIncSnacks] = useState(true);
+  const [calorieAdj, setCalAdj] = useState(0);
+  const [generating, setGenerating] = useState(false);
+  const [genStep, setGenStep] = useState(0);
+  const [genError, setGenError] = useState(false);
+  const [generatedPlan, setGenPlan] = useState<PlanDay[] | null>(null);
+  const [customAvoid, setCustomAvoid] = useState("");
+
+  const GEN_STEPS = [
+    "Analyzing your preferences…",
+    "Calculating macro targets…",
+    "Selecting food combinations…",
+    "Balancing nutrients across 7 days…",
+    "Optimizing meal timing…",
+    "Finalizing your plan…",
+  ];
+
+  const toggleArr = (arr: string[], setArr: (v: string[]) => void, val: string) =>
+    setArr(arr.includes(val) ? arr.filter(x => x !== val) : [...arr, val]);
+
+  useEffect(() => {
+    if (step !== 5) return;
+    setGenerating(true);
+    setGenStep(0);
+    setGenError(false);
+    setGenPlan(null);
+
+    let i = 0;
+    const interval = setInterval(() => {
+      i++;
+      setGenStep(prev => Math.min(prev + 1, GEN_STEPS.length - 1));
+      if (i >= GEN_STEPS.length - 1) clearInterval(interval);
+    }, 600);
+
+    const goalLabel = WIZARD_GOAL_OPTIONS.find(g => g.id === goal)?.label || goal;
+    const targetCalories = calGoal + calorieAdj;
+    const prompt = [
+      `Build me a complete 7-day meal plan tailored to:`,
+      `- Goal: ${goalLabel}`,
+      `- Eating style: ${styles.length ? styles.join(", ") : "standard, no restrictions"}`,
+      `- Avoid / allergies: ${avoids.length ? avoids.join(", ") : "none"}`,
+      `- Weekly grocery budget: ${WIZARD_BUDGET_OPTIONS.find(b => b.id === budget)?.label}`,
+      `- Daily prep time: ${WIZARD_PREP_OPTIONS.find(p => p.id === prepTime)?.label}`,
+      `- ${mealsPerDay} meals per day${includeSnacks ? " plus snacks" : ""}`,
+      `- Calorie target: ${targetCalories} kcal/day`,
+      `- Protein target: ${proteinGoal}g/day`,
+      ``,
+      `Make it specific (e.g. "Chicken breast 180g"), realistic, varied across the week.`,
+    ].join("\n");
+
+    (async () => {
+      try {
+        const res = await apiRequest("POST", "/api/nutrition/dietitian/message", {
+          content: prompt,
+          requestPlan: true,
+        });
+        const data = await res.json() as ChatSendResponse;
+        clearInterval(interval);
+        setGenStep(GEN_STEPS.length - 1);
+        const days = data.proposedPlan?.days;
+        setTimeout(() => {
+          if (Array.isArray(days) && days.length > 0) {
+            setGenPlan(days);
+          } else {
+            setGenError(true);
+          }
+          setGenerating(false);
+        }, 600);
+      } catch (e) {
+        clearInterval(interval);
+        setGenerating(false);
+        setGenError(true);
+        toast({
+          title: "Couldn't generate plan",
+          description: e instanceof Error ? e.message : "Try again",
+          variant: "destructive",
+        });
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step]);
+
+  const canNext = () => (step === 0 ? !!goal : true);
+  const progress = (step / 5) * 100;
+  const titles = [
+    { t: "WHAT'S YOUR GOAL?",          s: "This shapes every meal we build for you." },
+    { t: "HOW DO YOU EAT?",            s: "We'll match your preferences, not fight them." },
+    { t: "ANYTHING OFF THE TABLE?",    s: "Allergies, dislikes, hard no's." },
+    { t: "GROCERY BUDGET & PREP TIME", s: "Realistic plans only." },
+    { t: "MEAL STRUCTURE",             s: "How many meals and when do you eat?" },
+  ];
+
+  return (
+    <div className="fixed inset-0 z-[300] flex flex-col bg-background" data-testid="overlay-meal-plan-wizard">
+      <div className="mx-auto flex w-full max-w-[430px] flex-1 flex-col overflow-hidden">
+        {/* Header */}
+        <div className="flex items-center justify-between px-5 pt-12">
+          <button
+            onClick={onClose}
+            className="flex items-center gap-1.5 text-xs font-bold text-muted-foreground"
+            data-testid="button-wizard-cancel"
+          >
+            <X className="h-4 w-4" /> Cancel
+          </button>
+          <div className="text-[11px] font-bold text-muted-foreground">
+            {step < 5 ? `${step + 1} of 5` : ""}
+          </div>
+          {step > 0 && step < 5 ? (
+            <button
+              onClick={() => setStep(s => s - 1)}
+              className="text-xs font-bold text-muted-foreground"
+              data-testid="button-wizard-back"
+            >Back</button>
+          ) : <div className="w-12" />}
+        </div>
+
+        {/* Progress bar */}
+        {step < 5 && (
+          <div className="mx-5 mt-3 h-[3px] overflow-hidden rounded-full bg-muted/40">
+            <div
+              className="h-full rounded-full transition-all duration-500"
+              style={{ width: `${progress}%`, background: VOLT_GREEN, boxShadow: `0 0 8px ${VOLT_GREEN}` }}
+              data-testid="bar-wizard-progress"
+            />
+          </div>
+        )}
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto px-5 pt-6 pb-32">
+          {step < 5 && (
+            <>
+              <div className="font-bebas text-3xl leading-none tracking-wide">{titles[step].t}</div>
+              <div className="mt-1 mb-5 text-[13px] leading-relaxed text-muted-foreground">{titles[step].s}</div>
+            </>
+          )}
+
+          {/* Step 0: Goal */}
+          {step === 0 && (
+            <div className="space-y-2.5">
+              {WIZARD_GOAL_OPTIONS.map(g => {
+                const sel = goal === g.id;
+                return (
+                  <button
+                    key={g.id}
+                    onClick={() => setGoal(g.id)}
+                    className={`flex w-full items-center gap-3.5 rounded-2xl border p-4 text-left transition ${
+                      sel
+                        ? "border-[hsl(142,71%,51%)]/50 bg-[hsl(142,71%,51%)]/10"
+                        : "border-border bg-card hover-elevate"
+                    }`}
+                    data-testid={`button-wizard-goal-${g.id}`}
+                  >
+                    <div className={`flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl border ${
+                      sel ? "border-[hsl(142,71%,51%)]/40 bg-[hsl(142,71%,51%)]/20" : "border-border bg-muted/30"
+                    }`}>
+                      {sel ? <Check className="h-5 w-5" style={{ color: VOLT_GREEN }} /> : <Sparkles className="h-4 w-4 text-muted-foreground" />}
+                    </div>
+                    <div>
+                      <div className="font-bebas text-xl tracking-wide" style={{ color: sel ? VOLT_GREEN : undefined }}>
+                        {g.label}
+                      </div>
+                      <div className="text-xs text-muted-foreground">{g.sub}</div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Step 1: Style + calorie adj */}
+          {step === 1 && (
+            <>
+              <div className="text-[11px] text-muted-foreground mb-3">Select all that apply — or skip to use standard.</div>
+              <div className="flex flex-wrap gap-2">
+                {WIZARD_STYLE_OPTIONS.map(s => {
+                  const sel = styles.includes(s);
+                  return (
+                    <button
+                      key={s}
+                      onClick={() => toggleArr(styles, setStyles, s)}
+                      className={`rounded-full border px-4 py-2 text-[13px] font-semibold transition ${
+                        sel
+                          ? "border-[hsl(142,71%,51%)]/50 bg-[hsl(142,71%,51%)]/10 text-[hsl(142,71%,51%)]"
+                          : "border-border bg-card text-muted-foreground hover-elevate"
+                      }`}
+                      data-testid={`chip-wizard-style-${s.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 30)}`}
+                    >{s}</button>
+                  );
+                })}
+              </div>
+
+              <div className="mt-7 rounded-2xl border bg-card p-4" data-testid="card-wizard-calorie-adj">
+                <div className="text-[9px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
+                  Calorie Target Adjustment
+                </div>
+                <div className="mt-1 flex items-baseline gap-2">
+                  <span className="font-bebas text-3xl leading-none" style={{ color: VOLT_GREEN }}>
+                    {calGoal + calorieAdj}
+                  </span>
+                  <span className="text-xs text-muted-foreground">kcal/day</span>
+                  {calorieAdj !== 0 && (
+                    <span className={`text-[11px] font-bold ${calorieAdj > 0 ? "text-[hsl(28,90%,55%)]" : "text-[hsl(217,91%,60%)]"}`}>
+                      {calorieAdj > 0 ? "+" : ""}{calorieAdj}
+                    </span>
+                  )}
+                </div>
+                <input
+                  type="range" min={-500} max={500} step={50} value={calorieAdj}
+                  onChange={e => setCalAdj(parseInt(e.target.value))}
+                  className="mt-3 w-full"
+                  data-testid="slider-wizard-cal-adj"
+                />
+                <div className="mt-1 flex justify-between text-[9px] text-muted-foreground">
+                  <span>−500 (cut)</span><span>Maintenance</span><span>+500 (bulk)</span>
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* Step 2: Avoid */}
+          {step === 2 && (
+            <>
+              <div className="text-[11px] text-muted-foreground mb-3">Nothing selected = no restrictions.</div>
+              <div className="flex flex-wrap gap-2">
+                {WIZARD_AVOID_OPTIONS.map(a => {
+                  const sel = avoids.includes(a);
+                  return (
+                    <button
+                      key={a}
+                      onClick={() => toggleArr(avoids, setAvoids, a)}
+                      className={`rounded-full border px-4 py-2 text-[13px] font-semibold transition ${
+                        sel
+                          ? "border-[hsl(0,84%,60%)]/50 bg-[hsl(0,84%,60%)]/10 text-[hsl(0,84%,60%)]"
+                          : "border-border bg-card text-muted-foreground hover-elevate"
+                      }`}
+                      data-testid={`chip-wizard-avoid-${a.toLowerCase().replace(/\s+/g, "-")}`}
+                    >{sel ? "✕ " : ""}{a}</button>
+                  );
+                })}
+              </div>
+              <div className="mt-5 rounded-xl border bg-card p-3.5">
+                <div className="text-[9px] font-bold uppercase tracking-[0.12em] text-muted-foreground mb-2">
+                  Anything else?
+                </div>
+                <Input
+                  value={customAvoid}
+                  onChange={e => setCustomAvoid(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === "Enter" && customAvoid.trim()) {
+                      toggleArr(avoids, setAvoids, customAvoid.trim());
+                      setCustomAvoid("");
+                    }
+                  }}
+                  placeholder="e.g. mushrooms, cilantro, Brussels sprouts…"
+                  data-testid="input-wizard-custom-avoid"
+                />
+                <div className="mt-1.5 text-[10px] text-muted-foreground">Press Enter to add</div>
+              </div>
+            </>
+          )}
+
+          {/* Step 3: Budget + prep */}
+          {step === 3 && (
+            <>
+              <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-muted-foreground mb-2.5">
+                Weekly Budget
+              </div>
+              <div className="space-y-2 mb-5">
+                {WIZARD_BUDGET_OPTIONS.map(b => {
+                  const sel = budget === b.id;
+                  return (
+                    <button
+                      key={b.id}
+                      onClick={() => setBudget(b.id)}
+                      className={`flex w-full flex-col rounded-2xl border p-3.5 text-left transition ${
+                        sel ? "border-[hsl(142,71%,51%)]/40 bg-[hsl(142,71%,51%)]/10" : "border-border bg-card hover-elevate"
+                      }`}
+                      data-testid={`button-wizard-budget-${b.id}`}
+                    >
+                      <div className="flex items-start justify-between">
+                        <div className="font-bebas text-lg tracking-wide" style={{ color: sel ? VOLT_GREEN : undefined }}>
+                          {b.label}
+                        </div>
+                        <div className="font-bebas text-base" style={{ color: sel ? VOLT_GREEN : "hsl(var(--muted-foreground))" }}>
+                          {b.sub}
+                        </div>
+                      </div>
+                      <div className="text-[11px] leading-relaxed text-muted-foreground">{b.detail}</div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-muted-foreground mb-2.5">
+                Daily Prep Time
+              </div>
+              <div className="space-y-2">
+                {WIZARD_PREP_OPTIONS.map(p => {
+                  const sel = prepTime === p.id;
+                  return (
+                    <button
+                      key={p.id}
+                      onClick={() => setPrepTime(p.id)}
+                      className={`flex w-full flex-col rounded-2xl border p-3.5 text-left transition ${
+                        sel ? "border-[hsl(142,71%,51%)]/40 bg-[hsl(142,71%,51%)]/10" : "border-border bg-card hover-elevate"
+                      }`}
+                      data-testid={`button-wizard-prep-${p.id}`}
+                    >
+                      <div className="flex items-start justify-between">
+                        <div className="font-bebas text-lg tracking-wide" style={{ color: sel ? VOLT_GREEN : undefined }}>
+                          {p.label}
+                        </div>
+                        <div className="font-bebas text-base" style={{ color: sel ? VOLT_GREEN : "hsl(var(--muted-foreground))" }}>
+                          {p.sub}
+                        </div>
+                      </div>
+                      <div className="text-[11px] text-muted-foreground">{p.detail}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          {/* Step 4: Meal structure */}
+          {step === 4 && (
+            <>
+              <div className="rounded-2xl border bg-card p-5">
+                <div className="text-center text-[9px] font-bold uppercase tracking-[0.14em] text-muted-foreground mb-3">
+                  Meals Per Day
+                </div>
+                <div className="flex items-center">
+                  <button
+                    onClick={() => setMealsPerDay(m => Math.max(2, m - 1))}
+                    className="flex h-14 w-14 items-center justify-center rounded-l-xl border bg-muted/30 font-bebas text-2xl text-muted-foreground"
+                    data-testid="button-wizard-meals-dec"
+                  >−</button>
+                  <div className="flex h-14 flex-1 items-center justify-center border-y bg-muted/10">
+                    <span className="font-bebas text-4xl leading-none" style={{ color: VOLT_GREEN }} data-testid="text-wizard-meals-count">
+                      {mealsPerDay}
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => setMealsPerDay(m => Math.min(6, m + 1))}
+                    className="flex h-14 w-14 items-center justify-center rounded-r-xl border bg-muted/30 font-bebas text-2xl text-muted-foreground"
+                    data-testid="button-wizard-meals-inc"
+                  >+</button>
+                </div>
+                <div className="mt-2 text-center text-[11px] text-muted-foreground">
+                  {mealsPerDay === 2 ? "Breakfast + Dinner only"
+                    : mealsPerDay === 3 ? "Breakfast, Lunch, Dinner"
+                    : mealsPerDay === 4 ? "3 meals + 1 snack"
+                    : mealsPerDay === 5 ? "3 meals + 2 snacks"
+                    : "6 small meals"}
+                </div>
+              </div>
+
+              <button
+                onClick={() => setIncSnacks(s => !s)}
+                className={`mt-3 flex w-full items-center gap-3.5 rounded-2xl border p-4 text-left transition ${
+                  includeSnacks ? "border-[hsl(142,71%,51%)]/40 bg-[hsl(142,71%,51%)]/5" : "border-border bg-card"
+                }`}
+                data-testid="button-wizard-toggle-snacks"
+              >
+                <div className={`relative h-6 w-11 flex-shrink-0 rounded-full transition ${
+                  includeSnacks ? "bg-[hsl(142,71%,51%)]" : "bg-muted"
+                }`}>
+                  <div
+                    className="absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all"
+                    style={{ left: includeSnacks ? "22px" : "2px" }}
+                  />
+                </div>
+                <div>
+                  <div className="text-sm font-bold">Include Snacks</div>
+                  <div className="text-[11px] text-muted-foreground">Protein-focused snacks between meals</div>
+                </div>
+              </button>
+
+              <div className="mt-3 rounded-xl border border-[hsl(142,71%,51%)]/20 bg-[hsl(142,71%,51%)]/5 p-3.5">
+                <div className="text-[9px] font-bold uppercase tracking-[0.12em] mb-2.5" style={{ color: VOLT_GREEN }}>
+                  Your Plan Summary
+                </div>
+                {[
+                  { k: "Goal",     v: WIZARD_GOAL_OPTIONS.find(g => g.id === goal)?.label || "—" },
+                  { k: "Calories", v: `${calGoal + calorieAdj} kcal/day` },
+                  { k: "Style",    v: styles.length ? styles.join(", ") : "Standard" },
+                  { k: "Avoids",   v: avoids.length ? avoids.join(", ") : "None" },
+                  { k: "Budget",   v: WIZARD_BUDGET_OPTIONS.find(b => b.id === budget)?.label || "Moderate" },
+                  { k: "Meals",    v: `${mealsPerDay}/day${includeSnacks ? " + snacks" : ""}` },
+                ].map(s => (
+                  <div key={s.k} className="flex justify-between border-b border-white/5 py-1.5 last:border-b-0">
+                    <span className="text-[11px] text-muted-foreground">{s.k}</span>
+                    <span className="max-w-[60%] truncate text-right text-[11px] font-bold">{s.v}</span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
+          {/* Step 5: Generate / ready / error */}
+          {step === 5 && (
+            <div className="flex min-h-[60vh] flex-col items-center justify-center text-center">
+              {generating && !generatedPlan && !genError && (
+                <>
+                  <div className="relative mb-8 h-28 w-28">
+                    <div className="absolute inset-0 animate-spin rounded-full border-4 border-muted/30 border-t-[hsl(142,71%,51%)]" />
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      <Sparkles className="h-7 w-7" style={{ color: VOLT_GREEN }} />
+                    </div>
+                  </div>
+                  <div className="font-bebas text-2xl tracking-wide">BUILDING YOUR PLAN</div>
+                  <div className="mt-2 mb-7 min-h-[22px] text-sm" style={{ color: VOLT_GREEN }} data-testid="text-wizard-gen-status">
+                    {GEN_STEPS[genStep]}
+                  </div>
+                  <div className="w-full max-w-[300px] space-y-2">
+                    {GEN_STEPS.slice(0, -1).map((s, i) => (
+                      <div key={i} className="flex items-center gap-2.5">
+                        <div className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-md border ${
+                          i <= genStep ? "border-[hsl(142,71%,51%)]/40 bg-[hsl(142,71%,51%)]/20" : "border-border bg-muted/20"
+                        }`}>
+                          {i < genStep && <Check className="h-3 w-3" style={{ color: VOLT_GREEN }} />}
+                          {i === genStep && <div className="h-1.5 w-1.5 rounded-full" style={{ background: VOLT_GREEN }} />}
+                        </div>
+                        <span className={`text-xs ${i <= genStep ? "text-foreground/90" : "text-muted-foreground"}`}>{s}</span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {!generating && generatedPlan && (
+                <div className="w-full" data-testid="panel-wizard-plan-ready">
+                  <div className="mx-auto mb-5 flex h-20 w-20 items-center justify-center rounded-3xl border-2 border-[hsl(142,71%,51%)]/40 bg-[hsl(142,71%,51%)]/10">
+                    <Check className="h-9 w-9" style={{ color: VOLT_GREEN }} />
+                  </div>
+                  <div className="font-bebas text-3xl tracking-wide">PLAN READY</div>
+                  <div className="mt-1.5 mb-6 text-sm text-muted-foreground">
+                    {generatedPlan.length}-day plan generated · personalized to your preferences
+                  </div>
+
+                  <div className="mb-5 rounded-2xl border bg-card p-3.5 text-left">
+                    <div className="text-[9px] font-bold uppercase tracking-[0.12em] mb-2.5" style={{ color: VOLT_GREEN }}>
+                      Preview
+                    </div>
+                    {generatedPlan.slice(0, 2).map((d, i) => (
+                      <div key={i} className={i < 1 ? "mb-2.5" : ""}>
+                        <div className="text-xs font-bold mb-1">{d.day}
+                          {d.macros && (
+                            <span className="ml-2 font-bebas text-sm" style={{ color: VOLT_GREEN }}>
+                              {d.macros.cal} kcal
+                            </span>
+                          )}
+                        </div>
+                        {d.meals.slice(0, 2).map((m, mi) => (
+                          <div key={mi} className="mb-0.5 text-[11px] text-muted-foreground">
+                            <span className="font-semibold text-foreground/80">{m.name}:</span>{" "}
+                            {m.items.slice(0, 2).map(it => it.name).join(", ")}
+                            {m.items.length > 2 ? "…" : ""}
+                          </div>
+                        ))}
+                      </div>
+                    ))}
+                    {generatedPlan.length > 2 && (
+                      <div className="mt-1.5 text-[11px] text-muted-foreground">
+                        + {generatedPlan.length - 2} more days…
+                      </div>
+                    )}
+                  </div>
+
+                  <Button
+                    className="h-12 w-full font-bebas text-lg tracking-[0.15em]"
+                    style={{ background: VOLT_VOLT, color: "hsl(220,40%,8%)" }}
+                    onClick={() => onPlanReady(generatedPlan)}
+                    data-testid="button-wizard-approve"
+                  >
+                    APPROVE & VIEW PLAN
+                  </Button>
+                  <Button
+                    variant="outline" className="mt-2 h-10 w-full text-xs font-bold"
+                    onClick={() => { setStep(4); setGenPlan(null); }}
+                    data-testid="button-wizard-regenerate"
+                  >Adjust preferences & regenerate</Button>
+                </div>
+              )}
+
+              {genError && !generating && (
+                <div className="text-center" data-testid="panel-wizard-error">
+                  <AlertTriangle className="mx-auto mb-3 h-8 w-8 text-[hsl(0,84%,60%)]" />
+                  <div className="font-bebas text-2xl tracking-wide">GENERATION FAILED</div>
+                  <div className="mt-2 mb-6 text-sm leading-relaxed text-muted-foreground">
+                    Couldn't reach the AI dietitian. Check your connection and try again.
+                  </div>
+                  <Button
+                    variant="outline" className="h-12 w-full font-bebas text-base tracking-[0.15em]"
+                    style={{ borderColor: `${VOLT_GREEN}40`, color: VOLT_GREEN }}
+                    onClick={() => { setStep(4); setGenError(false); }}
+                    data-testid="button-wizard-retry"
+                  >← GO BACK & RETRY</Button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Sticky bottom CTA */}
+        {step < 5 && (
+          <div className="absolute bottom-0 left-0 right-0 mx-auto max-w-[430px] px-5 pb-9 pt-3"
+            style={{ background: "linear-gradient(transparent, hsl(var(--background)) 40%)" }}>
+            <Button
+              onClick={() => { if (canNext()) setStep(s => s + 1); }}
+              disabled={!canNext()}
+              className="h-14 w-full font-bebas text-xl tracking-[0.15em]"
+              style={{ background: canNext() ? VOLT_VOLT : undefined, color: canNext() ? "hsl(220,40%,8%)" : undefined }}
+              data-testid="button-wizard-continue"
+            >
+              {step === 4 ? "GENERATE MY PLAN →" : "CONTINUE →"}
+            </Button>
+            {step === 0 && (
+              <div className="mt-2.5 text-center text-[11px] text-muted-foreground">
+                You can change this anytime
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ─── MAIN PAGE ──────────────────────────────────────────────
 export default function NutritionPage() {
   const { toast } = useToast();
@@ -1841,6 +2435,7 @@ export default function NutritionPage() {
   const [openMealId, setOpenMealId] = useState<string | null>(null);
   const [pendingPlanSeed, setPendingPlanSeed] = useState<PlanDay[] | null>(null);
   const [pendingShopSeed, setPendingShopSeed] = useState<ShopCategories | null>(null);
+  const [wizardOpen, setWizardOpen] = useState(false);
 
   const [suppOpen, setSuppOpen] = useState(false);
   const [editingSupp, setEditingSupp] = useState<SupplementWithStatus | null>(null);
@@ -2154,47 +2749,6 @@ export default function NutritionPage() {
           {/* This week chart */}
           <WeekChart summary={weekSummary} calGoal={targetCal} selectedDate={selectedDate} />
 
-          {/* Banners + pathway cards */}
-          {ea?.tier === "low_clinical" && <LowEABanner recommendation={ea.recommendation} />}
-          {targets?.lowEnergyAvailability?.volumeCap && (
-            <div
-              className="flex items-start gap-3 rounded-2xl border p-4"
-              style={{ borderColor: "hsl(0 84% 60% / 0.5)", background: "hsl(0 84% 60% / 0.05)" }}
-              data-testid="banner-recomp-volume-cap"
-            >
-              <AlertTriangle className="h-5 w-5 shrink-0" style={{ color: "hsl(0 84% 60%)" }} strokeWidth={1.8} />
-              <div className="text-[12px] leading-relaxed">
-                <div className="mb-0.5 font-semibold" style={{ color: "hsl(0 84% 60%)" }} data-testid="text-volume-cap-headline">
-                  Weekly volume capped {targets.lowEnergyAvailability.volumeCap.pct}% — Low Energy Availability
-                </div>
-                <div className="text-muted-foreground" data-testid="text-volume-cap-reason">
-                  {targets.lowEnergyAvailability.volumeCap.reason}
-                </div>
-              </div>
-            </div>
-          )}
-          {targets?.mode === "recomp" && targets.recomp && <RecompCycleCard data={targets.recomp} />}
-          {targets?.mode === "postpartum_lactating" && targets.postpartum && (
-            <PostpartumCard data={targets.postpartum} stage={targets.lactationStage} />
-          )}
-          {targets?.fatLoss && <FatLossPathwayCard data={targets.fatLoss} />}
-          {targets && targets.mode !== "standard" && targets.configured === false && targets.reason && (
-            <div
-              className="flex items-start gap-3 rounded-2xl border bg-card p-4"
-              style={{ borderColor: "hsl(45 100% 50% / 0.4)" }}
-              data-testid="banner-targets-not-configured"
-            >
-              <AlertTriangle className="h-5 w-5 shrink-0" style={{ color: "hsl(45 100% 50%)" }} strokeWidth={1.8} />
-              <div className="space-y-0.5">
-                <p className="text-xs font-bold uppercase tracking-wider" style={{ color: "hsl(45 100% 50%)" }}>
-                  {targets.mode === "recomp" ? "Recomp targets unavailable" : "Postpartum targets unavailable"}
-                </p>
-                <p className="text-sm text-muted-foreground" data-testid="text-targets-reason">{targets.reason}</p>
-              </div>
-            </div>
-          )}
-          {ea && <EAGauge data={ea} />}
-
           {/* Photo log CTA */}
           <button
             type="button"
@@ -2477,8 +3031,33 @@ export default function NutritionPage() {
           }
           onAskDietitian={() => setTab("chat")}
           onShop={() => setTab("shop")}
+          onCreatePlan={() => setWizardOpen(true)}
           externalSeed={pendingPlanSeed}
           onSeedConsumed={() => setPendingPlanSeed(null)}
+        />
+      )}
+
+      {wizardOpen && (
+        <MealPlanWizard
+          calGoal={targetCal}
+          proteinGoal={targetP}
+          onClose={() => setWizardOpen(false)}
+          onPlanReady={async (days) => {
+            try {
+              await apiRequest("PUT", "/api/nutrition/meal-plan", { days, source: "wizard-ai" });
+              setPendingPlanSeed(days);
+              queryClient.invalidateQueries({ queryKey: ["/api/nutrition/meal-plan"] });
+              setWizardOpen(false);
+              setTab("plan");
+              toast({ title: "Meal plan saved" });
+            } catch (e) {
+              toast({
+                title: "Could not save plan",
+                description: e instanceof Error ? e.message : "Try again",
+                variant: "destructive",
+              });
+            }
+          }}
         />
       )}
 
