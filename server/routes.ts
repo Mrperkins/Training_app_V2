@@ -6786,6 +6786,155 @@ Use evidence-based exercise selection. Include compound movements first, then is
     }
   });
 
+  // Pathway-adjusted target context for downstream consumers (the
+  // Dietitian system prompt). Uses the same primitive functions as
+  // /api/nutrition/targets — recompTargets, postpartumNutrition,
+  // computeFatLossTarget, computeEnergyAvailability — so the Dietitian
+  // sees the *real* pathway-specific numbers (today's recomp training
+  // vs rest day, postpartum kcal/protein add, fat-loss recalibration
+  // result, low-EA caps) instead of just the persisted recommended*
+  // columns. Side-effect-free: never recalibrates or emits
+  // notifications. Best-effort — falls back to standard recommendations
+  // on any single-pathway compute error.
+  async function computeDietitianTargetContext(userId: string): Promise<{
+    mode: string;
+    calories: number | null;
+    proteinG: number | null;
+    carbsG: number | null;
+    fatG: number | null;
+    dayType?: string;
+    pathwayNotes: string[];
+  }> {
+    const profile = await storage.getUserProfile(userId);
+    if (!profile) return { mode: "standard", calories: null, proteinG: null, carbsG: null, fatG: null, pathwayNotes: [] };
+
+    const baseStandard = {
+      calories: profile.recommendedCalories ?? null,
+      proteinG: profile.recommendedProteinG ?? null,
+      carbsG: profile.recommendedCarbsG ?? null,
+      fatG: profile.recommendedFatG ?? null,
+    };
+    const haveBasics = !!(profile.currentWeightLb && profile.heightInches && profile.age && profile.sex);
+    const ACTIVITY_LEVELS = ["sedentary", "lightly_active", "moderately_active", "very_active", "extremely_active"] as const;
+    type ActivityLevel = typeof ACTIVITY_LEVELS[number];
+    const rawActivity = profile.activityLevel ?? "";
+    const activityLevel: ActivityLevel = (ACTIVITY_LEVELS as readonly string[]).includes(rawActivity)
+      ? (rawActivity as ActivityLevel)
+      : "moderately_active";
+    const notes: string[] = [];
+    const mode = (profile.nutritionMode as "standard" | "recomp" | "postpartum_lactating" | null) || "standard";
+
+    // Recomp: today's training-day pick drives calories/carbs.
+    if (mode === "recomp" && haveBasics) {
+      try {
+        const tdee = calculateTDEE({
+          weightKg: profile.currentWeightLb! * 0.453592,
+          heightCm: profile.heightInches! * 2.54,
+          age: profile.age!,
+          sex: profile.sex as "male" | "female",
+          activityLevel,
+          sessionDurationMin: 60,
+          measuredRmrKcal: effectiveMeasuredRmr(profile),
+        }).tdee;
+        const trainingDayPattern: boolean[] = Array.isArray(profile.trainingDayPattern) && profile.trainingDayPattern.length === 7
+          ? profile.trainingDayPattern as boolean[]
+          : [true, true, true, true, false, true, false];
+        const useLbmAnchor = !!profile.useLbmAnchorProtein && (profile.fatFreeMassLb ?? 0) > 0;
+        const result = recompTargets({
+          tdee,
+          weightLb: profile.currentWeightLb!,
+          trainingDayPattern,
+          useLbmAnchor,
+          fatFreeMassLb: profile.fatFreeMassLb ?? null,
+        });
+        const todayIdx = (new Date().getDay() + 6) % 7; // Mon-anchored
+        const isTraining = trainingDayPattern[todayIdx] === true;
+        const todayCarbs = isTraining ? result?.trainingDayCarbsG : result?.restDayCarbsG;
+        const todayCalories = isTraining ? result?.trainingDayCalories : result?.restDayCalories;
+        notes.push(`Recomp pathway · today is a ${isTraining ? "TRAINING" : "REST"} day. Anchor today's macros to the day-specific carbs.`);
+        const todayFat = isTraining ? result?.trainingDayFatG : result?.restDayFatG;
+        return {
+          mode,
+          calories: todayCalories ?? result?.baseCalories ?? baseStandard.calories,
+          proteinG: result?.proteinG ?? baseStandard.proteinG,
+          carbsG: todayCarbs ?? result?.carbsG ?? baseStandard.carbsG,
+          fatG: todayFat ?? result?.fatG ?? baseStandard.fatG,
+          dayType: isTraining ? "training" : "rest",
+          pathwayNotes: notes,
+        };
+      } catch (err) {
+        console.warn("[dietitian targets] recomp compute failed", err);
+      }
+    }
+
+    // Postpartum/lactating: female physiology only; lactation-stage adds.
+    if (mode === "postpartum_lactating" && haveBasics && profile.sex === "female") {
+      try {
+        const stage = (profile.lactationStage as LactationStage | null) || "exclusive";
+        const monthsPp = monthsPostpartum(profile.postpartumStartDate ?? null);
+        const result = postpartumNutrition({
+          weightKg: profile.currentWeightLb! * 0.453592,
+          heightCm: profile.heightInches! * 2.54,
+          age: profile.age!,
+          lactationStage: stage,
+          monthsPostpartum: monthsPp,
+          isBreastfeeding: profile.isBreastfeeding ?? null,
+          baselineProteinG: profile.recommendedProteinG ?? null,
+        });
+        notes.push(`Postpartum/lactating pathway · stage=${stage}. Calories include the lactation kcal add; never recommend deficits.`);
+        return {
+          mode,
+          calories: result?.calories ?? baseStandard.calories,
+          proteinG: result?.proteinG ?? baseStandard.proteinG,
+          carbsG: result?.carbsG ?? baseStandard.carbsG,
+          fatG: result?.fatG ?? baseStandard.fatG,
+          pathwayNotes: notes,
+        };
+      } catch (err) {
+        console.warn("[dietitian targets] postpartum compute failed", err);
+      }
+    }
+
+    // Fat Loss layer (applies to standard mode — same trigger as the
+    // /api/nutrition/targets endpoint). Surfaces the recalibrated
+    // deficit/projection so the Dietitian's plans match the in-app card.
+    const isFatLoss = profile.pathway === "fatLoss" || profile.goalType === "lose_fat" || profile.goalSubType === "lose_fat";
+    if (isFatLoss && haveBasics) {
+      try {
+        const fatLossResult = computeFatLossTarget({
+          weightLb: profile.currentWeightLb!,
+          heightInches: profile.heightInches!,
+          age: profile.age!,
+          sex: profile.sex as "male" | "female",
+          activityLevel,
+          deficitKcal: profile.fatLossDeficitKcal ?? 750,
+          measuredRmrKcal: effectiveMeasuredRmr(profile),
+        });
+        notes.push(`Fat loss pathway · applied deficit ${fatLossResult.appliedDeficitKcal} kcal/day · projected ${fatLossResult.projectedWeeklyChangeLb.toFixed(1)} lb/week. Stay above the floor — do not recommend deeper deficits.`);
+        return {
+          mode: "standard",
+          calories: fatLossResult.calories,
+          proteinG: fatLossResult.proteinG,
+          carbsG: fatLossResult.carbsG,
+          fatG: fatLossResult.fatG,
+          pathwayNotes: notes,
+        };
+      } catch (err) {
+        console.warn("[dietitian targets] fat-loss compute failed", err);
+      }
+    }
+
+    // Low-EA layer — always check, regardless of mode.
+    try {
+      const eaSnap = await computeEnergyAvailability(userId);
+      if (eaSnap?.tier === "low_clinical") {
+        notes.push(`LOW ENERGY AVAILABILITY (${eaSnap.ea ?? "?"} kcal/kg FFM). Prioritize +calories. ${eaSnap.recommendation}`);
+      }
+    } catch { /* EA layer is best-effort */ }
+
+    return { mode, ...baseStandard, pathwayNotes: notes };
+  }
+
   // Returns the full nutrition-target payload — branches on the user's
   // nutritionMode (standard | recomp | postpartum_lactating). Read-only;
   // does NOT overwrite the persisted recommended* columns set during
@@ -7742,10 +7891,19 @@ Use evidence-based exercise selection. Include compound movements first, then is
       .trim();
   }
 
-  // GET full transcript (oldest → newest)
+  // GET full transcript (oldest → newest). Each assistant row is enriched
+  // with the parsed `proposedPlan` / `proposedShop` extracted from the
+  // stored raw content so the inline approval cards survive hard refresh.
+  // `content` on the wire is fence-stripped for display.
   app.get("/api/nutrition/dietitian/messages", isAuthenticated, async (req, res) => {
     const userId = getUserId(req);
-    const messages = await storage.getDietitianMessages(userId);
+    const rows = await storage.getDietitianMessages(userId);
+    const messages = rows.map(m => {
+      if (m.role !== "assistant") return { ...m, proposedPlan: null, proposedShop: null };
+      const proposedPlan = extractFenced(m.content, "mealplan");
+      const proposedShop = extractFenced(m.content, "shoppinglist");
+      return { ...m, content: stripFences(m.content) || m.content, proposedPlan, proposedShop };
+    });
     res.json({ messages });
   });
 
@@ -7772,44 +7930,29 @@ Use evidence-based exercise selection. Include compound movements first, then is
       const prefs = (profile?.dietaryPrefs ?? []) as string[];
       const restrictions = (profile?.dietaryRestrictions ?? []) as string[];
 
-      // Real per-user numbers — beats the hardcoded mockup snapshot.
       const goalLine = profile?.goalType
         ? `${profile.goalType}${profile.goalSubType ? ` (${profile.goalSubType})` : ""}`
         : "general";
       const wt = profile?.currentWeightLb ? `${profile.currentWeightLb} lbs` : "unknown";
-      const cal = profile?.recommendedCalories ?? "n/a";
-      const pro = profile?.recommendedProteinG ?? "n/a";
-      const carb = profile?.recommendedCarbsG ?? "n/a";
-      const fat = profile?.recommendedFatG ?? "n/a";
 
-      // Pathway-specific context — same fields the /api/nutrition/targets
-      // endpoint reads, surfaced to the dietitian so its plans/lists track
-      // the active pathway (Recomp / Postpartum / Fat Loss / cycle phase /
-      // wedding peak / low-EA volume cap) instead of just the standard
-      // recommended macros.
-      const pathwayLines: string[] = [];
-      if (profile?.pathway) pathwayLines.push(`- Active pathway: ${profile.pathway}`);
-      if (profile?.fatLossDeficitKcal && profile.fatLossDeficitKcal > 0) {
-        pathwayLines.push(`- Fat loss daily deficit: ${profile.fatLossDeficitKcal} kcal (target body weight ${profile.fatLossTargetWeightLb ?? "n/a"} lb).`);
-      }
-      if (profile?.isBreastfeeding) {
-        pathwayLines.push(`- Breastfeeding (lactation stage: ${profile.lactationStage ?? "exclusive"}). Add ~330–500 kcal/day for milk production and bias macros toward protein + complex carbs.`);
-      }
+      // Live pathway-adjusted targets — same primitive functions the
+      // /api/nutrition/targets endpoint uses, so plans/lists track today's
+      // recomp training-vs-rest pick, postpartum lactation kcal add,
+      // fat-loss recalibration, and low-EA caps instead of just the
+      // persisted recommended* columns.
+      const ctx = await computeDietitianTargetContext(userId);
+      const cal = ctx.calories ?? "n/a";
+      const pro = ctx.proteinG ?? "n/a";
+      const carb = ctx.carbsG ?? "n/a";
+      const fat = ctx.fatG ?? "n/a";
+      const pathwayLines: string[] = [...ctx.pathwayNotes];
+      if (profile?.pathway) pathwayLines.unshift(`- Active pathway tag: ${profile.pathway}${ctx.dayType ? ` · today is a ${ctx.dayType} day` : ""}.`);
       if (profile?.weddingEventDate) {
         pathwayLines.push(`- Wedding peak date: ${profile.weddingEventDate}.`);
       }
       if (profile?.cycleTrackingOptIn) {
         pathwayLines.push(`- Cycle tracking is ON. Adjust carbs/calories per luteal vs follicular bias when relevant.`);
       }
-      if (profile?.useLbmAnchorProtein && profile.fatFreeMassLb) {
-        pathwayLines.push(`- Protein anchored to lean mass (${profile.fatFreeMassLb} lb FFM).`);
-      }
-      try {
-        const eaSnap = await storage.getLatestEnergyAvailabilitySnapshot?.(userId);
-        if (eaSnap && typeof eaSnap.ea === "number" && eaSnap.ea < 30) {
-          pathwayLines.push(`- LOW ENERGY AVAILABILITY (${Math.round(eaSnap.ea)} kcal/kg FFM). Prioritize +calories, do not recommend further deficits.`);
-        }
-      } catch { /* EA context is best-effort */ }
 
       // Today's log totals for the "consumed / remaining" line
       const today = new Date().toISOString().slice(0, 10);
@@ -7826,13 +7969,13 @@ Use evidence-based exercise selection. Include compound movements first, then is
 USER PROFILE:
 - Goal: ${goalLine}
 - Body weight: ${wt}
-- Calorie target: ${cal} kcal/day
+- Calorie target (today, pathway-adjusted): ${cal} kcal/day
 - Protein target: ${pro}g/day
 - Carb target: ${carb}g/day
 - Fat target: ${fat}g/day
 - Dietary preferences: ${prefs.length ? prefs.join(", ") : "none specified"}
 - Restrictions: ${restrictions.length ? restrictions.join(", ") : "none"}
-${pathwayLines.length ? `\nPATHWAY CONTEXT:\n${pathwayLines.join("\n")}` : ""}
+${pathwayLines.length ? `\nPATHWAY CONTEXT:\n${pathwayLines.map(l => l.startsWith("-") ? l : "- " + l).join("\n")}` : ""}
 
 TODAY'S LOG:
 - Consumed: ${consumed.cal} kcal | Protein: ${consumed.p}g | Carbs: ${consumed.c}g | Fat: ${consumed.f}g
@@ -7873,13 +8016,19 @@ Be conversational but precise. Max 3 sentences for casual replies. For plans and
       const shopJson = extractFenced(raw, "shoppinglist");
       const cleanReply = stripFences(raw) || "(no response)";
 
+      // Persist the *raw* assistant text (fences included) so we can
+      // re-parse the plan/shop JSON on every transcript reload — that
+      // keeps the in-message approval cards alive across hard refreshes
+      // (otherwise hasPlan/hasShop flags would be set on a row whose
+      // structured payload is no longer recoverable).
       const saved = await storage.appendDietitianMessage({
-        userId, role: "assistant", content: cleanReply,
+        userId, role: "assistant", content: raw,
         hasPlan: !!planJson, hasShop: !!shopJson,
       });
 
       res.json({
-        message: saved,
+        // Strip fences for display; the DB row keeps them.
+        message: { ...saved, content: cleanReply },
         proposedPlan: planJson,
         proposedShop: shopJson,
       });
@@ -7960,7 +8109,36 @@ Be conversational but precise. Max 3 sentences for casual replies. For plans and
     const PRODUCE_RE = /banana|berry|berries|apple|spinach|broccoli|kale|pepper|tomato|onion|garlic|carrot|cucumber|lettuce|avocado|mango|peach|orange/i;
     const GRAINS_RE = /oat|rice|bread|tortilla|pasta|quinoa|cereal|granola|bagel|noodle/i;
 
-    const buckets: Record<string, Map<string, string>> = {
+    // Aggregate quantities across the whole week — the previous version
+    // deduped by name and kept the *first* qty, so a plan that called for
+    // chicken 5×/week showed up as a single 4 oz portion. We now parse
+    // each qty into (number, unit) and sum compatible units; mixed or
+    // unparseable units fall back to "N× (qty1, qty2, ...)".
+    const parseQty = (q?: string): { num: number; unit: string } | null => {
+      if (!q) return null;
+      const m = q.trim().match(/^(\d+(?:\.\d+)?)\s*(.*)$/);
+      if (!m) return null;
+      return { num: parseFloat(m[1]), unit: m[2].trim().toLowerCase() };
+    };
+    const fmtNum = (n: number) => Number.isInteger(n) ? String(n) : n.toFixed(1);
+    const aggregate = (qtys: Array<string | undefined>): string | undefined => {
+      const present = qtys.filter((q): q is string => !!q && q.trim().length > 0);
+      if (present.length === 0) return undefined;
+      const parsed = present.map(parseQty);
+      if (parsed.every(p => p !== null)) {
+        const units = new Set(parsed.map(p => p!.unit));
+        if (units.size === 1) {
+          const total = parsed.reduce((s, p) => s + p!.num, 0);
+          const unit = parsed[0]!.unit;
+          return unit ? `${fmtNum(total)} ${unit}` : fmtNum(total);
+        }
+      }
+      const total = present.length + qtys.length - present.length; // count includes blank-qty items too
+      return `${total}× (${present.join(", ")})`;
+    };
+
+    type Bucket = Map<string, string[]>; // key=name → array of qty strings (one per occurrence)
+    const buckets: Record<string, Bucket> = {
       Produce: new Map(), Protein: new Map(), Grains: new Map(), Other: new Map(),
     };
     for (const d of days) {
@@ -7971,15 +8149,17 @@ Be conversational but precise. Max 3 sentences for casual replies. For plans and
             : GRAINS_RE.test(it.name) ? "Grains"
             : "Other";
           const key = it.name.toLowerCase().trim();
-          if (!buckets[cat].has(key)) buckets[cat].set(key, it.qty || "");
+          const existing = buckets[cat].get(key) ?? [];
+          existing.push(it.qty || "");
+          buckets[cat].set(key, existing);
         }
       }
     }
     const categories: Record<string, Array<{ name: string; qty?: string }>> = {};
     for (const [cat, m] of Object.entries(buckets)) {
-      categories[cat] = Array.from(m.entries()).map(([name, qty]) => ({
+      categories[cat] = Array.from(m.entries()).map(([name, qtys]) => ({
         name: name.replace(/\b\w/g, c => c.toUpperCase()),
-        qty: qty || undefined,
+        qty: aggregate(qtys),
       }));
     }
     const saved = await storage.upsertShoppingList(userId, {

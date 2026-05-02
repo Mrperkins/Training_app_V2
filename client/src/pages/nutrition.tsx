@@ -633,7 +633,11 @@ function DietitianTab({
   onJumpTab: (id: string) => void;
 }) {
   const { toast } = useToast();
-  const { data: msgData, isLoading: msgsLoading } = useQuery<{ messages: DietitianMessage[] }>({
+  // Server enriches each assistant row with parsed `proposedPlan` /
+  // `proposedShop` (re-extracted from the raw stored content), so the
+  // in-message approval cards survive hard refresh.
+  type EnrichedMessage = DietitianMessage & { proposedPlan?: ProposedPlan | null; proposedShop?: ProposedShop | null };
+  const { data: msgData, isLoading: msgsLoading } = useQuery<{ messages: EnrichedMessage[] }>({
     queryKey: ["/api/nutrition/dietitian/messages"],
   });
   const messages = msgData?.messages ?? [];
@@ -641,11 +645,8 @@ function DietitianTab({
   const [draftPrefs, setDraftPrefs] = useState<string[]>(prefs);
   const [draftRestr, setDraftRestr] = useState<string[]>(restrictions);
   const [chatInput, setChatInput] = useState("");
-  // proposedByMessageId is in-memory only and lives for the lifetime of
-  // this mount: the server persists the message text plus hasPlan/hasShop
-  // flags but NOT the parsed plan/shop JSON. After a hard refresh the
-  // approval cards on historical assistant messages quietly hide; the user
-  // can ask the dietitian to regenerate to bring them back.
+  // Hydrated from history (server-parsed) and patched on each new send;
+  // an entry's plan/shop value is the structured JSON ready to be approved.
   const [proposedByMessageId, setProposedByMessageId] = useState<Record<number, { plan?: ProposedPlan | null; shop?: ProposedShop | null }>>({});
   const [approvedPlanIds, setApprovedPlanIds] = useState<Set<number>>(new Set());
   const [approvedShopIds, setApprovedShopIds] = useState<Set<number>>(new Set());
@@ -654,6 +655,26 @@ function DietitianTab({
   useEffect(() => { setDraftPrefs(prefs); }, [prefs]);
   useEffect(() => { setDraftRestr(restrictions); }, [restrictions]);
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages.length]);
+
+  // Backfill proposedByMessageId from server-parsed history so refreshes
+  // don't clear the inline approval cards. Pure additive — never erases
+  // entries that the live `sendMutation` already populated.
+  useEffect(() => {
+    if (!messages.length) return;
+    setProposedByMessageId(prev => {
+      const next = { ...prev };
+      let changed = false;
+      for (const m of messages) {
+        if (m.role !== "assistant") continue;
+        if (next[m.id]) continue;
+        if (m.proposedPlan || m.proposedShop) {
+          next[m.id] = { plan: m.proposedPlan ?? null, shop: m.proposedShop ?? null };
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [messages]);
 
   const sendMutation = useMutation({
     mutationFn: async (content: string) => {
@@ -1105,9 +1126,13 @@ function MealPlanTab({
           <div className="text-[11px] text-muted-foreground">7-day · {calGoal} kcal target · tap any item to edit</div>
         </div>
         <div className="flex items-center gap-2">
-          {unsaved && (
+          {unsaved ? (
             <Badge variant="outline" className="border-[hsl(28,90%,55%)]/40 text-[9px] uppercase text-[hsl(28,90%,55%)]" data-testid="badge-unsaved">
               Unsaved
+            </Badge>
+          ) : (
+            <Badge variant="outline" className="border-[hsl(73,100%,50%)]/40 text-[9px] uppercase text-[hsl(73,100%,50%)]" data-testid="badge-saved">
+              Saved
             </Badge>
           )}
           <Button
@@ -2188,6 +2213,9 @@ export default function NutritionPage() {
               <div className="space-y-2"><Skeleton className="h-20" /><Skeleton className="h-20" /></div>
             ) : (
               <div className="space-y-2">
+                {Object.values(grouped).every(arr => arr.length === 0) && (
+                  <div className="sr-only" data-testid="text-no-meals">No meals logged yet.</div>
+                )}
                 {Object.entries(grouped).map(([meal, items]) => {
                   const open = openMealId === meal;
                   const mealCals = items.reduce((s, l) => s + l.calories, 0);
