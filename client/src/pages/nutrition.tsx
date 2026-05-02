@@ -251,6 +251,28 @@ function lookupMacro(name: string) {
   return key ? FOOD_MACROS[key] : null;
 }
 
+// FOOD_MACROS values are per-100g for weight-foods and per-serving for the
+// rest. Parse the leading number out of the qty string and scale: grams are
+// divided by 100, everything else (cups/servings/eggs/etc.) is used as-is.
+// Falls back to 1.0 when no number is present so missing qtys still show
+// the base macro instead of zero.
+function qtyMultiplier(qty: string | undefined): number {
+  if (!qty) return 1;
+  const m = qty.match(/(\d+(?:\.\d+)?)/);
+  if (!m) return 1;
+  const n = parseFloat(m[1]);
+  if (!isFinite(n) || n <= 0) return 1;
+  if (/(?:^|\s|\d)g\b|gram/i.test(qty)) return n / 100;
+  if (/oz\b|ounce/i.test(qty)) return (n * 28.35) / 100;
+  return n;
+}
+function scaledMacro(item: { name: string; qty?: string }) {
+  const base = lookupMacro(item.name);
+  if (!base) return null;
+  const k = qtyMultiplier(item.qty);
+  return { p: base.p * k, c: base.c * k, f: base.f * k, cal: base.cal * k };
+}
+
 function getTodayStr() { return new Date().toISOString().split("T")[0]; }
 function shiftDate(s: string, d: number) {
   const dt = new Date(s + "T00:00:00"); dt.setDate(dt.getDate() + d);
@@ -1068,10 +1090,14 @@ function MealPlanTab({
 
   const day = plan[openDay] ?? plan[0];
 
+  // Macro totals are quantity-aware so editing an item's qty (e.g.
+  // "150g" → "200g", "1 cup" → "2 cups") immediately re-scales the
+  // day-strip the same way it scales each row, keeping the saved plan
+  // and the displayed comparison truthful.
   const dayMacros = (() => {
     let p = 0, c = 0, f = 0, cal = 0;
     day.meals.forEach(m => m.items.forEach(item => {
-      const macro = lookupMacro(item.name);
+      const macro = scaledMacro(item);
       if (macro) { p += macro.p; c += macro.c; f += macro.f; cal += macro.cal; }
     }));
     if (cal === 0 && day.macros) return day.macros;
@@ -1230,7 +1256,7 @@ function MealPlanTab({
           {meal.items.map((item, ii) => {
             const isEditing = editingItem?.mi === mi && editingItem?.ii === ii;
             const isSwapping = swapTarget?.mi === mi && swapTarget?.ii === ii;
-            const macro = lookupMacro(item.name);
+            const macro = scaledMacro(item);
             return (
               <div key={ii}>
                 <div
