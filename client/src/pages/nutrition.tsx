@@ -1134,8 +1134,11 @@ function MealPlanTab({
       onSeedConsumed();
       return;
     }
+    // External seeds always come from a flow that has already PUT the plan
+    // to the server (dietitian approve, wizard approve), so the editor should
+    // open in a clean/saved state — not flagged as unsaved.
     setPlan(externalSeed);
-    setUnsaved(true);
+    setUnsaved(false);
     setOpenDay(0);
     onSeedConsumed();
   }, [externalSeed, onSeedConsumed]);
@@ -1840,6 +1843,44 @@ function ShoppingTab({
 }
 
 // ─── MEAL PLAN WIZARD ───────────────────────────────────────
+const WIZARD_DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+// Coerce whatever the AI returned into exactly 7 ordered PlanDays so the
+// stored meal plan always has the shape the editor + shopping list expect.
+function normalizeTo7Days(input: PlanDay[]): PlanDay[] {
+  const out: PlanDay[] = [];
+  for (let i = 0; i < 7; i++) {
+    const src = input[i];
+    if (src && typeof src === "object") {
+      out.push({
+        day: typeof src.day === "string" && src.day.trim() ? src.day : WIZARD_DAY_NAMES[i],
+        meals: Array.isArray(src.meals) ? src.meals.map(m => ({
+          name: typeof m?.name === "string" ? m.name : "Meal",
+          items: Array.isArray(m?.items)
+            ? m.items.map(it => ({
+                name: typeof it?.name === "string" ? it.name : String(it ?? ""),
+                qty: it?.qty,
+                note: it?.note,
+                locked: it?.locked,
+              }))
+            : [],
+        })) : [],
+        macros: src.macros && typeof src.macros === "object"
+          ? {
+              cal: Number(src.macros.cal) || 0,
+              p:   Number(src.macros.p)   || 0,
+              c:   Number(src.macros.c)   || 0,
+              f:   Number(src.macros.f)   || 0,
+            }
+          : { cal: 0, p: 0, c: 0, f: 0 },
+      });
+    } else {
+      out.push({ day: WIZARD_DAY_NAMES[i], meals: [], macros: { cal: 0, p: 0, c: 0, f: 0 } });
+    }
+  }
+  return out;
+}
+
 const VOLT_GREEN = "hsl(142,71%,51%)";
 const VOLT_VOLT  = "hsl(73,100%,50%)";
 const WIZARD_GOAL_OPTIONS = [
@@ -1943,10 +1984,10 @@ function MealPlanWizard({
         const data = await res.json() as ChatSendResponse;
         clearInterval(interval);
         setGenStep(GEN_STEPS.length - 1);
-        const days = data.proposedPlan?.days;
+        const raw = data.proposedPlan?.days;
         setTimeout(() => {
-          if (Array.isArray(days) && days.length > 0) {
-            setGenPlan(days);
+          if (Array.isArray(raw) && raw.length > 0) {
+            setGenPlan(normalizeTo7Days(raw));
           } else {
             setGenError(true);
           }
@@ -2723,10 +2764,10 @@ export default function NutritionPage() {
         data-testid="nav-nutrition-tabs"
       >
         {[
-          { id: "today" as const, label: "Today" },
-          { id: "chat"  as const, label: "Dietitian" },
+          { id: "today" as const, label: "Dashboard" },
+          { id: "chat"  as const, label: "Dietitian Chat" },
           { id: "plan"  as const, label: "Meal Plan" },
-          { id: "shop"  as const, label: "Shopping" },
+          { id: "shop"  as const, label: "Shopping List" },
         ].map(t => (
           <button
             key={t.id}
@@ -2749,47 +2790,8 @@ export default function NutritionPage() {
           {/* This week chart */}
           <WeekChart summary={weekSummary} calGoal={targetCal} selectedDate={selectedDate} />
 
-          {/* Photo log CTA */}
-          <button
-            type="button"
-            onClick={() => setPhotoOpen(true)}
-            className="flex w-full items-center justify-center gap-3 rounded-2xl border-2 border-dashed bg-card p-5 transition hover:border-[hsl(73,100%,50%)]/50 hover-elevate active-elevate-2"
-            data-testid="button-open-photo"
-          >
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[hsl(73,100%,50%)]/30 bg-[hsl(73,100%,50%)]/10">
-              <Camera className="h-5 w-5 text-[hsl(73,100%,50%)]" />
-            </div>
-            <div className="text-left">
-              <div className="text-sm font-semibold">Log a meal</div>
-              <div className="text-xs text-muted-foreground">Snap a photo — AI estimates macros instantly</div>
-            </div>
-          </button>
-
-          {/* Quick-add */}
-          {quickAdd && quickAdd.items.length > 0 && (
-            <div>
-              <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                Quick-Add — Your {quickAdd.bucket} Regulars
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {quickAdd.items.map((q) => (
-                  <button
-                    key={q.foodName}
-                    onClick={() => handleQuickAdd(q)}
-                    disabled={addLogMutation.isPending}
-                    className="rounded-xl border bg-card px-3 py-2 text-left transition hover-elevate active-elevate-2"
-                    data-testid={`button-quick-add-${q.foodName.toLowerCase().replace(/\s+/g, "-")}`}
-                  >
-                    <div className="text-sm font-semibold">{q.foodName}</div>
-                    <div className="text-[10px] text-muted-foreground">{q.calories} cal · used {q.count}×</div>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
           {/* Recovery Stack */}
-          <div>
+          <div style={{ display: "none" }}>
             <div className="mb-2 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Pill className="h-4 w-4 text-[hsl(280,90%,70%)]" />
