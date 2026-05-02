@@ -419,6 +419,11 @@ export const userProfiles = pgTable("user_profiles", {
   //     weeks 0-6 core block lock.
   isBreastfeeding: boolean("is_breastfeeding"),
   postpartumStartDate: text("postpartum_start_date"),
+  // Task #361 — Dietitian-tab preference chips. Drives the system prompt
+  // for the AI dietitian and any meal plans / shopping lists it generates.
+  // Both null-safe; empty arrays mean "no preferences set".
+  dietaryPrefs: text("dietary_prefs").array(),
+  dietaryRestrictions: text("dietary_restrictions").array(),
   // Task #270 — Athlete opt-in to menstrual cycle tracking. When false (the
   // default), no cycle UI surfaces on the dashboard, the phase API returns
   // null for this user, and the coach sees nothing related to cycle on the
@@ -718,6 +723,73 @@ export const nutritionLogs = pgTable("nutrition_logs", {
 export const insertNutritionLogSchema = createInsertSchema(nutritionLogs).omit({ id: true, createdAt: true });
 export type NutritionLog = typeof nutritionLogs.$inferSelect;
 export type InsertNutritionLog = z.infer<typeof insertNutritionLogSchema>;
+
+// ─── Task #361 — Persisted meal plans, shopping lists, dietitian chat ───
+// One row per athlete. `days` is an opaque jsonb blob carrying the
+// 7-day plan structure produced/edited via the Meal Plan tab.
+//
+// Day shape (mirrors what the client renders):
+//   { day: "Monday",
+//     meals: [{ name: "Breakfast",
+//                items: [{ name, qty, note, locked }] }, ...],
+//     macros?: { p, c, f, cal } }
+export const mealPlans = pgTable("meal_plans", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull().unique(),
+  days: jsonb("days").notNull(), // PlanDay[]
+  source: text("source").notNull().default("manual"), // manual | dietitian-ai
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+// One row per athlete. `categories` carries the produce / protein /
+// grains / other buckets with `[{ name, qty }]` entries; `checkedKeys`
+// holds the stable "<category>:<index>:<name>" keys that survive
+// quantity-mode swaps. `mode` is one of weekly | biweekly | freezer.
+export const shoppingLists = pgTable("shopping_lists", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull().unique(),
+  mode: text("mode").notNull().default("weekly"),
+  categories: jsonb("categories").notNull(), // Record<cat, ShopItem[]>
+  checkedKeys: text("checked_keys").array().notNull().default(sql`ARRAY[]::text[]`),
+  mealPlanId: integer("meal_plan_id"),
+  source: text("source").notNull().default("manual"),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+// Persistent transcript for the Dietitian chat tab. Each row is one
+// message; the AI's auxiliary `hasPlan` / `hasShop` flags drive the
+// in-message approval cards on re-render.
+export const dietitianMessages = pgTable("dietitian_messages", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  role: text("role").notNull(), // user | assistant
+  content: text("content").notNull(),
+  hasPlan: boolean("has_plan").notNull().default(false),
+  hasShop: boolean("has_shop").notNull().default(false),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertMealPlanSchema = createInsertSchema(mealPlans).omit({ id: true, updatedAt: true });
+export const insertShoppingListSchema = createInsertSchema(shoppingLists).omit({ id: true, updatedAt: true });
+export const insertDietitianMessageSchema = createInsertSchema(dietitianMessages).omit({ id: true, createdAt: true });
+
+export type MealPlan = typeof mealPlans.$inferSelect;
+export type InsertMealPlan = z.infer<typeof insertMealPlanSchema>;
+export type ShoppingList = typeof shoppingLists.$inferSelect;
+export type InsertShoppingList = z.infer<typeof insertShoppingListSchema>;
+export type DietitianMessage = typeof dietitianMessages.$inferSelect;
+export type InsertDietitianMessage = z.infer<typeof insertDietitianMessageSchema>;
+
+// Stable shapes for the jsonb payloads — used by the API + UI.
+export type PlanItem = { name: string; qty?: string; note?: string; locked?: boolean };
+export type PlanMeal = { name: string; items: PlanItem[] };
+export type PlanDay = {
+  day: string;
+  meals: PlanMeal[];
+  macros?: { p: number; c: number; f: number; cal: number };
+};
+export type ShopItem = { name: string; qty?: string };
+export type ShopCategories = Record<string, ShopItem[]>;
 
 export const exerciseSwaps = pgTable("exercise_swaps", {
   id: serial("id").primaryKey(),

@@ -448,6 +448,23 @@ export async function registerRoutes(
     console.error("[migration] user_profiles.acl_protocol ensure FAILED:", msg);
   }
 
+  // Task #361 — Defensive boot ensure for user_profiles.dietary_prefs /
+  // dietary_restrictions. Must run BEFORE any code that selects from
+  // user_profiles (the cue-library backfill below calls getUserProfile),
+  // otherwise the SELECT * implied by the Drizzle schema fails. The full
+  // task #361 block (meal_plans / shopping_lists / dietitian_messages)
+  // lives further down — those tables aren't touched during boot.
+  try {
+    await db.execute(sql`
+      ALTER TABLE user_profiles
+        ADD COLUMN IF NOT EXISTS dietary_prefs text[],
+        ADD COLUMN IF NOT EXISTS dietary_restrictions text[]
+    `);
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] user_profiles.dietary_prefs ensure FAILED:", msg);
+  }
+
   // Task #269: rehab pathway sub-type + DRA phase tracker columns / table.
   // All idempotent.
   try {
@@ -1361,6 +1378,57 @@ export async function registerRoutes(
   } catch (e: unknown) {
     console.error("[migration] task #349 cue library FAILED:", e instanceof Error ? e.message : e);
     throw e;
+  }
+
+  // Task #361 — Persisted meal plans, shopping lists, dietitian chat, and
+  // dietary preference chips on user_profiles. All idempotent ALTER /
+  // CREATE so the inline pattern (instead of `npm run db:push`) is safe.
+  try {
+    await db.execute(sql`
+      ALTER TABLE user_profiles
+        ADD COLUMN IF NOT EXISTS dietary_prefs text[],
+        ADD COLUMN IF NOT EXISTS dietary_restrictions text[]
+    `);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS meal_plans (
+        id serial PRIMARY KEY,
+        user_id text NOT NULL UNIQUE,
+        days jsonb NOT NULL,
+        source text NOT NULL DEFAULT 'manual',
+        updated_at timestamp DEFAULT now()
+      )
+    `);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS shopping_lists (
+        id serial PRIMARY KEY,
+        user_id text NOT NULL UNIQUE,
+        mode text NOT NULL DEFAULT 'weekly',
+        categories jsonb NOT NULL,
+        checked_keys text[] NOT NULL DEFAULT ARRAY[]::text[],
+        meal_plan_id integer,
+        source text NOT NULL DEFAULT 'manual',
+        updated_at timestamp DEFAULT now()
+      )
+    `);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS dietitian_messages (
+        id serial PRIMARY KEY,
+        user_id text NOT NULL,
+        role text NOT NULL,
+        content text NOT NULL,
+        has_plan boolean NOT NULL DEFAULT false,
+        has_shop boolean NOT NULL DEFAULT false,
+        created_at timestamp DEFAULT now()
+      )
+    `);
+    await db.execute(sql`
+      CREATE INDEX IF NOT EXISTS dietitian_messages_user_created_idx
+        ON dietitian_messages (user_id, created_at)
+    `);
+    console.log("[migration] task #361: dietitian + meal_plans + shopping_lists + dietary prefs ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] task #361 FAILED:", msg);
   }
 
   if (process.env.NODE_ENV === "development") {
@@ -7648,6 +7716,287 @@ Use evidence-based exercise selection. Include compound movements first, then is
         count,
       }));
     res.json({ bucket, items: top });
+  });
+
+  // ─── Task #361 — Persisted Dietitian / Meal Plan / Shopping List ───
+  // The mockup called Anthropic from the browser. That is unsafe (the
+  // API key would have to be shipped to the client) and inconsistent
+  // with the rest of the app, where every Claude call goes through the
+  // server-side `anthropic` instance. All of these endpoints persist
+  // their state in Postgres so the experience survives reloads and
+  // device switches.
+
+  // Helper — pull the chunk between ``` fences for a given tag
+  function extractFenced(text: string, tag: string): unknown | null {
+    const re = new RegExp("```" + tag + "\\n([\\s\\S]*?)```", "i");
+    const m = text.match(re);
+    if (!m) return null;
+    try { return JSON.parse(m[1].trim()); } catch { return null; }
+  }
+
+  // Strip both fence types so the chat bubble only renders prose.
+  function stripFences(text: string): string {
+    return text
+      .replace(/```mealplan[\s\S]*?```/gi, "")
+      .replace(/```shoppinglist[\s\S]*?```/gi, "")
+      .trim();
+  }
+
+  // GET full transcript (oldest → newest)
+  app.get("/api/nutrition/dietitian/messages", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const messages = await storage.getDietitianMessages(userId);
+    res.json({ messages });
+  });
+
+  // DELETE — clear the transcript (used by "Reset chat")
+  app.delete("/api/nutrition/dietitian/messages", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    await storage.clearDietitianMessages(userId);
+    res.json({ success: true });
+  });
+
+  // POST — append a user message, call Claude, persist + return assistant reply.
+  // Server parses ```mealplan``` and ```shoppinglist``` fences; on user
+  // approval (separate endpoints) we promote them to the meal_plans /
+  // shopping_lists tables. Plan/shop JSON also rides back on the response
+  // so the client can render the inline approval card without reparsing.
+  app.post("/api/nutrition/dietitian/message", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const schema = z.object({ content: z.string().min(1).max(4000) });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+
+    try {
+      const profile = await storage.getUserProfile(userId);
+      const prefs = (profile?.dietaryPrefs ?? []) as string[];
+      const restrictions = (profile?.dietaryRestrictions ?? []) as string[];
+
+      // Real per-user numbers — beats the hardcoded mockup snapshot.
+      const goalLine = profile?.goalType
+        ? `${profile.goalType}${profile.goalSubType ? ` (${profile.goalSubType})` : ""}`
+        : "general";
+      const wt = profile?.currentWeightLb ? `${profile.currentWeightLb} lbs` : "unknown";
+      const cal = profile?.recommendedCalories ?? "n/a";
+      const pro = profile?.recommendedProteinG ?? "n/a";
+      const carb = profile?.recommendedCarbsG ?? "n/a";
+      const fat = profile?.recommendedFatG ?? "n/a";
+
+      // Today's log totals for the "consumed / remaining" line
+      const today = new Date().toISOString().slice(0, 10);
+      const todayLogs = await storage.getNutritionLogsByDate(today, userId);
+      const consumed = todayLogs.reduce((acc, l) => ({
+        cal: acc.cal + (l.calories || 0),
+        p: acc.p + (l.proteinG || 0),
+        c: acc.c + (l.carbsG || 0),
+        f: acc.f + (l.fatG || 0),
+      }), { cal: 0, p: 0, c: 0, f: 0 });
+
+      const systemPrompt = `You are VOLT's AI Dietitian — a world-class sports nutritionist and registered dietitian. Your name is "VOLT Dietitian." You specialize in performance nutrition for strength athletes and bodybuilders.
+
+USER PROFILE:
+- Goal: ${goalLine}
+- Body weight: ${wt}
+- Calorie target: ${cal} kcal/day
+- Protein target: ${pro}g/day
+- Carb target: ${carb}g/day
+- Fat target: ${fat}g/day
+- Dietary preferences: ${prefs.length ? prefs.join(", ") : "none specified"}
+- Restrictions: ${restrictions.length ? restrictions.join(", ") : "none"}
+
+TODAY'S LOG:
+- Consumed: ${consumed.cal} kcal | Protein: ${consumed.p}g | Carbs: ${consumed.c}g | Fat: ${consumed.f}g
+
+You are direct, evidence-based, and precise. Give specific numbers, foods, and timing. Never be vague. When the user asks for a meal plan, output it in this JSON format wrapped in a code block:
+\`\`\`mealplan
+{ "days": [ { "day": "Monday", "meals": [ { "name": "Breakfast", "items": [ { "name": "Oats", "qty": "1 cup" } ] } ], "macros": { "p": 180, "c": 240, "f": 70, "cal": 2200 } } ] }
+\`\`\`
+
+When asked for a shopping list, output JSON in a code block:
+\`\`\`shoppinglist
+{ "categories": { "Produce": [ { "name": "Bananas", "qty": "6" } ], "Protein": [], "Grains": [], "Other": [] } }
+\`\`\`
+
+Be conversational but precise. Max 3 sentences for casual replies. For plans and lists, be comprehensive.`;
+
+      // Persist user turn first so it shows up even on AI failure.
+      await storage.appendDietitianMessage({
+        userId, role: "user", content: parsed.data.content,
+        hasPlan: false, hasShop: false,
+      });
+
+      // Replay last ~20 turns for context.
+      const history = await storage.getDietitianMessages(userId, 20);
+      const apiMsgs = history.map(m => ({
+        role: m.role === "assistant" ? ("assistant" as const) : ("user" as const),
+        content: m.content,
+      }));
+
+      const completion = await anthropic.messages.create({
+        model: "claude-sonnet-4-6",
+        max_tokens: 1500,
+        system: systemPrompt,
+        messages: apiMsgs,
+      });
+      const raw = extractAnthropicText(completion);
+      const planJson = extractFenced(raw, "mealplan");
+      const shopJson = extractFenced(raw, "shoppinglist");
+      const cleanReply = stripFences(raw) || "(no response)";
+
+      const saved = await storage.appendDietitianMessage({
+        userId, role: "assistant", content: cleanReply,
+        hasPlan: !!planJson, hasShop: !!shopJson,
+      });
+
+      res.json({
+        message: saved,
+        proposedPlan: planJson,
+        proposedShop: shopJson,
+      });
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Dietitian request failed";
+      res.status(502).json({ message });
+    }
+  });
+
+  // GET / PUT meal plan
+  app.get("/api/nutrition/meal-plan", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const row = await storage.getMealPlan(userId);
+    res.json(row ?? null);
+  });
+
+  app.put("/api/nutrition/meal-plan", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const schema = z.object({
+      days: z.array(z.object({
+        day: z.string(),
+        meals: z.array(z.object({
+          name: z.string(),
+          items: z.array(z.object({
+            name: z.string(),
+            qty: z.string().optional(),
+            note: z.string().optional(),
+            locked: z.boolean().optional(),
+          })),
+        })),
+        macros: z.object({
+          p: z.number(), c: z.number(), f: z.number(), cal: z.number(),
+        }).optional(),
+      })),
+      source: z.string().optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    const saved = await storage.upsertMealPlan(userId, parsed.data.days, parsed.data.source ?? "manual");
+    res.json(saved);
+  });
+
+  // GET / PUT shopping list
+  app.get("/api/nutrition/shopping-list", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const row = await storage.getShoppingList(userId);
+    res.json(row ?? null);
+  });
+
+  app.put("/api/nutrition/shopping-list", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const schema = z.object({
+      mode: z.enum(["weekly", "biweekly", "freezer"]).optional(),
+      categories: z.record(z.array(z.object({
+        name: z.string(),
+        qty: z.string().optional(),
+      }))).optional(),
+      checkedKeys: z.array(z.string()).optional(),
+      source: z.string().optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    const saved = await storage.upsertShoppingList(userId, parsed.data);
+    res.json(saved);
+  });
+
+  // POST — derive a fresh shopping list from the persisted meal plan.
+  // Aggregates each item across the week into the closest category. The
+  // mockup already maps qty strings as-is; coalescing exact duplicates
+  // is enough to keep it tidy without overreaching.
+  app.post("/api/nutrition/shopping-list/from-plan", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const plan = await storage.getMealPlan(userId);
+    if (!plan) return res.status(400).json({ message: "No meal plan to derive from" });
+    const days = (plan.days as Array<{ meals: Array<{ items: Array<{ name: string; qty?: string }> }> }>) || [];
+
+    const PROTEIN_RE = /chicken|beef|salmon|tuna|turkey|egg|whey|protein|yogurt|cottage|fish|pork|tofu|tempeh|shrimp/i;
+    const PRODUCE_RE = /banana|berry|berries|apple|spinach|broccoli|kale|pepper|tomato|onion|garlic|carrot|cucumber|lettuce|avocado|mango|peach|orange/i;
+    const GRAINS_RE = /oat|rice|bread|tortilla|pasta|quinoa|cereal|granola|bagel|noodle/i;
+
+    const buckets: Record<string, Map<string, string>> = {
+      Produce: new Map(), Protein: new Map(), Grains: new Map(), Other: new Map(),
+    };
+    for (const d of days) {
+      for (const m of d.meals || []) {
+        for (const it of m.items || []) {
+          const cat = PROTEIN_RE.test(it.name) ? "Protein"
+            : PRODUCE_RE.test(it.name) ? "Produce"
+            : GRAINS_RE.test(it.name) ? "Grains"
+            : "Other";
+          const key = it.name.toLowerCase().trim();
+          if (!buckets[cat].has(key)) buckets[cat].set(key, it.qty || "");
+        }
+      }
+    }
+    const categories: Record<string, Array<{ name: string; qty?: string }>> = {};
+    for (const [cat, m] of Object.entries(buckets)) {
+      categories[cat] = Array.from(m.entries()).map(([name, qty]) => ({
+        name: name.replace(/\b\w/g, c => c.toUpperCase()),
+        qty: qty || undefined,
+      }));
+    }
+    const saved = await storage.upsertShoppingList(userId, {
+      categories,
+      checkedKeys: [],
+      mealPlanId: plan.id,
+      source: "from-plan",
+    });
+    res.json(saved);
+  });
+
+  // PATCH dietary preferences
+  app.patch("/api/user-profile/dietary-preferences", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const schema = z.object({
+      prefs: z.array(z.string().max(40)).max(20).default([]),
+      restrictions: z.array(z.string().max(40)).max(20).default([]),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    const updated = await storage.updateDietaryPreferences(userId, parsed.data.prefs, parsed.data.restrictions);
+    res.json({
+      dietaryPrefs: updated.dietaryPrefs ?? [],
+      dietaryRestrictions: updated.dietaryRestrictions ?? [],
+    });
+  });
+
+  // GET 7-day kcal summary (for the Today-tab weekly bar chart)
+  app.get("/api/nutrition/week-summary", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const today = new Date();
+    const days: Array<{ date: string; label: string; calories: number }> = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(today);
+      d.setDate(d.getDate() - i);
+      const date = d.toISOString().slice(0, 10);
+      const label = d.toLocaleDateString("en-US", { weekday: "short" }).slice(0, 1);
+      days.push({ date, label, calories: 0 });
+    }
+    const start = days[0].date;
+    const end = days[days.length - 1].date;
+    const logs = await storage.getNutritionLogsBetween(userId, start, end);
+    for (const l of logs) {
+      const slot = days.find(d => d.date === l.logDate);
+      if (slot) slot.calories += l.calories || 0;
+    }
+    res.json({ days });
   });
 
   // ─── Clinical Assessments (NASM OPT, FMS, PAR-Q+, Y-Balance, ROM, Adaptive) ───

@@ -8,6 +8,10 @@ import {
   labReports,
   type LabReport, type InsertLabReport,
   progressPhotos, recompSnapshots, nutritionLogs, exerciseSwaps,
+  mealPlans, shoppingLists, dietitianMessages,
+  type MealPlan, type InsertMealPlan,
+  type ShoppingList, type InsertShoppingList,
+  type DietitianMessage, type InsertDietitianMessage,
   coachProfiles, coachClients, clientInvites, coachAssignments, coachAiReports, coachPayments, coachAlerts, coachBriefings,
   savedCoaches,
   type SavedCoach, type InsertSavedCoach,
@@ -226,6 +230,23 @@ export interface IStorage {
   getAllNutritionLogs(userId: string): Promise<NutritionLog[]>;
   createNutritionLog(data: InsertNutritionLog): Promise<NutritionLog>;
   deleteNutritionLog(id: number): Promise<void>;
+  getNutritionLogsBetween(userId: string, startDate: string, endDate: string): Promise<NutritionLog[]>;
+
+  // Task #361 — Persisted dietitian / meal plan / shopping list ─────
+  getMealPlan(userId: string): Promise<MealPlan | undefined>;
+  upsertMealPlan(userId: string, days: unknown, source?: string): Promise<MealPlan>;
+  getShoppingList(userId: string): Promise<ShoppingList | undefined>;
+  upsertShoppingList(userId: string, data: {
+    mode?: string;
+    categories?: unknown;
+    checkedKeys?: string[];
+    mealPlanId?: number | null;
+    source?: string;
+  }): Promise<ShoppingList>;
+  getDietitianMessages(userId: string, limit?: number): Promise<DietitianMessage[]>;
+  appendDietitianMessage(data: InsertDietitianMessage): Promise<DietitianMessage>;
+  clearDietitianMessages(userId: string): Promise<void>;
+  updateDietaryPreferences(userId: string, prefs: string[], restrictions: string[]): Promise<UserProfile>;
 
   updateUserSubscriptionTier(userId: string, tier: string): Promise<UserProfile>;
   updateAthleteBilling(userId: string, data: Partial<{
@@ -1415,6 +1436,108 @@ export class DatabaseStorage implements IStorage {
 
   async deleteNutritionLog(id: number): Promise<void> {
     await db.delete(nutritionLogs).where(eq(nutritionLogs.id, id));
+  }
+
+  async getNutritionLogsBetween(userId: string, startDate: string, endDate: string): Promise<NutritionLog[]> {
+    return db.select().from(nutritionLogs).where(
+      and(
+        eq(nutritionLogs.userId, userId),
+        gte(nutritionLogs.logDate, startDate),
+        lte(nutritionLogs.logDate, endDate),
+      ),
+    );
+  }
+
+  // ─── Task #361 — Persisted meal plan / shopping list / dietitian chat ───
+  async getMealPlan(userId: string): Promise<MealPlan | undefined> {
+    const [row] = await db.select().from(mealPlans).where(eq(mealPlans.userId, userId));
+    return row;
+  }
+
+  async upsertMealPlan(userId: string, days: unknown, source: string = "manual"): Promise<MealPlan> {
+    const existing = await this.getMealPlan(userId);
+    if (existing) {
+      const [updated] = await db.update(mealPlans)
+        .set({ days: days as any, source, updatedAt: new Date() })
+        .where(eq(mealPlans.userId, userId))
+        .returning();
+      return updated;
+    }
+    const [created] = await db.insert(mealPlans)
+      .values({ userId, days: days as any, source })
+      .returning();
+    return created;
+  }
+
+  async getShoppingList(userId: string): Promise<ShoppingList | undefined> {
+    const [row] = await db.select().from(shoppingLists).where(eq(shoppingLists.userId, userId));
+    return row;
+  }
+
+  async upsertShoppingList(userId: string, data: {
+    mode?: string;
+    categories?: unknown;
+    checkedKeys?: string[];
+    mealPlanId?: number | null;
+    source?: string;
+  }): Promise<ShoppingList> {
+    const existing = await this.getShoppingList(userId);
+    const patch: Record<string, unknown> = { updatedAt: new Date() };
+    if (data.mode !== undefined) patch.mode = data.mode;
+    if (data.categories !== undefined) patch.categories = data.categories;
+    if (data.checkedKeys !== undefined) patch.checkedKeys = data.checkedKeys;
+    if (data.mealPlanId !== undefined) patch.mealPlanId = data.mealPlanId;
+    if (data.source !== undefined) patch.source = data.source;
+    if (existing) {
+      const [updated] = await db.update(shoppingLists)
+        .set(patch as any)
+        .where(eq(shoppingLists.userId, userId))
+        .returning();
+      return updated;
+    }
+    const [created] = await db.insert(shoppingLists)
+      .values({
+        userId,
+        mode: data.mode ?? "weekly",
+        categories: (data.categories ?? {}) as any,
+        checkedKeys: data.checkedKeys ?? [],
+        mealPlanId: data.mealPlanId ?? null,
+        source: data.source ?? "manual",
+      })
+      .returning();
+    return created;
+  }
+
+  async getDietitianMessages(userId: string, limit: number = 200): Promise<DietitianMessage[]> {
+    const rows = await db.select().from(dietitianMessages)
+      .where(eq(dietitianMessages.userId, userId))
+      .orderBy(desc(dietitianMessages.createdAt))
+      .limit(limit);
+    return rows.reverse();
+  }
+
+  async appendDietitianMessage(data: InsertDietitianMessage): Promise<DietitianMessage> {
+    const [created] = await db.insert(dietitianMessages).values(data).returning();
+    return created;
+  }
+
+  async clearDietitianMessages(userId: string): Promise<void> {
+    await db.delete(dietitianMessages).where(eq(dietitianMessages.userId, userId));
+  }
+
+  async updateDietaryPreferences(userId: string, prefs: string[], restrictions: string[]): Promise<UserProfile> {
+    const existing = await this.getUserProfile(userId);
+    if (existing) {
+      const [updated] = await db.update(userProfiles)
+        .set({ dietaryPrefs: prefs, dietaryRestrictions: restrictions, updatedAt: new Date() })
+        .where(eq(userProfiles.id, existing.id))
+        .returning();
+      return updated;
+    }
+    const [created] = await db.insert(userProfiles)
+      .values({ userId, dietaryPrefs: prefs, dietaryRestrictions: restrictions })
+      .returning();
+    return created;
   }
 
   async updateUserSubscriptionTier(userId: string, tier: string): Promise<UserProfile> {

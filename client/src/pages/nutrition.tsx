@@ -1,5 +1,5 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -7,15 +7,20 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
+import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import {
   Camera, Plus, Trash2, Pencil, ChevronLeft, ChevronRight, Cpu, Check, Leaf,
   Pill, ShieldCheck, Sparkles, ChevronDown, ChevronUp, Activity, AlertTriangle, Baby,
-  Flame, TrendingDown, RefreshCw, Dumbbell, FlaskConical,
+  Flame, TrendingDown, RefreshCw, Dumbbell, FlaskConical, MessageSquare, ShoppingCart,
+  Lock, Unlock, ArrowLeftRight, Send, Copy, Save, Share2, RotateCcw, Download, X, Bot,
+  ListPlus, Calendar,
 } from "lucide-react";
-import type { UserSupplement } from "@shared/schema";
+import type {
+  UserSupplement, PlanDay, PlanItem, ShopCategories, ShopItem, DietitianMessage,
+} from "@shared/schema";
 
 interface NutritionLog {
   id: number;
@@ -36,6 +41,8 @@ interface UserProfile {
   recommendedProteinG: number | null;
   recommendedCarbsG: number | null;
   recommendedFatG: number | null;
+  dietaryPrefs?: string[] | null;
+  dietaryRestrictions?: string[] | null;
 }
 
 type EATier = "optimal" | "reduced" | "low_clinical" | "insufficient_data";
@@ -61,10 +68,6 @@ interface RecompCycle {
   restDayFatG: number;
   rationale: string;
   weekPlan: { dayIndex: number; isTrainingDay: boolean; calories: number; carbsG: number; fatG: number; proteinG: number }[];
-  // Task #276 — surfaces which protein anchor is in play so the athlete
-  // sees why their protein number is what it is. The reason string
-  // indicates whether the BW cap (1.4 g/lb) was applied on top of the LBM
-  // anchor.
   proteinAnchor?: "bodyweight" | "lbm";
   proteinAnchorReason?: string;
 }
@@ -83,25 +86,16 @@ interface PostpartumPlan {
 interface FatLossPlan {
   bmr: number;
   tdee: number;
-  // Task #344 — surfaced so the UI can show "Powered by your measured RMR"
-  // when a recent lab RMR is anchoring the plan instead of a Mifflin estimate.
   bmrSource?: "measured" | "mifflin_st_jeor";
-  // Deficit the athlete chose (positive integer kcal/day, before clamp).
   deficitKcal: number;
-  // Deficit actually applied after the 1200 kcal/day floor — can be smaller
-  // than `deficitKcal` for very light athletes whose TDEE − chosen-deficit
-  // would drop below the floor.
   appliedDeficitKcal: number;
   calories: number;
   proteinG: number;
   carbsG: number;
   fatG: number;
-  // Negative for fat loss (lb/wk lost). Derived from appliedDeficitKcal.
   projectedWeeklyChangeLb: number;
   withinRecommendedBand: boolean;
   targetWeightLb: number | null;
-  // ISO timestamp of the last (re)calibration. Null when the athlete has
-  // a recommendedCalories baseline from a pre-Task-274 onboarding flow.
   lastRecalibrationAt: string | null;
   recommendedDeficitMinKcal: number;
   recommendedDeficitMaxKcal: number;
@@ -115,22 +109,12 @@ interface NutritionTargets {
   reason?: string;
   trainingDayPattern?: boolean[];
   lactationStage?: "exclusive" | "partial" | "weaning";
-  // Task #276 — surfaced on Recomp responses so the LBM-anchor toggle in the
-  // RecompCycleCard reflects current state.
   useLbmAnchorProtein?: boolean;
   fatFreeMassLb?: number | null;
   standard?: { calories: number | null; proteinG: number | null; carbsG: number | null; fatG: number | null };
   recomp?: RecompCycle;
   postpartum?: PostpartumPlan;
-  // Task #274 — present whenever the athlete is on the Fat Loss pathway
-  // (or has goalType/goalSubType=lose_fat). Layered on top of the standard
-  // payload — coach-configured nutrition modes still take precedence for
-  // the daily macro display.
   fatLoss?: FatLossPlan | null;
-  // Task #276 — RED-S triage. Present only when the athlete's rolling 7-day
-  // EA falls into the clinical low band (<30 kcal/kg FFM/day). On Recomp
-  // pathway the response also carries a `volumeCap` block describing the
-  // 25% weekly resistance volume cap auto-applied by the engine.
   lowEnergyAvailability?: {
     tier: string;
     ea: number | null;
@@ -173,7 +157,94 @@ interface PhotoAnalysisResult {
   context: string;
 }
 
+interface WeekSummary {
+  days: { date: string; label: string; calories: number }[];
+}
+
+interface MealPlanRow {
+  id: number;
+  userId: string;
+  days: PlanDay[];
+  source: string;
+  updatedAt: string | null;
+}
+
+interface ShoppingListRow {
+  id: number;
+  userId: string;
+  mode: "weekly" | "biweekly" | "freezer";
+  categories: ShopCategories;
+  checkedKeys: string[];
+  mealPlanId: number | null;
+  source: string;
+  updatedAt: string | null;
+}
+
+interface ProposedPlan {
+  days?: PlanDay[];
+  [k: string]: unknown;
+}
+
+interface ProposedShop {
+  categories?: ShopCategories;
+  [k: string]: unknown;
+}
+
+interface ChatSendResponse {
+  message: DietitianMessage;
+  proposedPlan: ProposedPlan | null;
+  proposedShop: ProposedShop | null;
+}
+
 const MEAL_ORDER = ["Breakfast", "Lunch", "Dinner", "Snack"];
+const PREF_OPTIONS = ["High protein", "Low carb", "Gluten free", "Dairy free", "No red meat", "Vegetarian", "Vegan"];
+const RESTR_OPTIONS = ["Nuts", "Shellfish", "Eggs", "Soy", "Lactose"];
+const PLAN_DAYS_LABELS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const DEFAULT_MEAL_TEMPLATES = ["Breakfast", "Lunch", "Dinner", "Snacks"];
+const QUICK_PROMPTS = [
+  "What should I eat for dinner?",
+  "Build me a 7-day meal plan",
+  "Am I hitting my protein?",
+  "Suggest a pre-workout meal",
+  "Make a shopping list",
+];
+
+const SWAP_DB: Record<string, string[]> = {
+  "Chicken Breast":   ["Salmon fillet", "Turkey breast", "Lean beef mince", "Tofu 200g", "Tuna steak"],
+  "Salmon fillet":    ["Chicken breast", "Sea bass", "Shrimp 200g", "Cod fillet", "Mackerel"],
+  "Beef":             ["Chicken breast", "Turkey mince", "Tofu", "Lean pork loin"],
+  "Chicken thighs":   ["Chicken breast", "Duck breast", "Turkey thighs", "Lean pork loin"],
+  "Brown Rice":       ["Quinoa", "White rice", "Sweet potato", "Pasta 200g", "Couscous"],
+  "White rice":       ["Brown rice", "Quinoa", "Cauliflower rice", "Bulgur wheat"],
+  "Sweet potato":     ["White potato", "Butternut squash", "Parsnip mash", "Brown rice"],
+  "Oat":              ["Overnight oats", "Protein pancakes", "Whole grain toast", "Granola"],
+  "Greek Yogurt":     ["Cottage cheese", "Skyr", "Quark", "Kefir", "Protein shake"],
+  "Egg":              ["Omelette", "Boiled eggs", "Poached eggs", "Tofu scramble"],
+  "Protein Shake":    ["Greek yogurt + berries", "Cottage cheese", "2 boiled eggs", "Tuna wrap"],
+};
+const SWAP_DEFAULT = ["Custom food", "Browse library"];
+
+function getSwaps(itemName: string): string[] {
+  const key = Object.keys(SWAP_DB).find(k => itemName.toLowerCase().includes(k.toLowerCase()));
+  return key ? SWAP_DB[key] : SWAP_DEFAULT;
+}
+
+const FOOD_MACROS: Record<string, { p: number; c: number; f: number; cal: number }> = {
+  "Chicken Breast":  { p: 31, c: 0, f: 3.6, cal: 165 },
+  "Salmon":          { p: 25, c: 0, f: 13, cal: 208 },
+  "Brown Rice":      { p: 2.6, c: 23, f: 0.9, cal: 112 },
+  "Sweet potato":    { p: 1.6, c: 20, f: 0.1, cal: 86 },
+  "Greek Yogurt":    { p: 10, c: 3.6, f: 0.4, cal: 59 },
+  "Oat":             { p: 2.4, c: 12, f: 1.4, cal: 71 },
+  "Protein Shake":   { p: 30, c: 5, f: 2, cal: 158 },
+  "Egg":             { p: 9, c: 0.6, f: 7, cal: 100 },
+  "Tuna":            { p: 24, c: 0, f: 2, cal: 130 },
+  "Beef":            { p: 26, c: 0, f: 15, cal: 250 },
+};
+function lookupMacro(name: string) {
+  const key = Object.keys(FOOD_MACROS).find(k => name.toLowerCase().includes(k.toLowerCase()));
+  return key ? FOOD_MACROS[key] : null;
+}
 
 function getTodayStr() { return new Date().toISOString().split("T")[0]; }
 function shiftDate(s: string, d: number) {
@@ -207,9 +278,26 @@ function eaTierLabel(t: EATier): string {
   return "Insufficient data";
 }
 
+// Scale qty strings for the bi-weekly / freezer shopping modes (mockup parity).
+function scaleQty(qty: string | undefined, mode: "weekly" | "biweekly" | "freezer"): string {
+  if (!qty) return "";
+  const mult = mode === "biweekly" ? 2 : mode === "freezer" ? 3 : 1;
+  if (mult === 1) return qty;
+  return qty.replace(/(\d+(?:\.\d+)?)/g, n => {
+    const v = parseFloat(n);
+    return Number.isFinite(v) ? String(+(v * mult).toFixed(2)).replace(/\.?0+$/, "") : n;
+  });
+}
+
+function makeEmptyPlan(): PlanDay[] {
+  return PLAN_DAYS_LABELS.map(d => ({
+    day: d,
+    meals: DEFAULT_MEAL_TEMPLATES.map(m => ({ name: m, items: [] })),
+  }));
+}
+
 function EAGauge({ data }: { data: EAResponse }) {
   const ea = data.ea ?? 0;
-  // Gauge shows 10 → 60 kcal/kg FFM/day. Tier bands: <30 red, 30-45 amber, ≥45 green.
   const min = 10, max = 60;
   const pct = data.ea == null ? 0 : Math.max(0, Math.min(100, ((ea - min) / (max - min)) * 100));
   const color = eaTierColor(data.tier);
@@ -231,7 +319,6 @@ function EAGauge({ data }: { data: EAResponse }) {
         </span>
         <span className="text-[11px] text-muted-foreground">kcal / kg FFM / day</span>
       </div>
-      {/* Tier band track with marker */}
       <div className="relative h-2 w-full overflow-hidden rounded-full bg-muted/40">
         <div className="absolute inset-y-0 left-0" style={{ width: `${((30 - min) / (max - min)) * 100}%`, backgroundColor: "hsl(0,84%,60%)", opacity: 0.25 }} />
         <div className="absolute inset-y-0" style={{ left: `${((30 - min) / (max - min)) * 100}%`, width: `${((45 - 30) / (max - min)) * 100}%`, backgroundColor: "hsl(38,92%,55%)", opacity: 0.25 }} />
@@ -364,20 +451,11 @@ function PostpartumCard({ data, stage }: { data: PostpartumPlan; stage?: string 
   );
 }
 
-// Task #274 — Fat Loss athlete card. Surfaces the chosen deficit, projected
-// weekly weight change, last recalibration date, and the resistance-vs-cardio
-// weekly mix the athlete should aim for to protect lean tissue. Pure
-// presentational — all numbers come straight from /api/nutrition/targets.fatLoss
-// so the engine stays the single source of truth.
 function FatLossPathwayCard({ data }: { data: FatLossPlan }) {
   const lossPerWeek = Math.abs(data.projectedWeeklyChangeLb);
   const lastUpdatedLabel = data.lastRecalibrationAt
     ? new Date(data.lastRecalibrationAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })
     : null;
-  // Show the *chosen* deficit prominently per spec #1 ("chosen deficit
-  // visible"). When the 1200 kcal/day floor reduces it, surface the applied
-  // deficit as a secondary callout so the athlete understands why their
-  // actual rate is slower than the chosen pace would predict.
   const wasClamped = data.appliedDeficitKcal < data.deficitKcal;
   return (
     <div className="rounded-xl border border-[hsl(28,90%,55%)]/40 bg-[hsl(28,90%,55%)]/5 p-4" data-testid="card-fat-loss">
@@ -403,10 +481,6 @@ function FatLossPathwayCard({ data }: { data: FatLossPlan }) {
           </p>
         </div>
       )}
-
-      {/* Task #344 — when a recent lab RMR is anchoring the plan, show it
-          explicitly so the athlete knows their measured rate (not a Mifflin
-          estimate) is driving today's calorie target. */}
       {data.bmrSource === "measured" && (
         <div className="mb-2 flex items-start gap-2 rounded-lg border border-[hsl(73,100%,50%)]/40 bg-[hsl(73,100%,50%)]/5 p-2" data-testid="banner-bmr-source-measured">
           <FlaskConical className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[hsl(73,100%,50%)]" />
@@ -416,7 +490,6 @@ function FatLossPathwayCard({ data }: { data: FatLossPlan }) {
           </p>
         </div>
       )}
-
       <div className="mb-3 grid grid-cols-2 gap-2">
         <div className="rounded-lg border bg-card/50 p-3" data-testid="card-fat-loss-target">
           <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Daily target</div>
@@ -442,7 +515,6 @@ function FatLossPathwayCard({ data }: { data: FatLossPlan }) {
           <div className="mt-1 text-[11px] text-muted-foreground">at the current deficit</div>
         </div>
       </div>
-
       {!data.withinRecommendedBand && (
         <div className="mb-2 flex items-start gap-2 rounded-lg border border-[hsl(45,100%,50%)]/40 bg-[hsl(45,100%,50%)]/5 p-2" data-testid="banner-fat-loss-band">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[hsl(45,100%,50%)]" />
@@ -452,7 +524,6 @@ function FatLossPathwayCard({ data }: { data: FatLossPlan }) {
           </p>
         </div>
       )}
-
       <div className="mb-2 flex items-start gap-2 rounded-lg border bg-card/40 p-2" data-testid="row-fat-loss-resistance-mix">
         <Dumbbell className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[hsl(73,100%,50%)]" />
         <p className="text-[11px] leading-relaxed text-muted-foreground">
@@ -462,19 +533,14 @@ function FatLossPathwayCard({ data }: { data: FatLossPlan }) {
           {data.weeklyTrainingMix.rationale}
         </p>
       </div>
-
       <div className="flex items-center justify-between text-[11px] text-muted-foreground" data-testid="row-fat-loss-recalibration">
         <div className="flex items-center gap-1.5">
           <RefreshCw className="h-3 w-3" />
           <span>
-            {lastUpdatedLabel
-              ? `Last updated ${lastUpdatedLabel}`
-              : "Not yet calibrated"}
+            {lastUpdatedLabel ? `Last updated ${lastUpdatedLabel}` : "Not yet calibrated"}
           </span>
         </div>
-        <span>
-          Auto-recalibrates every {data.recalibrationIntervalDays} days
-        </span>
+        <span>Auto-recalibrates every {data.recalibrationIntervalDays} days</span>
       </div>
     </div>
   );
@@ -498,8 +564,1105 @@ function MacroRing({ label, cur, target, color, testId }: {
   );
 }
 
+// ─── WEEK CHART (Today tab) ─────────────────────────────────
+function WeekChart({ summary, calGoal }: { summary: WeekSummary | undefined; calGoal: number }) {
+  const days = summary?.days ?? [];
+  const todayIdx = days.length - 1;
+  const maxC = Math.max(...days.map(d => d.calories), 1);
+  const filled = days.filter(d => d.calories > 0);
+  const avg = filled.length > 0 ? Math.round(filled.reduce((a, b) => a + b.calories, 0) / filled.length) : 0;
+  return (
+    <div className="rounded-xl border bg-card p-4" data-testid="card-week-chart">
+      <div className="mb-3 flex items-center justify-between">
+        <span className="font-bebas text-xl tracking-wide">THIS WEEK</span>
+        <span className="text-[10px] text-muted-foreground">7-day kcal</span>
+      </div>
+      <div className="mb-2 flex h-20 items-end gap-1">
+        {days.map((d, i) => {
+          const h = d.calories > 0 ? Math.max(4, (d.calories / maxC) * 68) : 4;
+          const isToday = i === todayIdx;
+          return (
+            <div key={d.date} className="flex flex-1 flex-col items-center gap-1" data-testid={`week-day-${i}`}>
+              {d.calories > 0 && (
+                <div className="text-[8px] font-semibold text-muted-foreground">
+                  {d.calories >= 1000 ? `${(d.calories / 1000).toFixed(1)}k` : d.calories}
+                </div>
+              )}
+              <div
+                className={`w-3/4 rounded-md transition-all ${isToday ? "shadow-[0_0_10px_hsl(73_100%_50%/0.5)]" : ""}`}
+                style={{
+                  height: h,
+                  backgroundColor: d.calories > 0
+                    ? (isToday ? "hsl(73,100%,50%)" : "hsl(73,100%,50%)")
+                    : "hsl(220,9%,30%)",
+                  opacity: d.calories > 0 ? (isToday ? 1 : 0.55) : 0.4,
+                }}
+              />
+              <span className={`text-[9px] font-semibold ${isToday ? "text-[hsl(73,100%,50%)]" : "text-muted-foreground"}`}>
+                {d.label}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+        <span>Goal: {calGoal} kcal/day</span>
+        {filled.length > 0 && (
+          <span className="font-semibold text-[hsl(73,100%,50%)]" data-testid="text-week-avg">
+            Avg: {avg} kcal
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── DIETITIAN TAB ───────────────────────────────────────────
+function DietitianTab({
+  prefs, restrictions, onPrefsSaved, onApprovePlan, onApproveShop, onJumpTab,
+}: {
+  prefs: string[];
+  restrictions: string[];
+  onPrefsSaved: (prefs: string[], restr: string[]) => void;
+  onApprovePlan: (days: PlanDay[]) => void;
+  onApproveShop: (cats: ShopCategories) => void;
+  onJumpTab: (id: string) => void;
+}) {
+  const { toast } = useToast();
+  const { data: msgData, isLoading: msgsLoading } = useQuery<{ messages: DietitianMessage[] }>({
+    queryKey: ["/api/nutrition/dietitian/messages"],
+  });
+  const messages = msgData?.messages ?? [];
+  const [showPrefs, setShowPrefs] = useState(false);
+  const [draftPrefs, setDraftPrefs] = useState<string[]>(prefs);
+  const [draftRestr, setDraftRestr] = useState<string[]>(restrictions);
+  const [chatInput, setChatInput] = useState("");
+  // proposedByMessageId is in-memory only and lives for the lifetime of
+  // this mount: the server persists the message text plus hasPlan/hasShop
+  // flags but NOT the parsed plan/shop JSON. After a hard refresh the
+  // approval cards on historical assistant messages quietly hide; the user
+  // can ask the dietitian to regenerate to bring them back.
+  const [proposedByMessageId, setProposedByMessageId] = useState<Record<number, { plan?: ProposedPlan | null; shop?: ProposedShop | null }>>({});
+  const [approvedPlanIds, setApprovedPlanIds] = useState<Set<number>>(new Set());
+  const [approvedShopIds, setApprovedShopIds] = useState<Set<number>>(new Set());
+  const endRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => { setDraftPrefs(prefs); }, [prefs]);
+  useEffect(() => { setDraftRestr(restrictions); }, [restrictions]);
+  useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages.length]);
+
+  const sendMutation = useMutation({
+    mutationFn: async (content: string) => {
+      const res = await apiRequest("POST", "/api/nutrition/dietitian/message", { content });
+      return await res.json() as ChatSendResponse;
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/nutrition/dietitian/messages"] });
+      if (data.message?.id != null && (data.proposedPlan || data.proposedShop)) {
+        setProposedByMessageId(prev => ({
+          ...prev,
+          [data.message.id]: { plan: data.proposedPlan, shop: data.proposedShop },
+        }));
+      }
+    },
+    onError: (e) => toast({
+      title: "Dietitian unavailable",
+      description: e instanceof Error ? e.message : "Try again",
+      variant: "destructive",
+    }),
+  });
+
+  const clearMutation = useMutation({
+    mutationFn: async () => { await apiRequest("DELETE", "/api/nutrition/dietitian/messages"); },
+    onSuccess: () => {
+      setProposedByMessageId({});
+      setApprovedPlanIds(new Set());
+      setApprovedShopIds(new Set());
+      queryClient.invalidateQueries({ queryKey: ["/api/nutrition/dietitian/messages"] });
+    },
+  });
+
+  const prefsMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("PATCH", "/api/user-profile/dietary-preferences", {
+        prefs: draftPrefs, restrictions: draftRestr,
+      });
+      return await res.json() as { dietaryPrefs: string[]; dietaryRestrictions: string[] };
+    },
+    onSuccess: (data) => {
+      onPrefsSaved(data.dietaryPrefs, data.dietaryRestrictions);
+      queryClient.invalidateQueries({ queryKey: ["/api/profile"] });
+      toast({ title: "Preferences saved" });
+    },
+    onError: () => toast({ title: "Failed to save preferences", variant: "destructive" }),
+  });
+
+  const handleSend = (text?: string) => {
+    const t = (text ?? chatInput).trim();
+    if (!t || sendMutation.isPending) return;
+    setChatInput("");
+    sendMutation.mutate(t);
+  };
+
+  const togglePref = (p: string) => setDraftPrefs(s => s.includes(p) ? s.filter(x => x !== p) : [...s, p]);
+  const toggleRestr = (r: string) => setDraftRestr(s => s.includes(r) ? s.filter(x => x !== r) : [...s, r]);
+
+  return (
+    <div className="space-y-3">
+      {/* Header bar */}
+      <div className="flex items-center justify-between rounded-xl border bg-card p-3">
+        <div className="flex items-center gap-2">
+          <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-[hsl(73,100%,50%)]/30 bg-[hsl(73,100%,50%)]/10">
+            <Bot className="h-4 w-4 text-[hsl(73,100%,50%)]" />
+          </div>
+          <div>
+            <div className="text-sm font-semibold">VOLT Dietitian</div>
+            <div className="text-[10px] text-[hsl(73,100%,50%)]">● Online</div>
+          </div>
+        </div>
+        <div className="flex items-center gap-1">
+          <Button
+            size="sm"
+            variant={showPrefs ? "default" : "outline"}
+            onClick={() => setShowPrefs(p => !p)}
+            data-testid="button-toggle-prefs"
+          >
+            Preferences
+          </Button>
+          <Button
+            size="icon"
+            variant="ghost"
+            onClick={() => clearMutation.mutate()}
+            disabled={clearMutation.isPending || messages.length === 0}
+            data-testid="button-reset-chat"
+            title="Reset chat"
+          >
+            <RotateCcw className="h-3.5 w-3.5 text-muted-foreground" />
+          </Button>
+        </div>
+      </div>
+
+      {/* Preferences panel */}
+      {showPrefs && (
+        <div className="space-y-3 rounded-xl border bg-card p-3" data-testid="panel-prefs">
+          <div>
+            <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Dietary preferences</div>
+            <div className="flex flex-wrap gap-1.5">
+              {PREF_OPTIONS.map(p => {
+                const on = draftPrefs.includes(p);
+                return (
+                  <button
+                    key={p}
+                    onClick={() => togglePref(p)}
+                    className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                      on
+                        ? "border-[hsl(73,100%,50%)]/50 bg-[hsl(73,100%,50%)]/15 text-[hsl(73,100%,50%)]"
+                        : "border-border bg-background text-muted-foreground hover-elevate"
+                    }`}
+                    data-testid={`chip-pref-${p.toLowerCase().replace(/\s+/g, "-")}`}
+                  >{p}</button>
+                );
+              })}
+            </div>
+          </div>
+          <div>
+            <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Allergies / restrictions</div>
+            <div className="flex flex-wrap gap-1.5">
+              {RESTR_OPTIONS.map(r => {
+                const on = draftRestr.includes(r);
+                return (
+                  <button
+                    key={r}
+                    onClick={() => toggleRestr(r)}
+                    className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                      on
+                        ? "border-[hsl(0,84%,60%)]/50 bg-[hsl(0,84%,60%)]/15 text-[hsl(0,84%,60%)]"
+                        : "border-border bg-background text-muted-foreground hover-elevate"
+                    }`}
+                    data-testid={`chip-restr-${r.toLowerCase().replace(/\s+/g, "-")}`}
+                  >{r}</button>
+                );
+              })}
+            </div>
+          </div>
+          <Button
+            size="sm"
+            onClick={() => prefsMutation.mutate()}
+            disabled={prefsMutation.isPending}
+            data-testid="button-save-prefs"
+          >
+            <Save className="h-3.5 w-3.5" /> Save preferences
+          </Button>
+        </div>
+      )}
+
+      {/* Quick prompts */}
+      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+        {QUICK_PROMPTS.map(q => (
+          <button
+            key={q}
+            onClick={() => setChatInput(q)}
+            className="flex-shrink-0 whitespace-nowrap rounded-full border bg-card px-3 py-1.5 text-[11px] font-medium text-muted-foreground hover-elevate"
+            data-testid={`button-quick-prompt-${q.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 30)}`}
+          >
+            {q}
+          </button>
+        ))}
+      </div>
+
+      {/* Messages */}
+      <div className="flex min-h-[280px] flex-col gap-3 rounded-xl border bg-card/40 p-3" data-testid="panel-chat-messages">
+        {msgsLoading ? (
+          <div className="space-y-2"><Skeleton className="h-12" /><Skeleton className="h-12" /></div>
+        ) : messages.length === 0 ? (
+          <div className="flex flex-1 items-center justify-center py-8 text-center text-xs text-muted-foreground" data-testid="text-chat-empty">
+            Ask anything — meal ideas, macro hits, a 7-day plan, or a shopping list.
+          </div>
+        ) : messages.map(msg => {
+          const isUser = msg.role === "user";
+          const proposed = proposedByMessageId[msg.id] ?? {};
+          const showPlanCard = msg.hasPlan && proposed.plan && !approvedPlanIds.has(msg.id);
+          const showShopCard = msg.hasShop && proposed.shop && !approvedShopIds.has(msg.id);
+          // Older messages from a prior session have no in-memory proposal
+          // (we never re-parse the assistant content client-side). The
+          // approval card is silently hidden for those — the user can ask
+          // again to re-trigger generation.
+          return (
+            <div
+              key={msg.id}
+              className={`flex items-end gap-2 ${isUser ? "justify-end" : "justify-start"}`}
+              data-testid={`msg-${msg.role}-${msg.id}`}
+            >
+              {!isUser && (
+                <div className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md border border-[hsl(73,100%,50%)]/30 bg-[hsl(73,100%,50%)]/10">
+                  <Bot className="h-3.5 w-3.5 text-[hsl(73,100%,50%)]" />
+                </div>
+              )}
+              <div className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm leading-relaxed ${
+                isUser
+                  ? "rounded-br-md bg-[hsl(73,100%,50%)] text-[hsl(220,40%,8%)]"
+                  : "rounded-bl-md border bg-card"
+              }`}>
+                <div className="whitespace-pre-wrap" data-testid={`text-msg-${msg.id}`}>{msg.content}</div>
+                {showPlanCard && (
+                  <div className="mt-2 rounded-lg border border-[hsl(73,100%,50%)]/30 bg-[hsl(73,100%,50%)]/5 p-2" data-testid={`card-plan-approval-${msg.id}`}>
+                    <div className="mb-1.5 text-[11px] font-semibold text-[hsl(73,100%,50%)]">Meal plan ready to approve</div>
+                    <div className="flex gap-2">
+                      <Button
+                        size="sm"
+                        className="flex-1"
+                        onClick={() => {
+                          if (proposed.plan?.days) {
+                            onApprovePlan(proposed.plan.days);
+                            setApprovedPlanIds(prev => new Set(prev).add(msg.id));
+                            onJumpTab("plan");
+                          }
+                        }}
+                        data-testid={`button-approve-plan-${msg.id}`}
+                      >
+                        Approve & view
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleSend("Revise that plan — make it punchier and add more variety.")}
+                        data-testid={`button-revise-plan-${msg.id}`}
+                      >
+                        Revise
+                      </Button>
+                    </div>
+                  </div>
+                )}
+                {showShopCard && (
+                  <div className="mt-2 rounded-lg border border-[hsl(73,100%,50%)]/30 bg-[hsl(73,100%,50%)]/5 p-2" data-testid={`card-shop-approval-${msg.id}`}>
+                    <div className="mb-1.5 text-[11px] font-semibold text-[hsl(73,100%,50%)]">Shopping list ready</div>
+                    <Button
+                      size="sm"
+                      className="w-full"
+                      variant="outline"
+                      onClick={() => {
+                        if (proposed.shop?.categories) {
+                          onApproveShop(proposed.shop.categories);
+                          setApprovedShopIds(prev => new Set(prev).add(msg.id));
+                          onJumpTab("shop");
+                        }
+                      }}
+                      data-testid={`button-approve-shop-${msg.id}`}
+                    >
+                      <ShoppingCart className="h-3.5 w-3.5" /> View shopping list
+                    </Button>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })}
+        {sendMutation.isPending && (
+          <div className="flex items-end gap-2" data-testid="indicator-typing">
+            <div className="flex h-7 w-7 items-center justify-center rounded-md border border-[hsl(73,100%,50%)]/30 bg-[hsl(73,100%,50%)]/10">
+              <Bot className="h-3.5 w-3.5 text-[hsl(73,100%,50%)]" />
+            </div>
+            <div className="rounded-2xl rounded-bl-md border bg-card px-3 py-2">
+              <div className="flex gap-1">
+                <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[hsl(73,100%,50%)]" />
+                <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[hsl(73,100%,50%)] [animation-delay:0.15s]" />
+                <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[hsl(73,100%,50%)] [animation-delay:0.3s]" />
+              </div>
+            </div>
+          </div>
+        )}
+        <div ref={endRef} />
+      </div>
+
+      {/* Input */}
+      <div className="flex items-end gap-2 rounded-xl border bg-card p-2">
+        <Textarea
+          value={chatInput}
+          onChange={e => setChatInput(e.target.value)}
+          onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSend(); } }}
+          placeholder="Ask your dietitian anything…"
+          rows={1}
+          className="min-h-[40px] resize-none border-0 bg-transparent text-sm focus-visible:ring-0"
+          data-testid="input-chat"
+        />
+        <Button
+          size="icon"
+          onClick={() => handleSend()}
+          disabled={!chatInput.trim() || sendMutation.isPending}
+          data-testid="button-send-chat"
+        >
+          <Send className="h-4 w-4" />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+// ─── MEAL PLAN TAB ──────────────────────────────────────────
+function MealPlanTab({
+  calGoal, onAskDietitian, onShop, externalSeed, onSeedConsumed,
+}: {
+  calGoal: number;
+  onAskDietitian: () => void;
+  onShop: () => void;
+  externalSeed: PlanDay[] | null;
+  onSeedConsumed: () => void;
+}) {
+  const { toast } = useToast();
+  const { data: serverPlan, isLoading } = useQuery<MealPlanRow | null>({
+    queryKey: ["/api/nutrition/meal-plan"],
+  });
+
+  const [plan, setPlan] = useState<PlanDay[] | null>(null);
+  const [openDay, setOpenDay] = useState(0);
+  const [unsaved, setUnsaved] = useState(false);
+  const [editingItem, setEditingItem] = useState<{ mi: number; ii: number } | null>(null);
+  const [swapTarget, setSwapTarget] = useState<{ mi: number; ii: number } | null>(null);
+  const [addingTo, setAddingTo] = useState<number | null>(null);
+  const [editQty, setEditQty] = useState("");
+  const [editNote, setEditNote] = useState("");
+  const [newFoodName, setNewFoodName] = useState("");
+  const [customSwap, setCustomSwap] = useState("");
+  const [copyOpen, setCopyOpen] = useState(false);
+
+  // Hydrate state from server (or empty plan when there's no row).
+  // The empty-array fallback below also guards against a malformed server
+  // row (`days: []`) — without it `plan[openDay]` is undefined and the tab
+  // crashes when the user reaches it.
+  useEffect(() => {
+    if (plan !== null) return;
+    if (isLoading) return;
+    const days = serverPlan?.days as PlanDay[] | undefined;
+    setPlan(days && days.length > 0 ? days : makeEmptyPlan());
+  }, [serverPlan, isLoading, plan]);
+
+  // Accept proposed plan handed in from the dietitian approval flow. Reject
+  // empty/malformed proposals so we never blow up the editor — the user can
+  // ask the dietitian again instead.
+  useEffect(() => {
+    if (!externalSeed) return;
+    if (!Array.isArray(externalSeed) || externalSeed.length === 0) {
+      onSeedConsumed();
+      return;
+    }
+    setPlan(externalSeed);
+    setUnsaved(true);
+    setOpenDay(0);
+    onSeedConsumed();
+  }, [externalSeed, onSeedConsumed]);
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      if (!plan) throw new Error("No plan");
+      const res = await apiRequest("PUT", "/api/nutrition/meal-plan", { days: plan });
+      return await res.json();
+    },
+    onSuccess: () => {
+      setUnsaved(false);
+      queryClient.invalidateQueries({ queryKey: ["/api/nutrition/meal-plan"] });
+      toast({ title: "Meal plan saved" });
+    },
+    onError: () => toast({ title: "Failed to save plan", variant: "destructive" }),
+  });
+
+  const deriveShopMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/nutrition/shopping-list/from-plan", {});
+      return await res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/nutrition/shopping-list"] });
+      toast({ title: "Shopping list refreshed from plan" });
+      onShop();
+    },
+    onError: (e) => toast({
+      title: "Cannot derive shopping list",
+      description: e instanceof Error ? e.message : "Save your plan first",
+      variant: "destructive",
+    }),
+  });
+
+  if (isLoading || !plan) {
+    return <div className="space-y-3"><Skeleton className="h-10" /><Skeleton className="h-40" /></div>;
+  }
+
+  const day = plan[openDay] ?? plan[0];
+
+  const dayMacros = (() => {
+    let p = 0, c = 0, f = 0, cal = 0;
+    day.meals.forEach(m => m.items.forEach(item => {
+      const macro = lookupMacro(item.name);
+      if (macro) { p += macro.p; c += macro.c; f += macro.f; cal += macro.cal; }
+    }));
+    if (cal === 0 && day.macros) return day.macros;
+    return { p: Math.round(p), c: Math.round(c), f: Math.round(f), cal: Math.round(cal) };
+  })();
+
+  const updateItem = (mi: number, ii: number, patch: Partial<PlanItem>) => {
+    setPlan(prev => prev?.map((d, di) => di !== openDay ? d : {
+      ...d,
+      meals: d.meals.map((m, mii) => mii !== mi ? m : {
+        ...m,
+        items: m.items.map((it, iii) => iii !== ii ? it : { ...it, ...patch }),
+      }),
+    }) ?? prev);
+    setUnsaved(true);
+  };
+  const removeItem = (mi: number, ii: number) => {
+    setPlan(prev => prev?.map((d, di) => di !== openDay ? d : {
+      ...d,
+      meals: d.meals.map((m, mii) => mii !== mi ? m : {
+        ...m,
+        items: m.items.filter((_, iii) => iii !== ii),
+      }),
+    }) ?? prev);
+    setUnsaved(true);
+  };
+  const swapItem = (mi: number, ii: number, newName: string) => {
+    updateItem(mi, ii, { name: newName });
+    setSwapTarget(null);
+    setCustomSwap("");
+  };
+  const appendItem = (mi: number, name: string) => {
+    if (!name.trim()) return;
+    setPlan(prev => prev?.map((d, di) => di !== openDay ? d : {
+      ...d,
+      meals: d.meals.map((m, mii) => mii !== mi ? m : {
+        ...m,
+        items: [...m.items, { name: name.trim(), qty: "", note: "", locked: false }],
+      }),
+    }) ?? prev);
+    setUnsaved(true);
+    setNewFoodName("");
+    setAddingTo(null);
+  };
+  const copyDay = (toIdx: number) => {
+    setPlan(prev => prev?.map((d, di) => di !== toIdx ? d : {
+      ...d,
+      meals: JSON.parse(JSON.stringify(plan[openDay].meals)) as PlanDay["meals"],
+    }) ?? prev);
+    setUnsaved(true);
+    setCopyOpen(false);
+    toast({ title: `Copied ${day.day} → ${plan[toIdx].day}` });
+  };
+
+  return (
+    <div className="space-y-3">
+      {/* Header */}
+      <div className="flex items-start justify-between">
+        <div>
+          <div className="font-bebas text-2xl tracking-wide">MEAL PLAN</div>
+          <div className="text-[11px] text-muted-foreground">7-day · {calGoal} kcal target · tap any item to edit</div>
+        </div>
+        <div className="flex items-center gap-2">
+          {unsaved && (
+            <Badge variant="outline" className="border-[hsl(28,90%,55%)]/40 text-[9px] uppercase text-[hsl(28,90%,55%)]" data-testid="badge-unsaved">
+              Unsaved
+            </Badge>
+          )}
+          <Button
+            size="sm"
+            variant={unsaved ? "default" : "outline"}
+            onClick={() => saveMutation.mutate()}
+            disabled={!unsaved || saveMutation.isPending}
+            data-testid="button-save-plan"
+          >
+            <Save className="h-3.5 w-3.5" /> Save
+          </Button>
+          <Button size="icon" variant="outline" onClick={() => setCopyOpen(true)} data-testid="button-copy-day" title="Copy this day">
+            <Copy className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      </div>
+
+      {/* Day tabs */}
+      <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
+        {plan.map((d, i) => {
+          const active = i === openDay;
+          const dayItems = d.meals.reduce((s, m) => s + m.items.length, 0);
+          return (
+            <button
+              key={d.day}
+              onClick={() => setOpenDay(i)}
+              className={`flex-shrink-0 rounded-full border px-3 py-1.5 text-xs font-bold transition ${
+                active
+                  ? "border-[hsl(73,100%,50%)] bg-[hsl(73,100%,50%)] text-[hsl(220,40%,8%)]"
+                  : dayItems === 0
+                    ? "border-border/60 bg-background text-muted-foreground hover-elevate"
+                    : "border-border bg-card text-foreground hover-elevate"
+              }`}
+              data-testid={`button-plan-day-${i}`}
+            >
+              {d.day.slice(0, 3)}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Macro strip */}
+      <div className="rounded-xl border border-l-4 border-l-[hsl(73,100%,50%)] bg-card p-2">
+        <div className="grid grid-cols-4 gap-1">
+          {[
+            { l: "Cal",     v: dayMacros.cal, goal: calGoal, color: "hsl(73,100%,50%)" },
+            { l: "Protein", v: dayMacros.p,   goal: 180,     color: "hsl(217,91%,60%)" },
+            { l: "Carbs",   v: dayMacros.c,   goal: 240,     color: "hsl(38,92%,55%)" },
+            { l: "Fat",     v: dayMacros.f,   goal: 70,      color: "hsl(280,90%,70%)" },
+          ].map(s => {
+            const over = s.v > s.goal;
+            return (
+              <div key={s.l} className="text-center" data-testid={`plan-macro-${s.l.toLowerCase()}`}>
+                <div className="font-bebas text-lg leading-none" style={{ color: over ? "hsl(0,84%,60%)" : s.color }}>
+                  {s.v}{s.l !== "Cal" ? "g" : ""}
+                </div>
+                <div className="mt-0.5 text-[8px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  {s.l}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Meals */}
+      {day.meals.map((meal, mi) => (
+        <div key={mi} className="overflow-hidden rounded-xl border bg-card" data-testid={`card-plan-meal-${mi}`}>
+          <div className="flex items-center justify-between border-b bg-card px-3 py-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[hsl(73,100%,50%)]">{meal.name}</span>
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] text-muted-foreground">
+                {meal.items.length} item{meal.items.length === 1 ? "" : "s"}
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setAddingTo(addingTo === mi ? null : mi)}
+                data-testid={`button-add-item-${mi}`}
+              >
+                <Plus className="h-3 w-3" /> Add
+              </Button>
+            </div>
+          </div>
+
+          {meal.items.map((item, ii) => {
+            const isEditing = editingItem?.mi === mi && editingItem?.ii === ii;
+            const isSwapping = swapTarget?.mi === mi && swapTarget?.ii === ii;
+            const macro = lookupMacro(item.name);
+            return (
+              <div key={ii}>
+                <div
+                  className={`flex items-center gap-2 px-3 py-2 ${ii < meal.items.length - 1 ? "border-b" : ""} ${isEditing || isSwapping ? "bg-muted/40" : ""}`}
+                  data-testid={`row-plan-item-${mi}-${ii}`}
+                >
+                  <button
+                    onClick={() => updateItem(mi, ii, { locked: !item.locked })}
+                    className={`flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-md border ${
+                      item.locked
+                        ? "border-[hsl(28,90%,55%)]/50 bg-[hsl(28,90%,55%)]/10 text-[hsl(28,90%,55%)]"
+                        : "border-border text-muted-foreground"
+                    }`}
+                    title={item.locked ? "Locked" : "Tap to lock"}
+                    data-testid={`button-lock-${mi}-${ii}`}
+                  >
+                    {item.locked ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = isEditing ? null : { mi, ii };
+                      setEditingItem(next);
+                      setSwapTarget(null);
+                      if (next) { setEditQty(item.qty ?? ""); setEditNote(item.note ?? ""); }
+                    }}
+                    className="min-w-0 flex-1 text-left"
+                    data-testid={`button-edit-${mi}-${ii}`}
+                  >
+                    <div className="truncate text-sm font-medium">{item.name}</div>
+                    {(item.qty || item.note) && (
+                      <div className="truncate text-[10px] text-muted-foreground">
+                        {[item.qty, item.note].filter(Boolean).join(" · ")}
+                      </div>
+                    )}
+                    {macro && (
+                      <div className="mt-0.5 flex gap-2 text-[9px] font-semibold opacity-80">
+                        <span className="text-[hsl(217,91%,60%)]">{macro.p}p</span>
+                        <span className="text-[hsl(38,92%,55%)]">{macro.c}c</span>
+                        <span className="text-[hsl(280,90%,70%)]">{macro.f}f</span>
+                        <span className="text-muted-foreground">{macro.cal}kcal</span>
+                      </div>
+                    )}
+                  </button>
+                  <Button
+                    size="icon"
+                    variant={isSwapping ? "default" : "outline"}
+                    onClick={() => { setSwapTarget(isSwapping ? null : { mi, ii }); setEditingItem(null); }}
+                    data-testid={`button-swap-${mi}-${ii}`}
+                    title="Swap"
+                  >
+                    <ArrowLeftRight className="h-3 w-3" />
+                  </Button>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    onClick={() => removeItem(mi, ii)}
+                    data-testid={`button-remove-${mi}-${ii}`}
+                  >
+                    <X className="h-3.5 w-3.5 text-muted-foreground" />
+                  </Button>
+                </div>
+
+                {isEditing && (
+                  <div className="space-y-2 border-b bg-muted/20 px-3 py-2" data-testid={`panel-edit-${mi}-${ii}`}>
+                    <div className="grid grid-cols-3 gap-2">
+                      <div className="col-span-1">
+                        <Label className="text-[9px] uppercase tracking-wider text-muted-foreground">Quantity</Label>
+                        <Input
+                          value={editQty}
+                          onChange={e => setEditQty(e.target.value)}
+                          placeholder="e.g. 200g"
+                          data-testid={`input-edit-qty-${mi}-${ii}`}
+                        />
+                      </div>
+                      <div className="col-span-2">
+                        <Label className="text-[9px] uppercase tracking-wider text-muted-foreground">Note / prep</Label>
+                        <Input
+                          value={editNote}
+                          onChange={e => setEditNote(e.target.value)}
+                          placeholder="e.g. grilled, no sauce"
+                          data-testid={`input-edit-note-${mi}-${ii}`}
+                        />
+                      </div>
+                    </div>
+                    <div className="flex gap-2">
+                      <Button
+                        size="sm"
+                        className="flex-1"
+                        onClick={() => { updateItem(mi, ii, { qty: editQty, note: editNote }); setEditingItem(null); }}
+                        data-testid={`button-save-edit-${mi}-${ii}`}
+                      >Save</Button>
+                      <Button size="sm" variant="outline" onClick={() => setEditingItem(null)} data-testid={`button-cancel-edit-${mi}-${ii}`}>Cancel</Button>
+                    </div>
+                  </div>
+                )}
+
+                {isSwapping && (
+                  <div className="space-y-1.5 border-b bg-muted/20 px-3 py-2" data-testid={`panel-swap-${mi}-${ii}`}>
+                    <div className="text-[9px] font-bold uppercase tracking-wider text-[hsl(217,91%,60%)]">Swap with…</div>
+                    {getSwaps(item.name).map(s => (
+                      <button
+                        key={s}
+                        onClick={() => swapItem(mi, ii, s)}
+                        className="block w-full rounded-md border bg-card px-2.5 py-1.5 text-left text-sm hover-elevate"
+                        data-testid={`button-swap-suggest-${mi}-${ii}-${s.toLowerCase().replace(/\s+/g, "-")}`}
+                      >
+                        <span className="mr-2 text-[hsl(217,91%,60%)]">→</span>{s}
+                      </button>
+                    ))}
+                    <div className="flex gap-2 pt-1">
+                      <Input
+                        value={customSwap}
+                        onChange={e => setCustomSwap(e.target.value)}
+                        placeholder="Type a custom swap…"
+                        data-testid={`input-custom-swap-${mi}-${ii}`}
+                      />
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => { if (customSwap.trim()) swapItem(mi, ii, customSwap.trim()); }}
+                        data-testid={`button-use-custom-swap-${mi}-${ii}`}
+                      >Use</Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+
+          {addingTo === mi && (
+            <div className="space-y-2 border-t bg-[hsl(73,100%,50%)]/5 px-3 py-2" data-testid={`panel-add-${mi}`}>
+              <div className="text-[9px] font-bold uppercase tracking-wider text-[hsl(73,100%,50%)]">
+                Add food to {meal.name}
+              </div>
+              <div className="flex gap-2">
+                <Input
+                  value={newFoodName}
+                  onChange={e => setNewFoodName(e.target.value)}
+                  onKeyDown={e => { if (e.key === "Enter") appendItem(mi, newFoodName); }}
+                  placeholder="Food name or description…"
+                  data-testid={`input-add-${mi}`}
+                />
+                <Button size="sm" onClick={() => appendItem(mi, newFoodName)} data-testid={`button-confirm-add-${mi}`}>Add</Button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {["Greek yogurt 200g", "Protein shake", "Oats 80g", "Chicken breast 150g", "Almonds 30g"].map(f => (
+                  <button
+                    key={f}
+                    onClick={() => appendItem(mi, f)}
+                    className="rounded-full border bg-card px-2.5 py-1 text-[10px] font-semibold text-muted-foreground hover-elevate"
+                    data-testid={`button-quick-add-${mi}-${f.toLowerCase().replace(/\s+/g, "-")}`}
+                  >{f}</button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      ))}
+
+      {/* Bottom actions */}
+      <div className="flex gap-2 pt-1">
+        <Button variant="outline" className="flex-1" onClick={onAskDietitian} data-testid="button-plan-ask-dietitian">
+          <MessageSquare className="h-3.5 w-3.5" /> Ask Dietitian
+        </Button>
+        <Button
+          className="flex-1"
+          onClick={() => deriveShopMutation.mutate()}
+          disabled={deriveShopMutation.isPending}
+          data-testid="button-plan-to-shop"
+        >
+          <ListPlus className="h-3.5 w-3.5" /> Generate shopping list
+        </Button>
+      </div>
+
+      {/* Copy day dialog */}
+      <Dialog open={copyOpen} onOpenChange={setCopyOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Copy {day.day} to…</DialogTitle>
+          </DialogHeader>
+          <div className="text-xs text-muted-foreground">Replaces all meals on the target day.</div>
+          <div className="space-y-1.5">
+            {plan.map((d, i) => i === openDay ? null : (
+              <button
+                key={d.day}
+                onClick={() => copyDay(i)}
+                className="flex w-full items-center justify-between rounded-lg border bg-card px-3 py-2 text-left hover-elevate"
+                data-testid={`button-copy-target-${i}`}
+              >
+                <span className="text-sm font-semibold">{d.day}</span>
+                <span className="text-[11px] text-muted-foreground">
+                  {d.meals.reduce((s, m) => s + m.items.length, 0)} items →
+                </span>
+              </button>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+// ─── SHOPPING TAB ───────────────────────────────────────────
+function ShoppingTab({
+  externalSeed, onSeedConsumed,
+}: {
+  externalSeed: ShopCategories | null;
+  onSeedConsumed: () => void;
+}) {
+  const { toast } = useToast();
+  const { data: serverList, isLoading } = useQuery<ShoppingListRow | null>({
+    queryKey: ["/api/nutrition/shopping-list"],
+  });
+
+  const [mode, setMode] = useState<"weekly" | "biweekly" | "freezer">("weekly");
+  const [categories, setCategories] = useState<ShopCategories | null>(null);
+  const [checkedKeys, setCheckedKeys] = useState<Set<string>>(new Set());
+  const [openCat, setOpenCat] = useState<string | null>(null);
+  const [hydrated, setHydrated] = useState(false);
+
+  useEffect(() => {
+    if (hydrated || isLoading) return;
+    if (serverList) {
+      setMode(serverList.mode);
+      setCategories(serverList.categories ?? {});
+      setCheckedKeys(new Set(serverList.checkedKeys ?? []));
+      setOpenCat(Object.keys(serverList.categories ?? {})[0] ?? null);
+    } else {
+      setCategories({});
+    }
+    setHydrated(true);
+  }, [serverList, isLoading, hydrated]);
+
+  const persistMutation = useMutation({
+    mutationFn: async (body: Record<string, unknown>) => {
+      const res = await apiRequest("PUT", "/api/nutrition/shopping-list", body);
+      return await res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/nutrition/shopping-list"] });
+    },
+    onError: (e) => toast({ title: "Failed to save list", description: e instanceof Error ? e.message : "", variant: "destructive" }),
+  });
+
+  // Persist the dietitian-approved seed FIRST, then mark the seed consumed
+  // and update the local view on success. If the PUT fails the seed stays
+  // pending and the user can retry, so an approved list is never silently
+  // lost on a refresh.
+  useEffect(() => {
+    if (!externalSeed) return;
+    persistMutation.mutate(
+      { categories: externalSeed, checkedKeys: [], source: "dietitian-ai" },
+      {
+        onSuccess: () => {
+          setCategories(externalSeed);
+          setCheckedKeys(new Set());
+          setOpenCat(Object.keys(externalSeed)[0] ?? null);
+          onSeedConsumed();
+        },
+      },
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalSeed]);
+
+  if (isLoading || !categories) {
+    return <div className="space-y-3"><Skeleton className="h-14" /><Skeleton className="h-40" /></div>;
+  }
+
+  const allItems: { cat: string; idx: number; key: string; item: ShopItem }[] = [];
+  Object.entries(categories).forEach(([cat, items]) =>
+    items.forEach((it, idx) => allItems.push({ cat, idx, key: `${cat}:${idx}:${it.name}`, item: it })),
+  );
+  const totalItems = allItems.length;
+  const totalChecked = allItems.filter(a => checkedKeys.has(a.key)).length;
+
+  const toggleItem = (key: string) => {
+    const next = new Set(checkedKeys);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    setCheckedKeys(next);
+    persistMutation.mutate({ checkedKeys: Array.from(next) });
+  };
+  const setModeAndPersist = (m: "weekly" | "biweekly" | "freezer") => {
+    setMode(m);
+    persistMutation.mutate({ mode: m });
+  };
+  const reset = () => {
+    setCheckedKeys(new Set());
+    persistMutation.mutate({ checkedKeys: [] });
+    toast({ title: "List reset" });
+  };
+  const exportText = () => {
+    const lines: string[] = ["Shopping list — " + mode];
+    for (const [cat, items] of Object.entries(categories)) {
+      lines.push("");
+      lines.push(`# ${cat}`);
+      items.forEach((it, idx) => {
+        const key = `${cat}:${idx}:${it.name}`;
+        const mark = checkedKeys.has(key) ? "[x]" : "[ ]";
+        const qty = scaleQty(it.qty, mode);
+        lines.push(`${mark} ${it.name}${qty ? ` — ${qty}` : ""}`);
+      });
+    }
+    return lines.join("\n");
+  };
+  const handleShare = async () => {
+    const text = exportText();
+    const navAny = navigator as Navigator & { share?: (data: ShareData) => Promise<void> };
+    if (navAny.share) {
+      try { await navAny.share({ title: "Shopping list", text }); return; } catch { /* fall through */ }
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      toast({ title: "Shopping list copied" });
+    } catch {
+      toast({ title: "Could not copy", variant: "destructive" });
+    }
+  };
+  const handleExport = () => {
+    const blob = new Blob([exportText()], { type: "text/plain" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `shopping-list-${mode}-${getTodayStr()}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="font-bebas text-2xl tracking-wide">SHOPPING LIST</div>
+
+      {/* Mode selector */}
+      <div className="grid grid-cols-3 gap-2">
+        {[
+          { id: "weekly" as const,   l: "Weekly",     sub: "7-day shop" },
+          { id: "biweekly" as const, l: "Bi-Weekly",  sub: "14-day bulk" },
+          { id: "freezer" as const,  l: "Freezer",    sub: "Batch cook" },
+        ].map(m => {
+          const active = mode === m.id;
+          return (
+            <button
+              key={m.id}
+              onClick={() => setModeAndPersist(m.id)}
+              className={`rounded-xl border p-2.5 text-center transition ${
+                active
+                  ? "border-[hsl(73,100%,50%)] bg-[hsl(73,100%,50%)]/10 shadow-[0_0_12px_hsl(73_100%_50%/0.2)]"
+                  : "border-border bg-card hover-elevate"
+              }`}
+              data-testid={`button-shop-mode-${m.id}`}
+            >
+              <div className={`font-bebas text-base tracking-wide ${active ? "text-[hsl(73,100%,50%)]" : ""}`}>
+                {m.l}
+              </div>
+              <div className="text-[9px] text-muted-foreground">{m.sub}</div>
+            </button>
+          );
+        })}
+      </div>
+
+      {mode === "freezer" && (
+        <div className="rounded-xl border border-[hsl(217,91%,60%)]/30 bg-[hsl(217,91%,60%)]/5 p-3" data-testid="banner-freezer">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-[hsl(217,91%,60%)]">
+            Freezer Prep Mode
+          </div>
+          <div className="mt-1 text-xs text-muted-foreground">
+            Quantities tripled for batch cooking. Plan for containers and freezer bags.
+          </div>
+        </div>
+      )}
+
+      {totalItems === 0 ? (
+        <div className="rounded-xl border bg-card p-6 text-center text-sm text-muted-foreground" data-testid="text-shop-empty">
+          No items yet. Build a meal plan and tap Generate shopping list, or ask the Dietitian.
+        </div>
+      ) : (
+        <>
+          {/* Progress */}
+          <div>
+            <div className="mb-1 flex items-center justify-between text-[11px] font-semibold">
+              <span className="text-muted-foreground" data-testid="text-shop-progress">{totalChecked}/{totalItems} items checked</span>
+              {totalChecked === totalItems && totalItems > 0 && (
+                <span className="text-[hsl(73,100%,50%)]">✓ All done!</span>
+              )}
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-muted/40">
+              <div
+                className="h-full rounded-full bg-[hsl(73,100%,50%)] transition-all"
+                style={{ width: `${totalItems > 0 ? (totalChecked / totalItems) * 100 : 0}%` }}
+              />
+            </div>
+          </div>
+
+          {/* Categories */}
+          <div className="space-y-2">
+            {Object.entries(categories).map(([cat, items]) => {
+              const open = openCat === cat;
+              const catChecked = items.filter((_, idx) => checkedKeys.has(`${cat}:${idx}:${items[idx].name}`)).length;
+              return (
+                <div key={cat} data-testid={`section-shop-${cat.toLowerCase()}`}>
+                  <button
+                    onClick={() => setOpenCat(open ? null : cat)}
+                    className="flex w-full items-center justify-between rounded-lg px-1 py-2 hover-elevate"
+                    data-testid={`button-toggle-cat-${cat.toLowerCase()}`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="font-bebas text-base capitalize tracking-wide">{cat}</span>
+                      <Badge variant="outline" className="text-[9px]">
+                        {catChecked}/{items.length}
+                      </Badge>
+                    </div>
+                    <ChevronRight className={`h-4 w-4 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`} />
+                  </button>
+                  {open && (
+                    <div className="overflow-hidden rounded-xl border bg-card">
+                      {items.map((it, idx) => {
+                        const key = `${cat}:${idx}:${it.name}`;
+                        const checked = checkedKeys.has(key);
+                        return (
+                          <button
+                            key={key}
+                            onClick={() => toggleItem(key)}
+                            className={`flex w-full items-center gap-3 px-3 py-2.5 text-left transition ${
+                              idx < items.length - 1 ? "border-b" : ""
+                            } ${checked ? "bg-[hsl(73,100%,50%)]/5" : "hover-elevate"}`}
+                            data-testid={`row-shop-${cat.toLowerCase()}-${idx}`}
+                          >
+                            <div className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-md border ${
+                              checked
+                                ? "border-[hsl(73,100%,50%)] bg-[hsl(73,100%,50%)]"
+                                : "border-border"
+                            }`}>
+                              {checked && <Check className="h-3 w-3 text-[hsl(220,40%,8%)]" />}
+                            </div>
+                            <span className={`flex-1 text-sm ${checked ? "text-muted-foreground line-through" : ""}`}>
+                              {it.name}
+                            </span>
+                            {it.qty && (
+                              <span className="rounded-md border bg-background px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                                {scaleQty(it.qty, mode)}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Footer actions */}
+          <div className="flex gap-2 pt-1">
+            <Button variant="outline" className="flex-1" onClick={handleShare} data-testid="button-shop-share">
+              <Share2 className="h-3.5 w-3.5" /> Share
+            </Button>
+            <Button variant="outline" className="flex-1" onClick={reset} data-testid="button-shop-reset">
+              <RotateCcw className="h-3.5 w-3.5" /> Reset
+            </Button>
+            <Button className="flex-1" onClick={handleExport} data-testid="button-shop-export">
+              <Download className="h-3.5 w-3.5" /> Export
+            </Button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ─── MAIN PAGE ──────────────────────────────────────────────
 export default function NutritionPage() {
   const { toast } = useToast();
+  const [tab, setTab] = useState<"today" | "chat" | "plan" | "shop">("today");
   const [selectedDate, setSelectedDate] = useState(getTodayStr());
   const [photoOpen, setPhotoOpen] = useState(false);
   const [photoFile, setPhotoFile] = useState<File | null>(null);
@@ -515,6 +1678,9 @@ export default function NutritionPage() {
   const [carbsG, setCarbsG] = useState("");
   const [fatG, setFatG] = useState("");
   const [mealType, setMealType] = useState("Breakfast");
+  const [openMealId, setOpenMealId] = useState<string | null>(null);
+  const [pendingPlanSeed, setPendingPlanSeed] = useState<PlanDay[] | null>(null);
+  const [pendingShopSeed, setPendingShopSeed] = useState<ShopCategories | null>(null);
 
   const [suppOpen, setSuppOpen] = useState(false);
   const [editingSupp, setEditingSupp] = useState<SupplementWithStatus | null>(null);
@@ -532,41 +1698,37 @@ export default function NutritionPage() {
       return res.json();
     },
   });
-  const { data: profile } = useQuery<UserProfile>({ queryKey: ["/api/user-profile"] });
+  const { data: profile } = useQuery<UserProfile>({ queryKey: ["/api/profile"] });
+  const dietaryPrefs = profile?.dietaryPrefs ?? [];
+  const dietaryRestrictions = profile?.dietaryRestrictions ?? [];
+
   const { data: quickAdd } = useQuery<{ bucket: string; items: QuickAddItem[] }>({
     queryKey: ["/api/nutrition/quick-add"],
   });
   const { data: targets } = useQuery<NutritionTargets>({ queryKey: ["/api/nutrition/targets"] });
   const { data: ea } = useQuery<EAResponse>({ queryKey: ["/api/nutrition/energy-availability"] });
-  // Task #274 — surface a toast/banner the first time the athlete sees an
-  // unread fat_loss_recalibration notification (server pushes one when the
-  // every-2-weeks dynamic-TDEE recompute changes their calorie target).
-  const { data: clientNotifs } = useQuery<ClientNotification[]>({
-    queryKey: ["/api/notifications"],
-  });
+  const { data: weekSummary } = useQuery<WeekSummary>({ queryKey: ["/api/nutrition/week-summary"] });
+  const { data: clientNotifs } = useQuery<ClientNotification[]>({ queryKey: ["/api/notifications"] });
   const markNotifReadMutation = useMutation({
-    mutationFn: async (id: number) => {
-      await apiRequest("POST", `/api/notifications/${id}/read`, {});
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/notifications"] });
-    },
+    mutationFn: async (id: number) => { await apiRequest("POST", `/api/notifications/${id}/read`, {}); },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/notifications"] }),
   });
+  // Strict Mode mounts effects twice in dev, which would fire two toasts and
+  // two mark-read POSTs for the same recalibration row before the cache
+  // invalidation lands. The ref guard ensures we toast at most once per row id
+  // for the lifetime of this page mount.
+  const toastedRecalRef = useRef<Set<number>>(new Set());
   useEffect(() => {
     if (!clientNotifs) return;
-    const unreadRecal = clientNotifs.find(
-      (n) => n.type === "fat_loss_recalibration" && !n.readAt,
-    );
+    const unreadRecal = clientNotifs.find(n => n.type === "fat_loss_recalibration" && !n.readAt);
     if (!unreadRecal) return;
-    toast({
-      title: "Fat Loss target recalibrated",
-      description: unreadRecal.message,
-    });
+    if (toastedRecalRef.current.has(unreadRecal.id)) return;
+    toastedRecalRef.current.add(unreadRecal.id);
+    toast({ title: "Fat Loss target recalibrated", description: unreadRecal.message });
     markNotifReadMutation.mutate(unreadRecal.id);
-    // Intentionally exclude the mutation from deps — it's stable enough and
-    // we want this to fire once per fresh notification, not on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clientNotifs]);
+
   const { data: supplements, isLoading: suppLoading } = useQuery<SupplementWithStatus[]>({
     queryKey: ["/api/supplements"],
   });
@@ -578,13 +1740,16 @@ export default function NutritionPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/nutrition-logs", selectedDate] });
       queryClient.invalidateQueries({ queryKey: ["/api/nutrition/quick-add"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/nutrition/week-summary"] });
     },
     onError: () => toast({ title: "Failed to add meal", variant: "destructive" }),
   });
-
   const deleteMutation = useMutation({
     mutationFn: async (id: number) => { await apiRequest("DELETE", `/api/nutrition-logs/${id}`); },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/nutrition-logs", selectedDate] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/nutrition-logs", selectedDate] });
+      queryClient.invalidateQueries({ queryKey: ["/api/nutrition/week-summary"] });
+    },
   });
 
   const addSupplementMutation = useMutation({
@@ -605,7 +1770,6 @@ export default function NutritionPage() {
     },
     onError: () => toast({ title: "Failed to save supplement", variant: "destructive" }),
   });
-
   function openEditSupplement(s: SupplementWithStatus) {
     setEditingSupp(s);
     setSuppName(s.name);
@@ -619,12 +1783,10 @@ export default function NutritionPage() {
     setSuppName(""); setSuppDose(""); setSuppTiming(""); setSuppSchedule("Daily");
     setSuppOpen(true);
   }
-
   const logSupplementMutation = useMutation({
     mutationFn: async (id: number) => { await apiRequest("POST", `/api/supplements/${id}/log`); },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/supplements"] }),
   });
-
   const deleteSupplementMutation = useMutation({
     mutationFn: async (id: number) => { await apiRequest("DELETE", `/api/supplements/${id}`); },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/supplements"] }),
@@ -637,7 +1799,6 @@ export default function NutritionPage() {
     reader.onload = () => setPhotoPreview(reader.result as string);
     reader.readAsDataURL(file);
   };
-
   const analyzePhoto = async () => {
     if (!photoFile) return;
     setAnalyzing(true);
@@ -655,7 +1816,6 @@ export default function NutritionPage() {
       setAnalyzing(false);
     }
   };
-
   const confirmPhotoLog = () => {
     if (!photoResult) return;
     addLogMutation.mutate({
@@ -674,7 +1834,6 @@ export default function NutritionPage() {
       },
     });
   };
-
   const handleQuickAdd = (item: QuickAddItem) => {
     addLogMutation.mutate({
       logDate: selectedDate,
@@ -689,7 +1848,6 @@ export default function NutritionPage() {
       onSuccess: () => toast({ title: `${item.foodName} added` }),
     });
   };
-
   const handleManualSubmit = () => {
     if (!foodName.trim() || !calories) {
       toast({ title: "Name and calories required", variant: "destructive" });
@@ -714,25 +1872,15 @@ export default function NutritionPage() {
   };
 
   const totals = (logs ?? []).reduce(
-    (a, l) => ({
-      cal: a.cal + l.calories,
-      p: a.p + (l.proteinG ?? 0),
-      c: a.c + (l.carbsG ?? 0),
-      f: a.f + (l.fatG ?? 0),
-    }),
+    (a, l) => ({ cal: a.cal + l.calories, p: a.p + (l.proteinG ?? 0), c: a.c + (l.carbsG ?? 0), f: a.f + (l.fatG ?? 0) }),
     { cal: 0, p: 0, c: 0, f: 0 },
   );
-  // Compute display targets — in recomp mode, macros & calories are pulled
-  // from the active day type (today). In postpartum mode, we use the
-  // postpartum daily target. Otherwise fall back to the persisted onboarding
-  // recommendations from the profile.
   let targetCal = profile?.recommendedCalories ?? 2000;
   let targetP   = profile?.recommendedProteinG ?? 165;
   let targetC   = profile?.recommendedCarbsG ?? 250;
   let targetF   = profile?.recommendedFatG ?? 75;
   let dayTypeLabel: string | null = null;
   if (targets?.mode === "recomp" && targets.recomp) {
-    // Map JS getDay() (Sun=0..Sat=6) to our Mon=0..Sun=6 array index.
     const today = new Date(selectedDate + "T00:00:00").getDay();
     const idx = (today + 6) % 7;
     const dayPlan = targets.recomp.weekPlan[idx];
@@ -750,271 +1898,410 @@ export default function NutritionPage() {
     targetF = targets.postpartum.fatG;
   }
 
-  const grouped: Record<string, NutritionLog[]> = {};
-  for (const meal of MEAL_ORDER) {
-    const items = (logs ?? []).filter(l => l.mealType === meal);
-    if (items.length) grouped[meal] = items;
-  }
-  const other = (logs ?? []).filter(l => !l.mealType || !MEAL_ORDER.includes(l.mealType));
-  if (other.length) grouped["Other"] = other;
+  // Group logs by meal for the new day-collapsed list.
+  const grouped = useMemo(() => {
+    const out: Record<string, NutritionLog[]> = {};
+    for (const meal of MEAL_ORDER) {
+      const items = (logs ?? []).filter(l => l.mealType === meal);
+      if (items.length) out[meal] = items;
+    }
+    const other = (logs ?? []).filter(l => !l.mealType || !MEAL_ORDER.includes(l.mealType));
+    if (other.length) out["Other"] = other;
+    return out;
+  }, [logs]);
 
   return (
     <div className="container mx-auto max-w-2xl space-y-4 p-4 pb-32">
-      {/* Header */}
-      <div>
-        <div className="text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">Nutrition</div>
-        <h1 className="font-bebas text-4xl leading-none tracking-wide" data-testid="text-page-title">
-          FUEL <span className="text-[hsl(73,100%,50%)]">DASHBOARD</span>
-        </h1>
-      </div>
-
-      {/* Date nav */}
-      <div className="flex items-center justify-between rounded-xl border bg-card px-3 py-2">
-        <Button variant="ghost" size="icon" onClick={() => setSelectedDate(shiftDate(selectedDate, -1))} data-testid="button-prev-day">
-          <ChevronLeft className="h-4 w-4" />
-        </Button>
-        <div className="text-sm font-medium" data-testid="text-selected-date">
-          {new Date(selectedDate + "T00:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
-        </div>
-        <Button variant="ghost" size="icon" onClick={() => setSelectedDate(shiftDate(selectedDate, 1))} data-testid="button-next-day">
-          <ChevronRight className="h-4 w-4" />
-        </Button>
-      </div>
-
-      {/* Macro rings */}
-      <div className="flex gap-2">
-        <MacroRing label="Protein" cur={totals.p} target={targetP} color="hsl(73,100%,50%)" testId="macro-protein" />
-        <MacroRing label="Carbs" cur={totals.c} target={targetC} color="hsl(217,91%,60%)" testId="macro-carbs" />
-        <MacroRing label="Fat" cur={totals.f} target={targetF} color="hsl(38,92%,55%)" testId="macro-fat" />
-      </div>
-      <div className="rounded-xl border bg-card p-3">
-        <div className="mb-1 flex items-baseline justify-between">
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Calories</span>
+      {/* ── HERO ── */}
+      <div className="relative overflow-hidden rounded-2xl border bg-gradient-to-br from-[hsl(73,100%,50%)]/10 via-card to-card p-5">
+        <div className="pointer-events-none absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-transparent via-[hsl(73,100%,50%)] to-transparent" />
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <div className="text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground" data-testid="text-page-eyebrow">
+              {new Date(selectedDate + "T00:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
+            </div>
+            <h1 className="font-bebas text-4xl leading-none tracking-wide" data-testid="text-page-title">
+              YOUR <span className="text-[hsl(73,100%,50%)]">NUTRITION</span>
+            </h1>
             {dayTypeLabel && (
-              <Badge variant="outline" className="border-[hsl(73,100%,50%)]/40 text-[9px] text-[hsl(73,100%,50%)]" data-testid="badge-day-type">
+              <Badge variant="outline" className="mt-2 border-[hsl(73,100%,50%)]/40 text-[9px] text-[hsl(73,100%,50%)]" data-testid="badge-day-type">
                 {dayTypeLabel}
               </Badge>
             )}
           </div>
-          <span className="text-xs text-muted-foreground" data-testid="text-calorie-summary">{Math.round(totals.cal)} / {targetCal}</span>
-        </div>
-        <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted/40">
-          <div className="h-full rounded-full bg-[hsl(73,100%,50%)]" style={{ width: `${Math.min(100, (totals.cal / targetCal) * 100)}%` }} />
-        </div>
-      </div>
-
-      {/* Task #265: LEA banner — surfaces above the fold when a coach review is needed */}
-      {ea?.tier === "low_clinical" && <LowEABanner recommendation={ea.recommendation} />}
-
-      {/* Task #276 — Recomp pathway volume-cap banner. Shown only when EA is
-          in the clinical Low band AND the athlete is on Recomp. Surfaced
-          above the pathway card so the cap is the first thing they see. */}
-      {targets?.lowEnergyAvailability?.volumeCap && (
-        <div
-          className="flex items-start gap-3 rounded-2xl border p-4"
-          style={{ borderColor: "hsl(0 84% 60% / 0.5)", background: "hsl(0 84% 60% / 0.05)" }}
-          data-testid="banner-recomp-volume-cap"
-        >
-          <AlertTriangle className="h-5 w-5 shrink-0" style={{ color: "hsl(0 84% 60%)" }} strokeWidth={1.8} />
-          <div className="text-[12px] leading-relaxed">
-            <div className="mb-0.5 font-semibold" style={{ color: "hsl(0 84% 60%)" }} data-testid="text-volume-cap-headline">
-              Weekly volume capped {targets.lowEnergyAvailability.volumeCap.pct}% — Low Energy Availability
+          <div className="flex flex-col items-end gap-1 text-right">
+            <div className="font-bebas text-4xl leading-none text-[hsl(73,100%,50%)]" data-testid="text-hero-calories">
+              {Math.round(totals.cal)}
             </div>
-            <div className="text-muted-foreground" data-testid="text-volume-cap-reason">
-              {targets.lowEnergyAvailability.volumeCap.reason}
+            <div className="text-[10px] text-muted-foreground" data-testid="text-hero-cal-summary">
+              of {targetCal} kcal · {Math.max(0, targetCal - Math.round(totals.cal))} left
             </div>
           </div>
         </div>
-      )}
 
-      {/* Task #265: pathway-specific target cards */}
-      {targets?.mode === "recomp" && targets.recomp && <RecompCycleCard data={targets.recomp} />}
-      {targets?.mode === "postpartum_lactating" && targets.postpartum && (
-        <PostpartumCard data={targets.postpartum} stage={targets.lactationStage} />
-      )}
-      {/* Task #274: Fat Loss athlete card. Layered alongside other pathway
-          cards because the engine returns it whenever the athlete is on
-          the Fat Loss pathway, regardless of which nutrition mode the
-          coach has configured. */}
-      {targets?.fatLoss && <FatLossPathwayCard data={targets.fatLoss} />}
-      {/* Task #265: surface configuration gaps so athletes know why pathway targets are missing */}
-      {targets && targets.mode !== "standard" && targets.configured === false && targets.reason && (
-        <div
-          className="flex items-start gap-3 rounded-2xl border bg-card p-4"
-          style={{ borderColor: "hsl(45 100% 50% / 0.4)" }}
-          data-testid="banner-targets-not-configured"
-        >
-          <AlertTriangle className="h-5 w-5 shrink-0" style={{ color: "hsl(45 100% 50%)" }} strokeWidth={1.8} />
-          <div className="space-y-0.5">
-            <p className="text-xs font-bold uppercase tracking-wider" style={{ color: "hsl(45 100% 50%)" }}>
-              {targets.mode === "recomp" ? "Recomp targets unavailable" : "Postpartum targets unavailable"}
-            </p>
-            <p className="text-sm text-muted-foreground" data-testid="text-targets-reason">{targets.reason}</p>
+        {/* Date nav */}
+        <div className="mt-3 flex items-center justify-between rounded-xl border bg-background/50 px-2 py-1">
+          <Button variant="ghost" size="icon" onClick={() => setSelectedDate(shiftDate(selectedDate, -1))} data-testid="button-prev-day">
+            <ChevronLeft className="h-4 w-4" />
+          </Button>
+          <div className="text-xs font-medium" data-testid="text-selected-date">
+            {selectedDate === getTodayStr() ? "Today" :
+              new Date(selectedDate + "T00:00:00").toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}
           </div>
-        </div>
-      )}
-
-      {/* Task #265: Energy Availability gauge */}
-      {ea && <EAGauge data={ea} />}
-
-      {/* Photo log CTA */}
-      <button
-        type="button"
-        onClick={() => setPhotoOpen(true)}
-        className="flex w-full items-center justify-center gap-3 rounded-2xl border-2 border-dashed bg-card p-5 transition hover:border-[hsl(73,100%,50%)]/50 hover-elevate active-elevate-2"
-        data-testid="button-open-photo"
-      >
-        <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[hsl(73,100%,50%)]/30 bg-[hsl(73,100%,50%)]/10">
-          <Camera className="h-5 w-5 text-[hsl(73,100%,50%)]" />
-        </div>
-        <div className="text-left">
-          <div className="text-sm font-semibold">Log a meal</div>
-          <div className="text-xs text-muted-foreground">Snap a photo — AI estimates macros instantly</div>
-        </div>
-      </button>
-
-      {/* Quick-add tiles */}
-      {quickAdd && quickAdd.items.length > 0 && (
-        <div>
-          <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-            Quick-Add — Your {quickAdd.bucket} Regulars
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {quickAdd.items.map((q) => (
-              <button
-                key={q.foodName}
-                onClick={() => handleQuickAdd(q)}
-                disabled={addLogMutation.isPending}
-                className="rounded-xl border bg-card px-3 py-2 text-left transition hover-elevate active-elevate-2"
-                data-testid={`button-quick-add-${q.foodName.toLowerCase().replace(/\s+/g, "-")}`}
-              >
-                <div className="text-sm font-semibold">{q.foodName}</div>
-                <div className="text-[10px] text-muted-foreground">{q.calories} cal · used {q.count}×</div>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Recovery Stack (supplements) */}
-      <div>
-        <div className="mb-2 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Pill className="h-4 w-4 text-[hsl(280,90%,70%)]" />
-            <span className="text-sm font-semibold">Recovery Stack</span>
-            <Badge variant="outline" className="border-[hsl(280,90%,70%)]/40 text-[10px] text-[hsl(280,90%,70%)]">Science-Backed</Badge>
-          </div>
-          <div className="flex gap-1">
-            <Button variant="ghost" size="icon" onClick={() => setSuppExpanded(!suppExpanded)} data-testid="button-toggle-stack">
-              {suppExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-            </Button>
-            <Button variant="outline" size="sm" onClick={openAddSupplement} data-testid="button-add-supplement">
-              <Plus className="h-3 w-3" /> Add
-            </Button>
-          </div>
-        </div>
-        {suppExpanded && (
-          <div className="overflow-hidden rounded-xl border bg-card">
-            {suppLoading ? (
-              <div className="space-y-2 p-3"><Skeleton className="h-12" /><Skeleton className="h-12" /></div>
-            ) : !supplements || supplements.length === 0 ? (
-              <div className="p-4 text-center text-sm text-muted-foreground" data-testid="text-supplements-empty">
-                Add your first supplement to track adherence and discover correlations with recovery.
-              </div>
-            ) : supplements.map((s, i) => (
-              <div
-                key={s.id}
-                className={`flex items-center gap-3 px-3 py-3 ${i < supplements.length - 1 ? "border-b" : ""}`}
-                data-testid={`row-supplement-${s.id}`}
-              >
-                <div className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md border ${s.takenToday ? "border-emerald-500/60 bg-emerald-500/10" : "border-border bg-muted/30"}`}>
-                  {s.takenToday ? <Check className="h-4 w-4 text-emerald-500" /> : <Leaf className="h-4 w-4 text-muted-foreground" />}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-semibold truncate" data-testid={`text-supplement-name-${s.id}`}>{s.name}</span>
-                  </div>
-                  <div className="text-[11px] text-muted-foreground">
-                    {[s.dose, s.timing].filter(Boolean).join(" · ") || s.schedule || "—"}
-                  </div>
-                  {s.insightText && (
-                    <div className="mt-0.5 flex items-center gap-1 text-[11px] text-[hsl(280,90%,70%)]" data-testid={`text-insight-${s.id}`}>
-                      <Sparkles className="h-3 w-3" />{s.insightText}
-                    </div>
-                  )}
-                </div>
-                <Button
-                  size="sm"
-                  variant={s.takenToday ? "outline" : "default"}
-                  disabled={s.takenToday || logSupplementMutation.isPending}
-                  onClick={() => logSupplementMutation.mutate(s.id)}
-                  className={s.takenToday ? "border-emerald-500/60 text-emerald-500" : ""}
-                  data-testid={`button-log-supplement-${s.id}`}
-                >
-                  {s.takenToday ? "Done" : "Log"}
-                </Button>
-                <Button size="icon" variant="ghost" onClick={() => openEditSupplement(s)} data-testid={`button-edit-supplement-${s.id}`}>
-                  <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
-                </Button>
-                <Button size="icon" variant="ghost" onClick={() => deleteSupplementMutation.mutate(s.id)} data-testid={`button-delete-supplement-${s.id}`}>
-                  <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
-                </Button>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Today's meals */}
-      <div>
-        <div className="mb-2 flex items-center justify-between">
-          <span className="text-sm font-semibold">Today's Meals</span>
-          <Button variant="outline" size="sm" onClick={() => setManualOpen(true)} data-testid="button-open-manual">
-            <Plus className="h-3 w-3" /> Manual
+          <Button variant="ghost" size="icon" onClick={() => setSelectedDate(shiftDate(selectedDate, 1))} data-testid="button-next-day">
+            <ChevronRight className="h-4 w-4" />
           </Button>
         </div>
-        {logsLoading ? (
-          <div className="space-y-2"><Skeleton className="h-20" /><Skeleton className="h-20" /></div>
-        ) : Object.keys(grouped).length === 0 ? (
-          <Card><CardContent className="py-6 text-center text-sm text-muted-foreground" data-testid="text-no-meals">
-            No meals logged yet. Snap a photo or use a quick-add tile.
-          </CardContent></Card>
-        ) : (
-          <div className="space-y-3">
-            {Object.entries(grouped).map(([meal, items]) => (
-              <div key={meal}>
-                <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{meal}</div>
-                <Card>
-                  <CardContent className="divide-y p-0">
-                    {items.map(l => (
-                      <div key={l.id} className="flex items-center justify-between p-3" data-testid={`row-meal-${l.id}`}>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            {l.source === "photo" && <Camera className="h-3 w-3 text-[hsl(73,100%,50%)]" />}
-                            <span className="truncate text-sm font-medium" data-testid={`text-meal-name-${l.id}`}>{l.foodName}</span>
-                            {l.loggedBy === "trainer" && (
-                              <Badge variant="outline" className="border-[hsl(73,100%,50%)]/40 text-[9px] text-[hsl(73,100%,50%)]" data-testid={`badge-trainer-logged-${l.id}`}>
-                                <ShieldCheck className="mr-0.5 h-2.5 w-2.5" />Trainer logged
-                              </Badge>
-                            )}
-                          </div>
-                          <div className="text-[11px] text-muted-foreground">
-                            {l.calories} cal · {Math.round(l.proteinG ?? 0)}p / {Math.round(l.carbsG ?? 0)}c / {Math.round(l.fatG ?? 0)}f
-                          </div>
-                        </div>
-                        <Button size="icon" variant="ghost" onClick={() => deleteMutation.mutate(l.id)} data-testid={`button-delete-meal-${l.id}`}>
-                          <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
-                        </Button>
-                      </div>
-                    ))}
-                  </CardContent>
-                </Card>
-              </div>
-            ))}
-          </div>
-        )}
       </div>
+
+      {/* Macro rings */}
+      <div className="flex gap-2">
+        <MacroRing label="Protein" cur={totals.p} target={targetP} color="hsl(217,91%,60%)" testId="macro-protein" />
+        <MacroRing label="Carbs"   cur={totals.c} target={targetC} color="hsl(38,92%,55%)"  testId="macro-carbs" />
+        <MacroRing label="Fat"     cur={totals.f} target={targetF} color="hsl(280,90%,70%)" testId="macro-fat" />
+      </div>
+      <div className="rounded-xl border bg-card p-3">
+        <div className="mb-1 flex items-baseline justify-between">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Calories</span>
+          <span className="text-xs text-muted-foreground" data-testid="text-calorie-summary">
+            {Math.round(totals.cal)} / {targetCal}
+          </span>
+        </div>
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted/40">
+          <div
+            className="h-full rounded-full bg-[hsl(73,100%,50%)]"
+            style={{ width: `${Math.min(100, (totals.cal / targetCal) * 100)}%` }}
+          />
+        </div>
+      </div>
+
+      {/* Tab bar */}
+      <div
+        className="sticky top-0 z-30 -mx-4 flex border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80"
+        data-testid="nav-nutrition-tabs"
+      >
+        {[
+          { id: "today" as const, label: "Today" },
+          { id: "chat"  as const, label: "Dietitian" },
+          { id: "plan"  as const, label: "Meal Plan" },
+          { id: "shop"  as const, label: "Shopping" },
+        ].map(t => (
+          <button
+            key={t.id}
+            onClick={() => setTab(t.id)}
+            className={`flex-1 border-b-2 py-2.5 text-xs font-bold uppercase tracking-wider transition ${
+              tab === t.id
+                ? "border-[hsl(73,100%,50%)] bg-[hsl(73,100%,50%)]/5 text-[hsl(73,100%,50%)]"
+                : "border-transparent text-muted-foreground hover-elevate"
+            }`}
+            data-testid={`tab-${t.id}`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {/* ════════════ TODAY TAB ════════════ */}
+      {tab === "today" && (
+        <div className="space-y-4">
+          {/* This week chart */}
+          <WeekChart summary={weekSummary} calGoal={targetCal} />
+
+          {/* Banners + pathway cards */}
+          {ea?.tier === "low_clinical" && <LowEABanner recommendation={ea.recommendation} />}
+          {targets?.lowEnergyAvailability?.volumeCap && (
+            <div
+              className="flex items-start gap-3 rounded-2xl border p-4"
+              style={{ borderColor: "hsl(0 84% 60% / 0.5)", background: "hsl(0 84% 60% / 0.05)" }}
+              data-testid="banner-recomp-volume-cap"
+            >
+              <AlertTriangle className="h-5 w-5 shrink-0" style={{ color: "hsl(0 84% 60%)" }} strokeWidth={1.8} />
+              <div className="text-[12px] leading-relaxed">
+                <div className="mb-0.5 font-semibold" style={{ color: "hsl(0 84% 60%)" }} data-testid="text-volume-cap-headline">
+                  Weekly volume capped {targets.lowEnergyAvailability.volumeCap.pct}% — Low Energy Availability
+                </div>
+                <div className="text-muted-foreground" data-testid="text-volume-cap-reason">
+                  {targets.lowEnergyAvailability.volumeCap.reason}
+                </div>
+              </div>
+            </div>
+          )}
+          {targets?.mode === "recomp" && targets.recomp && <RecompCycleCard data={targets.recomp} />}
+          {targets?.mode === "postpartum_lactating" && targets.postpartum && (
+            <PostpartumCard data={targets.postpartum} stage={targets.lactationStage} />
+          )}
+          {targets?.fatLoss && <FatLossPathwayCard data={targets.fatLoss} />}
+          {targets && targets.mode !== "standard" && targets.configured === false && targets.reason && (
+            <div
+              className="flex items-start gap-3 rounded-2xl border bg-card p-4"
+              style={{ borderColor: "hsl(45 100% 50% / 0.4)" }}
+              data-testid="banner-targets-not-configured"
+            >
+              <AlertTriangle className="h-5 w-5 shrink-0" style={{ color: "hsl(45 100% 50%)" }} strokeWidth={1.8} />
+              <div className="space-y-0.5">
+                <p className="text-xs font-bold uppercase tracking-wider" style={{ color: "hsl(45 100% 50%)" }}>
+                  {targets.mode === "recomp" ? "Recomp targets unavailable" : "Postpartum targets unavailable"}
+                </p>
+                <p className="text-sm text-muted-foreground" data-testid="text-targets-reason">{targets.reason}</p>
+              </div>
+            </div>
+          )}
+          {ea && <EAGauge data={ea} />}
+
+          {/* Photo log CTA */}
+          <button
+            type="button"
+            onClick={() => setPhotoOpen(true)}
+            className="flex w-full items-center justify-center gap-3 rounded-2xl border-2 border-dashed bg-card p-5 transition hover:border-[hsl(73,100%,50%)]/50 hover-elevate active-elevate-2"
+            data-testid="button-open-photo"
+          >
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[hsl(73,100%,50%)]/30 bg-[hsl(73,100%,50%)]/10">
+              <Camera className="h-5 w-5 text-[hsl(73,100%,50%)]" />
+            </div>
+            <div className="text-left">
+              <div className="text-sm font-semibold">Log a meal</div>
+              <div className="text-xs text-muted-foreground">Snap a photo — AI estimates macros instantly</div>
+            </div>
+          </button>
+
+          {/* Quick-add */}
+          {quickAdd && quickAdd.items.length > 0 && (
+            <div>
+              <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                Quick-Add — Your {quickAdd.bucket} Regulars
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {quickAdd.items.map((q) => (
+                  <button
+                    key={q.foodName}
+                    onClick={() => handleQuickAdd(q)}
+                    disabled={addLogMutation.isPending}
+                    className="rounded-xl border bg-card px-3 py-2 text-left transition hover-elevate active-elevate-2"
+                    data-testid={`button-quick-add-${q.foodName.toLowerCase().replace(/\s+/g, "-")}`}
+                  >
+                    <div className="text-sm font-semibold">{q.foodName}</div>
+                    <div className="text-[10px] text-muted-foreground">{q.calories} cal · used {q.count}×</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Recovery Stack */}
+          <div>
+            <div className="mb-2 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Pill className="h-4 w-4 text-[hsl(280,90%,70%)]" />
+                <span className="text-sm font-semibold">Recovery Stack</span>
+                <Badge variant="outline" className="border-[hsl(280,90%,70%)]/40 text-[10px] text-[hsl(280,90%,70%)]">Science-Backed</Badge>
+              </div>
+              <div className="flex gap-1">
+                <Button variant="ghost" size="icon" onClick={() => setSuppExpanded(!suppExpanded)} data-testid="button-toggle-stack">
+                  {suppExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                </Button>
+                <Button variant="outline" size="sm" onClick={openAddSupplement} data-testid="button-add-supplement">
+                  <Plus className="h-3 w-3" /> Add
+                </Button>
+              </div>
+            </div>
+            {suppExpanded && (
+              <div className="overflow-hidden rounded-xl border bg-card">
+                {suppLoading ? (
+                  <div className="space-y-2 p-3"><Skeleton className="h-12" /><Skeleton className="h-12" /></div>
+                ) : !supplements || supplements.length === 0 ? (
+                  <div className="p-4 text-center text-sm text-muted-foreground" data-testid="text-supplements-empty">
+                    Add your first supplement to track adherence and discover correlations with recovery.
+                  </div>
+                ) : supplements.map((s, i) => (
+                  <div
+                    key={s.id}
+                    className={`flex items-center gap-3 px-3 py-3 ${i < supplements.length - 1 ? "border-b" : ""}`}
+                    data-testid={`row-supplement-${s.id}`}
+                  >
+                    <div className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md border ${s.takenToday ? "border-emerald-500/60 bg-emerald-500/10" : "border-border bg-muted/30"}`}>
+                      {s.takenToday ? <Check className="h-4 w-4 text-emerald-500" /> : <Leaf className="h-4 w-4 text-muted-foreground" />}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-semibold truncate" data-testid={`text-supplement-name-${s.id}`}>{s.name}</span>
+                      </div>
+                      <div className="text-[11px] text-muted-foreground">
+                        {[s.dose, s.timing].filter(Boolean).join(" · ") || s.schedule || "—"}
+                      </div>
+                      {s.insightText && (
+                        <div className="mt-0.5 flex items-center gap-1 text-[11px] text-[hsl(280,90%,70%)]" data-testid={`text-insight-${s.id}`}>
+                          <Sparkles className="h-3 w-3" />{s.insightText}
+                        </div>
+                      )}
+                    </div>
+                    <Button
+                      size="sm"
+                      variant={s.takenToday ? "outline" : "default"}
+                      disabled={s.takenToday || logSupplementMutation.isPending}
+                      onClick={() => logSupplementMutation.mutate(s.id)}
+                      className={s.takenToday ? "border-emerald-500/60 text-emerald-500" : ""}
+                      data-testid={`button-log-supplement-${s.id}`}
+                    >
+                      {s.takenToday ? "Done" : "Log"}
+                    </Button>
+                    <Button size="icon" variant="ghost" onClick={() => openEditSupplement(s)} data-testid={`button-edit-supplement-${s.id}`}>
+                      <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
+                    </Button>
+                    <Button size="icon" variant="ghost" onClick={() => deleteSupplementMutation.mutate(s.id)} data-testid={`button-delete-supplement-${s.id}`}>
+                      <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Today's meals — accordion-grouped meal cards */}
+          <div>
+            <div className="mb-2 flex items-center justify-between">
+              <span className="font-bebas text-xl tracking-wide">TODAY'S LOG</span>
+              <Button variant="outline" size="sm" onClick={() => setManualOpen(true)} data-testid="button-open-manual">
+                <Plus className="h-3 w-3" /> Manual
+              </Button>
+            </div>
+            {logsLoading ? (
+              <div className="space-y-2"><Skeleton className="h-20" /><Skeleton className="h-20" /></div>
+            ) : Object.keys(grouped).length === 0 ? (
+              <Card><CardContent className="py-6 text-center text-sm text-muted-foreground" data-testid="text-no-meals">
+                No meals logged yet. Snap a photo or use a quick-add tile.
+              </CardContent></Card>
+            ) : (
+              <div className="space-y-2">
+                {Object.entries(grouped).map(([meal, items]) => {
+                  const open = openMealId === meal;
+                  const mealCals = items.reduce((s, l) => s + l.calories, 0);
+                  return (
+                    <div key={meal} className="overflow-hidden rounded-xl border bg-card" data-testid={`card-meal-group-${meal.toLowerCase()}`}>
+                      <button
+                        onClick={() => setOpenMealId(open ? null : meal)}
+                        className="flex w-full items-center justify-between gap-2 px-3 py-3 hover-elevate"
+                      >
+                        <div className="text-left">
+                          <div className="text-sm font-bold">{meal}</div>
+                          <div className="text-[11px] text-muted-foreground">{items.length} item{items.length === 1 ? "" : "s"}</div>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <div className="text-right">
+                            <div className="font-bebas text-lg leading-none">{mealCals}</div>
+                            <div className="text-[9px] text-muted-foreground">kcal</div>
+                          </div>
+                          <ChevronRight className={`h-4 w-4 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`} />
+                        </div>
+                      </button>
+                      {open && (
+                        <div className="divide-y border-t">
+                          {items.map(l => (
+                            <div key={l.id} className="flex items-center justify-between gap-2 p-3" data-testid={`row-meal-${l.id}`}>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-2">
+                                  {l.source === "photo" && <Camera className="h-3 w-3 text-[hsl(73,100%,50%)]" />}
+                                  <span className="truncate text-sm font-medium" data-testid={`text-meal-name-${l.id}`}>{l.foodName}</span>
+                                  {l.loggedBy === "trainer" && (
+                                    <Badge variant="outline" className="border-[hsl(73,100%,50%)]/40 text-[9px] text-[hsl(73,100%,50%)]" data-testid={`badge-trainer-logged-${l.id}`}>
+                                      <ShieldCheck className="mr-0.5 h-2.5 w-2.5" />Trainer logged
+                                    </Badge>
+                                  )}
+                                </div>
+                                <div className="text-[11px] text-muted-foreground">
+                                  {l.calories} cal · {Math.round(l.proteinG ?? 0)}p / {Math.round(l.carbsG ?? 0)}c / {Math.round(l.fatG ?? 0)}f
+                                </div>
+                              </div>
+                              <Button size="icon" variant="ghost" onClick={() => deleteMutation.mutate(l.id)} data-testid={`button-delete-meal-${l.id}`}>
+                                <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
+                              </Button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Remaining macros + ask dietitian CTA */}
+          <div className="rounded-xl border border-l-4 border-l-[hsl(73,100%,50%)] bg-card p-4">
+            <div className="mb-3 font-bebas text-lg tracking-wide">REMAINING TODAY</div>
+            <div className="space-y-2">
+              {[
+                { l: "Protein", remain: Math.max(0, targetP - totals.p), goal: targetP, color: "hsl(217,91%,60%)" },
+                { l: "Carbs",   remain: Math.max(0, targetC - totals.c), goal: targetC, color: "hsl(38,92%,55%)" },
+                { l: "Fat",     remain: Math.max(0, targetF - totals.f), goal: targetF, color: "hsl(280,90%,70%)" },
+              ].map(s => (
+                <div key={s.l} data-testid={`row-remaining-${s.l.toLowerCase()}`}>
+                  <div className="mb-1 flex items-center justify-between text-[11px]">
+                    <span className="font-semibold text-muted-foreground">{s.l}</span>
+                    <div className="flex items-baseline gap-1">
+                      <span className="font-bebas text-base" style={{ color: s.color }}>{Math.round(s.remain)}</span>
+                      <span className="text-[10px] text-muted-foreground">/ {s.goal}g left</span>
+                    </div>
+                  </div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-muted/40">
+                    <div
+                      className="h-full rounded-full transition-all"
+                      style={{
+                        width: `${Math.min(100, ((s.goal - s.remain) / s.goal) * 100)}%`,
+                        backgroundColor: s.color,
+                      }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+            <Button
+              variant="outline"
+              className="mt-3 w-full"
+              onClick={() => setTab("chat")}
+              data-testid="button-ask-dietitian-today"
+            >
+              <MessageSquare className="h-3.5 w-3.5" /> Ask dietitian what to eat tonight →
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* ════════════ DIETITIAN TAB ════════════ */}
+      {tab === "chat" && (
+        <DietitianTab
+          prefs={dietaryPrefs}
+          restrictions={dietaryRestrictions}
+          onPrefsSaved={() => queryClient.invalidateQueries({ queryKey: ["/api/profile"] })}
+          onApprovePlan={(days) => {
+            setPendingPlanSeed(days);
+            // Persist immediately so the plan survives a refresh.
+            apiRequest("PUT", "/api/nutrition/meal-plan", { days, source: "dietitian-ai" })
+              .then(() => queryClient.invalidateQueries({ queryKey: ["/api/nutrition/meal-plan"] }))
+              .catch(() => toast({ title: "Could not save plan", variant: "destructive" }));
+          }}
+          onApproveShop={(cats) => setPendingShopSeed(cats)}
+          onJumpTab={(id) => setTab(id as "today" | "chat" | "plan" | "shop")}
+        />
+      )}
+
+      {/* ════════════ MEAL PLAN TAB ════════════ */}
+      {tab === "plan" && (
+        <MealPlanTab
+          calGoal={targetCal}
+          onAskDietitian={() => setTab("chat")}
+          onShop={() => setTab("shop")}
+          externalSeed={pendingPlanSeed}
+          onSeedConsumed={() => setPendingPlanSeed(null)}
+        />
+      )}
+
+      {/* ════════════ SHOPPING TAB ════════════ */}
+      {tab === "shop" && (
+        <ShoppingTab
+          externalSeed={pendingShopSeed}
+          onSeedConsumed={() => setPendingShopSeed(null)}
+        />
+      )}
 
       {/* Photo dialog */}
       <Dialog open={photoOpen} onOpenChange={(v) => { setPhotoOpen(v); if (!v) { setPhotoFile(null); setPhotoPreview(null); setPhotoResult(null); } }}>
