@@ -36,7 +36,7 @@ import NutritionPage from "@/pages/nutrition";
 import ReportCardPage from "@/pages/report-card";
 import {
   Dumbbell, BarChart3, Zap, User, Loader2,
-  Settings, BookOpen, Users, Briefcase, Inbox, Megaphone, Home,
+  Settings, BookOpen, Users, Briefcase, Inbox, Megaphone, Home, Apple,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import VideoCoach from "@/pages/video-coach";
@@ -240,7 +240,8 @@ function ClientBottomNav() {
         <NavItem href="/" icon={Home} label="Home" match={["/", "/workout", "/customize-plan", "/video-coach", "/ai-spotter", "/supplements"]} testId="nav-home" />
         <NavItem href="/exercises" icon={Dumbbell} label="Exercises" match={["/exercises"]} testId="nav-exercises" />
         <NavItem href="/programs" icon={BookOpen} label="Library" match={["/programs", "/program-builder", "/ai-program", "/import-program"]} testId="nav-library" />
-        <NavItem href="/analytics" icon={BarChart3} label="Progress" match={["/analytics", "/body", "/activity", "/volume", "/records", "/report-card", "/nutrition", "/challenges", "/recomp"]} testId="nav-progress" />
+        <NavItem href="/analytics" icon={BarChart3} label="Progress" match={["/analytics", "/body", "/activity", "/volume", "/records", "/report-card", "/challenges", "/recomp"]} testId="nav-progress" />
+        <NavItem href="/nutrition" icon={Apple} label="Nutrition" match={["/nutrition"]} testId="nav-nutrition" />
         <NavItem href="/profile" icon={User} label="Profile" match={["/profile", "/pricing", "/recovery", "/recovery-score", "/cardio", "/creatine", "/workout-music", "/assessments"]} testId="nav-profile" />
       </div>
     </nav>
