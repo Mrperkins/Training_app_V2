@@ -19,8 +19,10 @@ import {
   ListPlus, Calendar,
 } from "lucide-react";
 import type {
-  UserSupplement, PlanDay, PlanItem, ShopCategories, ShopItem, DietitianMessage,
+  PlanDay, PlanItem, ShopCategories, ShopItem, DietitianMessage,
 } from "@shared/schema";
+import { C, tint } from "@/lib/volt";
+import SupplementsPage from "@/pages/supplements";
 
 interface NutritionLog {
   id: number;
@@ -142,10 +144,6 @@ interface QuickAddItem {
   fatG: number | null;
   mealType: string;
   count: number;
-}
-
-interface SupplementWithStatus extends UserSupplement {
-  takenToday: boolean;
 }
 
 interface PhotoAnalysisResult {
@@ -2471,10 +2469,76 @@ function MealPlanWizard({
   );
 }
 
+// ─── HERO KPI cell — matches Exercises/Library hero strip ─────────
+function NutritionHeroKpi({
+  val, sub, color, borderRight, testId,
+}: {
+  val: number | string;
+  sub: string;
+  color: string;
+  borderRight: boolean;
+  testId: string;
+}) {
+  return (
+    <div
+      style={{
+        flex: 1,
+        padding: "12px 6px",
+        textAlign: "center",
+        borderRight: borderRight ? `1px solid ${C.seamB}` : "none",
+        minWidth: 0,
+      }}
+      data-testid={testId}
+    >
+      <div
+        style={{
+          fontFamily: "'Bebas Neue','Rajdhani',sans-serif",
+          fontSize: 22, color, lineHeight: 1, fontVariantNumeric: "tabular-nums",
+        }}
+      >
+        {val}
+      </div>
+      <div
+        style={{
+          fontSize: 9, fontWeight: 600, color: C.t4,
+          textTransform: "uppercase", letterSpacing: 0.7, marginTop: 2,
+          whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
+        }}
+      >
+        {sub}
+      </div>
+    </div>
+  );
+}
+
 // ─── MAIN PAGE ──────────────────────────────────────────────
 export default function NutritionPage() {
   const { toast } = useToast();
-  const [tab, setTab] = useState<"today" | "chat" | "plan" | "shop">("today");
+  type NutritionTab = "today" | "chat" | "plan" | "shop" | "supplements";
+  // Initial tab honors `?tab=` (e.g. /nutrition?tab=supplements arrives via the
+  // /supplements redirect so the old standalone bookmark still lands on the
+  // right section).
+  const initialTab: NutritionTab = (() => {
+    if (typeof window === "undefined") return "today";
+    const q = new URLSearchParams(window.location.search).get("tab");
+    return q === "chat" || q === "plan" || q === "shop" || q === "supplements"
+      ? q
+      : "today";
+  })();
+  const [tab, setTab] = useState<NutritionTab>(initialTab);
+  // Keep tab in sync if the URL `?tab=` changes while the page stays mounted
+  // (e.g. dashboard card → /nutrition?tab=supplements while already on
+  // /nutrition). Listen for popstate + a custom location event from wouter.
+  useEffect(() => {
+    const sync = () => {
+      const q = new URLSearchParams(window.location.search).get("tab");
+      if (q === "today" || q === "chat" || q === "plan" || q === "shop" || q === "supplements") {
+        setTab(q);
+      }
+    };
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, []);
   const [selectedDate, setSelectedDate] = useState(getTodayStr());
   const [photoOpen, setPhotoOpen] = useState(false);
   const [photoFile, setPhotoFile] = useState<File | null>(null);
@@ -2494,14 +2558,6 @@ export default function NutritionPage() {
   const [pendingPlanSeed, setPendingPlanSeed] = useState<PlanDay[] | null>(null);
   const [pendingShopSeed, setPendingShopSeed] = useState<ShopCategories | null>(null);
   const [wizardOpen, setWizardOpen] = useState(false);
-
-  const [suppOpen, setSuppOpen] = useState(false);
-  const [editingSupp, setEditingSupp] = useState<SupplementWithStatus | null>(null);
-  const [suppName, setSuppName] = useState("");
-  const [suppDose, setSuppDose] = useState("");
-  const [suppTiming, setSuppTiming] = useState("");
-  const [suppSchedule, setSuppSchedule] = useState("Daily");
-  const [suppExpanded, setSuppExpanded] = useState(true);
 
   const { data: logs, isLoading: logsLoading } = useQuery<NutritionLog[]>({
     queryKey: ["/api/nutrition-logs", selectedDate],
@@ -2550,10 +2606,6 @@ export default function NutritionPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clientNotifs]);
 
-  const { data: supplements, isLoading: suppLoading } = useQuery<SupplementWithStatus[]>({
-    queryKey: ["/api/supplements"],
-  });
-
   const addLogMutation = useMutation({
     mutationFn: async (payload: Partial<NutritionLog> & { logDate: string; foodName: string; calories: number; mealType: string; source: string }) => {
       await apiRequest("POST", "/api/nutrition-logs", payload);
@@ -2571,46 +2623,6 @@ export default function NutritionPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/nutrition-logs", selectedDate] });
       queryClient.invalidateQueries({ queryKey: ["/api/nutrition/week-summary"] });
     },
-  });
-
-  const addSupplementMutation = useMutation({
-    mutationFn: async () => {
-      const body = { name: suppName, dose: suppDose, schedule: suppSchedule, timing: suppTiming, isActive: true };
-      if (editingSupp) {
-        await apiRequest("PATCH", `/api/supplements/${editingSupp.id}`, body);
-      } else {
-        await apiRequest("POST", "/api/supplements", body);
-      }
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/supplements"] });
-      const wasEdit = !!editingSupp;
-      setEditingSupp(null);
-      setSuppName(""); setSuppDose(""); setSuppTiming(""); setSuppSchedule("Daily"); setSuppOpen(false);
-      toast({ title: wasEdit ? "Supplement updated" : "Supplement added" });
-    },
-    onError: () => toast({ title: "Failed to save supplement", variant: "destructive" }),
-  });
-  function openEditSupplement(s: SupplementWithStatus) {
-    setEditingSupp(s);
-    setSuppName(s.name);
-    setSuppDose(s.dose ?? "");
-    setSuppTiming(s.timing ?? "");
-    setSuppSchedule(s.schedule ?? "Daily");
-    setSuppOpen(true);
-  }
-  function openAddSupplement() {
-    setEditingSupp(null);
-    setSuppName(""); setSuppDose(""); setSuppTiming(""); setSuppSchedule("Daily");
-    setSuppOpen(true);
-  }
-  const logSupplementMutation = useMutation({
-    mutationFn: async (id: number) => { await apiRequest("POST", `/api/supplements/${id}/log`); },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/supplements"] }),
-  });
-  const deleteSupplementMutation = useMutation({
-    mutationFn: async (id: number) => { await apiRequest("DELETE", `/api/supplements/${id}`); },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/supplements"] }),
   });
 
   const handlePhotoSelect = async (file: File) => {
@@ -2733,51 +2745,161 @@ export default function NutritionPage() {
     return out;
   }, [logs]);
 
+  const todayHeroLabel = new Date(selectedDate + "T00:00:00").toLocaleDateString(undefined, {
+    weekday: "long", month: "long", day: "numeric",
+  }).toUpperCase();
+
   return (
     <div className="container mx-auto max-w-2xl space-y-4 p-4 pb-32">
-      {/* ── HERO ── */}
-      <div className="relative overflow-hidden rounded-2xl border bg-gradient-to-br from-[hsl(73,100%,50%)]/10 via-card to-card p-5">
-        <div className="pointer-events-none absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-transparent via-[hsl(73,100%,50%)] to-transparent" />
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <div className="text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground" data-testid="text-page-eyebrow">
-              {new Date(selectedDate + "T00:00:00").toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}
+      {/* ══ HERO — matches Exercises/Library style ══════════════════════ */}
+      <div
+        data-testid="nutrition-hero"
+        style={{ position: "relative", overflow: "hidden", borderRadius: 16 }}
+      >
+        <div
+          style={{
+            position: "absolute", inset: 0,
+            background: `radial-gradient(ellipse at 20% 0%, ${tint(C.volt, 12)}, transparent 55%),
+              radial-gradient(ellipse at 85% 65%, ${tint(C.volt, 8)}, transparent 50%),
+              linear-gradient(170deg, ${tint(C.volt, 5)}, ${C.ink})`,
+          }}
+        />
+        <svg
+          style={{ position: "absolute", inset: 0, opacity: 0.05 }}
+          width="100%" height="100%" viewBox="0 0 430 260" preserveAspectRatio="none"
+        >
+          {Array.from({ length: 16 }).map((_, i) => (
+            <line
+              key={i}
+              x1={i * 34 - 180} y1={0}
+              x2={i * 34 + 200} y2={260}
+              stroke={C.volt} strokeWidth={0.8}
+            />
+          ))}
+        </svg>
+        {/* Decorative apple/leaf glyph */}
+        <svg
+          style={{ position: "absolute", right: -10, top: 24, opacity: 0.06 }}
+          width={220} height={220} viewBox="0 0 24 24"
+        >
+          <path
+            d="M12 6c1.5-3 4-4 6-3-1 3-3 5-6 5zM7 8c-2.5 0-4.5 2.5-4.5 6 0 4 2.5 8 5.5 8 1 0 2-.5 3-.5s2 .5 3 .5c3 0 5.5-4 5.5-8 0-3.5-2-6-4.5-6-1.5 0-3 1-4 1s-2.5-1-4-1z"
+            fill="none" stroke={C.volt} strokeWidth={1.2}
+            strokeLinecap="round" strokeLinejoin="round"
+          />
+        </svg>
+        <div
+          style={{
+            position: "absolute", left: 0, top: 0, bottom: 0, width: 3,
+            background: `linear-gradient(180deg,transparent,${C.volt},transparent)`,
+          }}
+        />
+
+        <div style={{ position: "relative", padding: "24px 20px 22px" }}>
+          <div
+            style={{
+              display: "flex", justifyContent: "space-between",
+              alignItems: "flex-start", marginBottom: 18,
+            }}
+          >
+            <div data-testid="text-nutrition-title">
+              <div
+                style={{
+                  fontSize: 10, fontWeight: 700, color: C.t4,
+                  letterSpacing: 1.8, textTransform: "uppercase", marginBottom: 6,
+                }}
+                data-testid="text-hero-date"
+              >
+                {todayHeroLabel}
+              </div>
+              <div
+                data-testid="text-display-title-line1"
+                style={{
+                  fontFamily: "'Bebas Neue','Anton',sans-serif",
+                  fontSize: 52, color: C.t1,
+                  letterSpacing: 1.5, lineHeight: 0.88,
+                  fontWeight: 700, textTransform: "uppercase",
+                }}
+              >
+                YOUR
+              </div>
+              <div
+                data-testid="text-display-title-line2"
+                style={{
+                  fontFamily: "'Bebas Neue','Anton',sans-serif",
+                  fontSize: 52, color: C.volt,
+                  letterSpacing: 1.5, lineHeight: 0.88,
+                  fontWeight: 700, textTransform: "uppercase",
+                }}
+              >
+                NUTRITION
+              </div>
             </div>
-            <h1 className="font-bebas text-4xl leading-none tracking-wide" data-testid="text-page-title">
-              {(() => {
-                const h = new Date().getHours();
-                const greet = h < 12 ? "GOOD MORNING" : h < 18 ? "GOOD AFTERNOON" : "GOOD EVENING";
-                return <>{greet},<br /><span className="text-[hsl(73,100%,50%)]">FUEL UP</span></>;
-              })()}
-            </h1>
             {dayTypeLabel && (
-              <Badge variant="outline" className="mt-2 border-[hsl(73,100%,50%)]/40 text-[9px] text-[hsl(73,100%,50%)]" data-testid="badge-day-type">
-                {dayTypeLabel}
-              </Badge>
+              <div
+                style={{
+                  marginTop: 8,
+                  background: tint(C.ink, 55),
+                  backdropFilter: "blur(10px)",
+                  border: `1px solid ${tint(C.volt, 21)}`,
+                  borderRadius: 22,
+                  padding: "6px 13px",
+                  maxWidth: 160,
+                }}
+                data-testid="badge-day-type"
+              >
+                <span style={{
+                  fontSize: 10, fontWeight: 700, color: C.volt,
+                  letterSpacing: 0.5, whiteSpace: "nowrap",
+                }}>
+                  {dayTypeLabel.toUpperCase()}
+                </span>
+              </div>
             )}
           </div>
-          <CalorieRing cur={totals.cal} target={targetCal} />
-        </div>
 
-        {/* Date nav */}
-        <div className="mt-3 flex items-center justify-between rounded-xl border bg-background/50 px-2 py-1">
-          <Button variant="ghost" size="icon" onClick={() => setSelectedDate(shiftDate(selectedDate, -1))} data-testid="button-prev-day">
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
-          <div className="text-xs font-medium" data-testid="text-selected-date">
-            {selectedDate === getTodayStr() ? "Today" :
-              new Date(selectedDate + "T00:00:00").toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}
+          <div
+            data-testid="hero-kpi-strip"
+            style={{
+              display: "flex",
+              background: tint(C.ink, 40),
+              backdropFilter: "blur(8px)",
+              border: `1px solid ${C.seamB}`,
+              borderRadius: 14,
+              overflow: "hidden",
+            }}
+          >
+            <NutritionHeroKpi val={Math.round(totals.cal)} sub={`/${targetCal} kcal`} color={C.volt} borderRight testId="kpi-calories" />
+            <NutritionHeroKpi val={Math.round(totals.p)} sub={`/${targetP}g P`} color={C.sapphire} borderRight testId="kpi-protein" />
+            <NutritionHeroKpi val={Math.round(totals.c)} sub={`/${targetC}g C`} color={C.amber} borderRight testId="kpi-carbs" />
+            <NutritionHeroKpi val={Math.round(totals.f)} sub={`/${targetF}g F`} color={C.orchid} borderRight={false} testId="kpi-fat" />
           </div>
-          <Button variant="ghost" size="icon" onClick={() => setSelectedDate(shiftDate(selectedDate, 1))} data-testid="button-next-day">
-            <ChevronRight className="h-4 w-4" />
-          </Button>
+
+          {/* Date nav */}
+          <div
+            style={{
+              marginTop: 12,
+              display: "flex", alignItems: "center", justifyContent: "space-between",
+              background: tint(C.ink, 55),
+              backdropFilter: "blur(10px)",
+              border: `1px solid ${C.seamB}`,
+              borderRadius: 12,
+              padding: "4px 6px",
+            }}
+          >
+            <Button variant="ghost" size="icon" onClick={() => setSelectedDate(shiftDate(selectedDate, -1))} data-testid="button-prev-day">
+              <ChevronLeft className="h-4 w-4" />
+            </Button>
+            <div className="text-xs font-medium" data-testid="text-selected-date" style={{ color: C.t1 }}>
+              {selectedDate === getTodayStr() ? "Today" :
+                new Date(selectedDate + "T00:00:00").toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}
+            </div>
+            <Button variant="ghost" size="icon" onClick={() => setSelectedDate(shiftDate(selectedDate, 1))} data-testid="button-next-day">
+              <ChevronRight className="h-4 w-4" />
+            </Button>
+          </div>
         </div>
       </div>
-
-      <GlassMacroStrip
-        totals={totals}
-        targets={{ cal: targetCal, p: targetP, c: targetC, f: targetF }}
-      />
 
       {/* Tab bar */}
       <div
@@ -2786,9 +2908,10 @@ export default function NutritionPage() {
       >
         {[
           { id: "today" as const, label: "Dashboard" },
-          { id: "chat"  as const, label: "Dietitian Chat" },
+          { id: "chat"  as const, label: "Dietitian" },
           { id: "plan"  as const, label: "Meal Plan" },
-          { id: "shop"  as const, label: "Shopping List" },
+          { id: "shop"  as const, label: "Shop" },
+          { id: "supplements" as const, label: "Supplements" },
         ].map(t => (
           <button
             key={t.id}
@@ -2975,7 +3098,7 @@ export default function NutritionPage() {
             }
           }}
           onApproveShop={async (cats) => { setPendingShopSeed(cats); }}
-          onJumpTab={(id) => setTab(id as "today" | "chat" | "plan" | "shop")}
+          onJumpTab={(id) => setTab(id as NutritionTab)}
         />
       )}
 
@@ -3035,6 +3158,13 @@ export default function NutritionPage() {
           externalSeed={pendingShopSeed}
           onSeedConsumed={() => setPendingShopSeed(null)}
         />
+      )}
+
+      {/* ════════════ SUPPLEMENTS TAB ════════════ */}
+      {tab === "supplements" && (
+        <div data-testid="tab-content-supplements">
+          <SupplementsPage embedded />
+        </div>
       )}
 
       {/* Photo dialog */}
@@ -3141,34 +3271,6 @@ export default function NutritionPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Add supplement dialog */}
-      <Dialog open={suppOpen} onOpenChange={setSuppOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader><DialogTitle>{editingSupp ? "Edit supplement" : "Add to Recovery Stack"}</DialogTitle></DialogHeader>
-          <div className="space-y-3">
-            <div><Label htmlFor="s-name">Name</Label><Input id="s-name" value={suppName} onChange={(e) => setSuppName(e.target.value)} placeholder="e.g. Creatine Monohydrate" data-testid="input-supp-name" /></div>
-            <div className="grid grid-cols-2 gap-2">
-              <div><Label htmlFor="s-dose">Dose</Label><Input id="s-dose" value={suppDose} onChange={(e) => setSuppDose(e.target.value)} placeholder="5g" data-testid="input-supp-dose" /></div>
-              <div><Label htmlFor="s-timing">Timing</Label><Input id="s-timing" value={suppTiming} onChange={(e) => setSuppTiming(e.target.value)} placeholder="Post-workout" data-testid="input-supp-timing" /></div>
-            </div>
-            <div>
-              <Label>Schedule</Label>
-              <Select value={suppSchedule} onValueChange={setSuppSchedule}>
-                <SelectTrigger data-testid="select-supp-schedule"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="Daily">Daily</SelectItem>
-                  <SelectItem value="Workout days">Workout days</SelectItem>
-                  <SelectItem value="As needed">As needed</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setSuppOpen(false)}>Cancel</Button>
-            <Button onClick={() => addSupplementMutation.mutate()} disabled={!suppName || addSupplementMutation.isPending} data-testid="button-supp-submit">Add</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

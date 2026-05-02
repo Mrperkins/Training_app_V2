@@ -2170,8 +2170,9 @@ export default function Dashboard() {
           return (
             <div style={{ margin: "12px 20px 24px" }}>
               {/* Three nested affordances on the same card:
-                  • The outer container is a link to /supplements (Task #204) —
-                    the management page.
+                  • The outer container is a link to the Supplements tab on
+                    Nutrition (Task #204, re-routed in #369) — the management
+                    surface.
                   • The "Tap to log" pill on the right is a real <button> that
                     logs today's dose (preserves the Home-card gesture) and
                     stops propagation so it never navigates.
@@ -2183,11 +2184,11 @@ export default function Dashboard() {
                 <div
                   role="link"
                   tabIndex={0}
-                  onClick={() => navigate("/supplements")}
+                  onClick={() => navigate("/nutrition?tab=supplements")}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();
-                      navigate("/supplements");
+                      navigate("/nutrition?tab=supplements");
                     }
                   }}
                   data-testid={`card-supplement-${featuredSupp.id}`}

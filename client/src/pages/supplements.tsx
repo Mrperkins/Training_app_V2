@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import type { UserSupplement } from "@shared/schema";
@@ -230,7 +230,7 @@ function TextArea({
   );
 }
 
-export default function SupplementsPage() {
+export default function SupplementsPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [, navigate] = useLocation();
   const { data: supplements, isLoading } = useQuery<Row[]>({
     queryKey: ["/api/supplements"],
@@ -396,47 +396,52 @@ export default function SupplementsPage() {
 
   const takenCount = active.filter((s) => s.takenToday).length;
 
+  const wrapperStyle: CSSProperties = embedded
+    ? { color: V.white, fontFamily: V.sans }
+    : { minHeight: "100vh", background: V.bg, color: V.white, fontFamily: V.sans };
+  const headerPadding = embedded ? "4px 4px 4px" : "16px 20px 4px";
+  const bodyPadding = embedded ? "12px 0 16px" : "16px 20px 32px";
+
   return (
     <div
       data-testid="page-supplements"
-      style={{
-        minHeight: "100vh",
-        background: V.bg,
-        color: V.white,
-        fontFamily: V.sans,
-      }}
+      style={wrapperStyle}
     >
       {/* Header */}
       <div style={{
         display: "flex", alignItems: "center", gap: 10,
-        padding: "16px 20px 4px",
+        padding: headerPadding,
       }}>
-        <button
-          type="button"
-          onClick={() => navigate("/")}
-          aria-label="Back to home"
-          data-testid="button-supplements-back"
-          style={{
-            width: 36, height: 36, borderRadius: 10,
-            background: V.card, border: `1px solid ${V.border}`,
-            display: "flex", alignItems: "center", justifyContent: "center",
-            cursor: "pointer",
-          }}
-        >
-          <Ico d={I.back} size={16} color={V.white} />
-        </button>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div
+        {!embedded && (
+          <button
+            type="button"
+            onClick={() => navigate("/")}
+            aria-label="Back to home"
+            data-testid="button-supplements-back"
             style={{
-              fontFamily: V.display, fontSize: 26, letterSpacing: 1.5,
-              lineHeight: 1, color: V.white,
+              width: 36, height: 36, borderRadius: 10,
+              background: V.card, border: `1px solid ${V.border}`,
+              display: "flex", alignItems: "center", justifyContent: "center",
+              cursor: "pointer",
             }}
-            data-testid="text-supplements-title"
           >
-            SUPPLEMENTS
-          </div>
+            <Ico d={I.back} size={16} color={V.white} />
+          </button>
+        )}
+        <div style={{ flex: 1, minWidth: 0 }}>
+          {!embedded && (
+            <div
+              style={{
+                fontFamily: V.display, fontSize: 26, letterSpacing: 1.5,
+                lineHeight: 1, color: V.white,
+              }}
+              data-testid="text-supplements-title"
+            >
+              SUPPLEMENTS
+            </div>
+          )}
           <div style={{
-            fontSize: 11, color: V.muted, marginTop: 4,
+            fontSize: 11, color: V.muted, marginTop: embedded ? 0 : 4,
             letterSpacing: 0.4,
           }}>
             {active.length === 0
@@ -463,7 +468,7 @@ export default function SupplementsPage() {
       </div>
 
       {/* Body */}
-      <div style={{ padding: "16px 20px 32px" }}>
+      <div style={{ padding: bodyPadding }}>
         {isLoading && !supplements && (
           <div data-testid="text-supplements-loading" style={{
             color: V.muted, fontSize: 13, padding: "20px 4px",
