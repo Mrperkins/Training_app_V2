@@ -1862,9 +1862,9 @@ function normalizeTo7Days(input: PlanDay[]): PlanDay[] {
           items: Array.isArray(m?.items)
             ? m.items.map(it => ({
                 name: typeof it?.name === "string" ? it.name : String(it ?? ""),
-                qty: it?.qty,
-                note: it?.note,
-                locked: it?.locked,
+                qty: it?.qty == null ? undefined : String(it.qty),
+                note: it?.note == null ? undefined : String(it.note),
+                locked: typeof it?.locked === "boolean" ? it.locked : undefined,
               }))
             : [],
         })) : [],
@@ -1955,6 +1955,10 @@ function MealPlanWizard({
     setGenError(false);
     setGenPlan(null);
 
+    // Cancellation guard: the user can close the overlay or hit Back mid-flight.
+    // We don't want to apply state updates from a stale generation.
+    let cancelled = false;
+    let finishTimer: ReturnType<typeof setTimeout> | null = null;
     let i = 0;
     const interval = setInterval(() => {
       i++;
@@ -1986,10 +1990,12 @@ function MealPlanWizard({
           silent: true,
         });
         const data = await res.json() as ChatSendResponse;
+        if (cancelled) return;
         clearInterval(interval);
         setGenStep(GEN_STEPS.length - 1);
         const raw = data.proposedPlan?.days;
-        setTimeout(() => {
+        finishTimer = setTimeout(() => {
+          if (cancelled) return;
           if (Array.isArray(raw) && raw.length > 0) {
             setGenPlan(normalizeTo7Days(raw));
           } else {
@@ -1998,6 +2004,7 @@ function MealPlanWizard({
           setGenerating(false);
         }, 600);
       } catch (e) {
+        if (cancelled) return;
         clearInterval(interval);
         setGenerating(false);
         setGenError(true);
@@ -2008,6 +2015,12 @@ function MealPlanWizard({
         });
       }
     })();
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+      if (finishTimer) clearTimeout(finishTimer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step]);
 

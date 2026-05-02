@@ -1,0 +1,1375 @@
+import { useState, useEffect, useRef } from “react”;
+
+const D = {
+bg:”#090909”, card:”#111”, card2:”#161616”,
+border:”#1e1e1e”, border2:”#262626”,
+volt:”#C8FF00”, white:”#fff”, off:”#ccc”, muted:”#444”, soft:”#666”,
+red:”#FF453A”, orange:”#FF9F0A”, blue:”#0A84FF”,
+green:”#30D158”, purple:”#BF5AF2”, teal:”#5AC8FA”, pink:”#FF375F”,
+disp:”‘Bebas Neue’,‘Anton’,sans-serif”,
+sans:”‘DM Sans’,‘Helvetica Neue’,sans-serif”,
+};
+
+/* ─── ICONS ──────────────────────────────────────────────────── */
+const Ico = ({d,size=16,color=D.muted,sw=1.8,fill=“none”}) => (
+<svg width={size} height={size} viewBox="0 0 24 24"
+fill={fill} stroke={color} strokeWidth={sw}
+strokeLinecap="round" strokeLinejoin="round">
+<path d={d}/></svg>
+);
+
+/* ─── ARC GAUGE ──────────────────────────────────────────────── */
+function Arc({pct,color,size=80,sw=6,label,sub}) {
+const r=size/2-sw, circ=2*Math.PI*r;
+const fill=Math.min(Math.max(pct,0),1)*circ*.75;
+return (
+<div style={{position:“relative”,width:size,height:size,flexShrink:0}}>
+<svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}
+style={{transform:“rotate(135deg)”}}>
+<circle cx={size/2} cy={size/2} r={r} fill=“none” stroke={D.border2}
+strokeWidth={sw} strokeDasharray={`${circ*.75} ${circ*.25}`} strokeLinecap=“round”/>
+<circle cx={size/2} cy={size/2} r={r} fill=“none” stroke={color}
+strokeWidth={sw} strokeDasharray={`${fill} ${circ-fill+circ*.25}`}
+strokeLinecap=“round” style={{filter:`drop-shadow(0 0 6px ${color}80)`,
+transition:“stroke-dasharray 1s ease”}}/>
+</svg>
+<div style={{position:“absolute”,inset:0,display:“flex”,flexDirection:“column”,
+alignItems:“center”,justifyContent:“center”,marginTop:6}}>
+{label&&<div style={{fontFamily:D.disp,fontSize:size*.22,color,lineHeight:1}}>{label}</div>}
+{sub&&<div style={{fontSize:size*.12,color:D.muted,fontWeight:600}}>{sub}</div>}
+</div>
+</div>
+);
+}
+
+/* ─── TOOL INVENTORY DATA ────────────────────────────────────── */
+const ALL_TOOLS = [
+// Self-myofascial release
+{id:“foam_roller”,   cat:“SMR”,      label:“Foam Roller”,          icon:“M3 6h18M3 12h18M3 18h18”},
+{id:“lacrosse_ball”, cat:“SMR”,      label:“Lacrosse Ball”,        icon:“M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z”},
+{id:“massage_gun”,   cat:“SMR”,      label:“Massage Gun”,          icon:“M14 2v4a2 2 0 0 0 2 2h4 M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8L14 2z”},
+{id:“massage_ball”,  cat:“SMR”,      label:“Massage Ball”,         icon:“M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z M12 8v4l3 3”},
+{id:“roller_stick”,  cat:“SMR”,      label:“Roller Stick”,         icon:“M3 12h18”},
+// Mobility
+{id:“resistance_band”,cat:“Mobility”,label:“Resistance Bands”,     icon:“M5 12a7 7 0 0 1 14 0”},
+{id:“yoga_mat”,      cat:“Mobility”, label:“Yoga Mat”,             icon:“M3 6h18v12H3z”},
+{id:“yoga_strap”,    cat:“Mobility”, label:“Yoga Strap”,           icon:“M5 12h14”},
+{id:“yoga_blocks”,   cat:“Mobility”, label:“Yoga Blocks”,          icon:“M3 6h18v12H3z”},
+// Contrast / thermal
+{id:“ice_bath”,      cat:“Thermal”,  label:“Cold Plunge / Ice Bath”,icon:“M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4”},
+{id:“hot_tub”,       cat:“Thermal”,  label:“Hot Tub / Sauna”,      icon:“M12 2a5 5 0 0 1 5 5v3a5 5 0 0 1-10 0V7a5 5 0 0 1 5-5z”},
+{id:“heating_pad”,   cat:“Thermal”,  label:“Heating Pad”,          icon:“M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78L12 21.23l8.84-8.84a5.5 5.5 0 0 0 0-7.78z”},
+{id:“ice_pack”,      cat:“Thermal”,  label:“Ice Pack”,             icon:“M12 2v4M12 18v4M4.93 4.93l2.83 2.83”},
+// Compression
+{id:“compression”,   cat:“Compression”,label:“Compression Sleeves”,icon:“M12 2L4 7v10l8 5 8-5V7L12 2z”},
+{id:“normatec”,      cat:“Compression”,label:“NormaTec / Pneumatic”,icon:“M12 2L4 7v10l8 5 8-5V7L12 2z”},
+// Other
+{id:“pull_up_bar”,   cat:“Other”,    label:“Pull-Up Bar”,          icon:“M3 6h18”},
+{id:“nothing”,       cat:“Other”,    label:“No Equipment”,         icon:“M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM8 12h8”},
+];
+
+const CAT_COLORS = {SMR:D.teal, Mobility:D.purple, Thermal:D.orange, Compression:D.blue, Other:D.muted};
+
+/* ─── MODALITY LIBRARY ───────────────────────────────────────── */
+const MODALITIES = {
+foam_rolling:[
+{
+id:“fr_lats”,
+name:“Lat Foam Roll”,
+target:“Lats / thoracic”,
+duration:60,
+sets:“2×30 sec each side”,
+cue:“Arm overhead, roll from armpit to mid-back. Pause on tender spots 3–5 sec.”,
+benefit:“Reduces lat tightness that causes anterior shoulder tilt and limits overhead range.”,
+tool:“foam_roller”,
+difficulty:1,
+},
+{
+id:“fr_thoracic”,
+name:“Thoracic Spine Mobilization”,
+target:“Upper back / T-spine”,
+duration:90,
+sets:“10 extensions over roller”,
+cue:“Place roller perpendicular to spine at mid-back. Arms crossed. Extend backward over roller. Move 2" up, repeat.”,
+benefit:“Restores thoracic extension lost from bench and overhead pressing. Directly improves posture.”,
+tool:“foam_roller”,
+difficulty:1,
+},
+{
+id:“fr_quads”,
+name:“Quad Foam Roll”,
+target:“Rectus femoris / vastus lateralis”,
+duration:60,
+sets:“2×30 sec each side”,
+cue:“Prone position, roller under mid-thigh. Use forearms to control pressure. Bend knee to 90° on tender spots.”,
+benefit:“Reduces DOMS from squat/lunge patterns. Restores knee flexion ROM.”,
+tool:“foam_roller”,
+difficulty:1,
+},
+{
+id:“fr_it_band”,
+name:“IT Band / TFL Release”,
+target:“IT band / TFL”,
+duration:60,
+sets:“2×30 sec each side”,
+cue:“Side-lying on roller, lateral thigh from hip to knee. Stack feet or bend bottom knee for support. Go slow.”,
+benefit:“Reduces lateral knee pain and hip external rotation limitations common in runners and lifters.”,
+tool:“foam_roller”,
+difficulty:2,
+},
+{
+id:“fr_calves”,
+name:“Calf Roll”,
+target:“Gastrocnemius / soleus”,
+duration:45,
+sets:“1×45 sec each side”,
+cue:“Seated, roller under calf. Cross opposite ankle on top for pressure. Dorsiflex foot for deeper release.”,
+benefit:“Addresses ankle dorsiflexion restriction — the #1 cause of poor squat depth.”,
+tool:“foam_roller”,
+difficulty:1,
+},
+{
+id:“fr_pecs”,
+name:“Pec Minor Release”,
+target:“Pec minor / anterior shoulder”,
+duration:60,
+sets:“2×30 sec each side”,
+cue:“Prone, lacrosse ball between chest and floor just inside shoulder. Clock rotations 10×.”,
+benefit:“Releases rounded shoulder posture. Directly improves bench press ROM and reduces impingement risk.”,
+tool:“lacrosse_ball”,
+difficulty:2,
+},
+{
+id:“fr_glutes”,
+name:“Glute / Piriformis Release”,
+target:“Glutes / piriformis”,
+duration:60,
+sets:“2×30 sec each side”,
+cue:“Seated on ball, cross one ankle over knee. Lean into the glute. Find tender spot, hold 30 sec.”,
+benefit:“Releases hip external rotators. Reduces sciatic nerve tension. Improves hip hinge mechanics.”,
+tool:“lacrosse_ball”,
+difficulty:2,
+},
+],
+stretching:[
+{
+id:“s_hip_flexor”,
+name:“Half-Kneeling Hip Flexor Stretch”,
+target:“Psoas / iliacus / rectus femoris”,
+duration:60,
+sets:“3×20 sec each side”,
+cue:“Back knee on floor, front foot flat. Posterior pelvic tilt (tuck tailbone). Drive hip forward. Don’t lean back — stay tall.”,
+benefit:“Addresses the most common tightness in athletes who sit and squat. Directly fixes anterior pelvic tilt.”,
+tool:null,
+difficulty:1,
+evidence:“Hip flexor tightness > 15° increases lumbar extension forces by up to 40% (JOSPT 2019).”,
+},
+{
+id:“s_90_90”,
+name:“90/90 Hip Rotation Stretch”,
+target:“Hip internal & external rotators”,
+duration:60,
+sets:“90 sec each side”,
+cue:“Sit with both legs at 90°. Lean over front shin with a tall spine. Internally rotate rear hip toward floor.”,
+benefit:“Best combined IR/ER stretch for athletes. Addresses the asymmetries that cause knee valgus under load.”,
+tool:“yoga_mat”,
+difficulty:2,
+},
+{
+id:“s_world_greatest”,
+name:“World’s Greatest Stretch”,
+target:“Full lower body + thoracic”,
+duration:60,
+sets:“5 reps each side”,
+cue:“Lunge forward, drop elbow to floor inside foot. Rotate elbow to ceiling, eyes follow. Heel down, hip low.”,
+benefit:“The single most efficient stretch in existence. Addresses hip, t-spine, hamstring, and ankle simultaneously.”,
+tool:null,
+difficulty:2,
+},
+{
+id:“s_pec_doorway”,
+name:“Doorway Pec Stretch”,
+target:“Pec major / minor / anterior capsule”,
+duration:45,
+sets:“3×15 sec, 3 angles”,
+cue:“Forearm on doorframe at 3 heights (90°, 120°, 150°). Step through until gentle pull across chest. No shoulder shrug.”,
+benefit:“Directly counters anterior chest tightness from pressing. Critical for shoulder health in lifters.”,
+tool:null,
+difficulty:1,
+},
+{
+id:“s_sleeper_stretch”,
+name:“Sleeper Stretch (Posterior Capsule)”,
+target:“Posterior glenohumeral capsule”,
+duration:45,
+sets:“3×20 sec each side”,
+cue:“Side-lying, shoulder at 90°. Use other hand to gently rotate forearm toward the floor. No pain — only tension.”,
+benefit:“Gold standard for posterior shoulder tightness. Improves internal rotation lost from bench pressing.”,
+tool:“yoga_mat”,
+difficulty:2,
+evidence:“Reduces GIRD (glenohumeral internal rotation deficit) — a primary predictor of shoulder injury (AJSM 2016).”,
+},
+{
+id:“s_couch_stretch”,
+name:“Couch Stretch”,
+target:“Rectus femoris / hip flexor complex”,
+duration:60,
+sets:“2×60 sec each side”,
+cue:“Back knee on floor near wall, shin up the wall. Front foot on floor. Squeeze glute on back leg hard. Stay tall.”,
+benefit:“The deepest hip flexor stretch available without equipment. Addresses the root of most anterior knee pain.”,
+tool:null,
+difficulty:3,
+},
+{
+id:“s_hamstring_strap”,
+name:“Supine Hamstring Stretch (Strap)”,
+target:“Hamstrings / posterior chain”,
+duration:45,
+sets:“3×30 sec each side”,
+cue:“Lie flat, strap around foot, raise leg to first point of tension. Flex foot (not point). Keep opposite leg flat.”,
+benefit:“Passive stretch achieves the longest hamstring length. 30 sec is the threshold for lasting length change.”,
+tool:“yoga_strap”,
+difficulty:1,
+},
+{
+id:“s_ankle_mob”,
+name:“Ankle Dorsiflexion Mobilization”,
+target:“Talocrural joint / soleus”,
+duration:45,
+sets:“2×10 reps each ankle”,
+cue:“Foot on box, knee drives over pinky toe without heel rising. Count 1 sec forward, return. Band around ankle helps.”,
+benefit:“Every 1° of dorsiflexion gained = measurably improved squat depth. Most undertrained mobility.”,
+tool:“resistance_band”,
+difficulty:1,
+},
+],
+yoga:[
+{
+id:“y_childs_pose”,
+name:“Child’s Pose (Balasana)”,
+target:“Spine / hips / ankles”,
+duration:60,
+sets:“Hold 60–120 sec”,
+cue:“Knees wide or together. Forehead to floor. Arms forward or alongside body. Breathe into lower back.”,
+benefit:“Decompresses lumbar spine. The most effective passive spinal traction available. Ideal post-deadlift.”,
+tool:“yoga_mat”,
+difficulty:1,
+},
+{
+id:“y_pigeon”,
+name:“Pigeon Pose (Eka Pada Rajakapotasana)”,
+target:“Hip external rotators / piriformis”,
+duration:90,
+sets:“90 sec each side”,
+cue:“Front shin parallel to mat. Square hips. Fold forward. Let hip melt — no forcing. Breathe into resistance.”,
+benefit:“The most effective passive stretch for hip external rotators. Reduces sciatic pain, glute tightness.”,
+tool:“yoga_mat”,
+difficulty:3,
+},
+{
+id:“y_downdog”,
+name:“Downward Facing Dog”,
+target:“Posterior chain / t-spine / calves”,
+duration:45,
+sets:“3×30 sec with pedaling”,
+cue:“Hands shoulder-width. Hips high. Alternate heel press to floor. Neck relaxed. Drive floor away with hands.”,
+benefit:“Full posterior chain decompression. Simultaneously addresses calf, hamstring, and thoracic stiffness.”,
+tool:“yoga_mat”,
+difficulty:1,
+},
+{
+id:“y_lizard”,
+name:“Lizard Pose (Utthan Pristhasana)”,
+target:“Hip flexors / adductors / hip rotators”,
+duration:60,
+sets:“60 sec each side”,
+cue:“Front foot outside hand. Back knee down or up. Elbow to floor for deeper version. Keep front knee over ankle.”,
+benefit:“More complete hip opening than standing lunge. Targets adductors often missed in standard hip flexor work.”,
+tool:“yoga_mat”,
+difficulty:2,
+},
+{
+id:“y_thread_needle”,
+name:“Thread the Needle (T-Spine Rotation)”,
+target:“Thoracic spine / posterior shoulder”,
+duration:45,
+sets:“10 rotations each side”,
+cue:“On hands and knees. Slide one arm under chest, shoulder to floor. Other arm reaches to ceiling. Let gravity work.”,
+benefit:“Restores thoracic rotation lost from bilateral pressing. Reduces the #1 cause of shoulder impingement.”,
+tool:“yoga_mat”,
+difficulty:1,
+},
+{
+id:“y_supine_twist”,
+name:“Supine Spinal Twist (Supta Matsyendrasana)”,
+target:“Lumbar / thoracic / piriformis”,
+duration:60,
+sets:“60 sec each side”,
+cue:“On back. Hug one knee to chest, guide across body. Opposite arm out. Look away from knee. Both shoulders flat.”,
+benefit:“Gentle lumbar decompression. Restores rotational ROM reduced by heavy bilateral lifting.”,
+tool:“yoga_mat”,
+difficulty:1,
+},
+{
+id:“y_legs_wall”,
+name:“Legs Up the Wall (Viparita Karani)”,
+target:“Venous drainage / nervous system”,
+duration:300,
+sets:“5 min hold”,
+cue:“Hips as close to wall as comfortable. Legs straight up. Arms out. Close eyes. Breathe diaphragmatically.”,
+benefit:“Activates parasympathetic nervous system. Reduces lower limb swelling from training. Lowers cortisol.”,
+tool:“yoga_mat”,
+difficulty:1,
+},
+],
+breathwork:[
+{
+id:“b_box”,
+name:“Box Breathing (4-4-4-4)”,
+target:“Parasympathetic activation”,
+duration:240,
+sets:“4 min / 16 cycles”,
+cue:“Inhale 4 counts. Hold 4. Exhale 4. Hold 4. Navy SEALs use this to lower heart rate in acute stress.”,
+benefit:“Activates vagal brake. Measurably reduces cortisol within 5 minutes. Used in PTSD recovery protocols.”,
+tool:null,
+difficulty:1,
+},
+{
+id:“b_physiological_sigh”,
+name:“Physiological Sigh”,
+target:“CO₂ balance / anxiety reduction”,
+duration:30,
+sets:“1–3 repetitions”,
+cue:“Double inhale through nose (short, then longer). One long exhale through mouth. Fastest known stress reducer.”,
+benefit:“Immediately deflates alveoli that collapse during stress breathing. Reduces anxiety within 30 seconds (Huberman/Stanford 2022).”,
+tool:null,
+difficulty:1,
+},
+{
+id:“b_478”,
+name:“4-7-8 Breathing”,
+target:“Sleep / recovery quality”,
+duration:180,
+sets:“4 cycles before sleep”,
+cue:“Inhale 4 sec. Hold 7 sec. Exhale 8 sec through mouth. The extended exhale is the key mechanism.”,
+benefit:“Activates parasympathetic NS. Best performed before sleep — accelerates sleep onset by extending exhale phase.”,
+tool:null,
+difficulty:2,
+},
+],
+cold_hot:[
+{
+id:“ct_cold_plunge”,
+name:“Cold Plunge Protocol”,
+target:“Systemic inflammation / CNS recovery”,
+duration:180,
+sets:“3 min at 50–59°F (10–15°C)”,
+cue:“Enter slowly. Breathe — don’t gasp. Aim for controlled exhale. Exit before shivering becomes uncontrollable.”,
+benefit:“Reduces systemic inflammation. Spikes dopamine 250%. Do NOT immediately post-hypertrophy — blunts adaptation.”,
+tool:“ice_bath”,
+difficulty:3,
+warning:“Avoid within 4h of strength training — suppresses mTOR and blunts hypertrophy signaling.”,
+},
+{
+id:“ct_contrast”,
+name:“Contrast Therapy (Hot/Cold)”,
+target:“Lymphatic pump / inflammation”,
+duration:600,
+sets:“3 cycles: 3 min hot → 1 min cold”,
+cue:“Hot tub/sauna at 100–104°F then cold at <60°F. Always end COLD for vasoconstriction.”,
+benefit:“The mechanical pump of hot/cold cycling flushes metabolic waste from muscle tissue. Better than either alone.”,
+tool:“ice_bath”,
+difficulty:2,
+},
+{
+id:“ct_ice_pack”,
+name:“Localized Ice Application”,
+target:“Acute inflammation / joint pain”,
+duration:1200,
+sets:“20 min on, 20 min off”,
+cue:“Wrap in thin cloth — never skin contact. 20 min max per cycle. Elevate limb if possible.”,
+benefit:“Reduces acute local inflammation and pain. Use for acute injuries or post-heavy training joint soreness.”,
+tool:“ice_pack”,
+difficulty:1,
+},
+],
+pt_protocols:[
+{
+id:“pt_shoulder_cuff”,
+name:“Rotator Cuff Strengthening Circuit”,
+target:“Infraspinatus / supraspinatus / subscapularis”,
+duration:480,
+sets:“3×15 each: ER, IR, scaption”,
+cue:“Light band — this is not strength work. External rotation: elbow at 90°, rotate forearm away from body. Scaption: 30° forward of frontal plane.”,
+benefit:“Prevents the most common gym injury. Every 10% deficit in rotator cuff strength = 3× shoulder injury risk.”,
+tool:“resistance_band”,
+difficulty:2,
+},
+{
+id:“pt_hip_cars”,
+name:“Hip CARs (Controlled Articular Rotations)”,
+target:“Hip joint capsule / ROM maintenance”,
+duration:120,
+sets:“5 slow circles each direction each hip”,
+cue:“Standing, stabilize non-working hip. Bring knee to 90°. Slowly rotate through maximum range — up, out, back, in. 10 sec per circle.”,
+benefit:“FRC protocol. Maintains hip joint health and maximum usable range of motion. Used by every pro sports team.”,
+tool:null,
+difficulty:2,
+},
+{
+id:“pt_thoracic_cars”,
+name:“Thoracic CARs”,
+target:“T-spine segmental mobility”,
+duration:120,
+sets:“5 circles each direction”,
+cue:“On hands and knees. Isolate thoracic — don’t compensate with lumbar. Reach elbow to ceiling, then sweep under body.”,
+benefit:“Most targeted T-spine mobilization available. Directly transfers to overhead press and front rack position.”,
+tool:null,
+difficulty:2,
+},
+{
+id:“pt_dead_bug”,
+name:“Dead Bug (Core Activation)”,
+target:“Transverse abdominis / core stability”,
+duration:180,
+sets:“3×8 each side”,
+cue:“Spine flat on floor — no gap. Opposite arm/leg extend SLOWLY to 1" above floor. Return. Do not let lumbar lift.”,
+benefit:“Activates deep core stabilizers that protect the spine under load. The #1 PT exercise for back pain prevention.”,
+tool:“yoga_mat”,
+difficulty:2,
+},
+{
+id:“pt_glute_bridge”,
+name:“Glute Bridge Activation”,
+target:“Gluteus maximus / hip extension”,
+duration:120,
+sets:“3×15 with 2 sec hold”,
+cue:“Feet hip-width, push through heels. Squeeze glutes at top — don’t hyperextend lumbar. Band above knees for abductor activation.”,
+benefit:“Fires posterior chain before lower body training or as recovery activation. Reduces anterior knee pain.”,
+tool:“resistance_band”,
+difficulty:1,
+},
+{
+id:“pt_scapular_wall_slide”,
+name:“Scapular Wall Slides”,
+target:“Lower trapezius / serratus anterior”,
+duration:120,
+sets:“3×10 slow reps”,
+cue:“Back and arms against wall. Slide arms up while maintaining contact. Elbows stay at 90° for the first rep until comfortable.”,
+benefit:“Trains the muscles responsible for scapular upward rotation — weakest in all pressing-dominant athletes.”,
+tool:null,
+difficulty:2,
+},
+],
+};
+
+/* ─── DAILY PLAN DATA ────────────────────────────────────────── */
+const TODAYS_READINESS = {score:42, hrv:42, sleepH:6.2, sorenessPrimary:“Quads / Glutes”, sorenessScore:7, lastSession:“Upper Body #1”};
+
+const READINESS_RECS = {
+high:   {label:“Active Recovery”,     color:D.green,  desc:“Low intensity movement to flush metabolites and maintain mobility.”},
+medium: {label:“Targeted Recovery”,   color:D.orange, desc:“Address primary soreness and restrict intensity.”},
+low:    {label:“Passive Recovery”,    color:D.red,    desc:“Prioritize rest, breathwork, and nervous system restoration.”},
+};
+
+function getReadinessLevel(score) {
+if(score>=70) return “high”;
+if(score>=45) return “medium”;
+return “low”;
+}
+
+/* ─── AI COACH ───────────────────────────────────────────────── */
+async function callRecoveryAI(messages, tools, profile) {
+const toolNames = tools.map(t=>ALL_TOOLS.find(a=>a.id===t)?.label||t).join(”, “);
+const system = `You are VOLT’s Recovery Coach — an elite physical therapist, strength & conditioning specialist, and recovery expert with 20+ years working with professional athletes.
+
+ATHLETE PROFILE:
+
+- Today’s readiness score: ${profile.readiness}/100
+- HRV: ${profile.hrv} ms
+- Sleep: ${profile.sleep}h
+- Primary soreness: ${profile.soreness} (${profile.sorenessScore}/10)
+- Last session: ${profile.lastSession}
+- Training goal: Hypertrophy
+- Available recovery tools: ${toolNames || “bodyweight only”}
+
+You are evidence-based, direct, and specific. You cite research when relevant. You know:
+
+- FRC / functional range conditioning
+- DNS (Dynamic Neuromuscular Stabilization)
+- PRI (Postural Restoration Institute) principles
+- Sports physical therapy protocols
+- Soft tissue science
+- Sleep and HRV optimization
+
+Never be vague. Always give specific exercises, durations, and coaching cues. If they ask about an injury or pain, always recommend seeing a professional in addition to your guidance.`;
+
+const res = await fetch(“https://api.anthropic.com/v1/messages”,{
+method:“POST”,
+headers:{“Content-Type”:“application/json”},
+body:JSON.stringify({
+model:“claude-sonnet-4-20250514”,
+max_tokens:1000,
+system,
+messages,
+}),
+});
+const data = await res.json();
+return data.content?.[0]?.text || “I had trouble responding. Please try again.”;
+}
+
+/* ─── TIMER COMPONENT ────────────────────────────────────────── */
+function ExerciseTimer({duration, onDone}) {
+const [remaining, setRemaining] = useState(duration);
+const [running,   setRunning]   = useState(false);
+
+useEffect(()=>{
+if(!running) return;
+if(remaining<=0){ onDone?.(); return; }
+const t=setTimeout(()=>setRemaining(r=>r-1),1000);
+return ()=>clearTimeout(t);
+},[running,remaining]);
+
+const pct=remaining/duration;
+const r=32, circ=2*Math.PI*r;
+const mm=String(Math.floor(remaining/60)).padStart(2,“0”);
+const ss=String(remaining%60).padStart(2,“0”);
+
+return (
+<div style={{display:“flex”,alignItems:“center”,gap:12}}>
+<div style={{position:“relative”,width:72,height:72,flexShrink:0}}>
+<svg width=“72” height=“72” viewBox=“0 0 72 72”
+style={{transform:“rotate(-90deg)”}}>
+<circle cx="36" cy="36" r={r} fill="none" stroke={D.border2} strokeWidth="4"/>
+<circle cx=“36” cy=“36” r={r} fill=“none” stroke={D.teal} strokeWidth=“4”
+strokeDasharray={`${pct*circ} ${circ*(1-pct)}`} strokeLinecap=“round”
+style={{filter:`drop-shadow(0 0 6px ${D.teal}80)`,transition:“stroke-dasharray .5s”}}/>
+</svg>
+<div style={{position:“absolute”,inset:0,display:“flex”,alignItems:“center”,
+justifyContent:“center”}}>
+<span style={{fontFamily:D.disp,fontSize:18,color:D.teal,lineHeight:1}}>
+{mm}:{ss}
+</span>
+</div>
+</div>
+<div style={{display:“flex”,gap:8}}>
+<button onClick={()=>setRunning(r=>!r)} style={{
+height:36,padding:“0 16px”,borderRadius:10,
+background:running?`${D.teal}18`:`${D.teal}14`,
+border:`1px solid ${D.teal}35`,cursor:“pointer”,
+fontFamily:D.disp,fontSize:14,letterSpacing:1,color:D.teal,
+}}>{running?“PAUSE”:“START”}</button>
+<button onClick={()=>{setRemaining(duration);setRunning(false);}} style={{
+height:36,padding:“0 12px”,borderRadius:10,
+background:”#1a1a1a”,border:“1px solid #2a2a2a”,cursor:“pointer”,
+fontSize:11,fontWeight:700,color:D.muted,
+}}>Reset</button>
+</div>
+</div>
+);
+}
+
+/* ─── EXERCISE CARD ──────────────────────────────────────────── */
+function ExerciseCard({ex, idx, defaultOpen=false}) {
+const [open,    setOpen]    = useState(defaultOpen);
+const [done,    setDone]    = useState(false);
+const [timing,  setTiming]  = useState(false);
+
+return (
+<div style={{
+background:done?`${D.green}06`:D.card,
+border:`1px solid ${done?D.green+"30":open?"#2a2a2a":D.border}`,
+borderRadius:16,marginBottom:8,overflow:“hidden”,
+transition:“border-color .2s,background .2s”,
+}}>
+{/* header */}
+<div onClick={()=>setOpen(o=>!o)} style={{
+padding:“13px 16px”,display:“flex”,alignItems:“center”,
+gap:12,cursor:“pointer”,
+}}>
+{/* number */}
+<div style={{
+width:28,height:28,borderRadius:8,flexShrink:0,
+background:done?`${D.green}20`:”#1a1a1a”,
+border:`1px solid ${done?D.green+"40":"#2a2a2a"}`,
+display:“flex”,alignItems:“center”,justifyContent:“center”,
+}}>
+{done
+? <svg width="13" height="13" viewBox="0 0 24 24" fill="none"
+stroke={D.green} strokeWidth="3" strokeLinecap="round">
+<polyline points="20 6 9 17 4 12"/>
+</svg>
+: <span style={{fontFamily:D.disp,fontSize:14,color:D.muted,lineHeight:1}}>{idx+1}</span>
+}
+</div>
+<div style={{flex:1}}>
+<div style={{fontSize:13,fontWeight:700,
+color:done?D.muted:D.white,
+textDecoration:done?“line-through”:“none”}}>{ex.name}</div>
+<div style={{fontSize:10,color:D.muted,marginTop:1}}>
+{ex.target} · {ex.sets}
+</div>
+</div>
+{/* duration badge */}
+<div style={{
+background:”#1a1a1a”,border:“1px solid #2a2a2a”,
+borderRadius:8,padding:“3px 8px”,flexShrink:0,
+}}>
+<span style={{fontFamily:D.disp,fontSize:13,color:D.muted}}>
+{ex.duration>=60?`${Math.round(ex.duration/60)}m`:`${ex.duration}s`}
+</span>
+</div>
+<svg width=“13” height=“13” viewBox=“0 0 24 24” fill=“none”
+stroke={D.muted} strokeWidth=“2.5” strokeLinecap=“round”
+style={{transform:open?“rotate(90deg)”:“none”,transition:“transform .2s”,flexShrink:0}}>
+<path d="M9 18l6-6-6-6"/>
+</svg>
+</div>
+
+```
+  {/* expanded */}
+  {open&&(
+    <div style={{borderTop:"1px solid #181818",padding:"14px 16px"}}
+      onClick={e=>e.stopPropagation()}>
+
+      {/* coaching cue */}
+      <div style={{
+        background:"#0d0f12",border:"1px solid #1e2530",
+        borderRadius:12,padding:"12px 14px",marginBottom:12,
+        borderLeft:`3px solid ${D.teal}`,
+      }}>
+        <div style={{fontSize:9,fontWeight:700,color:D.teal,
+          textTransform:"uppercase",letterSpacing:1.2,marginBottom:5}}>
+          Coaching Cue</div>
+        <div style={{fontSize:12,color:D.soft,lineHeight:1.7}}>{ex.cue}</div>
+      </div>
+
+      {/* benefit */}
+      <div style={{
+        background:"#0d120a",border:"1px solid #1e2a18",
+        borderRadius:12,padding:"10px 14px",marginBottom:12,
+      }}>
+        <div style={{fontSize:9,fontWeight:700,color:D.green,
+          textTransform:"uppercase",letterSpacing:1.2,marginBottom:4}}>Why</div>
+        <div style={{fontSize:12,color:D.soft,lineHeight:1.65}}>{ex.benefit}</div>
+      </div>
+
+      {/* evidence if present */}
+      {ex.evidence&&(
+        <div style={{
+          background:"#100c14",border:"1px solid #231930",
+          borderRadius:12,padding:"10px 14px",marginBottom:12,
+        }}>
+          <div style={{fontSize:9,fontWeight:700,color:D.purple,
+            textTransform:"uppercase",letterSpacing:1.2,marginBottom:4}}>Research</div>
+          <div style={{fontSize:11,color:D.soft,lineHeight:1.65,fontStyle:"italic"}}>
+            {ex.evidence}</div>
+        </div>
+      )}
+
+      {/* warning if present */}
+      {ex.warning&&(
+        <div style={{
+          background:"rgba(255,69,58,.06)",border:"1px solid rgba(255,69,58,.2)",
+          borderRadius:12,padding:"10px 14px",marginBottom:12,
+        }}>
+          <div style={{fontSize:9,fontWeight:700,color:D.red,
+            textTransform:"uppercase",letterSpacing:1.2,marginBottom:4}}>⚠ Warning</div>
+          <div style={{fontSize:11,color:D.soft,lineHeight:1.65}}>{ex.warning}</div>
+        </div>
+      )}
+
+      {/* difficulty dots */}
+      <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:14}}>
+        <span style={{fontSize:9,fontWeight:700,color:D.muted,
+          textTransform:"uppercase",letterSpacing:1}}>Difficulty</span>
+        <div style={{display:"flex",gap:4}}>
+          {[1,2,3].map(d=>(
+            <div key={d} style={{
+              width:8,height:8,borderRadius:"50%",
+              background:d<=ex.difficulty?D.teal:D.border2,
+              boxShadow:d<=ex.difficulty?`0 0 4px ${D.teal}80`:"none",
+            }}/>
+          ))}
+        </div>
+      </div>
+
+      {/* timer + complete */}
+      <div style={{display:"flex",justifyContent:"space-between",
+        alignItems:"center",flexWrap:"wrap",gap:10}}>
+        {timing
+          ? <ExerciseTimer duration={ex.duration} onDone={()=>{setDone(true);setTiming(false);}}/>
+          : <button onClick={()=>setTiming(true)} style={{
+              height:38,padding:"0 16px",borderRadius:10,
+              background:`${D.teal}12`,border:`1px solid ${D.teal}28`,cursor:"pointer",
+              display:"flex",alignItems:"center",gap:6,
+            }}>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none"
+                stroke={D.teal} strokeWidth="2" strokeLinecap="round">
+                <circle cx="12" cy="12" r="10"/>
+                <path d="M12 6v6l4 2"/>
+              </svg>
+              <span style={{fontSize:12,fontWeight:700,color:D.teal}}>Start Timer</span>
+            </button>
+        }
+        <button onClick={()=>setDone(d=>!d)} style={{
+          height:38,padding:"0 16px",borderRadius:10,
+          background:done?`${D.green}18`:`${D.green}10`,
+          border:`1px solid ${done?D.green+"40":D.green+"25"}`,cursor:"pointer",
+          fontFamily:D.disp,fontSize:14,letterSpacing:1,
+          color:done?D.green:D.soft,
+        }}>{done?"✓ DONE":"MARK DONE"}</button>
+      </div>
+    </div>
+  )}
+</div>
+```
+
+);
+}
+
+/* ─── TOOL SETUP SCREEN ──────────────────────────────────────── */
+function ToolSetup({selected, onSave}) {
+const [sel, setSel] = useState(selected||[]);
+const cats = […new Set(ALL_TOOLS.map(t=>t.cat))];
+const toggle = id => {
+if(id===“nothing”) { setSel([“nothing”]); return; }
+setSel(p=>{
+const without = p.filter(x=>x!==“nothing”);
+return without.includes(id) ? without.filter(x=>x!==id) : […without,id];
+});
+};
+
+return (
+<div style={{maxWidth:430,margin:“0 auto”,minHeight:“100vh”,
+background:D.bg,fontFamily:D.sans,color:D.white,paddingBottom:120}}>
+
+```
+  {/* hero */}
+  <div style={{position:"relative",overflow:"hidden"}}>
+    <div style={{position:"absolute",inset:0,background:`
+      radial-gradient(ellipse at 20% 0%,#001418,transparent 55%),
+      linear-gradient(170deg,#000e12,#090909)`}}/>
+    <svg style={{position:"absolute",inset:0,opacity:.05}} width="100%" height="100%" viewBox="0 0 430 200">
+      {Array.from({length:16}).map((_,i)=>(
+        <line key={i} x1={i*34-180} y1={0} x2={i*34+200} y2={200} stroke={D.teal} strokeWidth=".8"/>))}
+    </svg>
+    <div style={{position:"absolute",left:0,top:0,bottom:0,width:3,
+      background:`linear-gradient(180deg,transparent,${D.teal},transparent)`}}/>
+    <div style={{position:"relative",padding:"52px 20px 24px"}}>
+      <div style={{fontSize:10,fontWeight:700,color:"#383838",
+        letterSpacing:1.8,textTransform:"uppercase",marginBottom:3}}>One-time setup</div>
+      <div style={{fontFamily:D.disp,fontSize:48,color:D.white,letterSpacing:1.5,lineHeight:.88}}>WHAT TOOLS</div>
+      <div style={{fontFamily:D.disp,fontSize:48,color:D.teal, letterSpacing:1.5,lineHeight:.88,marginBottom:12}}>DO YOU HAVE?</div>
+      <div style={{fontSize:13,color:D.muted,lineHeight:1.6}}>
+        Your plan will only include exercises you can actually do. Select everything available to you.
+      </div>
+    </div>
+  </div>
+
+  <div style={{padding:"16px 20px 0"}}>
+    {cats.map(cat=>(
+      <div key={cat} style={{marginBottom:20}}>
+        <div style={{
+          display:"flex",alignItems:"center",gap:8,marginBottom:10,
+        }}>
+          <div style={{width:4,height:16,borderRadius:2,
+            background:CAT_COLORS[cat]||D.muted}}/>
+          <span style={{fontSize:9,fontWeight:700,color:CAT_COLORS[cat]||D.muted,
+            textTransform:"uppercase",letterSpacing:1.4}}>{cat}</span>
+        </div>
+        <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+          {ALL_TOOLS.filter(t=>t.cat===cat).map(tool=>{
+            const isSel=sel.includes(tool.id);
+            const c=CAT_COLORS[cat]||D.muted;
+            return (
+              <div key={tool.id} onClick={()=>toggle(tool.id)} style={{
+                background:isSel?`${c}14`:"#111",
+                border:`1.5px solid ${isSel?c+"50":"#222"}`,
+                borderRadius:14,padding:"10px 14px",cursor:"pointer",
+                display:"flex",alignItems:"center",gap:9,
+                transition:"all .15s",
+                boxShadow:isSel?`0 0 12px ${c}20`:"none",
+              }}>
+                <div style={{
+                  width:32,height:32,borderRadius:9,flexShrink:0,
+                  background:isSel?`${c}18`:"#1a1a1a",
+                  border:`1px solid ${isSel?c+"30":"#2a2a2a"}`,
+                  display:"flex",alignItems:"center",justifyContent:"center",
+                }}>
+                  {isSel
+                    ? <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+                        stroke={c} strokeWidth="2.5" strokeLinecap="round">
+                        <polyline points="20 6 9 17 4 12"/>
+                      </svg>
+                    : <Ico d={tool.icon} size={14} color="#555"/>
+                  }
+                </div>
+                <span style={{fontSize:12,fontWeight:600,
+                  color:isSel?c:D.soft,whiteSpace:"nowrap"}}>{tool.label}</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    ))}
+  </div>
+
+  {/* sticky CTA */}
+  <div style={{
+    position:"fixed",bottom:0,left:"50%",transform:"translateX(-50%)",
+    width:"100%",maxWidth:430,zIndex:50,
+    padding:"12px 20px 34px",
+    background:`linear-gradient(transparent,${D.bg} 40%)`,
+  }}>
+    {sel.length>0&&(
+      <div style={{textAlign:"center",marginBottom:8,
+        fontSize:11,color:D.teal,fontWeight:700}}>
+        {sel.includes("nothing")?"Bodyweight only selected":`${sel.length} tool${sel.length!==1?"s":""} selected`}
+      </div>
+    )}
+    <button onClick={()=>sel.length>0&&onSave(sel)} disabled={sel.length===0} style={{
+      width:"100%",height:54,borderRadius:16,
+      background:sel.length>0?D.teal:"#1a1a1a",
+      border:`1px solid ${sel.length>0?D.teal:"#2a2a2a"}`,
+      cursor:sel.length>0?"pointer":"not-allowed",
+      fontFamily:D.disp,fontSize:20,letterSpacing:2,
+      color:sel.length>0?D.bg:D.muted,
+      boxShadow:sel.length>0?`0 4px 24px ${D.teal}40`:"none",
+      transition:"all .2s",
+    }}>SAVE MY TOOLS →</button>
+  </div>
+</div>
+```
+
+);
+}
+
+/* ─── MAIN RECOVERY APP ──────────────────────────────────────── */
+export default function RecoveryPage() {
+const [userTools,    setUserTools]   = useState(null); // null = show setup
+const [tab,          setTab]         = useState(“today”);
+const [chatMsgs,     setChatMsgs]    = useState([
+{role:“assistant”, text:“I’m your VOLT Recovery Coach. I can see your readiness is 42 today — that’s low. Your quads and glutes are likely still loaded from yesterday.\n\nI’d recommend passive recovery today: foam rolling, breathwork, and easy mobility. Want me to walk you through the optimal sequence?”}
+]);
+const [chatInput,    setChatInput]   = useState(””);
+const [chatLoading,  setChatLoading] = useState(false);
+const [libCat,       setLibCat]      = useState(“foam_rolling”);
+const [openModal,    setOpenModal]   = useState(null); // exercise modal
+const [planComplete, setPlanComplete]= useState({});
+const chatEnd = useRef(null);
+
+useEffect(()=>{ chatEnd.current?.scrollIntoView({behavior:“smooth”}); },[chatMsgs]);
+
+const readinessLevel = getReadinessLevel(TODAYS_READINESS.score);
+const readinessRec   = READINESS_RECS[readinessLevel];
+
+// Generate today’s plan based on tools + readiness
+const todaysPlan = (() => {
+const tools = userTools || [];
+const hasFoam  = tools.includes(“foam_roller”);
+const hasBall  = tools.includes(“lacrosse_ball”) || tools.includes(“massage_ball”);
+const hasBand  = tools.includes(“resistance_band”);
+const hasMat   = tools.includes(“yoga_mat”) || tools.length===0;
+const hasIce   = tools.includes(“ice_bath”) || tools.includes(“ice_pack”);
+const isMat    = !tools.length || tools.includes(“nothing”);
+
+```
+const plan = [];
+
+// SMR section
+if(hasFoam) plan.push({section:"Soft Tissue Release", color:D.teal, exercises:[
+  MODALITIES.foam_rolling.find(e=>e.id==="fr_quads"),
+  MODALITIES.foam_rolling.find(e=>e.id==="fr_glutes"),
+  hasBall ? MODALITIES.foam_rolling.find(e=>e.id==="fr_pecs") : MODALITIES.foam_rolling.find(e=>e.id==="fr_lats"),
+  MODALITIES.foam_rolling.find(e=>e.id==="fr_thoracic"),
+].filter(Boolean)});
+
+// PT protocols
+plan.push({section:"PT Activation", color:D.purple, exercises:[
+  MODALITIES.pt_protocols.find(e=>e.id==="pt_hip_cars"),
+  MODALITIES.pt_protocols.find(e=>e.id==="pt_dead_bug"),
+  hasBand ? MODALITIES.pt_protocols.find(e=>e.id==="pt_glute_bridge") : MODALITIES.pt_protocols.find(e=>e.id==="pt_scapular_wall_slide"),
+].filter(Boolean)});
+
+// Mobility/stretching
+plan.push({section:"Targeted Stretching", color:D.blue, exercises:[
+  MODALITIES.stretching.find(e=>e.id==="s_hip_flexor"),
+  MODALITIES.stretching.find(e=>e.id==="s_world_greatest"),
+  MODALITIES.stretching.find(e=>e.id==="s_90_90"),
+  hasBand ? MODALITIES.stretching.find(e=>e.id==="s_ankle_mob") : MODALITIES.stretching.find(e=>e.id==="s_couch_stretch"),
+].filter(Boolean)});
+
+// Yoga cooldown
+plan.push({section:"Yoga Cooldown", color:D.purple, exercises:[
+  MODALITIES.yoga.find(e=>e.id==="y_childs_pose"),
+  MODALITIES.yoga.find(e=>e.id==="y_supine_twist"),
+  MODALITIES.yoga.find(e=>e.id==="y_legs_wall"),
+].filter(Boolean)});
+
+// Breathwork
+plan.push({section:"Breathwork", color:D.green, exercises:[
+  MODALITIES.breathwork.find(e=>e.id==="b_physiological_sigh"),
+  MODALITIES.breathwork.find(e=>e.id==="b_box"),
+].filter(Boolean)});
+
+// Thermal if available
+if(hasIce) plan.push({section:"Thermal Recovery", color:D.orange, exercises:[
+  MODALITIES.cold_hot.find(e=>e.id==(tools.includes("ice_bath")?"ct_cold_plunge":"ct_ice_pack")),
+].filter(Boolean)});
+
+return plan;
+```
+
+})();
+
+const totalExercises = todaysPlan.reduce((s,sec)=>s+sec.exercises.length,0);
+const totalTime = Math.round(todaysPlan.reduce((s,sec)=>
+s+sec.exercises.reduce((ss,e)=>ss+(e?.duration||0),0),0)/60);
+
+const sendChat = async () => {
+const text=chatInput.trim();
+if(!text||chatLoading) return;
+setChatInput(””);
+const newMsg={role:“user”,text};
+const updated=[…chatMsgs,newMsg];
+setChatMsgs(updated);
+setChatLoading(true);
+try {
+const apiMsgs=updated.map(m=>({role:m.role===“assistant”?“assistant”:“user”,content:m.text}));
+const reply=await callRecoveryAI(apiMsgs,userTools||[],{
+readiness:TODAYS_READINESS.score,
+hrv:TODAYS_READINESS.hrv,
+sleep:TODAYS_READINESS.sleepH,
+soreness:TODAYS_READINESS.sorenessPrimary,
+sorenessScore:TODAYS_READINESS.sorenessScore,
+lastSession:TODAYS_READINESS.lastSession,
+});
+setChatMsgs(p=>[…p,{role:“assistant”,text:reply}]);
+} catch(e) {
+setChatMsgs(p=>[…p,{role:“assistant”,text:“Connection issue. Please try again.”}]);
+}
+setChatLoading(false);
+};
+
+// Show tool setup on first visit
+if(!userTools) return <ToolSetup selected={[]} onSave={setUserTools}/>;
+
+const LIB_CATS = [
+{id:“foam_rolling”,  label:“SMR”,        color:D.teal},
+{id:“stretching”,    label:“Stretching”,  color:D.blue},
+{id:“yoga”,          label:“Yoga”,        color:D.purple},
+{id:“breathwork”,    label:“Breathwork”,  color:D.green},
+{id:“cold_hot”,      label:“Thermal”,     color:D.orange},
+{id:“pt_protocols”,  label:“PT / CAR”,    color:D.pink},
+];
+
+return (
+<>
+<style>{`@import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:wght@400;500;600;700&display=swap'); *{box-sizing:border-box;margin:0;padding:0;} body{background:#090909;} ::-webkit-scrollbar{display:none;} button{font-family:'DM Sans',sans-serif;cursor:pointer;border:none;} button:active{transform:scale(.97);} textarea{font-family:'DM Sans',sans-serif;outline:none;resize:none;} textarea::placeholder{color:#444;} @keyframes spin{to{transform:rotate(360deg);}} @keyframes fadeUp{from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:translateY(0);}} @keyframes blink{0%,100%{opacity:1;}50%{opacity:.2;}} .msg-in{animation:fadeUp .2s ease;} input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:0;height:0;}`}</style>
+
+```
+  <div style={{maxWidth:430,margin:"0 auto",minHeight:"100vh",
+    background:D.bg,fontFamily:D.sans,color:D.white,paddingBottom:90}}>
+
+    {/* ══ HERO ══════════════════════════════════════════════ */}
+    <div style={{position:"relative",overflow:"hidden"}}>
+      <div style={{position:"absolute",inset:0,background:`
+        radial-gradient(ellipse at 15% 0%,#001418,transparent 55%),
+        radial-gradient(ellipse at 88% 70%,#00100e,transparent 50%),
+        linear-gradient(170deg,#001012,#090909)`}}/>
+      <svg style={{position:"absolute",inset:0,opacity:.05}} width="100%" height="100%" viewBox="0 0 430 260">
+        {Array.from({length:16}).map((_,i)=>(
+          <line key={i} x1={i*34-180} y1={0} x2={i*34+200} y2={260} stroke={D.teal} strokeWidth=".8"/>))}
+      </svg>
+      <svg style={{position:"absolute",right:-15,top:20,opacity:.05}} width="200" height="200" viewBox="0 0 24 24">
+        <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78L12 21.23l8.84-8.84a5.5 5.5 0 0 0 0-7.78z"
+          fill="none" stroke={D.teal} strokeWidth="1.2"/>
+      </svg>
+      <div style={{position:"absolute",left:0,top:0,bottom:0,width:3,
+        background:`linear-gradient(180deg,transparent,${D.teal},transparent)`}}/>
+
+      <div style={{position:"relative",padding:"52px 20px 22px"}}>
+        <div style={{display:"flex",justifyContent:"space-between",
+          alignItems:"flex-start",marginBottom:18}}>
+          <div>
+            <div style={{fontSize:10,fontWeight:700,color:"#383838",
+              letterSpacing:1.8,textTransform:"uppercase",marginBottom:3}}>Mon, Apr 28</div>
+            <div style={{fontFamily:D.disp,fontSize:52,color:D.white,letterSpacing:1.5,lineHeight:.88}}>YOUR</div>
+            <div style={{fontFamily:D.disp,fontSize:52,color:D.teal,letterSpacing:1.5,lineHeight:.88}}>RECOVERY</div>
+          </div>
+          {/* readiness arc */}
+          <div style={{marginTop:4,display:"flex",flexDirection:"column",
+            alignItems:"center",gap:4}}>
+            <Arc pct={TODAYS_READINESS.score/100} color={readinessRec.color}
+              size={80} sw={6} label={String(TODAYS_READINESS.score)} sub="/ 100"/>
+            <div style={{
+              background:`${readinessRec.color}14`,border:`1px solid ${readinessRec.color}30`,
+              borderRadius:20,padding:"2px 10px",
+              fontSize:8,fontWeight:700,color:readinessRec.color,
+              textTransform:"uppercase",letterSpacing:.8,
+            }}>{readinessRec.label}</div>
+          </div>
+        </div>
+
+        {/* soreness indicators */}
+        <div style={{marginBottom:14}}>
+          <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+            {[
+              {l:"Quads",score:7,c:D.red},
+              {l:"Glutes",score:6,c:D.orange},
+              {l:"Upper Back",score:3,c:D.green},
+              {l:"Shoulders",score:2,c:D.green},
+            ].map(s=>(
+              <div key={s.l} style={{
+                display:"flex",alignItems:"center",gap:5,
+                background:"rgba(0,0,0,.4)",backdropFilter:"blur(6px)",
+                border:`1px solid ${s.c}22`,borderRadius:20,padding:"4px 10px",
+              }}>
+                <div style={{width:6,height:6,borderRadius:"50%",
+                  background:s.c,boxShadow:`0 0 5px ${s.c}80`}}/>
+                <span style={{fontSize:10,fontWeight:600,color:D.soft}}>{s.l}</span>
+                <span style={{fontFamily:D.disp,fontSize:12,color:s.c}}>{s.score}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* stat strip */}
+        <div style={{display:"flex",background:"rgba(0,0,0,.45)",
+          backdropFilter:"blur(8px)",border:"1px solid #262626",
+          borderRadius:14,overflow:"hidden"}}>
+          {[
+            {val:`${TODAYS_READINESS.hrv}ms`,  sub:"HRV",           color:readinessRec.color},
+            {val:`${TODAYS_READINESS.sleepH}h`,sub:"Sleep",         color:D.white},
+            {val:`${totalTime}m`,              sub:"Plan Duration",  color:D.teal},
+            {val:String(totalExercises),       sub:"Exercises",      color:D.white},
+          ].map((s,i)=>(
+            <div key={i} style={{flex:1,padding:"11px 4px",textAlign:"center",
+              borderRight:i<3?"1px solid #262626":"none"}}>
+              <div style={{fontFamily:D.disp,fontSize:19,color:s.color,lineHeight:1}}>{s.val}</div>
+              <div style={{fontSize:8,fontWeight:700,color:D.muted,
+                textTransform:"uppercase",letterSpacing:.6,marginTop:2}}>{s.sub}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+
+    {/* ══ TABS ══════════════════════════════════════════════ */}
+    <div style={{display:"flex",background:D.card,borderBottom:`1px solid ${D.border}`,
+      position:"sticky",top:0,zIndex:40}}>
+      {[
+        {id:"today",  l:"Today's Plan"},
+        {id:"coach",  l:"Coach"},
+        {id:"library",l:"Library"},
+      ].map(t=>(
+        <button key={t.id} onClick={()=>setTab(t.id)} style={{
+          flex:1,height:44,border:"none",
+          background:tab===t.id?D.teal:"transparent",
+          fontSize:11,fontWeight:700,
+          color:tab===t.id?D.bg:D.muted,
+          letterSpacing:.3,transition:"all .15s",
+        }}>{t.l}</button>
+      ))}
+    </div>
+
+    {/* ══ TODAY'S PLAN ══════════════════════════════════════ */}
+    {tab==="today"&&(
+      <div style={{padding:"20px 20px 0"}}>
+
+        {/* recommendation banner */}
+        <div style={{
+          background:`${readinessRec.color}08`,
+          border:`1px solid ${readinessRec.color}25`,
+          borderLeft:`3px solid ${readinessRec.color}`,
+          borderRadius:16,padding:"14px 16px",marginBottom:20,
+          position:"relative",overflow:"hidden",
+        }}>
+          <svg style={{position:"absolute",right:-10,top:-10,opacity:.05}}
+            width="100" height="100" viewBox="0 0 24 24">
+            <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" fill="none"
+              stroke={readinessRec.color} strokeWidth="1.2"/>
+          </svg>
+          <div style={{fontSize:9,fontWeight:700,color:readinessRec.color,
+            textTransform:"uppercase",letterSpacing:1.3,marginBottom:3}}>
+            Today's Recommendation</div>
+          <div style={{fontFamily:D.disp,fontSize:20,color:D.white,
+            letterSpacing:.5,marginBottom:4}}>{readinessRec.label.toUpperCase()}</div>
+          <div style={{fontSize:12,color:D.soft,lineHeight:1.65}}>
+            {readinessRec.desc}
+          </div>
+          <div style={{display:"flex",gap:8,marginTop:10}}>
+            <div style={{
+              background:"rgba(0,0,0,.3)",border:`1px solid ${D.border2}`,
+              borderRadius:10,padding:"5px 10px",
+            }}>
+              <span style={{fontSize:10,color:D.muted}}>Last session: </span>
+              <span style={{fontSize:10,fontWeight:700,color:D.off}}>
+                {TODAYS_READINESS.lastSession}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* tools reminder */}
+        <div style={{display:"flex",justifyContent:"space-between",
+          alignItems:"center",marginBottom:14}}>
+          <div style={{fontSize:9,fontWeight:700,color:D.muted,
+            textTransform:"uppercase",letterSpacing:1.2}}>
+            Using your tools
+          </div>
+          <button onClick={()=>setUserTools(null)} style={{
+            background:"none",border:"none",cursor:"pointer",
+            fontSize:10,fontWeight:700,color:D.teal,
+          }}>Edit tools</button>
+        </div>
+        <div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:20}}>
+          {(userTools||[]).map(tid=>{
+            const tool=ALL_TOOLS.find(t=>t.id===tid);
+            if(!tool) return null;
+            const c=CAT_COLORS[tool.cat]||D.muted;
+            return (
+              <div key={tid} style={{
+                background:`${c}0c`,border:`1px solid ${c}25`,
+                borderRadius:20,padding:"4px 10px",
+                fontSize:10,fontWeight:600,color:D.soft,
+              }}>{tool.label}</div>
+            );
+          })}
+        </div>
+
+        {/* plan sections */}
+        {todaysPlan.map((section,si)=>(
+          <div key={si} style={{marginBottom:22}}>
+            <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:10}}>
+              <div style={{width:4,height:18,borderRadius:2,
+                background:section.color,flexShrink:0}}/>
+              <div style={{fontFamily:D.disp,fontSize:18,letterSpacing:.5,color:D.white}}>
+                {section.section.toUpperCase()}</div>
+              <div style={{
+                background:`${section.color}12`,border:`1px solid ${section.color}25`,
+                borderRadius:20,padding:"2px 8px",
+                fontSize:8,fontWeight:700,color:section.color,letterSpacing:.8,
+              }}>{section.exercises.length} exercises</div>
+            </div>
+            {section.exercises.map((ex,ei)=>(
+              ex ? <ExerciseCard key={ex.id} ex={ex} idx={ei}/> : null
+            ))}
+          </div>
+        ))}
+
+        {/* coach CTA */}
+        <div style={{
+          background:`${D.teal}08`,border:`1px solid ${D.teal}20`,
+          borderRadius:18,padding:"16px",marginBottom:24,
+          display:"flex",gap:14,alignItems:"center",
+        }}>
+          <div style={{
+            width:42,height:42,borderRadius:12,flexShrink:0,
+            background:`${D.teal}14`,border:`1px solid ${D.teal}28`,
+            display:"flex",alignItems:"center",justifyContent:"center",
+          }}>
+            <Ico d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"
+              size={18} color={D.teal}/>
+          </div>
+          <div style={{flex:1}}>
+            <div style={{fontSize:13,fontWeight:700,color:D.white,marginBottom:2}}>
+              Questions? Ask your coach.</div>
+            <div style={{fontSize:11,color:D.muted}}>
+              "My knee feels off" · "Add yoga flow" · "What about my shoulder?"
+            </div>
+          </div>
+          <button onClick={()=>setTab("coach")} style={{
+            background:D.teal,border:"none",borderRadius:11,
+            padding:"8px 14px",cursor:"pointer",flexShrink:0,
+            fontFamily:D.disp,fontSize:13,letterSpacing:1,color:D.bg,
+          }}>ASK →</button>
+        </div>
+      </div>
+    )}
+
+    {/* ══ COACH CHAT ════════════════════════════════════════ */}
+    {tab==="coach"&&(
+      <div style={{display:"flex",flexDirection:"column",height:"calc(100vh - 132px)"}}>
+        {/* coach header */}
+        <div style={{padding:"10px 16px",borderBottom:`1px solid ${D.border}`,
+          background:D.card,flexShrink:0,
+          display:"flex",alignItems:"center",gap:10}}>
+          <div style={{
+            width:34,height:34,borderRadius:10,
+            background:`${D.teal}14`,border:`1px solid ${D.teal}25`,
+            display:"flex",alignItems:"center",justifyContent:"center",
+          }}>
+            <Ico d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"
+              size={15} color={D.teal}/>
+          </div>
+          <div>
+            <div style={{fontSize:12,fontWeight:700,color:D.white}}>VOLT Recovery Coach</div>
+            <div style={{fontSize:10,color:D.teal}}>● PT · S&C · Recovery Specialist</div>
+          </div>
+        </div>
+
+        {/* quick prompts */}
+        <div style={{display:"flex",gap:7,padding:"10px 16px",
+          overflowX:"auto",borderBottom:`1px solid ${D.border}`,flexShrink:0}}>
+          {[
+            "My knee aches after squats",
+            "Best yoga flow post-legs",
+            "Add a hip mobility sequence",
+            "Shoulder impingement help",
+            "How long should I foam roll?",
+            "Optimize my sleep for recovery",
+          ].map(q=>(
+            <button key={q} onClick={()=>setChatInput(q)} style={{
+              flexShrink:0,background:"#151515",border:"1px solid #252525",
+              borderRadius:20,padding:"6px 12px",cursor:"pointer",
+              fontSize:11,fontWeight:600,color:D.soft,whiteSpace:"nowrap",
+            }}>{q}</button>
+          ))}
+        </div>
+
+        {/* messages */}
+        <div style={{flex:1,overflowY:"auto",padding:"16px"}}>
+          {chatMsgs.map((msg,i)=>(
+            <div key={i} className="msg-in" style={{
+              display:"flex",justifyContent:msg.role==="user"?"flex-end":"flex-start",
+              marginBottom:12,gap:8,alignItems:"flex-end",
+            }}>
+              {msg.role==="assistant"&&(
+                <div style={{
+                  width:28,height:28,borderRadius:8,flexShrink:0,
+                  background:`${D.teal}14`,border:`1px solid ${D.teal}25`,
+                  display:"flex",alignItems:"center",justifyContent:"center",
+                }}>
+                  <Ico d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"
+                    size={12} color={D.teal}/>
+                </div>
+              )}
+              <div style={{
+                maxWidth:"80%",
+                background:msg.role==="user"?D.teal:D.card2,
+                borderRadius:msg.role==="user"?"16px 16px 4px 16px":"16px 16px 16px 4px",
+                padding:"10px 14px",
+                border:msg.role==="user"?"none":"1px solid #242424",
+              }}>
+                <div style={{
+                  fontSize:13,lineHeight:1.7,
+                  color:msg.role==="user"?D.bg:D.off,
+                  whiteSpace:"pre-wrap",
+                }}>{msg.text}</div>
+              </div>
+            </div>
+          ))}
+          {chatLoading&&(
+            <div style={{display:"flex",alignItems:"flex-end",gap:8,marginBottom:12}}>
+              <div style={{width:28,height:28,borderRadius:8,
+                background:`${D.teal}14`,border:`1px solid ${D.teal}25`,
+                display:"flex",alignItems:"center",justifyContent:"center"}}>
+                <Ico d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"
+                  size={12} color={D.teal}/>
+              </div>
+              <div style={{background:D.card2,border:"1px solid #242424",
+                borderRadius:"16px 16px 16px 4px",padding:"12px 16px",
+                display:"flex",gap:5,alignItems:"center"}}>
+                {[0,1,2].map(i=>(
+                  <div key={i} style={{width:6,height:6,borderRadius:"50%",
+                    background:D.teal,animation:`blink 1.2s ease ${i*.2}s infinite`}}/>
+                ))}
+              </div>
+            </div>
+          )}
+          <div ref={chatEnd}/>
+        </div>
+
+        {/* input */}
+        <div style={{padding:"10px 16px 16px",borderTop:`1px solid ${D.border}`,
+          background:D.bg,flexShrink:0,display:"flex",gap:8,alignItems:"flex-end"}}>
+          <div style={{flex:1,background:D.card,border:"1px solid #262626",
+            borderRadius:16,padding:"10px 14px"}}>
+            <textarea value={chatInput} onChange={e=>setChatInput(e.target.value)}
+              onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendChat();}}}
+              placeholder="Ask your recovery coach anything…" rows={1}
+              style={{width:"100%",background:"none",border:"none",
+                fontSize:13,color:D.white,lineHeight:1.5,maxHeight:80,overflowY:"auto"}}/>
+          </div>
+          <button onClick={sendChat} disabled={!chatInput.trim()||chatLoading} style={{
+            width:44,height:44,borderRadius:13,flexShrink:0,
+            background:chatInput.trim()&&!chatLoading?D.teal:D.card2,
+            border:`1px solid ${chatInput.trim()&&!chatLoading?D.teal:"#2a2a2a"}`,
+            display:"flex",alignItems:"center",justifyContent:"center",
+            cursor:chatInput.trim()&&!chatLoading?"pointer":"default",
+            transition:"all .15s",
+          }}>
+            {chatLoading
+              ? <div style={{width:14,height:14,border:`2px solid ${D.teal}`,
+                  borderTopColor:"transparent",borderRadius:"50%",
+                  animation:"spin 0.6s linear infinite"}}/>
+              : <Ico d="M22 2L11 13 M22 2L15 22l-4-9-9-4 20-7z"
+                  size={16} color={chatInput.trim()?D.bg:D.muted} sw={2.5}/>
+            }
+          </button>
+        </div>
+      </div>
+    )}
+
+    {/* ══ LIBRARY ═══════════════════════════════════════════ */}
+    {tab==="library"&&(
+      <div style={{padding:"20px 20px 0"}}>
+        <div style={{fontFamily:D.disp,fontSize:22,letterSpacing:1,marginBottom:6}}>
+          MODALITY LIBRARY
+        </div>
+        <div style={{fontSize:12,color:D.muted,marginBottom:14}}>
+          Expert-curated recovery protocols · tap any exercise for full coaching cues
+        </div>
+
+        {/* category filter */}
+        <div style={{display:"flex",gap:6,overflowX:"auto",marginBottom:16,paddingBottom:2}}>
+          {LIB_CATS.map(cat=>(
+            <button key={cat.id} onClick={()=>setLibCat(cat.id)} style={{
+              flexShrink:0,padding:"7px 14px",borderRadius:20,
+              background:libCat===cat.id?cat.color:`#111`,
+              border:`1px solid ${libCat===cat.id?cat.color:"#222"}`,
+              fontSize:11,fontWeight:700,
+              color:libCat===cat.id?D.bg:D.soft,transition:"all .15s",
+              boxShadow:libCat===cat.id?`0 0 12px ${cat.color}30`:"none",
+            }}>{cat.label}</button>
+          ))}
+        </div>
+
+        {/* exercises */}
+        <div style={{marginBottom:24}}>
+          {(MODALITIES[libCat]||[]).map((ex,i)=>(
+            <ExerciseCard key={ex.id} ex={ex} idx={i}/>
+          ))}
+        </div>
+      </div>
+    )}
+
+    {/* ── BOTTOM NAV ── */}
+    <div style={{display:"flex",borderTop:`1px solid ${D.border}`,
+      padding:"10px 0 26px",background:D.bg,
+      position:"fixed",bottom:0,left:"50%",transform:"translateX(-50%)",
+      width:"100%",maxWidth:430,zIndex:50}}>
+      {[
+        {l:"Home",     a:false,d:"M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M9 22V12h6v10"},
+        {l:"Exercises",a:false,d:"M6 4v4M6 14v4M4 8h4M4 14h4M18 4v4M18 14v4M16 8h4M16 14h4M10 12h4"},
+        {l:"Recovery", a:true, d:"M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78L12 21.23l8.84-8.84a5.5 5.5 0 0 0 0-7.78z"},
+        {l:"Progress", a:false,d:"M22 12h-4l-3 9L9 3l-3 9H2"},
+        {l:"Profile",  a:false,d:"M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"},
+      ].map(t=>(
+        <div key={t.l} style={{flex:1,display:"flex",flexDirection:"column",
+          alignItems:"center",gap:4,cursor:"pointer"}}>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none"
+            stroke={t.a?D.teal:D.muted} strokeWidth={t.a?2:1.6}
+            strokeLinecap="round" strokeLinejoin="round"><path d={t.d}/></svg>
+          <span style={{fontSize:10,fontWeight:700,
+            color:t.a?D.teal:D.muted,textTransform:"uppercase",letterSpacing:.8}}>{t.l}</span>
+        </div>
+      ))}
+    </div>
+  </div>
+</>
+```
+
+);
+}
