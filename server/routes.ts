@@ -7973,6 +7973,10 @@ Use evidence-based exercise selection. Include compound movements first, then is
       })).min(1).max(40).optional(),
       requestPlan: z.boolean().optional(),
       requestShopping: z.boolean().optional(),
+      // When true, generate a reply but DO NOT persist either turn into the
+      // dietitian transcript. Used by the Meal Plan Wizard so internal
+      // generation prompts don't pollute Dietitian Chat history.
+      silent: z.boolean().optional(),
     }).refine(d => !!d.content || !!d.messages, "content or messages required");
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
@@ -7991,6 +7995,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
     }
     const requestPlan = !!parsed.data.requestPlan;
     const requestShopping = !!parsed.data.requestShopping;
+    const silent = !!parsed.data.silent;
 
     try {
       const profile = await storage.getUserProfile(userId);
@@ -8064,10 +8069,14 @@ EXPLICIT PLAN REQUEST: The athlete is asking for a meal plan. You MUST emit a co
 EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You MUST emit it inside a single \`\`\`shoppinglist\`\`\` JSON fence with categories Produce, Protein, Grains, Other (each an array of {name, qty}). Aggregate quantities sensibly across the week.` : ""}`;
 
       // Persist user turn first so it shows up even on AI failure.
-      await storage.appendDietitianMessage({
-        userId, role: "user", content: userTurn,
-        hasPlan: false, hasShop: false,
-      });
+      // Wizard generation passes `silent: true` to skip persistence so its
+      // internal prompts never leak into Dietitian Chat history.
+      if (!silent) {
+        await storage.appendDietitianMessage({
+          userId, role: "user", content: userTurn,
+          hasPlan: false, hasShop: false,
+        });
+      }
 
       // Build the API replay. Prefer the client-supplied transcript when
       // present (lets the UI hold the source of truth); fall back to the
@@ -8100,8 +8109,9 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       // re-parse the plan/shop JSON on every transcript reload — that
       // keeps the in-message approval cards alive across hard refreshes
       // (otherwise hasPlan/hasShop flags would be set on a row whose
-      // structured payload is no longer recoverable).
-      const saved = await storage.appendDietitianMessage({
+      // structured payload is no longer recoverable). Wizard ("silent")
+      // requests skip persistence entirely.
+      const saved = silent ? null : await storage.appendDietitianMessage({
         userId, role: "assistant", content: raw,
         hasPlan: !!planJson, hasShop: !!shopJson,
         proposedPlan: planJson ?? null,
@@ -8109,8 +8119,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       });
 
       res.json({
-        // Strip fences for display; the DB row keeps them.
-        message: { ...saved, content: cleanReply },
+        message: saved ? { ...saved, content: cleanReply } : null,
         proposedPlan: planJson,
         proposedShop: shopJson,
       });

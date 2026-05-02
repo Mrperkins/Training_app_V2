@@ -1980,6 +1980,7 @@ function MealPlanWizard({
         const res = await apiRequest("POST", "/api/nutrition/dietitian/message", {
           content: prompt,
           requestPlan: true,
+          silent: true,
         });
         const data = await res.json() as ChatSendResponse;
         clearInterval(interval);
