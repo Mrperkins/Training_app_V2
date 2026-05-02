@@ -201,12 +201,17 @@ const PREF_OPTIONS = ["High protein", "Low carb", "Gluten free", "Dairy free", "
 const RESTR_OPTIONS = ["Nuts", "Shellfish", "Eggs", "Soy", "Lactose"];
 const PLAN_DAYS_LABELS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const DEFAULT_MEAL_TEMPLATES = ["Breakfast", "Lunch", "Dinner", "Snacks"];
-const QUICK_PROMPTS = [
-  "What should I eat for dinner?",
-  "Build me a 7-day meal plan",
-  "Am I hitting my protein?",
-  "Suggest a pre-workout meal",
-  "Make a shopping list",
+// Quick-prompt chips that fire the chat immediately. `requestPlan` /
+// `requestShopping` are passed to the server so it injects the
+// hard-directive 7-day-plan / shopping-list fence requirement into the
+// system prompt — turning these from prefill suggestions into a
+// deterministic product flow.
+const QUICK_PROMPTS: Array<{ label: string; requestPlan?: boolean; requestShopping?: boolean }> = [
+  { label: "What should I eat for dinner?" },
+  { label: "Build me a 7-day meal plan", requestPlan: true },
+  { label: "Am I hitting my protein?" },
+  { label: "Suggest a pre-workout meal" },
+  { label: "Make a shopping list", requestShopping: true },
 ];
 
 const SWAP_DB: Record<string, string[]> = {
@@ -677,8 +682,8 @@ function DietitianTab({
   }, [messages]);
 
   const sendMutation = useMutation({
-    mutationFn: async (content: string) => {
-      const res = await apiRequest("POST", "/api/nutrition/dietitian/message", { content });
+    mutationFn: async (payload: { content: string; requestPlan?: boolean; requestShopping?: boolean }) => {
+      const res = await apiRequest("POST", "/api/nutrition/dietitian/message", payload);
       return await res.json() as ChatSendResponse;
     },
     onSuccess: (data) => {
@@ -722,11 +727,11 @@ function DietitianTab({
     onError: () => toast({ title: "Failed to save preferences", variant: "destructive" }),
   });
 
-  const handleSend = (text?: string) => {
+  const handleSend = (text?: string, opts?: { requestPlan?: boolean; requestShopping?: boolean }) => {
     const t = (text ?? chatInput).trim();
     if (!t || sendMutation.isPending) return;
     setChatInput("");
-    sendMutation.mutate(t);
+    sendMutation.mutate({ content: t, ...(opts ?? {}) });
   };
 
   const togglePref = (p: string) => setDraftPrefs(s => s.includes(p) ? s.filter(x => x !== p) : [...s, p]);
@@ -821,16 +826,20 @@ function DietitianTab({
         </div>
       )}
 
-      {/* Quick prompts */}
+      {/* Quick prompts — submit immediately so the chips drive an
+          end-to-end product flow (and pass requestPlan/requestShopping
+          when applicable so the server emits a deterministic 7-day plan
+          or full shopping list). */}
       <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
         {QUICK_PROMPTS.map(q => (
           <button
-            key={q}
-            onClick={() => setChatInput(q)}
-            className="flex-shrink-0 whitespace-nowrap rounded-full border bg-card px-3 py-1.5 text-[11px] font-medium text-muted-foreground hover-elevate"
-            data-testid={`button-quick-prompt-${q.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 30)}`}
+            key={q.label}
+            onClick={() => handleSend(q.label, { requestPlan: q.requestPlan, requestShopping: q.requestShopping })}
+            disabled={sendMutation.isPending}
+            className="flex-shrink-0 whitespace-nowrap rounded-full border bg-card px-3 py-1.5 text-[11px] font-medium text-muted-foreground hover-elevate disabled:cursor-not-allowed disabled:opacity-50"
+            data-testid={`button-quick-prompt-${q.label.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 30)}`}
           >
-            {q}
+            {q.label}
           </button>
         ))}
       </div>
@@ -2219,6 +2228,9 @@ export default function NutritionPage() {
                 {Object.entries(grouped).map(([meal, items]) => {
                   const open = openMealId === meal;
                   const mealCals = items.reduce((s, l) => s + l.calories, 0);
+                  const mealP = Math.round(items.reduce((s, l) => s + (l.proteinG ?? 0), 0));
+                  const mealC = Math.round(items.reduce((s, l) => s + (l.carbsG ?? 0), 0));
+                  const mealF = Math.round(items.reduce((s, l) => s + (l.fatG ?? 0), 0));
                   const isEmpty = items.length === 0;
                   return (
                     <div key={meal} className={`overflow-hidden rounded-xl border ${isEmpty ? "border-dashed bg-muted/20" : "bg-card"}`} data-testid={`card-meal-group-${meal.toLowerCase()}`}>
@@ -2233,7 +2245,13 @@ export default function NutritionPage() {
                         <div className="text-left">
                           <div className={`text-sm font-bold ${isEmpty ? "text-muted-foreground" : ""}`}>{meal}</div>
                           <div className="text-[11px] text-muted-foreground">
-                            {isEmpty ? "Tap to log this meal" : `${items.length} item${items.length === 1 ? "" : "s"}`}
+                            {isEmpty
+                              ? "Tap to log this meal"
+                              : (
+                                <span data-testid={`text-meal-totals-${meal.toLowerCase()}`}>
+                                  {items.length} item{items.length === 1 ? "" : "s"} · {mealP}p / {mealC}c / {mealF}f
+                                </span>
+                              )}
                           </div>
                         </div>
                         <div className="flex items-center gap-3">
@@ -2244,7 +2262,7 @@ export default function NutritionPage() {
                           ) : (
                             <>
                               <div className="text-right">
-                                <div className="font-bebas text-lg leading-none">{mealCals}</div>
+                                <div className="font-bebas text-lg leading-none" data-testid={`text-meal-cals-${meal.toLowerCase()}`}>{mealCals}</div>
                                 <div className="text-[9px] text-muted-foreground">kcal</div>
                               </div>
                               <ChevronRight className={`h-4 w-4 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`} />

@@ -1456,16 +1456,26 @@ export class DatabaseStorage implements IStorage {
   }
 
   async upsertMealPlan(userId: string, days: PlanDay[], source: string = "manual"): Promise<MealPlan> {
+    // Stamp the Monday-of-week the saved plan covers so the row is
+    // unambiguously week-keyed (the unique constraint is still on userId
+    // for now — see schema comment — but the column is already in place
+    // for future week-history work).
+    const now = new Date();
+    const dow = now.getDay(); // 0 Sun .. 6 Sat
+    const offsetToMon = (dow + 6) % 7;
+    const mon = new Date(now);
+    mon.setDate(now.getDate() - offsetToMon);
+    const weekStart = mon.toISOString().slice(0, 10);
     const existing = await this.getMealPlan(userId);
     if (existing) {
       const [updated] = await db.update(mealPlans)
-        .set({ days, source, updatedAt: new Date() })
+        .set({ days, source, weekStart, updatedAt: new Date() })
         .where(eq(mealPlans.userId, userId))
         .returning();
       return updated;
     }
     const [created] = await db.insert(mealPlans)
-      .values({ userId, days, source })
+      .values({ userId, days, source, weekStart })
       .returning();
     return created;
   }

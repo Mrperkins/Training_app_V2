@@ -1398,6 +1398,11 @@ export async function registerRoutes(
         updated_at timestamp DEFAULT now()
       )
     `);
+    // Idempotent column-add for week-keying. Storage layer writes the
+    // current Monday on every upsert so existing rows backfill on next save.
+    await db.execute(sql`
+      ALTER TABLE meal_plans ADD COLUMN IF NOT EXISTS week_start text
+    `);
     await db.execute(sql`
       CREATE TABLE IF NOT EXISTS shopping_lists (
         id serial PRIMARY KEY,
@@ -7891,6 +7896,41 @@ Use evidence-based exercise selection. Include compound movements first, then is
       .trim();
   }
 
+  // Enforces the Dietitian meal-plan contract: returns a plan object whose
+  // `days` array is exactly 7 entries in Mon..Sun order. Missing days get
+  // empty Breakfast/Lunch/Dinner/Snacks slots; out-of-order entries are
+  // re-sorted; extra/unknown day names are dropped. Idempotent — running
+  // it twice produces the same result.
+  function normalizePlanTo7Days(planRaw: unknown): unknown {
+    const ORDER = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+    const EMPTY_MEALS = () => [
+      { name: "Breakfast", items: [] },
+      { name: "Lunch", items: [] },
+      { name: "Dinner", items: [] },
+      { name: "Snacks", items: [] },
+    ];
+    if (!planRaw || typeof planRaw !== "object") return planRaw;
+    const plan = planRaw as Record<string, unknown>;
+    const rawDays = Array.isArray(plan.days) ? plan.days : [];
+    const byName = new Map<string, Record<string, unknown>>();
+    for (const d of rawDays) {
+      if (d && typeof d === "object") {
+        const dd = d as Record<string, unknown>;
+        const name = typeof dd.day === "string" ? dd.day : "";
+        if (ORDER.includes(name) && !byName.has(name)) byName.set(name, dd);
+      }
+    }
+    const days = ORDER.map(name => {
+      const found = byName.get(name);
+      if (!found) return { day: name, meals: EMPTY_MEALS() };
+      const meals = Array.isArray(found.meals) && (found.meals as unknown[]).length > 0
+        ? found.meals
+        : EMPTY_MEALS();
+      return { ...found, day: name, meals };
+    });
+    return { ...plan, days };
+  }
+
   // GET full transcript (oldest → newest). Each assistant row is enriched
   // with the parsed `proposedPlan` / `proposedShop` extracted from the
   // stored raw content so the inline approval cards survive hard refresh.
@@ -7900,8 +7940,9 @@ Use evidence-based exercise selection. Include compound movements first, then is
     const rows = await storage.getDietitianMessages(userId);
     const messages = rows.map(m => {
       if (m.role !== "assistant") return { ...m, proposedPlan: null, proposedShop: null };
-      const proposedPlan = extractFenced(m.content, "mealplan");
+      const proposedPlanRaw = extractFenced(m.content, "mealplan");
       const proposedShop = extractFenced(m.content, "shoppinglist");
+      const proposedPlan = proposedPlanRaw ? normalizePlanTo7Days(proposedPlanRaw) : null;
       return { ...m, content: stripFences(m.content) || m.content, proposedPlan, proposedShop };
     });
     res.json({ messages });
@@ -7915,15 +7956,42 @@ Use evidence-based exercise selection. Include compound movements first, then is
   });
 
   // POST — append a user message, call Claude, persist + return assistant reply.
-  // Server parses ```mealplan``` and ```shoppinglist``` fences; on user
-  // approval (separate endpoints) we promote them to the meal_plans /
-  // shopping_lists tables. Plan/shop JSON also rides back on the response
-  // so the client can render the inline approval card without reparsing.
+  // Accepts either the legacy `{ content }` shape or the explicit-flow
+  // shape `{ messages?, content?, requestPlan?, requestShopping? }`.
+  // When `requestPlan` is true the system prompt is amended with a hard
+  // directive to emit a 7-day mealplan fence; when `requestShopping` is
+  // true it's amended to emit a shoppinglist fence. The server parses and
+  // normalizes the resulting JSON (7-day Monday-Sunday padding for plans)
+  // before returning it on `proposedPlan` / `proposedShop` so the
+  // approval cards always operate on a complete contract.
   app.post("/api/nutrition/dietitian/message", isAuthenticated, async (req, res) => {
     const userId = getUserId(req);
-    const schema = z.object({ content: z.string().min(1).max(4000) });
+    const schema = z.object({
+      content: z.string().min(1).max(4000).optional(),
+      messages: z.array(z.object({
+        role: z.enum(["user", "assistant"]),
+        content: z.string().min(1).max(4000),
+      })).min(1).max(40).optional(),
+      requestPlan: z.boolean().optional(),
+      requestShopping: z.boolean().optional(),
+    }).refine(d => !!d.content || !!d.messages, "content or messages required");
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    // The latest user turn we'll persist (and replay-build off of) — last
+    // message in `messages` if provided, else `content`. Validates that
+    // the trailing message is from the user when in messages-mode.
+    let userTurn: string;
+    if (parsed.data.messages) {
+      const last = parsed.data.messages[parsed.data.messages.length - 1];
+      if (last.role !== "user") {
+        return res.status(400).json({ message: "messages must end with a user turn" });
+      }
+      userTurn = last.content;
+    } else {
+      userTurn = parsed.data.content!;
+    }
+    const requestPlan = !!parsed.data.requestPlan;
+    const requestShopping = !!parsed.data.requestShopping;
 
     try {
       const profile = await storage.getUserProfile(userId);
@@ -7990,20 +8058,32 @@ When asked for a shopping list, output JSON in a code block:
 { "categories": { "Produce": [ { "name": "Bananas", "qty": "6" } ], "Protein": [], "Grains": [], "Other": [] } }
 \`\`\`
 
-Be conversational but precise. Max 3 sentences for casual replies. For plans and lists, be comprehensive.`;
+Be conversational but precise. Max 3 sentences for casual replies. For plans and lists, be comprehensive.${requestPlan ? `
+
+EXPLICIT PLAN REQUEST: The athlete is asking for a meal plan. You MUST emit a complete 7-day plan inside a single \`\`\`mealplan\`\`\` JSON fence. The "days" array MUST contain exactly 7 entries with day names "Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday" in that order. Each day MUST include Breakfast, Lunch, Dinner and Snacks. Every day's macros must sum to roughly today's pathway-adjusted calorie target.` : ""}${requestShopping ? `
+
+EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You MUST emit it inside a single \`\`\`shoppinglist\`\`\` JSON fence with categories Produce, Protein, Grains, Other (each an array of {name, qty}). Aggregate quantities sensibly across the week.` : ""}`;
 
       // Persist user turn first so it shows up even on AI failure.
       await storage.appendDietitianMessage({
-        userId, role: "user", content: parsed.data.content,
+        userId, role: "user", content: userTurn,
         hasPlan: false, hasShop: false,
       });
 
-      // Replay last ~20 turns for context.
-      const history = await storage.getDietitianMessages(userId, 20);
-      const apiMsgs = history.map(m => ({
-        role: m.role === "assistant" ? ("assistant" as const) : ("user" as const),
-        content: m.content,
-      }));
+      // Build the API replay. Prefer the client-supplied transcript when
+      // present (lets the UI hold the source of truth); fall back to the
+      // last ~20 persisted turns so the legacy `{ content }` shape still
+      // works.
+      let apiMsgs: Array<{ role: "user" | "assistant"; content: string }>;
+      if (parsed.data.messages) {
+        apiMsgs = parsed.data.messages;
+      } else {
+        const history = await storage.getDietitianMessages(userId, 20);
+        apiMsgs = history.map(m => ({
+          role: m.role === "assistant" ? ("assistant" as const) : ("user" as const),
+          content: m.content,
+        }));
+      }
 
       const completion = await anthropic.messages.create({
         model: "claude-sonnet-4-6",
@@ -8012,8 +8092,9 @@ Be conversational but precise. Max 3 sentences for casual replies. For plans and
         messages: apiMsgs,
       });
       const raw = extractAnthropicText(completion);
-      const planJson = extractFenced(raw, "mealplan");
+      const planJsonRaw = extractFenced(raw, "mealplan");
       const shopJson = extractFenced(raw, "shoppinglist");
+      const planJson = planJsonRaw ? normalizePlanTo7Days(planJsonRaw) : null;
       const cleanReply = stripFences(raw) || "(no response)";
 
       // Persist the *raw* assistant text (fences included) so we can

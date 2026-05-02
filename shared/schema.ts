@@ -736,7 +736,13 @@ export type InsertNutritionLog = z.infer<typeof insertNutritionLogSchema>;
 export const mealPlans = pgTable("meal_plans", {
   id: serial("id").primaryKey(),
   userId: text("user_id").notNull().unique(),
-  days: jsonb("days").notNull(), // PlanDay[]
+  // ISO Monday-of-week the saved plan covers (e.g. "2026-04-27"). Stored
+  // alongside the plan so future iterations can hold week history without
+  // a destructive schema change. The athlete-facing tab today still
+  // operates on the latest week, so the (userId)-unique constraint is
+  // intentionally preserved.
+  weekStart: text("week_start"),
+  days: jsonb("days").notNull(), // PlanDay[] (always 7 entries Mon..Sun)
   source: text("source").notNull().default("manual"), // manual | dietitian-ai
   updatedAt: timestamp("updated_at").defaultNow(),
 });
