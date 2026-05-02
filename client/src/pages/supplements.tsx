@@ -10,13 +10,13 @@ import {
 import { apiRequest, queryClient } from "@/lib/queryClient";
 
 const V = {
-  volt: "#C8FF00",
-  bg: "#090909",
-  card: "#111",
-  cardAlt: "#0c0c16",
-  border: "#1e1e1e",
+  volt: "#CCFF00",
+  bg: "#080808",
+  card: "#111111",
+  cardAlt: "#0D0D0D",
+  border: "#232323",
   white: "#fff",
-  muted: "#666",
+  muted: "#5C5C5C",
   dim: "#333",
   red: "#FF453A",
   orange: "#FF9F0A",
@@ -986,11 +986,14 @@ function DosingCard({ dosing, accent }: { dosing: DosingResult; accent: string }
 
 function SectionTitle({ label }: { label: string }) {
   return (
-    <div style={{
-      fontSize: 10, fontWeight: 700, color: V.muted,
-      letterSpacing: 1.5, textTransform: "uppercase",
-      margin: "18px 4px 10px",
-    }}>
+    <div
+      className="font-bebas"
+      style={{
+        fontSize: 18, fontWeight: 400, color: "#FFFFFF",
+        letterSpacing: 1.6, textTransform: "uppercase",
+        margin: "18px 4px 10px",
+      }}
+    >
       {label}
     </div>
   );

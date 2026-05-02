@@ -865,14 +865,34 @@ function DietitianTab({
   return (
     <div className="space-y-3">
       {/* Header bar */}
-      <div className="flex items-center justify-between rounded-xl border bg-card p-3">
+      <div
+        className="flex items-center justify-between p-3"
+        style={{
+          background: C.ink2,
+          border: `1px solid ${C.seam}`,
+          borderLeft: `3px solid ${C.volt}`,
+          borderRadius: 14,
+        }}
+      >
         <div className="flex items-center gap-2">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-[hsl(73,100%,50%)]/30 bg-[hsl(73,100%,50%)]/10">
-            <Bot className="h-4 w-4 text-[hsl(73,100%,50%)]" />
+          <div
+            className="flex h-9 w-9 items-center justify-center"
+            style={{
+              borderRadius: 10,
+              background: tint(C.volt, 14),
+              border: `1px solid ${tint(C.volt, 32)}`,
+            }}
+          >
+            <Bot className="h-4 w-4" style={{ color: C.volt }} />
           </div>
           <div>
-            <div className="text-sm font-semibold">VOLT Dietitian</div>
-            <div className="text-[10px] text-[hsl(73,100%,50%)]">● Online</div>
+            <div
+              className="font-bebas"
+              style={{ fontSize: 16, color: C.t1, letterSpacing: 1.4 }}
+            >
+              VOLT DIETITIAN
+            </div>
+            <div style={{ fontSize: 10, fontWeight: 700, color: C.volt, letterSpacing: 0.8 }}>● Online</div>
           </div>
         </div>
         <div className="flex items-center gap-1">
@@ -899,9 +919,25 @@ function DietitianTab({
 
       {/* Preferences panel */}
       {showPrefs && (
-        <div className="space-y-3 rounded-xl border bg-card p-3" data-testid="panel-prefs">
+        <div
+          className="space-y-3 p-3"
+          data-testid="panel-prefs"
+          style={{
+            background: C.ink2,
+            border: `1px solid ${C.seam}`,
+            borderRadius: 14,
+          }}
+        >
           <div>
-            <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Dietary preferences</div>
+            <div
+              className="mb-2 font-bebas"
+              style={{
+                fontSize: 14, color: C.t1,
+                letterSpacing: 1.5, textTransform: "uppercase",
+              }}
+            >
+              Dietary preferences
+            </div>
             <div className="flex flex-wrap gap-1.5">
               {PREF_OPTIONS.map(p => {
                 const on = draftPrefs.includes(p);
@@ -921,7 +957,15 @@ function DietitianTab({
             </div>
           </div>
           <div>
-            <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Allergies / restrictions</div>
+            <div
+              className="mb-2 font-bebas"
+              style={{
+                fontSize: 14, color: C.t1,
+                letterSpacing: 1.5, textTransform: "uppercase",
+              }}
+            >
+              Allergies / restrictions
+            </div>
             <div className="flex flex-wrap gap-1.5">
               {RESTR_OPTIONS.map(r => {
                 const on = draftRestr.includes(r);
@@ -958,7 +1002,16 @@ function DietitianTab({
             key={q.label}
             onClick={() => handleSend(q.label, { requestPlan: q.requestPlan, requestShopping: q.requestShopping })}
             disabled={sendMutation.isPending}
-            className="flex-shrink-0 whitespace-nowrap rounded-full border bg-card px-3 py-1.5 text-[11px] font-medium text-muted-foreground hover-elevate disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex-shrink-0 whitespace-nowrap hover-elevate disabled:cursor-not-allowed disabled:opacity-50"
+            style={{
+              borderRadius: 999,
+              padding: "6px 14px",
+              fontSize: 11, fontWeight: 700, letterSpacing: 0.6,
+              background: C.ink2,
+              border: `1px solid ${C.seamB}`,
+              color: C.t1,
+              cursor: "pointer",
+            }}
             data-testid={`button-quick-prompt-${q.label.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 30)}`}
           >
             {q.label}
@@ -967,11 +1020,23 @@ function DietitianTab({
       </div>
 
       {/* Messages */}
-      <div className="flex min-h-[280px] flex-col gap-3 rounded-xl border bg-card/40 p-3" data-testid="panel-chat-messages">
+      <div
+        className="flex min-h-[280px] flex-col gap-3 p-3"
+        data-testid="panel-chat-messages"
+        style={{
+          background: tint(C.ink, 60),
+          border: `1px solid ${C.seam}`,
+          borderRadius: 14,
+        }}
+      >
         {msgsLoading ? (
           <div className="space-y-2"><Skeleton className="h-12" /><Skeleton className="h-12" /></div>
         ) : messages.length === 0 ? (
-          <div className="flex flex-1 items-center justify-center py-8 text-center text-xs text-muted-foreground" data-testid="text-chat-empty">
+          <div
+            className="flex flex-1 items-center justify-center py-8 text-center"
+            data-testid="text-chat-empty"
+            style={{ fontSize: 12, color: C.t4 }}
+          >
             Ask anything — meal ideas, macro hits, a 7-day plan, or a shopping list.
           </div>
         ) : messages.map(msg => {
@@ -990,19 +1055,53 @@ function DietitianTab({
               data-testid={`msg-${msg.role}-${msg.id}`}
             >
               {!isUser && (
-                <div className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md border border-[hsl(73,100%,50%)]/30 bg-[hsl(73,100%,50%)]/10">
-                  <Bot className="h-3.5 w-3.5 text-[hsl(73,100%,50%)]" />
+                <div
+                  className="flex h-7 w-7 flex-shrink-0 items-center justify-center"
+                  style={{
+                    borderRadius: 8,
+                    background: tint(C.volt, 14),
+                    border: `1px solid ${tint(C.volt, 32)}`,
+                  }}
+                >
+                  <Bot className="h-3.5 w-3.5" style={{ color: C.volt }} />
                 </div>
               )}
-              <div className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm leading-relaxed ${
-                isUser
-                  ? "rounded-br-md bg-[hsl(73,100%,50%)] text-[hsl(220,40%,8%)]"
-                  : "rounded-bl-md border bg-card"
-              }`}>
+              <div
+                className="max-w-[80%] px-3 py-2 text-sm leading-relaxed"
+                style={isUser
+                  ? {
+                      borderRadius: 16, borderBottomRightRadius: 6,
+                      background: C.volt, color: C.ink,
+                      fontWeight: 600,
+                    }
+                  : {
+                      borderRadius: 16, borderBottomLeftRadius: 6,
+                      background: C.ink2,
+                      border: `1px solid ${C.seam}`,
+                      color: C.t1,
+                    }
+                }
+              >
                 <div className="whitespace-pre-wrap" data-testid={`text-msg-${msg.id}`}>{msg.content}</div>
                 {showPlanCard && (
-                  <div className="mt-2 rounded-lg border border-[hsl(73,100%,50%)]/30 bg-[hsl(73,100%,50%)]/5 p-2" data-testid={`card-plan-approval-${msg.id}`}>
-                    <div className="mb-1.5 text-[11px] font-semibold text-[hsl(73,100%,50%)]">Meal plan ready to approve</div>
+                  <div
+                    className="mt-2 p-2"
+                    data-testid={`card-plan-approval-${msg.id}`}
+                    style={{
+                      borderRadius: 10,
+                      background: tint(C.volt, 6),
+                      border: `1px solid ${tint(C.volt, 32)}`,
+                    }}
+                  >
+                    <div
+                      className="mb-1.5"
+                      style={{
+                        fontSize: 11, fontWeight: 700, color: C.volt,
+                        letterSpacing: 0.6, textTransform: "uppercase",
+                      }}
+                    >
+                      Meal plan ready to approve
+                    </div>
                     <div className="flex gap-2">
                       <Button
                         size="sm"
@@ -1031,8 +1130,24 @@ function DietitianTab({
                   </div>
                 )}
                 {showShopCard && (
-                  <div className="mt-2 rounded-lg border border-[hsl(73,100%,50%)]/30 bg-[hsl(73,100%,50%)]/5 p-2" data-testid={`card-shop-approval-${msg.id}`}>
-                    <div className="mb-1.5 text-[11px] font-semibold text-[hsl(73,100%,50%)]">Shopping list ready</div>
+                  <div
+                    className="mt-2 p-2"
+                    data-testid={`card-shop-approval-${msg.id}`}
+                    style={{
+                      borderRadius: 10,
+                      background: tint(C.volt, 6),
+                      border: `1px solid ${tint(C.volt, 32)}`,
+                    }}
+                  >
+                    <div
+                      className="mb-1.5"
+                      style={{
+                        fontSize: 11, fontWeight: 700, color: C.volt,
+                        letterSpacing: 0.6, textTransform: "uppercase",
+                      }}
+                    >
+                      Shopping list ready
+                    </div>
                     <Button
                       size="sm"
                       className="w-full"
@@ -1057,14 +1172,28 @@ function DietitianTab({
         })}
         {sendMutation.isPending && (
           <div className="flex items-end gap-2" data-testid="indicator-typing">
-            <div className="flex h-7 w-7 items-center justify-center rounded-md border border-[hsl(73,100%,50%)]/30 bg-[hsl(73,100%,50%)]/10">
-              <Bot className="h-3.5 w-3.5 text-[hsl(73,100%,50%)]" />
+            <div
+              className="flex h-7 w-7 items-center justify-center"
+              style={{
+                borderRadius: 8,
+                background: tint(C.volt, 14),
+                border: `1px solid ${tint(C.volt, 32)}`,
+              }}
+            >
+              <Bot className="h-3.5 w-3.5" style={{ color: C.volt }} />
             </div>
-            <div className="rounded-2xl rounded-bl-md border bg-card px-3 py-2">
+            <div
+              className="px-3 py-2"
+              style={{
+                borderRadius: 16, borderBottomLeftRadius: 6,
+                background: C.ink2,
+                border: `1px solid ${C.seam}`,
+              }}
+            >
               <div className="flex gap-1">
-                <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[hsl(73,100%,50%)]" />
-                <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[hsl(73,100%,50%)] [animation-delay:0.15s]" />
-                <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[hsl(73,100%,50%)] [animation-delay:0.3s]" />
+                <span className="h-1.5 w-1.5 animate-bounce rounded-full" style={{ background: C.volt }} />
+                <span className="h-1.5 w-1.5 animate-bounce rounded-full [animation-delay:0.15s]" style={{ background: C.volt }} />
+                <span className="h-1.5 w-1.5 animate-bounce rounded-full [animation-delay:0.3s]" style={{ background: C.volt }} />
               </div>
             </div>
           </div>
@@ -1073,7 +1202,14 @@ function DietitianTab({
       </div>
 
       {/* Input */}
-      <div className="flex items-end gap-2 rounded-xl border bg-card p-2">
+      <div
+        className="flex items-end gap-2 p-2"
+        style={{
+          background: C.ink2,
+          border: `1px solid ${C.seam}`,
+          borderRadius: 14,
+        }}
+      >
         <Textarea
           value={chatInput}
           onChange={e => setChatInput(e.target.value)}
@@ -1404,7 +1540,9 @@ function MealPlanTab({
       </div>
 
       {/* Meals */}
-      {day.meals.map((meal, mi) => (
+      {day.meals.map((meal, mi) => {
+        const populated = meal.items.length > 0;
+        return (
         <div
           key={mi}
           data-testid={`card-plan-meal-${mi}`}
@@ -1412,26 +1550,28 @@ function MealPlanTab({
             overflow: "hidden",
             background: C.ink2,
             border: `1px solid ${C.seam}`,
+            borderLeft: populated ? `3px solid ${C.volt}` : `1px solid ${C.seam}`,
             borderRadius: 14,
           }}
         >
           <div
             className="flex items-center justify-between px-3 py-2"
             style={{
-              background: tint(C.volt, 4),
+              background: tint(C.volt, populated ? 6 : 3),
               borderBottom: `1px solid ${C.seam}`,
             }}
           >
             <span
+              className="font-bebas"
               style={{
-                fontSize: 11, fontWeight: 700, letterSpacing: 1.2,
+                fontSize: 16, letterSpacing: 1.4,
                 textTransform: "uppercase", color: C.volt,
               }}
             >
               {meal.name}
             </span>
             <div className="flex items-center gap-2">
-              <span className="text-[10px] text-muted-foreground">
+              <span style={{ fontSize: 10, color: C.t4, fontWeight: 700, letterSpacing: 0.6 }}>
                 {meal.items.length} item{meal.items.length === 1 ? "" : "s"}
               </span>
               <Button
@@ -1452,8 +1592,12 @@ function MealPlanTab({
             return (
               <div key={ii}>
                 <div
-                  className={`flex items-center gap-2 px-3 py-2 ${ii < meal.items.length - 1 ? "border-b" : ""} ${isEditing || isSwapping ? "bg-muted/40" : ""}`}
+                  className="flex items-center gap-2 px-3 py-2"
                   data-testid={`row-plan-item-${mi}-${ii}`}
+                  style={{
+                    borderBottom: ii < meal.items.length - 1 ? `1px solid ${C.seam}` : undefined,
+                    background: isEditing || isSwapping ? tint(C.volt, 4) : undefined,
+                  }}
                 >
                   <button
                     onClick={() => updateItem(mi, ii, { locked: !item.locked })}
@@ -1607,7 +1751,8 @@ function MealPlanTab({
             </div>
           )}
         </div>
-      ))}
+        );
+      })}
 
       {/* Bottom actions */}
       <div className="flex gap-2 pt-1">
