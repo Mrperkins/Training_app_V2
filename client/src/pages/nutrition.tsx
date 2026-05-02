@@ -201,11 +201,6 @@ const PREF_OPTIONS = ["High protein", "Low carb", "Gluten free", "Dairy free", "
 const RESTR_OPTIONS = ["Nuts", "Shellfish", "Eggs", "Soy", "Lactose"];
 const PLAN_DAYS_LABELS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const DEFAULT_MEAL_TEMPLATES = ["Breakfast", "Lunch", "Dinner", "Snacks"];
-// Quick-prompt chips that fire the chat immediately. `requestPlan` /
-// `requestShopping` are passed to the server so it injects the
-// hard-directive 7-day-plan / shopping-list fence requirement into the
-// system prompt — turning these from prefill suggestions into a
-// deterministic product flow.
 const QUICK_PROMPTS: Array<{ label: string; requestPlan?: boolean; requestShopping?: boolean }> = [
   { label: "What should I eat for dinner?" },
   { label: "Build me a 7-day meal plan", requestPlan: true },
@@ -251,11 +246,6 @@ function lookupMacro(name: string) {
   return key ? FOOD_MACROS[key] : null;
 }
 
-// FOOD_MACROS values are per-100g for weight-foods and per-serving for the
-// rest. Parse the leading number out of the qty string and scale: grams are
-// divided by 100, everything else (cups/servings/eggs/etc.) is used as-is.
-// Falls back to 1.0 when no number is present so missing qtys still show
-// the base macro instead of zero.
 function qtyMultiplier(qty: string | undefined): number {
   if (!qty) return 1;
   const m = qty.match(/(\d+(?:\.\d+)?)/);
@@ -591,12 +581,6 @@ function MacroRing({ label, cur, target, color, testId }: {
   );
 }
 
-// ─── CALORIE RING (hero) ───────────────────────────────────
-// Big circular SVG ring that lives in the hero. The center holds the
-// consumed kcal in Bebas; the sub-line shows the remaining-vs-target so
-// the right-side hero column carries the same information density as
-// the previous Bebas-number layout — just framed as a ring per the
-// VOLT mockup.
 function CalorieRing({ cur, target }: { cur: number; target: number }) {
   const size = 96;
   const stroke = 8;
@@ -647,21 +631,15 @@ function CalorieRing({ cur, target }: { cur: number; target: number }) {
   );
 }
 
-// ─── GLASS MACRO STRIP ─────────────────────────────────────
-// A horizontal "glass" pill row that replaces the legacy 3-MacroRing +
-// calorie progress bar combo with a single component matching the VOLT
-// mockup. Each pill shows the macro letter, current/target, and a thin
-// progress sliver. Backdrop blur + low-alpha border give the glass
-// effect; colors stay in token-aligned HSL values.
 function GlassMacroStrip({ totals, targets }: {
   totals: { cal: number; p: number; c: number; f: number };
   targets: { cal: number; p: number; c: number; f: number };
 }) {
   const items = [
-    { key: "cal", label: "Cal", cur: totals.cal, target: targets.cal, color: "hsl(73,100%,50%)" },
-    { key: "p",   label: "P",   cur: totals.p,   target: targets.p,   color: "hsl(217,91%,60%)" },
-    { key: "c",   label: "C",   cur: totals.c,   target: targets.c,   color: "hsl(38,92%,55%)" },
-    { key: "f",   label: "F",   cur: totals.f,   target: targets.f,   color: "hsl(280,90%,70%)" },
+    { key: "cal", testId: "text-calorie-summary", label: "Cal", cur: totals.cal, target: targets.cal, color: "hsl(73,100%,50%)" },
+    { key: "p",   testId: "macro-protein",       label: "P",   cur: totals.p,   target: targets.p,   color: "hsl(217,91%,60%)" },
+    { key: "c",   testId: "macro-carbs",         label: "C",   cur: totals.c,   target: targets.c,   color: "hsl(38,92%,55%)" },
+    { key: "f",   testId: "macro-fat",           label: "F",   cur: totals.f,   target: targets.f,   color: "hsl(280,90%,70%)" },
   ];
   return (
     <div
@@ -674,11 +652,15 @@ function GlassMacroStrip({ totals, targets }: {
           <div
             key={it.key}
             className="flex flex-col gap-1 rounded-xl bg-background/40 p-2"
-            data-testid={`pill-glass-${it.key}`}
+            data-testid={it.testId}
           >
             <div className="flex items-baseline justify-between">
               <span className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">{it.label}</span>
-              <span className="font-bebas text-lg leading-none" style={{ color: it.color }} data-testid={`pill-glass-${it.key}-current`}>
+              <span
+                className="font-bebas text-lg leading-none"
+                style={{ color: it.color }}
+                data-testid={it.key === "cal" ? "pill-glass-cal-current" : `${it.testId}-current`}
+              >
                 {Math.round(it.cur)}
               </span>
             </div>
@@ -759,8 +741,8 @@ function DietitianTab({
   prefs: string[];
   restrictions: string[];
   onPrefsSaved: (prefs: string[], restr: string[]) => void;
-  onApprovePlan: (days: PlanDay[]) => void;
-  onApproveShop: (cats: ShopCategories) => void;
+  onApprovePlan: (days: PlanDay[]) => Promise<void>;
+  onApproveShop: (cats: ShopCategories) => Promise<void>;
   onJumpTab: (id: string) => void;
 }) {
   const { toast } = useToast();
@@ -776,8 +758,6 @@ function DietitianTab({
   const [draftPrefs, setDraftPrefs] = useState<string[]>(prefs);
   const [draftRestr, setDraftRestr] = useState<string[]>(restrictions);
   const [chatInput, setChatInput] = useState("");
-  // Hydrated from history (server-parsed) and patched on each new send;
-  // an entry's plan/shop value is the structured JSON ready to be approved.
   const [proposedByMessageId, setProposedByMessageId] = useState<Record<number, { plan?: ProposedPlan | null; shop?: ProposedShop | null }>>({});
   const [approvedPlanIds, setApprovedPlanIds] = useState<Set<number>>(new Set());
   const [approvedShopIds, setApprovedShopIds] = useState<Set<number>>(new Set());
@@ -952,10 +932,7 @@ function DietitianTab({
         </div>
       )}
 
-      {/* Quick prompts — submit immediately so the chips drive an
-          end-to-end product flow (and pass requestPlan/requestShopping
-          when applicable so the server emits a deterministic 7-day plan
-          or full shopping list). */}
+      {/* Quick prompts */}
       <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
         {QUICK_PROMPTS.map(q => (
           <button
@@ -1011,12 +988,13 @@ function DietitianTab({
                       <Button
                         size="sm"
                         className="flex-1"
-                        onClick={() => {
-                          if (proposed.plan?.days) {
-                            onApprovePlan(proposed.plan.days);
+                        onClick={async () => {
+                          if (!proposed.plan?.days) return;
+                          try {
+                            await onApprovePlan(proposed.plan.days);
                             setApprovedPlanIds(prev => new Set(prev).add(msg.id));
                             onJumpTab("plan");
-                          }
+                          } catch {}
                         }}
                         data-testid={`button-approve-plan-${msg.id}`}
                       >
@@ -1040,12 +1018,13 @@ function DietitianTab({
                       size="sm"
                       className="w-full"
                       variant="outline"
-                      onClick={() => {
-                        if (proposed.shop?.categories) {
-                          onApproveShop(proposed.shop.categories);
+                      onClick={async () => {
+                        if (!proposed.shop?.categories) return;
+                        try {
+                          await onApproveShop(proposed.shop.categories);
                           setApprovedShopIds(prev => new Set(prev).add(msg.id));
                           onJumpTab("shop");
-                        }
+                        } catch {}
                       }}
                       data-testid={`button-approve-shop-${msg.id}`}
                     >
@@ -1102,10 +1081,6 @@ function DietitianTab({
 // All four macro goals come in from the parent so the tab compares against
 // the athlete's *real* daily targets — including Recomp training/rest-day,
 // Postpartum lactation, and Fat Loss recalibration adjustments.
-// Per-day target for the meal-plan editor. When a recomp athlete's
-// week-plan is available, each Mon..Sun slot carries its own training/
-// rest goals so the macro strip in the editor compares the active plan
-// day against the right targets rather than a single snapshot.
 type MealPlanDayTarget = { cal: number; p: number; c: number; f: number; isTrainingDay?: boolean };
 
 function MealPlanTab({
@@ -1115,8 +1090,6 @@ function MealPlanTab({
   proteinGoal: number;
   carbsGoal: number;
   fatGoal: number;
-  /** Optional Mon..Sun targets (length 7). When provided, the editor's
-   *  goals follow `openDay` instead of the snapshot calGoal/proteinGoal. */
   dayTargets?: MealPlanDayTarget[];
   onAskDietitian: () => void;
   onShop: () => void;
@@ -1203,20 +1176,12 @@ function MealPlanTab({
 
   const day = plan[openDay] ?? plan[0];
 
-  // Goals follow the active plan day when the parent supplied per-DOW
-  // targets (recomp athletes have separate training/rest goals). Falls
-  // back to the snapshot props for postpartum/fat-loss/default modes,
-  // where the goal is constant across the week.
   const activeDayTarget = dayTargets?.[openDay];
   const effCalGoal     = activeDayTarget?.cal ?? calGoal;
   const effProteinGoal = activeDayTarget?.p   ?? proteinGoal;
   const effCarbsGoal   = activeDayTarget?.c   ?? carbsGoal;
   const effFatGoal     = activeDayTarget?.f   ?? fatGoal;
 
-  // Macro totals are quantity-aware so editing an item's qty (e.g.
-  // "150g" → "200g", "1 cup" → "2 cups") immediately re-scales the
-  // day-strip the same way it scales each row, keeping the saved plan
-  // and the displayed comparison truthful.
   const dayMacros = (() => {
     let p = 0, c = 0, f = 0, cal = 0;
     day.meals.forEach(m => m.items.forEach(item => {
@@ -2152,21 +2117,10 @@ export default function NutritionPage() {
         </div>
       </div>
 
-      {/* Glass macro strip — single mockup-aligned row carrying Cal/P/C/F.
-          The legacy MacroRing + Progress bar combo is intentionally
-          retired here; the strip is now the source of truth for macro
-          presentation on the Today tab. Hidden test-id duplicates keep
-          existing automation hooks working without rendering twice. */}
       <GlassMacroStrip
         totals={totals}
         targets={{ cal: targetCal, p: targetP, c: targetC, f: targetF }}
       />
-      <div className="sr-only">
-        <span data-testid="macro-protein-current">{Math.round(totals.p)}</span>
-        <span data-testid="macro-carbs-current">{Math.round(totals.c)}</span>
-        <span data-testid="macro-fat-current">{Math.round(totals.f)}</span>
-        <span data-testid="text-calorie-summary">{Math.round(totals.cal)} / {targetCal}</span>
-      </div>
 
       {/* Tab bar */}
       <div
@@ -2488,14 +2442,17 @@ export default function NutritionPage() {
           prefs={dietaryPrefs}
           restrictions={dietaryRestrictions}
           onPrefsSaved={() => queryClient.invalidateQueries({ queryKey: ["/api/profile"] })}
-          onApprovePlan={(days) => {
-            setPendingPlanSeed(days);
-            // Persist immediately so the plan survives a refresh.
-            apiRequest("PUT", "/api/nutrition/meal-plan", { days, source: "dietitian-ai" })
-              .then(() => queryClient.invalidateQueries({ queryKey: ["/api/nutrition/meal-plan"] }))
-              .catch(() => toast({ title: "Could not save plan", variant: "destructive" }));
+          onApprovePlan={async (days) => {
+            try {
+              await apiRequest("PUT", "/api/nutrition/meal-plan", { days, source: "dietitian-ai" });
+              setPendingPlanSeed(days);
+              queryClient.invalidateQueries({ queryKey: ["/api/nutrition/meal-plan"] });
+            } catch (e) {
+              toast({ title: "Could not save plan", variant: "destructive" });
+              throw e;
+            }
           }}
-          onApproveShop={(cats) => setPendingShopSeed(cats)}
+          onApproveShop={async (cats) => { setPendingShopSeed(cats); }}
           onJumpTab={(id) => setTab(id as "today" | "chat" | "plan" | "shop")}
         />
       )}
@@ -2507,10 +2464,6 @@ export default function NutritionPage() {
           proteinGoal={targetP}
           carbsGoal={targetC}
           fatGoal={targetF}
-          /* Recomp pathways carry per-DOW training/rest targets — pass the
-             week so each Mon..Sun plan day compares against the right
-             goals (and shows training/rest day chip) instead of a single
-             selectedDate snapshot. */
           dayTargets={
             targets?.mode === "recomp" && targets.recomp
               ? targets.recomp.weekPlan.map(d => ({

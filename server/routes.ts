@@ -1398,8 +1398,6 @@ export async function registerRoutes(
         updated_at timestamp DEFAULT now()
       )
     `);
-    // Idempotent column-add for week-keying. Storage layer writes the
-    // current Monday on every upsert so existing rows backfill on next save.
     await db.execute(sql`
       ALTER TABLE meal_plans ADD COLUMN IF NOT EXISTS week_start text
     `);
@@ -7896,11 +7894,6 @@ Use evidence-based exercise selection. Include compound movements first, then is
       .trim();
   }
 
-  // Enforces the Dietitian meal-plan contract: returns a plan object whose
-  // `days` array is exactly 7 entries in Mon..Sun order. Missing days get
-  // empty Breakfast/Lunch/Dinner/Snacks slots; out-of-order entries are
-  // re-sorted; extra/unknown day names are dropped. Idempotent — running
-  // it twice produces the same result.
   function normalizePlanTo7Days(planRaw: unknown): unknown {
     const ORDER = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
     const EMPTY_MEALS = () => [
@@ -7931,10 +7924,6 @@ Use evidence-based exercise selection. Include compound movements first, then is
     return { ...plan, days };
   }
 
-  // GET full transcript (oldest → newest). Each assistant row is enriched
-  // with the parsed `proposedPlan` / `proposedShop` extracted from the
-  // stored raw content so the inline approval cards survive hard refresh.
-  // `content` on the wire is fence-stripped for display.
   app.get("/api/nutrition/dietitian/messages", isAuthenticated, async (req, res) => {
     const userId = getUserId(req);
     const rows = await storage.getDietitianMessages(userId);
@@ -7955,15 +7944,6 @@ Use evidence-based exercise selection. Include compound movements first, then is
     res.json({ success: true });
   });
 
-  // POST — append a user message, call Claude, persist + return assistant reply.
-  // Accepts either the legacy `{ content }` shape or the explicit-flow
-  // shape `{ messages?, content?, requestPlan?, requestShopping? }`.
-  // When `requestPlan` is true the system prompt is amended with a hard
-  // directive to emit a 7-day mealplan fence; when `requestShopping` is
-  // true it's amended to emit a shoppinglist fence. The server parses and
-  // normalizes the resulting JSON (7-day Monday-Sunday padding for plans)
-  // before returning it on `proposedPlan` / `proposedShop` so the
-  // approval cards always operate on a complete contract.
   app.post("/api/nutrition/dietitian/message", isAuthenticated, async (req, res) => {
     const userId = getUserId(req);
     const schema = z.object({
