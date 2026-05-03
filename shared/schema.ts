@@ -554,6 +554,12 @@ export const userProfiles = pgTable("user_profiles", {
   coachStyle: text("coach_style"),                         // analytical | motivational | direct | adaptive
   recoveryTools: text("recovery_tools").array(),
   targetBodyFatPercent: real("target_body_fat_percent"),
+  // Task #396 — AI Inbox preferences. Per-category mute/snooze plumbing
+  // surfaced to the engine NOW so the future Settings UI can flip these
+  // without schema work. Mute is permanent until cleared; snooze stores
+  // category → ISO timestamp the snooze expires at.
+  inboxMutedCategories: text("inbox_muted_categories").array(),
+  inboxSnoozedCategories: jsonb("inbox_snoozed_categories").$type<Record<string, string>>(),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
@@ -1650,6 +1656,56 @@ export const insertClientNotificationSchema = createInsertSchema(clientNotificat
 });
 export type ClientNotification = typeof clientNotifications.$inferSelect;
 export type InsertClientNotification = z.infer<typeof insertClientNotificationSchema>;
+
+// ── Task #396 — AI Notifications Inbox ─────────────────────────────────────
+// Distinct from `client_notifications` (which is a generic event log used by
+// auto-deload, session reminders, coach broadcasts, etc.). This table is the
+// athlete-facing "Inbox" of proactive AI insights generated server-side from
+// existing engines (readiness, progression, nutrition, supplement-correlation,
+// PR detection). Categorized so the UI can group + per-category snooze.
+//
+// Severity ordering used by the dashboard top-insight card and badge colors:
+//   high > medium > low > info
+//
+// Dedup contract: rolling-window only. The generator pipeline calls
+// hasRecentAiNotification(userId, category, signalHash, withinDays) before
+// inserting, so the same signal can re-fire after the window expires (e.g.
+// a protein deficit that returns 10 days later). No DB-level unique
+// constraint here — that would permanently suppress repeats. The
+// (userId, created_at DESC) index is created in the migration to keep
+// per-user list reads fast.
+export const AI_NOTIFICATION_CATEGORIES = [
+  "training", "recovery", "nutrition", "supplements", "pr", "risk",
+] as const;
+export type AiNotificationCategory = typeof AI_NOTIFICATION_CATEGORIES[number];
+export const AI_NOTIFICATION_SEVERITIES = ["info", "low", "medium", "high"] as const;
+export type AiNotificationSeverity = typeof AI_NOTIFICATION_SEVERITIES[number];
+
+/** Free-form JSON payload attached to an AI notification (engine extras). */
+export type AiNotificationPayload = Record<string, unknown>;
+/** Snoozed-until ISO timestamps keyed by category. */
+export type InboxSnoozedCategories = Partial<Record<AiNotificationCategory, string>>;
+
+export const aiNotifications = pgTable("ai_notifications", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  category: text("category").notNull().$type<AiNotificationCategory>(),
+  severity: text("severity").notNull().default("info").$type<AiNotificationSeverity>(),
+  headline: text("headline").notNull(),       // short title
+  body: text("body").notNull(),               // 1-line context
+  sourceSignal: text("source_signal"),        // human-readable provenance
+  signalHash: text("signal_hash").notNull(),  // dedup key
+  deepLink: text("deep_link"),                // route to open on tap
+  payload: jsonb("payload").$type<AiNotificationPayload>(),
+  readAt: timestamp("read_at"),
+  dismissedAt: timestamp("dismissed_at"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+export const insertAiNotificationSchema = createInsertSchema(aiNotifications).omit({
+  id: true, createdAt: true, readAt: true, dismissedAt: true,
+});
+export type AiNotification = typeof aiNotifications.$inferSelect;
+export type InsertAiNotification = z.infer<typeof insertAiNotificationSchema>;
 
 export const nonScaleVictories = pgTable("non_scale_victories", {
   id: serial("id").primaryKey(),

@@ -31,7 +31,7 @@ import {
   type ClientImport, type InsertClientImport,
   type ClientImportRow, type InsertClientImportRow,
   type MagicLinkToken, type InsertMagicLinkToken,
-  progressionSuggestions, clientProgramTargets, clientNotifications,
+  progressionSuggestions, clientProgramTargets, clientNotifications, aiNotifications,
   velocitySamples, loadVelocityProfiles,
   type VelocitySample, type InsertVelocitySample,
   type LoadVelocityProfile, type InsertLoadVelocityProfile,
@@ -68,6 +68,7 @@ import {
   type ProgressionSuggestion, type InsertProgressionSuggestion,
   type ClientProgramTarget, type InsertClientProgramTarget,
   type ClientNotification, type InsertClientNotification,
+  type AiNotification, type InsertAiNotification, type AiNotificationCategory,
   type MessageThread, type InsertMessageThread,
   type ClientMessage, type InsertClientMessage,
   type Broadcast, type InsertBroadcast,
@@ -491,6 +492,20 @@ export interface IStorage {
   createClientNotification(data: InsertClientNotification): Promise<ClientNotification>;
   getClientNotifications(userId: string, opts?: { unreadOnly?: boolean; limit?: number }): Promise<ClientNotification[]>;
   markClientNotificationRead(id: number, userId: string): Promise<ClientNotification>;
+
+  // Task #396 — AI Notifications Inbox
+  upsertAiNotification(data: InsertAiNotification): Promise<AiNotification | null>;
+  getAiNotifications(userId: string, opts?: {
+    unreadOnly?: boolean;
+    includeDismissed?: boolean;
+    category?: AiNotificationCategory;
+    limit?: number;
+  }): Promise<AiNotification[]>;
+  getAiNotificationUnreadCount(userId: string): Promise<number>;
+  markAiNotificationRead(id: number, userId: string): Promise<AiNotification | undefined>;
+  markAllAiNotificationsRead(userId: string): Promise<number>;
+  dismissAiNotification(id: number, userId: string): Promise<AiNotification | undefined>;
+  hasRecentAiNotification(userId: string, category: AiNotificationCategory, signalHash: string, withinDays: number): Promise<boolean>;
 
   createMessageThread(data: InsertMessageThread): Promise<MessageThread>;
   getMessageThread(id: number): Promise<MessageThread | undefined>;
@@ -2954,6 +2969,87 @@ export class DatabaseStorage implements IStorage {
       .where(and(eq(clientNotifications.id, id), eq(clientNotifications.userId, userId)))
       .returning();
     return updated;
+  }
+
+  // ── Task #396 — AI Notifications Inbox ────────────────────────────────────
+  async upsertAiNotification(data: InsertAiNotification): Promise<AiNotification | null> {
+    // Plain insert — dedupe is enforced by the generator pipeline via
+    // hasRecentAiNotification() against a rolling window (default 7 days),
+    // NOT by a DB unique constraint. A unique constraint on signalHash
+    // would permanently suppress repeats of the same condition (e.g. a
+    // protein deficit that returns weeks later), which the spec forbids.
+    try {
+      const [created] = await db.insert(aiNotifications).values(data).returning();
+      return created ?? null;
+    } catch (err) {
+      console.error("[ai-notifications] insert failed:", (err as Error).message);
+      return null;
+    }
+  }
+
+  async getAiNotifications(userId: string, opts: {
+    unreadOnly?: boolean;
+    includeDismissed?: boolean;
+    category?: AiNotificationCategory;
+    limit?: number;
+  } = {}): Promise<AiNotification[]> {
+    const conds = [eq(aiNotifications.userId, userId)];
+    if (opts.unreadOnly) conds.push(sql`${aiNotifications.readAt} IS NULL`);
+    if (!opts.includeDismissed) conds.push(sql`${aiNotifications.dismissedAt} IS NULL`);
+    if (opts.category) conds.push(eq(aiNotifications.category, opts.category));
+    const q = db.select().from(aiNotifications).where(and(...conds))
+      .orderBy(desc(aiNotifications.createdAt));
+    return opts.limit ? q.limit(opts.limit) : q;
+  }
+
+  async getAiNotificationUnreadCount(userId: string): Promise<number> {
+    const [row] = await db.select({ count: sql<number>`count(*)::int` }).from(aiNotifications)
+      .where(and(
+        eq(aiNotifications.userId, userId),
+        sql`${aiNotifications.readAt} IS NULL`,
+        sql`${aiNotifications.dismissedAt} IS NULL`,
+      ));
+    return row?.count ?? 0;
+  }
+
+  async markAiNotificationRead(id: number, userId: string): Promise<AiNotification | undefined> {
+    const [updated] = await db.update(aiNotifications)
+      .set({ readAt: new Date() })
+      .where(and(eq(aiNotifications.id, id), eq(aiNotifications.userId, userId)))
+      .returning();
+    return updated;
+  }
+
+  async markAllAiNotificationsRead(userId: string): Promise<number> {
+    const updated = await db.update(aiNotifications)
+      .set({ readAt: new Date() })
+      .where(and(
+        eq(aiNotifications.userId, userId),
+        sql`${aiNotifications.readAt} IS NULL`,
+      ))
+      .returning({ id: aiNotifications.id });
+    return updated.length;
+  }
+
+  async dismissAiNotification(id: number, userId: string): Promise<AiNotification | undefined> {
+    const [updated] = await db.update(aiNotifications)
+      .set({ dismissedAt: new Date(), readAt: sql`COALESCE(${aiNotifications.readAt}, NOW())` })
+      .where(and(eq(aiNotifications.id, id), eq(aiNotifications.userId, userId)))
+      .returning();
+    return updated;
+  }
+
+  async hasRecentAiNotification(userId: string, category: AiNotificationCategory, signalHash: string, withinDays: number): Promise<boolean> {
+    const cutoff = new Date(Date.now() - withinDays * 24 * 60 * 60 * 1000);
+    const [row] = await db.select({ id: aiNotifications.id }).from(aiNotifications)
+      .where(and(
+        eq(aiNotifications.userId, userId),
+        eq(aiNotifications.category, category),
+        eq(aiNotifications.signalHash, signalHash),
+        gte(aiNotifications.createdAt, cutoff),
+      ))
+      .limit(1);
+    return !!row;
   }
 
   async createMessageThread(data: InsertMessageThread): Promise<MessageThread> {

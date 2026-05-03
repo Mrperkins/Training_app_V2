@@ -131,6 +131,8 @@ app.use((req, res, next) => {
       // Runs once per process, bounded to 2k rows, fully idempotent.
       import("./affiliate-service").then(m => m.runPaidFloorBackfill()).catch(e => log(`affiliate paid-floor backfill failed: ${e.message}`));
       import("./session-reminder-scheduler").then(m => m.startSessionReminderScheduler()).catch(e => log(`session-reminder bootstrap failed: ${e.message}`));
+      // Task #396 — AI Notifications Inbox sweep
+      import("./ai-notifications").then(m => m.startAiNotificationsScheduler()).catch(e => log(`ai-notifications bootstrap failed: ${e.message}`));
     },
   );
 })();

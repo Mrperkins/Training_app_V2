@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type MouseEvent } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
@@ -19,6 +19,105 @@ import { useToast } from "@/hooks/use-toast";
 // pending plan_proposals count on the home screen with a deep-link to
 // the review page. Self-gates on the query result so it costs nothing
 // when there's nothing to review.
+/**
+ * Task #396 — Dashboard top-insight card. Surfaces the highest-priority
+ * unread inbox item (sorted by severity then recency) so athletes see the
+ * most urgent AI nudge above the fold without leaving home. Self-hides when
+ * the inbox is empty. Tapping opens the deep-link target and marks read.
+ */
+function TopInsightCard() {
+  const [, navigateTo] = useLocation();
+  const { data } = useQuery<{
+    id: number; category: string; severity: string;
+    headline: string; body: string; deepLink: string | null;
+    createdAt: string | null;
+  }[]>({
+    queryKey: ["/api/inbox", "top"],
+    queryFn: async () => {
+      const r = await fetch("/api/inbox?unread=1&limit=10", { credentials: "include" });
+      if (!r.ok) return [];
+      return r.json();
+    },
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+  });
+  // Tapping the card opens the deep link AND marks the notification read
+  // (mirrors InboxPage behavior). Without this, the badge would stay lit
+  // even after the athlete acted on the insight from Home.
+  const markReadMut = useMutation({
+    mutationFn: async (id: number) => apiRequest("POST", `/api/inbox/${id}/read`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/inbox"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/inbox/unread-count"] });
+    },
+  });
+  // Pick the loudest unread insight: highest severity first, then most
+  // recent createdAt as the tiebreaker. Explicit so it doesn't depend on
+  // sort stability or the order the API returns rows in.
+  const top = useMemo(() => {
+    if (!data || data.length === 0) return null;
+    const order: Record<string, number> = { high: 3, medium: 2, low: 1, info: 0 };
+    return [...data].sort((a, b) => {
+      const sev = (order[b.severity] ?? 0) - (order[a.severity] ?? 0);
+      if (sev !== 0) return sev;
+      const at = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const bt = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+      return bt - at;
+    })[0];
+  }, [data]);
+  if (!top) return null;
+  const accent =
+    top.severity === "high" ? "#FF453A"
+    : top.severity === "medium" ? "#FF9F0A"
+    : "#C8FF00";
+  const href = top.deepLink || "/inbox";
+  const handleOpen = (e: MouseEvent) => {
+    e.preventDefault();
+    markReadMut.mutate(top.id);
+    navigateTo(href);
+  };
+  return (
+    <a
+      href={href}
+      onClick={handleOpen}
+      data-testid="card-top-insight"
+      style={{
+        display: "flex",
+        margin: "12px 16px 0",
+        padding: "12px 14px",
+        background: "linear-gradient(135deg, #131316 0%, #0a0a0c 100%)",
+        border: `1px solid ${accent}44`,
+        borderLeft: `3px solid ${accent}`,
+        color: "#fff",
+        gap: 12,
+        alignItems: "center",
+        textDecoration: "none",
+        cursor: "pointer",
+      }}
+    >
+      <div style={{
+        width: 32, height: 32, borderRadius: "50%",
+        background: `${accent}26`, flexShrink: 0,
+        display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14, fontWeight: 800, color: accent,
+      }}>AI</div>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase", color: accent }}>
+          Top insight · {top.category}
+        </div>
+        <div style={{ fontSize: 13, fontWeight: 700, marginTop: 2, lineHeight: 1.3, color: "#fff" }} data-testid="text-top-insight-headline">
+          {top.headline}
+        </div>
+        <div style={{ fontSize: 11, marginTop: 2, lineHeight: 1.4, color: "rgba(255,255,255,.7)", overflow: "hidden", textOverflow: "ellipsis", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>
+          {top.body}
+        </div>
+      </div>
+      <span style={{ fontSize: 11, fontWeight: 700, color: accent, letterSpacing: 1, textTransform: "uppercase" }}>
+        Open →
+      </span>
+    </a>
+  );
+}
+
 function ProposedUpdatesBanner() {
   const { data } = useQuery<{ id: number }[]>({
     queryKey: ["/api/proposals"],
@@ -654,6 +753,7 @@ export default function Dashboard() {
         }}
         data-testid="page-home"
       >
+        <TopInsightCard />
         <ProposedUpdatesBanner />
         {showMedicalBanner && (
           <Link

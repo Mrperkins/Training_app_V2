@@ -75,6 +75,7 @@ import RevenuePage from "@/pages/revenue";
 import CoachLanding from "@/pages/coach-landing";
 import CoachesPage from "@/pages/coaches";
 import MessagesPage from "@/pages/messages";
+import InboxPage from "@/pages/inbox";
 import SessionsPage from "@/pages/sessions";
 import AthleteSchedulePage from "@/pages/athlete-schedule";
 import JoinInvite from "@/pages/join-invite";
@@ -144,6 +145,7 @@ function Router() {
       <Route path="/affiliate-program" component={AffiliateProgramPage} />
       <Route path="/admin/leads" component={AdminLeadsPage} />
       <Route path="/assessments" component={AssessmentsPage} />
+      <Route path="/inbox" component={InboxPage} />
       <Route path="/messages" component={MessagesPage} />
       <Route path="/messages/broadcast/:broadcastId" component={MessagesPage} />
       <Route path="/messages/:threadId" component={MessagesPage} />

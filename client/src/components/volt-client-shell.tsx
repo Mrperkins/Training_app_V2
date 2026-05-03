@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { Link, useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
+import { Bell } from "lucide-react";
 import { C, Ic, Label, tint } from "@/lib/volt";
 
 export type NavItem = { label: string; href: string; icon: string; color?: string };
@@ -308,6 +309,8 @@ export function VoltClientHeader({
           </div>
         </Link>
       </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <InboxBell />
       <Link href="/profile">
         <div
           data-testid="link-profile-avatar"
@@ -330,6 +333,57 @@ export function VoltClientHeader({
           )}
         </div>
       </Link>
+      </div>
     </div>
+  );
+}
+
+/**
+ * Task #396 — AI Notifications Inbox bell. Polls unread count every 30s and
+ * surfaces a tiny VOLT-yellow badge when any unread/non-dismissed insight
+ * exists. Self-hides for affiliate-only accounts (the query 401s anyway and
+ * just degrades to count=0). Tappable target is the entire 30×30 circle for
+ * thumb-friendliness.
+ */
+function InboxBell() {
+  const { data } = useQuery<{ count: number }>({
+    queryKey: ["/api/inbox/unread-count"],
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+    staleTime: 15_000,
+  });
+  const count = data?.count ?? 0;
+  return (
+    <Link href="/inbox">
+      <div
+        data-testid="link-inbox-bell"
+        style={{
+          position: "relative",
+          width: 30, height: 30, borderRadius: "50%",
+          border: `1px solid ${C.seam}`,
+          display: "flex", alignItems: "center", justifyContent: "center",
+          cursor: "pointer", background: "transparent",
+        }}
+      >
+        <Bell size={14} color={C.t3} strokeWidth={1.75} />
+        {count > 0 && (
+          <span
+            data-testid="badge-inbox-unread"
+            style={{
+              position: "absolute", top: -2, right: -2,
+              minWidth: 16, height: 16, padding: "0 4px",
+              borderRadius: 8,
+              background: C.volt, color: "#000",
+              fontSize: 10, fontWeight: 800,
+              display: "flex", alignItems: "center", justifyContent: "center",
+              border: `1.5px solid ${C.ink}`,
+              fontFamily: "'DM Sans',sans-serif",
+            }}
+          >
+            {count > 9 ? "9+" : count}
+          </span>
+        )}
+      </div>
+    </Link>
   );
 }

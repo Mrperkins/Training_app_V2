@@ -5,7 +5,8 @@ import { type Server } from "http";
 import { storage } from "./storage";
 import { seedDatabase } from "./seed";
 import { seedDummyClients, seedDevPayments } from "./seed-dev-clients";
-import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertCreatineProtocolSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, insertCoachRateSchema, insertTrainingRescheduleOverrideSchema, type ProgressionSuggestion, type InsertUserProfile, type UserSupplement, userProfiles, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS, MEASURED_RMR_FRESHNESS_DAYS } from "@shared/schema";
+import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertCreatineProtocolSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, insertCoachRateSchema, insertTrainingRescheduleOverrideSchema, type ProgressionSuggestion, type InsertUserProfile, type UserSupplement, userProfiles, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS, MEASURED_RMR_FRESHNESS_DAYS, AI_NOTIFICATION_CATEGORIES, type AiNotificationCategory, type InboxSnoozedCategories } from "@shared/schema";
+import { fireAndForgetGenerate as fireInboxGenerate } from "./ai-notifications";
 import { buildTriageResult, ALERTABLE_TIERS, tierToAlertSeverity } from "./biomarker-triage";
 import { openai } from "./replit_integrations/image/client";
 import Anthropic from "@anthropic-ai/sdk";
@@ -2228,6 +2229,11 @@ export async function registerRoutes(
     const auth = await authorizeWorkoutLogAccess(req, res, id);
     if (!auth) return;
     const updated = await storage.updateWorkoutLog(id, parsed.data);
+    // Task #396 — Generate AI inbox insights when a session transitions to
+    // finished. Fire-and-forget so the response is never blocked.
+    if (parsed.data.isFinished && updated?.userId) {
+      fireInboxGenerate(updated.userId, "workout");
+    }
     res.json(updated);
   });
 
@@ -3904,6 +3910,94 @@ export async function registerRoutes(
     }
   });
 
+  // ── Task #396 — AI Notifications Inbox ────────────────────────────────────
+  // Distinct from /api/notifications (coach→athlete client notifications) so
+  // both surfaces can coexist. The inbox surfaces engine-generated insights
+  // (readiness, nutrition, supplements, PR, risk) for the athlete only.
+  app.get("/api/inbox", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const unread = req.query.unread === "1" || req.query.unread === "true";
+      const includeDismissed = req.query.includeDismissed === "1" || req.query.includeDismissed === "true";
+      const category = typeof req.query.category === "string"
+        ? (AI_NOTIFICATION_CATEGORIES as readonly string[]).includes(req.query.category)
+          ? req.query.category as AiNotificationCategory
+          : undefined
+        : undefined;
+      const limit = req.query.limit ? Math.min(100, parseInt(String(req.query.limit), 10) || 50) : 50;
+      const list = await storage.getAiNotifications(userId, { unreadOnly: unread, includeDismissed, category, limit });
+      res.json(list);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.get("/api/inbox/unread-count", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const count = await storage.getAiNotificationUnreadCount(userId);
+      res.json({ count });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/inbox/mark-all-read", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const updated = await storage.markAllAiNotificationsRead(userId);
+      res.json({ updated });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/inbox/:id/read", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const id = parseInt(req.params.id, 10);
+      const updated = await storage.markAiNotificationRead(id, userId);
+      if (!updated) return res.status(404).json({ message: "Not found" });
+      res.json(updated);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/inbox/:id/dismiss", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const id = parseInt(req.params.id, 10);
+      const updated = await storage.dismissAiNotification(id, userId);
+      if (!updated) return res.status(404).json({ message: "Not found" });
+      res.json(updated);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Snooze (or unmute) an entire category. Body: {category, hours} where
+  // hours<=0 clears the snooze for that category. Mute toggles use
+  // PATCH /api/profile with inboxMutedCategories instead.
+  app.post("/api/inbox/snooze", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const schema = z.object({
+        category: z.enum(AI_NOTIFICATION_CATEGORIES as unknown as [string, ...string[]]),
+        hours: z.number().int().min(0).max(24 * 30),
+      });
+      const { category, hours } = schema.parse(req.body);
+      const profile = await storage.getUserProfile(userId);
+      const current: Record<string, string> = { ...(profile?.inboxSnoozedCategories ?? {}) };
+      if (hours <= 0) delete current[category];
+      else current[category] = new Date(Date.now() + hours * 60 * 60 * 1000).toISOString();
+      await storage.upsertUserProfile({ userId, inboxSnoozedCategories: current });
+      res.json({ snoozed: current as InboxSnoozedCategories });
+    } catch (e: any) {
+      res.status(400).json({ message: e.message });
+    }
+  });
+
   app.get("/api/workout-logs/:id/sets", isAuthenticated, async (req, res) => {
     // Same IDOR guard as PATCH /api/workout-logs/:id — prevents any
     // authenticated user from reading another athlete's set history by
@@ -4428,6 +4522,8 @@ export async function registerRoutes(
       const { scheduleEvaluation } = await import("./state-machine/scheduler");
       scheduleEvaluation(userId);
     } catch (err) { console.error("[state-machine] schedule on daily-check-in failed:", err); }
+    // Task #396 — Inbox: re-evaluate recovery/risk after each subjective check-in.
+    fireInboxGenerate(userId, "checkIn");
     res.json(created);
   });
 
@@ -7012,6 +7108,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
     const userId = getUserId(req);
     const created = await storage.createNutritionLog({ ...parsed.data, userId });
+    fireInboxGenerate(userId, "nutrition");
     res.json(created);
   });
 
@@ -17170,6 +17267,7 @@ async function registerWearableAndBillingRoutes(
       if (synced > 0) {
         const { scheduleEvaluation } = await import("./state-machine/scheduler");
         scheduleEvaluation(userId);
+        fireInboxGenerate(userId, "wearableSync");
       }
       res.json({ ok: true, synced });
     } catch (e: any) {
