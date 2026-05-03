@@ -37,6 +37,13 @@ export interface DexaParsed {
   leanMassLb: number | null;        // total lean / fat-free mass
   visceralFatRating: number | null; // unitless rating (or cm²/kg depending on machine)
   boneDensityGCm2: number | null;   // g/cm² average
+  // Task #415 — DEXA T-score (vs young-adult mean) and Z-score (vs
+  // age-matched mean). T-score is the clinical osteoporosis criterion
+  // (≤-2.5 osteoporosis, -1.0 to -2.5 osteopenia); Z-score flags
+  // unexpected loss for the athlete's age. Both come straight from
+  // most DEXA reports alongside g/cm².
+  tScore: number | null;
+  zScore: number | null;
   notes: string | null;
 }
 
@@ -121,6 +128,8 @@ const TYPE_SCHEMAS: Record<LabReportType, string> = {
   leanMassLb: number | null;          // total lean / fat-free mass in pounds
   visceralFatRating: number | null;   // visceral adipose tissue rating (unit varies by machine)
   boneDensityGCm2: number | null;     // average BMD g/cm² (T-score lines NOT this field)
+  tScore: number | null;              // DEXA T-score vs young-adult mean (osteoporosis if ≤ -2.5)
+  zScore: number | null;              // DEXA Z-score vs age-matched mean (unexpected loss if ≤ -2.0)
   notes: string | null;
 }`,
   rmr: `type RmrParsed = {
@@ -318,6 +327,8 @@ function coerceForType(type: LabReportType, raw: any): any {
         leanMassLb: num(raw?.leanMassLb),
         visceralFatRating: num(raw?.visceralFatRating),
         boneDensityGCm2: num(raw?.boneDensityGCm2),
+        tScore: num(raw?.tScore),
+        zScore: num(raw?.zScore),
         notes: str(raw?.notes),
       } satisfies DexaParsed;
     case "rmr":

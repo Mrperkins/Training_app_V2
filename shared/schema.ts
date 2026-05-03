@@ -189,6 +189,11 @@ export const bodyComposition = pgTable("body_composition", {
   leanMassLb: real("lean_mass_lb"),
   visceralFatRating: real("visceral_fat_rating"),
   boneDensityGCm2: real("bone_density_g_cm2"),
+  // Task #415 — DEXA T-score (vs young-adult) and Z-score (vs age-
+  // matched). T ≤ -2.5 is the osteoporosis cutoff; Z ≤ -2.0 flags
+  // unexpected loss for age. Both stored alongside the raw g/cm².
+  bmdTScore: real("bmd_t_score"),
+  bmdZScore: real("bmd_z_score"),
   source: text("source"),
 });
 

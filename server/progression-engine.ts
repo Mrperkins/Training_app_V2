@@ -456,6 +456,25 @@ async function scanDeloadsForClient(coachUserId: string, clientUserId: string): 
 
   if (!result.shouldDeload) return false;
 
+  // Task #415 — Healthspan deload cadence override. The longevity
+  // pathway prioritizes recovery + tissue resilience over peak
+  // performance, so when a deload is triggered for a healthspan
+  // athlete we add 10pp of extra volume reduction (capped at 60%) and
+  // tag the alert so the coach knows the cadence was tightened for
+  // longevity reasons. Trigger thresholds are unchanged — this only
+  // affects the prescription once a deload has already fired.
+  let healthspanReason = "";
+  try {
+    const profile = await storage.getUserProfile(clientUserId);
+    if (profile?.pathway === "healthspan") {
+      const bumped = Math.min(60, result.volumeReductionPct + 10);
+      result = { ...result, volumeReductionPct: bumped };
+      healthspanReason = " Healthspan pathway: cadence tightened (+10pp volume reduction) to prioritize tissue recovery.";
+    }
+  } catch (err) {
+    console.error("[progression/deload] healthspan cadence lookup failed for", clientUserId, err);
+  }
+
   const existing = await storage.findOpenAlertByTypeClient(coachUserId, clientUserId, "deload");
   if (existing) return false;
 
@@ -464,7 +483,7 @@ async function scanDeloadsForClient(coachUserId: string, clientUserId: string): 
     clientUserId,
     type: "deload",
     severity: "medium",
-    message: `Deload recommended: ${result.reason}`,
+    message: `Deload recommended: ${result.reason}.${healthspanReason}`,
     suggestedAction: `Reduce training volume by ${result.volumeReductionPct}% for 5–7 days`,
     payload: { deloadTrigger: result },
     resolved: false,

@@ -1276,6 +1276,21 @@ export async function registerRoutes(
     throw e;
   }
 
+  // Task #415 — DEXA T-score / Z-score columns on body_composition.
+  // The osteoporosis cutoff (T ≤ -2.5) lives here so the BMD trajectory
+  // card can surface the clinical criterion alongside the raw g/cm².
+  try {
+    await db.execute(sql`
+      ALTER TABLE body_composition
+        ADD COLUMN IF NOT EXISTS bmd_t_score REAL,
+        ADD COLUMN IF NOT EXISTS bmd_z_score REAL
+    `);
+    console.log("[migration] task #415: DEXA T/Z-score columns ensured");
+  } catch (e: unknown) {
+    console.error("[migration] task #415 DEXA T/Z cols FAILED:", e instanceof Error ? e.message : e);
+    throw e;
+  }
+
   if (process.env.NODE_ENV === "development") {
     assertDevOnly("dev-test-user seed block");
     await authStorage.upsertUser({ id: DEV_USER_ID, email: DEV_USER.email, firstName: DEV_USER.firstName, lastName: DEV_USER.lastName, profileImageUrl: null });
