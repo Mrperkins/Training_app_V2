@@ -12,7 +12,7 @@
 import { useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
-import type { ProgramExercise, Exercise } from "@shared/schema";
+import type { ProgramExercise, Exercise, SetLog } from "@shared/schema";
 import {
   V, Ico, PhaseProgressBar,
   REST_KEY, RECOVERY_KEY,
@@ -47,7 +47,7 @@ function readDateParam(): Date | null {
 }
 
 export default function AthleteSchedulePage() {
-  const { data: prog, isLoading, hasProgram } = useTrainingProgram();
+  const { data: prog, isLoading, hasProgram, isLogsLoading } = useTrainingProgram();
   const initialDate = useMemo(readDateParam, []);
   // If the page is opened with ?date=… we land directly on Calendar so
   // the user sees the day they tapped on the dashboard.
@@ -68,7 +68,7 @@ export default function AthleteSchedulePage() {
           <>
             <Hero prog={prog} />
             <Tabs tab={tab} onChange={setTab} />
-            {tab === "calendar" && <CalendarTab prog={prog} initialDate={initialDate} />}
+            {tab === "calendar" && <CalendarTab prog={prog} initialDate={initialDate} isLogsLoading={isLogsLoading} />}
             {tab === "program" && <ProgramTab prog={prog} />}
             {tab === "upcoming" && <UpcomingTab prog={prog} />}
             {tab === "sessions" && (
@@ -221,7 +221,7 @@ function Tabs({ tab, onChange }: { tab: TabId; onChange: (t: TabId) => void }) {
 }
 
 // ── Calendar tab ────────────────────────────────────────────────────
-function CalendarTab({ prog, initialDate }: { prog: TrainingProgram; initialDate: Date | null }) {
+function CalendarTab({ prog, initialDate, isLogsLoading }: { prog: TrainingProgram; initialDate: Date | null; isLogsLoading: boolean }) {
   const today = startOfDay(new Date());
   // The dashboard mini-calendar deep-links here with a ?date=… param.
   // We honour it for both the visible month AND the selected day so the
@@ -287,22 +287,36 @@ function CalendarTab({ prog, initialDate }: { prog: TrainingProgram; initialDate
           const isRest = !sk || sk === REST_KEY;
           const isSelected = selectedDay != null && dateKeyOf(cellDate) === dateKeyOf(selectedDay);
           const c = session?.color || V.muted;
+          // Task #391 — Past planned sessions split into Completed (real
+          // workout_log on this date) vs Skipped (planned, no log). Drives
+          // a green check vs a red X marker plus a subtle background tint.
+          const dk = dateKeyOf(cellDate);
+          const log = prog.logsByDate[dk];
+          // Defer the completed/skipped split until logs have actually
+          // loaded — otherwise every past planned day flashes red for the
+          // ~100ms before the workout-logs query resolves.
+          const completedPast = past && !isRest && !!log;
+          const skippedPast = past && !isRest && !log && !isLogsLoading;
           return (
             <div
               key={i}
               role="button"
               tabIndex={0}
-              data-testid={`day-cell-${dateKeyOf(cellDate)}`}
+              data-testid={`day-cell-${dk}`}
+              data-status={completedPast ? "completed" : skippedPast ? "skipped" : undefined}
               onClick={() => setSelectedDay(cellDate)}
               onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") setSelectedDay(cellDate); }}
               style={{
                 minHeight: 48, borderRadius: 11,
                 background: today_ ? `${V.volt}15`
                   : isSelected ? `${c}12`
-                  : past && !isRest ? `${c}06`
+                  : completedPast ? `${V.green}0c`
+                  : skippedPast ? `${V.red}08`
                   : V.card,
                 border: today_ ? `1.5px solid ${V.volt}60`
                   : isSelected ? `1.5px solid ${c}50`
+                  : completedPast ? `1px solid ${V.green}30`
+                  : skippedPast ? `1px solid ${V.red}25`
                   : isRest ? "1px solid #1a1a1a"
                   : `1px solid ${c}25`,
                 cursor: "pointer",
@@ -314,11 +328,22 @@ function CalendarTab({ prog, initialDate }: { prog: TrainingProgram; initialDate
                   : isSelected ? `0 0 8px ${c}15` : "none",
               }}
             >
-              {past && !isRest && sk && (
-                <div style={{ position: "absolute", top: 3, right: 3 }}>
-                  <svg width="8" height="8" viewBox="0 0 24 24" fill="none"
-                    stroke={c} strokeWidth="3" strokeLinecap="round" opacity=".7">
+              {completedPast && (
+                <div data-testid={`marker-completed-${dk}`}
+                  style={{ position: "absolute", top: 3, right: 3 }}>
+                  <svg width="9" height="9" viewBox="0 0 24 24" fill="none"
+                    stroke={V.green} strokeWidth="3.5" strokeLinecap="round">
                     <polyline points="20 6 9 17 4 12" />
+                  </svg>
+                </div>
+              )}
+              {skippedPast && (
+                <div data-testid={`marker-skipped-${dk}`}
+                  style={{ position: "absolute", top: 3, right: 3 }}>
+                  <svg width="8" height="8" viewBox="0 0 24 24" fill="none"
+                    stroke={V.red} strokeWidth="3.5" strokeLinecap="round" opacity=".7">
+                    <line x1="6" y1="6" x2="18" y2="18" />
+                    <line x1="18" y1="6" x2="6" y2="18" />
                   </svg>
                 </div>
               )}
@@ -448,6 +473,39 @@ function SessionDetailCard({
     return m;
   }, [exsListQ.data]);
 
+  // Task #391 — When this past date has a real workout log, fetch the
+  // logged sets and replace the planned exercise list with the actual
+  // sets/reps/weights the athlete recorded. Volume = Σ(weight × reps) on
+  // completed sets only; partials still surface as "X of Y sets".
+  const log = prog.logsByDate[dateKeyOf(date)];
+  const setsQ = useQuery<SetLog[]>({
+    queryKey: ["/api/workout-logs", log?.id, "sets"],
+    enabled: isPast && log?.id != null,
+    queryFn: async () => {
+      const res = await fetch(`/api/workout-logs/${log!.id}/sets`);
+      return res.json();
+    },
+  });
+  const loggedByExercise = useMemo(() => {
+    const m = new Map<number, SetLog[]>();
+    for (const s of (setsQ.data ?? [])) {
+      const arr = m.get(s.exerciseId) ?? [];
+      arr.push(s);
+      m.set(s.exerciseId, arr);
+    }
+    m.forEach((arr) => arr.sort((a: SetLog, b: SetLog) => a.setNumber - b.setNumber));
+    return m;
+  }, [setsQ.data]);
+  const totalVolume = useMemo(() => {
+    let v = 0;
+    for (const s of (setsQ.data ?? [])) {
+      if (s.completed && s.weight != null && s.reps != null) v += s.weight * s.reps;
+    }
+    return Math.round(v);
+  }, [setsQ.data]);
+  const completedSetCount = (setsQ.data ?? []).filter(s => s.completed).length;
+  const showLogged = isPast && !!log;
+
   return (
     <div data-testid="card-session-detail" style={{
       background: V.card, border: `1px solid ${session.color}30`,
@@ -489,29 +547,107 @@ function SessionDetailCard({
           </div>
         </div>
 
+        {/* Task #391 — Past session "Done" banner with real stats. Only
+            shown when there's a finished workout_log on this date. */}
+        {showLogged && (
+          <div data-testid="banner-session-completed" style={{
+            display: "flex", alignItems: "center", gap: 10,
+            background: `${V.green}10`, border: `1px solid ${V.green}28`,
+            borderRadius: 12, padding: "8px 10px", margin: "0 0 10px",
+          }}>
+            <div style={{
+              width: 22, height: 22, borderRadius: "50%",
+              background: `${V.green}20`,
+              display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+            }}>
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none"
+                stroke={V.green} strokeWidth="3.5" strokeLinecap="round">
+                <polyline points="20 6 9 17 4 12" />
+              </svg>
+            </div>
+            <div style={{ flex: 1, display: "flex", gap: 12, flexWrap: "wrap" }}>
+              <Stat label="Sets" value={String(completedSetCount)} testid="stat-log-sets" />
+              <Stat label="Volume" value={`${totalVolume.toLocaleString()} lb`} testid="stat-log-volume" />
+              {log?.duration != null && (
+                <Stat label="Time" value={`${Math.round(log.duration / 60)} min`} testid="stat-log-time" />
+              )}
+              {log?.endedEarly && (
+                <Stat label="Status" value="Ended early" testid="stat-log-status" color={V.orange} />
+              )}
+            </div>
+          </div>
+        )}
+
         {exQ.isLoading && (
           <div style={{ fontSize: 12, color: V.muted, padding: "10px 0" }}>Loading exercises…</div>
         )}
-        {!exQ.isLoading && (exQ.data ?? []).map((pe, i, arr) => (
-          <div key={pe.id} data-testid={`row-exercise-${pe.id}`} style={{
-            display: "flex", alignItems: "center", gap: 10, padding: "9px 0",
-            borderBottom: i < arr.length - 1 ? "1px solid #151515" : "none",
-          }}>
-            <div style={{
-              width: 20, height: 20, borderRadius: 6, flexShrink: 0,
-              background: `${session.color}12`, border: `1px solid ${session.color}20`,
-              display: "flex", alignItems: "center", justifyContent: "center",
+        {!exQ.isLoading && (exQ.data ?? []).map((pe, i, arr) => {
+          const logged = showLogged ? (loggedByExercise.get(pe.exerciseId) ?? []) : [];
+          const completedSets = logged.filter(s => s.completed);
+          const hasLogged = showLogged && completedSets.length > 0;
+          return (
+            <div key={pe.id} data-testid={`row-exercise-${pe.id}`} style={{
+              display: "flex", alignItems: "flex-start", gap: 10, padding: "9px 0",
+              borderBottom: i < arr.length - 1 ? "1px solid #151515" : "none",
             }}>
-              <span style={{ fontFamily: V.disp, fontSize: 11, color: session.color }}>{i + 1}</span>
+              <div style={{
+                width: 20, height: 20, borderRadius: 6, flexShrink: 0, marginTop: 1,
+                background: hasLogged ? `${V.green}15` : `${session.color}12`,
+                border: `1px solid ${hasLogged ? V.green + "30" : session.color + "20"}`,
+                display: "flex", alignItems: "center", justifyContent: "center",
+              }}>
+                <span style={{ fontFamily: V.disp, fontSize: 11, color: hasLogged ? V.green : session.color }}>{i + 1}</span>
+              </div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 12, color: V.off }}>
+                  {exNameById.get(pe.exerciseId) ?? `Exercise #${pe.exerciseId}`}
+                  {!showLogged && <span style={{ color: V.muted }}> {pe.sets}×{pe.reps}</span>}
+                  {showLogged && (
+                    <span style={{ color: V.muted, marginLeft: 4 }}>
+                      · {completedSets.length} of {pe.sets} sets
+                    </span>
+                  )}
+                </div>
+                {hasLogged && (
+                  <div data-testid={`logged-sets-${pe.id}`} style={{
+                    display: "flex", flexWrap: "wrap", gap: 4, marginTop: 4,
+                  }}>
+                    {logged.map(s => (
+                      <span key={s.id} style={{
+                        fontSize: 10, fontWeight: 700,
+                        color: s.completed ? V.off : V.muted,
+                        background: s.completed ? `${V.green}10` : "#181818",
+                        border: `1px solid ${s.completed ? V.green + "20" : "#222"}`,
+                        borderRadius: 6, padding: "1px 6px",
+                        textDecoration: s.completed ? "none" : "line-through",
+                      }}>
+                        {s.weight != null ? `${s.weight}×` : ""}{s.reps ?? "—"}
+                        {s.rpe != null ? ` @${s.rpe}` : ""}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {showLogged && !hasLogged && (
+                  <div style={{ fontSize: 10, color: V.muted, marginTop: 2 }}>Not logged</div>
+                )}
+              </div>
             </div>
-            <span style={{ fontSize: 12, color: V.off }}>
-              {exNameById.get(pe.exerciseId) ?? `Exercise #${pe.exerciseId}`} {pe.sets}×{pe.reps}
-            </span>
-          </div>
-        ))}
+          );
+        })}
         {!exQ.isLoading && (exQ.data ?? []).length === 0 && (
           <div style={{ fontSize: 12, color: V.muted, padding: "8px 0 4px" }}>
             No exercises programmed for this session.
+          </div>
+        )}
+        {/* Past planned session with no log on file — clearly mark as
+            skipped so the athlete sees why nothing is rendered below. */}
+        {isPast && !log && (exQ.data ?? []).length > 0 && (
+          <div data-testid="banner-session-skipped" style={{
+            marginTop: 8, padding: "8px 10px", borderRadius: 10,
+            background: `${V.red}08`, border: `1px solid ${V.red}22`,
+            fontSize: 11, color: V.red, fontWeight: 700,
+          }}>
+            No workout logged on this day.
           </div>
         )}
       </div>
@@ -558,6 +694,20 @@ function SessionDetailCard({
             }}
           >{isPast ? "Mark Done" : "Log Notes"}</button>
         )}
+      </div>
+    </div>
+  );
+}
+
+// Task #391 — Compact stat used inside the past-session "completed"
+// banner. Kept inline (rather than imported from a shared file) since
+// it's only used here and matches the surrounding card styling.
+function Stat({ label, value, testid, color = V.white }: { label: string; value: string; testid: string; color?: string }) {
+  return (
+    <div data-testid={testid}>
+      <div style={{ fontFamily: V.disp, fontSize: 16, color, lineHeight: 1 }}>{value}</div>
+      <div style={{ fontSize: 7, fontWeight: 700, color: V.muted, textTransform: "uppercase", letterSpacing: 0.5, marginTop: 1 }}>
+        {label}
       </div>
     </div>
   );

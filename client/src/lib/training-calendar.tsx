@@ -8,7 +8,7 @@
 // surfaces never drift.
 import { useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import type { Program, ProgramWorkout, UserProgram, TrainingRescheduleOverride } from "@shared/schema";
+import type { Program, ProgramWorkout, UserProgram, TrainingRescheduleOverride, WorkoutLog } from "@shared/schema";
 import { apiRequest, queryClient } from "./queryClient";
 
 export const V = {
@@ -73,6 +73,12 @@ export type TrainingProgram = {
   overrides: Record<string, string>; // dateKey (YYYY-MM-DD) → sessionKey
   totalSessionsPlanned: number;
   sessionsCompleted: number;
+  // Task #391 — Real workout logs joined onto the calendar. Keyed by the
+  // dateKey of completedAt so past day cells and SessionDetailCard can
+  // distinguish completed (log present) vs skipped (planned, no log).
+  // Only finished (isFinished===true) logs are indexed here. When multiple
+  // finished logs land on the same date, the most-recent wins.
+  logsByDate: Record<string, WorkoutLog>;
 };
 
 // ── Date helpers ────────────────────────────────────────────────────
@@ -323,6 +329,7 @@ export function useTrainingProgram(): {
   data: TrainingProgram | null;
   isLoading: boolean;
   hasProgram: boolean;
+  isLogsLoading: boolean;
 } {
   const activeQ = useQuery<UserProgram | null>({ queryKey: ["/api/active-program"] });
   const programId = activeQ.data?.programId ?? null;
@@ -346,9 +353,26 @@ export function useTrainingProgram(): {
       return res.json();
     },
   });
+  // Task #391 — Real workout logs for this user-program. Used to mark
+  // past calendar cells completed/skipped, drive the hero "Sessions Done"
+  // counter, and surface actual sets/reps/weights when the athlete taps
+  // a past day.
+  const logsQ = useQuery<WorkoutLog[]>({
+    queryKey: ["/api/user-programs", activeQ.data?.id, "workout-logs"],
+    enabled: activeQ.data?.id != null,
+    queryFn: async () => {
+      const res = await fetch(`/api/user-programs/${activeQ.data!.id}/workout-logs`);
+      return res.json();
+    },
+  });
 
   const isLoading = activeQ.isLoading || (programId != null && (programQ.isLoading || workoutsQ.isLoading));
   const hasProgram = !!activeQ.data && !!programQ.data;
+  // Task #391 — Surface log-fetch loading state separately so callers
+  // (CalendarTab) can defer "skipped" markers on past days until logs
+  // have actually loaded — otherwise an empty `logsByDate` during the
+  // first paint flashes every past day as a red X for ~100ms.
+  const isLogsLoading = activeQ.data?.id != null && logsQ.isLoading;
 
   const data = useMemo<TrainingProgram | null>(() => {
     if (!activeQ.data || !programQ.data || !workoutsQ.data) return null;
@@ -373,26 +397,46 @@ export function useTrainingProgram(): {
       overrides[row.dateKey] = row.sessionKey;
     }
     const totalSessionsPlanned = workouts.length;
-    // Sessions completed = weeks fully past × dayCountInWeek + days within current week.
-    // We don't have set/log joins here, so this is a planned-progress estimate.
-    const completedWeeks = Math.max(0, currentWeek - 1);
-    const daysIntoCurrentWeek = Math.max(0, Math.min(7, elapsedDays - completedWeeks * 7));
-    let sessionsCompleted = 0;
-    for (let w = 1; w <= completedWeeks; w++) {
-      sessionsCompleted += (weekPatterns[w] || []).filter(k => k !== REST_KEY).length;
+    // Task #391 — Sessions completed is now derived from REAL workout_logs
+    // (only `isFinished===true` rows count). The previous implementation
+    // estimated progress from elapsed days, which over-counted skipped
+    // sessions and mis-counted partials. We also build `logsByDate` here
+    // so calendar cells / SessionDetailCard can resolve a date → log in
+    // O(1). Logs are keyed by the dateKey of `completedAt` (or
+    // `startedAt` as a fallback for legacy rows that never set
+    // completedAt). When two finished logs land on the same date the
+    // most-recent one wins.
+    const allLogs = (logsQ.data ?? []).filter(l => l.isFinished === true);
+    const logsByDate: Record<string, WorkoutLog> = {};
+    // Sort ascending by completedAt so a later iteration overwrites earlier
+    // duplicates → the most-recent log per date is what we keep.
+    const sorted = [...allLogs].sort((a, b) => {
+      const ta = new Date(a.completedAt ?? a.startedAt ?? 0).getTime();
+      const tb = new Date(b.completedAt ?? b.startedAt ?? 0).getTime();
+      return ta - tb;
+    });
+    for (const log of sorted) {
+      const ts = log.completedAt ?? log.startedAt;
+      if (!ts) continue;
+      const d = new Date(ts);
+      if (isNaN(d.getTime())) continue;
+      logsByDate[dateKeyOf(d)] = log;
     }
-    sessionsCompleted += (weekPatterns[currentWeek] || [])
-      .slice(0, daysIntoCurrentWeek)
-      .filter(k => k !== REST_KEY).length;
+    // Count ALL finished logs — not unique dates — so the hero "Sessions
+    // Done" stat stays accurate if an athlete legitimately logs more
+    // than one session on the same calendar day (e.g. AM lift + PM
+    // accessory). The per-date map above keeps the most recent for the
+    // SessionDetailCard view.
+    const sessionsCompleted = allLogs.length;
 
     return {
       active, program, totalWeeks, currentWeek, programStart,
       phases, sessionsByKey, weekPatterns, workoutsByWeekDay, overrides,
-      totalSessionsPlanned, sessionsCompleted,
+      totalSessionsPlanned, sessionsCompleted, logsByDate,
     };
-  }, [activeQ.data, programQ.data, workoutsQ.data, overridesQ.data]);
+  }, [activeQ.data, programQ.data, workoutsQ.data, overridesQ.data, logsQ.data]);
 
-  return { data, isLoading, hasProgram };
+  return { data, isLoading, hasProgram, isLogsLoading };
 }
 
 // Resolve which session a given date maps to, applying overrides. When
