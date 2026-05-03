@@ -3070,7 +3070,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async createPlanProposal(data: InsertPlanProposal): Promise<PlanProposal> {
-    const [created] = await db.insert(planProposals).values(data as any).returning();
+    const [created] = await db.insert(planProposals).values(data).returning();
     return created;
   }
 
@@ -3091,45 +3091,43 @@ export class DatabaseStorage implements IStorage {
     resolution: Record<string, "accepted" | "rejected">;
     note?: string | null;
   }): Promise<PlanProposal> {
-    const proposal = await this.getPlanProposal(opts.id);
-    if (!proposal) throw new Error("Proposal not found");
-    if (proposal.userId !== opts.userId) throw new Error("Proposal not owned by user");
-    if (proposal.status !== "pending") throw new Error(`Proposal already ${proposal.status}`);
+    // Atomic apply: all selected changes commit together or none do.
+    // Status/ownership guard runs inside the transaction with row lock
+    // so concurrent resolvers can't double-apply.
+    return await db.transaction(async (tx) => {
+      const [locked] = await tx
+        .select()
+        .from(planProposals)
+        .where(eq(planProposals.id, opts.id))
+        .for("update");
+      if (!locked) throw new Error("Proposal not found");
+      if (locked.userId !== opts.userId) throw new Error("Proposal not owned by user");
+      if (locked.status !== "pending") throw new Error(`Proposal already ${locked.status}`);
 
-    const changes = Array.isArray(proposal.changes) ? (proposal.changes as any[]) : [];
-    const validChangeIds = new Set(changes.map((c) => c.id));
-    // Drop unknown change IDs so a malformed client payload can't mark
-    // a bundle accepted with no real applies.
-    for (const k of Object.keys(opts.resolution)) {
-      if (!validChangeIds.has(k)) delete opts.resolution[k];
-    }
-    const acceptedIds = new Set(
-      Object.entries(opts.resolution).filter(([, v]) => v === "accepted").map(([k]) => k),
-    );
+      const changes = Array.isArray(locked.changes) ? (locked.changes as any[]) : [];
+      const validChangeIds = new Set(changes.map((c) => c.id));
+      for (const k of Object.keys(opts.resolution)) {
+        if (!validChangeIds.has(k)) delete opts.resolution[k];
+      }
+      const acceptedIds = new Set(
+        Object.entries(opts.resolution).filter(([, v]) => v === "accepted").map(([k]) => k),
+      );
 
-    // Apply each accepted change. We don't wrap in a single SQL
-    // transaction because individual side effects (upsertUserProfile,
-    // updateUserSupplement, etc.) span multiple statements that already
-    // run in their own transactions; instead we apply best-effort and
-    // record per-change status in the resolution map.
-    const finalResolution: Record<string, "accepted" | "rejected" | "failed"> = { ...opts.resolution };
-    for (const ch of changes) {
-      if (!acceptedIds.has(ch.id)) continue;
-      const apply = ch.apply;
-      if (!apply) continue;
-      try {
+      for (const ch of changes) {
+        if (!acceptedIds.has(ch.id)) continue;
+        const apply = ch.apply;
+        if (!apply) continue;
         if (apply.kind === "set_profile_macros") {
-          const profile = await this.getUserProfile(opts.userId);
-          await this.upsertUserProfile({
-            userId: opts.userId,
-            role: profile?.role || "athlete",
-            recommendedCalories: apply.calories,
-            recommendedProteinG: apply.proteinG,
-            recommendedCarbsG: apply.carbsG,
-            recommendedFatG: apply.fatG,
-          } as any);
+          await tx.update(userProfiles)
+            .set({
+              recommendedCalories: apply.calories,
+              recommendedProteinG: apply.proteinG,
+              recommendedCarbsG: apply.carbsG,
+              recommendedFatG: apply.fatG,
+            })
+            .where(eq(userProfiles.userId, opts.userId));
         } else if (apply.kind === "set_supplement_override") {
-          const updatedRows = await db.update(userSupplements)
+          const updatedRows = await tx.update(userSupplements)
             .set({
               overrideDailyDoseG: apply.dailyDoseG ?? null,
               overrideReason: apply.reason,
@@ -3139,12 +3137,10 @@ export class DatabaseStorage implements IStorage {
             .where(and(eq(userSupplements.id, apply.supplementId), eq(userSupplements.userId, opts.userId)))
             .returning({ id: userSupplements.id });
           if (updatedRows.length === 0) {
-            // Target supplement is gone (deleted/transferred); don't
-            // silently mark accepted.
-            finalResolution[ch.id] = "failed";
+            throw new Error(`set_supplement_override: target supplement ${apply.supplementId} not found`);
           }
         } else if (apply.kind === "add_supplement") {
-          await db.insert(userSupplements).values({
+          await tx.insert(userSupplements).values({
             userId: opts.userId,
             name: apply.name,
             supplementKey: apply.supplementKey,
@@ -3157,34 +3153,29 @@ export class DatabaseStorage implements IStorage {
             overrideSetBy: opts.resolvedBy,
             overrideSetAt: new Date(),
             loadingStartDate: apply.loadingStartDate ?? null,
-          } as any);
+          });
         } else if (apply.kind === "add_recovery_routine") {
-          await db.insert(recoveryRoutines).values({
+          await tx.insert(recoveryRoutines).values({
             userId: opts.userId,
             name: apply.name,
             modalityIds: apply.modalityIds,
-          } as any);
+          });
         }
-      } catch (err) {
-        console.error(`[plan_proposals] apply failed for change ${ch.id}:`, err);
-        finalResolution[ch.id] = "failed";
       }
-    }
-
-    // Bundle status: accepted if any change was accepted; rejected if all rejected.
-    const anyAccepted = Object.values(finalResolution).some((v) => v === "accepted");
-    const status = anyAccepted ? "accepted" : "rejected";
-    const [updated] = await db.update(planProposals)
-      .set({
-        status,
-        resolution: finalResolution as any,
-        resolutionNote: opts.note ?? null,
-        resolvedBy: opts.resolvedBy,
-        resolvedAt: new Date(),
-      })
-      .where(eq(planProposals.id, opts.id))
-      .returning();
-    return updated;
+      const anyAccepted = acceptedIds.size > 0;
+      const status = anyAccepted ? "accepted" : "rejected";
+      const [updated] = await tx.update(planProposals)
+        .set({
+          status,
+          resolution: opts.resolution,
+          resolutionNote: opts.note ?? null,
+          resolvedBy: opts.resolvedBy,
+          resolvedAt: new Date(),
+        })
+        .where(eq(planProposals.id, opts.id))
+        .returning();
+      return updated;
+    });
   }
 
   async getUserSupplements(userId: string): Promise<UserSupplement[]> {

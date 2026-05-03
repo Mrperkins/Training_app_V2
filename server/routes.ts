@@ -951,6 +951,35 @@ export async function registerRoutes(
     throw e;
   }
 
+  // ── Task #381 — plan_proposals (cross-domain proposed updates) ────
+  try {
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS plan_proposals (
+        id serial PRIMARY KEY,
+        user_id text NOT NULL,
+        trigger_type text NOT NULL,
+        trigger_ref text,
+        trigger_label text,
+        status text NOT NULL DEFAULT 'pending',
+        changes jsonb NOT NULL,
+        rationale_summary text,
+        resolution jsonb,
+        resolution_note text,
+        resolved_by text,
+        resolved_at timestamp,
+        created_at timestamp DEFAULT now() NOT NULL
+      )
+    `);
+    await db.execute(sql`
+      CREATE INDEX IF NOT EXISTS plan_proposals_user_status_idx ON plan_proposals (user_id, status)
+    `);
+    console.log("[migration] task #381: plan_proposals ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] task #381 plan_proposals FAILED:", msg);
+    throw e;
+  }
+
   // ── Task #371 — Recovery Hub tables ────────────────────────────────
   try {
     await db.execute(sql`

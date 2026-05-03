@@ -104,11 +104,19 @@ function ProposalCard({ proposal }: { proposal: PlanProposal }) {
           ? "Your existing plan stays in place."
           : "Your nutrition, supplement, and recovery plans are updated.",
       });
-      queryClient.invalidateQueries({ queryKey: ["/api/proposals"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/profile"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/supplements"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/recovery-routines"] });
+      for (const key of [
+        "/api/proposals",
+        "/api/profile",
+        "/api/supplements",
+        "/api/dashboard",
+        "/api/recovery-routines",
+        "/api/recovery-status",
+        "/api/nutrition-logs",
+        "/api/biometrics/me",
+        "/api/check-in/today",
+      ]) {
+        queryClient.invalidateQueries({ queryKey: [key] });
+      }
     },
     onError: (err: any) => {
       toast({ title: "Could not save", description: err?.message || "Please try again", variant: "destructive" });

@@ -329,7 +329,7 @@ export async function generateProposalForTrigger(opts: {
     triggerRef: trigger.ref ?? null,
     triggerLabel: trigger.label ?? null,
     status: "pending",
-    changes: changes as any,
+    changes,
     rationaleSummary: summary,
   });
   return created;

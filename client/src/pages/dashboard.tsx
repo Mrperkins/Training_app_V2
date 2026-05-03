@@ -19,7 +19,11 @@ import { useToast } from "@/hooks/use-toast";
 // the review page. Self-gates on the query result so it costs nothing
 // when there's nothing to review.
 function ProposedUpdatesBanner() {
-  const { data } = useQuery<{ id: number }[]>({ queryKey: ["/api/proposals"] });
+  const { data } = useQuery<{ id: number }[]>({
+    queryKey: ["/api/proposals"],
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+  });
   if (!data || data.length === 0) return null;
   return (
     <Link
