@@ -1,6 +1,6 @@
 // Task #371 — Recovery Hub.
 import { useState, useEffect, useMemo, useRef } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { ArrowLeft, MessageCircle, Send, Check, Clock, AlertTriangle, Heart, Wrench, Plus, Play, Trash2, X } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -1626,6 +1626,7 @@ const PAIN_OUTCOME_META: Record<ActivePainReport["outcome"], { label: string; co
 
 function PainLogSection() {
   const { toast } = useToast();
+  const queryClient = useQueryClient();
   const [showHistory, setShowHistory] = useState(false);
   // Active = within window + unresolved; History = full historical list
   // (resolved + expired). The athlete can audit either view from the
