@@ -18,16 +18,29 @@ const DOMAIN_META: Record<ProposalDomain, { label: string; icon: any; tint: stri
   recovery:    { label: "Recovery",    icon: Heart,    tint: "#EC4899" },
 };
 
+// Touch every surface that consumes proposal-applied state so the
+// dashboard, nutrition page, supplements page and recovery view all
+// reflect the new plan within one render cycle. Other open tabs pick
+// the change up via the dashboard banner's polling + window-focus
+// refetch (see dashboard.tsx ProposedUpdatesBanner) and via tanstack's
+// refetchOnWindowFocus default on the queries below.
 const REFRESH_KEYS = [
   "/api/proposals",
   "/api/profile",
   "/api/supplements",
+  "/api/supplements/dosing-context",
   "/api/dashboard",
   "/api/recovery-routines",
   "/api/recovery-status",
+  "/api/recovery/today",
+  "/api/recovery/routines",
   "/api/nutrition-logs",
+  "/api/nutrition/targets",
+  "/api/nutrition/energy-availability",
   "/api/biometrics/me",
   "/api/check-in/today",
+  "/api/program/active",
+  "/api/program/today",
 ];
 
 function refreshAll() {
@@ -146,7 +159,7 @@ function ProposalCard({
   const ts = new Date(proposal.createdAt).toLocaleString();
 
   return (
-    <Card style={{ background: C.panel, borderColor: "rgba(255,255,255,0.08)" }} data-testid={`card-proposal-${proposal.id}`}>
+    <Card style={{ background: C.ink2, borderColor: "rgba(255,255,255,0.08)" }} data-testid={`card-proposal-${proposal.id}`}>
       <CardHeader className="pb-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle className="text-base text-white">
@@ -206,7 +219,7 @@ function HistoryCard({ proposal }: { proposal: PlanProposal }) {
   const ts = proposal.resolvedAt ? new Date(proposal.resolvedAt).toLocaleString() : "—";
   const statusColor = proposal.status === "accepted" ? C.volt : "#777";
   return (
-    <Card style={{ background: C.panel, borderColor: "rgba(255,255,255,0.06)" }} data-testid={`card-history-${proposal.id}`}>
+    <Card style={{ background: C.ink2, borderColor: "rgba(255,255,255,0.06)" }} data-testid={`card-history-${proposal.id}`}>
       <CardHeader className="pb-2">
         <div className="flex items-center justify-between gap-2">
           <CardTitle className="text-sm text-white">
@@ -255,46 +268,40 @@ export default function ProposedUpdatesPage() {
 
   const batchMutation = useMutation({
     mutationFn: async (mode: "accept" | "reject") => {
-      // Resolve each pending bundle in series so a partial failure (e.g.
-      // a stale supplement target) reports cleanly. Each bundle still
-      // commits atomically server-side via the resolve transaction.
-      const results: { id: number; ok: boolean; err?: string }[] = [];
-      for (const p of pending) {
+      // Single server-side transaction across every pending bundle: all
+      // selected changes commit together or none do. The server rolls the
+      // entire batch back on any guard failure (stale bundle, missing
+      // supplement target, etc.) so we never land in a partial state.
+      const bundles = pending.map((p) => {
         const changes = (p.changes as ProposalChange[]) ?? [];
         const picks = getPicks(p);
-        const resolution = Object.fromEntries(
-          changes.map((c) => [
-            c.id,
-            mode === "reject" ? "rejected" as const :
-              (picks[c.id] ? "accepted" as const : "rejected" as const),
-          ]),
-        );
-        try {
-          await apiRequest("POST", `/api/proposals/${p.id}/resolve`, {
-            resolution, note: mode === "reject" ? "Declined by athlete (batch)" : null,
-          });
-          results.push({ id: p.id, ok: true });
-        } catch (err: any) {
-          results.push({ id: p.id, ok: false, err: err?.message || "failed" });
-        }
-      }
-      return results;
+        return {
+          id: p.id,
+          resolution: Object.fromEntries(
+            changes.map((c) => [
+              c.id,
+              mode === "reject" ? "rejected" as const :
+                (picks[c.id] ? "accepted" as const : "rejected" as const),
+            ]),
+          ),
+          note: mode === "reject" ? "Declined by athlete (batch)" : null,
+        };
+      });
+      return apiRequest("POST", "/api/proposals/resolve-batch", { bundles });
     },
-    onSuccess: (results, mode) => {
-      const failed = results.filter((r) => !r.ok);
-      if (failed.length === 0) {
-        toast({
-          title: mode === "reject" ? "All proposals dismissed" : "All updates applied",
-          description: `${results.length} bundle${results.length === 1 ? "" : "s"} resolved.`,
-        });
-      } else {
-        toast({
-          title: `${results.length - failed.length} of ${results.length} resolved`,
-          description: `Failed: ${failed.map((f) => `#${f.id}`).join(", ")}`,
-          variant: "destructive",
-        });
-      }
+    onSuccess: (_d, mode) => {
+      toast({
+        title: mode === "reject" ? "All proposals dismissed" : "All updates applied",
+        description: `${pending.length} bundle${pending.length === 1 ? "" : "s"} resolved atomically.`,
+      });
       refreshAll();
+    },
+    onError: (err: any) => {
+      toast({
+        title: "Batch resolve failed",
+        description: err?.message || "No changes were applied — please try again.",
+        variant: "destructive",
+      });
     },
   });
 
@@ -322,7 +329,7 @@ export default function ProposedUpdatesPage() {
             <Loader2 className="w-5 h-5 animate-spin mr-2" /> Loading…
           </div>
         ) : pending.length === 0 ? (
-          <Card style={{ background: C.panel, borderColor: "rgba(255,255,255,0.08)" }} data-testid="status-empty">
+          <Card style={{ background: C.ink2, borderColor: "rgba(255,255,255,0.08)" }} data-testid="status-empty">
             <CardContent className="py-10 text-center">
               <CheckCircle2 className="w-10 h-10 mx-auto mb-3" style={{ color: C.volt }} />
               <p className="text-sm text-zinc-300">

@@ -99,7 +99,6 @@ import {
   churnRiskSnapshots, type ChurnRiskSnapshot, type InsertChurnRiskSnapshot,
   energyAvailabilitySnapshots, type EnergyAvailabilitySnapshot, type InsertEnergyAvailabilitySnapshot,
   planProposals, type PlanProposal, type InsertPlanProposal,
-  recoveryRoutines, type RecoveryRoutine,
   rehabPainCheckins, type RehabPainCheckin, type InsertRehabPainCheckin,
   aclTestResults, type AclTestResult, type InsertAclTestResult,
   draPhaseRecords, type DraPhaseRecord, type InsertDraPhaseRecord,
@@ -531,6 +530,17 @@ export interface IStorage {
     resolution: Record<string, "accepted" | "rejected">;
     note?: string | null;
   }): Promise<PlanProposal>;
+  // True all-or-nothing multi-bundle resolve: every bundle commits in a
+  // single transaction; any guard or apply failure rolls them all back.
+  resolvePlanProposalsBatch(
+    userId: string,
+    resolvedBy: string,
+    bundles: Array<{
+      id: number;
+      resolution: Record<string, "accepted" | "rejected">;
+      note?: string | null;
+    }>,
+  ): Promise<PlanProposal[]>;
 
   getUserSupplements(userId: string): Promise<UserSupplement[]>;
   getUserSupplement(id: number): Promise<UserSupplement | undefined>;
@@ -3084,6 +3094,102 @@ export class DatabaseStorage implements IStorage {
       ));
   }
 
+  // Internal helper: applies one proposal inside an existing tx. Throws
+  // on any guard failure so the surrounding transaction rolls back.
+  // Shared by both single and batch resolve paths to keep the apply
+  // semantics identical.
+  private async _applyProposalInTx(
+    tx: any,
+    opts: {
+      id: number;
+      userId: string;
+      resolvedBy: string;
+      resolution: Record<string, "accepted" | "rejected">;
+      note?: string | null;
+    },
+  ): Promise<PlanProposal> {
+    const [locked] = await tx
+      .select()
+      .from(planProposals)
+      .where(eq(planProposals.id, opts.id))
+      .for("update");
+    if (!locked) throw new Error(`Proposal ${opts.id} not found`);
+    if (locked.userId !== opts.userId) throw new Error(`Proposal ${opts.id} not owned by user`);
+    if (locked.status !== "pending") throw new Error(`Proposal ${opts.id} already ${locked.status}`);
+
+    const changes = Array.isArray(locked.changes) ? (locked.changes as any[]) : [];
+    const validChangeIds = new Set(changes.map((c) => c.id));
+    const resolution: Record<string, "accepted" | "rejected"> = {};
+    for (const [k, v] of Object.entries(opts.resolution)) {
+      if (validChangeIds.has(k)) resolution[k] = v;
+    }
+    const acceptedIds = new Set(
+      Object.entries(resolution).filter(([, v]) => v === "accepted").map(([k]) => k),
+    );
+
+    for (const ch of changes) {
+      if (!acceptedIds.has(ch.id)) continue;
+      const apply = ch.apply;
+      if (!apply) continue;
+      if (apply.kind === "set_profile_macros") {
+        await tx.update(userProfiles)
+          .set({
+            recommendedCalories: apply.calories,
+            recommendedProteinG: apply.proteinG,
+            recommendedCarbsG: apply.carbsG,
+            recommendedFatG: apply.fatG,
+          })
+          .where(eq(userProfiles.userId, opts.userId));
+      } else if (apply.kind === "set_supplement_override") {
+        const updatedRows = await tx.update(userSupplements)
+          .set({
+            overrideDailyDoseG: apply.dailyDoseG ?? null,
+            overrideReason: apply.reason,
+            overrideSetBy: opts.resolvedBy,
+            overrideSetAt: new Date(),
+          })
+          .where(and(eq(userSupplements.id, apply.supplementId), eq(userSupplements.userId, opts.userId)))
+          .returning({ id: userSupplements.id });
+        if (updatedRows.length === 0) {
+          throw new Error(`set_supplement_override: target supplement ${apply.supplementId} not found`);
+        }
+      } else if (apply.kind === "add_supplement") {
+        await tx.insert(userSupplements).values({
+          userId: opts.userId,
+          name: apply.name,
+          supplementKey: apply.supplementKey,
+          dose: apply.dailyDoseG ? `${apply.dailyDoseG} g/day` : null,
+          schedule: "daily",
+          timing: null,
+          isActive: true,
+          overrideDailyDoseG: apply.dailyDoseG ?? null,
+          overrideReason: "Added from proposed update",
+          overrideSetBy: opts.resolvedBy,
+          overrideSetAt: new Date(),
+          loadingStartDate: apply.loadingStartDate ?? null,
+        });
+      } else if (apply.kind === "add_recovery_routine") {
+        await tx.insert(recoveryRoutines).values({
+          userId: opts.userId,
+          name: apply.name,
+          modalityIds: apply.modalityIds,
+        });
+      }
+    }
+    const status = acceptedIds.size > 0 ? "accepted" : "rejected";
+    const [updated] = await tx.update(planProposals)
+      .set({
+        status,
+        resolution,
+        resolutionNote: opts.note ?? null,
+        resolvedBy: opts.resolvedBy,
+        resolvedAt: new Date(),
+      })
+      .where(eq(planProposals.id, opts.id))
+      .returning();
+    return updated;
+  }
+
   async resolvePlanProposal(opts: {
     id: number;
     userId: string;
@@ -3094,87 +3200,33 @@ export class DatabaseStorage implements IStorage {
     // Atomic apply: all selected changes commit together or none do.
     // Status/ownership guard runs inside the transaction with row lock
     // so concurrent resolvers can't double-apply.
+    return await db.transaction(async (tx) => this._applyProposalInTx(tx, opts));
+  }
+
+  // Atomic multi-bundle resolve. ALL bundles commit together or NONE
+  // do — if any bundle fails its guard or apply step, the entire
+  // transaction rolls back so the athlete never sees a partially
+  // applied selection. Used by the page-level "Accept all selected"
+  // and "Dismiss all" actions.
+  async resolvePlanProposalsBatch(
+    userId: string,
+    resolvedBy: string,
+    bundles: Array<{
+      id: number;
+      resolution: Record<string, "accepted" | "rejected">;
+      note?: string | null;
+    }>,
+  ): Promise<PlanProposal[]> {
+    if (bundles.length === 0) return [];
     return await db.transaction(async (tx) => {
-      const [locked] = await tx
-        .select()
-        .from(planProposals)
-        .where(eq(planProposals.id, opts.id))
-        .for("update");
-      if (!locked) throw new Error("Proposal not found");
-      if (locked.userId !== opts.userId) throw new Error("Proposal not owned by user");
-      if (locked.status !== "pending") throw new Error(`Proposal already ${locked.status}`);
-
-      const changes = Array.isArray(locked.changes) ? (locked.changes as any[]) : [];
-      const validChangeIds = new Set(changes.map((c) => c.id));
-      for (const k of Object.keys(opts.resolution)) {
-        if (!validChangeIds.has(k)) delete opts.resolution[k];
+      const out: PlanProposal[] = [];
+      for (const b of bundles) {
+        out.push(await this._applyProposalInTx(tx, {
+          id: b.id, userId, resolvedBy,
+          resolution: b.resolution, note: b.note ?? null,
+        }));
       }
-      const acceptedIds = new Set(
-        Object.entries(opts.resolution).filter(([, v]) => v === "accepted").map(([k]) => k),
-      );
-
-      for (const ch of changes) {
-        if (!acceptedIds.has(ch.id)) continue;
-        const apply = ch.apply;
-        if (!apply) continue;
-        if (apply.kind === "set_profile_macros") {
-          await tx.update(userProfiles)
-            .set({
-              recommendedCalories: apply.calories,
-              recommendedProteinG: apply.proteinG,
-              recommendedCarbsG: apply.carbsG,
-              recommendedFatG: apply.fatG,
-            })
-            .where(eq(userProfiles.userId, opts.userId));
-        } else if (apply.kind === "set_supplement_override") {
-          const updatedRows = await tx.update(userSupplements)
-            .set({
-              overrideDailyDoseG: apply.dailyDoseG ?? null,
-              overrideReason: apply.reason,
-              overrideSetBy: opts.resolvedBy,
-              overrideSetAt: new Date(),
-            })
-            .where(and(eq(userSupplements.id, apply.supplementId), eq(userSupplements.userId, opts.userId)))
-            .returning({ id: userSupplements.id });
-          if (updatedRows.length === 0) {
-            throw new Error(`set_supplement_override: target supplement ${apply.supplementId} not found`);
-          }
-        } else if (apply.kind === "add_supplement") {
-          await tx.insert(userSupplements).values({
-            userId: opts.userId,
-            name: apply.name,
-            supplementKey: apply.supplementKey,
-            dose: apply.dailyDoseG ? `${apply.dailyDoseG} g/day` : null,
-            schedule: "daily",
-            timing: null,
-            isActive: true,
-            overrideDailyDoseG: apply.dailyDoseG ?? null,
-            overrideReason: "Added from proposed update",
-            overrideSetBy: opts.resolvedBy,
-            overrideSetAt: new Date(),
-            loadingStartDate: apply.loadingStartDate ?? null,
-          });
-        } else if (apply.kind === "add_recovery_routine") {
-          await tx.insert(recoveryRoutines).values({
-            userId: opts.userId,
-            name: apply.name,
-            modalityIds: apply.modalityIds,
-          });
-        }
-      }
-      const anyAccepted = acceptedIds.size > 0;
-      const status = anyAccepted ? "accepted" : "rejected";
-      const [updated] = await tx.update(planProposals)
-        .set({
-          status,
-          resolution: opts.resolution,
-          resolutionNote: opts.note ?? null,
-          resolvedBy: opts.resolvedBy,
-          resolvedAt: new Date(),
-        })
-        .where(eq(planProposals.id, opts.id))
-        .returning();
-      return updated;
+      return out;
     });
   }
 

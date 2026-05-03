@@ -10622,6 +10622,31 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
     res.json(list);
   });
 
+  // Atomic multi-bundle resolve. Selected changes across N bundles commit
+  // in a single DB transaction — any guard failure (stale bundle, missing
+  // supplement target, etc.) rolls back the entire batch so the athlete
+  // never lands in a partially applied state.
+  app.post("/api/proposals/resolve-batch", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const schema = z.object({
+      bundles: z.array(z.object({
+        id: z.number().int(),
+        resolution: z.record(z.string(), z.enum(["accepted", "rejected"])),
+        note: z.string().optional().nullable(),
+      })).min(1),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    try {
+      const updated = await storage.resolvePlanProposalsBatch(
+        userId, `user:${userId}`, parsed.data.bundles,
+      );
+      res.json(updated);
+    } catch (e: any) {
+      res.status(400).json({ message: e?.message || "Failed to resolve proposals" });
+    }
+  });
+
   app.post("/api/proposals/:id/resolve", isAuthenticated, async (req, res) => {
     const userId = getUserId(req);
     const id = Number(req.params.id);

@@ -48,14 +48,15 @@ async function buildNutritionChanges(userId: string): Promise<ProposalChange[]> 
   const heightInches = nz(profile.heightInches);
   const age = nz(profile.age);
   const sex = profile.sex === "male" || profile.sex === "female" ? profile.sex : null;
-  const activityLevel = (profile.activityLevel as any) || "moderately_active";
+  const activityLevel = (profile.activityLevel ?? "moderately_active") as
+    "sedentary" | "lightly_active" | "moderately_active" | "very_active" | "extremely_active";
   if (!weightLb || !heightInches || !age || !sex) return [];
 
   const measuredRmrKcal = (() => {
-    const k = nz((profile as any).measuredRmrKcal);
+    const k = nz(profile.measuredRmrKcal);
     if (k == null) return null;
     // Same staleness rule as effectiveMeasuredRmr — older than 365 days = ignore.
-    const dateRaw = (profile as any).measuredRmrDate;
+    const dateRaw = profile.measuredRmrDate;
     if (!dateRaw) return k;
     const d = new Date(dateRaw);
     const ageDays = (Date.now() - d.getTime()) / 86400000;
@@ -76,7 +77,7 @@ async function buildNutritionChanges(userId: string): Promise<ProposalChange[]> 
   if (isFatLoss) {
     const deficit = Math.min(
       FAT_LOSS_DEFICIT_MAX_KCAL,
-      Math.max(FAT_LOSS_DEFICIT_MIN_KCAL, nz((profile as any).fatLossDeficitKcal) ?? 500),
+      Math.max(FAT_LOSS_DEFICIT_MIN_KCAL, nz(profile.fatLossDeficitKcal) ?? 500),
     );
     const r = computeFatLossTarget({
       weightLb, heightInches, age, sex, activityLevel,
@@ -99,7 +100,7 @@ async function buildNutritionChanges(userId: string): Promise<ProposalChange[]> 
       profile.goalType === "strength" ? "strength" :
       profile.goalType === "endurance" ? "endurance" :
       "maintain";
-    const m = macroPartitioning(computedCalories, weightLb * LB_TO_KG, goal as any);
+    const m = macroPartitioning(computedCalories, weightLb * LB_TO_KG, goal);
     computedProtein = m.proteinG;
     computedCarbs = m.carbsG;
     computedFat = m.fatG;
@@ -108,8 +109,8 @@ async function buildNutritionChanges(userId: string): Promise<ProposalChange[]> 
 
   const beforeCal = nz(profile.recommendedCalories);
   const beforeProt = nz(profile.recommendedProteinG);
-  const beforeCarb = nz((profile as any).recommendedCarbsG);
-  const beforeFat = nz((profile as any).recommendedFatG);
+  const beforeCarb = nz(profile.recommendedCarbsG);
+  const beforeFat = nz(profile.recommendedFatG);
 
   const calorieDelta = beforeCal == null ? Number.POSITIVE_INFINITY : Math.abs(beforeCal - computedCalories);
   const proteinDelta = beforeProt == null ? Number.POSITIVE_INFINITY : Math.abs(beforeProt - computedProtein);
@@ -251,8 +252,8 @@ async function buildSupplementChanges(userId: string): Promise<ProposalChange[]>
 async function buildRecoveryChanges(userId: string): Promise<ProposalChange[]> {
   const panel = await storage.getLatestBiomarkerPanel?.(userId).catch(() => null);
   if (!panel) return [];
-  const triage = buildTriageResult(panel as any);
-  if (triage.tier === "green" || triage.tier === "info_only") return [];
+  const triage = buildTriageResult(panel);
+  if (triage.tier === "green") return [];
   // Don't propose if the routine already exists.
   const routines = await storage.getRecoveryRoutines(userId).catch(() => []);
   const name = "Down-regulation flow";
@@ -279,18 +280,21 @@ async function buildRecoveryChanges(userId: string): Promise<ProposalChange[]> {
 // availability cap was hit so the athlete sees the "why" alongside the
 // other domains.
 async function buildWorkoutChanges(userId: string): Promise<ProposalChange[]> {
-  const snap = await (storage as any).getLatestEnergyAvailabilitySnapshot?.(userId).catch(() => null);
-  if (!snap || !snap.recompCapped) return [];
+  const snap = await storage.getLatestEnergyAvailabilitySnapshot(userId).catch(() => null);
+  if (!snap || snap.ea == null) return [];
+  // Surface the workout-side implication only when EA actually crossed
+  // into a recomp-risking band. The energy-availability service already
+  // tags the tier; we mirror it here as informational.
+  if (snap.tier !== "low" && snap.tier !== "very_low") return [];
   return [{
     id: nextChangeId("wk", 0),
     domain: "workout",
-    field: "weeklyVolumeCap",
-    label: "Weekly volume capped for low energy availability",
-    before: snap.uncappedSetCount ?? null,
-    after: snap.cappedSetCount ?? null,
-    unit: "sets",
-    rationale: `Energy availability is below the recomp threshold; the engine has capped weekly hard sets to protect lean tissue.`,
-    sourceEngine: "energy-availability-service (auto-applied)",
+    field: "energyAvailabilityTier",
+    label: "Energy availability flag affects training",
+    before: null,
+    after: snap.tier,
+    rationale: `Latest 7-day energy availability is ${snap.ea.toFixed(1)} kcal/kg FFM/day (tier: ${snap.tier}). The energy-availability engine recommends keeping training volume conservative until intake recovers.`,
+    sourceEngine: "energy-availability-service",
     severity: "safety",
     apply: { kind: "noop_informational" },
   }];
