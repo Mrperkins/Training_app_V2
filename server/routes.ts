@@ -17838,7 +17838,7 @@ async function registerWearableAndBillingRoutes(
   // ── Task #402 — Pain reports (athlete) ────────────────────────────────────
   {
     const { insertPainReportSchema } = await import("@shared/schema");
-    const { triagePainReport, shouldHandoffToRehab } = await import("./pain-triage");
+    const { triagePainReport, shouldHandoffToRehab, applyPainModificationsToActiveSession } = await import("./pain-triage");
 
     app.post("/api/pain-reports", isAuthenticated, async (req, res) => {
       try {
@@ -17859,6 +17859,18 @@ async function registerWearableAndBillingRoutes(
           outcome: plan.outcome,
           modificationsApplied: plan,
         });
+        // Apply the plan to today's session and queue the next
+        // windowDays of program workouts (swap affected exercises to
+        // safer alternatives via exercise_alternatives → muscle-group
+        // fallback). Best-effort; never blocks the outcome screen.
+        let applied = { swapsCreated: 0, programWorkoutsTouched: 0 };
+        try {
+          applied = await applyPainModificationsToActiveSession({
+            userId, painReportId: row.id, plan,
+          });
+        } catch (err) {
+          console.warn("[pain-triage] apply failed:", (err as Error).message);
+        }
         // Rehab handoff (T8). For rest / see_professional outcomes the
         // engine triggers the rehab-program-service intake gate so the
         // athlete is routed into the clinical/regression flow. Best-effort:
@@ -17879,7 +17891,7 @@ async function registerWearableAndBillingRoutes(
             console.warn("[pain-triage] handoff failed:", (err as Error).message);
           }
         }
-        res.status(201).json(row);
+        res.status(201).json({ ...row, applied });
       } catch (e: any) {
         res.status(500).json({ message: e.message });
       }

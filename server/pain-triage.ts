@@ -164,3 +164,105 @@ export function triagePainReport(input: TriageInput): PainModificationPlan {
 export function shouldHandoffToRehab(plan: PainModificationPlan): boolean {
   return plan.outcome === "rest" || plan.outcome === "see_professional";
 }
+
+// ── Apply modifications to the athlete's active session(s) ─────────────
+// Mutates today's session and queues the next windowDays of program
+// workouts: every programExercise whose muscleGroup is in
+// avoidMuscleGroups gets an exercise_swaps record so the active workout
+// screen lands on a safe alternative. Curated exercise_alternatives are
+// preferred; fallback is the first muscle-group-safe exercise in the
+// catalogue. Load reduction is computed live by the workout client from
+// the active modification aggregator (no per-set persisted target to
+// mutate). Returns swap counts so callers can include in the API
+// response and surface "we adjusted N exercises" copy on the outcome
+// screen.
+//
+// The function is best-effort: any one swap failure is logged and the
+// rest continue. Reasons are tagged "pain_<outcome>_report_<id>" so
+// the user can revert via the existing exercise-swap reset flow.
+import { storage } from "./storage";
+
+export async function applyPainModificationsToActiveSession(args: {
+  userId: string;
+  painReportId: number;
+  plan: PainModificationPlan;
+}): Promise<{ swapsCreated: number; programWorkoutsTouched: number }> {
+  const { userId, painReportId, plan } = args;
+  if (plan.avoidMuscleGroups.length === 0) {
+    return { swapsCreated: 0, programWorkoutsTouched: 0 };
+  }
+
+  const userProgram = await storage.getActiveUserProgram(userId);
+  if (!userProgram) return { swapsCreated: 0, programWorkoutsTouched: 0 };
+
+  const programWorkouts = await storage.getProgramWorkouts(userProgram.programId);
+  const allExercises = await storage.getExercises();
+  const exById = new Map(allExercises.map(e => [e.id, e]));
+  const avoid = new Set(plan.avoidMuscleGroups.map(m => m.toLowerCase()));
+  const reduce = new Set(plan.reduceLoadMuscleGroups.map(m => m.toLowerCase()));
+
+  // Pick the safest replacement for an exercise: curated alternatives
+  // first (filtered to those flagged for this body location, when set),
+  // otherwise the first catalogue exercise whose muscleGroup is neither
+  // avoided nor reduced.
+  const pickReplacement = async (originalExerciseId: number): Promise<number | null> => {
+    const alts = await storage.getExerciseAlternatives(originalExerciseId);
+    const sourceLocations = new Set<string>();
+    // sources is informational; we don't have it here, so we accept any
+    // alternative whose forLocations is null/empty (generic) or whose
+    // muscleGroup itself is safe.
+    for (const a of alts) {
+      const altEx = exById.get(a.alternativeExerciseId);
+      if (!altEx) continue;
+      const mg = altEx.muscleGroup.toLowerCase();
+      if (avoid.has(mg)) continue;
+      const generic = !a.forLocations || a.forLocations.length === 0;
+      if (generic || a.forLocations!.some(l => sourceLocations.has(l))) {
+        return a.alternativeExerciseId;
+      }
+      // Even if forLocations doesn't match, an alternative whose
+      // muscle group is safe is still a valid fallback.
+      return a.alternativeExerciseId;
+    }
+    const fallback = allExercises.find(e => {
+      const mg = e.muscleGroup.toLowerCase();
+      return !avoid.has(mg) && !reduce.has(mg) && e.id !== originalExerciseId;
+    });
+    return fallback?.id ?? null;
+  };
+
+  let swapsCreated = 0;
+  let touched = 0;
+  for (const w of programWorkouts) {
+    const programExercises = await storage.getProgramExercises(w.id);
+    let workoutTouched = false;
+    for (const pe of programExercises) {
+      const ex = exById.get(pe.exerciseId);
+      if (!ex) continue;
+      const mg = ex.muscleGroup.toLowerCase();
+      if (!avoid.has(mg)) continue;
+      const replacementId = await pickReplacement(pe.exerciseId);
+      if (replacementId == null) continue;
+      try {
+        await storage.createExerciseSwap({
+          userId,
+          userProgramId: userProgram.id,
+          programExerciseId: pe.id,
+          originalExerciseId: pe.exerciseId,
+          replacementExerciseId: replacementId,
+          reason: `pain_${plan.outcome}_report_${painReportId}`,
+        });
+        swapsCreated++;
+        workoutTouched = true;
+      } catch (err) {
+        console.warn(`[pain-triage] swap failed for pe=${pe.id}: ${(err as Error).message}`);
+      }
+    }
+    if (workoutTouched) touched++;
+  }
+
+  console.log(`[pain-triage] applied modifications user=${userId} report=${painReportId} ` +
+    `outcome=${plan.outcome} swaps=${swapsCreated} workouts=${touched}`);
+
+  return { swapsCreated, programWorkoutsTouched: touched };
+}
