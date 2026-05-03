@@ -2251,6 +2251,16 @@ export default function Workout() {
               <div className={`min-w-0 ${focusMode ? "w-full" : "flex-1"}`}>
                 <h2 className={`font-black tracking-tight ${focusMode ? "text-3xl" : "text-xl"}`} data-testid="text-current-exercise">{currentExercise.name}</h2>
                 <p className={`text-muted-foreground mt-0.5 ${focusMode ? "text-sm" : "text-xs"}`}>{currentPE.sets} sets x {currentPE.reps} reps{currentPE.rpe ? ` @ RPE ${currentPE.rpe}` : ""}</p>
+                {(currentPE as any)?.circadianSwap && (
+                  <div
+                    data-testid="banner-circadian-swap"
+                    className="mt-2 px-2 py-1.5 rounded text-[11px] leading-snug"
+                    style={{ background: "rgba(245,158,11,.12)", border: "1px solid rgba(245,158,11,.45)", color: "#f59e0b" }}
+                  >
+                    <span style={{ fontWeight: 700, textTransform: "uppercase", letterSpacing: 1 }}>Shift adapt · </span>
+                    {(currentPE as any).circadianSwap.reason}
+                  </div>
+                )}
               </div>
               <div className={`flex items-center gap-1 shrink-0 ${focusMode ? "hidden" : ""}`}>
                 <Button

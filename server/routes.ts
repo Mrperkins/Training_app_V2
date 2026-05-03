@@ -2257,14 +2257,35 @@ export async function registerRoutes(
             const first = (alts ?? []).find((a: any) => a?.alternativeExercise?.name);
             if (first) replacement = { id: first.alternativeExercise.id, name: first.alternativeExercise.name };
           } catch { /* alternatives optional */ }
+          // Actually substitute the exercise when we have a curated
+          // alternative — the workout UI will then prescribe the safer
+          // movement directly. circadianSwap metadata carries the original
+          // name + reason so the UI can show "swapped from X" with the
+          // rationale banner.
+          if (replacement) {
+            return {
+              ...e,
+              exerciseId: replacement.id,
+              exercise: { ...(ex as any), id: replacement.id, name: replacement.name },
+              circadianSwap: {
+                originalExerciseId: ex.id,
+                originalName: ex.name,
+                replaceWith: replacement,
+                severity: sev,
+                applied: true,
+                reason: `Swapped from ${ex.name} due to circadian load (${sev}).`,
+              },
+            };
+          }
           return {
             ...e,
             circadianSwap: {
               originalExerciseId: ex.id,
               originalName: ex.name,
-              replaceWith: replacement,
+              replaceWith: null,
               severity: sev,
-              reason: `Heavy axial lift downgraded due to circadian load (${sev}).`,
+              applied: false,
+              reason: `Heavy axial lift — coach review recommended due to circadian load (${sev}).`,
             },
           };
         }));
@@ -5137,7 +5158,7 @@ export async function registerRoutes(
   // can render the banner + retimed cues.
   const SHIFT_TYPE_VALUES = [
     "rotating_nights", "fixed_nights", "12h_days", "12h_nights",
-    "24h_oncall", "48h_oncall",
+    "24h_oncall", "48h_oncall", "irregular",
   ] as const;
 
   async function computeShiftDisruptionForUser(userId: string) {

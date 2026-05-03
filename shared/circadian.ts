@@ -13,7 +13,8 @@ export type ShiftType =
   | "12h_days"
   | "12h_nights"
   | "24h_oncall"
-  | "48h_oncall";
+  | "48h_oncall"
+  | "irregular";
 
 export const SHIFT_TYPE_LABELS: Record<ShiftType, string> = {
   rotating_nights: "Rotating nights",
@@ -22,7 +23,13 @@ export const SHIFT_TYPE_LABELS: Record<ShiftType, string> = {
   "12h_nights": "12-hour night shift",
   "24h_oncall": "24-hour on-call",
   "48h_oncall": "48-hour on-call",
+  irregular: "Irregular / unscheduled",
 };
+
+function shiftLabel(t: string | null | undefined): string {
+  if (!t) return "shift";
+  return (SHIFT_TYPE_LABELS as Record<string, string>)[t] ?? t.replace(/_/g, " ");
+}
 
 export interface DefaultShiftSchedule {
   type: ShiftType;
@@ -135,19 +142,19 @@ export function detectCircadianDisruption(input: CircadianInputs): CircadianDisr
     const t = input.defaultShiftSchedule.type;
     if (t === "fixed_nights" || t === "rotating_nights" || t === "12h_nights" || t === "24h_oncall" || t === "48h_oncall") {
       escalate("mild");
-      reasons.push(`Chronic ${SHIFT_TYPE_LABELS[t as keyof typeof SHIFT_TYPE_LABELS]?.toLowerCase() ?? t} schedule — baseline circadian load.`);
+      reasons.push(`Chronic ${shiftLabel(t).toLowerCase()} schedule — baseline circadian load.`);
     }
   }
   if (input.onShift && shiftType) {
     if (shiftType === "24h_oncall" || shiftType === "48h_oncall") {
       escalate("severe");
-      reasons.push(`On a ${SHIFT_TYPE_LABELS[shiftType].toLowerCase()} — high cumulative load.`);
+      reasons.push(`On a ${shiftLabel(shiftType).toLowerCase()} — high cumulative load.`);
     } else if (shiftType === "fixed_nights" || shiftType === "12h_nights" || shiftType === "rotating_nights") {
       escalate("mild");
-      reasons.push(`On a ${SHIFT_TYPE_LABELS[shiftType].toLowerCase()} — training outside normal circadian window.`);
+      reasons.push(`On a ${shiftLabel(shiftType).toLowerCase()} — training outside normal circadian window.`);
     } else {
       escalate("mild");
-      reasons.push(`On shift (${SHIFT_TYPE_LABELS[shiftType].toLowerCase()}).`);
+      reasons.push(`On shift (${shiftLabel(shiftType).toLowerCase()}).`);
     }
     if (shiftStartedAt) {
       const onShiftH = (now.getTime() - shiftStartedAt.getTime()) / HOUR_MS;
