@@ -10,6 +10,7 @@ import {
   searchExerciseInfo,
   bestMatch,
   listAllExerciseInfo,
+  DEFAULT_MATCH_THRESHOLD,
   type ExerciseInfoEn,
 } from "../wger";
 
@@ -75,7 +76,11 @@ export type BackfillSummary = {
   alreadyLinked: number;
 };
 
-export default async function runBackfill(): Promise<BackfillSummary> {
+export default async function runBackfill(opts: { threshold?: number } = {}): Promise<BackfillSummary> {
+  // Threshold is configurable per-run so the operator can pick a value
+  // from the dry-run report (wger-match-report.ts) rather than being
+  // locked into the library default.
+  const threshold = opts.threshold ?? DEFAULT_MATCH_THRESHOLD;
   const before = (await db.select().from(exercises)).length;
 
   // Pass 1 — enrich existing rows.
@@ -86,7 +91,7 @@ export default async function runBackfill(): Promise<BackfillSummary> {
       equipment: row.equipment,
       muscleGroup: row.muscleGroup,
     });
-    const top = bestMatch(matches);
+    const top = bestMatch(matches, threshold);
     if (!top) { unlinked++; continue; }
     const cand = top.candidate;
     const patch: Record<string, unknown> = {};

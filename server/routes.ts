@@ -17978,9 +17978,13 @@ Return ONLY valid JSON with this exact structure:
   app.post("/api/admin/exercises/backfill-wger", isAuthenticated, async (req, res) => {
     if (!(await requireAdmin(req, res))) return;
     try {
+      // Optional `{ threshold: 0.55 }` payload lets the operator drive
+      // the cutoff straight from the dry-run report.
+      const raw = (req.body as { threshold?: unknown })?.threshold;
+      const threshold = typeof raw === "number" && raw > 0 && raw <= 1 ? raw : undefined;
       const { default: runBackfill } = await import("./scripts/backfill-wger-runner");
-      const summary = await runBackfill();
-      res.json({ ok: true, ...summary });
+      const summary = await runBackfill({ threshold });
+      res.json({ ok: true, threshold: threshold ?? "default", ...summary });
     } catch (err) {
       console.error("[wger] backfill endpoint error:", err);
       res.status(500).json({ ok: false, error: err instanceof Error ? err.message : String(err) });

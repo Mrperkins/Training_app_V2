@@ -43,10 +43,12 @@ export const exercises = pgTable("exercises", {
   wgerExerciseId: integer("wger_exercise_id"),
 }, (t) => [
   // Task #437 — Mirrors the runtime DDL in server/routes.ts boot
-  // migration. Postgres treats NULL as distinct in unique indexes, so
-  // many rows can stay unlinked while non-null ids remain globally
-  // unique. Declared here so the schema is the single source of truth.
-  uniqueIndex("exercises_wger_exercise_id_unique").on(t.wgerExerciseId),
+  // migration exactly: a partial unique index that only enforces
+  // uniqueness on non-null wger ids. Schema is the single source of
+  // truth.
+  uniqueIndex("exercises_wger_exercise_id_unique")
+    .on(t.wgerExerciseId)
+    .where(sql`${t.wgerExerciseId} IS NOT NULL`),
 ]);
 
 export const programs = pgTable("programs", {

@@ -74,12 +74,12 @@ function equipmentFromWger(equipment: string[]): string {
   return e[0];
 }
 
-async function enrichExisting(): Promise<{ linked: number; enriched: number; skipped: number }> {
+async function enrichExisting(threshold: number): Promise<{ linked: number; enriched: number; skipped: number }> {
   const rows = await db
     .select()
     .from(exercises)
     .where(isNull(exercises.wgerExerciseId));
-  console.log(`[backfill] pass 1: scoring ${rows.length} unlinked exercises`);
+  console.log(`[backfill] pass 1: scoring ${rows.length} unlinked exercises (threshold=${threshold})`);
 
   let linked = 0;
   let enriched = 0;
@@ -90,7 +90,7 @@ async function enrichExisting(): Promise<{ linked: number; enriched: number; ski
       equipment: row.equipment,
       muscleGroup: row.muscleGroup,
     });
-    const top = bestMatch(matches);
+    const top = bestMatch(matches, threshold);
     if (!top) {
       skipped++;
       continue;
@@ -183,9 +183,18 @@ async function importNew(): Promise<{ imported: number; alreadyLinked: number; d
 }
 
 async function main() {
-  console.log(`[backfill] threshold = ${DEFAULT_MATCH_THRESHOLD}`);
+  // CLI: `--threshold=0.6` or `WGER_MATCH_THRESHOLD=0.6` overrides the
+  // library default so calibration from wger-match-report.ts feeds
+  // straight into the import pass.
+  const cliArg = process.argv.find((a) => a.startsWith("--threshold="));
+  const threshold = cliArg
+    ? parseFloat(cliArg.split("=")[1])
+    : process.env.WGER_MATCH_THRESHOLD
+      ? parseFloat(process.env.WGER_MATCH_THRESHOLD)
+      : DEFAULT_MATCH_THRESHOLD;
+  console.log(`[backfill] threshold = ${threshold}`);
   const totalBefore = (await db.select().from(exercises)).length;
-  const p1 = await enrichExisting();
+  const p1 = await enrichExisting(threshold);
   const p2 = await importNew();
   const totalAfter = (await db.select().from(exercises)).length;
   console.log("\n[backfill] summary");
