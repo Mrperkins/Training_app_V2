@@ -1601,7 +1601,9 @@ export default function RecoveryHub() {
 // original program restored on the next workout load.
 type ActivePainReport = {
   id: number;
-  bodyLocation: string;
+  // Server's pain_reports.location column (PainBodyLocation enum) — surfaced
+  // verbatim for display.
+  location: string;
   severity: number;
   outcome: "train_around" | "reduce_load" | "rest" | "see_professional";
   modificationsApplied: {
@@ -1679,7 +1681,7 @@ function PainLogSection() {
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <span style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 16, color: C.t1, textTransform: "capitalize" }}
                   data-testid={`text-pain-location-${r.id}`}>
-                  {r.bodyLocation.replace(/_/g, " ")}
+                  {(r.location ?? "").replace(/_/g, " ")}
                 </span>
                 <span style={{
                   padding: "2px 8px", fontSize: 10, fontWeight: 700, letterSpacing: 0.8, textTransform: "uppercase",

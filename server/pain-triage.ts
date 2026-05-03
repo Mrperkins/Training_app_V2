@@ -195,7 +195,18 @@ export async function applyPainModificationsToActiveSession(args: {
   const userProgram = await storage.getActiveUserProgram(userId);
   if (!userProgram) return { swapsCreated: 0, programWorkoutsTouched: 0 };
 
-  const programWorkouts = await storage.getProgramWorkouts(userProgram.programId);
+  // Scope to the next windowDays of program workouts only — never touch
+  // sessions outside the active modification window. Program weeks roll
+  // weekly so we take ceil(windowDays / 7) weeks starting at the user's
+  // current week. cleanupExpiredPainSwaps still sweeps anything that
+  // outlives the window if the report is resolved early.
+  const allProgramWorkouts = await storage.getProgramWorkouts(userProgram.programId);
+  const weeksAhead = Math.max(1, Math.ceil((plan.windowDays ?? 7) / 7));
+  const startWeek = userProgram.currentWeek ?? 1;
+  const endWeek = startWeek + weeksAhead - 1;
+  const programWorkouts = allProgramWorkouts.filter(
+    w => w.weekNumber >= startWeek && w.weekNumber <= endWeek,
+  );
   const allExercises = await storage.getExercises();
   const exById = new Map(allExercises.map(e => [e.id, e]));
   const avoid = new Set(plan.avoidMuscleGroups.map(m => m.toLowerCase()));
