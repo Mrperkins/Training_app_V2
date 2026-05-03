@@ -990,6 +990,19 @@ export async function registerRoutes(
       CREATE INDEX IF NOT EXISTS recovery_chat_user_created_idx
         ON recovery_chat_messages (user_id, created_at)
     `);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS recovery_routines (
+        id serial PRIMARY KEY,
+        user_id text NOT NULL,
+        name text NOT NULL,
+        modality_ids text[] NOT NULL,
+        created_at timestamp NOT NULL DEFAULT now()
+      )
+    `);
+    await db.execute(sql`
+      CREATE INDEX IF NOT EXISTS recovery_routines_user_idx
+        ON recovery_routines (user_id)
+    `);
     console.log("[migration] task #371: recovery hub tables ensured");
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
@@ -17462,6 +17475,57 @@ async function registerWearableAndBillingRoutes(
       try {
         await storage.clearRecoveryChat(getUserId(req));
 
+        res.status(204).end();
+      } catch (e: any) {
+        res.status(500).json({ message: e.message });
+      }
+    });
+
+    // ── Task #377 — Custom recovery routines ────────────────────────
+    app.get("/api/recovery/routines", isAuthenticated, async (req, res) => {
+      try {
+        const userId = getUserId(req);
+        const rows = await storage.getRecoveryRoutines(userId);
+        res.json(rows);
+      } catch (e: any) {
+        res.status(500).json({ message: e.message });
+      }
+    });
+
+    app.post("/api/recovery/routines", isAuthenticated, async (req, res) => {
+      try {
+        const userId = getUserId(req);
+        const parsed = z.object({
+          name: z.string().trim().min(1).max(80),
+          modalityIds: z.array(z.string()).min(1).max(20),
+        }).safeParse(req.body);
+        if (!parsed.success) {
+          return res.status(400).json({ message: "Invalid payload", errors: parsed.error.errors });
+        }
+        // Drop unknown ids and de-dupe (preserve order).
+        const seen = new Set<string>();
+        const ids: string[] = [];
+        for (const id of parsed.data.modalityIds) {
+          if (MODALITY_BY_ID[id] && !seen.has(id)) { seen.add(id); ids.push(id); }
+        }
+        if (ids.length === 0) {
+          return res.status(400).json({ message: "No valid modality ids" });
+        }
+        const row = await storage.createRecoveryRoutine({
+          userId, name: parsed.data.name, modalityIds: ids,
+        });
+        res.status(201).json(row);
+      } catch (e: any) {
+        res.status(500).json({ message: e.message });
+      }
+    });
+
+    app.delete("/api/recovery/routines/:id", isAuthenticated, async (req, res) => {
+      try {
+        const userId = getUserId(req);
+        const id = Number(req.params.id);
+        if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
+        await storage.deleteRecoveryRoutine(userId, id);
         res.status(204).end();
       } catch (e: any) {
         res.status(500).json({ message: e.message });

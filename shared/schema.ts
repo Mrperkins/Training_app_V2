@@ -2698,4 +2698,23 @@ export const insertRecoveryChatMessageSchema = createInsertSchema(recoveryChatMe
 export type RecoveryChatMessage = typeof recoveryChatMessages.$inferSelect;
 export type InsertRecoveryChatMessage = z.infer<typeof insertRecoveryChatMessageSchema>;
 
+// ── Task #377 — Custom recovery routines ──────────────────────────────
+// Athlete-authored bundles of modality ids ("My pre-bed flow",
+// "Post-leg-day"). Surfaced at the top of Today's Plan so a saved
+// routine can be replayed in one tap. modalityIds are validated against
+// MODALITY_BY_ID at the API layer; stored as a free-form string array so
+// new modalities don't require a migration.
+export const recoveryRoutines = pgTable("recovery_routines", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  name: text("name").notNull(),
+  modalityIds: text("modality_ids").array().notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+export const insertRecoveryRoutineSchema = createInsertSchema(recoveryRoutines).omit({
+  id: true, createdAt: true,
+});
+export type RecoveryRoutine = typeof recoveryRoutines.$inferSelect;
+export type InsertRecoveryRoutine = z.infer<typeof insertRecoveryRoutineSchema>;
+
 

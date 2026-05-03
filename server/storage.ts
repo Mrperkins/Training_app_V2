@@ -112,6 +112,8 @@ import {
   type RecoveryToolInventory, type InsertRecoveryToolInventory,
   type RecoveryModalityCompletion, type InsertRecoveryModalityCompletion,
   type RecoveryChatMessage, type InsertRecoveryChatMessage,
+  recoveryRoutines,
+  type RecoveryRoutine, type InsertRecoveryRoutine,
   MEASURED_RMR_FRESHNESS_DAYS,
 } from "@shared/schema";
 
@@ -209,6 +211,10 @@ export interface IStorage {
   getRecoveryChatMessages(userId: string, limit?: number): Promise<RecoveryChatMessage[]>;
   appendRecoveryChatMessage(data: InsertRecoveryChatMessage): Promise<RecoveryChatMessage>;
   clearRecoveryChat(userId: string): Promise<void>;
+  // Task #377 — saved athlete-authored modality bundles.
+  getRecoveryRoutines(userId: string): Promise<RecoveryRoutine[]>;
+  createRecoveryRoutine(data: InsertRecoveryRoutine): Promise<RecoveryRoutine>;
+  deleteRecoveryRoutine(userId: string, id: number): Promise<void>;
 
   getCardioProfile(userId: string): Promise<CardioProfile | undefined>;
   upsertCardioProfile(data: InsertCardioProfile): Promise<CardioProfile>;
@@ -1200,6 +1206,24 @@ export class DatabaseStorage implements IStorage {
 
   async clearRecoveryChat(userId: string): Promise<void> {
     await db.delete(recoveryChatMessages).where(eq(recoveryChatMessages.userId, userId));
+  }
+
+  async getRecoveryRoutines(userId: string): Promise<RecoveryRoutine[]> {
+    return db.select().from(recoveryRoutines)
+      .where(eq(recoveryRoutines.userId, userId))
+      .orderBy(desc(recoveryRoutines.createdAt));
+  }
+
+  async createRecoveryRoutine(data: InsertRecoveryRoutine): Promise<RecoveryRoutine> {
+    const [row] = await db.insert(recoveryRoutines).values(data).returning();
+    return row;
+  }
+
+  async deleteRecoveryRoutine(userId: string, id: number): Promise<void> {
+    await db.delete(recoveryRoutines).where(and(
+      eq(recoveryRoutines.userId, userId),
+      eq(recoveryRoutines.id, id),
+    ));
   }
 
   async deleteDailyCheckIn(id: number): Promise<void> {

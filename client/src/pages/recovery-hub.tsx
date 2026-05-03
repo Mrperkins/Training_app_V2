@@ -2,15 +2,22 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
-import { ArrowLeft, MessageCircle, Send, Check, Clock, AlertTriangle, Heart, Wrench } from "lucide-react";
+import { ArrowLeft, MessageCircle, Send, Check, Clock, AlertTriangle, Heart, Wrench, Plus, Play, Trash2, X } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { C, Ic, Arc, Num, Label, Rule, tint } from "@/lib/volt";
 import {
-  ALL_TOOLS, MODALITIES, READINESS_RECS, TOOL_BY_ID,
+  ALL_TOOLS, MODALITIES, MODALITY_BY_ID, READINESS_RECS, TOOL_BY_ID,
   type RecoveryModality, type ModalityCategory, type PlanSection,
   type ReadinessRec,
 } from "@shared/recovery-modalities";
+
+interface RecoveryRoutine {
+  id: number;
+  name: string;
+  modalityIds: string[];
+  createdAt: string;
+}
 
 const TONE_TO_COLOR: Record<string, string> = {
   emerald: C.emerald,
@@ -403,6 +410,14 @@ export default function RecoveryHub() {
   const [chatInput, setChatInput] = useState("");
   const [showHeatmap, setShowHeatmap] = useState(false);
   const chatEnd = useRef<HTMLDivElement | null>(null);
+  // Task #377 — Custom routines: selection state for the Library tab,
+  // a small "name your routine" prompt, and which saved routine the
+  // athlete has expanded on Today's Plan.
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedModalityIds, setSelectedModalityIds] = useState<string[]>([]);
+  const [namingRoutine, setNamingRoutine] = useState(false);
+  const [newRoutineName, setNewRoutineName] = useState("");
+  const [openedRoutineId, setOpenedRoutineId] = useState<number | null>(null);
 
   const toolsQuery = useQuery<{ toolIds: string[] | null }>({
     queryKey: ["/api/recovery/tools"],
@@ -422,6 +437,43 @@ export default function RecoveryHub() {
   const streakQuery = useQuery<StreakPayload>({
     queryKey: ["/api/recovery/streak"],
     enabled: !!toolsQuery.data?.toolIds,
+  });
+
+  // Task #377 — saved athlete-authored routines.
+  const routinesQuery = useQuery<RecoveryRoutine[]>({
+    queryKey: ["/api/recovery/routines"],
+    enabled: !!toolsQuery.data?.toolIds,
+  });
+
+  const createRoutineMutation = useMutation({
+    mutationFn: async ({ name, modalityIds }: { name: string; modalityIds: string[] }) => {
+      return apiRequest("POST", "/api/recovery/routines", { name, modalityIds });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/recovery/routines"] });
+      setSelectMode(false);
+      setSelectedModalityIds([]);
+      setNamingRoutine(false);
+      setNewRoutineName("");
+      // Jump to Today's Plan so the athlete lands on the new routine
+      // ready to replay it with a single tap.
+      setTab("today");
+      toast({ title: "Routine saved", description: "Find it at the top of Today's Plan." });
+    },
+    onError: (err: any) => toast({
+      title: "Could not save routine", description: err.message, variant: "destructive",
+    }),
+  });
+
+  const deleteRoutineMutation = useMutation({
+    mutationFn: async (id: number) => apiRequest("DELETE", `/api/recovery/routines/${id}`),
+    onSuccess: (_d, id) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/recovery/routines"] });
+      if (openedRoutineId === id) setOpenedRoutineId(null);
+    },
+    onError: (err: any) => toast({
+      title: "Could not delete routine", description: err.message, variant: "destructive",
+    }),
   });
 
   const saveToolsMutation = useMutation({
@@ -845,6 +897,111 @@ export default function RecoveryHub() {
       {/* TODAY */}
       {tab === "today" && (
         <div style={{ padding: "20px 20px 0" }} data-testid="panel-today-plan">
+          {/* Task #377 — Saved routines, surfaced above Today's auto-generated
+              plan. One-tap to expand and run; trash icon removes the saved
+              bundle. Each modality renders as a normal ExerciseCard so the
+              timer + mark-done flow is identical to the rest of the hub. */}
+          {(routinesQuery.data ?? []).length > 0 && (
+            <div style={{ marginBottom: 22 }} data-testid="section-saved-routines">
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
+                <div style={{ width: 4, height: 18, borderRadius: 2, background: C.volt }} />
+                <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 18, letterSpacing: .5, color: C.t1 }}>
+                  MY ROUTINES
+                </div>
+                <div style={{
+                  background: tint(C.volt, 10),
+                  border: `1px solid ${tint(C.volt, 18)}`,
+                  borderRadius: 20, padding: "2px 8px",
+                  fontSize: 8, fontWeight: 700, color: C.volt, letterSpacing: .8,
+                }}>{(routinesQuery.data ?? []).length} saved</div>
+              </div>
+              {(routinesQuery.data ?? []).map(r => {
+                const opened = openedRoutineId === r.id;
+                const exercises = r.modalityIds
+                  .map(id => MODALITY_BY_ID[id])
+                  .filter((m): m is RecoveryModality => !!m);
+                const totalMin = Math.max(1, Math.round(
+                  exercises.reduce((s, e) => s + (e.duration || 0), 0) / 60,
+                ));
+                const doneCount = exercises.filter(e => completedSet.has(e.id)).length;
+                return (
+                  <div
+                    key={r.id}
+                    data-testid={`card-routine-${r.id}`}
+                    style={{
+                      background: C.ink,
+                      border: `1px solid ${opened ? tint(C.volt, 22) : C.seam}`,
+                      borderRadius: 14, marginBottom: 10, overflow: "hidden",
+                    }}
+                  >
+                    <div style={{
+                      padding: "12px 14px", display: "flex", alignItems: "center", gap: 10,
+                    }}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div
+                          style={{ fontSize: 13, fontWeight: 700, color: C.t1 }}
+                          data-testid={`text-routine-name-${r.id}`}
+                        >{r.name}</div>
+                        <div style={{ fontSize: 10, color: C.t4, marginTop: 2 }}>
+                          {exercises.length} exercise{exercises.length === 1 ? "" : "s"} · ~{totalMin} min
+                          {doneCount > 0 && (
+                            <> · <span style={{ color: C.emerald }}>{doneCount}/{exercises.length} done</span></>
+                          )}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => deleteRoutineMutation.mutate(r.id)}
+                        data-testid={`button-delete-routine-${r.id}`}
+                        title="Delete routine"
+                        style={{
+                          width: 32, height: 32, borderRadius: 9,
+                          background: C.ink2, border: `1px solid ${C.seam}`,
+                          cursor: "pointer", display: "flex",
+                          alignItems: "center", justifyContent: "center",
+                        }}
+                      >
+                        <Trash2 size={13} color={C.t4} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setOpenedRoutineId(opened ? null : r.id)}
+                        data-testid={`button-start-routine-${r.id}`}
+                        style={{
+                          height: 34, padding: "0 14px", borderRadius: 10,
+                          background: opened ? C.ink2 : C.volt,
+                          border: `1px solid ${opened ? C.seam : C.volt}`,
+                          cursor: "pointer", display: "flex", alignItems: "center", gap: 6,
+                          fontFamily: "'Rajdhani',sans-serif", fontSize: 13, letterSpacing: 1,
+                          color: opened ? C.t2 : C.void,
+                        }}
+                      >
+                        {opened ? "HIDE" : <><Play size={12} fill={C.void} color={C.void} /> START</>}
+                      </button>
+                    </div>
+                    {opened && (
+                      <div style={{ borderTop: `1px solid ${C.seam}`, padding: "12px 14px" }}>
+                        {exercises.length === 0 ? (
+                          <div style={{ fontSize: 12, color: C.t4 }}>
+                            No exercises in this routine.
+                          </div>
+                        ) : exercises.map((ex, ei) => (
+                          <ExerciseCard
+                            key={ex.id}
+                            ex={ex}
+                            idx={ei}
+                            done={completedSet.has(ex.id)}
+                            onToggleDone={() =>
+                              markDoneMutation.mutate({ id: ex.id, done: completedSet.has(ex.id) })}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
           {rec && (
             <div style={{
               background: tint(recColor, 5),
@@ -1120,15 +1277,50 @@ export default function RecoveryHub() {
 
       {/* LIBRARY */}
       {tab === "library" && (
-        <div style={{ padding: "20px 20px 0" }} data-testid="panel-library">
-          <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 22, letterSpacing: 1, marginBottom: 6 }}>
-            MODALITY LIBRARY
-          </div>
-          <div style={{ fontSize: 12, color: C.t4, marginBottom: 14 }}>
-            Expert-curated recovery protocols · tap any exercise for full coaching cues
+        <div
+          style={{ padding: "20px 20px 0", paddingBottom: selectMode && selectedModalityIds.length > 0 ? 100 : undefined }}
+          data-testid="panel-library"
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 6, gap: 12 }}>
+            <div>
+              <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 22, letterSpacing: 1 }}>
+                MODALITY LIBRARY
+              </div>
+              <div style={{ fontSize: 12, color: C.t4, marginTop: 4 }}>
+                {selectMode
+                  ? "Tap exercises to bundle them into a saved routine."
+                  : "Expert-curated protocols · tap any exercise for full cues"}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (selectMode) {
+                  setSelectMode(false);
+                  setSelectedModalityIds([]);
+                  setNamingRoutine(false);
+                } else {
+                  setSelectMode(true);
+                }
+              }}
+              data-testid={selectMode ? "button-cancel-routine-select" : "button-start-routine-select"}
+              style={{
+                flexShrink: 0,
+                background: selectMode ? C.ink2 : tint(C.volt, 12),
+                border: `1px solid ${selectMode ? C.seam : tint(C.volt, 22)}`,
+                borderRadius: 11, padding: "8px 12px", cursor: "pointer",
+                display: "inline-flex", alignItems: "center", gap: 6,
+                fontFamily: "'Rajdhani',sans-serif", fontSize: 12, letterSpacing: 1,
+                color: selectMode ? C.t3 : C.volt, whiteSpace: "nowrap",
+              }}
+            >
+              {selectMode
+                ? <><X size={12} color={C.t3} /> CANCEL</>
+                : <><Plus size={12} color={C.volt} /> NEW ROUTINE</>}
+            </button>
           </div>
 
-          <div style={{ display: "flex", gap: 6, overflowX: "auto", marginBottom: 16, paddingBottom: 2 }}>
+          <div style={{ display: "flex", gap: 6, overflowX: "auto", margin: "14px 0 16px", paddingBottom: 2 }}>
             {LIB_TABS.map(cat => (
               <button
                 key={cat.id}
@@ -1147,16 +1339,183 @@ export default function RecoveryHub() {
           </div>
 
           <div style={{ marginBottom: 24 }}>
-            {(MODALITIES[libCat] || []).map((ex, i) => (
-              <ExerciseCard
-                key={ex.id}
-                ex={ex}
-                idx={i}
-                done={completedSet.has(ex.id)}
-                onToggleDone={() => markDoneMutation.mutate({ id: ex.id, done: completedSet.has(ex.id) })}
-              />
-            ))}
+            {(MODALITIES[libCat] || []).map((ex, i) => {
+              if (selectMode) {
+                const picked = selectedModalityIds.includes(ex.id);
+                return (
+                  <button
+                    type="button"
+                    key={ex.id}
+                    onClick={() => setSelectedModalityIds(prev =>
+                      prev.includes(ex.id)
+                        ? prev.filter(x => x !== ex.id)
+                        : [...prev, ex.id])}
+                    data-testid={`button-pick-modality-${ex.id}`}
+                    style={{
+                      width: "100%", textAlign: "left",
+                      background: picked ? tint(C.volt, 8) : C.ink,
+                      border: `1px solid ${picked ? tint(C.volt, 28) : C.seam}`,
+                      borderRadius: 14, padding: "12px 14px", marginBottom: 8,
+                      cursor: "pointer", display: "flex", gap: 12, alignItems: "center",
+                      color: "inherit", font: "inherit",
+                      transition: "all .15s",
+                    }}
+                  >
+                    <div style={{
+                      width: 24, height: 24, borderRadius: 7, flexShrink: 0,
+                      background: picked ? C.volt : C.ink2,
+                      border: `1px solid ${picked ? C.volt : C.seam}`,
+                      display: "flex", alignItems: "center", justifyContent: "center",
+                    }}>
+                      {picked && <Check size={14} color={C.void} strokeWidth={3} />}
+                    </div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: picked ? C.volt : C.t1 }}>
+                        {ex.name}
+                      </div>
+                      <div style={{ fontSize: 10, color: C.t4, marginTop: 2 }}>
+                        {ex.target} · {ex.duration >= 60 ? `${Math.round(ex.duration / 60)}m` : `${ex.duration}s`}
+                      </div>
+                    </div>
+                  </button>
+                );
+              }
+              return (
+                <ExerciseCard
+                  key={ex.id}
+                  ex={ex}
+                  idx={i}
+                  done={completedSet.has(ex.id)}
+                  onToggleDone={() => markDoneMutation.mutate({ id: ex.id, done: completedSet.has(ex.id) })}
+                />
+              );
+            })}
           </div>
+
+          {selectMode && selectedModalityIds.length > 0 && !namingRoutine && (
+            <div
+              data-testid="bar-routine-selection"
+              style={{
+                position: "fixed", bottom: 0, left: "50%", transform: "translateX(-50%)",
+                width: "100%", maxWidth: 430, zIndex: 50,
+                padding: "12px 20px 28px",
+                background: `linear-gradient(transparent, ${C.void} 30%)`,
+              }}
+            >
+              <div style={{
+                background: C.ink, border: `1px solid ${tint(C.volt, 22)}`,
+                borderRadius: 14, padding: "10px 12px",
+                display: "flex", alignItems: "center", gap: 10,
+                boxShadow: `0 6px 24px ${tint(C.void, 60)}`,
+              }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: C.t1 }}>
+                    {selectedModalityIds.length} selected
+                  </div>
+                  <div style={{ fontSize: 10, color: C.t4, marginTop: 1 }}>
+                    Pick from any category, then save as a named routine.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setNamingRoutine(true)}
+                  data-testid="button-name-routine"
+                  style={{
+                    height: 36, padding: "0 14px", borderRadius: 10,
+                    background: C.volt, border: "none", cursor: "pointer",
+                    fontFamily: "'Rajdhani',sans-serif", fontSize: 13, letterSpacing: 1, color: C.void,
+                  }}
+                >SAVE →</button>
+              </div>
+            </div>
+          )}
+
+          {namingRoutine && (
+            <div
+              data-testid="overlay-name-routine"
+              role="dialog"
+              aria-modal="true"
+              style={{
+                position: "fixed", inset: 0, zIndex: 100,
+                background: "rgba(0,0,0,0.6)",
+                display: "flex", alignItems: "center", justifyContent: "center",
+                padding: 20,
+              }}
+              onClick={() => !createRoutineMutation.isPending && setNamingRoutine(false)}
+            >
+              <div
+                onClick={e => e.stopPropagation()}
+                style={{
+                  width: "100%", maxWidth: 360,
+                  background: C.ink, border: `1px solid ${C.seamB}`,
+                  borderRadius: 16, padding: "18px 18px 16px",
+                }}
+              >
+                <Label color={C.volt} style={{ marginBottom: 6 }}>New Routine</Label>
+                <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 22, color: C.t1, letterSpacing: .5, marginBottom: 4 }}>
+                  NAME YOUR ROUTINE
+                </div>
+                <div style={{ fontSize: 11, color: C.t4, marginBottom: 14 }}>
+                  {selectedModalityIds.length} exercise{selectedModalityIds.length === 1 ? "" : "s"} bundled
+                </div>
+                <input
+                  type="text"
+                  value={newRoutineName}
+                  onChange={e => setNewRoutineName(e.target.value)}
+                  maxLength={80}
+                  placeholder="e.g. My pre-bed flow"
+                  autoFocus
+                  data-testid="input-routine-name"
+                  style={{
+                    width: "100%", boxSizing: "border-box",
+                    background: C.void, border: `1px solid ${C.seam}`,
+                    borderRadius: 10, padding: "11px 12px",
+                    fontFamily: "'DM Sans',sans-serif", fontSize: 14, color: C.t1,
+                    outline: "none", marginBottom: 12,
+                  }}
+                  onKeyDown={e => {
+                    if (e.key === "Enter" && newRoutineName.trim() && !createRoutineMutation.isPending) {
+                      createRoutineMutation.mutate({
+                        name: newRoutineName.trim(),
+                        modalityIds: selectedModalityIds,
+                      });
+                    }
+                  }}
+                />
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button
+                    type="button"
+                    onClick={() => setNamingRoutine(false)}
+                    disabled={createRoutineMutation.isPending}
+                    data-testid="button-cancel-name-routine"
+                    style={{
+                      flex: 1, height: 42, borderRadius: 11,
+                      background: C.ink2, border: `1px solid ${C.seam}`,
+                      cursor: createRoutineMutation.isPending ? "not-allowed" : "pointer",
+                      fontFamily: "'Rajdhani',sans-serif", fontSize: 13, letterSpacing: 1, color: C.t3,
+                    }}
+                  >CANCEL</button>
+                  <button
+                    type="button"
+                    onClick={() => createRoutineMutation.mutate({
+                      name: newRoutineName.trim(),
+                      modalityIds: selectedModalityIds,
+                    })}
+                    disabled={!newRoutineName.trim() || createRoutineMutation.isPending}
+                    data-testid="button-confirm-save-routine"
+                    style={{
+                      flex: 1, height: 42, borderRadius: 11,
+                      background: newRoutineName.trim() ? C.volt : C.ink2,
+                      border: `1px solid ${newRoutineName.trim() ? C.volt : C.seam}`,
+                      cursor: newRoutineName.trim() && !createRoutineMutation.isPending ? "pointer" : "not-allowed",
+                      fontFamily: "'Rajdhani',sans-serif", fontSize: 13, letterSpacing: 1,
+                      color: newRoutineName.trim() ? C.void : C.t4,
+                    }}
+                  >{createRoutineMutation.isPending ? "SAVING…" : "SAVE"}</button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
