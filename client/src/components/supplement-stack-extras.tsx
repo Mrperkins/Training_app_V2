@@ -4,6 +4,7 @@ import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Legend,
 } from "recharts";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useUnits } from "@/hooks/use-units";
 
 const V = {
   volt: "#CCFF00",
@@ -70,15 +71,19 @@ const GRADE_COLOR: Record<string, string> = {
   D: V.red,
 };
 
-function formatClock(iso: string): string {
+function formatClock(iso: string, timeFormat: "12h" | "24h" = "12h"): string {
   try {
-    return new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+    return new Date(iso).toLocaleTimeString(undefined, {
+      hour: "numeric", minute: "2-digit",
+      hour12: timeFormat === "12h",
+    });
   } catch { return ""; }
 }
 
 /* ─── Today's Timeline ─────────────────────────────────────────── */
 
 export function TodaysTimeline({ onOpenEvidence }: { onOpenEvidence: (key: string) => void }) {
+  const { timeFormat } = useUnits();
   const { data, isLoading } = useQuery<TodayResponse>({
     queryKey: ["/api/supplements/today"],
     refetchInterval: 60_000,
@@ -144,7 +149,7 @@ export function TodaysTimeline({ onOpenEvidence }: { onOpenEvidence: (key: strin
               }}
             >
               <div style={{ width: 56, fontFamily: V.display, fontSize: 18, color: V.white, letterSpacing: 0.5 }}>
-                {formatClock(intake.scheduledAt)}
+                {formatClock(intake.scheduledAt, timeFormat)}
               </div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <button

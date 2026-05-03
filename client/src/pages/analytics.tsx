@@ -10,6 +10,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { C, tint } from "@/lib/volt";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useUnits } from "@/hooks/use-units";
+import { lbToKg } from "@/lib/units";
 
 // ─── Local design tokens — map mockup palette onto VOLT system ────────
 const D = {
@@ -775,6 +777,11 @@ const MUSCLES_KEY: Array<{ key: string; label: string; color: string }> = [
 // ─── Page ─────────────────────────────────────────────────────────────
 export default function Analytics() {
   const [, setLocation] = useLocation();
+  const { weightUnit } = useUnits();
+  const wConv = (lb: number) => (weightUnit === "kg" ? lbToKg(lb) : lb);
+  const wUnitSuffix = ` ${weightUnit}`;
+  const convertSeriesData = (data: Array<number | null>) =>
+    data.map((v) => (v == null ? v : wConv(v)));
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const toggle = (id: string) => setOpen((p) => ({ ...p, [id]: !p[id] }));
   const isOpen = (id: string) => !!open[id];
@@ -1281,8 +1288,8 @@ export default function Analytics() {
                 testId="kpi-sessions"
               />
               <HeroStat
-                val={latestWeight != null ? latestWeight.toFixed(1) : "—"}
-                sub={latestWeight != null ? "lbs today" : "no weight"}
+                val={latestWeight != null ? wConv(latestWeight).toFixed(1) : "—"}
+                sub={latestWeight != null ? `${weightUnit} today` : "no weight"}
                 color={D.green}
                 borderRight
                 testId="kpi-weight"
@@ -1295,8 +1302,8 @@ export default function Analytics() {
                 testId="kpi-volume"
               />
               <HeroStat
-                val={bestE1rm > 0 ? Math.round(bestE1rm) : "—"}
-                sub="lb e1RM"
+                val={bestE1rm > 0 ? Math.round(wConv(bestE1rm)) : "—"}
+                sub={`${weightUnit} e1RM`}
                 color={D.orange}
                 borderRight={false}
                 testId="kpi-e1rm"
@@ -1361,7 +1368,7 @@ export default function Analytics() {
                           data-testid="text-weight-change"
                         >
                           {change28 > 0 ? "+" : ""}
-                          {change28} lbs
+                          {wConv(change28).toFixed(1)} {weightUnit}
                         </div>
                         <div style={{ fontSize: 10, color: D.muted }}>28-day change</div>
                       </div>
@@ -1372,7 +1379,7 @@ export default function Analytics() {
               </div>
               {weight28.hasData ? (
                 <InteractiveChart
-                  series={[{ color: D.green, data: weight28.data, unit: " lb" }]}
+                  series={[{ color: D.green, data: convertSeriesData(weight28.data), unit: wUnitSuffix }]}
                   labels={weight28.labels}
                   height={130}
                   bufferPct={0.06}
@@ -1457,7 +1464,7 @@ export default function Analytics() {
                   ))}
                 </div>
                 <InteractiveChart
-                  series={[{ color: D.green, data: weight28.data, unit: " lb" }]}
+                  series={[{ color: D.green, data: convertSeriesData(weight28.data), unit: wUnitSuffix }]}
                   labels={weight28.labels}
                   height={160}
                   bufferPct={0.05}
@@ -1477,31 +1484,31 @@ export default function Analytics() {
                 >
                   <StatTile
                     k="Start"
-                    v={`${startWeight28!.toFixed(1)} lb`}
+                    v={`${wConv(startWeight28!).toFixed(1)} ${weightUnit}`}
                     color={D.white}
                     testId="stat-start"
                   />
                   <StatTile
                     k="Current"
-                    v={`${latestWeight!.toFixed(1)} lb`}
+                    v={`${wConv(latestWeight!).toFixed(1)} ${weightUnit}`}
                     color={D.green}
                     testId="stat-current"
                   />
                   <StatTile
                     k={change28! < 0 ? "Lost" : change28! > 0 ? "Gained" : "Flat"}
-                    v={`${Math.abs(change28!).toFixed(1)} lb`}
+                    v={`${wConv(Math.abs(change28!)).toFixed(1)} ${weightUnit}`}
                     color={change28! < 0 ? D.green : change28! > 0 ? D.red : D.white}
                     testId="stat-delta"
                   />
                   <StatTile
                     k="Avg/day"
-                    v={`${avgPerDay! > 0 ? "+" : ""}${avgPerDay} lb`}
+                    v={`${avgPerDay! > 0 ? "+" : ""}${wConv(avgPerDay!).toFixed(2)} ${weightUnit}`}
                     color={avgPerDay! < 0 ? D.green : avgPerDay! > 0 ? D.red : D.white}
                     testId="stat-avg"
                   />
                   <StatTile
                     k="Proj 30-day"
-                    v={proj30 != null ? `${proj30.toFixed(1)} lb` : "—"}
+                    v={proj30 != null ? `${wConv(proj30).toFixed(1)} ${weightUnit}` : "—"}
                     color={D.teal}
                     testId="stat-proj"
                   />
@@ -1509,7 +1516,7 @@ export default function Analytics() {
                     k="Goal"
                     v={
                       profile?.targetWeightLb
-                        ? `${profile.targetWeightLb.toFixed(1)} lb`
+                        ? `${wConv(profile.targetWeightLb).toFixed(1)} ${weightUnit}`
                         : "Not set"
                     }
                     color={D.volt}
@@ -1523,7 +1530,7 @@ export default function Analytics() {
                   />
                   <StatTile
                     k="Lean Mass"
-                    v={leanMass != null ? `${leanMass.toFixed(1)} lb` : "—"}
+                    v={leanMass != null ? `${wConv(leanMass).toFixed(1)} ${weightUnit}` : "—"}
                     color={D.blue}
                     testId="stat-lean"
                   />
@@ -1546,13 +1553,13 @@ export default function Analytics() {
                     {[
                       composition.fatDelta != null && {
                         label: composition.fatDelta < 0 ? "Fat Lost" : "Fat Gained",
-                        val: `${composition.fatDelta > 0 ? "+" : ""}${composition.fatDelta} lbs`,
+                        val: `${composition.fatDelta > 0 ? "+" : ""}${wConv(composition.fatDelta).toFixed(1)} ${weightUnit}`,
                         pct: Math.min(1, Math.abs(composition.fatDelta) / 10),
                         color: composition.fatDelta < 0 ? D.green : D.red,
                       },
                       composition.leanDelta != null && {
                         label: composition.leanDelta >= 0 ? "Muscle Gained" : "Muscle Lost",
-                        val: `${composition.leanDelta > 0 ? "+" : ""}${composition.leanDelta} lbs`,
+                        val: `${composition.leanDelta > 0 ? "+" : ""}${wConv(composition.leanDelta).toFixed(1)} ${weightUnit}`,
                         pct: Math.min(1, Math.abs(composition.leanDelta) / 10),
                         color: composition.leanDelta >= 0 ? D.blue : D.red,
                       },
@@ -1687,7 +1694,7 @@ export default function Analytics() {
                       ],
                       [
                         "Volume",
-                        `${fmt(reportCard.totalVolume)} lbs`,
+                        `${fmt(Math.round(wConv(reportCard.totalVolume)))} ${weightUnit}`,
                         reportCard.volumeChange !== 0
                           ? `${reportCard.volumeChange > 0 ? "↑" : "↓"}${Math.abs(reportCard.volumeChange)}%`
                           : "—",
@@ -1702,7 +1709,7 @@ export default function Analytics() {
                       [
                         "Weight change",
                         reportCard.weightChange != null
-                          ? `${reportCard.weightChange > 0 ? "+" : ""}${reportCard.weightChange} lb`
+                          ? `${reportCard.weightChange > 0 ? "+" : ""}${wConv(reportCard.weightChange).toFixed(1)} ${weightUnit}`
                           : "—",
                         "",
                         reportCard.weightChange != null && reportCard.weightChange < 0
@@ -1979,7 +1986,7 @@ export default function Analytics() {
                     l: "Fat",
                     v:
                       composition?.fatDelta != null
-                        ? `${composition.fatDelta > 0 ? "+" : ""}${composition.fatDelta} lb`
+                        ? `${composition.fatDelta > 0 ? "+" : ""}${wConv(composition.fatDelta).toFixed(1)} ${weightUnit}`
                         : "—",
                     c: composition?.fatDelta != null && composition.fatDelta < 0 ? D.green : D.muted,
                   },
@@ -1987,7 +1994,7 @@ export default function Analytics() {
                     l: "Muscle",
                     v:
                       composition?.leanDelta != null
-                        ? `${composition.leanDelta > 0 ? "+" : ""}${composition.leanDelta} lb`
+                        ? `${composition.leanDelta > 0 ? "+" : ""}${wConv(composition.leanDelta).toFixed(1)} ${weightUnit}`
                         : "—",
                     c:
                       composition?.leanDelta != null && composition.leanDelta >= 0 ? D.blue : D.muted,
@@ -2044,7 +2051,7 @@ export default function Analytics() {
                 </div>
                 {recompTrend ? (
                   <InteractiveChart
-                    series={[{ color: D.green, data: recompTrend.data, unit: " lb" }]}
+                    series={[{ color: D.green, data: convertSeriesData(recompTrend.data), unit: wUnitSuffix }]}
                     labels={recompTrend.labels}
                     height={130}
                     bufferPct={0.06}
@@ -2092,7 +2099,7 @@ export default function Analytics() {
                     k="Lean Start"
                     v={
                       composition?.first?.leanMassLb
-                        ? `${composition.first.leanMassLb.toFixed(1)} lb`
+                        ? `${wConv(composition.first.leanMassLb).toFixed(1)} ${weightUnit}`
                         : "—"
                     }
                     color={D.white}
@@ -2101,9 +2108,9 @@ export default function Analytics() {
                     k="Lean Now"
                     v={
                       composition?.last?.leanMassLb
-                        ? `${composition.last.leanMassLb.toFixed(1)} lb`
+                        ? `${wConv(composition.last.leanMassLb).toFixed(1)} ${weightUnit}`
                         : leanMass != null
-                        ? `${leanMass} lb`
+                        ? `${wConv(leanMass).toFixed(1)} ${weightUnit}`
                         : "—"
                     }
                     color={D.white}
@@ -2112,7 +2119,7 @@ export default function Analytics() {
                     k="Rate/wk"
                     v={
                       avgPerDay != null
-                        ? `${(avgPerDay * 7).toFixed(1)} lb`
+                        ? `${wConv(avgPerDay * 7).toFixed(1)} ${weightUnit}`
                         : "—"
                     }
                     color={
@@ -2123,7 +2130,7 @@ export default function Analytics() {
                     k="Goal"
                     v={
                       profile?.targetWeightLb
-                        ? `${profile.targetWeightLb.toFixed(1)} lb`
+                        ? `${wConv(profile.targetWeightLb).toFixed(1)} ${weightUnit}`
                         : "Not set"
                     }
                     color={D.volt}
@@ -2408,7 +2415,7 @@ export default function Analytics() {
                         letterSpacing: 0.8,
                       }}
                     >
-                      lbs lifted per week · drag to inspect
+                      {weightUnit} lifted per week · drag to inspect
                     </div>
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -2693,7 +2700,7 @@ export default function Analytics() {
                           }}
                           data-testid="text-active-lift"
                         >
-                          {activeLift!.data[activeLift!.data.length - 1]} lb
+                          {wConv(activeLift!.data[activeLift!.data.length - 1] ?? 0).toFixed(weightUnit === "kg" ? 1 : 0)} {weightUnit}
                         </div>
                         <div
                           style={{
@@ -2729,7 +2736,7 @@ export default function Analytics() {
                               }}
                             >
                               {delta >= 0 ? "+" : ""}
-                              {delta} lb
+                              {wConv(delta).toFixed(weightUnit === "kg" ? 1 : 0)} {weightUnit}
                             </div>
                             <Chev open={isOpen("str")} color={activeLift!.color} />
                           </div>
@@ -2737,7 +2744,7 @@ export default function Analytics() {
                       })()}
                     </div>
                     <InteractiveChart
-                      series={[{ color: activeLift!.color, data: activeLift!.data, unit: " lb" }]}
+                      series={[{ color: activeLift!.color, data: convertSeriesData(activeLift!.data), unit: wUnitSuffix }]}
                       labels={activeLift!.labels}
                       height={160}
                       bufferPct={0.1}
@@ -2783,7 +2790,7 @@ export default function Analytics() {
                             <span
                               style={{ fontFamily: D.disp, fontSize: 18, color: l.color }}
                             >
-                              {l.data[l.data.length - 1]} lb
+                              {wConv(l.data[l.data.length - 1] ?? 0).toFixed(weightUnit === "kg" ? 1 : 0)} {weightUnit}
                             </span>
                             <span
                               style={{
@@ -2798,7 +2805,7 @@ export default function Analytics() {
                           </div>
                         </div>
                         <InteractiveChart
-                          series={[{ color: l.color, data: l.data, unit: " lb" }]}
+                          series={[{ color: l.color, data: convertSeriesData(l.data), unit: wUnitSuffix }]}
                           labels={l.labels}
                           height={80}
                           bufferPct={0.08}
@@ -2914,7 +2921,7 @@ export default function Analytics() {
                         lineHeight: 1,
                       }}
                     >
-                      {fmt(p.v.vol)} lbs
+                      {fmt(Math.round(wConv(p.v.vol)))} {weightUnit}
                     </div>
                     <div style={{ fontSize: 10, color: D.muted, marginTop: 2 }}>
                       total volume
@@ -2942,7 +2949,7 @@ export default function Analytics() {
                   cur: comp.cur.e1rm,
                   pri: comp.pri.e1rm,
                   color: D.purple,
-                  f: (v: number) => `${v} lb`,
+                  f: (v: number) => `${wConv(v).toFixed(weightUnit === "kg" ? 1 : 0)} ${weightUnit}`,
                 },
               ].map((row) => {
                 const maxV = Math.max(row.cur, row.pri, 1);

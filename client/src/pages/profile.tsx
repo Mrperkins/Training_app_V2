@@ -7,6 +7,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetFooter } from "@/components/ui/sheet";
 import { useToast } from "@/hooks/use-toast";
+import { useUnits } from "@/hooks/use-units";
+import { lbToKg, kgToLb } from "@/lib/units";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useLocation } from "wouter";
 import { PATHWAYS, PATHWAY_KEYS, type PathwayKey } from "@shared/pathways";
@@ -148,18 +150,22 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
   const [step, setStep] = useState(0);
   const { toast } = useToast();
   const [, setLocation] = useLocation();
+  const { weightUnit } = useUnits();
+  const wDisp = (lb: number | null | undefined) =>
+    lb == null ? "" : (weightUnit === "kg" ? lbToKg(lb).toFixed(1) : String(lb));
+  const wParse = (v: string) => weightUnit === "kg" ? kgToLb(parseFloat(v)) : parseFloat(v);
 
   const [name, setName] = useState(existingProfile?.name || "");
   const [age, setAge] = useState(existingProfile?.age?.toString() || "");
   const [sex, setSex] = useState(existingProfile?.sex || "");
   const [heightFt, setHeightFt] = useState(existingProfile?.heightInches ? Math.floor(existingProfile.heightInches / 12).toString() : "");
   const [heightIn, setHeightIn] = useState(existingProfile?.heightInches ? Math.round(existingProfile.heightInches % 12).toString() : "");
-  const [weight, setWeight] = useState(existingProfile?.currentWeightLb?.toString() || "");
+  const [weight, setWeight] = useState(wDisp(existingProfile?.currentWeightLb));
   const [bodyFat, setBodyFat] = useState(existingProfile?.bodyFatPercent?.toString() || "");
   const [activityLevel, setActivityLevel] = useState(existingProfile?.activityLevel || "");
   const [pathway, setPathway] = useState<PathwayKey | "">(existingProfile?.pathway || "");
   const [goalType, setGoalType] = useState(existingProfile?.goalType || "");
-  const [targetWeight, setTargetWeight] = useState(existingProfile?.targetWeightLb?.toString() || "");
+  const [targetWeight, setTargetWeight] = useState(wDisp(existingProfile?.targetWeightLb));
   const [macroResult, setMacroResult] = useState<MacroResult | null>(null);
   // Task #279 — Postpartum-only capture. Not persisted at all when pathway
   // is anything else; the save mutation only forwards the fields when the
@@ -261,7 +267,7 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
     if (step === 4) {
       const activeGoalType = goalSliders.goalType || GOAL_SUB_TYPE_META[goalSliders.goalSubType].baseGoalType;
       setGoalType(activeGoalType);
-      const wt = parseFloat(weight);
+      const wt = wParse(weight);
       const bfNum = bodyFat ? parseFloat(bodyFat) : undefined;
       // Normalize goalTargetValue — use default if user never moved the slider
       const resolvedTV = resolveGoalTargetValue(goalSliders.goalSubType, goalSliders.goalTargetValue, bfNum);
@@ -275,7 +281,7 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
         if (goalSliders.goalSubType === "lose_weight") computedTargetWeightLb = wt - resolvedTV;
         else if (goalSliders.goalSubType === "gain_muscle") computedTargetWeightLb = wt + resolvedTV;
       }
-      computedTargetWeightLb = computedTargetWeightLb ?? (targetWeight ? parseFloat(targetWeight) : undefined);
+      computedTargetWeightLb = computedTargetWeightLb ?? (targetWeight ? wParse(targetWeight) : undefined);
       calcMutation.mutate({
         sex,
         age: parseInt(age),
@@ -317,7 +323,7 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
       });
       return;
     }
-    const wt = parseFloat(weight);
+    const wt = wParse(weight);
     const bf = bodyFat ? parseFloat(bodyFat) : undefined;
     const leanMass = (wt && bf) ? +(wt * (1 - bf / 100)).toFixed(1) : undefined;
     // Normalize: ensure goalTargetValue is never null for target-based subtypes
@@ -327,7 +333,7 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
       if (goalSliders.goalSubType === "lose_weight") computedTargetWeightLb = wt - resolvedTV;
       else if (goalSliders.goalSubType === "gain_muscle") computedTargetWeightLb = wt + resolvedTV;
     }
-    computedTargetWeightLb = computedTargetWeightLb ?? (targetWeight ? parseFloat(targetWeight) : undefined);
+    computedTargetWeightLb = computedTargetWeightLb ?? (targetWeight ? wParse(targetWeight) : undefined);
     saveMutation.mutate({
       name: name.trim(),
       age: parseInt(age),
@@ -455,8 +461,8 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
             </div>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="weight">Current Weight (lbs)</Label>
-            <Input id="weight" type="number" value={weight} onChange={(e) => setWeight(e.target.value)} placeholder="175" data-testid="input-weight" />
+            <Label htmlFor="weight">Current Weight ({weightUnit})</Label>
+            <Input id="weight" type="number" value={weight} onChange={(e) => setWeight(e.target.value)} placeholder={weightUnit === "kg" ? "79" : "175"} data-testid="input-weight" />
           </div>
           <div className="space-y-2">
             <Label htmlFor="bodyFat">Body Fat % (optional)</Label>
@@ -556,7 +562,7 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
             <p className="text-sm text-muted-foreground">Pick a target and set your pace</p>
           </div>
           <GoalSliders
-            currentWeightLb={parseFloat(weight) || 175}
+            currentWeightLb={wParse(weight) || 175}
             bodyFatPercent={bodyFat ? parseFloat(bodyFat) : null}
             value={goalSliders}
             onChange={setGoalSliders}
@@ -738,7 +744,7 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
             }}>
               <span>BMR: {macroResult.bmr} cal</span>
               <span>TDEE: {macroResult.tdee} cal</span>
-              {macroResult.leanMassLb && <span>Lean: {macroResult.leanMassLb} lb</span>}
+              {macroResult.leanMassLb && <span>Lean: {weightUnit === "kg" ? lbToKg(macroResult.leanMassLb).toFixed(1) : macroResult.leanMassLb} {weightUnit}</span>}
             </div>
           </div>
 
@@ -1857,6 +1863,8 @@ function ChangePathwaySheet({
 }
 
 function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; latestBody: any; bodyEntries: any[] }) {
+  const { weightUnit } = useUnits();
+  const wConv = (lb: number) => weightUnit === "kg" ? lbToKg(lb).toFixed(1) : String(lb);
   const [editOpen, setEditOpen] = useState(false);
   // Task #356 — Change-pathway sheet state. Lives on GoalCard so it sits
   // contextually next to the existing pathway badge users already look at.
@@ -2106,12 +2114,12 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 1, background: C.seam, border: `1px solid ${C.seam}`, marginBottom: 12 }}>
           <div style={{ background: C.ink2, padding: 10, textAlign: "center" }}>
             <div style={{ color: C.t4, fontSize: 9, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif", marginBottom: 4 }}>Current</div>
-            <div data-testid="text-goal-current-weight" style={{ color: C.t1, fontSize: 15, fontWeight: 700, fontFamily: "'DM Sans',sans-serif", fontVariantNumeric: "tabular-nums" }}>{currentWeightLb} lb</div>
+            <div data-testid="text-goal-current-weight" style={{ color: C.t1, fontSize: 15, fontWeight: 700, fontFamily: "'DM Sans',sans-serif", fontVariantNumeric: "tabular-nums" }}>{wConv(currentWeightLb)} {weightUnit}</div>
           </div>
           {targetV != null && (
             <div style={{ background: tint(C.volt, 6), padding: 10, textAlign: "center" }}>
               <div style={{ color: C.t4, fontSize: 9, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif", marginBottom: 4 }}>Target</div>
-              <div data-testid="text-goal-target" style={{ color: C.volt, fontSize: 15, fontWeight: 700, fontFamily: "'DM Sans',sans-serif", fontVariantNumeric: "tabular-nums" }}>{targetV} {meta.unit}</div>
+              <div data-testid="text-goal-target" style={{ color: C.volt, fontSize: 15, fontWeight: 700, fontFamily: "'DM Sans',sans-serif", fontVariantNumeric: "tabular-nums" }}>{meta.unit === "lb" ? wConv(targetV) : targetV} {meta.unit === "lb" ? weightUnit : meta.unit}</div>
             </div>
           )}
           <div style={{ background: C.ink2, padding: 10, textAlign: "center" }}>
@@ -2141,9 +2149,9 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
         {progress !== null && (
           <div style={{ marginBottom: 12 }}>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: C.t4, fontFamily: "'DM Sans',sans-serif", marginBottom: 6 }}>
-              <span>Start: {startW} lb</span>
+              <span>Start: {wConv(startW)} {weightUnit}</span>
               <span data-testid="text-goal-progress">{progress}% to goal</span>
-              {targetV != null && <span>Goal: {targetV} {meta.unit}</span>}
+              {targetV != null && <span>Goal: {meta.unit === "lb" ? wConv(targetV) : targetV} {meta.unit === "lb" ? weightUnit : meta.unit}</span>}
             </div>
             <div data-testid="progress-goal">
               <ThinBar pct={progress / 100} color={C.volt} h={4} />
@@ -2188,7 +2196,7 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
                   stroke="var(--volt)"
                   strokeDasharray="4 3"
                   strokeWidth={1}
-                  label={{ value: `Goal ${targetWeightLine}lb`, fill: "var(--volt)", fontSize: 8, position: "insideTopRight" }}
+                  label={{ value: `Goal ${wConv(targetWeightLine)}${weightUnit}`, fill: "var(--volt)", fontSize: 8, position: "insideTopRight" }}
                 />
               )}
 
@@ -2325,6 +2333,8 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
 }
 
 function ProfileDashboard({ profile, programs }: { profile: UserProfile; programs: ProgramData[] }) {
+  const { weightUnit } = useUnits();
+  const wConv = (lb: number) => weightUnit === "kg" ? lbToKg(lb).toFixed(1) : String(lb);
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const [editing, setEditing] = useState(false);
@@ -2617,8 +2627,8 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
               }}
             >
               <ProfileHeroKpi
-                val={profile.currentWeightLb != null ? profile.currentWeightLb : "—"}
-                sub={profile.currentWeightLb != null ? "lbs now" : "Weight"}
+                val={profile.currentWeightLb != null ? wConv(profile.currentWeightLb) : "—"}
+                sub={profile.currentWeightLb != null ? `${weightUnit} now` : "Weight"}
                 color={C.volt}
                 borderRight
                 testId="kpi-weight"
@@ -2690,7 +2700,7 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
             <div style={{ background: C.ink2, padding: 10, textAlign: "center" }}>
               <Ic n="scale" sz={12} col={C.t4} />
               <div data-testid="text-profile-weight" style={{ color: C.t1, fontFamily: "'DM Sans',sans-serif", fontSize: 14, fontWeight: 700, marginTop: 4, fontVariantNumeric: "tabular-nums" }}>
-                {profile.currentWeightLb} lb
+                {wConv(profile.currentWeightLb)} {weightUnit}
               </div>
               <div style={{ color: C.t4, fontSize: 9, fontWeight: 600, letterSpacing: 1, textTransform: "uppercase", marginTop: 2 }}>Weight</div>
             </div>
@@ -2823,9 +2833,9 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
             {latestBody.weight && (
               <div style={{ textAlign: "center" }}>
                 <div data-testid="text-body-weight" style={{ fontVariantNumeric: "tabular-nums" }}>
-                  <Num size={22} color={C.sapphire}>{latestBody.weight}</Num>
+                  <Num size={22} color={C.sapphire}>{wConv(latestBody.weight)}</Num>
                 </div>
-                <div style={{ color: C.t4, fontSize: 9, marginTop: 4, fontFamily: "'DM Sans',sans-serif", letterSpacing: 1, textTransform: "uppercase" }}>lbs</div>
+                <div style={{ color: C.t4, fontSize: 9, marginTop: 4, fontFamily: "'DM Sans',sans-serif", letterSpacing: 1, textTransform: "uppercase" }}>{weightUnit}</div>
               </div>
             )}
             {latestBody.bodyFatPercent && (
@@ -2994,6 +3004,7 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
           { href: "/creatine", icIc: "drop", label: "Creatine Tracker", desc: "Track saturation levels", color: C.volt },
           { href: "/workout-music", icIc: "activity", label: "Workout Music", desc: "Playlists for training", color: "#d946ef" },
           { href: "/connections", icIc: "heart", label: "Wearable Connections", desc: "Sync Garmin, WHOOP, HealthKit", color: "#ec4899" },
+          { href: "/settings", icIc: "person", label: "Settings", desc: "Units, notifications, account, data, subscription", color: C.t2 },
         ];
 
         return (

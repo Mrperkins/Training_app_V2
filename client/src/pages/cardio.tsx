@@ -9,6 +9,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useUnits } from "@/hooks/use-units";
+import { lbToKg, kgToLb, miToKm } from "@/lib/units";
 import {
   Heart, Zap, Timer, ChevronDown, ChevronUp,
   Play, Activity, Target, TrendingUp, Bike, Footprints,
@@ -384,6 +386,7 @@ function PrescribeWidget({ profile, healthFlags }: {
   healthFlags: { hasHypertension: boolean; hasType2Diabetes: boolean };
 }) {
   const { toast } = useToast();
+  const { distanceUnit } = useUnits();
   const [intensity, setIntensity] = useState<"Z2" | "TEMPO" | "VO2">("Z2");
   const [duration, setDuration] = useState("30");
   const [modalityId, setModalityId] = useState<string>("");
@@ -538,8 +541,8 @@ function PrescribeWidget({ profile, healthFlags }: {
                 <div className="grid grid-cols-3 gap-2">
                   {result.speedMph != null ? (
                     <div className="bg-muted/50 rounded-lg p-2.5 text-center">
-                      <p className="text-lg font-bold tabular-nums" data-testid="text-prescribe-speed">{result.speedMph.toFixed(1)}</p>
-                      <p className="text-[10px] text-muted-foreground uppercase">mph {result.gait}</p>
+                      <p className="text-lg font-bold tabular-nums" data-testid="text-prescribe-speed">{(distanceUnit === "km" ? miToKm(result.speedMph) : result.speedMph).toFixed(1)}</p>
+                      <p className="text-[10px] text-muted-foreground uppercase">{distanceUnit === "km" ? "kph" : "mph"} {result.gait}</p>
                     </div>
                   ) : (
                     <div className="bg-muted/50 rounded-lg p-2.5 text-center">
@@ -747,6 +750,7 @@ function PlanSection() {
 }
 
 function TestsSection() {
+  const { weightUnit, distanceUnit } = useUnits();
   const { data: tests } = useQuery<TestMeta[]>({
     queryKey: ["/api/cardio/tests"],
   });
@@ -803,13 +807,15 @@ function TestsSection() {
     hr_15sec_post_bpm: "Post HR (bpm)",
     age: "Age",
     sex: "Sex (M/F)",
-    weight_kg_or_lb: "Weight (lb)",
+    weight_kg_or_lb: `Weight (${weightUnit})`,
   };
 
+  const dist1_5 = distanceUnit === "km" ? "2.4 km" : "1.5 miles";
+  const dist1 = distanceUnit === "km" ? "1.6 km" : "1 mile";
   const TEST_INSTRUCTIONS: Record<string, string> = {
     cooper12min: "Warm up 10-15 min easy. Cover as much distance as possible in 12:00 at a hard sustainable effort. Record distance.",
-    run1_5mile: "Warm up 10-15 min easy. Run 1.5 miles as fast as you can sustain. Record total time.",
-    rockport1mileWalk: "Walk 1 mile as fast as possible without jogging. Record time and heart rate immediately at finish.",
+    run1_5mile: `Warm up 10-15 min easy. Run ${dist1_5} as fast as you can sustain. Record total time.`,
+    rockport1mileWalk: `Walk ${dist1} as fast as possible without jogging. Record time and heart rate immediately at finish.`,
     queensCollegeStep: "Step up/down for 3 minutes at a steady cadence. Measure HR immediately after and enter BPM.",
   };
 
@@ -935,6 +941,7 @@ function TestsSection() {
 }
 
 function SettingsSection() {
+  const { weightUnit } = useUnits();
   const { data: profile, isLoading } = useQuery<CardioProfile | null>({
     queryKey: ["/api/cardio/profile"],
   });
@@ -977,7 +984,7 @@ function SettingsSection() {
     setDaysPerWeek(String(profile.daysPerWeek || 3));
     setAge(profile.age ? String(profile.age) : "");
     setSex(profile.sex || "");
-    setWeightLb(profile.weightLb ? String(profile.weightLb) : "");
+    setWeightLb(profile.weightLb ? String(weightUnit === "kg" ? lbToKg(profile.weightLb).toFixed(1) : profile.weightLb) : "");
     setInitialized(true);
   }
 
@@ -1008,7 +1015,7 @@ function SettingsSection() {
         daysPerWeek: parseInt(daysPerWeek) || 3,
         age: age ? parseInt(age) : null,
         sex: sex || null,
-        weightLb: weightLb ? parseFloat(weightLb) : null,
+        weightLb: weightLb ? (weightUnit === "kg" ? kgToLb(parseFloat(weightLb)) : parseFloat(weightLb)) : null,
       });
       // Persist cardiometabolic flags via the dedicated PATCH endpoint so
       // we never round-trip the entire user-profile row from cached state
@@ -1146,8 +1153,8 @@ function SettingsSection() {
               </Select>
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">Weight</Label>
-              <Input type="number" placeholder="180 lb" value={weightLb} onChange={e => setWeightLb(e.target.value)} className="h-9" data-testid="input-weight-lb" />
+              <Label className="text-xs text-muted-foreground">Weight ({weightUnit})</Label>
+              <Input type="number" placeholder={weightUnit === "kg" ? "82" : "180"} value={weightLb} onChange={e => setWeightLb(e.target.value)} className="h-9" data-testid="input-weight-lb" />
             </div>
           </div>
 

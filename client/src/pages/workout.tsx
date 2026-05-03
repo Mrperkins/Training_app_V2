@@ -14,6 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useLocation } from "wouter";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useUnits } from "@/hooks/use-units";
 import type { ProgramWorkout, ProgramExercise, Exercise, SetLog, ExerciseSwap, UserProfile, WorkoutLog } from "@shared/schema";
 import { ADAPTED_SESSION_LABELS, type AdaptedSessionType, PATHWAYS, type PathwayKey, exerciseConflictsWithPathway } from "@shared/pathways";
 import { isDomingPromptCandidate } from "@shared/postpartum";
@@ -478,6 +479,7 @@ function GuidedSummaryView({ workoutLogId, latestInsight, setLocation, toast }: 
   setLocation: (path: string) => void;
   toast: ReturnType<typeof useToast>["toast"];
 }) {
+  const { weightUnit } = useUnits();
   const { data: setLogs } = useQuery<SetLog[]>({
     queryKey: ["/api/workout-logs", workoutLogId, "sets"],
   });
@@ -493,7 +495,8 @@ function GuidedSummaryView({ workoutLogId, latestInsight, setLocation, toast }: 
   const durationMin = workoutLog?.duration ?? 0;
 
   const handleShareSummary = async () => {
-    const text = `Just crushed my workout! ${durationMin} min | ${totals.totalVolume.toLocaleString()} lbs | ${totals.totalReps} reps #VOLT`;
+    const volDisplay = Math.round(weightUnit === "kg" ? totals.totalVolume / 2.20462262185 : totals.totalVolume).toLocaleString();
+    const text = `Just crushed my workout! ${durationMin} min | ${volDisplay} ${weightUnit} | ${totals.totalReps} reps #VOLT`;
     try {
       await navigator.clipboard.writeText(text);
       toast({ title: "Workout summary copied to clipboard!" });
@@ -520,7 +523,7 @@ function GuidedSummaryView({ workoutLogId, latestInsight, setLocation, toast }: 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
             {[
               { label: "min", value: String(durationMin), color: C.volt, testId: "text-summary-duration" },
-              { label: "lbs", value: totals.totalVolume.toLocaleString(), color: C.sapphire, testId: "text-summary-volume" },
+              { label: weightUnit === "kg" ? "kg" : "lbs", value: Math.round(weightUnit === "kg" ? totals.totalVolume / 2.20462262185 : totals.totalVolume).toLocaleString(), color: C.sapphire, testId: "text-summary-volume" },
               { label: "reps", value: String(totals.totalReps), color: C.amber, testId: "text-summary-reps" },
             ].map(s => (
               <div key={s.label} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
@@ -561,6 +564,7 @@ function GuidedSummaryView({ workoutLogId, latestInsight, setLocation, toast }: 
 export default function Workout() {
   const [location, setLocation] = useLocation();
   const { toast } = useToast();
+  const { weightUnit } = useUnits();
   // Medical-clearance gate: pulls the athlete's PAR-Q+ to know whether risk
   // flags exist that a coach hasn't yet acknowledged. The banner appears at
   // the top of the workout screen so athletes don't start a session before
@@ -2148,7 +2152,7 @@ export default function Workout() {
       >
         {[
           { label: "Time", value: formatElapsed(elapsed), testid: "text-elapsed-time", color: C.volt },
-          { label: "Volume", value: `${totalVolume.toLocaleString()} lb`, testid: "text-total-volume", color: C.sapphire },
+          { label: "Volume", value: `${Math.round(weightUnit === "kg" ? totalVolume / 2.20462262185 : totalVolume).toLocaleString()} ${weightUnit}`, testid: "text-total-volume", color: C.sapphire },
           { label: "Reps", value: String(totalReps), testid: "text-total-reps", color: C.amber },
         ].map((s) => (
           <div key={s.label} style={{ background: C.ink2, padding: "8px 6px", display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
@@ -2501,7 +2505,7 @@ export default function Workout() {
                     </div>
                     <span style={{ flex: 1, color: C.t1, fontSize: 13, fontWeight: 700 }}>Set {si + 1}</span>
                     <span style={{ color: C.emerald, fontFamily: "'Rajdhani',sans-serif", fontSize: 15, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
-                      {setEntry.weight || 0} lb x {setEntry.reps}
+                      {(weightUnit === "kg" ? ((setEntry.weight || 0) / 2.20462262185).toFixed(1) : (setEntry.weight || 0))} {weightUnit} x {setEntry.reps}
                     </span>
                     <Button
                       variant="ghost"
@@ -2852,6 +2856,7 @@ function SuggestedSection({ exerciseId, targetReps, targetRpe, painLoadReduction
   // suggestion (rounded to nearest 2.5 lb). 0 means no reduction.
   painLoadReductionPct?: number;
 }) {
+  const { weightUnit } = useUnits();
   const progressionUrl = (() => {
     const params = new URLSearchParams();
     if (targetRpe !== null) params.set("targetRpe", String(targetRpe));
@@ -2917,7 +2922,7 @@ function SuggestedSection({ exerciseId, targetReps, targetRpe, painLoadReduction
             {progression.plateauWeeks >= 3 &&
               chip(C.amber, "activity", `Plateau (${progression.plateauWeeks} sessions)`, "badge-plateau-warning")}
             {progression.vbt && progression.vbt.source === "vbt" &&
-              chip(C.sapphire, "activity", `VBT-derived · e1RM ${progression.vbt.e1RmLb} lb`, "badge-vbt-derived")}
+              chip(C.sapphire, "activity", `VBT-derived · e1RM ${weightUnit === "kg" ? (progression.vbt.e1RmLb / 2.20462262185).toFixed(1) : progression.vbt.e1RmLb} ${weightUnit}`, "badge-vbt-derived")}
             {chip(config.color, config.iconName, config.label, "badge-suggested-action")}
           </div>
         </div>
@@ -2938,15 +2943,15 @@ function SuggestedSection({ exerciseId, targetReps, targetRpe, painLoadReduction
               <div data-testid="icon-progression-direction" style={{ display: "none" }} />
               <div>
                 <span style={{ color: reduce > 0 ? C.crimson : config.color, fontFamily: "'Rajdhani',sans-serif", fontSize: 26, fontWeight: 700, fontVariantNumeric: "tabular-nums" }} data-testid="text-suggested-weight">
-                  {reduced}
+                  {weightUnit === "kg" ? (reduced / 2.20462262185).toFixed(1) : reduced}
                 </span>
-                <span style={{ color: C.t4, fontSize: 13, marginLeft: 4 }}>lb</span>
+                <span style={{ color: C.t4, fontSize: 13, marginLeft: 4 }}>{weightUnit}</span>
                 {reduce > 0 && (
                   <span
                     style={{ color: C.t4, fontSize: 12, marginLeft: 8, textDecoration: "line-through", fontVariantNumeric: "tabular-nums" }}
                     data-testid="text-suggested-weight-original"
                   >
-                    {progression.suggestedWeight} lb
+                    {weightUnit === "kg" ? (progression.suggestedWeight / 2.20462262185).toFixed(1) : progression.suggestedWeight} {weightUnit}
                   </span>
                 )}
                 {reduce > 0 && (
@@ -2977,7 +2982,7 @@ function SuggestedSection({ exerciseId, targetReps, targetRpe, painLoadReduction
           <div style={{ paddingTop: 8, borderTop: `1px solid ${C.seam}` }}>
             <Label>Last Session</Label>
             <p style={{ color: C.t2, fontSize: 12, marginTop: 4 }} data-testid="text-last-session-summary">
-              {progression.lastSessionSummary.weight} lb x {progression.lastSessionSummary.reps} reps @ RPE {progression.lastSessionSummary.rpe}
+              {weightUnit === "kg" ? (progression.lastSessionSummary.weight / 2.20462262185).toFixed(1) : progression.lastSessionSummary.weight} {weightUnit} x {progression.lastSessionSummary.reps} reps @ RPE {progression.lastSessionSummary.rpe}
             </p>
           </div>
         )}
@@ -2987,6 +2992,7 @@ function SuggestedSection({ exerciseId, targetReps, targetRpe, painLoadReduction
 }
 
 function PreviousPerformance({ exerciseId }: { exerciseId: number }) {
+  const { weightUnit } = useUnits();
   const { data: lastSets } = useQuery<SetLog[]>({
     queryKey: ["/api/exercises", exerciseId, "last-sets"],
   });
@@ -3001,7 +3007,7 @@ function PreviousPerformance({ exerciseId }: { exerciseId: number }) {
   return (
     <div className="mt-2 text-xs text-muted-foreground" data-testid="text-max-weight">
       <p className="font-medium text-foreground text-xs">Last Best Set</p>
-      <p data-testid="text-prev-weight">{lastWeight} lb x {lastReps} reps</p>
+      <p data-testid="text-prev-weight">{weightUnit === "kg" ? (lastWeight / 2.20462262185).toFixed(1) : lastWeight} {weightUnit} x {lastReps} reps</p>
       {lastRpe > 0 && <p data-testid="text-prev-rpe">RPE {lastRpe}</p>}
     </div>
   );
@@ -3718,6 +3724,7 @@ function PostWorkoutRating({
   sessionStats: PostWorkoutSessionStats;
   onComplete: (insight?: string) => void;
 }) {
+  const { weightUnit } = useUnits();
   const [phase, setPhase] = useState<"rate" | "detail" | "insight">("rate");
   const [rating, setRating] = useState<RatingId | null>(null);
   const [tags, setTags] = useState<string[]>([]);
@@ -3795,7 +3802,7 @@ function PostWorkoutRating({
 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
             {[
-              { label: "Volume", value: Math.round(sessionStats.volumeTotal).toLocaleString(), unit: "lbs", color: C.sapphire },
+              { label: "Volume", value: Math.round(weightUnit === "kg" ? sessionStats.volumeTotal / 2.20462262185 : sessionStats.volumeTotal).toLocaleString(), unit: weightUnit === "kg" ? "kg" : "lbs", color: C.sapphire },
               { label: "Sets Done", value: String(sessionStats.setsCompleted), unit: "sets", color: C.volt },
               { label: "PRs", value: String(sessionStats.prs), unit: "today", color: C.amber },
             ].map(s => (
@@ -4088,6 +4095,7 @@ interface WorkoutSummaryData {
 // Expandable per-exercise summary card with PR badge + vs-last delta.
 function ExerciseSummaryCard({ ex, workoutLogId }: { ex: ExerciseSummaryItem; workoutLogId: number }) {
   const [expanded, setExpanded] = useState(false);
+  const { weightUnit } = useUnits();
   const { data: sessionSets } = useQuery<SetLog[]>({
     queryKey: ["/api/workout-logs", workoutLogId, "sets"],
     enabled: expanded,
@@ -4134,7 +4142,7 @@ function ExerciseSummaryCard({ ex, workoutLogId }: { ex: ExerciseSummaryItem; wo
               <p style={{ color: C.t1, fontSize: 13, fontWeight: 700 }}>{ex.exerciseName}</p>
               {ex.isSessionPR && (
                 <span style={{ fontSize: 9, padding: "1px 6px", background: tint(C.volt, 18), color: C.volt, fontWeight: 700, letterSpacing: 1 }}>
-                  PR{prDelta !== null ? ` +${prDelta} lb` : ""}
+                  PR{prDelta !== null ? ` +${weightUnit === "kg" ? (prDelta / 2.20462262185).toFixed(1) : prDelta} ${weightUnit}` : ""}
                 </span>
               )}
             </div>
@@ -4144,20 +4152,20 @@ function ExerciseSummaryCard({ ex, workoutLogId }: { ex: ExerciseSummaryItem; wo
           </div>
           <div style={{ textAlign: "right", flexShrink: 0 }}>
             <span style={{ color: C.sapphire, fontFamily: "'Rajdhani',sans-serif", fontSize: 15, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
-              {ex.volume.toLocaleString()} lbs
+              {Math.round(weightUnit === "kg" ? ex.volume / 2.20462262185 : ex.volume).toLocaleString()} {weightUnit}
             </span>
             <p style={{ color: C.t4, fontSize: 10, marginTop: 2 }}>
-              {ex.bestWeight > 0 ? `best: ${ex.bestWeight} lb × ${ex.bestReps}` : "bodyweight"}
+              {ex.bestWeight > 0 ? `best: ${weightUnit === "kg" ? (ex.bestWeight / 2.20462262185).toFixed(1) : ex.bestWeight} ${weightUnit} × ${ex.bestReps}` : "bodyweight"}
             </p>
             {ex.previousBestWeight != null && ex.previousBestWeight > 0 && (
               <p style={{ color: C.t5, fontSize: 9, marginTop: 1 }} data-testid={`text-prev-best-${ex.exerciseId}`}>
-                prev best: {ex.previousBestWeight} lb × {ex.previousBestReps ?? 0}
+                prev best: {weightUnit === "kg" ? (ex.previousBestWeight / 2.20462262185).toFixed(1) : ex.previousBestWeight} {weightUnit} × {ex.previousBestReps ?? 0}
               </p>
             )}
             {(weightDelta !== null || repsDelta !== null) && (
               <p style={{ fontSize: 9, marginTop: 1, fontWeight: 700, letterSpacing: 0.3 }} data-testid={`text-delta-${ex.exerciseId}`}>
                 {weightDelta !== null && (
-                  <span style={{ color: deltaColor(weightDelta) }}>{fmtDelta(weightDelta, "lb")}</span>
+                  <span style={{ color: deltaColor(weightDelta) }}>{fmtDelta(Number((weightUnit === "kg" ? weightDelta / 2.20462262185 : weightDelta).toFixed(weightUnit === "kg" ? 1 : 0)), weightUnit)}</span>
                 )}
                 {weightDelta !== null && repsDelta !== null && (
                   <span style={{ color: C.t5 }}> · </span>
@@ -4185,7 +4193,7 @@ function ExerciseSummaryCard({ ex, workoutLogId }: { ex: ExerciseSummaryItem; wo
                 >
                   <span style={{ width: 36, color: C.t4 }}>Set {s.setNumber ?? 0}</span>
                   <span style={{ flex: 1, color: s.completed ? C.t1 : C.t5, fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
-                    {(s.weight ?? 0)} lb × {(s.reps ?? 0)}
+                    {weightUnit === "kg" ? ((s.weight ?? 0) / 2.20462262185).toFixed(1) : (s.weight ?? 0)} {weightUnit} × {(s.reps ?? 0)}
                   </span>
                   {s.rpe != null && (
                     <span style={{ color: C.t5 }}>RPE {s.rpe}</span>
@@ -4201,9 +4209,7 @@ function ExerciseSummaryCard({ ex, workoutLogId }: { ex: ExerciseSummaryItem; wo
   );
 }
 
-function ComprehensiveWorkoutSummary({
-  workoutLogId, endedEarly, sessionStats, durationMin, totalVolume, totalReps, showConfetti, onDone, toast,
-}: {
+function ComprehensiveWorkoutSummary(props: {
   workoutLogId: number;
   endedEarly: boolean;
   sessionStats: PostWorkoutSessionStats;
@@ -4214,6 +4220,9 @@ function ComprehensiveWorkoutSummary({
   onDone: () => void;
   toast: ReturnType<typeof useToast>["toast"];
 }) {
+  const { workoutLogId, endedEarly, sessionStats, durationMin, totalVolume, totalReps, showConfetti, onDone, toast } = props;
+  const { weightUnit } = useUnits();
+  const volDisplay = (lb: number) => Math.round(weightUnit === "kg" ? lb / 2.20462262185 : lb).toLocaleString();
   const [feedbackScore, setFeedbackScore] = useState<number | null>(null);
   const [feedbackText, setFeedbackText] = useState("");
   const [feedbackSubmitted, setFeedbackSubmitted] = useState(false);
@@ -4279,7 +4288,7 @@ function ComprehensiveWorkoutSummary({
 
   const handleShare = async () => {
     const prText = (summary?.prExercises?.length ?? 0) > 0 ? ` 🏆 ${summary!.prExercises.length} PR${summary!.prExercises.length > 1 ? "s" : ""}!` : "";
-    const text = `${endedEarly ? "Ended early" : "Crushed it"} — ${durationMin} min | ${totalVolume.toLocaleString()} lbs | ${totalReps} reps${prText} #VOLT`;
+    const text = `${endedEarly ? "Ended early" : "Crushed it"} — ${durationMin} min | ${volDisplay(totalVolume)} ${weightUnit} | ${totalReps} reps${prText} #VOLT`;
     try {
       await navigator.clipboard.writeText(text);
       toast({ title: "Workout summary copied to clipboard!" });
@@ -4341,7 +4350,7 @@ function ComprehensiveWorkoutSummary({
             const exLabel = exCompleted !== null && exTotal !== null ? `${exCompleted}/${exTotal}` : exCompleted !== null ? String(exCompleted) : "—";
             return [
               { label: "min", value: String(durationMin), color: C.volt },
-              { label: "lbs vol", value: totalVolume.toLocaleString(), color: C.sapphire },
+              { label: `${weightUnit} vol`, value: volDisplay(totalVolume), color: C.sapphire },
               { label: "exercises", value: exLabel, color: C.amber },
               { label: "reps", value: String(totalReps), color: C.orchid },
             ];
@@ -4363,7 +4372,7 @@ function ComprehensiveWorkoutSummary({
             )}
             {volDelta !== null && (
               <span style={{ padding: "3px 10px", background: tint(volDelta >= 0 ? C.emerald : C.crimson, 12), border: `1px solid ${tint(volDelta >= 0 ? C.emerald : C.crimson, 30)}`, color: volDelta >= 0 ? C.emerald : C.crimson, fontSize: 11, fontWeight: 700 }} data-testid="badge-vol-delta">
-                {volDelta >= 0 ? "+" : ""}{Math.round(volDelta).toLocaleString()} lbs vs last
+                {volDelta >= 0 ? "+" : ""}{Math.round(weightUnit === "kg" ? volDelta / 2.20462262185 : volDelta).toLocaleString()} {weightUnit} vs last
               </span>
             )}
             {topMuscle && (
@@ -4426,7 +4435,7 @@ function ComprehensiveWorkoutSummary({
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
               {[
-                { label: "Volume", prev: Math.round(summary.previousSession.totalVolume).toLocaleString(), curr: totalVolume.toLocaleString(), unit: "lbs", delta: totalVolume - summary.previousSession.totalVolume },
+                { label: "Volume", prev: volDisplay(summary.previousSession.totalVolume), curr: volDisplay(totalVolume), unit: weightUnit === "kg" ? "kg" : "lbs", delta: (weightUnit === "kg" ? (totalVolume - summary.previousSession.totalVolume) / 2.20462262185 : (totalVolume - summary.previousSession.totalVolume)) },
                 { label: "Sets", prev: String(summary.previousSession.setsCompleted), curr: String(sessionStats.setsCompleted), unit: "sets", delta: sessionStats.setsCompleted - summary.previousSession.setsCompleted },
                 { label: "Duration", prev: summary.previousSession.duration ? `${summary.previousSession.duration}m` : "—", curr: `${durationMin}m`, unit: "", delta: summary.previousSession.duration ? durationMin - summary.previousSession.duration : null },
               ].map(s => (

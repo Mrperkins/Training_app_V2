@@ -7,6 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useToast } from "@/hooks/use-toast";
+import { useUnits } from "@/hooks/use-units";
+import { lbToKg } from "@/lib/units";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Zap, ArrowLeft, Sparkles, Timer, CheckCircle2, Loader2, Activity, Heart, Flame, Check, ChevronLeft, ChevronRight, X } from "lucide-react";
 import type { MicroSession } from "@shared/schema";
@@ -77,6 +79,7 @@ function MicroRestTimer({ duration, onSkip }: { duration: number; onSkip: () => 
 }
 
 export default function MicroSessionPage() {
+  const { weightUnit } = useUnits();
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const [duration, setDuration] = useState<10 | 15 | 20>(15);
@@ -320,7 +323,7 @@ export default function MicroSessionPage() {
                     </div>
                     <span className="text-sm font-bold flex-1">Set {si + 1}</span>
                     <span className="text-sm font-bold tabular-nums">
-                      {s.weight ? `${s.weight} lb × ` : ""}{s.reps}
+                      {s.weight ? `${weightUnit === "kg" ? lbToKg(Number(s.weight)).toFixed(1) : s.weight} ${weightUnit} × ` : ""}{s.reps}
                     </span>
                     <Button
                       variant="ghost"
@@ -341,7 +344,7 @@ export default function MicroSessionPage() {
                       <Input
                         type="number"
                         inputMode="decimal"
-                        placeholder="lb"
+                        placeholder={weightUnit}
                         value={s.weight}
                         onChange={e => updateSet(si, "weight", e.target.value)}
                         className="text-center text-base font-bold"

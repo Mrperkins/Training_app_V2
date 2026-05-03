@@ -8,6 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useUnits } from "@/hooks/use-units";
 import { useToast } from "@/hooks/use-toast";
 import type { DailyCheckIn } from "@shared/schema";
 import { Heart, Moon, Brain, Activity, Zap, TrendingUp, Battery, Smile } from "lucide-react";
@@ -105,6 +106,7 @@ function formatShortDate(dateStr: string | Date | null): string {
 }
 
 export default function RecoveryScore() {
+  const { timeFormat } = useUnits();
   const { toast } = useToast();
 
   const [sleepQuality, setSleepQuality] = useState(7);
@@ -367,7 +369,8 @@ export default function RecoveryScore() {
                         <p className="text-xs text-muted-foreground" data-testid={`text-checkin-date-${ci.id}`}>
                           {ci.recordedAt
                             ? new Date(ci.recordedAt).toLocaleDateString("en-US", {
-                                month: "short", day: "numeric", hour: "numeric", minute: "2-digit"
+                                month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+                                hour12: timeFormat === "12h",
                               })
                             : ""}
                         </p>

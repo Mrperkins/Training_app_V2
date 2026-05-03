@@ -7,6 +7,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Progress } from "@/components/ui/progress";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useUnits } from "@/hooks/use-units";
+import { lbToKg } from "@/lib/units";
 import {
   Camera, Sparkles, Trophy, Flame, Zap, Shield, Swords,
   TrendingUp, Star, ChevronDown, ChevronUp, Upload,
@@ -725,6 +727,8 @@ function PhotoGallery({ photos, onAnalyze, analyzingId }: {
 }
 
 function StatsCards({ stats }: { stats: RecompStats }) {
+  const { weightUnit } = useUnits();
+  const wConv = (lb: number) => weightUnit === "kg" ? lbToKg(lb).toFixed(1) : String(lb);
   return (
     <div className="grid grid-cols-2 gap-2" data-testid="section-stats-cards">
       <Card className="border-0 bg-[var(--ink-2)]">
@@ -757,8 +761,8 @@ function StatsCards({ stats }: { stats: RecompStats }) {
                 <Target className="h-3.5 w-3.5 text-blue-400" />
                 <span className="text-[10px] text-blue-400 font-medium">Weight</span>
               </div>
-              <div className="text-xl font-black text-white" data-testid="text-weight">{stats.latestSnapshot.weightLb || "—"}</div>
-              <div className="text-[9px] text-[var(--t4)]">lbs</div>
+              <div className="text-xl font-black text-white" data-testid="text-weight">{stats.latestSnapshot.weightLb ? wConv(stats.latestSnapshot.weightLb) : "—"}</div>
+              <div className="text-[9px] text-[var(--t4)]">{weightUnit}</div>
             </CardContent>
           </Card>
 
@@ -768,8 +772,8 @@ function StatsCards({ stats }: { stats: RecompStats }) {
                 <Shield className="h-3.5 w-3.5 text-pink-400" />
                 <span className="text-[10px] text-pink-400 font-medium">Lean Mass</span>
               </div>
-              <div className="text-xl font-black text-white" data-testid="text-lean-mass">{stats.latestSnapshot.leanMassLb || "—"}</div>
-              <div className="text-[9px] text-[var(--t4)]">lbs</div>
+              <div className="text-xl font-black text-white" data-testid="text-lean-mass">{stats.latestSnapshot.leanMassLb ? wConv(stats.latestSnapshot.leanMassLb) : "—"}</div>
+              <div className="text-[9px] text-[var(--t4)]">{weightUnit}</div>
             </CardContent>
           </Card>
         </>

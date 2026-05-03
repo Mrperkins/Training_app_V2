@@ -11,6 +11,7 @@ import {
 import { C } from "@/lib/volt";
 import { getMuscleGroupLabel } from "@shared/muscle-groups";
 import { CelebrateBurst } from "@/components/celebrate-burst";
+import { useUnits } from "@/hooks/use-units";
 
 interface PRRecord {
   weight: number;
@@ -54,6 +55,7 @@ function PRCategory({
   isBest?: boolean;
   testIdPrefix: string;
 }) {
+  const { weightUnit, formatWeight } = useUnits();
   if (!record) {
     return (
       <div className="flex-1 min-w-0 p-2.5 rounded-md bg-muted/30" data-testid={`${testIdPrefix}-empty`}>
@@ -79,7 +81,8 @@ function PRCategory({
         {isBest && <Crown className="h-3 w-3 text-yellow-500 pr-pulse" />}
       </div>
       <p className="text-base font-black tabular-nums" data-testid={`${testIdPrefix}-weight`}>
-        {record.weight}<span className="text-[10px] font-normal text-muted-foreground ml-0.5">lbs</span>
+        {formatWeight(record.weight, { decimals: 0, suffix: false })}
+        <span className="text-[10px] font-normal text-muted-foreground ml-0.5">{weightUnit}</span>
       </p>
       <div className="flex items-center gap-2 mt-0.5">
         <span className="text-[10px] text-muted-foreground flex items-center gap-0.5">

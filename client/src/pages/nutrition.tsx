@@ -11,6 +11,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useUnits } from "@/hooks/use-units";
+import { lbToKg } from "@/lib/units";
 import {
   Camera, Plus, Trash2, Pencil, ChevronLeft, ChevronRight, Cpu, Check, Leaf,
   Pill, ShieldCheck, Sparkles, ChevronDown, ChevronUp, Activity, AlertTriangle, Baby,
@@ -475,6 +477,7 @@ function PostpartumCard({ data, stage }: { data: PostpartumPlan; stage?: string 
 }
 
 function FatLossPathwayCard({ data }: { data: FatLossPlan }) {
+  const { weightUnit } = useUnits();
   const lossPerWeek = Math.abs(data.projectedWeeklyChangeLb);
   const lastUpdatedLabel = data.lastRecalibrationAt
     ? new Date(data.lastRecalibrationAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })
@@ -533,7 +536,7 @@ function FatLossPathwayCard({ data }: { data: FatLossPlan }) {
             <TrendingDown className="h-3 w-3" /> Projected
           </div>
           <div className="mt-1 font-bebas text-2xl leading-none text-[hsl(28,90%,55%)]" data-testid="text-fat-loss-projected">
-            ~{lossPerWeek.toFixed(1)}<span className="ml-1 text-[10px] text-muted-foreground">lb/wk</span>
+            ~{(weightUnit === "kg" ? lbToKg(lossPerWeek) : lossPerWeek).toFixed(1)}<span className="ml-1 text-[10px] text-muted-foreground">{weightUnit}/wk</span>
           </div>
           <div className="mt-1 text-[11px] text-muted-foreground">at the current deficit</div>
         </div>

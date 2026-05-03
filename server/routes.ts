@@ -481,6 +481,37 @@ export async function registerRoutes(
     console.error("[migration] user_profiles.volt_onboarding FAILED:", msg);
   }
 
+  // Task #396 + #397 — Inbox preferences (muted/snoozed categories) and the
+  // Settings hub display/notification preferences. The schema has shipped
+  // these columns but production rows pre-date them, so a defensive ensure
+  // keeps SELECT * from blowing up on first read after deploy.
+  try {
+    await db.execute(sql`
+      ALTER TABLE user_profiles
+        ADD COLUMN IF NOT EXISTS inbox_muted_categories text[],
+        ADD COLUMN IF NOT EXISTS inbox_snoozed_categories jsonb,
+        ADD COLUMN IF NOT EXISTS unit_weight text DEFAULT 'lb',
+        ADD COLUMN IF NOT EXISTS unit_distance text DEFAULT 'mi',
+        ADD COLUMN IF NOT EXISTS time_format text DEFAULT '12h',
+        ADD COLUMN IF NOT EXISTS language text DEFAULT 'en',
+        ADD COLUMN IF NOT EXISTS theme_preference text DEFAULT 'dark',
+        ADD COLUMN IF NOT EXISTS notif_training boolean DEFAULT true,
+        ADD COLUMN IF NOT EXISTS notif_recovery boolean DEFAULT true,
+        ADD COLUMN IF NOT EXISTS notif_nutrition boolean DEFAULT true,
+        ADD COLUMN IF NOT EXISTS notif_supplements boolean DEFAULT true,
+        ADD COLUMN IF NOT EXISTS notif_prs boolean DEFAULT true,
+        ADD COLUMN IF NOT EXISTS notif_coach_messages boolean DEFAULT true,
+        ADD COLUMN IF NOT EXISTS quiet_hours_start text,
+        ADD COLUMN IF NOT EXISTS quiet_hours_end text,
+        ADD COLUMN IF NOT EXISTS account_deleted_at timestamp
+    `);
+    console.log("[migration] task #397: settings preferences columns ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] task #397 settings preferences FAILED:", msg);
+    throw e;
+  }
+
   // Task #361 — Defensive boot ensure for user_profiles.dietary_prefs /
   // dietary_restrictions. Must run BEFORE any code that selects from
   // user_profiles (the cue-library backfill below calls getUserProfile),
@@ -4086,6 +4117,253 @@ export async function registerRoutes(
       res.json({ snoozed: current as InboxSnoozedCategories });
     } catch (e: any) {
       res.status(400).json({ message: e.message });
+    }
+  });
+
+  // ── Task #397 — Settings hub: preferences, account, data export ──────────
+  // Single endpoint the frontend caches. Returns DEFAULT_USER_PREFERENCES
+  // merged with whatever the profile row holds so the form always renders
+  // with sane values even on a brand-new account.
+  app.get("/api/me/preferences", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const { DEFAULT_USER_PREFERENCES } = await import("@shared/schema");
+      const profile = await storage.getUserProfile(userId);
+      const prefs = {
+        ...DEFAULT_USER_PREFERENCES,
+        ...(profile?.unitWeight ? { unitWeight: profile.unitWeight } : {}),
+        ...(profile?.unitDistance ? { unitDistance: profile.unitDistance } : {}),
+        ...(profile?.timeFormat ? { timeFormat: profile.timeFormat } : {}),
+        ...(profile?.language ? { language: profile.language } : {}),
+        ...(profile?.themePreference ? { themePreference: profile.themePreference } : {}),
+        notifTraining: profile?.notifTraining ?? true,
+        notifRecovery: profile?.notifRecovery ?? true,
+        notifNutrition: profile?.notifNutrition ?? true,
+        notifSupplements: profile?.notifSupplements ?? true,
+        notifPrs: profile?.notifPrs ?? true,
+        notifCoachMessages: profile?.notifCoachMessages ?? true,
+        quietHoursStart: profile?.quietHoursStart ?? "",
+        quietHoursEnd: profile?.quietHoursEnd ?? "",
+      };
+      res.json(prefs);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.patch("/api/me/preferences", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const { updateUserPreferencesSchema } = await import("@shared/schema");
+      const parsed = updateUserPreferencesSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid preferences" });
+      const existing = await storage.getUserProfile(userId);
+      // Empty-string quiet hours clear the window — persist as null so the
+      // engine treats them as unset rather than midnight.
+      const patch = { ...parsed.data } as any;
+      if (patch.quietHoursStart === "") patch.quietHoursStart = null;
+      if (patch.quietHoursEnd === "") patch.quietHoursEnd = null;
+      await storage.upsertUserProfile({
+        userId,
+        role: existing?.role || "athlete",
+        ...patch,
+      });
+      res.json({ ok: true });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Account name/email update. Email collisions return 409 — we don't echo
+  // the existing email back to avoid an enumeration oracle for an
+  // authenticated attacker poking at other users' emails.
+  app.patch("/api/me/account", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const Schema = z.object({
+        firstName: z.string().trim().min(1).max(80).optional(),
+        lastName: z.string().trim().max(80).nullable().optional(),
+        email: z.string().trim().toLowerCase().email().optional(),
+      });
+      const parsed = Schema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid input" });
+      const { authStorage, toPublicUser } = await import("./replit_integrations/auth/storage");
+      const current = await authStorage.getUser(userId);
+      if (!current) return res.status(404).json({ message: "User not found" });
+      if (parsed.data.email && parsed.data.email !== current.email) {
+        const existing = await authStorage.getUserByEmail(parsed.data.email);
+        if (existing && existing.id !== userId) {
+          return res.status(409).json({ message: "That email is already in use" });
+        }
+      }
+      const updated = await authStorage.upsertUser({
+        id: userId,
+        email: parsed.data.email ?? current.email,
+        firstName: parsed.data.firstName ?? current.firstName,
+        lastName: parsed.data.lastName === undefined ? current.lastName : parsed.data.lastName,
+        profileImageUrl: current.profileImageUrl,
+        passwordHash: current.passwordHash,
+      });
+      res.json(toPublicUser(updated));
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/me/change-password", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const Schema = z.object({
+        currentPassword: z.string().min(1),
+        newPassword: z.string().min(8, "Password must be at least 8 characters"),
+      });
+      const parsed = Schema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid input" });
+      const { authStorage } = await import("./replit_integrations/auth/storage");
+      const user = await authStorage.getUser(userId);
+      if (!user) return res.status(404).json({ message: "User not found" });
+      const bcrypt = await import("bcryptjs");
+      // SSO accounts (no passwordHash) can't change password here — direct
+      // them to manage credentials at the OIDC provider instead.
+      if (!user.passwordHash) {
+        return res.status(400).json({ message: "Password change is unavailable for accounts that signed up with a third-party provider." });
+      }
+      const ok = await bcrypt.compare(parsed.data.currentPassword, user.passwordHash);
+      if (!ok) return res.status(401).json({ message: "Current password is incorrect" });
+      const newHash = await bcrypt.hash(parsed.data.newPassword, 12);
+      await authStorage.upsertUser({
+        id: userId,
+        email: user.email,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        profileImageUrl: user.profileImageUrl,
+        passwordHash: newHash,
+      });
+      res.json({ ok: true });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Soft-delete: stamp accountDeletedAt and end the session. The athlete's
+  // historical data is left in place for coach reporting / billing reconciliation
+  // and to honour the GDPR-style follow-up request the Data tab also surfaces.
+  app.delete("/api/me", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = getUserId(req);
+      const Schema = z.object({ confirm: z.literal("DELETE") });
+      const parsed = Schema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: 'Type DELETE to confirm' });
+      const existing = await storage.getUserProfile(userId);
+      await storage.upsertUserProfile({
+        userId,
+        role: existing?.role || "athlete",
+        accountDeletedAt: new Date(),
+      });
+      req.logout(() => {
+        res.json({ ok: true });
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // JSON export bundle. Streams everything we readily expose via the
+  // existing storage interface so an athlete can download a copy of their
+  // training history. Heavy joins (full set logs per workout) are skipped
+  // to keep this endpoint single-RTT and the payload openable in a text
+  // editor — the athlete can always request a full archive via support.
+  app.get("/api/me/export", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const { authStorage, toPublicUser } = await import("./replit_integrations/auth/storage");
+      const [user, profile, body, checkins, supplements, photos, workouts] = await Promise.all([
+        authStorage.getUser(userId),
+        storage.getUserProfile(userId),
+        storage.getBodyCompositionEntries(userId).catch(() => []),
+        storage.getDailyCheckIns(userId).catch(() => []),
+        storage.getUserSupplements(userId).catch(() => []),
+        storage.getProgressPhotos(userId).catch(() => []),
+        storage.getAllWorkoutLogs(userId).catch(() => [] as any[]),
+      ]);
+      // Pull set logs for every workout so the export is self-contained for
+      // athlete records / session reconstruction. Bounded to the last 365
+      // workouts to keep the JSON download a reasonable size; older sessions
+      // remain in the DB and can be exported via support request.
+      const recentWorkouts = (workouts || []).slice(0, 365);
+      const workoutSets = await Promise.all(
+        recentWorkouts.map(async (w: any) => ({
+          workoutLogId: w.id,
+          sets: await storage.getSetLogs(w.id).catch(() => []),
+        })),
+      );
+      // Nutrition export covers the last 365 days — bounded so the download
+      // stays openable in a text editor; longer ranges are available via
+      // support request.
+      const today = new Date();
+      const fromDate = new Date(today.getTime() - 365 * 24 * 60 * 60 * 1000);
+      const fmt = (d: Date) => d.toISOString().slice(0, 10);
+      const nutrition = await storage
+        .getNutritionLogsBetween(userId, fmt(fromDate), fmt(today))
+        .catch(() => []);
+      // Derive personal records (best e1RM per exercise) from the exported
+      // set logs so the JSON is self-describing — athletes can see their
+      // PR list without re-running our analytics. e1RM = w * (1 + r/30)
+      // (Epley) — same formula used by the records UI.
+      const bestByExercise = new Map<number, { exerciseId: number; weight: number; reps: number; e1rm: number; loggedAt: string | null }>();
+      for (const bundle of workoutSets) {
+        for (const s of (bundle.sets as any[])) {
+          const w = Number(s.weight) || 0;
+          const r = Number(s.reps) || 0;
+          if (w <= 0 || r <= 0) continue;
+          const e1rm = w * (1 + r / 30);
+          const prev = bestByExercise.get(s.exerciseId);
+          if (!prev || e1rm > prev.e1rm) {
+            bestByExercise.set(s.exerciseId, {
+              exerciseId: s.exerciseId,
+              weight: w,
+              reps: r,
+              e1rm: Math.round(e1rm * 10) / 10,
+              loggedAt: s.completedAt ?? null,
+            });
+          }
+        }
+      }
+      const personalRecords = Array.from(bestByExercise.values())
+        .sort((a, b) => b.e1rm - a.e1rm);
+
+      const payload = {
+        exportedAt: new Date().toISOString(),
+        user: user ? toPublicUser(user) : null,
+        profile: profile ?? null,
+        bodyComposition: body,
+        dailyCheckIns: checkins,
+        supplements,
+        progressPhotos: photos,
+        nutritionLogs: nutrition,
+        workoutLogs: recentWorkouts,
+        workoutSets,
+        personalRecords,
+      };
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="volt-export-${fmt(today)}.json"`);
+      res.send(JSON.stringify(payload, null, 2));
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Athlete-side billing portal entry point. Wraps the existing Stripe
+  // helper so the Settings UI doesn't need to know about /api/subscription/portal.
+  app.post("/api/me/billing-portal", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const stripeSvc = await import("./stripe-service");
+      const origin = `${req.protocol}://${req.get("host")}`;
+      const result = await stripeSvc.createAthleteBillingPortalSession(userId, origin);
+      res.json(result);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
     }
   });
 

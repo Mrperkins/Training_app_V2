@@ -6,6 +6,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useUnits } from "@/hooks/use-units";
 import type { DailyCheckIn } from "@shared/schema";
 import { C, Ic, Label as VLabel, Num, Dots, tint } from "@/lib/volt";
 // Task #270 — Athlete-side cycle tracking + AI readiness panels.
@@ -148,10 +149,13 @@ function formatShortDate(dateStr: string | Date | null): string {
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
-function formatFullDate(dateStr: string | Date | null): string {
+function formatFullDate(dateStr: string | Date | null, timeFormat: "12h" | "24h" = "12h"): string {
   if (!dateStr) return "";
   const d = new Date(dateStr);
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return d.toLocaleDateString("en-US", {
+    month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+    hour12: timeFormat === "12h",
+  });
 }
 
 const Panel = ({ accent, testid, children, padding = 16 }: {
@@ -178,6 +182,7 @@ const FieldLabel = ({ icon, color, children }: { icon: string; color: string; ch
 );
 
 export default function Recovery() {
+  const { timeFormat } = useUnits();
   const { toast } = useToast();
   const [showForm, setShowForm] = useState(false);
   const [sleepHours, setSleepHours] = useState("");
@@ -609,7 +614,7 @@ export default function Recovery() {
                       data-testid={`text-checkin-date-${ci.id}`}
                       style={{ color: C.t4, fontSize: 11, fontFamily: "'DM Sans',sans-serif" }}
                     >
-                      {formatFullDate(ci.recordedAt)}
+                      {formatFullDate(ci.recordedAt, timeFormat)}
                     </p>
                     <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 6, flexWrap: "wrap" }}>
                       {ci.sleepHours != null && (

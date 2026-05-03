@@ -560,6 +560,23 @@ export const userProfiles = pgTable("user_profiles", {
   // category → ISO timestamp the snooze expires at.
   inboxMutedCategories: text("inbox_muted_categories").array(),
   inboxSnoozedCategories: jsonb("inbox_snoozed_categories").$type<Record<string, string>>(),
+  // Task #397 — Settings hub. Display preferences (units / time / language /
+  // theme) and notification toggles persisted on the athlete profile so the
+  // /settings page has a single source of truth.
+  unitWeight: text("unit_weight").default("lb"),                 // lb | kg
+  unitDistance: text("unit_distance").default("mi"),             // mi | km
+  timeFormat: text("time_format").default("12h"),                // 12h | 24h
+  language: text("language").default("en"),
+  themePreference: text("theme_preference").default("dark"),     // light | dark | system (VOLT is dark-only at runtime)
+  notifTraining: boolean("notif_training").default(true),
+  notifRecovery: boolean("notif_recovery").default(true),
+  notifNutrition: boolean("notif_nutrition").default(true),
+  notifSupplements: boolean("notif_supplements").default(true),
+  notifPrs: boolean("notif_prs").default(true),
+  notifCoachMessages: boolean("notif_coach_messages").default(true),
+  quietHoursStart: text("quiet_hours_start"),                    // "HH:MM" 24h
+  quietHoursEnd: text("quiet_hours_end"),                        // "HH:MM" 24h
+  accountDeletedAt: timestamp("account_deleted_at"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
@@ -572,6 +589,51 @@ export const insertUserProfileSchema = createInsertSchema(userProfiles)
   });
 export type UserProfile = typeof userProfiles.$inferSelect;
 export type InsertUserProfile = z.infer<typeof insertUserProfileSchema>;
+
+// Task #397 — Settings hub: user-facing preferences subset of userProfiles.
+// Pulled into its own schema so the /api/me/preferences endpoint can validate
+// just the user-controllable fields without exposing the full profile insert.
+export const NOTIFICATION_PREF_KEYS = [
+  "notifTraining", "notifRecovery", "notifNutrition",
+  "notifSupplements", "notifPrs", "notifCoachMessages",
+] as const;
+export type NotificationPrefKey = typeof NOTIFICATION_PREF_KEYS[number];
+
+export const userPreferencesSchema = z.object({
+  unitWeight: z.enum(["lb", "kg"]),
+  unitDistance: z.enum(["mi", "km"]),
+  timeFormat: z.enum(["12h", "24h"]),
+  language: z.string().min(2).max(8),
+  themePreference: z.enum(["light", "dark", "system"]),
+  notifTraining: z.boolean(),
+  notifRecovery: z.boolean(),
+  notifNutrition: z.boolean(),
+  notifSupplements: z.boolean(),
+  notifPrs: z.boolean(),
+  notifCoachMessages: z.boolean(),
+  // "HH:MM" 24-hour. Empty string clears the window.
+  quietHoursStart: z.string().regex(/^$|^([01]\d|2[0-3]):[0-5]\d$/),
+  quietHoursEnd: z.string().regex(/^$|^([01]\d|2[0-3]):[0-5]\d$/),
+});
+export type UserPreferences = z.infer<typeof userPreferencesSchema>;
+export const updateUserPreferencesSchema = userPreferencesSchema.partial();
+export type UpdateUserPreferences = z.infer<typeof updateUserPreferencesSchema>;
+
+export const DEFAULT_USER_PREFERENCES: UserPreferences = {
+  unitWeight: "lb",
+  unitDistance: "mi",
+  timeFormat: "12h",
+  language: "en",
+  themePreference: "dark",
+  notifTraining: true,
+  notifRecovery: true,
+  notifNutrition: true,
+  notifSupplements: true,
+  notifPrs: true,
+  notifCoachMessages: true,
+  quietHoursStart: "",
+  quietHoursEnd: "",
+};
 
 // ── Task #270 — Menstrual cycle tracking (opt-in) ───────────────────────────
 // One row per athlete per logged calendar day. The athlete records:

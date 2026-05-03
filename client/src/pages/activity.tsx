@@ -5,6 +5,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
+import { useUnits } from "@/hooks/use-units";
+import { lbToKg } from "@/lib/units";
 import { Dumbbell, Clock, Shield, Award, TrendingUp, Flame, Target, Activity as ActivityIcon, Trophy, ChevronLeft, ChevronRight, Snowflake, ChevronDown, ChevronUp } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 
@@ -40,6 +42,7 @@ interface WorkoutSummaryData {
 }
 
 function WorkoutSummaryBreakdown({ workoutId }: { workoutId: number }) {
+  const { weightUnit } = useUnits();
   const { data, isLoading, isError } = useQuery<WorkoutSummaryData>({
     queryKey: ["/api/workout-logs", workoutId, "summary"],
   });
@@ -101,7 +104,7 @@ function WorkoutSummaryBreakdown({ workoutId }: { workoutId: number }) {
             </p>
             {ex.bestWeight > 0 && (
               <p className="text-[10px] text-muted-foreground tabular-nums" data-testid={`text-best-${workoutId}-${ex.exerciseId}`}>
-                {ex.bestWeight} lb × {ex.bestReps}
+                {weightUnit === "kg" ? lbToKg(ex.bestWeight).toFixed(1) : ex.bestWeight} {weightUnit} × {ex.bestReps}
               </p>
             )}
           </div>
@@ -396,6 +399,8 @@ function StreakFreezeCard() {
 }
 
 export default function Activity() {
+  const { weightUnit } = useUnits();
+  const wConv = (lb: number) => weightUnit === "kg" ? lbToKg(lb) : lb;
   const [expandedWorkoutId, setExpandedWorkoutId] = useState<number | null>(null);
 
   const { data, isLoading } = useQuery<ActivityData>({
@@ -611,8 +616,8 @@ export default function Activity() {
                     <div className="flex items-center gap-2 shrink-0">
                       {w.volume > 0 && (
                         <div className="text-right">
-                          <p className="text-xs font-medium tabular-nums" data-testid={`text-workout-volume-${w.id}`}>{w.volume.toLocaleString()}</p>
-                          <p className="text-[9px] text-muted-foreground">vol (lb)</p>
+                          <p className="text-xs font-medium tabular-nums" data-testid={`text-workout-volume-${w.id}`}>{Math.round(wConv(w.volume)).toLocaleString()}</p>
+                          <p className="text-[9px] text-muted-foreground">vol ({weightUnit})</p>
                         </div>
                       )}
                       {isExpanded

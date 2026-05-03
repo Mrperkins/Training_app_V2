@@ -2,6 +2,8 @@ import { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useUnits } from "@/hooks/use-units";
+import { lbToKg } from "@/lib/units";
 import { C, Ic, Arc, Num, Label, ThinBar, Rule, tint } from "@/lib/volt";
 import type { BodyComposition, InsertBodyComposition, UserProfile, UserProgram, Program } from "@shared/schema";
 
@@ -363,6 +365,9 @@ function Section({
 // Main page
 export default function BodyCompositionPage() {
   const { toast } = useToast();
+  const { weightUnit } = useUnits();
+  const wConv = (lb: number | null | undefined): number | null =>
+    lb == null ? null : (weightUnit === "kg" ? lbToKg(lb) : lb);
   const [tab, setTab] = useState<TabKey>("overview");
   const [step, setStep] = useState<StepIdx>(0);
   const [submitted, setSubmitted] = useState<{ id: number; entry: any } | null>(null);
@@ -524,10 +529,10 @@ export default function BodyCompositionPage() {
       out.push({
         id: "weight",
         label: "Body Weight",
-        current: latest?.weight ?? start,
-        start,
-        goal: profile.targetWeightLb,
-        unit: "lb",
+        current: wConv(latest?.weight ?? start),
+        start: wConv(start),
+        goal: wConv(profile.targetWeightLb)!,
+        unit: weightUnit,
         invert: (start ?? profile.targetWeightLb) > profile.targetWeightLb,
       });
     }
@@ -683,12 +688,12 @@ export default function BodyCompositionPage() {
           }} data-testid="strip-kpi">
             {[
               {
-                val: latest?.weight != null ? `${fmt(latest.weight)}` : "—",
-                sub: "Weight", unit: "lb", color: C.t1,
+                val: latest?.weight != null ? `${fmt(wConv(latest.weight))}` : "—",
+                sub: "Weight", unit: weightUnit, color: C.t1,
               },
               {
-                val: weightDelta != null ? fmtSign(weightDelta) : "—",
-                sub: "Δ Weight", unit: "lb",
+                val: weightDelta != null ? fmtSign(wConv(weightDelta)) : "—",
+                sub: "Δ Weight", unit: weightUnit,
                 color: weightDelta == null ? C.t4
                   : deltaColor(weightDelta, profile?.targetWeightLb != null
                       && profile.startingWeightLb != null
@@ -784,6 +789,8 @@ export default function BodyCompositionPage() {
             currentWeek={currentWeek}
             checkinDue={checkinDue}
             onCheckinClick={() => { setTab("checkin"); setStep(0); }}
+            weightUnit={weightUnit}
+            wConv={wConv}
           />
         )}
 
@@ -801,6 +808,8 @@ export default function BodyCompositionPage() {
               series={series}
               onTrends={() => { setTab("trends"); setSubmitted(null); resetCheckin(); }}
               onOverview={() => { setTab("overview"); setSubmitted(null); resetCheckin(); }}
+              weightUnit={weightUnit}
+              wConv={wConv}
             />
           ) : (
             <CheckinFlow
@@ -809,6 +818,8 @@ export default function BodyCompositionPage() {
               prev={prev}
               series={series}
               targetWeight={profile?.targetWeightLb ?? null}
+              weightUnit={weightUnit}
+              wConv={wConv}
               weight={weight} setWeight={setWeight}
               waist={waist} setWaist={setWaist}
               chest={chest} setChest={setChest}
@@ -837,6 +848,8 @@ export default function BodyCompositionPage() {
             activeCirc={activeCirc}
             setActiveCirc={setActiveCirc}
             wellbeingSeries={wellbeingSeries}
+            weightUnit={weightUnit}
+            wConv={wConv}
           />
         )}
 
@@ -848,6 +861,8 @@ export default function BodyCompositionPage() {
             setCompareWeek={setPhotoCompareWeek}
             photosByEntry={photosByEntry}
             onAddPhotos={() => { setTab("checkin"); setStep(3); }}
+            weightUnit={weightUnit}
+            wConv={wConv}
           />
         )}
 
@@ -858,6 +873,8 @@ export default function BodyCompositionPage() {
             checkinDue={checkinDue}
             expandedId={expandedLogId}
             setExpandedId={setExpandedLogId}
+            weightUnit={weightUnit}
+            wConv={wConv}
           />
         )}
       </div>
@@ -868,7 +885,7 @@ export default function BodyCompositionPage() {
 // OVERVIEW TAB
 function OverviewTab({
   score, scoreLabel, scoreColor, waistDelta, chestDelta, weightDelta, bfDelta,
-  snap, goals, wellbeingSeries, currentWeek, checkinDue, onCheckinClick,
+  snap, goals, wellbeingSeries, currentWeek, checkinDue, onCheckinClick, weightUnit, wConv,
 }: {
   score: number | null;
   scoreLabel: string;
@@ -885,9 +902,11 @@ function OverviewTab({
   currentWeek: number | null;
   checkinDue: boolean;
   onCheckinClick: () => void;
+  weightUnit: string;
+  wConv: (lb: number | null | undefined) => number | null;
 }) {
   const snapshot = [
-    { label: "Weight",   val: snap.weight,  unit: "lb", invert: false },
+    { label: "Weight",   val: wConv(snap.weight),  unit: weightUnit, invert: false },
     { label: "Waist",    val: snap.waist,   unit: "in", invert: true  },
     { label: "Arms",     val: snap.arms,    unit: "in", invert: false },
     { label: "Body Fat", val: snap.bodyFat, unit: "%",  invert: true  },
@@ -923,7 +942,7 @@ function OverviewTab({
           {[
             { id: "waist",  label: "Waist",  delta: waistDelta,                  unit: "in", invert: true  },
             { id: "arms",   label: "Arms",   delta: null as number | null,       unit: "in", invert: false },
-            { id: "weight", label: "Weight", delta: weightDelta,                 unit: "lb", invert: false },
+            { id: "weight", label: "Weight", delta: wConv(weightDelta),          unit: weightUnit, invert: false },
           ].map(c => (
             <div key={c.id} style={{
               flex: 1,
@@ -1089,6 +1108,8 @@ function CheckinFlow(props: {
   prev: BodyComposition | undefined;
   series: BodyComposition[];
   targetWeight: number | null;
+  weightUnit: string;
+  wConv: (lb: number | null | undefined) => number | null;
   weight: string; setWeight: (s: string) => void;
   waist: string; setWaist: (s: string) => void;
   chest: string; setChest: (s: string) => void;
@@ -1108,7 +1129,7 @@ function CheckinFlow(props: {
   canSubmit: boolean;
 }) {
   const {
-    step, setStep, week, prev, series, targetWeight,
+    step, setStep, week, prev, series, targetWeight, weightUnit, wConv,
     weight, setWeight, waist, setWaist, chest, setChest, arms, setArms,
     hips, setHips, quads, setQuads, calves, setCalves,
     wellbeing, setWellbeing, notes, setNotes, photos, onPhotoChange,
@@ -1156,14 +1177,14 @@ function CheckinFlow(props: {
                 color: C.volt, letterSpacing: -1, padding: 0, minWidth: 0,
               }}
             />
-            <span style={{ color: C.t4, fontSize: 14 }}>lb</span>
+            <span style={{ color: C.t4, fontSize: 14 }}>{weightUnit}</span>
             {wDelta != null && (
               <span style={{
                 padding: "4px 10px", borderRadius: 20, fontSize: 11, fontWeight: 700,
                 background: tint(deltaColor(wDelta, false), 12),
                 color: deltaColor(wDelta, false),
               }} data-testid="text-weight-vslast">
-                {fmtSign(wDelta)} vs last
+                {fmtSign(wConv(wDelta))} vs last
               </span>
             )}
           </div>
@@ -1173,7 +1194,7 @@ function CheckinFlow(props: {
             }}>
               <Label color={C.t4}>Last week</Label>
               <div style={{ marginTop: 6, fontFamily: "'Rajdhani',sans-serif", fontSize: 20, color: C.t2 }}>
-                {prev?.weight != null ? `${fmt(prev.weight)} lb` : "—"}
+                {prev?.weight != null ? `${fmt(wConv(prev.weight))} ${weightUnit}` : "—"}
               </div>
             </div>
             <div style={{
@@ -1183,16 +1204,16 @@ function CheckinFlow(props: {
               <div style={{
                 marginTop: 6, fontFamily: "'Rajdhani',sans-serif", fontSize: 20,
                 color: sixDelta == null ? C.t4 : deltaColor(sixDelta, false),
-              }}>{sixDelta != null ? `${fmtSign(sixDelta)} lb` : "—"}</div>
+              }}>{sixDelta != null ? `${fmtSign(wConv(sixDelta))} ${weightUnit}` : "—"}</div>
             </div>
           </div>
           <TrendChart
             points={series.slice(-5).map(e => ({
               x: new Date(e.recordedAt || 0).getTime(),
-              y: e.weight,
+              y: wConv(e.weight),
               label: fmtDate(e.recordedAt),
             }))}
-            color={C.volt} unit="lb" goal={targetWeight}
+            color={C.volt} unit={weightUnit} goal={wConv(targetWeight)}
           />
         </Section>
       )}
@@ -1418,7 +1439,7 @@ function CheckinFlow(props: {
 
 // CHECK-IN SUBMITTED
 function CheckinSubmitted({
-  currentWeek, nextDate, entry, series, onTrends, onOverview,
+  currentWeek, nextDate, entry, series, onTrends, onOverview, weightUnit, wConv,
 }: {
   currentWeek: number | null;
   nextDate: Date;
@@ -1426,6 +1447,8 @@ function CheckinSubmitted({
   series: BodyComposition[];
   onTrends: () => void;
   onOverview: () => void;
+  weightUnit: string;
+  wConv: (lb: number | null | undefined) => number | null;
 }) {
   // VOLT AI summary lines computed from this entry vs the previous 4-5 weeks.
   const recent = series.slice(-6, -1); // exclude the just-saved one
@@ -1436,10 +1459,10 @@ function CheckinSubmitted({
       if (entry.weight == null || weights.length === 0) return "Logged your check-in. Keep stacking weeks to see your trend.";
       const avg = weights.reduce((a, b) => a + b, 0) / weights.length;
       const d = entry.weight - avg;
-      if (Math.abs(d) < 0.4) return `Weight is stable around ${fmt(avg)} lb — composition will tell the real story.`;
+      if (Math.abs(d) < 0.4) return `Weight is stable around ${fmt(wConv(avg))} ${weightUnit} — composition will tell the real story.`;
       return d > 0
-        ? `Trending +${fmt(d)} lb above your recent ${recent.length}-week average.`
-        : `Trending ${fmt(d)} lb below your recent ${recent.length}-week average.`;
+        ? `Trending +${fmt(wConv(d))} ${weightUnit} above your recent ${recent.length}-week average.`
+        : `Trending ${fmt(wConv(d))} ${weightUnit} below your recent ${recent.length}-week average.`;
     })();
     const composition = (() => {
       if (entry.waistInches == null || waists.length === 0) return "Add a waist measurement next week to surface composition signal.";
@@ -1526,7 +1549,7 @@ function CheckinSubmitted({
 
 // TRENDS TAB
 function TrendsTab({
-  series, targetWeight, targetBf, showMa, activeCirc, setActiveCirc, wellbeingSeries,
+  series, targetWeight, targetBf, showMa, activeCirc, setActiveCirc, wellbeingSeries, weightUnit, wConv,
 }: {
   series: BodyComposition[];
   targetWeight: number | null;
@@ -1535,12 +1558,14 @@ function TrendsTab({
   activeCirc: typeof CIRC_METRICS[number]["id"];
   setActiveCirc: (c: typeof CIRC_METRICS[number]["id"]) => void;
   wellbeingSeries: Array<{ id: WellId; label: string; emojis: readonly string[]; invert: boolean; points: number[]; latest: number | null }>;
+  weightUnit: string;
+  wConv: (lb: number | null | undefined) => number | null;
 }) {
   const last6 = series.slice(-6);
 
   const weightPoints = last6.map(e => ({
     x: new Date(e.recordedAt || 0).getTime(),
-    y: e.weight,
+    y: wConv(e.weight),
     label: fmtDate(e.recordedAt),
   }));
   const bfPoints = last6.map(e => ({
@@ -1561,8 +1586,8 @@ function TrendsTab({
   return (
     <>
       <Section title="Body Weight" accent={C.volt}>
-        <TrendChart points={weightPoints} color={C.volt} unit="lb"
-          goal={targetWeight} showMa={showMa} />
+        <TrendChart points={weightPoints} color={C.volt} unit={weightUnit}
+          goal={wConv(targetWeight)} showMa={showMa} />
       </Section>
 
       <Section title="Est. Body Fat %" accent={C.amber}>
@@ -1637,7 +1662,7 @@ function TrendsTab({
 
 // PHOTOS TAB
 function PhotosTab({
-  series, currentWeek, compareWeek, setCompareWeek, photosByEntry, onAddPhotos,
+  series, currentWeek, compareWeek, setCompareWeek, photosByEntry, onAddPhotos, weightUnit, wConv,
 }: {
   series: BodyComposition[];
   currentWeek: number | null;
@@ -1645,6 +1670,8 @@ function PhotosTab({
   setCompareWeek: (w: number | null) => void;
   photosByEntry: Record<number, Record<"front" | "side" | "back", string | null>>;
   onAddPhotos: () => void;
+  weightUnit: string;
+  wConv: (lb: number | null | undefined) => number | null;
 }) {
   const totalEntries = series.length;
   const startEntry = series[0];
@@ -1727,7 +1754,7 @@ function PhotosTab({
                 marginTop: 6, fontSize: 10, color: C.t3, textAlign: "center",
                 fontFamily: "'Rajdhani',sans-serif",
               }}>
-                {e.weight != null ? `${fmt(e.weight)} lb` : "—"}
+                {e.weight != null ? `${fmt(wConv(e.weight))} ${weightUnit}` : "—"}
               </div>
             </div>
           ))}
@@ -1745,7 +1772,10 @@ function PhotosTab({
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
           {[
-            { label: "Weight", v: measDelta("weight", false), unit: "lb" },
+            { label: "Weight", v: (() => {
+              const d = measDelta("weight", false);
+              return d == null ? null : { d: wConv(d.d) ?? 0, color: d.color };
+            })(), unit: weightUnit },
             { label: "Waist",  v: measDelta("waistInches", true), unit: "in" },
             { label: "Chest",  v: measDelta("chestInches", false), unit: "in" },
             { label: "Hips",   v: measDelta("hipInches", true), unit: "in" },
@@ -1777,13 +1807,15 @@ function PhotosTab({
 
 // LOG TAB
 function LogTab({
-  series, totalWeeks, checkinDue, expandedId, setExpandedId,
+  series, totalWeeks, checkinDue, expandedId, setExpandedId, weightUnit, wConv,
 }: {
   series: BodyComposition[];
   totalWeeks: number | null;
   checkinDue: boolean;
   expandedId: number | null;
   setExpandedId: (id: number | null) => void;
+  weightUnit: string;
+  wConv: (lb: number | null | undefined) => number | null;
 }) {
   // Reverse-chronological + show the next "due" placeholder + future weeks.
   const reversed = useMemo(() => [...series].reverse(), [series]);
@@ -1838,18 +1870,18 @@ function LogTab({
                     <span style={{ fontSize: 9, color: C.t4 }}>{fmtDate(e.recordedAt, "long")}</span>
                   </div>
                   <div style={{ fontSize: 10, color: C.t3, marginTop: 3 }}>
-                    {e.weight != null && `${fmt(e.weight)} lb`}
+                    {e.weight != null && `${fmt(wConv(e.weight))} ${weightUnit}`}
                     {e.waistInches != null && ` · Waist ${fmt(e.waistInches)}"`}
                     {e.chestInches != null && ` · Chest ${fmt(e.chestInches)}"`}
                   </div>
                 </div>
                 <div style={{ textAlign: "right", marginRight: 8 }}>
                   <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 16, color: C.t1 }}>
-                    {e.weight != null ? `${fmt(e.weight)}` : "—"}
+                    {e.weight != null ? `${fmt(wConv(e.weight))}` : "—"}
                   </div>
                   {wDelta != null && (
                     <div style={{ fontSize: 9, color: deltaColor(wDelta, false), fontWeight: 700 }}>
-                      {fmtSign(wDelta)} lb
+                      {fmtSign(wConv(wDelta))} {weightUnit}
                     </div>
                   )}
                 </div>

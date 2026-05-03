@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type MouseEvent } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
+import { useUnits } from "@/hooks/use-units";
 import type { PublicUser } from "@shared/models/auth";
 import type { UserSupplement, Exercise } from "@shared/schema";
 import { PATHWAYS, type PathwayKey, ADAPTED_SESSION_LABELS, type AdaptedSessionType } from "@shared/pathways";
@@ -298,6 +299,7 @@ function Skeleton({
 
 export default function Dashboard() {
   const { user } = useAuth() as { user: PublicUser | null | undefined };
+  const { timeFormat } = useUnits();
 
   const dashboardQ = useQuery<DashboardResp>({ queryKey: ["/api/dashboard"] });
   const { data: dashboard } = dashboardQ;
@@ -1109,6 +1111,7 @@ export default function Dashboard() {
               Your last pain check-in was high. Training is on hold until{" "}
               {new Date(stateMachine.forcedRestUntil).toLocaleString(undefined, {
                 weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+                hour12: timeFormat === "12h",
               })}
               . Your coach has been notified.
             </div>

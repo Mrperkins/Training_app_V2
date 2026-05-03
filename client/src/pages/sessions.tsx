@@ -6,6 +6,7 @@ import { Calendar, Video, MapPin, X } from "lucide-react";
 import { C, Ic, Label, tint, Dots } from "@/lib/volt";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useUnits } from "@/hooks/use-units";
 
 interface CoachSession {
   id: number;
@@ -68,14 +69,18 @@ function timeAgo(date: string | null): string {
   return `${Math.floor(h / 24)}d`;
 }
 
-function fmtDate(date: string | null): string {
+function fmtDate(date: string | null, timeFormat: "12h" | "24h" = "12h"): string {
   if (!date) return "TBD";
-  return new Date(date).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return new Date(date).toLocaleDateString("en-US", {
+    weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+    hour12: timeFormat === "12h",
+  });
 }
 
 function SessionCard({ session, onCancel, isCancelling }: { session: CoachSession; onCancel?: () => void; isCancelling?: boolean }) {
   const meta = typeMeta(session.type);
   const { toast } = useToast();
+  const { timeFormat } = useUnits();
   const [recapExpanded, setRecapExpanded] = useState(false);
   const statusColor = STATUS_COLORS[session.status] ?? C.t4;
   const statusLabel = STATUS_LABELS[session.status] ?? session.status;
@@ -187,7 +192,7 @@ function SessionCard({ session, onCancel, isCancelling }: { session: CoachSessio
         <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
           <Calendar style={{ width: 12, height: 12, color: C.t4, strokeWidth: 1.6 }} />
           <span style={{ fontSize: 12, color: C.t3 }} data-testid={`text-scheduled-${session.id}`}>
-            {fmtDate(session.scheduledAt)}
+            {fmtDate(session.scheduledAt, timeFormat)}
           </span>
         </div>
         <span style={{ fontSize: 11, color: C.t4 }}>· {session.durationMinutes} min</span>
