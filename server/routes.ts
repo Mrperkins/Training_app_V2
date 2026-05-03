@@ -5177,7 +5177,11 @@ export async function registerRoutes(
       currentShiftStartedAt: profile?.currentShiftStartedAt ?? null,
       currentShiftEndsAt: profile?.currentShiftEndsAt ?? null,
       lastLongHaulTravelAt: profile?.lastLongHaulTravelAt ?? null,
-      onShift: isToday ? latest?.onShift ?? null : null,
+      // Task #414 — the toggle alone (writing currentShiftStartedAt on the
+      // profile) must drive disruption detection even when the user hasn't
+      // submitted today's check-in yet. Otherwise flipping On Shift wouldn't
+      // swap heavy axial lifts or retime macros until a check-in arrives.
+      onShift: (isToday ? latest?.onShift ?? null : null) ?? !!profile?.currentShiftStartedAt,
       shiftSleepStart: isToday ? latest?.shiftSleepStart ?? null : null,
       shiftSleepEnd: isToday ? latest?.shiftSleepEnd ?? null : null,
       crossedTimezones: isToday ? latest?.crossedTimezones ?? null : null,
@@ -15821,10 +15825,12 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
           currentShiftStartedAt: profile?.currentShiftStartedAt ?? null,
           currentShiftEndsAt: profile?.currentShiftEndsAt ?? null,
           lastLongHaulTravelAt: profile?.lastLongHaulTravelAt ?? null,
-          onShift: isToday ? (todayCheckIn as any)?.onShift ?? null : null,
-          shiftSleepStart: isToday ? (todayCheckIn as any)?.shiftSleepStart ?? null : null,
-          shiftSleepEnd: isToday ? (todayCheckIn as any)?.shiftSleepEnd ?? null : null,
-          crossedTimezones: isToday ? (todayCheckIn as any)?.crossedTimezones ?? null : null,
+          // Toggle drives disruption immediately even without a check-in row
+          // (see /api/shift/status for matching fallback).
+          onShift: (isToday ? todayCheckIn?.onShift ?? null : null) ?? !!profile?.currentShiftStartedAt,
+          shiftSleepStart: isToday ? todayCheckIn?.shiftSleepStart ?? null : null,
+          shiftSleepEnd: isToday ? todayCheckIn?.shiftSleepEnd ?? null : null,
+          crossedTimezones: isToday ? todayCheckIn?.crossedTimezones ?? null : null,
           sleepHours: isToday ? todayCheckIn?.sleepHours ?? null : null,
         });
         const currentType = profile?.currentShiftType ?? null;
