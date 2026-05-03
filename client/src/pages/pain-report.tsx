@@ -10,7 +10,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Printer, Check, AlertTriangle, Activity, Pause, Stethoscope } from "lucide-react";
+import { ArrowLeft, Printer, Check, AlertTriangle, Activity, Pause, Stethoscope, type LucideIcon } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { C, tint } from "@/lib/volt";
@@ -45,7 +45,7 @@ const AGGRAVATORS = [
   "At night", "Weakness", "After sleep",
 ];
 
-const OUTCOME_VISUALS: Record<PainOutcome, { color: string; icon: any; title: string }> = {
+const OUTCOME_VISUALS: Record<PainOutcome, { color: string; icon: LucideIcon; title: string }> = {
   train_around:    { color: C.emerald, icon: Activity,    title: "Train around it" },
   reduce_load:     { color: C.amber,   icon: Activity,    title: "Reduce load" },
   rest:            { color: C.orange,  icon: Pause,       title: "Rest the area" },

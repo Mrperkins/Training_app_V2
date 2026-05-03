@@ -233,6 +233,13 @@ export async function applyPainModificationsToActiveSession(args: {
         return !avoid.has(mg) && e.id !== originalExerciseId;
       });
       if (restPick) return restPick.id;
+      // Strict mobility/cardio intent for rest outcomes: if the catalogue
+      // doesn't ship a mobility-style match, drop the swap rather than
+      // silently substituting another strength lift. The athlete will see
+      // the original exercise on screen but with the active "Rest" banner
+      // and the swap CTA, so they can opt out manually instead of being
+      // routed to a different load pattern they shouldn't train.
+      return null;
     }
     const alts = await storage.getExerciseAlternatives(originalExerciseId);
     for (const a of alts) {
