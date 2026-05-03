@@ -11,7 +11,8 @@ import { ArrowLeft, Apple, Dumbbell, Heart, Pill, Loader2, CheckCircle2, XCircle
 import { C } from "@/lib/volt";
 import type { PlanProposal, ProposalChange, ProposalDomain } from "@shared/schema";
 
-const DOMAIN_META: Record<ProposalDomain, { label: string; icon: any; tint: string }> = {
+import type { LucideIcon } from "lucide-react";
+const DOMAIN_META: Record<ProposalDomain, { label: string; icon: LucideIcon; tint: string }> = {
   nutrition:   { label: "Nutrition",   icon: Apple,    tint: "#F59E0B" },
   workout:     { label: "Workout",     icon: Dumbbell, tint: "#3B82F6" },
   supplements: { label: "Supplements", icon: Pill,     tint: "#8B5CF6" },
@@ -144,8 +145,9 @@ function ProposalCard({
       });
       refreshAll();
     },
-    onError: (err: any) => {
-      toast({ title: "Could not save", description: err?.message || "Please try again", variant: "destructive" });
+    onError: (err: unknown) => {
+      const msg = err instanceof Error ? err.message : "Please try again";
+      toast({ title: "Could not save", description: msg, variant: "destructive" });
     },
   });
 
@@ -296,12 +298,9 @@ export default function ProposedUpdatesPage() {
       });
       refreshAll();
     },
-    onError: (err: any) => {
-      toast({
-        title: "Batch resolve failed",
-        description: err?.message || "No changes were applied — please try again.",
-        variant: "destructive",
-      });
+    onError: (err: unknown) => {
+      const msg = err instanceof Error ? err.message : "No changes were applied — please try again.";
+      toast({ title: "Batch resolve failed", description: msg, variant: "destructive" });
     },
   });
 

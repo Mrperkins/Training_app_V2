@@ -98,7 +98,7 @@ import {
   type CoachCheckinResponse, type InsertCoachCheckinResponse,
   churnRiskSnapshots, type ChurnRiskSnapshot, type InsertChurnRiskSnapshot,
   energyAvailabilitySnapshots, type EnergyAvailabilitySnapshot, type InsertEnergyAvailabilitySnapshot,
-  planProposals, type PlanProposal, type InsertPlanProposal,
+  planProposals, type PlanProposal, type InsertPlanProposal, type ProposalChange,
   rehabPainCheckins, type RehabPainCheckin, type InsertRehabPainCheckin,
   aclTestResults, type AclTestResult, type InsertAclTestResult,
   draPhaseRecords, type DraPhaseRecord, type InsertDraPhaseRecord,
@@ -520,6 +520,10 @@ export interface IStorage {
   // "superseded" so the athlete only ever sees the freshest bundle per
   // source row (e.g. re-confirming the same DEXA replaces the old bundle).
   supersedePendingProposalsForTrigger(userId: string, triggerRef: string): Promise<void>;
+  // Broader supersede used when a globally-relevant trigger arrives
+  // (body-comp save, profile edit) — older bundles are stale because
+  // the engine inputs they were computed from have moved.
+  supersedeAllPendingProposals(userId: string, exceptId?: number): Promise<void>;
   // Resolve a bundle. `resolution` is a per-change accept/reject map; the
   // accept handler runs each accepted change's `apply` directive in a
   // transaction-like loop and stamps the bundle as accepted/rejected.
@@ -3094,6 +3098,26 @@ export class DatabaseStorage implements IStorage {
       ));
   }
 
+  // Broader supersede: when a new globally-relevant trigger lands
+  // (profile edit, body-comp save) any older still-pending bundles for
+  // this athlete reflect stale inputs (their nutrition row is computed
+  // off the previous weight/macros). Mark them superseded so the
+  // athlete only sees the freshest cross-domain bundle, regardless of
+  // which trigger created the older one.
+  async supersedeAllPendingProposals(userId: string, exceptId?: number): Promise<void> {
+    const conds = [
+      eq(planProposals.userId, userId),
+      eq(planProposals.status, "pending"),
+    ];
+    if (exceptId != null) {
+      const { ne } = await import("drizzle-orm");
+      conds.push(ne(planProposals.id, exceptId));
+    }
+    await db.update(planProposals)
+      .set({ status: "superseded", resolvedAt: new Date(), resolvedBy: "system" })
+      .where(and(...conds));
+  }
+
   // Internal helper: applies one proposal inside an existing tx. Throws
   // on any guard failure so the surrounding transaction rolls back.
   // Shared by both single and batch resolve paths to keep the apply
@@ -3117,7 +3141,8 @@ export class DatabaseStorage implements IStorage {
     if (locked.userId !== opts.userId) throw new Error(`Proposal ${opts.id} not owned by user`);
     if (locked.status !== "pending") throw new Error(`Proposal ${opts.id} already ${locked.status}`);
 
-    const changes = Array.isArray(locked.changes) ? (locked.changes as any[]) : [];
+    const changes: ProposalChange[] = Array.isArray(locked.changes)
+      ? (locked.changes as ProposalChange[]) : [];
     const validChangeIds = new Set(changes.map((c) => c.id));
     const resolution: Record<string, "accepted" | "rejected"> = {};
     for (const [k, v] of Object.entries(opts.resolution)) {

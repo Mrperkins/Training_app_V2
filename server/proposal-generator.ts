@@ -50,7 +50,31 @@ async function buildNutritionChanges(userId: string): Promise<ProposalChange[]> 
   const sex = profile.sex === "male" || profile.sex === "female" ? profile.sex : null;
   const activityLevel = (profile.activityLevel ?? "moderately_active") as
     "sedentary" | "lightly_active" | "moderately_active" | "very_active" | "extremely_active";
-  if (!weightLb || !heightInches || !age || !sex) return [];
+
+  // Surface — rather than silently skip — when the engine can't run
+  // because of missing inputs. The athlete sees an info-only card
+  // explaining exactly which fields to fill in so the next trigger
+  // produces real numbers.
+  const missing: string[] = [];
+  if (!weightLb) missing.push("current weight");
+  if (!heightInches) missing.push("height");
+  if (!age) missing.push("age");
+  if (!sex) missing.push("biological sex");
+  if (missing.length > 0 || !weightLb || !heightInches || !age || !sex) {
+    if (missing.length === 0) return [];
+    return [{
+      id: nextChangeId("nut_missing", 0),
+      domain: "nutrition",
+      field: "missingInputs",
+      label: "Add missing profile data to compute nutrition target",
+      before: null,
+      after: missing.join(", "),
+      rationale: `The TDEE engine needs ${missing.join(", ")} to recompute your daily calorie & macro target. Update your profile and a fresh proposal will appear after the next save.`,
+      sourceEngine: "calculateTDEE (input validation)",
+      severity: "info",
+      apply: { kind: "noop_informational" },
+    }];
+  }
 
   const measuredRmrKcal = (() => {
     const k = nz(profile.measuredRmrKcal);
@@ -314,9 +338,19 @@ export async function generateProposalForTrigger(opts: {
   const changes = [...nut, ...supp, ...rec, ...wk];
   if (changes.length === 0) return null;
 
-  // Mark older pending bundles for the same trigger ref as superseded so
-  // the athlete only sees the freshest bundle per source row.
-  if (trigger.ref) {
+  // Two supersede strategies:
+  //   • For "globally-relevant" triggers (body-comp save, profile edit)
+  //     every other pending bundle is computed off now-stale engine
+  //     inputs, so we retire them all and let this fresh bundle replace
+  //     them.
+  //   • For additive triggers (lab confirm, questionnaire) we only
+  //     collapse older bundles that share the same trigger ref so a
+  //     re-confirmed DEXA replaces its own prior bundle without
+  //     wiping unrelated pending updates.
+  const globallyRelevant = trigger.type === "body_comp_saved" || trigger.type === "profile_edited";
+  if (globallyRelevant) {
+    await storage.supersedeAllPendingProposals(userId);
+  } else if (trigger.ref) {
     await storage.supersedePendingProposalsForTrigger(userId, trigger.ref);
   }
 
