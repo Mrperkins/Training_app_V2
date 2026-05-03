@@ -448,6 +448,38 @@ export async function registerRoutes(
     console.error("[migration] user_profiles.acl_protocol ensure FAILED:", msg);
   }
 
+  // Task #382 — VOLT athlete onboarding capture columns. All optional.
+  try {
+    await db.execute(sql`
+      ALTER TABLE user_profiles
+        ADD COLUMN IF NOT EXISTS training_experience text,
+        ADD COLUMN IF NOT EXISTS days_per_week integer,
+        ADD COLUMN IF NOT EXISTS session_length_minutes integer,
+        ADD COLUMN IF NOT EXISTS equipment text[],
+        ADD COLUMN IF NOT EXISTS injuries text[],
+        ADD COLUMN IF NOT EXISTS sport text[],
+        ADD COLUMN IF NOT EXISTS typical_sleep_hours real,
+        ADD COLUMN IF NOT EXISTS sleep_quality text,
+        ADD COLUMN IF NOT EXISTS stress_level_onboarding text,
+        ADD COLUMN IF NOT EXISTS occupation text,
+        ADD COLUMN IF NOT EXISTS job_activity text,
+        ADD COLUMN IF NOT EXISTS limiters text[],
+        ADD COLUMN IF NOT EXISTS physique_priorities text[],
+        ADD COLUMN IF NOT EXISTS cardio_modalities text[],
+        ADD COLUMN IF NOT EXISTS cardio_frequency integer,
+        ADD COLUMN IF NOT EXISTS training_time text,
+        ADD COLUMN IF NOT EXISTS supplements text[],
+        ADD COLUMN IF NOT EXISTS motivation_style text,
+        ADD COLUMN IF NOT EXISTS coach_style text,
+        ADD COLUMN IF NOT EXISTS recovery_tools text[],
+        ADD COLUMN IF NOT EXISTS target_body_fat_percent real
+    `);
+    console.log("[migration] user_profiles.volt_onboarding: columns ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] user_profiles.volt_onboarding FAILED:", msg);
+  }
+
   // Task #361 — Defensive boot ensure for user_profiles.dietary_prefs /
   // dietary_restrictions. Must run BEFORE any code that selects from
   // user_profiles (the cue-library backfill below calls getUserProfile),

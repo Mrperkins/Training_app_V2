@@ -526,6 +526,34 @@ export const userProfiles = pgTable("user_profiles", {
   // the athlete's true BMR.
   measuredRmrKcal: integer("measured_rmr_kcal"),
   measuredRmrDate: timestamp("measured_rmr_date"),
+  // Task #382 — VOLT onboarding capture fields. All optional; populated as
+  // the athlete walks through the new core (9-step) and deep (12-step) flow.
+  // Reuse existing columns wherever they cover the same field
+  // (name, sex, age, heightInches, currentWeightLb, bodyFatPercent,
+  //  activityLevel, goalType, dietaryPrefs, targetWeightLb,
+  //  targetTimelineWeeks, isBreastfeeding, postpartumStartDate,
+  //  weddingEventDate, dueDate, yearsTraining).
+  trainingExperience: text("training_experience"),         // beginner | intermediate | advanced
+  daysPerWeek: integer("days_per_week"),
+  sessionLengthMinutes: integer("session_length_minutes"),
+  equipment: text("equipment").array(),
+  injuries: text("injuries").array(),
+  sport: text("sport").array(),
+  typicalSleepHours: real("typical_sleep_hours"),
+  sleepQuality: text("sleep_quality"),                     // poor | fair | good | great
+  stressLevelOnboarding: text("stress_level_onboarding"),  // low | moderate | high | very_high
+  occupation: text("occupation"),
+  jobActivity: text("job_activity"),                       // sedentary | light | moderate | heavy
+  limiters: text("limiters").array(),
+  physiquePriorities: text("physique_priorities").array(),
+  cardioModalities: text("cardio_modalities").array(),
+  cardioFrequency: integer("cardio_frequency"),            // sessions per week
+  trainingTime: text("training_time"),                     // morning | midday | evening | flexible
+  supplements: text("supplements").array(),
+  motivationStyle: text("motivation_style"),               // gentle | encouraging | tough | data
+  coachStyle: text("coach_style"),                         // analytical | motivational | direct | adaptive
+  recoveryTools: text("recovery_tools").array(),
+  targetBodyFatPercent: real("target_body_fat_percent"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });

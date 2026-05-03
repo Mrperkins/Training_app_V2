@@ -13,6 +13,7 @@ import { PATHWAYS, PATHWAY_KEYS, type PathwayKey } from "@shared/pathways";
 import { useSubscription, getTierLabel, getTierColor } from "@/hooks/use-subscription";
 import { C, Ic, Label as VLabel, Num, ThinBar, Dots, tint } from "@/lib/volt";
 import GoalSliders, { type GoalSlidersValue } from "@/components/onboarding/GoalSliders";
+import VoltOnboarding from "@/components/onboarding/volt-onboarding";
 import { computeProjection, GOAL_SUB_TYPE_META, AGGRESSIVENESS_LABELS, type GoalSubType } from "@/lib/goal-projection";
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine, ReferenceDot } from "recharts";
 
@@ -132,7 +133,12 @@ export default function ProfilePage() {
   }
 
   if (showOnboarding) {
-    return <OnboardingFlow existingProfile={profile} programs={programs || []} />;
+    // Task #382 — VOLT-styled onboarding flow (3 phases: Core → Bridge →
+    // optional Deep Profile → Generating). The legacy 6-step OnboardingFlow
+    // function is retained below as dead code for the moment so its imports
+    // (programs, MacroResult, etc.) keep type-checking — it will be removed
+    // in a follow-up cleanup.
+    return <VoltOnboarding existingProfile={profile} />;
   }
 
   return <ProfileDashboard profile={profile!} programs={programs || []} />;
