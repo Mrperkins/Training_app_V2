@@ -3073,6 +3073,14 @@ export const cueVoicePrefs = pgTable("cue_voice_prefs", {
   voice: text("voice").notNull().default("nova"),               // OpenAI TTS voice id
   speed: real("speed").notNull().default(1.0),                  // 0.5 – 1.5
   introCompletedAt: timestamp("intro_completed_at"),            // first-run experience
+  // Task #421 — Tactical Audio. During-set, hands-free spoken cues for
+  // per-rep velocity and form faults. Master gate + per-feature toggles.
+  // Verbosity controls the spoken length: minimal (numbers only),
+  // standard (number + short label), verbose (full sentences).
+  tacticalAudioEnabled: boolean("tactical_audio_enabled").notNull().default(false),
+  tacticalVerbosity: text("tactical_verbosity").notNull().default("standard"), // minimal | standard | verbose
+  velocityCalloutsEnabled: boolean("velocity_callouts_enabled").notNull().default(true),
+  postSetSummaryEnabled: boolean("post_set_summary_enabled").notNull().default(true),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 export const insertCueVoicePrefsSchema = createInsertSchema(cueVoicePrefs).omit({

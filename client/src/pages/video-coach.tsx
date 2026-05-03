@@ -18,6 +18,7 @@ import { Label } from "@/components/ui/label";
 import { Link, useLocation } from "wouter";
 import type { Exercise, ProgramExercise, SetLog, UserProgram, Program } from "@shared/schema";
 import { useVoiceCues, exerciseContextKeys } from "@/lib/cue-engine";
+import { useTacticalAudio, emitTacticalEvent } from "@/lib/tactical-audio";
 import { VoiceSettingsSheet } from "@/components/voice-settings-sheet";
 import { VoiceCoachIntro } from "@/components/voice-coach-intro";
 
@@ -917,6 +918,19 @@ export default function VideoCoach() {
   const cuesRef = useRef(cues);
   useEffect(() => { cuesRef.current = cues; }, [cues]);
 
+  // Task #421 — Tactical audio bus + scheduler. Active whenever the
+  // camera/coach screen is mounted; the hook itself reads cueVoicePrefs
+  // and no-ops when tacticalAudioEnabled is false.
+  useTacticalAudio({ cues, active: true });
+  // Last-rep velocity captured by the bar speed estimator. Recorded
+  // every time the estimator detects a rep so the rep-counter can attach
+  // a fresh velocity to its tactical event without a re-detect.
+  const latestVelocityRef = useRef<{ velocityMps: number; t: number } | null>(null);
+  // Per-set velocity samples — drained into the set-summary event.
+  const setVelocitiesRef = useRef<number[]>([]);
+  // Faults observed during the current set, in order of severity.
+  const setFaultsRef = useRef<string[]>([]);
+
   const { data: exercises } = useQuery<Exercise[]>({ queryKey: ["/api/exercises"] });
   // Task #300 — scope vision doming detection to postpartum Phase 2 only.
   // Other pathways must not pay false-positive cost; outside Phase 2 the
@@ -1283,6 +1297,18 @@ export default function VideoCoach() {
       playRep({ n: newCount }, String(newCount));
     }
 
+    // Task #421 — Emit a rep-complete tactical event with the most recent
+    // bar-speed sample (if it's fresh — within ~1.2s of this rep call).
+    const latest = latestVelocityRef.current;
+    const fresh = latest && (performance.now() - latest.t) < 1200 ? latest : null;
+    if (fresh) setVelocitiesRef.current.push(fresh.velocityMps);
+    emitTacticalEvent({
+      kind: "rep-complete",
+      repNumber: newCount,
+      velocityMps: fresh?.velocityMps,
+      occurredAt: performance.now(),
+    });
+
     if (target > 0 && newCount >= target && !finishCalledRef.current) {
       finishCalledRef.current = true;
       // Stop the rep loop immediately so no more reps can be counted in the
@@ -1366,6 +1392,14 @@ export default function VideoCoach() {
               .then((data: { regression?: { name: string; rationale: string } | null } | null) => {
                 if (!data) return;
                 if (data.regression) {
+                  emitTacticalEvent({
+                    kind: "form-fault",
+                    fault: "doming",
+                    message: `Stop — doming detected. Switching to ${data.regression.name}.`,
+                    severity: "stop",
+                    occurredAt: performance.now(),
+                  });
+                  setFaultsRef.current.push("doming");
                   toast({
                     title: "Doming detected — regressing",
                     description: `Switching to ${data.regression.name}. ${data.regression.rationale}`,
@@ -1377,6 +1411,14 @@ export default function VideoCoach() {
                     setGuidedIndex(i => Math.min(i + 1, (guidedSteps?.length ?? 1) - 1));
                   }
                 } else {
+                  emitTacticalEvent({
+                    kind: "form-fault",
+                    fault: "doming",
+                    message: "Stop. Doming detected. Brace and reset before the next rep.",
+                    severity: "stop",
+                    occurredAt: performance.now(),
+                  });
+                  setFaultsRef.current.push("doming");
                   toast({
                     title: "Doming detected",
                     description: "Stop the current set and rest. Re-cue your brace before the next attempt.",
@@ -1399,12 +1441,25 @@ export default function VideoCoach() {
           }).catch(() => {});
         }
         const estimator = barSpeedEstimatorRef.current;
-        if (estimator && currentGuidedStep && currentGuidedStep.programExercise.progressionMode === "vbt") {
+        // Task #421 — Run the camera bar-speed estimator whenever a set
+        // is being tracked AND tactical-audio velocity callouts are
+        // enabled, so per-rep velocity flows even outside VBT-guided
+        // mode. The expensive POST /api/workout/vbt/sample only fires
+        // in the original VBT-guided branch below.
+        const tacticalVelocityActive =
+          trackingRef.current && cuesRef.current.prefs?.tacticalAudioEnabled
+          && cuesRef.current.prefs?.velocityCalloutsEnabled;
+        if (estimator && (tacticalVelocityActive || (currentGuidedStep && currentGuidedStep.programExercise.progressionMode === "vbt"))) {
           const rep = estimator.ingest(
             mirroredLm as unknown as import("@/lib/pose-engine").Landmarks33,
             now,
           );
           if (rep) {
+            // Always update the latest-velocity ref so handleRepIncrement
+            // can attach a fresh number to its tactical event.
+            latestVelocityRef.current = { velocityMps: rep.meanConcentricVelocityMps, t: now };
+          }
+          if (rep && currentGuidedStep && currentGuidedStep.programExercise.progressionMode === "vbt") {
             const weightLb = parseFloat(String(currentGuidedStep.programExercise.weight ?? "0"));
             if (Number.isFinite(weightLb) && weightLb > 0) {
               fetch("/api/workout/vbt/sample", {
@@ -1533,6 +1588,10 @@ export default function VideoCoach() {
     setCurrentPhase("neutral");
     setShowResults(false);
     setFormFeedback(null);
+    // Task #421 — reset per-set tactical buffers.
+    setVelocitiesRef.current = [];
+    setFaultsRef.current = [];
+    latestVelocityRef.current = null;
     voiceRef.current.speak(currentGuidedStep ? `${currentGuidedStep.exercise.name}, set ${guidedSetsDoneThisStep + 1}` : "Start", "high", "completion");
     cuesRef.current.play("start", { preempt: true }).catch(() => {});
     // Schedule a single motivational mid-set cue ~12s in. The engine
@@ -1555,6 +1614,22 @@ export default function VideoCoach() {
     setSetCount(prev => prev + 1);
     voiceRef.current.speak("Good job", "high", "completion");
     cuesRef.current.play("complete", { preempt: false }).catch(() => {});
+
+    // Task #421 — Tactical post-set summary. Average the captured rep
+    // velocities and surface the worst observed fault. The scheduler
+    // gates on prefs.postSetSummaryEnabled internally.
+    {
+      const vs = setVelocitiesRef.current;
+      const avg = vs.length > 0 ? vs.reduce((a, b) => a + b, 0) / vs.length : undefined;
+      const worst = setFaultsRef.current[0] ?? null;
+      emitTacticalEvent({
+        kind: "set-complete",
+        reps,
+        avgVelocityMps: avg,
+        worstFault: worst,
+        occurredAt: performance.now(),
+      });
+    }
 
     // Skip AI analysis if the user has already burned through today's quota —
     // the server would 429 anyway and we want a friendly, immediate message.

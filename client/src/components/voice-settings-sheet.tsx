@@ -152,6 +152,66 @@ export function VoiceSettingsSheet({ contextKeys, pageLabel, trigger }: VoiceSet
               />
             </section>
 
+            {/* Task #421 — Tactical Audio (during-set, hands-free). */}
+            <Separator />
+            <section className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h4 className="text-sm font-medium">Tactical Audio</h4>
+                <Badge variant="outline" className="font-normal">During sets</Badge>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Spoken velocity and form callouts while you&apos;re lifting — designed for Bluetooth
+                headphones with the screen off.
+              </p>
+              <ToggleRow
+                label="Tactical audio"
+                description="Master switch for in-set velocity + form callouts."
+                checked={prefs.tacticalAudioEnabled}
+                disabled={!prefs.enabled}
+                onChange={(v) => updatePrefs.mutate({ tacticalAudioEnabled: v })}
+                testId="switch-tactical-enabled"
+              />
+              <ToggleRow
+                label="Per-rep bar speed"
+                description="Speak velocity (m/s) after every rep."
+                checked={prefs.velocityCalloutsEnabled}
+                disabled={!prefs.enabled || !prefs.tacticalAudioEnabled}
+                onChange={(v) => updatePrefs.mutate({ velocityCalloutsEnabled: v })}
+                testId="switch-tactical-velocity"
+              />
+              <ToggleRow
+                label="Post-set summary"
+                description="Brief recap (reps, avg velocity, worst fault)."
+                checked={prefs.postSetSummaryEnabled}
+                disabled={!prefs.enabled || !prefs.tacticalAudioEnabled}
+                onChange={(v) => updatePrefs.mutate({ postSetSummaryEnabled: v })}
+                testId="switch-tactical-summary"
+              />
+              <div className="space-y-2">
+                <Label className="text-sm">Verbosity</Label>
+                <Select
+                  value={prefs.tacticalVerbosity}
+                  onValueChange={(v) => updatePrefs.mutate({ tacticalVerbosity: v })}
+                  disabled={!prefs.enabled || !prefs.tacticalAudioEnabled}
+                >
+                  <SelectTrigger data-testid="select-tactical-verbosity">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="minimal" data-testid="option-tactical-verbosity-minimal">
+                      Minimal — numbers only ("0.62")
+                    </SelectItem>
+                    <SelectItem value="standard" data-testid="option-tactical-verbosity-standard">
+                      Standard — number + label
+                    </SelectItem>
+                    <SelectItem value="verbose" data-testid="option-tactical-verbosity-verbose">
+                      Verbose — full sentences
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </section>
+
             {/* Voice + speed */}
             <section className="space-y-3">
               <h4 className="text-sm font-medium">Voice</h4>

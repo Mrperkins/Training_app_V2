@@ -1902,6 +1902,17 @@ export async function registerRoutes(
       )
     `);
 
+    // Task #421 — Tactical Audio columns. Defensive ADD COLUMN IF NOT EXISTS
+    // so existing rows pick up the new fields without losing prefs. All
+    // four are gated additions; defaults match the schema definition.
+    await db.execute(sql`
+      ALTER TABLE cue_voice_prefs
+        ADD COLUMN IF NOT EXISTS tactical_audio_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+        ADD COLUMN IF NOT EXISTS tactical_verbosity TEXT NOT NULL DEFAULT 'standard',
+        ADD COLUMN IF NOT EXISTS velocity_callouts_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        ADD COLUMN IF NOT EXISTS post_set_summary_enabled BOOLEAN NOT NULL DEFAULT TRUE
+    `);
+
     await db.execute(sql`
       CREATE TABLE IF NOT EXISTS tts_audio_cache (
         hash TEXT PRIMARY KEY,
