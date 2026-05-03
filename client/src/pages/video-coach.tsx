@@ -1069,18 +1069,24 @@ export default function VideoCoach() {
         setFaultsRef.current.push(worstFault || "form");
       }
       if (data.tips && data.tips[0]) {
-        // Speak the top AI tip once via the legacy voice queue (carve-out:
-        // existing speak() path is preserved). When the resolved cue
-        // library has a curated form-reminder line for this exercise
-        // (coach- or user-authored — `source !== "system"` since seed
-        // ships zero defaults for form-reminder), fire it through the
-        // cue engine first so curated language wins; then queue the AI
-        // tip with `preempt: false` so it falls in line behind it.
-        const formCue = cuesRef.current.peek("form-reminder");
-        if (formCue && formCue.source !== "system") {
-          cuesRef.current.play("form-reminder", { preempt: false }).catch(() => {});
+        // Task #421 — When tactical audio is on we already emitted a
+        // form-fault event above, so skip the legacy form-reminder cue
+        // and AI-tip speak() to avoid hearing the same coaching line
+        // twice. Otherwise: speak the top AI tip once via the legacy
+        // voice queue (carve-out: existing speak() path is preserved).
+        // When the resolved cue library has a curated form-reminder
+        // line for this exercise (coach- or user-authored — `source !==
+        // "system"` since seed ships zero defaults for form-reminder),
+        // fire it through the cue engine first so curated language
+        // wins; then queue the AI tip with `preempt: false` so it
+        // falls in line behind it.
+        if (!cuesRef.current.prefs?.tacticalAudioEnabled) {
+          const formCue = cuesRef.current.peek("form-reminder");
+          if (formCue && formCue.source !== "system") {
+            cuesRef.current.play("form-reminder", { preempt: false }).catch(() => {});
+          }
+          voiceRef.current.speak(data.tips[0], "high", "aiTip");
         }
-        voiceRef.current.speak(data.tips[0], "high", "aiTip");
       }
     },
     onError: async (err: any) => {
@@ -1303,6 +1309,13 @@ export default function VideoCoach() {
         v.speak(legacyText, "high", "countdown");
       }
     };
+    // Task #421 — When tactical audio is on, the tactical scheduler is
+    // the single source of in-set rep-count speech. Suppress the legacy
+    // cue-engine `rep` trigger (and its voice.speak fallback) here so
+    // the user doesn't hear the same number twice. Countdowns
+    // ("three more", "last one") stay on the legacy path because they
+    // live on the countdown channel, which tactical audio does not own.
+    const tacticalSuppressesRepCount = !!cuesEngine.prefs?.tacticalAudioEnabled;
     if (target > 0) {
       const remaining = target - newCount;
       if (remaining === 3) playFinalRep(3, "Three more");
@@ -1310,10 +1323,10 @@ export default function VideoCoach() {
       else if (remaining === 1) playFinalRep(1, "Last one, finish strong");
       else if (remaining < 0) {
         // already past target — finishSet will fire below
-      } else {
+      } else if (!tacticalSuppressesRepCount) {
         playRep({ n: newCount }, String(newCount));
       }
-    } else {
+    } else if (!tacticalSuppressesRepCount) {
       playRep({ n: newCount }, String(newCount));
     }
 
