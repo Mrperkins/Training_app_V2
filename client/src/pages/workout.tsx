@@ -751,6 +751,14 @@ export default function Workout() {
     enabled: !!todayWorkout?.id,
   });
 
+  // Task #414 — Session-level shift banner. Surfaces the disruption reason
+  // even when no per-exercise circadian swap fires (e.g., mild severity on a
+  // session with no heavy axial lifts present).
+  const { data: shiftStatus } = useQuery<{
+    disruption: { severity: "none" | "mild" | "severe"; reasons: string[] };
+    currentShiftType: string | null;
+  } | null>({ queryKey: ["/api/shift/status"] });
+
   const { data: todayCheckIn, isLoading: loadingCheckIn, isFetched: checkInFetched } = useQuery<TodayCheckInResponse | null>({
     queryKey: ["/api/check-in/today"],
   });
@@ -2166,6 +2174,23 @@ export default function Workout() {
           </div>
         ))}
       </div>
+
+      {!focusMode && shiftStatus?.disruption && shiftStatus.disruption.severity !== "none" && (
+        <div
+          data-testid="banner-shift-mode-session"
+          className="mx-3 mt-2 px-3 py-2 rounded text-[12px] leading-snug"
+          style={{
+            background: shiftStatus.disruption.severity === "severe" ? "rgba(239,68,68,.12)" : "rgba(245,158,11,.12)",
+            border: `1px solid ${shiftStatus.disruption.severity === "severe" ? "rgba(239,68,68,.45)" : "rgba(245,158,11,.45)"}`,
+            color: shiftStatus.disruption.severity === "severe" ? "#ef4444" : "#f59e0b",
+          }}
+        >
+          <span style={{ fontWeight: 800, textTransform: "uppercase", letterSpacing: 1.2, marginRight: 6 }}>
+            Shift mode · {shiftStatus.disruption.severity}
+          </span>
+          {shiftStatus.disruption.reasons.join(" ") || "Training adapted around your shift window."}
+        </div>
+      )}
 
       {currentPE && currentExercise && (
         // Bottom protection (clearing the floating chat pill) is handled by the

@@ -406,6 +406,10 @@ function ShiftStatusCard() {
     },
   });
   if (!q.data) return null;
+  // Hide for non-shift athletes: no saved schedule, no active shift, no
+  // current disruption signals — keeps the dashboard quiet for users this
+  // modulator doesn't apply to.
+  if (!q.data.defaultShiftSchedule && !onShift && sev === "none") return null;
   return (
     <div
       data-testid="card-shift-status"
