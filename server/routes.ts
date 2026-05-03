@@ -17859,27 +17859,24 @@ async function registerWearableAndBillingRoutes(
           outcome: plan.outcome,
           modificationsApplied: plan,
         });
-        // Rehab handoff (T8): when the engine routes to rest or
-        // see_professional, log a marker so coach surfaces and any
-        // future rehab-program-service trigger can pick it up. Kept
-        // best-effort — never blocks the athlete's outcome screen.
+        // Rehab handoff (T8). For rest / see_professional outcomes the
+        // engine triggers the rehab-program-service intake gate so the
+        // athlete is routed into the clinical/regression flow. Best-effort:
+        // never blocks the athlete's outcome screen if the handoff fails.
         if (shouldHandoffToRehab(plan)) {
           try {
-            await storage.createClientNotification({
+            const { notifyRehabHandoffFromPain } = await import("./rehab-program-service");
+            await notifyRehabHandoffFromPain({
               userId,
-              type: "pain_handoff",
-              message: plan.outcome === "see_professional"
-                ? "We recommend seeing a clinician for the area you reported."
-                : (plan.reasoning[0] ?? "Recovery week prescribed."),
-              link: `/pain-report?id=${row.id}`,
-              payload: {
-                painReportId: row.id,
-                outcome: plan.outcome,
-                redFlags: plan.redFlags,
-              },
+              painReportId: row.id,
+              outcome: plan.outcome,
+              location: parsed.data.location,
+              severity: parsed.data.severity,
+              redFlags: plan.redFlags,
+              reasoning: plan.reasoning,
             });
           } catch (err) {
-            console.warn("[pain-triage] handoff notification failed:", (err as Error).message);
+            console.warn("[pain-triage] handoff failed:", (err as Error).message);
           }
         }
         res.status(201).json(row);
@@ -17903,6 +17900,20 @@ async function registerWearableAndBillingRoutes(
         const userId = getUserId(req);
         const rows = await storage.getActivePainReports(userId);
         res.json(rows);
+      } catch (e: any) {
+        res.status(500).json({ message: e.message });
+      }
+    });
+
+    // Aggregated, ready-to-apply modification plan for today's session and
+    // the next windowDays. Consumed by client/src/pages/workout.tsx so the
+    // athlete sees swap warnings and reduced target loads inline. This is
+    // the actionable read endpoint — `/active` returns raw report rows.
+    app.get("/api/pain-modifications/active", isAuthenticated, async (req, res) => {
+      try {
+        const userId = getUserId(req);
+        const agg = await storage.getActivePainModifications(userId);
+        res.json(agg);
       } catch (e: any) {
         res.status(500).json({ message: e.message });
       }

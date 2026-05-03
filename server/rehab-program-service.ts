@@ -256,3 +256,87 @@ Return the Program JSON only.`;
   parsed.description = parsed.description || `4-week ${review.tier.replace("_", " ")} rehab program — pain-gated.`;
   return parsed;
 }
+
+// ── Task #402 — Pain → rehab handoff ────────────────────────────────────
+// When the pain triage engine routes to rest or see_professional, the
+// athlete needs to enter the rehab intake (PAR-Q+ / ODI / SFMA) before
+// any program is generated. This helper is invoked from the pain-reports
+// POST route. We deliberately do NOT auto-generate a program here:
+// generateRehabProgram() requires a full intake the athlete has not yet
+// filled. Instead we (a) classify a provisional tier from the pain
+// severity using reviewIntake's own band logic, (b) drop a notification
+// linking to the rehab intake flow, and (c) for see_professional, enforce
+// the clinician-clearance gate by setting the cleared = false marker in
+// the notification payload.
+const PAIN_LOCATION_TO_REHAB_REGION: Record<string, RehabRegion> = {
+  neck:               "neck",
+  upper_back:         "back_upper",
+  lower_back:         "back_lower",
+  shoulder_left:      "shoulder_left",
+  shoulder_right:     "shoulder_right",
+  chest:              "other",
+  abdomen:            "other",
+  elbow_left:         "elbow_left",
+  elbow_right:        "elbow_right",
+  wrist_hand_left:    "wrist_left",
+  wrist_hand_right:   "wrist_right",
+  hip_left:           "hip_left",
+  hip_right:          "hip_right",
+  knee_left:          "knee_left",
+  knee_right:         "knee_right",
+  ankle_foot_left:    "ankle_left",
+  ankle_foot_right:   "ankle_right",
+};
+
+export type PainHandoffPayload = {
+  userId: string;
+  painReportId: number;
+  outcome: "rest" | "see_professional" | "train_around" | "reduce_load";
+  location: string;
+  severity: number;
+  redFlags: string[];
+  reasoning: string[];
+};
+
+export async function notifyRehabHandoffFromPain(payload: PainHandoffPayload): Promise<{
+  region: RehabRegion;
+  provisionalTier: RehabIntakeReview["tier"];
+  cleared: boolean;
+}> {
+  // Provisional tier — uses the same severity bands reviewIntake uses for
+  // its `maxPain` cut-overs so the rehab intake form lands the athlete in
+  // the correct starting tier even before they fill ODI/SFMA.
+  let tier: RehabIntakeReview["tier"];
+  if (payload.severity >= 7) tier = "isometric_only";
+  else if (payload.severity >= 5) tier = "regression";
+  else if (payload.severity <= 2) tier = "loaded";
+  else tier = "moderate";
+
+  const region = PAIN_LOCATION_TO_REHAB_REGION[payload.location] ?? "other";
+  const cleared = payload.outcome !== "see_professional" && payload.redFlags.length === 0;
+
+  // Drop a notification that deeplinks to the rehab intake form. We import
+  // storage lazily to avoid a circular import (storage → schema → rehab).
+  const { storage } = await import("./storage");
+  await storage.createClientNotification({
+    userId: payload.userId,
+    type: "pain_rehab_handoff",
+    message: payload.outcome === "see_professional"
+      ? "We've paused loaded work and recommend seeing a clinician before the rehab plan generates."
+      : (payload.reasoning[0] ?? "We've prescribed a recovery week — open the rehab intake to confirm."),
+    link: `/rehab/intake?fromPainReport=${payload.painReportId}&region=${region}&tier=${tier}`,
+    payload: {
+      painReportId: payload.painReportId,
+      outcome: payload.outcome,
+      provisionalTier: tier,
+      region,
+      cleared,
+      redFlags: payload.redFlags,
+    },
+  });
+
+  console.log(`[rehab-handoff] user=${payload.userId} report=${payload.painReportId} ` +
+    `outcome=${payload.outcome} region=${region} tier=${tier} cleared=${cleared}`);
+
+  return { region, provisionalTier: tier, cleared };
+}

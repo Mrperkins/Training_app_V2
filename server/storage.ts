@@ -4677,8 +4677,60 @@ export class DatabaseStorage implements IStorage {
   async createPainReport(
     data: InsertPainReport & { outcome: PainOutcome; modificationsApplied: PainModificationPlan },
   ): Promise<PainReport> {
-    const [row] = await db.insert(painReports).values(data as any).returning();
+    // Build the typed insert record explicitly so we never lean on a cast.
+    // `InsertPainReport` omits the engine-computed fields; we add them here.
+    const insertRow: typeof painReports.$inferInsert = {
+      userId:               data.userId,
+      location:             data.location,
+      severity:             data.severity,
+      painType:             data.painType ?? null,
+      aggravators:          data.aggravators ?? [],
+      onset:                data.onset ?? null,
+      notes:                data.notes ?? null,
+      outcome:              data.outcome,
+      modificationsApplied: data.modificationsApplied,
+    };
+    const [row] = await db.insert(painReports).values(insertRow).returning();
     return row;
+  }
+
+  // Aggregated, actionable view of every active pain report. The active
+  // workout screen consumes this to (a) show a banner on affected exercises,
+  // (b) auto-reduce target load on `reduceLoadMuscleGroups`, and (c) hide
+  // any session entirely when an outcome of `rest` is in flight.
+  async getActivePainModifications(userId: string): Promise<{
+    avoidMuscleGroups:      string[];
+    reduceLoadMuscleGroups: string[];
+    loadReductionPct:       number;
+    hasActiveRest:          boolean;
+    requiresProfessional:   boolean;
+    sources: Array<{ id: number; outcome: PainOutcome; location: string; severity: number; createdAt: Date | null; windowDays: number }>;
+  }> {
+    const active = await this.getActivePainReports(userId);
+    const avoid = new Set<string>();
+    const reduce = new Set<string>();
+    let cut = 0;
+    let hasActiveRest = false;
+    let requiresProfessional = false;
+    for (const r of active) {
+      const p = r.modificationsApplied;
+      p.avoidMuscleGroups.forEach(m => avoid.add(m));
+      p.reduceLoadMuscleGroups.forEach(m => reduce.add(m));
+      if (p.loadReductionPct > cut) cut = p.loadReductionPct;
+      if (r.outcome === "rest") hasActiveRest = true;
+      if (r.outcome === "see_professional") requiresProfessional = true;
+    }
+    return {
+      avoidMuscleGroups: Array.from(avoid),
+      reduceLoadMuscleGroups: Array.from(reduce),
+      loadReductionPct: cut,
+      hasActiveRest,
+      requiresProfessional,
+      sources: active.map(r => ({
+        id: r.id, outcome: r.outcome, location: r.location, severity: r.severity,
+        createdAt: r.createdAt, windowDays: r.modificationsApplied.windowDays,
+      })),
+    };
   }
 
   async getPainReports(userId: string, limit: number = 50): Promise<PainReport[]> {

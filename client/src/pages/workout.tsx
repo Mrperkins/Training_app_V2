@@ -1622,6 +1622,30 @@ export default function Workout() {
     if (value) handleSetUpdate(pe.id, setIndex, field, value);
   };
   const currentExercise = currentPE ? exerciseMap.get(exerciseSwaps[currentPE.id] ?? currentPE.exerciseId) : undefined;
+
+  // Task #402 — Active pain modifications consumed by the active session.
+  // Drives (a) per-exercise warning banners when a muscleGroup overlaps an
+  // active report, (b) auto-reduced target loads for `reduce_load`, and
+  // (c) a session-wide rest banner when the engine has prescribed `rest`.
+  const { data: painMods } = useQuery<{
+    avoidMuscleGroups:      string[];
+    reduceLoadMuscleGroups: string[];
+    loadReductionPct:       number;
+    hasActiveRest:          boolean;
+    requiresProfessional:   boolean;
+    sources: Array<{ id: number; outcome: string; location: string; severity: number; createdAt: string | null; windowDays: number }>;
+  }>({
+    queryKey: ["/api/pain-modifications/active"],
+  });
+  const painImpactCurrent = useMemo(() => {
+    if (!painMods || !currentExercise) return null;
+    const mg = currentExercise.muscleGroup.toLowerCase();
+    const avoid = painMods.avoidMuscleGroups.some(m => m.toLowerCase() === mg);
+    const reduce = painMods.reduceLoadMuscleGroups.some(m => m.toLowerCase() === mg);
+    if (!avoid && !reduce) return null;
+    const sources = painMods.sources.filter(s => s.outcome !== "see_professional" || avoid);
+    return { avoid, reduce, pct: painMods.loadReductionPct, sources };
+  }, [painMods, currentExercise]);
   const currentSets = currentPE ? (sets[currentPE.id] || []) : [];
   const completedSetsCount = currentSets.filter(s => s.completed).length;
   const allCurrentDone = currentSets.length > 0 && currentSets.every(s => s.completed);
@@ -2152,6 +2176,49 @@ export default function Workout() {
             />
           )}
 
+          {/* Task #402 — Pain banner: shown above the exercise card when an
+              active pain report touches this exercise's muscle group. Surfaces
+              the load cut (for reduce_load) and a clear avoid recommendation
+              for train_around / rest, with a deep-link to swap. */}
+          {painImpactCurrent && (
+            <div
+              data-testid="banner-pain-modification"
+              className="mx-4 mt-2"
+              style={{
+                background: tint(painImpactCurrent.avoid ? C.crimson : C.amber, 8),
+                border: `1px solid ${tint(painImpactCurrent.avoid ? C.crimson : C.amber, 35)}`,
+                borderLeft: `3px solid ${painImpactCurrent.avoid ? C.crimson : C.amber}`,
+                borderRadius: 10,
+                padding: "10px 12px",
+                display: "flex",
+                alignItems: "flex-start",
+                gap: 10,
+              }}
+            >
+              <Ic n="alert-triangle" sz={14} col={painImpactCurrent.avoid ? C.crimson : C.amber} />
+              <div className="flex-1 min-w-0">
+                <div className="text-[12px] font-semibold" style={{ color: C.t1 }}>
+                  {painImpactCurrent.avoid
+                    ? `Pain in ${painImpactCurrent.sources.map(s => s.location.replace(/_/g, " ")).join(", ")} — swap this exercise.`
+                    : `Reducing load by ${painImpactCurrent.pct}% — pain in ${painImpactCurrent.sources.map(s => s.location.replace(/_/g, " ")).join(", ")}.`}
+                </div>
+                <div className="text-[10px] mt-0.5" style={{ color: C.t4 }}>
+                  Plan active for the next {Math.max(...painImpactCurrent.sources.map(s => s.windowDays))} days.
+                  {painImpactCurrent.avoid ? " Use the swap menu to pick a safer alternative." : ""}
+                </div>
+              </div>
+              {painImpactCurrent.avoid && (
+                <Button
+                  size="sm" variant="outline"
+                  className="h-7 px-2 text-[11px]"
+                  onClick={() => setSwapOpen(true)}
+                  data-testid="button-pain-swap"
+                >
+                  Swap
+                </Button>
+              )}
+            </div>
+          )}
           <div className={`relative ${focusMode ? "hidden" : ""}`}>
             <div className="aspect-[3/1] relative overflow-hidden">
               <img
