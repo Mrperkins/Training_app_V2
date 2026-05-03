@@ -645,6 +645,16 @@ export interface SwapCandidate {
   muscleGroup: string;
   equipment: string;
   alternatives?: string[] | null;
+  // Task #413 — Biomechanical metadata. All optional so legacy callers and
+  // un-backfilled rows keep working through the muscleGroup fallback.
+  primaryMover?: string | null;
+  secondaryMovers?: string[] | null;
+  plane?: string | null;                    // sagittal | frontal | transverse | multi
+  forceCurve?: string | null;               // ascending | descending | bell | linear
+  jointActions?: string[] | null;
+  unilateral?: boolean | null;
+  requiredEquipment?: string[] | null;
+  contraindicatedFor?: string[] | null;     // PathwayKey[] — null = unreviewed
 }
 
 export interface ScoredSwap {
@@ -652,6 +662,15 @@ export interface ScoredSwap {
   name: string;
   stimulusMatchScore: number;
   reasons: string[];
+  /** Task #413 — recommended load in lb when the candidate's resistance
+   * profile differs from the target. Caller passes the athlete's target
+   * 1RM; the engine returns an equivalent working load. Null when no
+   * 1RM data is available. */
+  recommendedLoadLb?: number | null;
+  /** True when the candidate's required equipment is satisfied by the
+   * provided availableEquipment list. False candidates are excluded
+   * entirely from the equipment-aware variant. */
+  equipmentAvailable?: boolean;
 }
 
 const RESISTANCE_PROFILES: Record<string, string> = {
@@ -721,6 +740,320 @@ export function scoreExerciseSwaps(
     })
     .filter(s => s.stimulusMatchScore > 0)
     .sort((a, b) => b.stimulusMatchScore - a.stimulusMatchScore);
+}
+
+// ── Task #413 — Equipment-aware biomechanical swap engine ────────────────────
+
+/** Lowercase + collapse whitespace/punctuation. */
+function normToken(s: string | null | undefined): string {
+  if (!s) return "";
+  return s.toLowerCase().trim().replace(/[\s\-_/]+/g, "_");
+}
+
+/** Resistance-profile load equivalence factors relative to a barbell.
+ *  Used to estimate the working load on a different implement when the
+ *  candidate's resistance profile differs from the target. Coarse but
+ *  good enough for a "start here" suggestion the athlete refines on the
+ *  fly. Sourced from common training literature heuristics:
+ *    – Dumbbell ≈ 80% of equivalent barbell load (per side aggregation)
+ *    – Cable / machine ≈ 90% (pulley friction, fixed plane)
+ *    – Band / bodyweight ≈ 65% (variable resistance, hard to load) */
+const LOAD_EQUIV_FACTORS: Record<string, number> = {
+  free_weight: 1.0,
+  cable: 0.9,
+  machine: 0.9,
+  band: 0.65,
+  bodyweight: 0.65,
+  other: 0.85,
+};
+
+export interface EquipmentSwapInput {
+  target: SwapCandidate;
+  candidates: SwapCandidate[];
+  /** Canonical equipment tokens currently available to the athlete.
+   *  Empty/undefined disables the equipment filter (rec mode only). */
+  availableEquipment?: string[];
+  /** PathwayKey of the athlete's active pathway, if any. Candidates
+   *  contraindicated for this pathway are filtered out. */
+  pathway?: string | null;
+  /** Athlete's current estimated 1RM for the target (lb). When provided
+   *  the engine attaches a `recommendedLoadLb` to each scored candidate
+   *  scaled by resistance-profile equivalence. */
+  targetEstimated1RmLb?: number | null;
+  /** Working % of 1RM the athlete is currently using on the target.
+   *  Defaults to 75% (≈8RM hypertrophy block) when not provided. */
+  workingPercent?: number;
+  /** Cap on returned candidates. Defaults to 8 — UI shows the top recs. */
+  limit?: number;
+  /** Active injury / pain-report location tokens (e.g. ["knee","lower_back"]).
+   *  Candidates whose muscleGroup, primaryMover, or jointActions overlap any
+   *  of these tokens are excluded with `unsafeReason="injury:<location>"`. */
+  injuryLocations?: string[];
+}
+
+/** Mapping from coarse pain-report locations to the biomech tokens we
+ *  store on exercises. Kept intentionally conservative — when in doubt we
+ *  refuse the swap rather than offer a load that could aggravate the
+ *  athlete. The values are matched against muscleGroup, primaryMover and
+ *  jointActions (all normalized via normToken). */
+const INJURY_TO_TOKENS: Record<string, string[]> = {
+  knee: ["knee", "quad", "quads", "quadriceps", "hamstring", "hamstrings", "legs", "knee_flexion", "knee_extension"],
+  hip: ["hip", "glute", "glutes", "hips", "hip_flexion", "hip_extension", "hip_abduction", "hip_adduction"],
+  lower_back: ["lower_back", "back", "spinal_extension", "spinal_flexion", "deadlift", "erector"],
+  upper_back: ["upper_back", "back", "lat", "lats", "rhomboid", "trap", "traps"],
+  neck: ["neck", "cervical"],
+  shoulder: ["shoulder", "shoulders", "delt", "delts", "deltoid", "shoulder_flexion", "shoulder_abduction", "shoulder_press", "overhead_press"],
+  elbow: ["elbow", "elbow_flexion", "elbow_extension", "tricep", "triceps", "bicep", "biceps"],
+  wrist: ["wrist", "forearm", "forearms"],
+  ankle: ["ankle", "calf", "calves", "ankle_dorsiflexion", "ankle_plantarflexion"],
+  foot: ["foot", "ankle", "calf"],
+  chest: ["chest", "pectoral", "pec", "pecs", "horizontal_press"],
+  abdomen: ["core", "abs", "abdomen", "trunk_flexion"],
+};
+
+/**
+ * Equipment-aware swap engine. Scores candidates using:
+ *   • Primary mover match              — 40 pts
+ *   • Plane of motion match            — 20 pts
+ *   • Force curve match                — 20 pts
+ *   • Joint action overlap (Jaccard)   — up to 20 pts
+ * Candidates are filtered first by:
+ *   • Equipment availability (when availableEquipment provided)
+ *   • Pathway contraindications (when pathway provided)
+ * When the pre-filtered set is empty the engine retries WITHOUT the
+ * equipment filter so the UI can still show "closest stimulus" recs
+ * even in a sparse home-gym scenario; those rows have
+ * equipmentAvailable=false so the UI can flag them.
+ *
+ * recommendedLoadLb is computed when targetEstimated1RmLb is provided:
+ *   targetWorkingLoad = targetE1RM × workingPercent
+ *   candidateLoad     = targetWorkingLoad × (candidateFactor / targetFactor)
+ *   …rounded to the nearest 5 lb.
+ */
+export function scoreEquipmentAwareSwaps(input: EquipmentSwapInput): ScoredSwap[] {
+  const {
+    target, candidates,
+    availableEquipment, pathway,
+    targetEstimated1RmLb, workingPercent = 0.75,
+    limit = 8,
+    injuryLocations = [],
+  } = input;
+
+  // Build the unsafe-token set from active injury locations. Each pain
+  // report contributes a handful of biomech tokens via INJURY_TO_TOKENS;
+  // unmapped locations fall back to the literal location string so a
+  // future location enum addition still triggers a conservative filter.
+  const injurySet = new Set<string>();
+  injuryLocations.forEach(loc => {
+    const norm = normToken(loc);
+    if (!norm) return;
+    const mapped = INJURY_TO_TOKENS[norm] ?? [norm];
+    mapped.forEach(t => injurySet.add(normToken(t)));
+  });
+
+  // `undefined` = no filter (recommendation-only mode). An empty array
+  // is a *valid* constrained environment (bodyweight-only) — saving
+  // "Hotel room" with no equipment selected should yield bodyweight
+  // alternatives, NOT every loaded variant in the catalog.
+  const equipmentSet = availableEquipment !== undefined
+    ? new Set(availableEquipment.map(normToken))
+    : null;
+
+  // Token sets for the target.
+  const targetMover = normToken(target.primaryMover) || normToken(target.muscleGroup);
+  const targetPlane = normToken(target.plane);
+  const targetCurve = normToken(target.forceCurve);
+  const targetActions = new Set((target.jointActions ?? []).map(normToken));
+  const targetMuscle = normToken(target.muscleGroup);
+  const targetProfile = resistanceProfile(target.equipment);
+  const targetFactor = LOAD_EQUIV_FACTORS[targetProfile] ?? 1;
+  const baseWorkingLoad = targetEstimated1RmLb && targetEstimated1RmLb > 0
+    ? targetEstimated1RmLb * workingPercent
+    : null;
+
+  /** Decide whether the candidate's required equipment is satisfied. */
+  const equipmentSatisfied = (c: SwapCandidate): boolean => {
+    if (!equipmentSet) return true;
+    const need = (c.requiredEquipment && c.requiredEquipment.length > 0)
+      ? c.requiredEquipment.map(normToken)
+      : [normToken(c.equipment)];
+    // Bodyweight is always available.
+    return need.every(tok => tok === "bodyweight" || equipmentSet.has(tok));
+  };
+
+  /** Pathway contraindication filter. Reviewed-and-safe ([]) and unreviewed (null)
+   *  candidates pass through; only an explicit list including the active
+   *  pathway is filtered out. */
+  const pathwaySafe = (c: SwapCandidate): boolean => {
+    if (!pathway) return true;
+    if (!c.contraindicatedFor || c.contraindicatedFor.length === 0) return true;
+    return !c.contraindicatedFor.includes(pathway);
+  };
+
+  /** Active-injury filter. A candidate is unsafe when any of its
+   *  muscleGroup / primaryMover / jointAction tokens intersect the
+   *  injurySet derived from open pain reports. Returns the matched
+   *  injury token (for the refusal explanation) or null when safe. */
+  const injuryConflict = (c: SwapCandidate): string | null => {
+    if (injurySet.size === 0) return null;
+    const tokens: string[] = [];
+    if (c.muscleGroup) tokens.push(normToken(c.muscleGroup));
+    if (c.primaryMover) tokens.push(normToken(c.primaryMover));
+    (c.jointActions ?? []).forEach(a => tokens.push(normToken(a)));
+    for (const t of tokens) {
+      if (t && injurySet.has(t)) return t;
+    }
+    return null;
+  };
+
+  const scoreOne = (c: SwapCandidate, equipmentAvailable: boolean): ScoredSwap | null => {
+    if (c.exerciseId === target.exerciseId) return null;
+    let score = 0;
+    const reasons: string[] = [];
+
+    const cMover = normToken(c.primaryMover) || normToken(c.muscleGroup);
+    const moverMatch = cMover && targetMover && cMover === targetMover;
+    if (moverMatch) {
+      score += 40;
+      reasons.push("Same primary mover");
+    } else if (normToken(c.muscleGroup) === targetMuscle) {
+      // Fallback when biomech metadata is missing on either side.
+      score += 25;
+      reasons.push("Same muscle group");
+    } else {
+      // Different muscle group entirely — hard reject.
+      return null;
+    }
+
+    // Hard biomech filters: when BOTH sides have plane / force curve
+    // metadata populated, a mismatch is a reject — preserving the
+    // primary mover + plane + force curve invariant required by the
+    // task spec. Missing metadata on either side falls through to the
+    // soft-score path so legacy exercises aren't dropped silently.
+    const cPlane = normToken(c.plane);
+    if (targetPlane && cPlane && cPlane !== targetPlane) {
+      return null;
+    }
+    if (targetPlane && cPlane === targetPlane) {
+      score += 20;
+      reasons.push(`Same plane (${targetPlane})`);
+    }
+
+    const cCurve = normToken(c.forceCurve);
+    if (targetCurve && cCurve && cCurve !== targetCurve) {
+      return null;
+    }
+    if (targetCurve && cCurve === targetCurve) {
+      score += 20;
+      reasons.push(`Same force curve (${targetCurve})`);
+    }
+
+    if (targetActions.size > 0) {
+      const cActions = new Set((c.jointActions ?? []).map(normToken));
+      if (cActions.size > 0) {
+        let overlap = 0;
+        targetActions.forEach(a => { if (cActions.has(a)) overlap += 1; });
+        const union = new Set<string>([...Array.from(targetActions), ...Array.from(cActions)]);
+        const jaccard = overlap / union.size;
+        const j = Math.round(jaccard * 20);
+        if (j > 0) {
+          score += j;
+          reasons.push(`Joint actions overlap ${Math.round(jaccard * 100)}%`);
+        }
+      }
+    }
+
+    if (!equipmentAvailable) {
+      reasons.push("Equipment not in your environment");
+    }
+
+    let recommendedLoadLb: number | null = null;
+    if (baseWorkingLoad != null) {
+      const cFactor = LOAD_EQUIV_FACTORS[resistanceProfile(c.equipment)] ?? 1;
+      const raw = baseWorkingLoad * (cFactor / targetFactor);
+      // Round to nearest 5 lb; clamp to >= 0.
+      recommendedLoadLb = Math.max(0, Math.round(raw / 5) * 5);
+    }
+
+    return {
+      exerciseId: c.exerciseId,
+      name: c.name,
+      stimulusMatchScore: score,
+      reasons,
+      recommendedLoadLb,
+      equipmentAvailable,
+    };
+  };
+
+  // Apply the pathway + injury safety filters in order. Injury filtering
+  // is the hard refusal — pain reports always win over biomech score.
+  const pathwayFiltered = candidates.filter(pathwaySafe);
+  const injuryFlagged: Array<{ exerciseId: number; name: string; injury: string }> = [];
+  const safeFiltered = pathwayFiltered.filter(c => {
+    const conflict = injuryConflict(c);
+    if (conflict && c.exerciseId !== target.exerciseId) {
+      injuryFlagged.push({ exerciseId: c.exerciseId, name: c.name, injury: conflict });
+      return false;
+    }
+    return true;
+  });
+
+  // Pass 1 — equipment-satisfied candidates.
+  let scored: ScoredSwap[] = safeFiltered
+    .filter(equipmentSatisfied)
+    .map(c => scoreOne(c, true))
+    .filter((s): s is ScoredSwap => s !== null && s.stimulusMatchScore > 0);
+
+  // Pass 2 — fall back to candidates the athlete can't perform with the
+  // current environment so the UI can offer "closest stimulus, equipment
+  // missing" recs to the coach / athlete.
+  if (scored.length === 0 && equipmentSet) {
+    scored = safeFiltered
+      .filter(c => !equipmentSatisfied(c))
+      .map(c => scoreOne(c, false))
+      .filter((s): s is ScoredSwap => s !== null && s.stimulusMatchScore > 0);
+  }
+
+  return scored
+    .sort((a, b) => b.stimulusMatchScore - a.stimulusMatchScore)
+    .slice(0, limit);
+}
+
+/** Variant returning both the safe scored list and the structured
+ *  refusal explanations for the UI / coach surfaces. The recommendations
+ *  endpoint uses this so the client can render "N candidates hidden due
+ *  to active injury at <location>" instead of silently dropping them. */
+export function scoreEquipmentAwareSwapsDetailed(input: EquipmentSwapInput): {
+  recommendations: ScoredSwap[];
+  refusedForInjury: Array<{ exerciseId: number; name: string; injury: string }>;
+  injuryLocations: string[];
+} {
+  const refusedForInjury: Array<{ exerciseId: number; name: string; injury: string }> = [];
+  // Wrap the engine: re-run the injury filter so we can capture refusals.
+  const injurySet = new Set<string>();
+  (input.injuryLocations ?? []).forEach(loc => {
+    const norm = normToken(loc);
+    if (!norm) return;
+    const mapped = INJURY_TO_TOKENS[norm] ?? [norm];
+    mapped.forEach(t => injurySet.add(normToken(t)));
+  });
+  if (injurySet.size > 0) {
+    input.candidates.forEach(c => {
+      if (c.exerciseId === input.target.exerciseId) return;
+      const tokens: string[] = [];
+      if (c.muscleGroup) tokens.push(normToken(c.muscleGroup));
+      if (c.primaryMover) tokens.push(normToken(c.primaryMover));
+      (c.jointActions ?? []).forEach(a => tokens.push(normToken(a)));
+      for (const t of tokens) {
+        if (t && injurySet.has(t)) {
+          refusedForInjury.push({ exerciseId: c.exerciseId, name: c.name, injury: t });
+          break;
+        }
+      }
+    });
+  }
+  const recommendations = scoreEquipmentAwareSwaps(input);
+  return { recommendations, refusedForInjury, injuryLocations: input.injuryLocations ?? [] };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

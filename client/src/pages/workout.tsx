@@ -106,6 +106,345 @@ function ConfettiEffect() {
   return <div className="sr-only" aria-hidden="true" data-testid="confetti-effect" />;
 }
 
+// Task #413 — Equipment-aware swap dialog. Wraps the legacy
+// ExerciseSwapDialog with an environment picker (saved
+// equipmentEnvironments + ad-hoc equipment chips) and a server-scored
+// recommendation list. The athlete can either accept a server rec
+// (which carries a load-equivalent suggestion) or fall back to the
+// classic "browse all alternatives" view by clearing the environment.
+const EQUIPMENT_TOKENS: { token: string; label: string }[] = [
+  { token: "barbell", label: "Barbell" },
+  { token: "rack", label: "Squat rack" },
+  { token: "dumbbells", label: "Dumbbells" },
+  { token: "kettlebell", label: "Kettlebell" },
+  { token: "cable_machine", label: "Cable machine" },
+  { token: "machine", label: "Plate-loaded machine" },
+  { token: "smith_machine", label: "Smith machine" },
+  { token: "bands", label: "Resistance bands" },
+  { token: "trx", label: "Suspension trainer" },
+];
+
+interface SwapRecommendation {
+  exerciseId: number;
+  name: string;
+  stimulusMatchScore: number;
+  reasons: string[];
+  recommendedLoadLb?: number | null;
+  equipmentAvailable?: boolean;
+}
+
+interface SwapRecommendationsResponse {
+  target: { id: number; name: string; equipment: string };
+  availableEquipment: string[] | null;
+  targetEstimated1RmLb: number | null;
+  recommendations: SwapRecommendation[];
+  refusedForInjury: Array<{ exerciseId: number; name: string; injury: string }>;
+  injuryLocations: string[];
+}
+
+// Format an lb value in the athlete's preferred unit. Sets state always
+// stores weight in lb (display layers convert at render-time), so this
+// is purely a presentation helper for recs + the toast.
+function formatLoadInUnit(loadLb: number, unit: "lb" | "kg"): string {
+  if (unit === "kg") return `${(loadLb / 2.20462262185).toFixed(1)} kg`;
+  return `${loadLb} lb`;
+}
+
+function EquipmentSwapDialog({
+  currentExercise,
+  exercises,
+  onSwap,
+  isSwapped,
+  onReset,
+  open: controlledOpen,
+  onOpenChange: controlledOnOpenChange,
+}: {
+  currentExercise: Exercise;
+  exercises: Exercise[];
+  onSwap: (newExerciseId: number, reason: string, equipmentContext: {
+    environmentName: string | null;
+    equipment: string[];
+    loadAdjustmentLb: number | null;
+    reasonCode: "equipment_unavailable" | "injury" | "preference" | "coach_swap";
+  }) => void;
+  isSwapped?: boolean;
+  onReset?: () => void;
+  open?: boolean;
+  onOpenChange?: (v: boolean) => void;
+}) {
+  const [internalOpen, setInternalOpen] = useState(false);
+  const isControlled = controlledOpen !== undefined;
+  const open = isControlled ? controlledOpen : internalOpen;
+  const setOpen = (v: boolean) => {
+    if (isControlled) controlledOnOpenChange?.(v);
+    else setInternalOpen(v);
+  };
+  const { weightUnit } = useUnits();
+
+  // Pull saved environments off the athlete's profile so the picker can
+  // offer "Home gym", "Hotel", etc. without an extra fetch on each open.
+  const { data: profile } = useQuery<UserProfile>({ queryKey: ["/api/profile"] });
+  const savedEnvironments = (profile?.equipmentEnvironments ?? []) as Array<{ id: string; name: string; equipment: string[] }>;
+
+  const [envId, setEnvId] = useState<string>("");          // "" = ad-hoc / unfiltered
+  const [adHocEquipment, setAdHocEquipment] = useState<string[]>([]);
+
+  // Effective equipment list driving the recommendations query.
+  const effectiveEquipment = useMemo(() => {
+    if (envId === "__none__") return null;                  // explicit "no filter"
+    if (envId) return savedEnvironments.find(e => e.id === envId)?.equipment ?? [];
+    return adHocEquipment.length > 0 ? adHocEquipment : null;
+  }, [envId, adHocEquipment, savedEnvironments]);
+
+  // Distinct sentinels in the query key so React Query refetches when
+  // switching between "no filter" (null) and "bodyweight-only" ([]) — a
+  // shared "" key would alias both states and serve stale data.
+  const equipmentKey = effectiveEquipment === null ? "__any__" : effectiveEquipment.length === 0 ? "__bodyweight__" : effectiveEquipment.join(",");
+  const recsQuery = useQuery<SwapRecommendationsResponse>({
+    queryKey: ["/api/exercise-swaps/recommendations", currentExercise.id, equipmentKey],
+    queryFn: async () => {
+      const params = new URLSearchParams({ exerciseId: String(currentExercise.id) });
+      // Always send the `equipment` param when the athlete picked any
+      // environment (including the empty / bodyweight-only case). Only
+      // an unset param disables the server-side filter.
+      if (effectiveEquipment !== null) params.set("equipment", effectiveEquipment.join(","));
+      const r = await fetch(`/api/exercise-swaps/recommendations?${params.toString()}`, { credentials: "include" });
+      if (!r.ok) throw new Error("Failed to load swap recommendations");
+      return r.json();
+    },
+    enabled: open,
+  });
+
+  const toggleAdHoc = (token: string) => {
+    setAdHocEquipment(prev => prev.includes(token)
+      ? prev.filter(t => t !== token)
+      : [...prev, token]);
+  };
+
+  const buildContext = (rec?: SwapRecommendation): {
+    environmentName: string | null;
+    equipment: string[];
+    loadAdjustmentLb: number | null;
+    reasonCode: "equipment_unavailable" | "injury" | "preference" | "coach_swap";
+  } => {
+    const envName = envId && envId !== "__none__"
+      ? savedEnvironments.find(e => e.id === envId)?.name ?? null
+      : null;
+    return {
+      environmentName: envName,
+      equipment: effectiveEquipment ?? [],
+      loadAdjustmentLb: rec?.recommendedLoadLb ?? null,
+      reasonCode: effectiveEquipment !== null ? "equipment_unavailable" : "preference",
+    };
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <div className="flex gap-1">
+        <DialogTrigger asChild>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 text-xs gap-1.5"
+            style={isSwapped ? { borderColor: tint(C.sapphire, 50), color: C.sapphire } : undefined}
+            data-testid="button-swap-exercise"
+          >
+            <Ic n="refresh" sz={14} />
+            {isSwapped ? "Swapped" : "Equipment swap"}
+          </Button>
+        </DialogTrigger>
+        {isSwapped && onReset && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-8 text-xs gap-1 text-muted-foreground hover:text-foreground"
+            onClick={onReset}
+            data-testid="button-reset-swap"
+          >
+            <Ic n="refresh" sz={12} />
+            Reset
+          </Button>
+        )}
+      </div>
+      <DialogContent className="max-h-[85vh] overflow-y-auto max-w-2xl" data-testid="dialog-equipment-swap">
+        <DialogHeader>
+          <DialogTitle>Equipment swap</DialogTitle>
+        </DialogHeader>
+        <p className="text-sm text-muted-foreground">
+          Replace <span className="font-medium text-foreground">{currentExercise.name}</span> with the closest stimulus you can perform with what's on hand.
+        </p>
+
+        <div className="mt-3 space-y-3">
+          <div>
+            <Label className="text-xs uppercase tracking-wider text-muted-foreground">Equipment environment</Label>
+            <select
+              value={envId}
+              onChange={(e) => { setEnvId(e.target.value); if (e.target.value) setAdHocEquipment([]); }}
+              className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
+              data-testid="select-equipment-environment"
+            >
+              <option value="">Ad-hoc (pick chips below)</option>
+              <option value="__none__">No filter (any equipment)</option>
+              {savedEnvironments.map(env => (
+                <option key={env.id} value={env.id}>{env.name} ({env.equipment.length} items)</option>
+              ))}
+            </select>
+          </div>
+
+          {!envId && (
+            <div>
+              <Label className="text-xs uppercase tracking-wider text-muted-foreground">Ad-hoc equipment</Label>
+              <div className="mt-1 flex flex-wrap gap-1.5">
+                {EQUIPMENT_TOKENS.map(t => {
+                  const active = adHocEquipment.includes(t.token);
+                  return (
+                    <button
+                      key={t.token}
+                      type="button"
+                      onClick={() => toggleAdHoc(t.token)}
+                      className={`px-2.5 py-1 rounded-full text-xs border transition-colors ${active ? "border-emerald-500 bg-emerald-500/10 text-emerald-300" : "border-border text-muted-foreground hover:border-foreground/40"}`}
+                      data-testid={`chip-equipment-${t.token}`}
+                    >
+                      {t.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="mt-4">
+          <Label className="text-xs uppercase tracking-wider text-muted-foreground">Recommended swaps</Label>
+          {recsQuery.isLoading && (
+            <p className="text-sm text-muted-foreground italic mt-2" data-testid="text-recs-loading">Scoring alternatives…</p>
+          )}
+          {recsQuery.data && recsQuery.data.injuryLocations.length > 0 && (
+            <div
+              className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-2.5"
+              data-testid="alert-injury-refusal"
+            >
+              <p className="text-xs font-medium text-amber-300">
+                Active pain report{recsQuery.data.injuryLocations.length === 1 ? "" : "s"}: {recsQuery.data.injuryLocations.join(", ")}
+              </p>
+              {recsQuery.data.refusedForInjury.length > 0 && (
+                <p className="text-[11px] text-muted-foreground mt-1" data-testid="text-injury-refused-count">
+                  {recsQuery.data.refusedForInjury.length} candidate{recsQuery.data.refusedForInjury.length === 1 ? "" : "s"} hidden — would load the injured area.
+                </p>
+              )}
+            </div>
+          )}
+          {recsQuery.data && recsQuery.data.recommendations.length === 0 && (
+            <p className="text-sm text-muted-foreground italic mt-2" data-testid="text-no-safe-recs">
+              {recsQuery.data.refusedForInjury.length > 0
+                ? "No safe alternatives found — every close match would load your injured area. Resolve the pain report or pick a different exercise."
+                : "No close matches found. Try broadening your equipment or clearing the filter."}
+            </p>
+          )}
+          {recsQuery.data && (
+            <div className="mt-2 space-y-2" data-testid="list-recommendations">
+              {recsQuery.data.recommendations.map(rec => {
+                const missing = rec.equipmentAvailable === false;
+                return (
+                  <div
+                    key={rec.exerciseId}
+                    className={`rounded-md border p-3 ${missing ? "border-amber-500/40 bg-amber-500/5" : "border-emerald-500/30 bg-emerald-500/5"}`}
+                    data-testid={`row-rec-${rec.exerciseId}`}
+                  >
+                    <div className="flex items-start justify-between gap-2 flex-wrap">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium" data-testid={`text-rec-name-${rec.exerciseId}`}>{rec.name}</p>
+                        <p className="text-[11px] text-muted-foreground mt-0.5">
+                          Match score {rec.stimulusMatchScore}
+                          {typeof rec.recommendedLoadLb === "number" && rec.recommendedLoadLb > 0 && (
+                            <> · Suggested load <span className="font-semibold tabular-nums" data-testid={`text-rec-load-${rec.exerciseId}`}>{formatLoadInUnit(rec.recommendedLoadLb, weightUnit)}</span></>
+                          )}
+                        </p>
+                        {rec.reasons.length > 0 && (
+                          <p className="text-[10px] text-muted-foreground/80 mt-1">{rec.reasons.join(" · ")}</p>
+                        )}
+                      </div>
+                      <Button
+                        size="sm"
+                        variant={missing ? "outline" : "default"}
+                        onClick={() => {
+                          onSwap(rec.exerciseId, missing ? "Closest stimulus (equipment missing)" : "Equipment-aware swap", buildContext(rec));
+                          setOpen(false);
+                        }}
+                        data-testid={`button-select-rec-${rec.exerciseId}`}
+                      >
+                        Select
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Legacy fallback — full muscle-group browse list. Always
+              accessible via the toggle so the athlete is never trapped
+              by sparse recs (e.g. exotic primary mover or strict
+              equipment env). Mirrors the pre-#413 swap UX. */}
+          <BrowseAllAlternatives
+            currentExercise={currentExercise}
+            exercises={exercises}
+            onSelect={(exId) => {
+              onSwap(exId, "Browsed alternatives", buildContext());
+              setOpen(false);
+            }}
+          />
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function BrowseAllAlternatives({
+  currentExercise, exercises, onSelect,
+}: {
+  currentExercise: Exercise;
+  exercises: Exercise[];
+  onSelect: (exerciseId: number) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const sameGroup = useMemo(
+    () => exercises.filter(e => e.muscleGroup === currentExercise.muscleGroup && e.id !== currentExercise.id),
+    [exercises, currentExercise],
+  );
+  return (
+    <div className="mt-4 border-t border-border pt-3">
+      <button
+        type="button"
+        onClick={() => setExpanded(v => !v)}
+        className="text-xs font-medium text-muted-foreground hover:text-foreground inline-flex items-center gap-1"
+        data-testid="button-toggle-browse-all"
+      >
+        {expanded ? "Hide" : "Browse all"} {currentExercise.muscleGroup.replace(/_/g, " ")} alternatives ({sameGroup.length})
+      </button>
+      {expanded && (
+        <div className="mt-2 space-y-1 max-h-64 overflow-y-auto" data-testid="list-browse-all">
+          {sameGroup.length === 0 && (
+            <p className="text-xs text-muted-foreground italic">No other exercises in this muscle group.</p>
+          )}
+          {sameGroup.map(e => (
+            <button
+              key={e.id}
+              type="button"
+              onClick={() => onSelect(e.id)}
+              className="w-full text-left px-2.5 py-1.5 rounded-md border border-border text-xs hover:border-foreground/40 hover:bg-foreground/5"
+              data-testid={`button-browse-${e.id}`}
+            >
+              <span className="font-medium">{e.name}</span>
+              <span className="text-muted-foreground ml-2 text-[10px]">{e.equipment}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ExerciseSwapDialog({
   currentExercise,
   exercises,
@@ -719,8 +1058,8 @@ export default function Workout() {
   }, [persistedSwaps]);
 
   const swapMutation = useMutation({
-    mutationFn: async ({ programExerciseId, originalExerciseId, replacementExerciseId, reason }: { programExerciseId: number; originalExerciseId: number; replacementExerciseId: number; reason?: string }) => {
-      return apiRequest("POST", `/api/user-programs/${userProgramId}/swaps`, { programExerciseId, originalExerciseId, replacementExerciseId, reason });
+    mutationFn: async ({ programExerciseId, originalExerciseId, replacementExerciseId, reason, equipmentContext }: { programExerciseId: number; originalExerciseId: number; replacementExerciseId: number; reason?: string; equipmentContext?: unknown }) => {
+      return apiRequest("POST", `/api/user-programs/${userProgramId}/swaps`, { programExerciseId, originalExerciseId, replacementExerciseId, reason, equipmentContext });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/user-programs", userProgramId, "swaps"] });
@@ -2322,18 +2661,40 @@ export default function Workout() {
                   <Ic n="activity" sz={16} />
                 </Button>
                 {exercises && currentPE && (
-                  <ExerciseSwapDialog
+                  <EquipmentSwapDialog
                     currentExercise={exerciseMap.get(currentPE.exerciseId) || currentExercise}
                     exercises={exercises}
                     isSwapped={!!exerciseSwaps[currentPE.id]}
                     open={swapOpen}
                     onOpenChange={setSwapOpen}
-                    onSwap={(newExerciseId, reason) => {
+                    onSwap={(newExerciseId, reason, equipmentContext) => {
+                      // Task #413 — when the recommendation carries a
+                      // load-equivalent suggestion, immediately rewrite
+                      // the unfinished sets for this programExercise so
+                      // the athlete trains the swapped lift at the
+                      // correct weight rather than the original
+                      // prescription. Completed sets are left untouched.
+                      const recLoad = equipmentContext.loadAdjustmentLb;
+                      if (typeof recLoad === "number" && recLoad > 0) {
+                        setSets(prev => {
+                          const arr = prev[currentPE.id] ?? [];
+                          if (arr.length === 0) return prev;
+                          return {
+                            ...prev,
+                            [currentPE.id]: arr.map(s => s.completed ? s : { ...s, weight: String(recLoad) }),
+                          };
+                        });
+                        toast({
+                          title: "Working weight updated",
+                          description: `Set to ${formatLoadInUnit(recLoad, weightUnit)} for the swapped lift.`,
+                        });
+                      }
                       swapMutation.mutate({
                         programExerciseId: currentPE.id,
                         originalExerciseId: currentPE.exerciseId,
                         replacementExerciseId: newExerciseId,
                         reason,
+                        equipmentContext,
                       });
                     }}
                     onReset={() => {

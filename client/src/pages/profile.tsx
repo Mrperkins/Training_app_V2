@@ -51,6 +51,8 @@ interface UserProfile {
   postpartumStartDate: string | null;
   // Task #278 — Wedding Prep anchor date (YYYY-MM-DD).
   weddingEventDate: string | null;
+  // Task #413 — Equipment environments (saved travel/home/gym kits).
+  equipmentEnvironments: Array<{ id: string; name: string; equipment: string[] }> | null;
 }
 
 interface MacroResult {
@@ -3079,6 +3081,11 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
 
         return (
           <>
+            {/* Task #413 — Equipment environments. Saved kits the athlete
+                can pick from in the in-session swap dialog (Home gym,
+                Hotel, etc). */}
+            <EquipmentEnvironmentsCard profile={profile} />
+
             <div>
               <VLabel style={{ marginBottom: 10 }}><span data-testid="text-training-tools-label">Training Tools</span></VLabel>
               <div style={{ display: "flex", flexDirection: "column", gap: 1, background: C.seam, border: `1px solid ${C.seam}` }}>
@@ -3096,6 +3103,187 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
         );
       })()}
       </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Task #413 — Equipment environments CRUD ───────────────────────────
+// Stores up to N named "kits" the athlete can flip between in the
+// in-session swap dialog. Persists via PATCH /api/profile (the existing
+// upsert endpoint accepts the new column verbatim through drizzle-zod).
+const EQUIPMENT_TOKEN_OPTIONS: { token: string; label: string }[] = [
+  { token: "barbell", label: "Barbell" },
+  { token: "rack", label: "Squat rack" },
+  { token: "dumbbells", label: "Dumbbells" },
+  { token: "kettlebell", label: "Kettlebell" },
+  { token: "cable_machine", label: "Cable machine" },
+  { token: "machine", label: "Plate-loaded machine" },
+  { token: "smith_machine", label: "Smith machine" },
+  { token: "bands", label: "Resistance bands" },
+  { token: "trx", label: "Suspension trainer" },
+];
+
+function EquipmentEnvironmentsCard({ profile }: { profile: UserProfile | null }) {
+  const { toast } = useToast();
+  const environments = profile?.equipmentEnvironments ?? [];
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draftName, setDraftName] = useState("");
+  const [draftEquipment, setDraftEquipment] = useState<string[]>([]);
+
+  const saveMutation = useMutation({
+    mutationFn: async (next: Array<{ id: string; name: string; equipment: string[] }>) => {
+      return apiRequest("POST", "/api/profile", { equipmentEnvironments: next });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/profile"] });
+      toast({ title: "Equipment environments saved" });
+    },
+    onError: (err: any) => toast({ title: "Save failed", description: err?.message, variant: "destructive" }),
+  });
+
+  const beginNew = () => {
+    setEditingId("new");
+    setDraftName("");
+    setDraftEquipment([]);
+  };
+  const beginEdit = (env: { id: string; name: string; equipment: string[] }) => {
+    setEditingId(env.id);
+    setDraftName(env.name);
+    setDraftEquipment(env.equipment ?? []);
+  };
+  const cancel = () => { setEditingId(null); setDraftName(""); setDraftEquipment([]); };
+
+  const commit = () => {
+    const trimmed = draftName.trim();
+    if (!trimmed) { toast({ title: "Name required", variant: "destructive" }); return; }
+    let next: Array<{ id: string; name: string; equipment: string[] }>;
+    if (editingId === "new") {
+      const id = `env_${Date.now().toString(36)}`;
+      next = [...environments, { id, name: trimmed, equipment: draftEquipment }];
+    } else {
+      next = environments.map(e => e.id === editingId ? { ...e, name: trimmed, equipment: draftEquipment } : e);
+    }
+    saveMutation.mutate(next);
+    cancel();
+  };
+
+  const remove = (id: string) => {
+    if (!confirm("Delete this environment?")) return;
+    saveMutation.mutate(environments.filter(e => e.id !== id));
+  };
+
+  const toggleDraftToken = (token: string) => {
+    setDraftEquipment(prev => prev.includes(token) ? prev.filter(t => t !== token) : [...prev, token]);
+  };
+
+  return (
+    <div data-testid="card-equipment-environments">
+      <VLabel style={{ marginBottom: 10 }}>
+        <span data-testid="text-equipment-environments-label">Equipment Environments</span>
+      </VLabel>
+      <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, padding: 12 }}>
+        <p className="text-xs text-[var(--t4)] mb-3">
+          Save the kits you train with so the in-session swap dialog can recommend equipment-aware alternatives instantly.
+        </p>
+
+        <div className="space-y-2">
+          {environments.length === 0 && editingId === null && (
+            <p className="text-xs text-[var(--t4)] italic" data-testid="text-no-environments">
+              No environments yet. Add "Home gym", "Hotel", etc.
+            </p>
+          )}
+          {environments.map(env => (
+            editingId === env.id ? (
+              <EquipmentEnvironmentEditor
+                key={env.id}
+                draftName={draftName}
+                draftEquipment={draftEquipment}
+                setDraftName={setDraftName}
+                toggleDraftToken={toggleDraftToken}
+                onCommit={commit}
+                onCancel={cancel}
+                isSaving={saveMutation.isPending}
+              />
+            ) : (
+              <div key={env.id} className="flex items-center justify-between gap-2 flex-wrap p-2.5" style={{ border: `1px solid ${C.seam}` }} data-testid={`row-environment-${env.id}`}>
+                <div className="min-w-0">
+                  <p className="text-sm font-medium" data-testid={`text-environment-name-${env.id}`}>{env.name}</p>
+                  <p className="text-[10px] text-[var(--t4)]">{env.equipment.length} item{env.equipment.length === 1 ? "" : "s"} · {env.equipment.join(", ") || "—"}</p>
+                </div>
+                <div className="flex items-center gap-1">
+                  <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => beginEdit(env)} data-testid={`button-edit-environment-${env.id}`}>Edit</Button>
+                  <Button size="sm" variant="ghost" className="h-7 text-xs text-destructive" onClick={() => remove(env.id)} data-testid={`button-delete-environment-${env.id}`}>Delete</Button>
+                </div>
+              </div>
+            )
+          ))}
+          {editingId === "new" && (
+            <EquipmentEnvironmentEditor
+              draftName={draftName}
+              draftEquipment={draftEquipment}
+              setDraftName={setDraftName}
+              toggleDraftToken={toggleDraftToken}
+              onCommit={commit}
+              onCancel={cancel}
+              isSaving={saveMutation.isPending}
+            />
+          )}
+        </div>
+
+        {editingId === null && (
+          <Button size="sm" variant="outline" className="mt-3 h-8 text-xs gap-1" onClick={beginNew} data-testid="button-add-environment">
+            <Ic n="plus" sz={12} /> Add environment
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function EquipmentEnvironmentEditor({
+  draftName, draftEquipment, setDraftName, toggleDraftToken, onCommit, onCancel, isSaving,
+}: {
+  draftName: string;
+  draftEquipment: string[];
+  setDraftName: (v: string) => void;
+  toggleDraftToken: (t: string) => void;
+  onCommit: () => void;
+  onCancel: () => void;
+  isSaving: boolean;
+}) {
+  return (
+    <div className="p-3 space-y-2" style={{ border: `1px solid ${C.volt}` }} data-testid="editor-environment">
+      <Input
+        placeholder="Environment name (e.g. Home gym)"
+        value={draftName}
+        onChange={(e) => setDraftName(e.target.value)}
+        data-testid="input-environment-name"
+      />
+      <div>
+        <p className="text-[10px] uppercase tracking-wider text-[var(--t4)] mb-1.5">Available equipment</p>
+        <div className="flex flex-wrap gap-1.5">
+          {EQUIPMENT_TOKEN_OPTIONS.map(t => {
+            const active = draftEquipment.includes(t.token);
+            return (
+              <button
+                key={t.token}
+                type="button"
+                onClick={() => toggleDraftToken(t.token)}
+                className={`px-2.5 py-1 rounded-full text-xs border transition-colors ${active ? "border-emerald-500 bg-emerald-500/10 text-emerald-300" : "border-border text-muted-foreground hover:border-foreground/40"}`}
+                data-testid={`chip-env-equipment-${t.token}`}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div className="flex items-center gap-2 pt-1">
+        <Button size="sm" onClick={onCommit} disabled={isSaving} data-testid="button-save-environment">
+          {isSaving ? "Saving…" : "Save"}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onCancel} data-testid="button-cancel-environment">Cancel</Button>
       </div>
     </div>
   );

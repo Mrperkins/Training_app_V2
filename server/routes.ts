@@ -49,6 +49,9 @@ import {
   cumulativeFatigueIndex,
   painDecisionTree,
   scoreExerciseSwaps,
+  scoreEquipmentAwareSwaps,
+  scoreEquipmentAwareSwapsDetailed,
+  type SwapCandidate as EquipmentSwapCandidate,
   volumeLandmarkTracker,
   carbCyclingScheduler,
   adaptiveCalorieAdjuster,
@@ -289,6 +292,38 @@ export async function registerRoutes(
 ): Promise<Server> {
   await setupAuth(app);
   registerAuthRoutes(app);
+
+  // Task #413 — Equipment-aware swap engine. Add biomechanical metadata
+  // columns to exercises, equipment_environments to user_profiles, and
+  // equipment_context to exercise_swaps. All idempotent and run BEFORE
+  // seedDatabase so any subsequent SELECT * against these tables works
+  // on fresh and pre-existing snapshots alike.
+  try {
+    await db.execute(sql`
+      ALTER TABLE exercises
+        ADD COLUMN IF NOT EXISTS primary_mover text,
+        ADD COLUMN IF NOT EXISTS secondary_movers text[],
+        ADD COLUMN IF NOT EXISTS plane text,
+        ADD COLUMN IF NOT EXISTS force_curve text,
+        ADD COLUMN IF NOT EXISTS joint_actions text[],
+        ADD COLUMN IF NOT EXISTS unilateral boolean,
+        ADD COLUMN IF NOT EXISTS required_equipment text[]
+    `);
+    await db.execute(sql`
+      ALTER TABLE user_profiles
+        ADD COLUMN IF NOT EXISTS equipment_environments jsonb
+    `);
+    await db.execute(sql`
+      ALTER TABLE exercise_swaps
+        ADD COLUMN IF NOT EXISTS equipment_context jsonb
+    `);
+    console.log("[migration] task #413 equipment-aware swap columns ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] task #413 columns FAILED:", msg);
+    throw e;
+  }
+
   await seedDatabase(storage);
   await ensureSocialSchema();
 
@@ -13051,6 +13086,110 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
     }
   });
 
+  // Task #413 — Equipment-aware swap recommendations.
+  // Given a target exerciseId and the athlete's current equipment context
+  // (named environment OR ad-hoc equipment list), return a ranked list of
+  // alternatives scored by biomechanical similarity (primary mover / plane
+  // / force curve / joint actions) with a load-equivalent recommendation
+  // computed from the athlete's most recent estimated 1RM on the target.
+  app.get("/api/exercise-swaps/recommendations", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const exerciseId = parseInt(req.query.exerciseId as string);
+      if (isNaN(exerciseId)) return res.status(400).json({ message: "exerciseId required" });
+      const target = await storage.getExercise(exerciseId);
+      if (!target) return res.status(404).json({ message: "Exercise not found" });
+
+      // Equipment context: ?environmentId=<id> picks a saved env; ?equipment=barbell,dumbbells
+      // overrides ad-hoc. When both are absent the engine returns recs across
+      // the whole catalog with no equipment filter.
+      const profile = await storage.getUserProfile(userId);
+      const envId = (req.query.environmentId as string | undefined) || null;
+      let availableEquipment: string[] | undefined;
+      // Use `in` rather than truthiness so an empty `equipment=` value
+      // is treated as a constrained (bodyweight-only) environment — not
+      // accidentally collapsed into the unfiltered branch.
+      if ("equipment" in req.query) {
+        availableEquipment = String(req.query.equipment ?? "")
+          .split(",").map(s => s.trim()).filter(Boolean);
+      } else if (envId && profile?.equipmentEnvironments) {
+        const env = (profile.equipmentEnvironments as any[]).find(e => e.id === envId);
+        if (env) availableEquipment = env.equipment ?? [];
+      }
+
+      // Estimate target 1RM from the athlete's most recent loaded set
+      // on this lift. getExerciseSetHistory already returns newest-first
+      // (orderBy desc(setLogs.id)); we re-sort defensively in case the
+      // storage contract ever changes, then pick the first set with
+      // both weight and reps recorded.
+      const history = await storage.getExerciseSetHistory(exerciseId, userId);
+      const recent = [...history]
+        .sort((a, b) => (b.id ?? 0) - (a.id ?? 0))
+        .find(s => (s.weight ?? 0) > 0 && (s.reps ?? 0) > 0);
+      const e1rm = recent
+        ? ensemble1RM(recent.weight!, recent.reps!)?.estimated1RM ?? null
+        : null;
+
+      const all = await storage.getExercises();
+      const candidates: EquipmentSwapCandidate[] = all.map(e => ({
+        exerciseId: e.id,
+        name: e.name,
+        muscleGroup: e.muscleGroup,
+        equipment: e.equipment,
+        primaryMover: e.primaryMover ?? null,
+        secondaryMovers: e.secondaryMovers ?? null,
+        plane: e.plane ?? null,
+        forceCurve: e.forceCurve ?? null,
+        jointActions: e.jointActions ?? null,
+        unilateral: e.unilateral ?? null,
+        requiredEquipment: e.requiredEquipment ?? null,
+        contraindicatedFor: e.contraindicatedFor ?? null,
+      }));
+      const targetCandidate: EquipmentSwapCandidate = {
+        exerciseId: target.id,
+        name: target.name,
+        muscleGroup: target.muscleGroup,
+        equipment: target.equipment,
+        primaryMover: target.primaryMover ?? null,
+        secondaryMovers: target.secondaryMovers ?? null,
+        plane: target.plane ?? null,
+        forceCurve: target.forceCurve ?? null,
+        jointActions: target.jointActions ?? null,
+        unilateral: target.unilateral ?? null,
+        requiredEquipment: target.requiredEquipment ?? null,
+      };
+
+      // Pull active pain reports so the engine can refuse swaps that
+      // would load the injured area. Locations are collapsed to a unique
+      // set of tokens (knee/shoulder/etc.) the algorithm maps to muscle
+      // groups + joint actions via INJURY_TO_TOKENS.
+      const activePain = await storage.getActivePainReports(userId);
+      const injuryLocations = Array.from(new Set(activePain.map(p => p.location)));
+
+      const detailed = scoreEquipmentAwareSwapsDetailed({
+        target: targetCandidate,
+        candidates,
+        availableEquipment,
+        pathway: profile?.pathway ?? null,
+        targetEstimated1RmLb: e1rm,
+        injuryLocations,
+        limit: 12,
+      });
+      res.json({
+        target: { id: target.id, name: target.name, equipment: target.equipment },
+        availableEquipment: availableEquipment ?? null,
+        targetEstimated1RmLb: e1rm,
+        recommendations: detailed.recommendations,
+        // Structured refusal explanation. Empty array when no active
+        // pain reports OR when none of the candidates conflict.
+        refusedForInjury: detailed.refusedForInjury,
+        injuryLocations,
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
   app.get("/api/user-programs/:userProgramId/swaps", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
@@ -13076,10 +13215,13 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       if (!userProgram || userProgram.userId !== userId) {
         return res.status(404).json({ message: "Program not found" });
       }
-      const { programExerciseId, originalExerciseId, replacementExerciseId, reason } = req.body;
+      const { programExerciseId, originalExerciseId, replacementExerciseId, reason, equipmentContext } = req.body;
       if (!programExerciseId || !originalExerciseId || !replacementExerciseId) {
         return res.status(400).json({ message: "programExerciseId, originalExerciseId, and replacementExerciseId are required" });
       }
+      // Task #413 — equipmentContext is optional and free-form (env name,
+      // ad-hoc equipment list, recommended load). Persisted verbatim so the
+      // coach view can render exactly what drove the swap decision.
       const swap = await storage.createExerciseSwap({
         userId,
         userProgramId,
@@ -13087,6 +13229,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         originalExerciseId,
         replacementExerciseId,
         reason: reason || null,
+        equipmentContext: equipmentContext ?? null,
       });
       res.json(swap);
     } catch (e: any) {
@@ -16008,6 +16151,25 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
           return { workoutLogId: w.id, completedAt: w.completedAt, sets };
         })
       );
+      // Task #413 — recent equipment-aware swaps for the coach panel.
+      // Hydrate the original/replacement exercise names so the UI can
+      // render "Bench Press → Dumbbell Bench Press" without an extra
+      // round-trip per row.
+      const rawSwaps = await storage.getRecentExerciseSwapsForUser(clientId, 20);
+      const recentSwaps = await Promise.all(rawSwaps.map(async (s) => {
+        const [orig, repl] = await Promise.all([
+          storage.getExercise(s.originalExerciseId),
+          storage.getExercise(s.replacementExerciseId),
+        ]);
+        return {
+          id: s.id,
+          createdAt: s.createdAt,
+          reason: s.reason,
+          equipmentContext: s.equipmentContext,
+          originalExerciseName: orig?.name ?? null,
+          replacementExerciseName: repl?.name ?? null,
+        };
+      }));
       const displayName = profile?.name ||
         (clientUser?.firstName ? `${clientUser.firstName} ${clientUser.lastName || ""}`.trim() : null);
       const avatarUrl = clientUser?.profileImageUrl || null;
@@ -16073,6 +16235,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         shiftStatus,
         recentWorkouts,
         recentSetLogs,
+        recentSwaps,
         recentCheckIns,
         recentBodyComp,
         recentNutrition,

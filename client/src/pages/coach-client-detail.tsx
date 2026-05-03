@@ -203,6 +203,20 @@ interface ClientDetail {
   } | null;
   recentWorkouts: Array<{ id: number; completedAt: string | null; duration: number | null; notes: string | null }>;
   recentSetLogs: WorkoutSetGroup[];
+  // Task #413 — equipment-aware swap events surfaced on the coach view.
+  recentSwaps?: Array<{
+    id: number;
+    createdAt: string | null;
+    reason: string | null;
+    equipmentContext: {
+      environmentName?: string | null;
+      equipment?: string[];
+      loadAdjustmentLb?: number | null;
+      reasonCode?: string | null;
+    } | null;
+    originalExerciseName: string | null;
+    replacementExerciseName: string | null;
+  }>;
   recentCheckIns: Array<{ id: number; recordedAt: string | null; sleepHours: number | null; mood: number | null; stressLevel: number | null; sorenessLevel: number | null; energy: number | null }>;
   recentBodyComp: Array<{ id: number; recordedAt: string | null; weight: number | null; bodyFatPercent: number | null }>;
   recentNutrition: Array<{ id: number; logDate: string; foodName: string; calories: number; proteinG: number | null }>;
@@ -1602,6 +1616,7 @@ export default function CoachClientDetail() {
   }
 
   const { profile, displayName, avatarUrl, pathway, latestAdaptation, recentWorkouts, recentSetLogs, recentCheckIns, recentBodyComp, recentNutrition, activeProgram, stats, energyAvailability, shiftStatus } = data;
+  const recentSwaps = data.recentSwaps ?? [];
   const shiftSeverity = shiftStatus?.disruption?.severity ?? "none";
   const shiftColor = shiftSeverity === "severe" ? C.crimson : shiftSeverity === "mild" ? C.amber : C.t4;
   const eaTier = energyAvailability?.tier;
@@ -2945,6 +2960,47 @@ export default function CoachClientDetail() {
             </div>
             <p className="text-base font-semibold" data-testid="text-program-name">{activeProgram.programName}</p>
             <p className="text-xs text-[var(--t4)]">Week {activeProgram.currentWeek} · Day {activeProgram.currentDay}</p>
+          </div>
+        </div>
+      )}
+
+      {recentSwaps.length > 0 && (
+        <div data-testid="panel-recent-swaps">
+          <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)] mb-3">Equipment-aware swaps</h3>
+          <div className="space-y-2">
+            {recentSwaps.slice(0, 6).map(s => {
+              const ctx = s.equipmentContext;
+              return (
+                <div
+                  key={s.id}
+                  className="p-3"
+                  style={{ background: C.ink2, border: `1px solid ${C.seam}` }}
+                  data-testid={`row-swap-${s.id}`}
+                >
+                  <div className="flex items-start justify-between gap-2 flex-wrap">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium" data-testid={`text-swap-pair-${s.id}`}>
+                        {s.originalExerciseName ?? "—"} → <span style={{ color: C.volt }}>{s.replacementExerciseName ?? "—"}</span>
+                      </p>
+                      <p className="text-[10px] text-[var(--t4)] mt-0.5">
+                        {formatDate(s.createdAt)}
+                        {ctx?.environmentName && <> · Env: <span className="font-medium">{ctx.environmentName}</span></>}
+                        {typeof ctx?.loadAdjustmentLb === "number" && ctx.loadAdjustmentLb > 0 && (
+                          <> · Suggested {ctx.loadAdjustmentLb} lb</>
+                        )}
+                        {ctx?.reasonCode && <> · {String(ctx.reasonCode).replace(/_/g, " ")}</>}
+                      </p>
+                      {ctx?.equipment && ctx.equipment.length > 0 && (
+                        <p className="text-[10px] text-[var(--t4)]/80 mt-0.5" data-testid={`text-swap-equipment-${s.id}`}>
+                          Equipment: {ctx.equipment.join(", ")}
+                        </p>
+                      )}
+                      {s.reason && <p className="text-[10px] text-[var(--t4)]/80 italic mt-0.5">"{s.reason}"</p>}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

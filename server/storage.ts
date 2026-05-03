@@ -348,6 +348,10 @@ export interface IStorage {
   createExerciseSwap(data: InsertExerciseSwap): Promise<ExerciseSwap>;
   deleteExerciseSwap(id: number, userId: string): Promise<void>;
   deleteExerciseSwapByProgramExercise(programExerciseId: number, userProgramId: number, userId: string): Promise<void>;
+  // Task #413 — coach view: most recent swaps across an athlete's
+  // programs so the client-detail panel can surface "Equipment-aware
+  // swaps this week" without joining swaps to every workout log.
+  getRecentExerciseSwapsForUser(userId: string, limit: number): Promise<ExerciseSwap[]>;
   // Task #385 — Training calendar reschedule overrides (athlete-only).
   getTrainingRescheduleOverrides(userId: string, userProgramId: number): Promise<TrainingRescheduleOverride[]>;
   upsertTrainingRescheduleOverride(data: InsertTrainingRescheduleOverride): Promise<TrainingRescheduleOverride>;
@@ -2084,6 +2088,13 @@ export class DatabaseStorage implements IStorage {
         eq(exerciseSwaps.userId, userId)
       )
     );
+  }
+
+  async getRecentExerciseSwapsForUser(userId: string, limit: number): Promise<ExerciseSwap[]> {
+    return db.select().from(exerciseSwaps)
+      .where(eq(exerciseSwaps.userId, userId))
+      .orderBy(desc(exerciseSwaps.createdAt))
+      .limit(limit);
   }
 
   // Task #385 — Training-calendar reschedule overrides. Stored per

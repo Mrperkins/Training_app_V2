@@ -69,6 +69,88 @@ const CURATED_CONTRAINDICATIONS: Record<string, ("rehab" | "postpartum")[]> = {
   "Bicycle Crunch": ["postpartum"],
 };
 
+// ── Task #413 — Biomechanical metadata backfill ─────────────────────────
+// Heuristic enrichment of exercises with primary mover, plane, force
+// curve, joint actions, unilateral flag, and required equipment so the
+// equipment-aware swap engine has something to score against without
+// requiring a manual review pass on the full catalog. Only stamps rows
+// where primary_mover is still NULL — coach edits via admin won't be
+// stomped.
+//
+// Mover map keyed by lowercased muscle_group → canonical mover token.
+const MOVER_BY_MUSCLE: Record<string, { primary: string; secondary: string[]; actions: string[]; plane: string }> = {
+  chest: { primary: "pectoralis_major", secondary: ["anterior_deltoid", "triceps_brachii"], actions: ["shoulder_horizontal_adduction", "elbow_extension"], plane: "sagittal" },
+  back:  { primary: "latissimus_dorsi",  secondary: ["rhomboids", "biceps_brachii", "rear_deltoid"], actions: ["shoulder_extension", "scapular_retraction", "elbow_flexion"], plane: "sagittal" },
+  shoulders: { primary: "deltoid", secondary: ["triceps_brachii", "trapezius"], actions: ["shoulder_flexion", "shoulder_abduction"], plane: "sagittal" },
+  biceps: { primary: "biceps_brachii", secondary: ["brachialis", "brachioradialis"], actions: ["elbow_flexion"], plane: "sagittal" },
+  triceps: { primary: "triceps_brachii", secondary: ["anconeus"], actions: ["elbow_extension"], plane: "sagittal" },
+  quads: { primary: "quadriceps", secondary: ["glutes", "adductors"], actions: ["knee_extension", "hip_flexion"], plane: "sagittal" },
+  hamstrings: { primary: "hamstrings", secondary: ["glutes", "erector_spinae"], actions: ["hip_extension", "knee_flexion"], plane: "sagittal" },
+  glutes: { primary: "glutes", secondary: ["hamstrings", "quadriceps"], actions: ["hip_extension"], plane: "sagittal" },
+  calves: { primary: "gastrocnemius", secondary: ["soleus"], actions: ["ankle_plantarflexion"], plane: "sagittal" },
+  core: { primary: "rectus_abdominis", secondary: ["obliques", "transverse_abdominis"], actions: ["spinal_flexion"], plane: "sagittal" },
+  abs: { primary: "rectus_abdominis", secondary: ["obliques", "transverse_abdominis"], actions: ["spinal_flexion"], plane: "sagittal" },
+  full_body: { primary: "posterior_chain", secondary: ["quadriceps", "glutes", "erector_spinae", "trapezius"], actions: ["hip_extension", "knee_extension"], plane: "sagittal" },
+  forearms: { primary: "forearm_flexors", secondary: ["brachioradialis"], actions: ["wrist_flexion", "grip"], plane: "sagittal" },
+};
+
+// Required-equipment tokens by lowercased equipment string.
+const REQUIRED_EQUIPMENT_BY_TOKEN: Record<string, string[]> = {
+  barbell: ["barbell", "rack"],
+  dumbbell: ["dumbbells"],
+  dumbbells: ["dumbbells"],
+  kettlebell: ["kettlebell"],
+  cable: ["cable_machine"],
+  "cable machine": ["cable_machine"],
+  machine: ["machine"],
+  "smith machine": ["smith_machine"],
+  band: ["bands"],
+  "resistance band": ["bands"],
+  bodyweight: [],
+  trx: ["trx"],
+};
+
+function classifyForceCurve(name: string, equipment: string): string {
+  const n = name.toLowerCase();
+  if (/curl\b|lateral raise|flye|fly\b|pec deck|kickback/.test(n)) return "bell";
+  if (/pull[- ]?up|chin[- ]?up|row\b|pulldown|pullover/.test(n)) return "descending";
+  if (/squat|press|deadlift|lunge|push[- ]?up|dip\b|hip thrust|extension/.test(n)) return "ascending";
+  if (equipment.toLowerCase().includes("band")) return "ascending";
+  return "linear";
+}
+
+function isUnilateralName(name: string): boolean {
+  const n = name.toLowerCase();
+  return /\b(single|one|split|bulgarian|step[- ]?up|lunge|pistol|shrimp|skater|alternating)\b/.test(n)
+    || /single[- ]arm|one[- ]arm/.test(n);
+}
+
+async function backfillExerciseBiomechanics(): Promise<void> {
+  const rows = await db.select().from(exercises).where(isNull(exercises.primaryMover));
+  let updated = 0;
+  for (const ex of rows) {
+    const muscle = (ex.muscleGroup || "").toLowerCase();
+    const equipTok = (ex.equipment || "").toLowerCase();
+    const m = MOVER_BY_MUSCLE[muscle] ?? MOVER_BY_MUSCLE.full_body;
+    const req = REQUIRED_EQUIPMENT_BY_TOKEN[equipTok] ?? (equipTok ? [equipTok.replace(/[^a-z0-9]+/g, "_")] : []);
+    await db.update(exercises)
+      .set({
+        primaryMover: m.primary,
+        secondaryMovers: m.secondary,
+        plane: m.plane,
+        forceCurve: classifyForceCurve(ex.name, equipTok),
+        jointActions: m.actions,
+        unilateral: isUnilateralName(ex.name),
+        requiredEquipment: req,
+      })
+      .where(eq(exercises.id, ex.id));
+    updated += 1;
+  }
+  if (updated > 0) {
+    console.log(`[seed] backfilled biomechanical metadata on ${updated} exercise(s)`);
+  }
+}
+
 async function backfillExerciseContraindications(): Promise<void> {
   for (const [name, tags] of Object.entries(CURATED_CONTRAINDICATIONS)) {
     // Only stamp rows that have not been reviewed yet (column is null).
@@ -309,6 +391,7 @@ export async function seedDatabase(storage: IStorage) {
     // new column defaults without a fresh seed.
     await backfillProgramPathways();
     await backfillExerciseContraindications();
+    await backfillExerciseBiomechanics();
 
     const allExercises = await storage.getExercises();
     const needsUpdate = allExercises.some(e => !e.description || !e.instructions);
@@ -325,6 +408,7 @@ export async function seedDatabase(storage: IStorage) {
   const exerciseMap = await createExercises(storage);
   console.log(`Created ${exerciseMap.size} exercises`);
   await backfillExerciseContraindications();
+  await backfillExerciseBiomechanics();
 
   // ==================== POWERBUILDING 4x/Week ====================
   console.log("Seeding Powerbuilding 4x/Week program...");

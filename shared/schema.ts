@@ -25,6 +25,17 @@ export const exercises = pgTable("exercises", {
   //   • ["postpartum",…]   → reviewed; raise a caution chip / banner only
   //                          for the listed pathways.
   contraindicatedFor: text("contraindicated_for").array(),
+  // Task #413 — Biomechanical metadata used by the equipment-aware swap
+  // engine. All optional; the engine falls back to muscleGroup heuristics
+  // when null. Backfill in routes.ts boot derives these from name +
+  // muscleGroup + equipment for the seed catalog.
+  primaryMover: text("primary_mover"),                        // canonical lowercase token (e.g. "pectoralis_major")
+  secondaryMovers: text("secondary_movers").array(),          // supporting muscles
+  plane: text("plane"),                                       // sagittal | frontal | transverse | multi
+  forceCurve: text("force_curve"),                            // ascending | descending | bell | linear
+  jointActions: text("joint_actions").array(),                // e.g. ["shoulder_flexion", "elbow_extension"]
+  unilateral: boolean("unilateral"),                          // true for split-stance / single-arm patterns
+  requiredEquipment: text("required_equipment").array(),      // canonical equipment tokens needed to perform
 });
 
 export const programs = pgTable("programs", {
@@ -324,6 +335,13 @@ export type InsertBodyComposition = z.infer<typeof insertBodyCompositionSchema>;
 export type DailyCheckIn = typeof dailyCheckIns.$inferSelect;
 export type InsertDailyCheckIn = z.infer<typeof insertDailyCheckInSchema>;
 
+// Task #413 — Saved equipment-environment preset shape.
+export interface EquipmentEnvironment {
+  id: string;            // client-generated stable id
+  name: string;          // user label, e.g. "Home gym", "Hotel"
+  equipment: string[];   // canonical equipment tokens (lowercase)
+}
+
 export const userProfiles = pgTable("user_profiles", {
   id: serial("id").primaryKey(),
   userId: text("user_id"),
@@ -579,6 +597,10 @@ export const userProfiles = pgTable("user_profiles", {
   coachStyle: text("coach_style"),                         // analytical | motivational | direct | adaptive
   recoveryTools: text("recovery_tools").array(),
   targetBodyFatPercent: real("target_body_fat_percent"),
+  // Task #413 — Saved equipment environments (e.g. "Home gym", "Hotel").
+  // Each entry: { name, equipment: canonical token[] }. Used by the active
+  // workout swap UI as one-tap context presets.
+  equipmentEnvironments: jsonb("equipment_environments").$type<EquipmentEnvironment[]>(),
   // Task #396 — AI Inbox preferences. Per-category mute/snooze plumbing
   // surfaced to the engine NOW so the future Settings UI can flip these
   // without schema work. Mute is permanent until cleared; snooze stores
@@ -928,6 +950,18 @@ export const exerciseSwaps = pgTable("exercise_swaps", {
   originalExerciseId: integer("original_exercise_id").notNull().references(() => exercises.id),
   replacementExerciseId: integer("replacement_exercise_id").notNull().references(() => exercises.id),
   reason: text("reason"),
+  // Task #413 — Equipment context captured at swap time so coaches can see
+  // why a substitution was made (e.g. travel, hotel gym, missing rack).
+  // Includes the chosen environment name (or null for ad-hoc), the
+  // canonical equipment list at that moment, an optional load-equivalent
+  // recommendation in lb derived from estimated 1RM, and a coarse reason
+  // code (equipment_unavailable | injury | preference | coach_swap).
+  equipmentContext: jsonb("equipment_context").$type<{
+    environmentName?: string | null;
+    equipment: string[];
+    loadAdjustmentLb?: number | null;
+    reasonCode?: "equipment_unavailable" | "injury" | "preference" | "coach_swap" | null;
+  } | null>(),
   createdAt: timestamp("created_at").defaultNow(),
 });
 
