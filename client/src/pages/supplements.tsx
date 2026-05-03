@@ -112,6 +112,15 @@ type FormState = {
   loadingStartDate: string; // YYYY-MM-DD or ""
   overrideDailyDoseG: string; // numeric string or ""
   overrideReason: string;
+  // Task #401 — per-intake scheduling. timingType "" = no schedule (legacy
+  // free-text only). dosageAmount as numeric string for input compat.
+  dosageAmount: string;
+  dosageUnit: string;
+  frequencyPerDay: string;
+  timingType: "" | "clock" | "preWorkout" | "postWorkout" | "preSleep" | "withMeal";
+  timingClock: string; // "HH:MM"
+  timingOffsetMin: string;
+  timingMealAnchor: "" | "breakfast" | "lunch" | "dinner";
 };
 
 const blankForm = (): FormState => ({
@@ -125,6 +134,13 @@ const blankForm = (): FormState => ({
   loadingStartDate: "",
   overrideDailyDoseG: "",
   overrideReason: "",
+  dosageAmount: "",
+  dosageUnit: "",
+  frequencyPerDay: "",
+  timingType: "",
+  timingClock: "",
+  timingOffsetMin: "",
+  timingMealAnchor: "",
 });
 
 function rowToForm(r: UserSupplement): FormState {
@@ -140,6 +156,15 @@ function rowToForm(r: UserSupplement): FormState {
     overrideDailyDoseG:
       r.overrideDailyDoseG != null ? String(r.overrideDailyDoseG) : "",
     overrideReason: r.overrideReason ?? "",
+    dosageAmount: r.dosageAmount != null ? String(r.dosageAmount) : "",
+    dosageUnit: r.dosageUnit ?? "",
+    frequencyPerDay: r.frequencyPerDay != null ? String(r.frequencyPerDay) : "",
+    timingType: (r.timingRule?.type as FormState["timingType"]) ?? "",
+    timingClock: r.timingRule?.clockTime ?? "",
+    timingOffsetMin:
+      r.timingRule?.offsetMin != null ? String(r.timingRule.offsetMin) : "",
+    timingMealAnchor:
+      (r.timingRule?.mealAnchor as FormState["timingMealAnchor"]) ?? "",
   };
 }
 
@@ -303,6 +328,40 @@ export default function SupplementsPage({ embedded = false }: { embedded?: boole
         overrideReason:
           overrideNum == null ? null : (form.overrideReason.trim() || null),
       };
+      // Task #401 — scheduling fields. Send only when the user touched them
+      // so legacy creates remain unaffected when the section is left blank.
+      if (form.dosageAmount.trim() !== "") {
+        payload.dosageAmount = Number(form.dosageAmount);
+      } else if (editingId != null) {
+        payload.dosageAmount = null;
+      }
+      if (form.dosageUnit.trim() !== "") payload.dosageUnit = form.dosageUnit.trim();
+      else if (editingId != null) payload.dosageUnit = null;
+      if (form.frequencyPerDay.trim() !== "") {
+        payload.frequencyPerDay = Math.max(1, Math.min(8, Math.round(Number(form.frequencyPerDay))));
+      } else if (editingId != null) {
+        payload.frequencyPerDay = null;
+      }
+      if (form.timingType === "") {
+        if (editingId != null) payload.timingRule = null;
+      } else {
+        const rule: Record<string, unknown> = { type: form.timingType };
+        if (form.timingType === "clock" && /^\d{2}:\d{2}$/.test(form.timingClock)) {
+          rule.clockTime = form.timingClock;
+        }
+        if (
+          (form.timingType === "preWorkout" ||
+            form.timingType === "postWorkout" ||
+            form.timingType === "preSleep") &&
+          form.timingOffsetMin.trim() !== ""
+        ) {
+          rule.offsetMin = Math.max(0, Math.min(720, Math.round(Number(form.timingOffsetMin))));
+        }
+        if (form.timingType === "withMeal" && form.timingMealAnchor !== "") {
+          rule.mealAnchor = form.timingMealAnchor;
+        }
+        payload.timingRule = rule;
+      }
       if (editingId == null) {
         const res = await apiRequest("POST", "/api/supplements", payload);
         return res.json();
@@ -856,6 +915,135 @@ export default function SupplementsPage({ embedded = false }: { embedded?: boole
                     />
                   )}
                 </>
+              )}
+            </div>
+
+            {/* Task #401 — Reminder schedule. Picking a timing type opts the
+                row into the Today's Timeline + inbox reminders. Leaving it
+                blank keeps the row free-text only (legacy behavior). */}
+            <div style={{
+              borderTop: `1px solid ${V.border}`,
+              paddingTop: 14,
+              marginTop: 4,
+              marginBottom: 8,
+            }}>
+              <div style={{
+                fontSize: 10, fontWeight: 700, color: V.muted, letterSpacing: 1.2,
+                textTransform: "uppercase", marginBottom: 8,
+              }}>
+                Reminder schedule (optional)
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, marginBottom: 12 }}>
+                <Field
+                  label="Dose amount"
+                  value={form.dosageAmount}
+                  onChange={(v) => setForm({ ...form, dosageAmount: v })}
+                  placeholder="e.g. 5"
+                  testId="input-supplement-dosage-amount"
+                  maxLength={8}
+                />
+                <Field
+                  label="Unit"
+                  value={form.dosageUnit}
+                  onChange={(v) => setForm({ ...form, dosageUnit: v })}
+                  placeholder="g / mg / ml"
+                  testId="input-supplement-dosage-unit"
+                  maxLength={20}
+                />
+                <Field
+                  label="Times per day"
+                  value={form.frequencyPerDay}
+                  onChange={(v) => setForm({ ...form, frequencyPerDay: v })}
+                  placeholder="1"
+                  testId="input-supplement-frequency"
+                  maxLength={2}
+                />
+              </div>
+              <label style={{ display: "block", marginBottom: 12 }}>
+                <div style={{
+                  fontSize: 10, fontWeight: 700, color: V.muted, letterSpacing: 1.2,
+                  textTransform: "uppercase", marginBottom: 6,
+                }}>When</div>
+                <select
+                  value={form.timingType}
+                  onChange={(e) => setForm({
+                    ...form,
+                    timingType: e.target.value as FormState["timingType"],
+                  })}
+                  data-testid="select-supplement-timing-type"
+                  style={{
+                    width: "100%",
+                    background: V.bg,
+                    border: `1px solid ${V.border}`,
+                    borderRadius: 10,
+                    color: V.white,
+                    padding: "10px 12px",
+                    fontSize: 14,
+                    fontFamily: V.sans,
+                    outline: "none",
+                  }}
+                >
+                  <option value="">No reminders (free-text only)</option>
+                  <option value="clock">At specific time</option>
+                  <option value="preWorkout">Before workout</option>
+                  <option value="postWorkout">After workout</option>
+                  <option value="preSleep">Before sleep</option>
+                  <option value="withMeal">With meal</option>
+                </select>
+              </label>
+              {form.timingType === "clock" && (
+                <Field
+                  label="Time (HH:MM, 24h)"
+                  value={form.timingClock}
+                  onChange={(v) => setForm({ ...form, timingClock: v })}
+                  placeholder="08:00"
+                  testId="input-supplement-timing-clock"
+                  maxLength={5}
+                />
+              )}
+              {(form.timingType === "preWorkout" ||
+                form.timingType === "postWorkout" ||
+                form.timingType === "preSleep") && (
+                <Field
+                  label="Offset minutes"
+                  value={form.timingOffsetMin}
+                  onChange={(v) => setForm({ ...form, timingOffsetMin: v })}
+                  placeholder={form.timingType === "preSleep" ? "60" : "30"}
+                  testId="input-supplement-timing-offset"
+                  maxLength={3}
+                />
+              )}
+              {form.timingType === "withMeal" && (
+                <label style={{ display: "block", marginBottom: 6 }}>
+                  <div style={{
+                    fontSize: 10, fontWeight: 700, color: V.muted, letterSpacing: 1.2,
+                    textTransform: "uppercase", marginBottom: 6,
+                  }}>Meal</div>
+                  <select
+                    value={form.timingMealAnchor}
+                    onChange={(e) => setForm({
+                      ...form,
+                      timingMealAnchor: e.target.value as FormState["timingMealAnchor"],
+                    })}
+                    data-testid="select-supplement-timing-meal"
+                    style={{
+                      width: "100%",
+                      background: V.bg,
+                      border: `1px solid ${V.border}`,
+                      borderRadius: 10,
+                      color: V.white,
+                      padding: "10px 12px",
+                      fontSize: 14,
+                      fontFamily: V.sans,
+                      outline: "none",
+                    }}
+                  >
+                    <option value="">Pick a meal…</option>
+                    <option value="breakfast">Breakfast</option>
+                    <option value="lunch">Lunch</option>
+                    <option value="dinner">Dinner</option>
+                  </select>
+                </label>
               )}
             </div>
 

@@ -11169,6 +11169,18 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       loadingStartDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date").nullable().optional(),
       overrideDailyDoseG: z.number().min(0).max(100).nullable().optional(),
       overrideReason: z.string().max(500).nullable().optional(),
+      // Task #401 — per-intake scheduling. Allow editing for both catalog and
+      // custom entries so any supplement can flow through the timeline.
+      catalogKey: z.string().min(1).max(80).nullable().optional(),
+      dosageAmount: z.number().min(0).max(100000).nullable().optional(),
+      dosageUnit: z.string().max(20).nullable().optional(),
+      frequencyPerDay: z.number().int().min(1).max(8).nullable().optional(),
+      timingRule: z.object({
+        type: z.enum(["clock", "preWorkout", "postWorkout", "preSleep", "withMeal"]),
+        offsetMin: z.number().int().min(0).max(720).optional(),
+        clockTime: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+        mealAnchor: z.enum(["breakfast", "lunch", "dinner"]).optional(),
+      }).nullable().optional(),
     }).strict();
     const parsed = updateSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: "Invalid update", errors: parsed.error.flatten() });
@@ -11305,8 +11317,12 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
     const today = ymdUTC(todayUTC());
     try {
       const items = await storage.getUserSupplements(userId);
-      const { materializeDayIntakes } = await import("./supplement-scheduler");
+      const { materializeDayIntakes, sweepMissedIntakes } = await import("./supplement-scheduler");
       await materializeDayIntakes(userId, today, items);
+      // Stamp prior pending rows that ran past their scheduledAt + grace
+      // window as "missed" so 30-day adherence stops accumulating phantom
+      // pending counts. Cheap; runs on every page open.
+      try { await sweepMissedIntakes(); } catch { /* best-effort */ }
       const intakes = await storage.getSupplementIntakesForDate(userId, today);
       // Inbox reminders for due intakes (signal hash per intake → no
       // re-fire). We fan out asynchronously so the response stays snappy.
