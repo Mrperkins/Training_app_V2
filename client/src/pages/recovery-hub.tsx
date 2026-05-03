@@ -614,15 +614,39 @@ export default function RecoveryHub() {
             >
               <ArrowLeft size={20} color={C.t3} />
             </button>
-            <Label color={C.t5}>{new Date().toDateString()}</Label>
           </div>
 
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 18 }}>
-            <div>
-              <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 48, color: C.t1, letterSpacing: 1.5, lineHeight: .88 }}>YOUR</div>
-              <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 48, color: C.volt, letterSpacing: 1.5, lineHeight: .88 }}>RECOVERY</div>
+            <div data-testid="text-recovery-title">
+              <div
+                style={{
+                  fontSize: 10, fontWeight: 700, color: C.t4,
+                  letterSpacing: 1.8, textTransform: "uppercase", marginBottom: 6,
+                }}
+                data-testid="text-hero-date"
+              >
+                {new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }).toUpperCase()}
+              </div>
+              <div
+                data-testid="text-display-title-line1"
+                style={{
+                  fontFamily: "'Bebas Neue','Anton',sans-serif",
+                  fontSize: 52, color: C.t1,
+                  letterSpacing: 1.5, lineHeight: 0.88,
+                  fontWeight: 700, textTransform: "uppercase",
+                }}
+              >YOUR</div>
+              <div
+                data-testid="text-display-title-line2"
+                style={{
+                  fontFamily: "'Bebas Neue','Anton',sans-serif",
+                  fontSize: 52, color: C.volt,
+                  letterSpacing: 1.5, lineHeight: 0.88,
+                  fontWeight: 700, textTransform: "uppercase",
+                }}
+              >RECOVERY</div>
             </div>
-            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
+            <div style={{ marginTop: 22, display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
               <Arc pct={(readinessScore ?? 0) / 100} size={80} stroke={6} color={recColor} glow>
                 <div style={{ textAlign: "center" }} data-testid="text-readiness-score">
                   <Num size={26} color={recColor}>{readinessScore ?? "—"}</Num>
