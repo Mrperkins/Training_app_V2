@@ -32,6 +32,7 @@ import ShareCard from "@/pages/share-card";
 import MicroSession from "@/pages/micro-session";
 import RecordsPage from "@/pages/records";
 import GoalsPage from "@/pages/goals";
+import CommitmentContractPage from "@/pages/commitment-contract";
 import NutritionPage from "@/pages/nutrition";
 import ReportCardPage from "@/pages/report-card";
 import ProposedUpdatesPage from "@/pages/proposed-updates";
@@ -181,6 +182,7 @@ function Router() {
       <Route path="/analytics" component={Analytics} />
       <Route path="/records" component={RecordsPage} />
       <Route path="/goals" component={GoalsPage} />
+      <Route path="/commitment-contract" component={CommitmentContractPage} />
       <Route path="/nutrition" component={NutritionPage} />
       <Route path="/report-card" component={ReportCardPage} />
       <Route path="/proposed-updates" component={ProposedUpdatesPage} />

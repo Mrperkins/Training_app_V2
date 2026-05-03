@@ -3005,6 +3005,9 @@ export default function CoachClientDetail() {
         </div>
       )}
 
+      {/* Task #419 — Commitment Contract panel for this client */}
+      <CommitmentContractCoachPanel clientUserId={clientId} />
+
       {recentWorkouts.length > 0 && (
         <div>
           <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)] mb-3">Recent Workouts</h3>
@@ -5757,6 +5760,96 @@ function ClientAssessmentsSection({ clientId }: { clientId: string }) {
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+// ─── Task #419 — Coach-side Commitment Contract panel ─────────────────────
+// Read-only view: shows the in-flight contract for this client (with live
+// adherence + days remaining) and a short list of past contracts. Coaches
+// can't create contracts on behalf of clients — that's an athlete-driven
+// commitment by design.
+interface CoachCommitmentContract {
+  id: number;
+  userId: string;
+  startDate: string;
+  endDate: string;
+  blockWeeks: number;
+  targetPct: number;
+  stakeCents: number;
+  forfeitDestination: string;
+  charityKey: string | null;
+  status: string;
+  finalAdherencePct: number | null;
+  adherence: { combinedAdherencePct: number; daysElapsed: number; daysTotal: number } | null;
+}
+
+function CommitmentContractCoachPanel({ clientUserId }: { clientUserId: string }) {
+  const { data } = useQuery<{ contracts: CoachCommitmentContract[]; forfeitsToCoachCents: number }>({
+    queryKey: ["/api/coach/commitment-contracts"],
+  });
+  if (!data) return null;
+  const mine = data.contracts.filter(c => c.userId === clientUserId);
+  if (mine.length === 0) return null;
+  const active = mine.find(c => c.status === "active" || c.status === "pending_payment");
+  const past = mine.filter(c => c !== active).slice(0, 4);
+  // Per-client forfeits earned by this coach across all of this client's
+  // failed contracts. Surfaces the earnings line the athlete-side spec
+  // calls a "friction tax" to coach.
+  const forfeitsFromThisClientCents = mine
+    .filter(c => c.status === "failed" && c.forfeitDestination === "coach")
+    .reduce((s, c) => s + c.stakeCents, 0);
+
+  return (
+    <div data-testid="panel-commitment-contract-coach">
+      <div className="flex items-center justify-between mb-3">
+        <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)]">Commitment Contract</h3>
+        {forfeitsFromThisClientCents > 0 && (
+          <span style={{ fontSize: 11, color: "var(--t4)" }} data-testid="text-coach-forfeit-total">
+            Earned from forfeits: <strong style={{ color: C.volt }}>${(forfeitsFromThisClientCents / 100).toFixed(0)}</strong>
+            <span style={{ opacity: 0.6 }}> · all clients ${(data.forfeitsToCoachCents / 100).toFixed(0)}</span>
+          </span>
+        )}
+      </div>
+      {active && (
+        <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderRadius: 8, padding: 14, marginBottom: 10 }} data-testid="card-coach-active-contract">
+          <div className="flex items-center justify-between">
+            <div>
+              <div style={{ fontSize: 18, fontWeight: 800, color: C.volt }}>${(active.stakeCents / 100).toFixed(0)}</div>
+              <div style={{ fontSize: 11, color: "var(--t4)" }}>
+                {active.blockWeeks}wk · target {active.targetPct}% · {active.forfeitDestination === "coach" ? "forfeits to you" : "donates to charity"}
+              </div>
+            </div>
+            <div style={{ textAlign: "right" }}>
+              {active.adherence ? (
+                <>
+                  <div style={{ fontSize: 18, fontWeight: 800, color: active.adherence.combinedAdherencePct >= active.targetPct ? "#30D158" : "#FFB020" }}>
+                    {Math.round(active.adherence.combinedAdherencePct)}%
+                  </div>
+                  <div style={{ fontSize: 11, color: "var(--t4)" }}>
+                    {Math.max(0, active.adherence.daysTotal - active.adherence.daysElapsed)} days left
+                  </div>
+                </>
+              ) : (
+                <div style={{ fontSize: 11, color: "var(--t4)" }}>Awaiting payment</div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+      {past.length > 0 && (
+        <div className="space-y-1.5">
+          {past.map(c => (
+            <div key={c.id} style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderRadius: 6, padding: 10, fontSize: 12 }} className="flex items-center justify-between" data-testid={`row-coach-past-contract-${c.id}`}>
+              <span>${(c.stakeCents / 100).toFixed(0)} · {c.blockWeeks}wk</span>
+              <span style={{ color: c.status === "succeeded" ? "#30D158" : c.status === "failed" ? "#FF453A" : "var(--t4)", fontWeight: 700, textTransform: "uppercase", fontSize: 10, letterSpacing: "0.08em" }}>
+                {c.status === "succeeded" ? "Refunded" : c.status === "failed" ? `Forfeit · ${c.forfeitDestination === "coach" ? "to you" : "charity"}` : c.status}
+                {c.finalAdherencePct != null ? ` · ${Math.round(c.finalAdherencePct)}%` : ""}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

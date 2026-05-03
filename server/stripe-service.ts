@@ -14,6 +14,7 @@ import {
   billingDunningEvents,
   coachSessions,
   coachDiscountCodes,
+  commitmentContracts,
 } from "@shared/schema";
 import { eq, sql, and } from "drizzle-orm";
 import type Stripe from "stripe";
@@ -609,6 +610,27 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
             break;
           }
 
+          // ── Branch C: Commitment Contract stake (Task #419) ─────────────
+          if (session.metadata?.kind === "commitment_contract") {
+            const contractId = session.metadata?.contractId
+              ? parseInt(session.metadata.contractId, 10)
+              : NaN;
+            if (isNaN(contractId)) break;
+            const pi = session.payment_intent;
+            const paymentIntentId = !pi ? null : typeof pi === "string" ? pi : pi.id;
+            // Conditional update: only flip pending_payment → active so a
+            // duplicate webhook delivery (or a manual re-send) cannot
+            // resurrect a cancelled or already-settled contract.
+            await tx
+              .update(commitmentContracts)
+              .set({ status: "active", stripePaymentIntentId: paymentIntentId })
+              .where(and(
+                eq(commitmentContracts.id, contractId),
+                eq(commitmentContracts.status, "pending_payment"),
+              ));
+            break;
+          }
+
           // ── Branch B: Lifetime athlete pass ─────────────────────────────
           const athleteUserId = session.metadata?.athleteUserId;
           const athleteTier = session.metadata?.athleteTier as AthleteTierId | undefined;
@@ -1080,6 +1102,174 @@ export async function createAthleteCheckoutSession(
   } catch (e: any) {
     log(`stripe: athlete checkout error: ${e.message}`, "stripe");
     return { configured: false, message: e.message };
+  }
+}
+
+// ===========================================================================
+// Task #419 — Commitment Contract Staking
+// ===========================================================================
+
+/**
+ * Create a Stripe Checkout session for an athlete's commitment-contract
+ * stake. Uses `mode: payment` with `payment_intent_data.capture_method =
+ * "automatic"` so the funds are immediately captured (we hold them in the
+ * platform balance until settlement). True escrow / pre-auth would need
+ * Connect; the spec authorizes the upfront-charge fallback as long as the
+ * athlete-facing terms make it explicit, which the wizard does.
+ *
+ * Stores the new contract row (status=pending_payment) and stamps the
+ * checkout session id so the webhook can flip it to active.
+ */
+export async function createCommitmentContractCheckout(args: {
+  userId: string;
+  contractId: number;
+  stakeCents: number;
+  blockWeeks: number;
+  targetPct: number;
+  origin: string;
+}): Promise<CheckoutResult> {
+  const stripe = await getStripe();
+  if (!stripe) {
+    return {
+      configured: false,
+      message: "Stripe is not configured. Add STRIPE_SECRET_KEY to enable commitment-contract staking.",
+      reason: "not_configured",
+    };
+  }
+  try {
+    const profile = await storage.getUserProfile(args.userId);
+    let customerId = profile?.stripeCustomerId || undefined;
+    if (!customerId) {
+      const customer = await stripe.customers.create({ metadata: { athleteUserId: args.userId } });
+      const fresh = await storage.getUserProfile(args.userId);
+      if (fresh?.stripeCustomerId && fresh.stripeCustomerId !== customer.id) {
+        customerId = fresh.stripeCustomerId;
+      } else {
+        customerId = customer.id;
+        await storage.updateAthleteBilling(args.userId, { stripeCustomerId: customerId });
+      }
+    }
+
+    const session = await stripe.checkout.sessions.create({
+      mode: "payment",
+      customer: customerId,
+      line_items: [{
+        price_data: {
+          currency: "usd",
+          product_data: {
+            name: `VOLT Commitment Contract — ${args.blockWeeks}-week stake`,
+            description: `Refunded in full if you hit ${args.targetPct}% adherence on workouts + macros over ${args.blockWeeks} weeks. Forfeited otherwise.`,
+          },
+          unit_amount: args.stakeCents,
+        },
+        quantity: 1,
+      }],
+      success_url: `${args.origin}/commitment-contract?status=success&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${args.origin}/commitment-contract?status=cancelled`,
+      metadata: {
+        kind: "commitment_contract",
+        athleteUserId: args.userId,
+        contractId: String(args.contractId),
+      },
+      payment_intent_data: {
+        metadata: {
+          kind: "commitment_contract",
+          athleteUserId: args.userId,
+          contractId: String(args.contractId),
+        },
+        description: `VOLT Commitment Contract #${args.contractId} — ${args.blockWeeks}wk stake`,
+      },
+    });
+
+    await storage.updateCommitmentContract(args.contractId, {
+      stripeCheckoutSessionId: session.id,
+    });
+
+    return { configured: true, url: session.url || undefined, checkoutSessionId: session.id };
+  } catch (e: any) {
+    log(`stripe: commitment checkout error: ${e.message}`, "stripe");
+    return { configured: false, message: e.message, reason: "stripe_error" };
+  }
+}
+
+/**
+ * Refund a commitment-contract stake. Called by the settlement scheduler
+ * when adherence ≥ target. Returns { refundId: null } when Stripe isn't
+ * configured or the contract has no captured payment intent (dev/test
+ * paths) so the caller can still mark the contract succeeded with a note.
+ */
+export async function refundCommitmentStake(contract: { id: number; stripePaymentIntentId: string | null; stakeCents: number }): Promise<{ refundId: string | null; message?: string }> {
+  const stripe = await getStripe();
+  if (!stripe) return { refundId: null, message: "Stripe not configured" };
+  if (!contract.stripePaymentIntentId) return { refundId: null, message: "No payment intent on contract" };
+  const refund = await stripe.refunds.create({
+    payment_intent: contract.stripePaymentIntentId,
+    metadata: { kind: "commitment_contract_refund", contractId: String(contract.id) },
+  });
+  return { refundId: refund.id };
+}
+
+/**
+ * Fetch a Checkout Session by id. Returns null when Stripe isn't
+ * configured. Used by the cancel race-fix and the post-checkout
+ * reconciliation route — both of which must trust Stripe (not local
+ * status) to decide whether the athlete has actually paid.
+ */
+export async function retrieveCheckoutSession(sessionId: string): Promise<Stripe.Checkout.Session | null> {
+  const stripe = await getStripe();
+  if (!stripe) return null;
+  return stripe.checkout.sessions.retrieve(sessionId);
+}
+
+/**
+ * Forward a forfeited stake to the coach's Stripe Connect account, if
+ * one is on file (via the affiliates record — same Connect account a
+ * coach uses for affiliate payouts). When the coach has no Connect
+ * account, we leave the funds in the platform balance and return null
+ * so the caller can record a manual-disbursement note. We never block
+ * settlement on a missing Connect account — losing the loss-aversion
+ * effect would be worse than a small ops backlog.
+ */
+export async function transferForfeitToCoach(args: {
+  contractId: number;
+  coachUserId: string;
+  amountCents: number;
+}): Promise<{ transferId: string | null; message?: string }> {
+  const stripe = await getStripe();
+  if (!stripe) return { transferId: null, message: "Stripe not configured" };
+  const affiliate = await storage.getAffiliateByUserId(args.coachUserId);
+  if (!affiliate?.stripeAccountId) {
+    return { transferId: null, message: "Coach has no Stripe Connect account; manual disbursement required." };
+  }
+  const transfer = await stripe.transfers.create({
+    amount: args.amountCents,
+    currency: "usd",
+    destination: affiliate.stripeAccountId,
+    description: `VOLT commitment-contract forfeit #${args.contractId}`,
+    metadata: {
+      kind: "commitment_contract_forfeit",
+      contractId: String(args.contractId),
+      coachUserId: args.coachUserId,
+    },
+  });
+  return { transferId: transfer.id };
+}
+
+/**
+ * Cancel a contract that hasn't yet been paid for. If a checkout session
+ * exists, expire it so the user can't complete payment after the cancel
+ * action (Stripe will not charge an expired session). No-op when Stripe
+ * isn't configured.
+ */
+export async function expireCommitmentCheckout(sessionId: string | null): Promise<void> {
+  if (!sessionId) return;
+  const stripe = await getStripe();
+  if (!stripe) return;
+  try {
+    await stripe.checkout.sessions.expire(sessionId);
+  } catch (e: any) {
+    // Session may already be expired/completed — non-fatal.
+    log(`stripe: expire commitment session ${sessionId} failed: ${e.message}`, "stripe");
   }
 }
 

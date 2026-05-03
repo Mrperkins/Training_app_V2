@@ -324,6 +324,71 @@ export async function registerRoutes(
     throw e;
   }
 
+  // Task #419 — Commitment Contract Staking. Idempotent migration for the
+  // two new tables + the partial unique index that enforces "one open
+  // contract per athlete". drizzle-kit push isn't run automatically here
+  // so we ship the DDL inline like every other live migration in this file.
+  try {
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS commitment_contracts (
+        id serial PRIMARY KEY,
+        user_id text NOT NULL,
+        coach_user_id text,
+        start_date text NOT NULL,
+        end_date text NOT NULL,
+        block_weeks integer NOT NULL DEFAULT 12,
+        target_pct integer NOT NULL DEFAULT 90,
+        stake_cents integer NOT NULL,
+        forfeit_destination text NOT NULL,
+        charity_key text,
+        status text NOT NULL DEFAULT 'pending_payment',
+        stripe_checkout_session_id text,
+        stripe_payment_intent_id text,
+        stripe_refund_id text,
+        final_adherence_pct real,
+        settled_at timestamp,
+        created_at timestamp NOT NULL DEFAULT now()
+      )
+    `);
+    await db.execute(sql`
+      CREATE UNIQUE INDEX IF NOT EXISTS commitment_one_open_per_user
+        ON commitment_contracts (user_id)
+        WHERE status IN ('pending_payment','active')
+    `);
+    await db.execute(sql`
+      CREATE INDEX IF NOT EXISTS commitment_status_end_idx
+        ON commitment_contracts (status, end_date)
+    `);
+    await db.execute(sql`
+      CREATE INDEX IF NOT EXISTS commitment_coach_idx
+        ON commitment_contracts (coach_user_id)
+    `);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS commitment_contract_settlements (
+        id serial PRIMARY KEY,
+        contract_id integer NOT NULL REFERENCES commitment_contracts(id) ON DELETE CASCADE,
+        kind text NOT NULL,
+        adherence_pct real,
+        workouts_adherence_pct real,
+        macros_adherence_pct real,
+        amount_cents integer NOT NULL DEFAULT 0,
+        stripe_refund_id text,
+        note text,
+        created_at timestamp NOT NULL DEFAULT now()
+      )
+    `);
+    await db.execute(sql`
+      CREATE UNIQUE INDEX IF NOT EXISTS commitment_settlement_unique_terminal
+        ON commitment_contract_settlements (contract_id)
+        WHERE kind <> 'error'
+    `);
+    console.log("[migration] task #419 commitment_contracts ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] task #419 commitment_contracts FAILED:", msg);
+    throw e;
+  }
+
   await seedDatabase(storage);
   await ensureSocialSchema();
 
@@ -21031,6 +21096,244 @@ async function registerWearableAndBillingRoutes(
       res.json({ valid: true, code: a.code, discountPct: 20, discountMonths: 3 });
     } catch (e: any) {
       res.status(500).json({ error: e.message });
+    }
+  });
+
+  // ─── Task #419 — Commitment Contract Staking ────────────────────────────
+  app.get("/api/commitment-contract/charities", async (_req, res) => {
+    const { COMMITMENT_CHARITIES } = await import("@shared/commitment-charities");
+    res.json({ charities: COMMITMENT_CHARITIES });
+  });
+
+  // Active contract for the signed-in athlete + live adherence snapshot.
+  // Returns { contract: null } when nothing is in flight so the wizard can
+  // render without a loading→empty flicker.
+  app.get("/api/commitment-contract", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const contract = await storage.getActiveCommitmentContract(userId);
+      if (!contract) return res.json({ contract: null });
+      const svc = await import("./commitment-contract-service");
+      const adherence = contract.status === "active"
+        ? await svc.computeContractAdherence(contract)
+        : null;
+      res.json({ contract, adherence });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Settled-history for the signed-in athlete (excludes the in-flight one
+  // so the dashboard and history list don't double-count it).
+  app.get("/api/commitment-contract/history", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const all = await storage.getCommitmentContractsForUser(userId);
+      const history = all.filter(c => ["succeeded", "failed", "cancelled"].includes(c.status));
+      res.json({ contracts: history });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/commitment-contract", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const stripeSvc = await import("./stripe-service");
+      const { isCommitmentCharityKey } = await import("@shared/commitment-charities");
+
+      // Reject a second active contract up front — the partial unique
+      // index would also catch this, but a 400 is a much friendlier
+      // failure than a 500 from the unique-violation.
+      const existing = await storage.getActiveCommitmentContract(userId);
+      if (existing) return res.status(400).json({ message: "You already have an active commitment contract." });
+
+      const body = req.body || {};
+      const blockWeeks = Math.max(1, Math.min(52, parseInt(body.blockWeeks, 10) || 12));
+      const targetPct = Math.max(50, Math.min(100, parseInt(body.targetPct, 10) || 90));
+      const stakeCents = parseInt(body.stakeCents, 10);
+      if (!Number.isFinite(stakeCents) || stakeCents < 1000 || stakeCents > 500000) {
+        return res.status(400).json({ message: "Stake must be between $10 and $5,000." });
+      }
+      const forfeitDestination = body.forfeitDestination === "coach" ? "coach" : "charity";
+      let charityKey: string | null = null;
+      if (forfeitDestination === "charity") {
+        if (!isCommitmentCharityKey(body.charityKey)) {
+          return res.status(400).json({ message: "Pick a charity from the provided list." });
+        }
+        charityKey = body.charityKey;
+      }
+
+      let coachUserId: string | null = null;
+      if (forfeitDestination === "coach") {
+        const link = await storage.getClientCoach(userId);
+        if (!link) return res.status(400).json({ message: "You don't have a coach linked — pick a charity instead." });
+        coachUserId = link.coachUserId;
+      }
+
+      const start = new Date();
+      const end = new Date(start.getTime() + blockWeeks * 7 * 24 * 60 * 60 * 1000);
+      const startDate = start.toISOString().slice(0, 10);
+      const endDate = end.toISOString().slice(0, 10);
+
+      const contract = await storage.createCommitmentContract({
+        userId,
+        coachUserId,
+        startDate,
+        endDate,
+        blockWeeks,
+        targetPct,
+        stakeCents,
+        forfeitDestination,
+        charityKey,
+      });
+
+      const origin = `${req.protocol}://${req.get("host")}`;
+      const result = await stripeSvc.createCommitmentContractCheckout({
+        userId,
+        contractId: contract.id,
+        stakeCents,
+        blockWeeks,
+        targetPct,
+        origin,
+      });
+      // If checkout creation fails we roll back the contract row so the
+      // user isn't stuck with a phantom pending_payment that blocks the
+      // partial unique index.
+      if (!result.configured || !result.url) {
+        await storage.updateCommitmentContract(contract.id, { status: "cancelled" });
+        return res.status(400).json({ message: result.message || "Stripe checkout could not be created." });
+      }
+      res.json({ url: result.url, contractId: contract.id });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Cancel a not-yet-paid contract. Active (paid) contracts cannot be
+  // cancelled — the whole point is loss aversion, so allowing a free
+  // bail-out post-payment would defeat the feature.
+  //
+  // RACE GUARD: between Stripe charge and our webhook landing the local
+  // status sits at `pending_payment`. A naive cancel here would flip the
+  // row to `cancelled` AND the late webhook can't reactivate it (the
+  // webhook only updates rows still at `pending_payment`), leaving the
+  // athlete charged with no contract to settle/refund. Before flipping
+  // we fetch the Stripe session: if `payment_status=paid` we promote
+  // the contract to `active` and refuse the cancel. Stripe is the
+  // source of truth for "did money move".
+  app.post("/api/commitment-contract/cancel", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const contract = await storage.getActiveCommitmentContract(userId);
+      if (!contract) return res.status(404).json({ message: "No active contract." });
+      if (contract.status !== "pending_payment") {
+        return res.status(400).json({ message: "Active contracts can't be cancelled — they settle on their end date." });
+      }
+      const stripeSvc = await import("./stripe-service");
+      // Verify with Stripe before cancelling, to plug the webhook-delay
+      // race window. If Stripe isn't configured (dev path with no key),
+      // retrieveCheckoutSession returns null and we proceed to cancel
+      // since no real charge could have occurred.
+      if (contract.stripeCheckoutSessionId) {
+        try {
+          const session = await stripeSvc.retrieveCheckoutSession(contract.stripeCheckoutSessionId);
+          if (session && session.payment_status === "paid") {
+            // Athlete paid, webhook just hasn't landed yet. Promote
+            // via the conditional helper (WHERE status='pending_payment')
+            // so a concurrent webhook can't double-write, then refuse
+            // the cancel.
+            const pi = session.payment_intent;
+            const paymentIntentId = !pi ? null : typeof pi === "string" ? pi : pi.id;
+            await storage.transitionCommitmentContractStatus(contract.id, "pending_payment", {
+              status: "active",
+              stripePaymentIntentId: paymentIntentId,
+            });
+            return res.status(400).json({ message: "Your payment already went through — the contract is now active and can't be cancelled." });
+          }
+        } catch (e: any) {
+          // If Stripe call fails, refuse cancel rather than risk the
+          // race. User can retry once Stripe is reachable.
+          return res.status(503).json({ message: "Couldn't verify payment status with Stripe. Try again in a moment." });
+        }
+      }
+      await stripeSvc.expireCommitmentCheckout(contract.stripeCheckoutSessionId);
+      // Conditional flip: only cancel if still pending_payment. If a
+      // racing webhook just activated the contract we leave it active.
+      const cancelled = await storage.transitionCommitmentContractStatus(contract.id, "pending_payment", {
+        status: "cancelled",
+      });
+      if (!cancelled) {
+        return res.status(400).json({ message: "Your payment already activated the contract — cancel no longer applies." });
+      }
+      res.json({ ok: true });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Post-checkout reconciliation. The athlete is redirected back from
+  // Stripe with ?session_id=... while our webhook may still be in flight
+  // (or, in rare cases, never lands). This endpoint verifies the
+  // session with Stripe and promotes the contract to `active` if the
+  // payment_status is paid. Idempotent: only flips pending_payment →
+  // active, so a webhook racing this endpoint can't double-process.
+  app.post("/api/commitment-contract/reconcile", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const sessionId = String(req.body?.sessionId || req.query?.sessionId || "");
+      if (!sessionId) return res.status(400).json({ message: "sessionId required" });
+      const contract = await storage.getCommitmentContractByCheckoutSession(sessionId);
+      if (!contract) return res.status(404).json({ message: "Contract not found for that checkout session." });
+      if (contract.userId !== userId) return res.status(403).json({ message: "Not your contract." });
+      if (contract.status !== "pending_payment") {
+        return res.json({ status: contract.status, alreadyResolved: true });
+      }
+      const stripeSvc = await import("./stripe-service");
+      const session = await stripeSvc.retrieveCheckoutSession(sessionId);
+      if (!session) return res.json({ status: contract.status, alreadyResolved: false });
+      if (session.payment_status === "paid") {
+        const pi = session.payment_intent;
+        const paymentIntentId = !pi ? null : typeof pi === "string" ? pi : pi.id;
+        // Conditional transition so a racing webhook can't double-write.
+        const updated = await storage.transitionCommitmentContractStatus(contract.id, "pending_payment", {
+          status: "active",
+          stripePaymentIntentId: paymentIntentId,
+        });
+        return res.json({ status: updated?.status ?? "active", alreadyResolved: !updated });
+      }
+      return res.json({ status: contract.status, paymentStatus: session.payment_status });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Coach view: every contract (active + settled) for athletes the coach
+  // owns, with the live adherence snapshot for active rows. Coach-only.
+  app.get("/api/coach/commitment-contracts", isAuthenticated, async (req, res) => {
+    try {
+      const coachUserId = getUserId(req);
+      const profile = await storage.getCoachProfile(coachUserId);
+      if (!profile) return res.status(403).json({ message: "Coach access required." });
+      const contracts = await storage.getCommitmentContractsForCoach(coachUserId);
+      const svc = await import("./commitment-contract-service");
+      const enriched = await Promise.all(contracts.map(async (c) => {
+        if (c.status !== "active") return { ...c, adherence: null };
+        try {
+          const adherence = await svc.computeContractAdherence(c);
+          return { ...c, adherence };
+        } catch {
+          return { ...c, adherence: null };
+        }
+      }));
+      // Forfeit summary: total cents routed to this coach across all
+      // failed contracts. Surfaces in the coach billing / earnings UI.
+      const forfeitsToCoachCents = contracts
+        .filter(c => c.status === "failed" && c.forfeitDestination === "coach")
+        .reduce((s, c) => s + c.stakeCents, 0);
+      res.json({ contracts: enriched, forfeitsToCoachCents });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
     }
   });
 

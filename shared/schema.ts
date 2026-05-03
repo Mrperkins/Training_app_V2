@@ -3499,3 +3499,99 @@ export type SocialChallengeProgress = typeof socialChallengeProgress.$inferSelec
 export type FeedEvent = typeof feedEvents.$inferSelect;
 export type InsertFeedEvent = z.infer<typeof insertFeedEventSchema>;
 export type FeedReaction = typeof feedReactions.$inferSelect;
+
+// ─── Task #419 — Commitment Contract Staking ────────────────────────────
+// Athletes stake real money on hitting an adherence target over a fixed
+// training block. If they meet the threshold the stake is refunded; if
+// they miss, the funds are forfeited to their coach (a "friction tax")
+// or donated to one of the curated charities in
+// shared/commitment-charities.ts. Stripe-only, pure pass/fail. Only one
+// active contract per athlete (enforced by partial unique index below).
+export const commitmentContracts = pgTable("commitment_contracts", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  // Resolved at contract creation. Snapshotted so a coach unlinking later
+  // doesn't break settlement routing or the audit trail.
+  coachUserId: text("coach_user_id"),
+  // ISO date strings (YYYY-MM-DD) — adherence is computed against the
+  // user's local-day workout / nutrition logs, which are themselves stored
+  // as date strings, so we match that representation here.
+  startDate: text("start_date").notNull(),
+  endDate: text("end_date").notNull(),
+  blockWeeks: integer("block_weeks").notNull().default(12),
+  // 0–100. Default 90 (per spec).
+  targetPct: integer("target_pct").notNull().default(90),
+  stakeCents: integer("stake_cents").notNull(),
+  // "coach" | "charity"
+  forfeitDestination: text("forfeit_destination").notNull(),
+  // Required when forfeitDestination = "charity". Validated against
+  // COMMITMENT_CHARITIES at the route layer.
+  charityKey: text("charity_key"),
+  // pending_payment | active | succeeded | failed | cancelled
+  // pending_payment = checkout session created but webhook not seen yet.
+  // active          = stake captured, contract running.
+  // succeeded       = settled at endDate, adherence ≥ target, refunded.
+  // failed          = settled at endDate, adherence < target, forfeited.
+  // cancelled       = athlete bailed before payment captured (no refund needed).
+  status: text("status").notNull().default("pending_payment"),
+  stripeCheckoutSessionId: text("stripe_checkout_session_id"),
+  stripePaymentIntentId: text("stripe_payment_intent_id"),
+  stripeRefundId: text("stripe_refund_id"),
+  // Final adherence % captured at settlement (null while active).
+  finalAdherencePct: real("final_adherence_pct"),
+  settledAt: timestamp("settled_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  // One non-terminal contract per athlete. Partial index over
+  // pending_payment/active so users can start a new block once their
+  // previous block has settled (succeeded/failed) or been cancelled.
+  uniqueIndex("commitment_one_open_per_user")
+    .on(t.userId)
+    .where(sql`${t.status} IN ('pending_payment','active')`),
+  index("commitment_status_end_idx").on(t.status, t.endDate),
+  index("commitment_coach_idx").on(t.coachUserId),
+]);
+
+// Append-only audit trail of settlement attempts. The settlement scheduler
+// is idempotent against the (contract, kind) pair so a re-run never
+// double-refunds or double-charges.
+export const commitmentContractSettlements = pgTable("commitment_contract_settlements", {
+  id: serial("id").primaryKey(),
+  contractId: integer("contract_id").notNull().references(() => commitmentContracts.id, { onDelete: "cascade" }),
+  // refund | forfeit_coach | forfeit_charity | error
+  kind: text("kind").notNull(),
+  adherencePct: real("adherence_pct"),
+  workoutsAdherencePct: real("workouts_adherence_pct"),
+  macrosAdherencePct: real("macros_adherence_pct"),
+  amountCents: integer("amount_cents").notNull().default(0),
+  stripeRefundId: text("stripe_refund_id"),
+  // Free-form note for forfeits (e.g. "donation logged to charity:water")
+  // or an error message when kind = "error".
+  note: text("note"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  // Idempotency: at most one terminal settlement row per contract.
+  uniqueIndex("commitment_settlement_unique_terminal")
+    .on(t.contractId)
+    .where(sql`${t.kind} <> 'error'`),
+]);
+
+export const insertCommitmentContractSchema = createInsertSchema(commitmentContracts).omit({
+  id: true,
+  createdAt: true,
+  settledAt: true,
+  finalAdherencePct: true,
+  stripeCheckoutSessionId: true,
+  stripePaymentIntentId: true,
+  stripeRefundId: true,
+  status: true,
+});
+export const insertCommitmentContractSettlementSchema = createInsertSchema(commitmentContractSettlements).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type CommitmentContract = typeof commitmentContracts.$inferSelect;
+export type InsertCommitmentContract = z.infer<typeof insertCommitmentContractSchema>;
+export type CommitmentContractSettlement = typeof commitmentContractSettlements.$inferSelect;
+export type InsertCommitmentContractSettlement = z.infer<typeof insertCommitmentContractSettlementSchema>;

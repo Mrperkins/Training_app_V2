@@ -133,6 +133,8 @@ app.use((req, res, next) => {
       import("./session-reminder-scheduler").then(m => m.startSessionReminderScheduler()).catch(e => log(`session-reminder bootstrap failed: ${e.message}`));
       // Task #396 — AI Notifications Inbox sweep
       import("./ai-notifications").then(m => m.startAiNotificationsScheduler()).catch(e => log(`ai-notifications bootstrap failed: ${e.message}`));
+      // Task #419 — Commitment Contract daily settlement sweep.
+      import("./commitment-contract-service").then(m => m.startCommitmentSettlementScheduler()).catch(e => log(`commitment-settlement bootstrap failed: ${e.message}`));
     },
   );
 })();

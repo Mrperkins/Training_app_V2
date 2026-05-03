@@ -13,6 +13,9 @@ import {
   type ShoppingList, type InsertShoppingList,
   type DietitianMessage, type InsertDietitianMessage,
   type PlanDay, type ShopCategories,
+  commitmentContracts, commitmentContractSettlements,
+  type CommitmentContract, type InsertCommitmentContract,
+  type CommitmentContractSettlement, type InsertCommitmentContractSettlement,
   coachProfiles, coachClients, clientInvites, coachAssignments, coachAiReports, coachPayments, coachAlerts, coachBriefings,
   savedCoaches,
   type SavedCoach, type InsertSavedCoach,
@@ -272,6 +275,24 @@ export interface IStorage {
   createNutritionLog(data: InsertNutritionLog): Promise<NutritionLog>;
   deleteNutritionLog(id: number): Promise<void>;
   getNutritionLogsBetween(userId: string, startDate: string, endDate: string): Promise<NutritionLog[]>;
+
+  // Task #419 — Commitment Contract Staking
+  getActiveCommitmentContract(userId: string): Promise<CommitmentContract | undefined>;
+  getCommitmentContract(id: number): Promise<CommitmentContract | undefined>;
+  getCommitmentContractByCheckoutSession(sessionId: string): Promise<CommitmentContract | undefined>;
+  getCommitmentContractsForUser(userId: string): Promise<CommitmentContract[]>;
+  getCommitmentContractsForCoach(coachUserId: string): Promise<CommitmentContract[]>;
+  getCommitmentContractsDueForSettlement(now: Date): Promise<CommitmentContract[]>;
+  createCommitmentContract(data: InsertCommitmentContract & { status?: string }): Promise<CommitmentContract>;
+  updateCommitmentContract(id: number, data: Partial<CommitmentContract>): Promise<CommitmentContract>;
+  // Conditional status transition: only flips when current status matches
+  // `expectedStatus`. Returns the row if updated, or undefined if some
+  // other writer already moved the contract on. Used by cancel +
+  // reconcile routes to plug the webhook race window without relying on
+  // app-level "check then write" sequencing.
+  transitionCommitmentContractStatus(id: number, expectedStatus: string, data: Partial<CommitmentContract>): Promise<CommitmentContract | undefined>;
+  getCommitmentContractSettlements(contractId: number): Promise<CommitmentContractSettlement[]>;
+  createCommitmentContractSettlement(data: InsertCommitmentContractSettlement): Promise<CommitmentContractSettlement | null>;
 
   // Task #361 — Persisted dietitian / meal plan / shopping list ─────
   getMealPlan(userId: string): Promise<MealPlan | undefined>;
@@ -5247,6 +5268,89 @@ export class DatabaseStorage implements IStorage {
     const [row] = await db.select().from(ttsAudioCache)
       .where(eq(ttsAudioCache.hash, hash)).limit(1);
     return row;
+  }
+
+  // ─── Task #419 — Commitment Contract Staking ──────────────────────────
+  async getActiveCommitmentContract(userId: string): Promise<CommitmentContract | undefined> {
+    const [row] = await db.select().from(commitmentContracts)
+      .where(and(
+        eq(commitmentContracts.userId, userId),
+        inArray(commitmentContracts.status, ["pending_payment", "active"]),
+      ))
+      .orderBy(desc(commitmentContracts.createdAt))
+      .limit(1);
+    return row;
+  }
+
+  async getCommitmentContract(id: number): Promise<CommitmentContract | undefined> {
+    const [row] = await db.select().from(commitmentContracts).where(eq(commitmentContracts.id, id)).limit(1);
+    return row;
+  }
+
+  async getCommitmentContractByCheckoutSession(sessionId: string): Promise<CommitmentContract | undefined> {
+    const [row] = await db.select().from(commitmentContracts)
+      .where(eq(commitmentContracts.stripeCheckoutSessionId, sessionId))
+      .limit(1);
+    return row;
+  }
+
+  async getCommitmentContractsForUser(userId: string): Promise<CommitmentContract[]> {
+    return db.select().from(commitmentContracts)
+      .where(eq(commitmentContracts.userId, userId))
+      .orderBy(desc(commitmentContracts.createdAt));
+  }
+
+  async getCommitmentContractsForCoach(coachUserId: string): Promise<CommitmentContract[]> {
+    return db.select().from(commitmentContracts)
+      .where(eq(commitmentContracts.coachUserId, coachUserId))
+      .orderBy(desc(commitmentContracts.createdAt));
+  }
+
+  async getCommitmentContractsDueForSettlement(now: Date): Promise<CommitmentContract[]> {
+    const today = now.toISOString().slice(0, 10);
+    return db.select().from(commitmentContracts)
+      .where(and(
+        eq(commitmentContracts.status, "active"),
+        lte(commitmentContracts.endDate, today),
+      ));
+  }
+
+  async createCommitmentContract(data: InsertCommitmentContract & { status?: string }): Promise<CommitmentContract> {
+    const [row] = await db.insert(commitmentContracts).values(data).returning();
+    return row;
+  }
+
+  async updateCommitmentContract(id: number, data: Partial<CommitmentContract>): Promise<CommitmentContract> {
+    const [row] = await db.update(commitmentContracts).set(data).where(eq(commitmentContracts.id, id)).returning();
+    return row;
+  }
+
+  async transitionCommitmentContractStatus(
+    id: number,
+    expectedStatus: string,
+    data: Partial<CommitmentContract>,
+  ): Promise<CommitmentContract | undefined> {
+    const [row] = await db.update(commitmentContracts)
+      .set(data)
+      .where(and(eq(commitmentContracts.id, id), eq(commitmentContracts.status, expectedStatus)))
+      .returning();
+    return row;
+  }
+
+  async getCommitmentContractSettlements(contractId: number): Promise<CommitmentContractSettlement[]> {
+    return db.select().from(commitmentContractSettlements)
+      .where(eq(commitmentContractSettlements.contractId, contractId))
+      .orderBy(desc(commitmentContractSettlements.createdAt));
+  }
+
+  async createCommitmentContractSettlement(data: InsertCommitmentContractSettlement): Promise<CommitmentContractSettlement | null> {
+    // Idempotency: terminal kinds (refund / forfeit_*) collide on the
+    // partial unique index; onConflictDoNothing returns no row so the
+    // scheduler can detect and skip duplicate settlement attempts.
+    const rows = await db.insert(commitmentContractSettlements).values(data)
+      .onConflictDoNothing()
+      .returning();
+    return rows[0] ?? null;
   }
 
   async putTtsCache(data: InsertTtsAudioCache): Promise<TtsAudioCache> {
