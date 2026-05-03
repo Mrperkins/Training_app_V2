@@ -358,6 +358,146 @@ function SleepLastNightWidget() {
   );
 }
 
+// Task #414 — Shift-work / Circadian dashboard tile. Athletes use this to
+// (a) toggle "On Shift" instantly, (b) log irregular sleep blocks, and
+// (c) flag long-haul travel. The tile self-hides for athletes who have
+// no default shift schedule AND no active shift state, so non-shift
+// athletes see nothing extra in their feed.
+function ShiftStatusCard() {
+  const { toast } = useToast();
+  const q = useQuery<{
+    defaultShiftSchedule: { type: string; pattern?: string | null } | null;
+    currentShiftType: string | null;
+    currentShiftStartedAt: string | null;
+    currentShiftEndsAt: string | null;
+    lastLongHaulTravelAt: string | null;
+    disruption: { severity: "none" | "mild" | "severe"; reasons: string[]; axialSwap: boolean };
+  }>({ queryKey: ["/api/shift/status"] });
+  const [sleepStart, setSleepStart] = useState("");
+  const [sleepEnd, setSleepEnd] = useState("");
+  const onShift = !!q.data?.currentShiftType;
+  const sev = q.data?.disruption?.severity ?? "none";
+  const accent = sev === "severe" ? "#ef4444" : sev === "mild" ? "#f59e0b" : "#a3e635";
+  const toggle = useMutation({
+    mutationFn: (on: boolean) => apiRequest("POST", "/api/shift/toggle", { on }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/shift/status"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/check-in/today"] });
+    },
+    onError: (e: any) => toast({ title: "Couldn't update shift", description: e?.message, variant: "destructive" }),
+  });
+  const logSleep = useMutation({
+    mutationFn: () => apiRequest("POST", "/api/shift/sleep-block", {
+      startAt: new Date(sleepStart).toISOString(),
+      endAt: new Date(sleepEnd).toISOString(),
+    }),
+    onSuccess: () => {
+      setSleepStart(""); setSleepEnd("");
+      queryClient.invalidateQueries({ queryKey: ["/api/shift/status"] });
+      toast({ title: "Sleep block logged" });
+    },
+    onError: (e: any) => toast({ title: "Couldn't log sleep", description: e?.message, variant: "destructive" }),
+  });
+  const flagTravel = useMutation({
+    mutationFn: (crossed: boolean) => apiRequest("POST", "/api/shift/travel", { crossedTimezones: crossed }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/shift/status"] });
+      toast({ title: "Travel status updated" });
+    },
+  });
+  if (!q.data) return null;
+  if (!q.data.defaultShiftSchedule && !onShift && sev === "none") return null;
+  return (
+    <div
+      data-testid="card-shift-status"
+      style={{
+        margin: "12px 20px 0",
+        background: "rgba(0,0,0,.55)",
+        border: `1px solid ${V.border}`,
+        borderLeft: `2px solid ${accent}`,
+        borderRadius: 12,
+        padding: "12px 14px",
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+        <span style={{ fontFamily: V.display, fontSize: 14, color: accent, letterSpacing: 1.2, textTransform: "uppercase" }}>
+          Shift / Circadian
+        </span>
+        {sev !== "none" && (
+          <span data-testid="badge-shift-severity" style={{
+            background: `${accent}1f`, color: accent, borderRadius: 4,
+            padding: "2px 6px", fontSize: 9, fontWeight: 800, letterSpacing: 1, textTransform: "uppercase",
+          }}>{sev}</span>
+        )}
+        <button
+          type="button"
+          data-testid="button-shift-toggle"
+          onClick={() => toggle.mutate(!onShift)}
+          disabled={toggle.isPending}
+          style={{
+            marginLeft: "auto",
+            background: onShift ? accent : "transparent",
+            color: onShift ? "#000" : accent,
+            border: `1px solid ${accent}`,
+            fontSize: 10, fontWeight: 800, letterSpacing: 1, textTransform: "uppercase",
+            padding: "6px 10px", borderRadius: 8, cursor: "pointer",
+          }}
+        >
+          {onShift ? "On Shift" : "Tap if On Shift"}
+        </button>
+      </div>
+      {q.data.disruption.reasons.length > 0 && (
+        <div data-testid="text-shift-reasons" style={{ color: "#aaa", fontSize: 11.5, marginTop: 6, lineHeight: 1.4 }}>
+          {q.data.disruption.reasons.join(" ")}
+        </div>
+      )}
+      <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+        <input
+          type="datetime-local"
+          value={sleepStart}
+          onChange={e => setSleepStart(e.target.value)}
+          data-testid="input-shift-sleep-start"
+          style={{ background: "rgba(255,255,255,.06)", color: V.white, border: `1px solid ${V.border}`, padding: "4px 6px", fontSize: 11, borderRadius: 6 }}
+        />
+        <input
+          type="datetime-local"
+          value={sleepEnd}
+          onChange={e => setSleepEnd(e.target.value)}
+          data-testid="input-shift-sleep-end"
+          style={{ background: "rgba(255,255,255,.06)", color: V.white, border: `1px solid ${V.border}`, padding: "4px 6px", fontSize: 11, borderRadius: 6 }}
+        />
+        <button
+          type="button"
+          data-testid="button-shift-log-sleep"
+          disabled={!sleepStart || !sleepEnd || logSleep.isPending}
+          onClick={() => logSleep.mutate()}
+          style={{
+            background: "transparent", color: accent, border: `1px solid ${accent}55`,
+            fontSize: 10, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase",
+            padding: "4px 10px", borderRadius: 6, cursor: "pointer",
+          }}
+        >
+          Log Sleep Block
+        </button>
+        <button
+          type="button"
+          data-testid="button-shift-travel"
+          onClick={() => flagTravel.mutate(!q.data.lastLongHaulTravelAt)}
+          style={{
+            background: "transparent",
+            color: q.data.lastLongHaulTravelAt ? accent : V.muted,
+            border: `1px solid ${q.data.lastLongHaulTravelAt ? accent : V.border}`,
+            fontSize: 10, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase",
+            padding: "4px 10px", borderRadius: 6, cursor: "pointer",
+          }}
+        >
+          {q.data.lastLongHaulTravelAt ? "Long-Haul ✓" : "Long-Haul Travel"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export default function Dashboard() {
   const { user } = useAuth() as { user: PublicUser | null | undefined };
   const { timeFormat } = useUnits();
@@ -1279,6 +1419,9 @@ export default function Dashboard() {
             </div>
           );
         })()}
+
+        {/* ─── SHIFT-WORK / CIRCADIAN MODULATOR (Task #414) ───── */}
+        <ShiftStatusCard />
 
         {/* ─── WEDDING PREP COUNTDOWN (Task #278) ──────────────── */}
         {(() => {

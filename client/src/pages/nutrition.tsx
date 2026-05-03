@@ -2790,6 +2790,53 @@ function NutritionHeroKpi({
   );
 }
 
+// Task #414 — Retimed fueling cues when an athlete is on shift. Self-hides
+// when no active shift window. Slot kcal/macros come straight from the
+// shared circadian module (server-authoritative) so we don't duplicate
+// the math client-side.
+function ShiftMealTimingCard() {
+  const q = useQuery<{ plan: { slots: Array<{ key: string; label: string; cue: string; timeIso: string; kcal: number; proteinG: number; carbsG: number; fatG: number }> } | null }>({
+    queryKey: ["/api/shift/meal-timing"],
+  });
+  const slots = q.data?.plan?.slots;
+  if (!slots || slots.length === 0) return null;
+  return (
+    <div
+      data-testid="card-shift-meal-timing"
+      style={{ background: "rgba(245,158,11,.06)", border: "1px solid rgba(245,158,11,.35)", borderLeft: "3px solid #f59e0b", borderRadius: 12, padding: 14 }}
+    >
+      <div style={{ fontFamily: "Bebas Neue, sans-serif", fontSize: 16, color: "#f59e0b", letterSpacing: 1.2 }}>
+        Retimed Fueling — On Shift
+      </div>
+      <div style={{ color: "#aaa", fontSize: 11.5, marginBottom: 10 }}>
+        Same daily totals, repositioned around your shift window.
+      </div>
+      <div className="space-y-2">
+        {slots.map(s => (
+          <div
+            key={s.key}
+            data-testid={`slot-shift-meal-${s.key}`}
+            className="flex items-start gap-3 p-2 rounded"
+            style={{ background: "rgba(0,0,0,.3)", border: "1px solid rgba(255,255,255,.08)" }}
+          >
+            <div style={{ width: 56, fontFamily: "Bebas Neue, sans-serif", color: "#f59e0b", fontSize: 13 }}>
+              {new Date(s.timeIso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+            </div>
+            <div className="flex-1 min-w-0">
+              <div style={{ color: "#fff", fontSize: 12, fontWeight: 600 }}>{s.label}</div>
+              <div style={{ color: "#aaa", fontSize: 11, lineHeight: 1.4 }}>{s.cue}</div>
+            </div>
+            <div style={{ textAlign: "right", fontVariantNumeric: "tabular-nums", color: "#bbb", fontSize: 11 }}>
+              <div>{s.kcal} cal</div>
+              <div>P{s.proteinG} · C{s.carbsG} · F{s.fatG}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // ─── MAIN PAGE ──────────────────────────────────────────────
 export default function NutritionPage() {
   const { toast } = useToast();
@@ -3245,6 +3292,8 @@ export default function NutritionPage() {
       {/* ════════════ TODAY TAB ════════════ */}
       {tab === "today" && (
         <div className="space-y-4 px-4 pt-4">
+          {/* Task #414 — Retimed fueling cues when on shift. */}
+          <ShiftMealTimingCard />
           {/* This week chart */}
           <WeekChart summary={weekSummary} calGoal={targetCal} selectedDate={selectedDate} />
 

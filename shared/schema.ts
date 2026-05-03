@@ -211,6 +211,13 @@ export const dailyCheckIns = pgTable("daily_check_ins", {
   painLocation: text("pain_location"),
   adaptedSessionType: text("adapted_session_type"),
   adaptationReason: text("adaptation_reason"),
+  // Task #414 — Shift-work / Circadian disruption signals captured per-day.
+  onShift: boolean("on_shift"),
+  shiftSleepStart: timestamp("shift_sleep_start"),
+  shiftSleepEnd: timestamp("shift_sleep_end"),
+  shiftSleepQuality: integer("shift_sleep_quality"), // 1–5
+  crossedTimezones: boolean("crossed_timezones"),
+  circadianSeverity: text("circadian_severity"), // none | mild | severe
 });
 
 export const cardioProfiles = pgTable("cardio_profiles", {
@@ -473,6 +480,14 @@ export const userProfiles = pgTable("user_profiles", {
   fatLossDeficitKcal: integer("fat_loss_deficit_kcal"),
   fatLossTargetWeightLb: real("fat_loss_target_weight_lb"),
   fatLossTargetSetAt: timestamp("fat_loss_target_set_at"),
+  // Task #414 — Shift-work / Circadian modulator. Saved default schedule
+  // pre-empts readiness drops; current shift state is the live "On Shift"
+  // toggle, last_long_haul_travel_at flags recent jet lag (>3 TZ in 48h).
+  defaultShiftSchedule: jsonb("default_shift_schedule").$type<{ type: string; pattern?: string | null }>(), // { type: ShiftType, pattern?: string }
+  currentShiftType: text("current_shift_type"),
+  currentShiftStartedAt: timestamp("current_shift_started_at"),
+  currentShiftEndsAt: timestamp("current_shift_ends_at"),
+  lastLongHaulTravelAt: timestamp("last_long_haul_travel_at"),
   // Task #280 — Forced deload window. Set by the daily HRV×ACWR auto-deload
   // scheduler (server/readiness-engine.ts → scanAllAthletesForAutoDeload)
   // whenever readiness verdict=stop AND ACWR > 1.5. While this timestamp is

@@ -193,6 +193,14 @@ interface ClientDetail {
     avgExerciseKcal: number;
     recommendation: string;
   } | null;
+  shiftStatus: {
+    currentShiftType: string | null;
+    currentShiftLabel: string | null;
+    currentShiftStartedAt: string | null;
+    currentShiftEndsAt: string | null;
+    lastLongHaulTravelAt: string | null;
+    disruption: { severity: "none" | "mild" | "severe"; reasons: string[]; axialSwap: boolean };
+  } | null;
   recentWorkouts: Array<{ id: number; completedAt: string | null; duration: number | null; notes: string | null }>;
   recentSetLogs: WorkoutSetGroup[];
   recentCheckIns: Array<{ id: number; recordedAt: string | null; sleepHours: number | null; mood: number | null; stressLevel: number | null; sorenessLevel: number | null; energy: number | null }>;
@@ -1593,7 +1601,9 @@ export default function CoachClientDetail() {
     );
   }
 
-  const { profile, displayName, avatarUrl, pathway, latestAdaptation, recentWorkouts, recentSetLogs, recentCheckIns, recentBodyComp, recentNutrition, activeProgram, stats, energyAvailability } = data;
+  const { profile, displayName, avatarUrl, pathway, latestAdaptation, recentWorkouts, recentSetLogs, recentCheckIns, recentBodyComp, recentNutrition, activeProgram, stats, energyAvailability, shiftStatus } = data;
+  const shiftSeverity = shiftStatus?.disruption?.severity ?? "none";
+  const shiftColor = shiftSeverity === "severe" ? C.crimson : shiftSeverity === "mild" ? C.amber : C.t4;
   const eaTier = energyAvailability?.tier;
   const eaRiskColor = eaTier === "low_clinical" ? C.crimson : eaTier === "reduced" ? C.amber : C.t4;
   const eaRiskLabel = eaTier === "low_clinical" ? "EA RISK" : eaTier === "reduced" ? "EA WATCH" : null;
@@ -1646,6 +1656,18 @@ export default function CoachClientDetail() {
               <AlertTriangle className="h-3 w-3" strokeWidth={1.8} />
               <span data-testid="badge-client-ea-risk">
                 {eaRiskLabel}{energyAvailability?.ea != null ? ` · ${energyAvailability.ea}` : ""}
+              </span>
+            </Pill>
+          )}
+          {(shiftStatus?.currentShiftLabel || shiftSeverity !== "none") && (
+            <Pill
+              color={shiftColor}
+              bg={`${shiftColor}1F`}
+              style={{ fontSize: 10 }}
+            >
+              <span data-testid="badge-client-shift">
+                {shiftStatus?.currentShiftLabel ? `On Shift · ${shiftStatus.currentShiftLabel}` : "Circadian"}
+                {shiftSeverity !== "none" ? ` · ${shiftSeverity}` : ""}
               </span>
             </Pill>
           )}

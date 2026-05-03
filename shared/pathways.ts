@@ -178,6 +178,12 @@ export interface CheckInInputs {
   // adaptation reason simply references "elevated symptom load".
   cyclePhase?: "menstrual" | "follicular" | "ovulatory" | "luteal" | "unknown" | null;
   lutealSymptomSeverity?: number | null;
+  // Task #414 — Shift-work / Circadian modulator. Stacks ON TOP of clinical
+  // safeguards (rehab/postpartum red flags + pain branches always win).
+  // Severe → mobility, mild → lighter; never escalates above the clinical
+  // floor since the clinical branches return earlier in computeAdaptation.
+  circadianSeverity?: "none" | "mild" | "severe" | null;
+  circadianReason?: string | null;
 }
 
 /**
@@ -185,7 +191,7 @@ export interface CheckInInputs {
  * Pure function — used both by the server route and any client-side preview.
  */
 export function computeAdaptation(inputs: CheckInInputs): AdaptationResult {
-  const { pathway, sleepHours, energy, sorenessLevel, painLocation, cyclePhase, lutealSymptomSeverity } = inputs;
+  const { pathway, sleepHours, energy, sorenessLevel, painLocation, cyclePhase, lutealSymptomSeverity, circadianSeverity, circadianReason } = inputs;
   const isClinical =
     pathway === "rehab" || pathway === "postpartum";
   const hasPain = !!(painLocation && painLocation.trim().length > 0);
@@ -233,6 +239,23 @@ export function computeAdaptation(inputs: CheckInInputs): AdaptationResult {
         adaptationReason: `Moderate symptom load (${lutealSymptomSeverity}/5) reported today. Top sets held, accessory volume trimmed ~25%.`,
       };
     }
+  }
+  // Task #414 — Shift-work / Circadian disruption. Sits AFTER pain &
+  // luteal (clinical safeguards always win) but BEFORE sleep / energy /
+  // soreness heuristics so a disrupted circadian rhythm pre-empts the
+  // generic short-sleep branch with a more specific reason and an
+  // explicit axial-swap directive in the message.
+  if (circadianSeverity === "severe") {
+    return {
+      adaptedSessionType: "mobility",
+      adaptationReason: `${circadianReason || "Severe circadian disruption detected."} Heavy axial / barbell work has been swapped for a mobility + machine-based flow to protect a fatigued CNS.`,
+    };
+  }
+  if (circadianSeverity === "mild") {
+    return {
+      adaptedSessionType: "lighter",
+      adaptationReason: `${circadianReason || "Circadian rhythm disrupted."} Today's session is lighter, with heavy axial lifts swapped for machine / unilateral alternatives.`,
+    };
   }
   if (sleepHours != null && sleepHours < 5) {
     return {

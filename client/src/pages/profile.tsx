@@ -810,6 +810,74 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
   );
 }
 
+// Task #414 — Default shift-schedule selector. Lets athletes save their
+// usual rotation so the readiness engine can pre-empt heavy days even
+// before the athlete remembers to flip On Shift each cycle.
+const SHIFT_TYPES: { v: string; l: string }[] = [
+  { v: "rotating_nights", l: "Rotating Nights" },
+  { v: "fixed_nights", l: "Fixed Nights" },
+  { v: "12h_days", l: "12h Days" },
+  { v: "12h_nights", l: "12h Nights" },
+  { v: "24h_oncall", l: "24h On-Call" },
+  { v: "48h_oncall", l: "48h On-Call" },
+];
+function ShiftScheduleCard() {
+  const { toast } = useToast();
+  const q = useQuery<{
+    defaultShiftSchedule: { type: string; pattern?: string | null } | null;
+    currentShiftType: string | null;
+    currentShiftEndsAt: string | null;
+  }>({ queryKey: ["/api/shift/status"] });
+  const current = q.data?.defaultShiftSchedule?.type ?? "";
+  const [picked, setPicked] = useState<string>(current);
+  useEffect(() => { setPicked(current); }, [current]);
+  const save = useMutation({
+    mutationFn: (type: string | null) => apiRequest("PATCH", "/api/shift/default-schedule", { type }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/shift/status"] });
+      toast({ title: "Shift schedule saved" });
+    },
+    onError: (e: any) => toast({ title: "Couldn't save", description: e?.message, variant: "destructive" }),
+  });
+  return (
+    <div
+      data-testid="card-shift-schedule"
+      style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.amber}`, padding: 16 }}
+    >
+      <VLabel style={{ marginBottom: 10 }}>Default Shift Schedule</VLabel>
+      <Select value={picked || "none"} onValueChange={(v) => setPicked(v === "none" ? "" : v)}>
+        <SelectTrigger data-testid="select-shift-schedule" style={{ background: C.ink, color: C.t1, border: `1px solid ${C.seamB}` }}>
+          <SelectValue placeholder="Choose a rotation…" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="none" data-testid="option-shift-none">No regular rotation</SelectItem>
+          {SHIFT_TYPES.map(t => (
+            <SelectItem key={t.v} value={t.v} data-testid={`option-shift-${t.v}`}>{t.l}</SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+        <Button
+          size="sm"
+          data-testid="button-save-shift-schedule"
+          disabled={save.isPending || (picked || null) === (current || null)}
+          onClick={() => save.mutate(picked || null)}
+        >
+          {save.isPending ? "Saving…" : "Save"}
+        </Button>
+        {q.data?.currentShiftType && (
+          <span data-testid="text-shift-current" style={{ alignSelf: "center", fontSize: 11, color: C.t4 }}>
+            Currently on shift
+          </span>
+        )}
+      </div>
+      <div style={{ color: C.t4, fontSize: 11, marginTop: 8, lineHeight: 1.5 }}>
+        Saved rotations let VOLT pre-empt heavy axial work and retime fueling without you flipping a switch each cycle.
+      </div>
+    </div>
+  );
+}
+
 function SubscriptionCard() {
   const { data: subscription, isLoading } = useSubscription();
   const [, setLocation] = useLocation();
@@ -2727,6 +2795,8 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
       </div>
 
       <SubscriptionCard />
+
+      <ShiftScheduleCard />
 
       {profile.goalType && <GoalCard profile={profile} latestBody={latestBody} bodyEntries={bodyEntries ?? []} />}
 

@@ -1291,6 +1291,33 @@ export async function registerRoutes(
     throw e;
   }
 
+  // Task #414 — Shift-work / Circadian-aware modulator. Adds default-shift
+  // schedule + live shift state on user_profiles, and per-day disruption
+  // signals on daily_check_ins. Idempotent.
+  try {
+    await db.execute(sql`
+      ALTER TABLE user_profiles
+        ADD COLUMN IF NOT EXISTS default_shift_schedule jsonb,
+        ADD COLUMN IF NOT EXISTS current_shift_type text,
+        ADD COLUMN IF NOT EXISTS current_shift_started_at timestamp,
+        ADD COLUMN IF NOT EXISTS current_shift_ends_at timestamp,
+        ADD COLUMN IF NOT EXISTS last_long_haul_travel_at timestamp
+    `);
+    await db.execute(sql`
+      ALTER TABLE daily_check_ins
+        ADD COLUMN IF NOT EXISTS on_shift boolean,
+        ADD COLUMN IF NOT EXISTS shift_sleep_start timestamp,
+        ADD COLUMN IF NOT EXISTS shift_sleep_end timestamp,
+        ADD COLUMN IF NOT EXISTS shift_sleep_quality integer,
+        ADD COLUMN IF NOT EXISTS crossed_timezones boolean,
+        ADD COLUMN IF NOT EXISTS circadian_severity text
+    `);
+    console.log("[migration] task #414: shift-work / circadian columns ensured");
+  } catch (e: unknown) {
+    console.error("[migration] task #414 FAILED:", e instanceof Error ? e.message : e);
+    throw e;
+  }
+
   if (process.env.NODE_ENV === "development") {
     assertDevOnly("dev-test-user seed block");
     await authStorage.upsertUser({ id: DEV_USER_ID, email: DEV_USER.email, firstName: DEV_USER.firstName, lastName: DEV_USER.lastName, profileImageUrl: null });
@@ -5066,6 +5093,257 @@ export async function registerRoutes(
     res.json({ success: true });
   });
 
+  // ─── Task #414 — Shift-work / Circadian modulator ────────────────────
+  // Cross-pathway helpers. The detection module (shared/circadian.ts) is
+  // the single source of truth — these routes only persist signals and
+  // hand the snapshot back so the dashboard / workout / nutrition pages
+  // can render the banner + retimed cues.
+  const SHIFT_TYPE_VALUES = [
+    "rotating_nights", "fixed_nights", "12h_days", "12h_nights",
+    "24h_oncall", "48h_oncall",
+  ] as const;
+
+  async function computeShiftDisruptionForUser(userId: string) {
+    const { detectCircadianDisruption } = await import("@shared/circadian");
+    const profile = await storage.getUserProfile(userId);
+    const latest = await storage.getLatestCheckIn(userId);
+    const isToday = (() => {
+      if (!latest?.recordedAt) return false;
+      const r = new Date(latest.recordedAt);
+      const n = new Date();
+      return r.getFullYear() === n.getFullYear() && r.getMonth() === n.getMonth() && r.getDate() === n.getDate();
+    })();
+    const disruption = detectCircadianDisruption({
+      defaultShiftSchedule: (profile as any)?.defaultShiftSchedule ?? null,
+      currentShiftType: (profile as any)?.currentShiftType ?? null,
+      currentShiftStartedAt: (profile as any)?.currentShiftStartedAt ?? null,
+      currentShiftEndsAt: (profile as any)?.currentShiftEndsAt ?? null,
+      lastLongHaulTravelAt: (profile as any)?.lastLongHaulTravelAt ?? null,
+      onShift: isToday ? (latest as any)?.onShift ?? null : null,
+      shiftSleepStart: isToday ? (latest as any)?.shiftSleepStart ?? null : null,
+      shiftSleepEnd: isToday ? (latest as any)?.shiftSleepEnd ?? null : null,
+      crossedTimezones: isToday ? (latest as any)?.crossedTimezones ?? null : null,
+      sleepHours: isToday ? latest?.sleepHours ?? null : null,
+    });
+    return { profile, latestCheckIn: latest, disruption };
+  }
+
+  app.get("/api/shift/status", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const { profile, disruption } = await computeShiftDisruptionForUser(userId);
+      res.json({
+        defaultShiftSchedule: (profile as any)?.defaultShiftSchedule ?? null,
+        currentShiftType: (profile as any)?.currentShiftType ?? null,
+        currentShiftStartedAt: (profile as any)?.currentShiftStartedAt ?? null,
+        currentShiftEndsAt: (profile as any)?.currentShiftEndsAt ?? null,
+        lastLongHaulTravelAt: (profile as any)?.lastLongHaulTravelAt ?? null,
+        disruption,
+      });
+    } catch (e) {
+      console.error("[shift/status] failed:", e);
+      res.status(500).json({ message: "Failed to compute shift status" });
+    }
+  });
+
+  app.patch("/api/shift/default-schedule", isAuthenticated, async (req, res) => {
+    const schema = z.object({
+      type: z.enum(SHIFT_TYPE_VALUES).nullable(),
+      pattern: z.string().max(80).nullable().optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    const userId = getUserId(req);
+    const next = parsed.data.type
+      ? { type: parsed.data.type, pattern: parsed.data.pattern ?? null }
+      : null;
+    await db.execute(sql`UPDATE user_profiles SET default_shift_schedule = ${next as any}::jsonb WHERE user_id = ${userId}`);
+    const profile = await storage.getUserProfile(userId);
+    res.json({ defaultShiftSchedule: (profile as any)?.defaultShiftSchedule ?? null });
+  });
+
+  app.post("/api/shift/toggle", isAuthenticated, async (req, res) => {
+    const schema = z.object({
+      on: z.boolean(),
+      shiftType: z.enum(SHIFT_TYPE_VALUES).nullable().optional(),
+      endsAt: z.string().datetime().nullable().optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    const userId = getUserId(req);
+    if (parsed.data.on) {
+      const profile = await storage.getUserProfile(userId);
+      const fallbackType = (profile as any)?.defaultShiftSchedule?.type ?? null;
+      const shiftType = parsed.data.shiftType ?? fallbackType;
+      // Infer end time from shift type when caller didn't provide one — the
+      // dashboard quick-toggle posts only { on } so we need a sane default
+      // for the meal-timing planner to fire.
+      const SHIFT_DEFAULT_HOURS: Record<string, number> = {
+        "12h_days": 12, "12h_nights": 12,
+        "fixed_nights": 10, "rotating_nights": 10,
+        "24h_oncall": 24, "48h_oncall": 48,
+        "rotating": 8, "irregular": 10,
+      };
+      const defaultHrs = shiftType ? (SHIFT_DEFAULT_HOURS[shiftType] ?? 10) : 10;
+      const endsAt = parsed.data.endsAt
+        ? new Date(parsed.data.endsAt)
+        : new Date(Date.now() + defaultHrs * 60 * 60 * 1000);
+      await db.execute(sql`
+        UPDATE user_profiles
+        SET current_shift_type = ${shiftType},
+            current_shift_started_at = NOW(),
+            current_shift_ends_at = ${endsAt}
+        WHERE user_id = ${userId}
+      `);
+    } else {
+      await db.execute(sql`
+        UPDATE user_profiles
+        SET current_shift_type = NULL,
+            current_shift_started_at = NULL,
+            current_shift_ends_at = NULL
+        WHERE user_id = ${userId}
+      `);
+    }
+    // Mirror onto today's check-in row if one exists; else a new row will
+    // capture it next time the athlete logs a check-in. We do NOT auto-
+    // create a check-in here so the engine doesn't double-fire.
+    const latest = await storage.getLatestCheckIn(userId);
+    if (latest?.recordedAt) {
+      const r = new Date(latest.recordedAt);
+      const n = new Date();
+      if (r.getFullYear() === n.getFullYear() && r.getMonth() === n.getMonth() && r.getDate() === n.getDate()) {
+        await db.execute(sql`UPDATE daily_check_ins SET on_shift = ${parsed.data.on} WHERE id = ${latest.id}`);
+      }
+    }
+    const status = await computeShiftDisruptionForUser(userId);
+    res.json({ disruption: status.disruption });
+  });
+
+  app.post("/api/shift/sleep-block", isAuthenticated, async (req, res) => {
+    const schema = z.object({
+      startAt: z.string().datetime(),
+      endAt: z.string().datetime(),
+      quality: z.number().int().min(1).max(5).nullable().optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    const start = new Date(parsed.data.startAt);
+    const end = new Date(parsed.data.endAt);
+    if (end.getTime() <= start.getTime()) {
+      return res.status(400).json({ message: "End must be after start" });
+    }
+    const userId = getUserId(req);
+    const sleepHours = (end.getTime() - start.getTime()) / (60 * 60 * 1000);
+    // Upsert today's check-in with the irregular sleep block.
+    const latest = await storage.getLatestCheckIn(userId);
+    const isToday = latest?.recordedAt
+      && new Date(latest.recordedAt).toDateString() === new Date().toDateString();
+    if (isToday) {
+      await db.execute(sql`
+        UPDATE daily_check_ins
+        SET shift_sleep_start = ${start},
+            shift_sleep_end = ${end},
+            shift_sleep_quality = ${parsed.data.quality ?? null},
+            sleep_hours = ${sleepHours}
+        WHERE id = ${latest!.id}
+      `);
+    } else {
+      await storage.createDailyCheckIn({
+        userId,
+        sleepHours,
+        shiftSleepStart: start,
+        shiftSleepEnd: end,
+        shiftSleepQuality: parsed.data.quality ?? null,
+      } as any);
+    }
+    const status = await computeShiftDisruptionForUser(userId);
+    res.json({ disruption: status.disruption });
+  });
+
+  app.post("/api/shift/travel", isAuthenticated, async (req, res) => {
+    const schema = z.object({ crossedTimezones: z.boolean() });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    const userId = getUserId(req);
+    if (parsed.data.crossedTimezones) {
+      await db.execute(sql`UPDATE user_profiles SET last_long_haul_travel_at = NOW() WHERE user_id = ${userId}`);
+    } else {
+      await db.execute(sql`UPDATE user_profiles SET last_long_haul_travel_at = NULL WHERE user_id = ${userId}`);
+    }
+    const latest = await storage.getLatestCheckIn(userId);
+    const isToday = latest?.recordedAt
+      && new Date(latest.recordedAt).toDateString() === new Date().toDateString();
+    if (isToday) {
+      await db.execute(sql`UPDATE daily_check_ins SET crossed_timezones = ${parsed.data.crossedTimezones} WHERE id = ${latest!.id}`);
+    }
+    const status = await computeShiftDisruptionForUser(userId);
+    res.json({ disruption: status.disruption });
+  });
+
+  // Task #414 — Heavy-axial auto-swap. Given a list of exercise IDs the
+  // workout intends to prescribe, return a swap recommendation per exercise
+  // when (a) circadian severity warrants it AND (b) the exercise matches the
+  // heavy-axial heuristic. Curated exercise_alternatives win over name-based
+  // muscle-group fallback. Stacks UNDER any clinical pathway swap (rehab/
+  // postpartum) — caller must apply pathway logic first.
+  app.get("/api/shift/axial-swaps", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const idsParam = String(req.query.ids ?? "");
+      const ids = idsParam.split(",").map(s => parseInt(s, 10)).filter(n => Number.isFinite(n));
+      if (ids.length === 0) return res.json({ swaps: [], severity: "none" });
+      const status = await computeShiftDisruptionForUser(userId);
+      const sev = status.disruption?.severity ?? "none";
+      if (sev !== "severe" && !(sev === "mild" && (status.disruption?.hoursAwake ?? 0) >= 18)) {
+        return res.json({ swaps: [], severity: sev });
+      }
+      const { isHeavyAxialExercise } = await import("@shared/circadian");
+      const swaps: Array<{ exerciseId: number; replaceWith: { id: number; name: string } | null; reason: string }> = [];
+      for (const id of ids) {
+        const ex = await storage.getExercise(id);
+        if (!ex || !isHeavyAxialExercise(ex.name)) continue;
+        let replacement: { id: number; name: string } | null = null;
+        try {
+          const alts = await storage.getExerciseAlternatives?.(id);
+          const first = (alts ?? []).find((a: any) => a?.alternativeExercise?.name);
+          if (first) replacement = { id: first.alternativeExercise.id, name: first.alternativeExercise.name };
+        } catch { /* alternatives optional */ }
+        swaps.push({
+          exerciseId: id,
+          replaceWith: replacement,
+          reason: `Heavy axial lift downgraded due to circadian load (${sev}).`,
+        });
+      }
+      res.json({ swaps, severity: sev });
+    } catch (e) {
+      console.error("[shift/axial-swaps] failed:", e);
+      res.status(500).json({ message: "Failed to compute axial swaps" });
+    }
+  });
+
+  app.get("/api/shift/meal-timing", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const profile = await storage.getUserProfile(userId);
+      const startedAt = (profile as any)?.currentShiftStartedAt as Date | null | undefined;
+      const endsAt = (profile as any)?.currentShiftEndsAt as Date | null | undefined;
+      if (!startedAt || !endsAt) return res.json({ plan: null, reason: "No active shift window" });
+      const { computeShiftMealPlan } = await import("@shared/circadian");
+      const plan = computeShiftMealPlan({
+        shiftStart: startedAt,
+        shiftEnd: endsAt,
+        calories: profile?.recommendedCalories ?? null,
+        proteinG: profile?.recommendedProteinG ?? null,
+        carbsG: profile?.recommendedCarbsG ?? null,
+        fatG: profile?.recommendedFatG ?? null,
+      });
+      res.json({ plan });
+    } catch (e) {
+      console.error("[shift/meal-timing] failed:", e);
+      res.status(500).json({ message: "Failed to compute shift meal plan" });
+    }
+  });
+
   // Today's morning check-in (used to gate the dashboard MorningCheckInCard)
   app.get("/api/check-in/today", isAuthenticated, async (req, res) => {
     const userId = getUserId(req);
@@ -5097,6 +5375,12 @@ export async function registerRoutes(
       // is luteal; otherwise it's ignored and not persisted. Phase-agnostic
       // values are intentionally not driven from check-in.
       lutealSymptomSeverity: z.number().int().min(1).max(5).nullable().optional(),
+      // Task #414 — Optional same-request shift signals so the adaptation
+      // engine sees them even before /api/shift/* is called separately.
+      onShift: z.boolean().nullable().optional(),
+      shiftSleepStart: z.string().datetime().nullable().optional(),
+      shiftSleepEnd: z.string().datetime().nullable().optional(),
+      crossedTimezones: z.boolean().nullable().optional(),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
@@ -5138,6 +5422,36 @@ export async function registerRoutes(
       }
     }
 
+    // Task #414 — fold the persisted circadian state into adaptation inputs.
+    let circadianSeverity: "none" | "mild" | "severe" = "none";
+    let circadianReason: string | null = null;
+    try {
+      const { detectCircadianDisruption } = await import("@shared/circadian");
+      // Fold the *latest* check-in row's shift columns in too so any signal
+      // captured by /api/shift/sleep-block etc. earlier today still feeds
+      // adaptation — payload values win when present.
+      const lastForShift = await storage.getLatestCheckIn(userId);
+      const sameDay = lastForShift?.recordedAt
+        && new Date(lastForShift.recordedAt).toDateString() === new Date().toDateString();
+      const persistedShift = sameDay ? (lastForShift as any) : null;
+      const disruption = detectCircadianDisruption({
+        defaultShiftSchedule: (profile as any)?.defaultShiftSchedule ?? null,
+        currentShiftType: (profile as any)?.currentShiftType ?? null,
+        currentShiftStartedAt: (profile as any)?.currentShiftStartedAt ?? null,
+        currentShiftEndsAt: (profile as any)?.currentShiftEndsAt ?? null,
+        lastLongHaulTravelAt: (profile as any)?.lastLongHaulTravelAt ?? null,
+        sleepHours: parsed.data.sleepHours ?? null,
+        onShift: parsed.data.onShift ?? persistedShift?.onShift ?? !!(profile as any)?.currentShiftStartedAt,
+        shiftSleepStart: parsed.data.shiftSleepStart ?? persistedShift?.shiftSleepStart ?? null,
+        shiftSleepEnd: parsed.data.shiftSleepEnd ?? persistedShift?.shiftSleepEnd ?? null,
+        crossedTimezones: parsed.data.crossedTimezones ?? persistedShift?.crossedTimezones ?? null,
+      });
+      circadianSeverity = disruption.severity;
+      if (disruption.reasons.length) circadianReason = disruption.reasons.join(" ");
+    } catch (cErr) {
+      console.error("[check-in/adapt] circadian detection failed:", cErr);
+    }
+
     const adaptation = computeAdaptation({
       pathway,
       sleepHours: parsed.data.sleepHours ?? null,
@@ -5146,6 +5460,8 @@ export async function registerRoutes(
       painLocation: parsed.data.painLocation ?? null,
       cyclePhase: cyclePhaseForCheckIn,
       lutealSymptomSeverity: lutealSymptomSeverityForEngine,
+      circadianSeverity,
+      circadianReason,
     });
 
     // Task #280 — Persist severity onto today's cycle log when the athlete
@@ -5181,35 +5497,55 @@ export async function registerRoutes(
     }
 
     // Idempotency: one adaptive check-in per user per local day. If today's
-    // row already exists, reject so the client must explicitly re-open the
-    // form rather than silently double-logging.
+    // row already exists AND it carries real adaptive answers (energy or
+    // soreness), reject as a true duplicate. If the only row is a shift
+    // skeleton from /api/shift/sleep-block (no energy/soreness yet), we
+    // promote it in-place so the engine doesn't dead-lock at 409.
     const latest = await storage.getLatestCheckIn(userId);
-    if (latest?.recordedAt) {
-      const startOfToday = new Date();
-      startOfToday.setHours(0, 0, 0, 0);
-      if (new Date(latest.recordedAt).getTime() >= startOfToday.getTime()) {
-        return res.status(409).json({
-          message: "You've already checked in today.",
-          checkIn: latest,
-        });
-      }
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    const isTodayRow = !!latest?.recordedAt && new Date(latest!.recordedAt).getTime() >= startOfToday.getTime();
+    const isShiftSkeleton = isTodayRow && latest!.energy == null && latest!.sorenessLevel == null && latest!.adaptedSessionType == null;
+    if (isTodayRow && !isShiftSkeleton) {
+      return res.status(409).json({
+        message: "You've already checked in today.",
+        checkIn: latest,
+      });
     }
 
     const painText = parsed.data.painLocation?.trim() || null;
     const painDecision = painDecisionTree(painText);
 
-    const created = await storage.createDailyCheckIn({
-      userId,
-      sleepHours: parsed.data.sleepHours ?? null,
-      energy: parsed.data.energy ?? null,
-      sorenessLevel: parsed.data.sorenessLevel ?? null,
-      stressLevel: parsed.data.stressLevel ?? null,
-      mood: parsed.data.mood ?? null,
-      painLocation: painText,
-      notes: parsed.data.notes ?? null,
-      adaptedSessionType: adaptation.adaptedSessionType,
-      adaptationReason: adaptation.adaptationReason,
-    });
+    let created;
+    if (isShiftSkeleton) {
+      await db.execute(sql`
+        UPDATE daily_check_ins
+        SET sleep_hours = COALESCE(${parsed.data.sleepHours ?? null}, sleep_hours),
+            energy = ${parsed.data.energy ?? null},
+            soreness_level = ${parsed.data.sorenessLevel ?? null},
+            stress_level = ${parsed.data.stressLevel ?? null},
+            mood = ${parsed.data.mood ?? null},
+            pain_location = ${painText},
+            notes = ${parsed.data.notes ?? null},
+            adapted_session_type = ${adaptation.adaptedSessionType},
+            adaptation_reason = ${adaptation.adaptationReason}
+        WHERE id = ${latest!.id}
+      `);
+      created = await storage.getLatestCheckIn(userId);
+    } else {
+      created = await storage.createDailyCheckIn({
+        userId,
+        sleepHours: parsed.data.sleepHours ?? null,
+        energy: parsed.data.energy ?? null,
+        sorenessLevel: parsed.data.sorenessLevel ?? null,
+        stressLevel: parsed.data.stressLevel ?? null,
+        mood: parsed.data.mood ?? null,
+        painLocation: painText,
+        notes: parsed.data.notes ?? null,
+        adaptedSessionType: adaptation.adaptedSessionType,
+        adaptationReason: adaptation.adaptationReason,
+      });
+    }
 
     // Pain Decision Tree — alert coach on sharp/radiating pain
     if (painDecision.alertCoach) {
@@ -15410,6 +15746,39 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       try { energyAvailabilitySnapshot = await computeEnergyAvailability(clientId); }
       catch (eaErr: any) { console.warn(`[coach-client-detail] EA calc failed for ${clientId}:`, eaErr?.message); }
 
+      // Task #414 — surface live shift / circadian state on the coach view
+      // so the chip + adaptation reason render without an extra round-trip.
+      let shiftStatus: any = null;
+      try {
+        const { detectCircadianDisruption, SHIFT_TYPE_LABELS } = await import("@shared/circadian");
+        const todayCheckIn = recentCheckIns[0];
+        const isToday = todayCheckIn?.recordedAt
+          && new Date(todayCheckIn.recordedAt).toDateString() === new Date().toDateString();
+        const disruption = detectCircadianDisruption({
+          defaultShiftSchedule: (profile as any)?.defaultShiftSchedule ?? null,
+          currentShiftType: (profile as any)?.currentShiftType ?? null,
+          currentShiftStartedAt: (profile as any)?.currentShiftStartedAt ?? null,
+          currentShiftEndsAt: (profile as any)?.currentShiftEndsAt ?? null,
+          lastLongHaulTravelAt: (profile as any)?.lastLongHaulTravelAt ?? null,
+          onShift: isToday ? (todayCheckIn as any)?.onShift ?? null : null,
+          shiftSleepStart: isToday ? (todayCheckIn as any)?.shiftSleepStart ?? null : null,
+          shiftSleepEnd: isToday ? (todayCheckIn as any)?.shiftSleepEnd ?? null : null,
+          crossedTimezones: isToday ? (todayCheckIn as any)?.crossedTimezones ?? null : null,
+          sleepHours: isToday ? todayCheckIn?.sleepHours ?? null : null,
+        });
+        const currentType = (profile as any)?.currentShiftType ?? null;
+        shiftStatus = {
+          currentShiftType: currentType,
+          currentShiftLabel: currentType ? (SHIFT_TYPE_LABELS as any)[currentType] ?? currentType : null,
+          currentShiftStartedAt: (profile as any)?.currentShiftStartedAt ?? null,
+          currentShiftEndsAt: (profile as any)?.currentShiftEndsAt ?? null,
+          lastLongHaulTravelAt: (profile as any)?.lastLongHaulTravelAt ?? null,
+          disruption,
+        };
+      } catch (sErr: any) {
+        console.warn(`[coach-client-detail] shift status failed for ${clientId}:`, sErr?.message);
+      }
+
       res.json({
         rel,
         profile,
@@ -15418,6 +15787,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         pathway,
         latestAdaptation,
         energyAvailability: energyAvailabilitySnapshot,
+        shiftStatus,
         recentWorkouts,
         recentSetLogs,
         recentCheckIns,

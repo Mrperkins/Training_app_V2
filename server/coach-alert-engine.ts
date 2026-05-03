@@ -470,6 +470,42 @@ async function ruleHealthspanDrift(clientUserId: string): Promise<RuleResult | n
   };
 }
 
+// Task #414 — Shift / circadian disruption surfacing for coaches. Fires once
+// per open `shift_disruption` alert; resolved by the coach when the athlete
+// rolls off rotation. Severity maps directly off the disruption engine.
+async function ruleShiftAdaptation(clientUserId: string): Promise<RuleResult | null> {
+  const profile = await storage.getUserProfile(clientUserId);
+  const latest = await storage.getLatestCheckIn(clientUserId);
+  const { detectCircadianDisruption, SHIFT_TYPE_LABELS } = await import("@shared/circadian");
+  const isToday = latest?.recordedAt
+    && new Date(latest.recordedAt).toDateString() === new Date().toDateString();
+  const disruption = detectCircadianDisruption({
+    defaultShiftSchedule: (profile as any)?.defaultShiftSchedule ?? null,
+    currentShiftType: (profile as any)?.currentShiftType ?? null,
+    currentShiftStartedAt: (profile as any)?.currentShiftStartedAt ?? null,
+    currentShiftEndsAt: (profile as any)?.currentShiftEndsAt ?? null,
+    lastLongHaulTravelAt: (profile as any)?.lastLongHaulTravelAt ?? null,
+    onShift: isToday ? (latest as any)?.onShift ?? null : null,
+    shiftSleepStart: isToday ? (latest as any)?.shiftSleepStart ?? null : null,
+    shiftSleepEnd: isToday ? (latest as any)?.shiftSleepEnd ?? null : null,
+    crossedTimezones: isToday ? (latest as any)?.crossedTimezones ?? null : null,
+    sleepHours: isToday ? latest?.sleepHours ?? null : null,
+  });
+  if (disruption.severity === "none") return null;
+  const shiftType = (profile as any)?.currentShiftType ?? null;
+  const label = shiftType ? (SHIFT_TYPE_LABELS as any)[shiftType] ?? shiftType : null;
+  return {
+    type: "shift_disruption",
+    severity: disruption.severity === "severe" ? "high" : "medium",
+    message: `Circadian disruption (${disruption.severity})${label ? ` — on ${label}` : ""}: ${disruption.reasons.join(" ")}`,
+    suggestedAction: disruption.severity === "severe"
+      ? "Swap heavy axial lifts for machine / unilateral work this week and downgrade CNS-heavy days. Confirm shift window with athlete."
+      : "Lighten today's CNS load and reposition fueling around the active shift window.",
+    payload: { disruption, currentShiftType: shiftType },
+    resolved: false,
+  };
+}
+
 async function emitIfNew(coachUserId: string, clientUserId: string, rule: RuleResult): Promise<boolean> {
   const existing = await storage.findOpenAlertByTypeClient(coachUserId, clientUserId, rule.type);
   if (existing) return false;
@@ -497,6 +533,7 @@ export async function scanCoachRoster(coachUserId: string): Promise<{ scanned: n
       ruleBiomarkerTier(cid),
       ruleLowEnergyAvailability(cid),
       ruleHealthspanDrift(cid),
+      ruleShiftAdaptation(cid),
     ];
     const results = await Promise.all(rules);
     for (const r of results) {
