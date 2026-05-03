@@ -930,6 +930,17 @@ export default function VideoCoach() {
   const setVelocitiesRef = useRef<number[]>([]);
   // Faults observed during the current set, in order of severity.
   const setFaultsRef = useRef<string[]>([]);
+  // Monotonic set id — bumped on each startTracking. Async callbacks
+  // (AI form analysis) compare against the live id before recording a
+  // fault so a late-arriving response can't leak into the next set's
+  // post-set summary.
+  const setIdRef = useRef(0);
+  // Lowest primary-joint angle observed during the current down phase
+  // — used at rep completion to decide whether the rep was deep enough.
+  const repMinAngleRef = useRef<number>(Number.POSITIVE_INFINITY);
+  // Worst (max abs) torso lean observed during the current rep — drives
+  // the "Keep chest up / back neutral" tactical warning.
+  const repMaxTorsoLeanRef = useRef<number>(0);
 
   const { data: exercises } = useQuery<Exercise[]>({ queryKey: ["/api/exercises"] });
   // Task #300 — scope vision doming detection to postpartum Phase 2 only.
@@ -1040,10 +1051,14 @@ export default function VideoCoach() {
 
   const formAnalysisMutation = useMutation({
     mutationFn: async (data: { exercise: string; reps: number; frameData: string }) => {
+      // Snapshot the current set id; the response handler compares
+      // against the live ref to ignore stale results from a prior set.
+      const requestSetId = setIdRef.current;
       const res = await apiRequest("POST", "/api/video-coach/analyze", data);
-      return res.json();
+      const json = await res.json();
+      return { ...json, requestSetId } as FormFeedback & { requestSetId: number };
     },
-    onSuccess: (data: FormFeedback) => {
+    onSuccess: (data: FormFeedback & { requestSetId: number }) => {
       setFormFeedback(data);
       setAnalyzingForm(false);
       setShowResults(true);
@@ -1066,7 +1081,12 @@ export default function VideoCoach() {
           severity: lowConfidence ? "stop" : "warn",
           occurredAt: performance.now(),
         });
-        setFaultsRef.current.push(worstFault || "form");
+        // Only fold the fault into the set summary if we're still on
+        // the same set the analysis was requested for — guards against
+        // a late response leaking into the next set's summary.
+        if (data.requestSetId === setIdRef.current) {
+          setFaultsRef.current.push(worstFault || "form");
+        }
       }
       if (data.tips && data.tips[0]) {
         // Task #421 — When tactical audio is on we already emitted a
@@ -1555,12 +1575,23 @@ export default function VideoCoach() {
           const inDown = primaryAngle < config.downThreshold && config.corroborate(angles, "down");
           const inUp = primaryAngle > config.upThreshold && config.corroborate(angles, "up");
 
+          // Task #421 — Track per-rep extremes so we can fire real-time
+          // form-fault events at rep completion (knees/depth/back).
+          if (phaseRef.current === "down" || inDown) {
+            if (primaryAngle < repMinAngleRef.current) repMinAngleRef.current = primaryAngle;
+            const lean = Math.abs(angles.torsoAngle);
+            if (lean > repMaxTorsoLeanRef.current) repMaxTorsoLeanRef.current = lean;
+          }
+
           if (inDown) {
             if (prevPhase !== "down") {
               if (dwellStartRef.current === 0) dwellStartRef.current = now;
               if (now - dwellStartRef.current >= config.dwellMs) {
                 phaseRef.current = "down";
                 dwellStartRef.current = 0;
+                // Fresh down phase — reset the per-rep extreme trackers.
+                repMinAngleRef.current = primaryAngle;
+                repMaxTorsoLeanRef.current = Math.abs(angles.torsoAngle);
               }
             }
           } else if (inUp) {
@@ -1572,6 +1603,53 @@ export default function VideoCoach() {
                 setRepCount(newCount);
                 phaseRef.current = "up";
                 dwellStartRef.current = 0;
+
+                // Task #421 — Synchronous in-set form-fault detection.
+                // Mirrors the rules in LiveFormCue but fires once per
+                // rep at the top, so the cue describes the rep that
+                // just finished. Each warn becomes a tactical event
+                // (severity "warn") and is recorded into setFaultsRef
+                // for the post-set summary.
+                if (cuesRef.current.prefs?.tacticalAudioEnabled
+                    && cuesRef.current.prefs?.formRemindersEnabled) {
+                  const minAngle = repMinAngleRef.current;
+                  const worstLean = repMaxTorsoLeanRef.current;
+                  const faults: { fault: string; message: string }[] = [];
+                  if (config.primaryJoint === "knee") {
+                    if (minAngle > config.downThreshold && minAngle < config.downThreshold + 20) {
+                      faults.push({ fault: "depth", message: "Go deeper next rep" });
+                    }
+                    if (worstLean > 30) {
+                      faults.push({ fault: "chest", message: "Chest up" });
+                    }
+                  } else if (config.primaryJoint === "hip") {
+                    if (worstLean > 45) {
+                      faults.push({ fault: "back-neutral", message: "Back neutral" });
+                    }
+                  } else if (config.primaryJoint === "elbow") {
+                    if (minAngle > config.downThreshold + 25) {
+                      faults.push({ fault: "rom", message: "Full range" });
+                    }
+                  } else if (config.primaryJoint === "shoulder" || config.primaryJoint === "ankle") {
+                    if (primaryAngle < config.upThreshold - 5) {
+                      faults.push({ fault: "lockout", message: "Push to the top" });
+                    }
+                  }
+                  for (const f of faults) {
+                    emitTacticalEvent({
+                      kind: "form-fault",
+                      fault: f.fault,
+                      message: f.message,
+                      severity: "warn",
+                      occurredAt: performance.now(),
+                    });
+                    setFaultsRef.current.push(f.fault);
+                  }
+                }
+                // Reset extremes for the next rep.
+                repMinAngleRef.current = Number.POSITIVE_INFINITY;
+                repMaxTorsoLeanRef.current = 0;
+
                 handleRepIncrement(newCount);
               }
             } else {
@@ -1623,10 +1701,15 @@ export default function VideoCoach() {
     setCurrentPhase("neutral");
     setShowResults(false);
     setFormFeedback(null);
-    // Task #421 — reset per-set tactical buffers.
+    // Task #421 — reset per-set tactical buffers and bump the set id
+    // so any in-flight async fault callbacks (AI tips) for the prior
+    // set can detect they're stale and skip aggregation.
     setVelocitiesRef.current = [];
     setFaultsRef.current = [];
     latestVelocityRef.current = null;
+    repMinAngleRef.current = Number.POSITIVE_INFINITY;
+    repMaxTorsoLeanRef.current = 0;
+    setIdRef.current += 1;
     voiceRef.current.speak(currentGuidedStep ? `${currentGuidedStep.exercise.name}, set ${guidedSetsDoneThisStep + 1}` : "Start", "high", "completion");
     cuesRef.current.play("start", { preempt: true }).catch(() => {});
     // Schedule a single motivational mid-set cue ~12s in. The engine
