@@ -335,6 +335,49 @@ const DRIFT_RULES: Array<{
     buildMessage: (o, n) => `BMD dropped from ${o} → ${n} g/cm² — escalate bone-loading lifts and refer if T-score worsens.` },
 ];
 
+// Task #415 — Programming bias for the healthspan pathway. Returns the
+// recommended weekly cardio template: Zone-2 base every training day with
+// one weekly VO2-max interval session, plus a "lift bias" the resistance
+// programmer can read to favor compound bone-loading lifts and exclude
+// the loaded-spinal-flexion contraindication declared in shared/pathways.
+export interface HealthspanProgrammingBias {
+  pathway: "healthspan";
+  cardioWeek: {
+    zone2SessionsPerWeek: number;
+    zone2MinutesPerSession: number;
+    vo2IntervalsPerWeek: number;
+    vo2IntervalProtocol: string;
+    rationale: string;
+  };
+  resistanceBias: {
+    preferredLifts: string[];
+    avoidLifts: string[];
+    minHeavyLowerBodySessionsPerWeek: number;
+    rationale: string;
+  };
+}
+
+export function getHealthspanProgrammingBias(): HealthspanProgrammingBias {
+  return {
+    pathway: "healthspan",
+    cardioWeek: {
+      zone2SessionsPerWeek: 3,
+      zone2MinutesPerSession: 45,
+      vo2IntervalsPerWeek: 1,
+      // Norwegian 4x4 — best-evidenced protocol for raising VO2max in
+      // healthy adults (Helgerud 2007, Wisløff 2009).
+      vo2IntervalProtocol: "4 × 4 min @ 90-95% HRmax / 3 min active recovery",
+      rationale: "Zone-2 grows mitochondrial density + raises fat-oxidation ceiling; one weekly VO2 session protects/raises VO2max — the strongest known modifiable predictor of all-cause mortality.",
+    },
+    resistanceBias: {
+      preferredLifts: ["back squat", "front squat", "deadlift", "Romanian deadlift", "hip thrust", "overhead press", "weighted carry"],
+      avoidLifts: ["loaded spinal flexion", "weighted sit-up", "Roman chair"],
+      minHeavyLowerBodySessionsPerWeek: 2,
+      rationale: "Heavy axial loading is the dominant signal for maintaining/raising BMD past midlife; loaded spinal flexion is contraindicated for at-risk lumbar discs.",
+    },
+  };
+}
+
 export async function detectHealthspanDrift(userId: string): Promise<DriftFinding[]> {
   const findings: DriftFinding[] = [];
   const sinceDate = new Date(Date.now() - 90 * 24 * 3600 * 1000).toISOString().slice(0, 10);

@@ -445,6 +445,31 @@ async function ruleLowEnergyAvailability(clientUserId: string): Promise<RuleResu
   };
 }
 
+// Task #415 — Healthspan drift alert. Surfaces adverse 90-day trends in the
+// longevity-tracked biomarkers (ApoB, VO2 max, hs-CRP, BMD). Dedupe is by
+// alert type, so once an open `healthspan_drift` exists the next sweep
+// won't pile on; the coach has to resolve it for a new one to fire.
+async function ruleHealthspanDrift(clientUserId: string): Promise<RuleResult | null> {
+  const profile = await storage.getUserProfile(clientUserId);
+  // Only fire for athletes who have explicitly chosen the healthspan
+  // pathway — otherwise an athlete's ApoB drift isn't actionable for the
+  // coach's current programming intent.
+  if (profile?.pathway !== "healthspan") return null;
+  const { detectHealthspanDrift } = await import("./healthspan-service");
+  const findings = await detectHealthspanDrift(clientUserId);
+  if (findings.length === 0) return null;
+  const top = findings.find(f => f.severity === "alert") ?? findings[0];
+  const others = findings.filter(f => f !== top).map(f => f.label).join(", ");
+  return {
+    type: "healthspan_drift",
+    severity: top.severity === "alert" ? "high" : "medium",
+    message: `Healthspan drift — ${top.message}${others ? ` Also drifting: ${others}.` : ""}`,
+    suggestedAction: "Review the athlete's Healthspan trajectories; adjust Zone-2 / VO₂ interval volume, lipid-lowering nutrition, or refer for clinical follow-up.",
+    payload: { findings },
+    resolved: false,
+  };
+}
+
 async function emitIfNew(coachUserId: string, clientUserId: string, rule: RuleResult): Promise<boolean> {
   const existing = await storage.findOpenAlertByTypeClient(coachUserId, clientUserId, rule.type);
   if (existing) return false;
@@ -471,6 +496,7 @@ export async function scanCoachRoster(coachUserId: string): Promise<{ scanned: n
       ruleWeakPoints(coachUserId, cid),
       ruleBiomarkerTier(cid),
       ruleLowEnergyAvailability(cid),
+      ruleHealthspanDrift(cid),
     ];
     const results = await Promise.all(rules);
     for (const r of results) {

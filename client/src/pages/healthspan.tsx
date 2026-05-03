@@ -40,6 +40,25 @@ interface DashboardResp {
   missing: { key: string; label: string }[];
 }
 
+interface ProgrammingBiasResp {
+  active: boolean;
+  bias: {
+    cardioWeek: {
+      zone2SessionsPerWeek: number;
+      zone2MinutesPerSession: number;
+      vo2IntervalsPerWeek: number;
+      vo2IntervalProtocol: string;
+      rationale: string;
+    };
+    resistanceBias: {
+      preferredLifts: string[];
+      avoidLifts: string[];
+      minHeavyLowerBodySessionsPerWeek: number;
+      rationale: string;
+    };
+  };
+}
+
 function statusColor(s: Status): string {
   if (s === "optimal") return C.emerald;
   if (s === "warn")    return C.amber;
@@ -246,6 +265,9 @@ export default function HealthspanPage() {
   const { data, isLoading } = useQuery<DashboardResp>({
     queryKey: ["/api/healthspan/dashboard"],
   });
+  const biasQuery = useQuery<ProgrammingBiasResp>({
+    queryKey: ["/api/healthspan/programming-bias"],
+  });
 
   const composite = data?.compositeStatus ?? "unknown";
   const compColor = statusColor(composite);
@@ -302,6 +324,37 @@ export default function HealthspanPage() {
             Targets reflect the cardio-metabolic literature (Attia, Sniderman, Cooper).
           </div>
         </div>
+
+        {/* Programming bias — visible to every athlete so they understand
+            the longevity playbook, with a callout when the pathway is
+            actually active and driving their plan. */}
+        {biasQuery.data && (
+          <div data-testid="card-programming-bias" style={{
+            background: C.ink2, border: `1px solid ${C.seam}`,
+            borderLeft: `2px solid ${TEAL}`, padding: 14, marginBottom: 18,
+          }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 8 }}>
+              <div style={{ fontSize: 11, fontWeight: 700, color: C.t2, letterSpacing: 1.2, textTransform: "uppercase" }}>
+                Programming Bias
+              </div>
+              <div data-testid="badge-bias-active" style={{
+                fontSize: 10, fontWeight: 700, letterSpacing: 0.6, textTransform: "uppercase",
+                color: biasQuery.data.active ? C.emerald : C.t3,
+              }}>
+                {biasQuery.data.active ? "Active on your plan" : "Not your pathway"}
+              </div>
+            </div>
+            <div style={{ fontSize: 12, color: C.t1, lineHeight: 1.5 }}>
+              <strong>Cardio:</strong> {biasQuery.data.bias.cardioWeek.zone2SessionsPerWeek}× Zone-2 ({biasQuery.data.bias.cardioWeek.zone2MinutesPerSession} min) + {biasQuery.data.bias.cardioWeek.vo2IntervalsPerWeek}× VO₂ ({biasQuery.data.bias.cardioWeek.vo2IntervalProtocol}).
+            </div>
+            <div style={{ fontSize: 12, color: C.t1, marginTop: 4, lineHeight: 1.5 }}>
+              <strong>Lifting:</strong> ≥{biasQuery.data.bias.resistanceBias.minHeavyLowerBodySessionsPerWeek} heavy lower-body / week. Avoid: {biasQuery.data.bias.resistanceBias.avoidLifts.join(", ")}.
+            </div>
+            <div style={{ fontSize: 11, color: C.t3, marginTop: 6, fontStyle: "italic", lineHeight: 1.4 }}>
+              {biasQuery.data.bias.cardioWeek.rationale}
+            </div>
+          </div>
+        )}
 
         {/* Cards */}
         {isLoading && (

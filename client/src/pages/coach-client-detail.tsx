@@ -850,6 +850,83 @@ function Sparkline({ values, color, width = 80, height = 24 }: { values: (number
   );
 }
 
+// Task #415 — Healthspan coach view. Compact trajectory strip + drift
+// findings for the active client. Hidden when there's no biomarker
+// history yet so it doesn't add noise to non-longevity coaching.
+function HealthspanCoachSection({ clientId }: { clientId: string }) {
+  interface CoachDashResp {
+    cards: Array<{
+      key: string; label: string; unit: string;
+      latest: { date: string; value: number } | null;
+      previous: { date: string; value: number } | null;
+      target: { optimal: number; unit: string; direction: string } | null;
+      status: "optimal" | "warn" | "off" | "unknown";
+      summary: string;
+    }>;
+    compositeStatus: "optimal" | "warn" | "off" | "unknown";
+  }
+  const q = useQuery<CoachDashResp>({
+    queryKey: ["/api/coach/clients", clientId, "healthspan-dashboard"],
+    queryFn: async () => {
+      const r = await fetch(`/api/coach/clients/${encodeURIComponent(clientId)}/healthspan-dashboard`, { credentials: "include" });
+      if (!r.ok) throw new Error("fetch failed");
+      return r.json();
+    },
+  });
+  if (q.isLoading || !q.data || q.data.cards.length === 0) return null;
+  const TEAL = "#14B8A6";
+  const statusColor = (s: string) =>
+    s === "optimal" ? C.emerald : s === "warn" ? C.amber : s === "off" ? C.crimson : C.t3;
+  return (
+    <div data-testid="section-healthspan-coach" style={{ marginBottom: 24 }}>
+      <div className="flex items-center justify-between mb-3">
+        <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)]">
+          Healthspan Trajectories
+        </h3>
+        <span style={{
+          fontSize: 10, fontWeight: 700, letterSpacing: 0.8, textTransform: "uppercase",
+          color: statusColor(q.data.compositeStatus),
+        }}>
+          {q.data.compositeStatus === "optimal" ? "On Target"
+            : q.data.compositeStatus === "warn" ? "Approaching"
+            : q.data.compositeStatus === "off" ? "Off Target" : "—"}
+        </span>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px,1fr))", gap: 8 }}>
+        {q.data.cards.map(c => {
+          const color = statusColor(c.status);
+          return (
+            <div
+              key={c.key}
+              data-testid={`coach-trajectory-${c.key}`}
+              style={{
+                background: C.ink2, border: `1px solid ${C.seam}`,
+                borderLeft: `2px solid ${color}`, padding: 10,
+              }}
+            >
+              <div style={{ fontSize: 10, color: C.t4, fontWeight: 700, letterSpacing: 0.8, textTransform: "uppercase" }}>
+                {c.label}
+              </div>
+              <div style={{ display: "flex", alignItems: "baseline", gap: 4, marginTop: 2 }}>
+                <span style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 18, color: C.t1, fontWeight: 700 }}>
+                  {c.latest ? c.latest.value : "—"}
+                </span>
+                <span style={{ fontSize: 10, color: C.t4 }}>{c.unit}</span>
+              </div>
+              {c.target && (
+                <div style={{ fontSize: 9, color: C.t4, marginTop: 2 }}>
+                  target {c.target.optimal}
+                </div>
+              )}
+              <div style={{ fontSize: 9, color, marginTop: 4, fontWeight: 600 }}>{c.summary}</div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export default function CoachClientDetail() {
   const [, setLocation] = useLocation();
   const params = useParams<{ clientId: string }>();
@@ -1950,6 +2027,13 @@ export default function CoachClientDetail() {
           </div>
         )}
       </div>
+
+      {/* Task #415 — Healthspan trajectory section. Renders the longitudinal
+          biomarker cards (VO2 max, ApoB, hs-CRP, BMD, RMR, lipids) with the
+          longevity-optimal target line for any client tracked, regardless
+          of pathway. Hidden when the client has no biomarker_history rows
+          so it never adds noise to non-longevity coaching. */}
+      <HealthspanCoachSection clientId={clientId} />
 
       {/* Task #344 — Embedded "Lab History" so the coach can see every
           DEXA / RMR / VO₂max / blood-panel upload right inside the client

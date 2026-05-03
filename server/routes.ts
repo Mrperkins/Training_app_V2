@@ -18095,6 +18095,43 @@ async function registerWearableAndBillingRoutes(
     }
   });
 
+  // Programming bias for the healthspan pathway. Athletes see this in the
+  // dashboard so they understand why their plan is Zone-2 heavy with one
+  // weekly VO2 session + bone-loading lift preference; the resistance/
+  // cardio engines also consume this when a profile is on the pathway.
+  app.get("/api/healthspan/programming-bias", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const profile = await storage.getUserProfile(userId);
+      const { getHealthspanProgrammingBias } = await import("./healthspan-service");
+      res.json({
+        active: profile?.pathway === "healthspan",
+        bias: getHealthspanProgrammingBias(),
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed" });
+    }
+  });
+
+  // Coach view — same dashboard payload but for one of the coach's clients.
+  // Reuses the existing roster guard so a coach can only inspect their own
+  // assigned athletes.
+  app.get("/api/coach/clients/:clientId/healthspan-dashboard", isAuthenticated, async (req, res) => {
+    try {
+      const coachUserId = getUserId(req);
+      const clientId = req.params.clientId;
+      const roster = await storage.getCoachClients(coachUserId);
+      if (!roster.find(c => c.clientUserId === clientId)) {
+        return res.status(403).json({ message: "Not your client" });
+      }
+      const { buildHealthspanDashboard } = await import("./healthspan-service");
+      const dashboard = await buildHealthspanDashboard(clientId);
+      res.json(dashboard);
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed" });
+    }
+  });
+
   // Manual entry — for athletes who already have older lab values they
   // want to backfill before they accumulate new uploads.
   app.post("/api/healthspan/manual", isAuthenticated, async (req, res) => {

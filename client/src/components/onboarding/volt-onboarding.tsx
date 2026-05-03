@@ -96,6 +96,9 @@ const GOALS = [
   { id: "postpartum", label: "Postpartum Return", icon: Heart, desc: "Pelvic-floor-aware recovery." },
   { id: "prenatal", label: "Prenatal Training", icon: Heart, desc: "Trimester-aware safe programming." },
   { id: "rehab", label: "Rehab / Recovery", icon: Heart, desc: "Pain-gated progressive return." },
+  // Task #415 — Longevity / Healthspan goal. Routes onboarding into the
+  // healthspan pathway so VO2/ApoB/BMD trajectories drive programming.
+  { id: "longevity", label: "Healthspan / Longevity", icon: Heart, desc: "Optimize for the next 30 years (VO₂, ApoB, BMD)." },
   { id: "maintain", label: "Maintain & Feel Good", icon: Smile, desc: "Stay consistent, no aggressive deficit." },
 ];
 
@@ -209,6 +212,7 @@ const GOAL_TO_PATHWAY: Record<string, PathwayKey | null> = {
   postpartum: "postpartum",
   prenatal: "intrapartum",
   rehab: "rehab",
+  longevity: "healthspan",
 };
 
 const GOAL_TO_GOAL_TYPE: Record<string, string> = {
@@ -222,6 +226,7 @@ const GOAL_TO_GOAL_TYPE: Record<string, string> = {
   postpartum: "recomp",
   prenatal: "maintain",
   rehab: "maintain",
+  longevity: "maintain",
 };
 
 const JOB_TO_ACTIVITY_LEVEL: Record<string, string> = {
@@ -815,6 +820,7 @@ function pathwayToGoal(p: PathwayKey): string {
     case "postpartum": return "postpartum";
     case "intrapartum": return "prenatal";
     case "rehab": return "rehab";
+    case "healthspan": return "longevity";
   }
 }
 
