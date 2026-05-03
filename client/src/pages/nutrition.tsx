@@ -2159,7 +2159,11 @@ function MealPlanWizard({
   // the parent NutritionPage already fetched it (always true in the
   // current shell), so this is effectively a synchronous lookup.
   const { data: profile } = useQuery<UserProfile>({ queryKey: ["/api/profile"] });
-  const profileGoalId = profileGoalToWizardId(profile);
+  // Per Task #395: only skip the goal-picker when BOTH pathway and a
+  // goalType/goalSubType are on file — partial profile data must still
+  // surface the picker so the athlete confirms an objective.
+  const hasProfileObjective = !!(profile?.pathway && (profile?.goalType || profile?.goalSubType));
+  const profileGoalId = hasProfileObjective ? profileGoalToWizardId(profile) : "";
   const hasProfileGoal = !!profileGoalId;
   // When pathway+goal are already on file we skip the goal-picker
   // step and start at preferences (1). Otherwise we keep the existing
@@ -2185,7 +2189,9 @@ function MealPlanWizard({
   // already toggled this session.
   useEffect(() => {
     if (!profile) return;
-    if (!goal && profileGoalId) {
+    // Same gate as the initial render: don't auto-advance the wizard
+    // unless both pathway and goalType/goalSubType are on file.
+    if (!goal && hasProfileObjective && profileGoalId) {
       setGoal(profileGoalId);
       if (step === 0) setStep(1);
     }
