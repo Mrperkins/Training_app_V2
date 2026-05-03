@@ -2248,14 +2248,26 @@ export async function registerRoutes(
       const trigger = sev === "severe" || (sev === "mild" && (status.disruption?.hoursAwake ?? 0) >= 18);
       if (trigger) {
         const { isHeavyAxialExercise } = await import("@shared/circadian");
-        const swapped = await Promise.all(working.map(async (e: any) => {
-          const ex = e?.exercise ?? null;
+        // getProgramExercises returns the bare ProgramExercise rows — no
+        // joined exercise object — so resolve names by id once up front.
+        const exById = new Map<number, { id: number; name: string }>();
+        await Promise.all(working.map(async (e) => {
+          if (!exById.has(e.exerciseId)) {
+            const ex = await storage.getExercise(e.exerciseId);
+            if (ex) exById.set(e.exerciseId, { id: ex.id, name: ex.name });
+          }
+        }));
+        const swapped = await Promise.all(working.map(async (e) => {
+          const ex = exById.get(e.exerciseId) ?? null;
           if (!ex || !isHeavyAxialExercise(ex.name)) return e;
           let replacement: { id: number; name: string } | null = null;
           try {
-            const alts = await (storage as any).getExerciseAlternatives?.(ex.id);
-            const first = (alts ?? []).find((a: any) => a?.alternativeExercise?.name);
-            if (first) replacement = { id: first.alternativeExercise.id, name: first.alternativeExercise.name };
+            const alts = await storage.getExerciseAlternatives(ex.id);
+            const first = alts[0];
+            if (first?.alternativeExerciseId) {
+              const altEx = await storage.getExercise(first.alternativeExerciseId);
+              if (altEx?.name) replacement = { id: altEx.id, name: altEx.name };
+            }
           } catch { /* alternatives optional */ }
           // Actually substitute the exercise when we have a curated
           // alternative — the workout UI will then prescribe the safer
@@ -2266,7 +2278,6 @@ export async function registerRoutes(
             return {
               ...e,
               exerciseId: replacement.id,
-              exercise: { ...(ex as any), id: replacement.id, name: replacement.name },
               circadianSwap: {
                 originalExerciseId: ex.id,
                 originalName: ex.name,

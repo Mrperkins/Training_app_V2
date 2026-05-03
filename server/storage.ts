@@ -150,6 +150,8 @@ export interface IStorage {
   // it for those pathways only. See `exercises.contraindicatedFor` in
   // shared/schema.ts for the full three-state contract.
   setExerciseContraindications(id: number, tags: string[] | null): Promise<Exercise | undefined>;
+  getExerciseAlternatives(exerciseId: number): Promise<ExerciseAlternative[]>;
+  createExerciseAlternative(data: InsertExerciseAlternative): Promise<ExerciseAlternative>;
 
   getPrograms(): Promise<Program[]>;
   getProgram(id: number): Promise<Program | undefined>;
