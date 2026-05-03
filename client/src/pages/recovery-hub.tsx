@@ -1626,7 +1626,15 @@ const PAIN_OUTCOME_META: Record<ActivePainReport["outcome"], { label: string; co
 
 function PainLogSection() {
   const { toast } = useToast();
+  const [showHistory, setShowHistory] = useState(false);
+  // Active = within window + unresolved; History = full historical list
+  // (resolved + expired). The athlete can audit either view from the
+  // same place.
   const reports = useQuery<ActivePainReport[]>({ queryKey: ["/api/pain-reports/active"] });
+  const history = useQuery<(ActivePainReport & { resolvedAt: string | null })[]>({
+    queryKey: ["/api/pain-reports"],
+    enabled: showHistory,
+  });
   const resolve = useMutation({
     mutationFn: async (id: number) => {
       await apiRequest("PATCH", `/api/pain-reports/${id}/resolve`);
@@ -1641,7 +1649,29 @@ function PainLogSection() {
   });
 
   const rows = reports.data ?? [];
-  if (rows.length === 0) return null;
+  // We render the section whenever there are active reports OR when the
+  // user has opted into the historical view, so they can audit past
+  // reports even on a healthy day. We add a "View history" toggle when
+  // there is no active modification but we don't know yet — clicking
+  // fetches the full list lazily.
+  if (rows.length === 0 && !showHistory) {
+    return (
+      <div style={{ marginBottom: 22 }} data-testid="section-pain-log-empty">
+        <button
+          type="button"
+          data-testid="button-show-pain-history"
+          onClick={() => setShowHistory(true)}
+          style={{
+            width: "100%", padding: "10px 12px", borderRadius: 10,
+            background: "transparent", border: `1px dashed ${C.seam}`,
+            color: C.t3, fontSize: 12, cursor: "pointer", textAlign: "left",
+          }}
+        >
+          No active pain modifications · view pain log history
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div style={{ marginBottom: 22 }} data-testid="section-pain-log">
@@ -1657,6 +1687,11 @@ function PainLogSection() {
           fontSize: 8, fontWeight: 700, color: C.crimson, letterSpacing: .8,
         }}>{rows.length} active</div>
       </div>
+      {rows.length === 0 && (
+        <div style={{ fontSize: 12, color: C.t4, padding: "8px 0 12px" }} data-testid="text-no-active-pain">
+          No active pain reports right now.
+        </div>
+      )}
       {rows.map(r => {
         const meta = PAIN_OUTCOME_META[r.outcome];
         const created = new Date(r.createdAt).getTime();
@@ -1721,6 +1756,56 @@ function PainLogSection() {
           </div>
         );
       })}
+
+      {/* Toggle + lazy historical list — resolved or windowed-out reports
+          so the athlete has a persistent diary of every report they've
+          filed, not just what's mutating their plan today. */}
+      <button
+        type="button"
+        data-testid="button-toggle-pain-history"
+        onClick={() => setShowHistory(s => !s)}
+        style={{
+          width: "100%", marginTop: 4, padding: "8px 10px", borderRadius: 8,
+          background: "transparent", border: `1px solid ${C.seam}`,
+          color: C.t3, fontSize: 11, fontWeight: 600, letterSpacing: 0.6,
+          textTransform: "uppercase", cursor: "pointer",
+        }}
+      >{showHistory ? "Hide history" : "View history"}</button>
+      {showHistory && (
+        <div style={{ marginTop: 10 }} data-testid="section-pain-history">
+          {(history.data ?? []).length === 0 && (
+            <div style={{ fontSize: 12, color: C.t4 }}>No prior pain reports.</div>
+          )}
+          {(history.data ?? []).filter(h => !rows.some(r => r.id === h.id)).map(h => {
+            const meta = PAIN_OUTCOME_META[h.outcome];
+            const resolvedLabel = h.resolvedAt
+              ? `Resolved ${new Date(h.resolvedAt).toLocaleDateString()}`
+              : "Window expired";
+            return (
+              <div
+                key={h.id}
+                data-testid={`card-pain-history-${h.id}`}
+                style={{
+                  background: tint(C.t4, 4), border: `1px solid ${C.seam}`,
+                  borderRadius: 10, padding: 10, marginBottom: 6,
+                  display: "flex", alignItems: "center", gap: 10,
+                }}
+              >
+                <span style={{ fontSize: 12, color: C.t1, textTransform: "capitalize", flex: 1 }}>
+                  {(h.location ?? "").replace(/_/g, " ")}
+                </span>
+                <span style={{
+                  padding: "1px 6px", fontSize: 9, fontWeight: 700, color: meta.color,
+                  border: `1px solid ${tint(meta.color, 26)}`, borderRadius: 4,
+                  textTransform: "uppercase", letterSpacing: 0.6,
+                }}>{meta.label}</span>
+                <span style={{ fontSize: 10, color: C.t4 }}>{h.severity}/10</span>
+                <span style={{ fontSize: 10, color: C.t4 }}>{resolvedLabel}</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

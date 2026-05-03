@@ -212,27 +212,34 @@ export async function applyPainModificationsToActiveSession(args: {
   const avoid = new Set(plan.avoidMuscleGroups.map(m => m.toLowerCase()));
   const reduce = new Set(plan.reduceLoadMuscleGroups.map(m => m.toLowerCase()));
 
-  // Pick the safest replacement for an exercise: curated alternatives
-  // first (filtered to those flagged for this body location, when set),
-  // otherwise the first catalogue exercise whose muscleGroup is neither
-  // avoided nor reduced.
+  // For "rest" / "see_professional" outcomes we want to suppress the
+  // affected movement pattern entirely — strength swaps would just shift
+  // load to a different lift and miss the intent. These name keywords
+  // identify catalogue exercises that are mobility / cardio /
+  // breathwork-style: those become the preferred replacement so the
+  // session pivots from "load this region" to "actively recover it".
+  const restRegex = /(walk|stretch|mobility|foam roll|breath|march|crawl|cat[-\s]?cow|hip flex|t[-\s]?spine|isometric|hold|bridge)/i;
+  const restExercises = allExercises.filter(e => restRegex.test(e.name) || restRegex.test(e.muscleGroup));
+
+  // Pick the safest replacement for an exercise. For rest outcomes, prefer
+  // mobility / cardio entries from the catalogue (so the program actually
+  // pauses the affected pattern). Otherwise, prefer curated
+  // exercise_alternatives, then any catalogue exercise whose muscleGroup
+  // is neither avoided nor reduced.
   const pickReplacement = async (originalExerciseId: number): Promise<number | null> => {
+    if (plan.outcome === "rest" || plan.outcome === "see_professional") {
+      const restPick = restExercises.find(e => {
+        const mg = e.muscleGroup.toLowerCase();
+        return !avoid.has(mg) && e.id !== originalExerciseId;
+      });
+      if (restPick) return restPick.id;
+    }
     const alts = await storage.getExerciseAlternatives(originalExerciseId);
-    const sourceLocations = new Set<string>();
-    // sources is informational; we don't have it here, so we accept any
-    // alternative whose forLocations is null/empty (generic) or whose
-    // muscleGroup itself is safe.
     for (const a of alts) {
       const altEx = exById.get(a.alternativeExerciseId);
       if (!altEx) continue;
       const mg = altEx.muscleGroup.toLowerCase();
       if (avoid.has(mg)) continue;
-      const generic = !a.forLocations || a.forLocations.length === 0;
-      if (generic || a.forLocations!.some(l => sourceLocations.has(l))) {
-        return a.alternativeExerciseId;
-      }
-      // Even if forLocations doesn't match, an alternative whose
-      // muscle group is safe is still a valid fallback.
       return a.alternativeExerciseId;
     }
     const fallback = allExercises.find(e => {
