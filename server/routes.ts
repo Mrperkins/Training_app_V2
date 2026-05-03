@@ -307,7 +307,15 @@ export async function registerRoutes(
         ADD COLUMN IF NOT EXISTS force_curve text,
         ADD COLUMN IF NOT EXISTS joint_actions text[],
         ADD COLUMN IF NOT EXISTS unilateral boolean,
-        ADD COLUMN IF NOT EXISTS required_equipment text[]
+        ADD COLUMN IF NOT EXISTS required_equipment text[],
+        ADD COLUMN IF NOT EXISTS wger_exercise_id integer
+    `);
+    // Task #437 — Unique partial index on wger_exercise_id (NULLs
+    // allowed many times; non-null rows must be globally unique).
+    await db.execute(sql`
+      CREATE UNIQUE INDEX IF NOT EXISTS exercises_wger_exercise_id_unique
+        ON exercises (wger_exercise_id)
+        WHERE wger_exercise_id IS NOT NULL
     `);
     await db.execute(sql`
       ALTER TABLE user_profiles
@@ -2242,6 +2250,16 @@ export async function registerRoutes(
     res.json(exercise);
   });
 
+  // Task #437 — Exercise media lookup. Order:
+  //   1. Cached `gif_url` on the row (fast path).
+  //   2. If we have a `wger_exercise_id`, hit wger by id (O(1), no search).
+  //   3. Otherwise run the wger name+equipment+muscle matcher; on a
+  //      confident match, persist `wger_exercise_id` + (when empty)
+  //      description / instructions / secondaryMovers in one write.
+  //   4. If wger has no image and EXERCISE_GIF_FALLBACK=rapidapi, fall
+  //      back to the legacy ExerciseDB GIF lookup so athletes mid-workout
+  //      don't lose animated form demos.
+  // Response shape unchanged: { gifUrl: string | null }.
   app.get("/api/exercises/:id/gif", async (req, res) => {
     const id = Number(req.params.id);
     if (isNaN(id)) return res.status(400).json({ gifUrl: null });
@@ -2254,12 +2272,56 @@ export async function registerRoutes(
     }
 
     try {
-      const { fetchExerciseGif } = await import("./exercisedb");
-      const gifUrl = await fetchExerciseGif(exercise.name);
-      await storage.updateExerciseGifUrl(id, gifUrl);
-      return res.json({ gifUrl });
+      const wger = await import("./wger");
+      let mediaUrl: string | null = null;
+
+      if (exercise.wgerExerciseId) {
+        const info = await wger.getExerciseInfo(exercise.wgerExerciseId);
+        mediaUrl = info?.imageUrl ?? null;
+      } else {
+        const matches = await wger.searchExerciseInfo(exercise.name, {
+          equipment: exercise.equipment,
+          muscleGroup: exercise.muscleGroup,
+        });
+        const best = wger.bestMatch(matches);
+        if (best) {
+          const cand = best.candidate;
+          mediaUrl = cand.imageUrl ?? null;
+          // Only fill empty fields — never overwrite curated copy.
+          const patch: Record<string, unknown> = {};
+          if (mediaUrl) patch.gifUrl = mediaUrl;
+          if (!exercise.description && cand.description) patch.description = cand.description;
+          if (!exercise.instructions && cand.description) patch.instructions = cand.description;
+          if ((!exercise.secondaryMovers || exercise.secondaryMovers.length === 0) && cand.secondaryMuscles.length > 0) {
+            patch.secondaryMovers = cand.secondaryMuscles;
+          }
+          await storage.linkWgerExercise(id, cand.wgerId, patch);
+        }
+      }
+
+      // Optional RapidAPI ExerciseDB fallback for animated GIFs when
+      // wger has no image. Off by default — set EXERCISE_GIF_FALLBACK=
+      // rapidapi to enable. wger images are static photos and coverage
+      // is incomplete; this preserves the in-workout UX for athletes
+      // who specifically rely on animated form demos.
+      if (!mediaUrl && process.env.EXERCISE_GIF_FALLBACK === "rapidapi") {
+        const { fetchExerciseGif } = await import("./exercisedb");
+        mediaUrl = await fetchExerciseGif(exercise.name);
+      }
+
+      // Cache the URL on the row so subsequent requests hit the fast
+      // path above. The wger search branch already persisted gifUrl as
+      // part of linkWgerExercise's patch, so skip the redundant write
+      // there. The by-id branch and the RapidAPI fallback branch both
+      // need an explicit cache write.
+      const wroteViaLinkPatch = !exercise.wgerExerciseId && process.env.EXERCISE_GIF_FALLBACK !== "rapidapi";
+      if (mediaUrl && !wroteViaLinkPatch) {
+        await storage.updateExerciseGifUrl(id, mediaUrl);
+      }
+
+      return res.json({ gifUrl: mediaUrl });
     } catch (err) {
-      console.error("[exercisedb] GIF endpoint error:", err instanceof Error ? err.message : err);
+      console.error("[wger] gif endpoint error:", err instanceof Error ? err.message : err);
       return res.json({ gifUrl: null });
     }
   });
@@ -17896,6 +17958,22 @@ Return ONLY valid JSON with this exact structure:
     if (!(await requireAdmin(req, res))) return;
     const all = await storage.listLeads({ limit: 5000 });
     res.json(all);
+  });
+
+  // Task #437 — Admin-only wger backfill trigger. Returns counts after
+  // both passes (enrich existing + import new). Idempotent — safe to
+  // call repeatedly. For day-to-day ops prefer the CLI:
+  //   npx tsx server/scripts/backfill-wger.ts
+  app.post("/api/admin/exercises/backfill-wger", isAuthenticated, async (req, res) => {
+    if (!(await requireAdmin(req, res))) return;
+    try {
+      const { default: runBackfill } = await import("./scripts/backfill-wger-runner");
+      const summary = await runBackfill();
+      res.json({ ok: true, ...summary });
+    } catch (err) {
+      console.error("[wger] backfill endpoint error:", err);
+      res.status(500).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
   });
 
   app.get("/api/admin/leads.csv", isAuthenticated, async (req, res) => {

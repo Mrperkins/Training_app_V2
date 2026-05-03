@@ -3571,7 +3571,22 @@ function ExerciseGuideDialog({ exercise }: { exercise: Exercise }) {
                   loading="lazy"
                 />
               </div>
-            ) : null
+            ) : (
+              // Task #437 — wger has incomplete image coverage and serves
+              // statics rather than animated GIFs, so reserve the same
+              // visual slot with an empty-state placeholder to prevent
+              // CLS and broken-image icons.
+              <div
+                data-testid={`badge-no-demo-${exercise.id}`}
+                style={{
+                  height: 200, borderRadius: 4, background: "#111",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  color: C.t3, fontSize: 12, textAlign: "center", padding: 16,
+                }}
+              >
+                No demo available
+              </div>
+            )
           )}
           {exercise.description && (
             <p style={{ color: C.t3, fontSize: 13 }}>{exercise.description}</p>

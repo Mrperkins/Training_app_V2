@@ -36,6 +36,11 @@ export const exercises = pgTable("exercises", {
   jointActions: text("joint_actions").array(),                // e.g. ["shoulder_flexion", "elbow_extension"]
   unilateral: boolean("unilateral"),                          // true for split-stance / single-arm patterns
   requiredEquipment: text("required_equipment").array(),      // canonical equipment tokens needed to perform
+  // Task #437 — Stable foreign key into the wger.de exercise catalog.
+  // Set once via the matcher in server/wger.ts; subsequent media
+  // lookups fetch by wger id (O(1)) instead of name search. Nullable
+  // because not every row has a confident wger match.
+  wgerExerciseId: integer("wger_exercise_id"),
 });
 
 export const programs = pgTable("programs", {

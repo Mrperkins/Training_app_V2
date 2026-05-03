@@ -148,6 +148,12 @@ export interface IStorage {
   updateExercise(id: number, data: Partial<Exercise>): Promise<Exercise>;
   getExerciseByName(name: string): Promise<Exercise | undefined>;
   updateExerciseGifUrl(id: number, gifUrl: string | null): Promise<void>;
+  // Task #437 — wger catalog linkage. `patch` lets the matcher fill
+  // description / instructions / secondaryMovers in the same write
+  // when those fields are currently empty. Caller is responsible for
+  // *not* overwriting curated copy.
+  linkWgerExercise(id: number, wgerId: number, patch?: Partial<Exercise>): Promise<void>;
+  getExerciseByWgerId(wgerId: number): Promise<Exercise | undefined>;
   // Curated, clinician-reviewed pathway flags. Pass `null` to mark the
   // exercise unreviewed (UI re-enables the keyword fallback). Pass `[]`
   // to mark it reviewed-and-safe. Pass `["postpartum","rehab"]` to flag
@@ -1020,6 +1026,21 @@ export class DatabaseStorage implements IStorage {
 
   async updateExerciseGifUrl(id: number, gifUrl: string | null): Promise<void> {
     await db.update(exercises).set({ gifUrl }).where(eq(exercises.id, id));
+  }
+
+  async linkWgerExercise(id: number, wgerId: number, patch?: Partial<Exercise>): Promise<void> {
+    await db
+      .update(exercises)
+      .set({ ...(patch ?? {}), wgerExerciseId: wgerId })
+      .where(eq(exercises.id, id));
+  }
+
+  async getExerciseByWgerId(wgerId: number): Promise<Exercise | undefined> {
+    const [row] = await db
+      .select()
+      .from(exercises)
+      .where(eq(exercises.wgerExerciseId, wgerId));
+    return row;
   }
 
   async setExerciseContraindications(id: number, tags: string[] | null): Promise<Exercise | undefined> {
