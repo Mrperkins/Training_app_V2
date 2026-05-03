@@ -5181,8 +5181,10 @@ function ClientPainLogSection({ clientId }: { clientId: string }) {
         )}
 
         {data && data.length > 0 && (
-          <div className="space-y-2">
-            {data.slice(0, 8).map(r => {
+          <div className="space-y-2" data-testid="list-pain-reports">
+            {/* Server caps the response at 30 most recent; render them
+                all so the coach has the full picture in-line. */}
+            {data.map(r => {
               const tone = PAIN_OUTCOME_TONE[r.outcome];
               const dt = new Date(r.createdAt);
               return (
