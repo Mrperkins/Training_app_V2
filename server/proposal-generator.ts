@@ -60,8 +60,7 @@ async function buildNutritionChanges(userId: string): Promise<ProposalChange[]> 
   if (!heightInches) missing.push("height");
   if (!age) missing.push("age");
   if (!sex) missing.push("biological sex");
-  if (missing.length > 0 || !weightLb || !heightInches || !age || !sex) {
-    if (missing.length === 0) return [];
+  if (missing.length > 0) {
     return [{
       id: nextChangeId("nut_missing", 0),
       domain: "nutrition",
@@ -75,6 +74,7 @@ async function buildNutritionChanges(userId: string): Promise<ProposalChange[]> 
       apply: { kind: "noop_informational" },
     }];
   }
+  if (!weightLb || !heightInches || !age || !sex) return [];
 
   const measuredRmrKcal = (() => {
     const k = nz(profile.measuredRmrKcal);

@@ -10642,8 +10642,9 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         userId, `user:${userId}`, parsed.data.bundles,
       );
       res.json(updated);
-    } catch (e: any) {
-      res.status(400).json({ message: e?.message || "Failed to resolve proposals" });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Failed to resolve proposals";
+      res.status(400).json({ message });
     }
   });
 
@@ -10665,8 +10666,9 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         note: parsed.data.note ?? null,
       });
       res.json(updated);
-    } catch (e: any) {
-      res.status(400).json({ message: e?.message || "Failed to resolve proposal" });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Failed to resolve proposal";
+      res.status(400).json({ message });
     }
   });
 
@@ -10700,8 +10702,9 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         note: parsed.data.note ?? "Resolved by coach",
       });
       res.json(updated);
-    } catch (e: any) {
-      res.status(400).json({ message: e?.message || "Failed to resolve proposal" });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Failed to resolve proposal";
+      res.status(400).json({ message });
     }
   });
 

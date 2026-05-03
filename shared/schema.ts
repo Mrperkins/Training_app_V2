@@ -2710,6 +2710,26 @@ export type InsertRecoveryChatMessage = z.infer<typeof insertRecoveryChatMessage
 // `changes` holds an array of domain-typed change descriptors; the
 // athlete reviews them on /proposed-updates and accepts/rejects the
 // bundle (or individual items) atomically.
+export type ProposalDomain = "workout" | "nutrition" | "supplements" | "recovery";
+export type ProposalChange = {
+  id: string;
+  domain: ProposalDomain;
+  field: string;
+  label: string;
+  before: number | string | null;
+  after: number | string | null;
+  unit?: string | null;
+  rationale: string;
+  sourceEngine: string;
+  severity?: "info" | "advisory" | "safety";
+  apply?:
+    | { kind: "set_profile_macros"; calories: number; proteinG: number; carbsG: number; fatG: number }
+    | { kind: "set_supplement_override"; supplementId: number; dailyDoseG: number | null; reason: string }
+    | { kind: "add_supplement"; supplementKey: string; name: string; dailyDoseG: number | null; loadingStartDate?: string | null }
+    | { kind: "add_recovery_routine"; name: string; modalityIds: string[] }
+    | { kind: "noop_informational" };
+};
+
 export const planProposals = pgTable("plan_proposals", {
   id: serial("id").primaryKey(),
   userId: text("user_id").notNull(),
@@ -2724,7 +2744,7 @@ export const planProposals = pgTable("plan_proposals", {
   // Array of { id, domain, field, before, after, rationale,
   // sourceEngine, severity, applyDirective }. Stored as jsonb so the
   // accept handler can fan-out per-domain side effects.
-  changes: jsonb("changes").notNull(),
+  changes: jsonb("changes").$type<ProposalChange[]>().notNull(),
   // LLM-written single-paragraph summary grounded in the structured
   // rationales — never invented numbers. Optional; UI falls back to
   // listing per-change rationales when null.
@@ -2744,27 +2764,6 @@ export const insertPlanProposalSchema = createInsertSchema(planProposals).omit({
 });
 export type PlanProposal = typeof planProposals.$inferSelect;
 export type InsertPlanProposal = z.infer<typeof insertPlanProposalSchema>;
-
-export type ProposalDomain = "workout" | "nutrition" | "supplements" | "recovery";
-export type ProposalChange = {
-  id: string;
-  domain: ProposalDomain;
-  field: string;
-  label: string;
-  before: number | string | null;
-  after: number | string | null;
-  unit?: string | null;
-  rationale: string;
-  sourceEngine: string;
-  severity?: "info" | "advisory" | "safety";
-  // Discriminated union of side effects the accept handler runs.
-  apply?:
-    | { kind: "set_profile_macros"; calories: number; proteinG: number; carbsG: number; fatG: number }
-    | { kind: "set_supplement_override"; supplementId: number; dailyDoseG: number | null; reason: string }
-    | { kind: "add_supplement"; supplementKey: string; name: string; dailyDoseG: number | null; loadingStartDate?: string | null }
-    | { kind: "add_recovery_routine"; name: string; modalityIds: string[] }
-    | { kind: "noop_informational" };
-};
 
 export const recoveryRoutines = pgTable("recovery_routines", {
   id: serial("id").primaryKey(),
