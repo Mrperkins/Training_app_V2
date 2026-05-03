@@ -856,6 +856,34 @@ export async function registerRoutes(
     console.error("[migration] task #385 training_reschedule_overrides FAILED:", msg);
   }
 
+  // Task #412 — Ghost Mode auto-resolved missed days. The unique index
+  // on (user_id, resolution_date) lets the lazy evaluator safely upsert
+  // without a race when /api/adherence and /api/ghost-mode/recent fire
+  // back-to-back.
+  try {
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS day_resolutions (
+        id serial PRIMARY KEY,
+        user_id text NOT NULL,
+        resolution_date text NOT NULL,
+        status text NOT NULL,
+        evidence jsonb,
+        coach_overridden boolean NOT NULL DEFAULT false,
+        coach_overridden_at timestamp,
+        coach_overridden_by text,
+        created_at timestamp DEFAULT now()
+      )
+    `);
+    await db.execute(sql`
+      CREATE UNIQUE INDEX IF NOT EXISTS day_resolutions_user_date_uniq
+        ON day_resolutions (user_id, resolution_date)
+    `);
+    console.log("[migration] task #412: day_resolutions ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] task #412 day_resolutions FAILED:", msg);
+  }
+
   // Task #271 — Cardiometabolic safety flags on user_profiles. Drives the
   // ACSM-based cardio prescription HR cap (55–75% HRmax) and the diabetic
   // 48h aerobic-gap warning surfaced on the coach schedule.
@@ -6290,10 +6318,30 @@ export async function registerRoutes(
         c.adaptedSessionType !== "planned"
       )
       .map(c => new Date(c.recordedAt!).getTime());
+    // Task #412 — Ghost Mode: lazily evaluate the last 14 days of
+    // wearable data so qualifying high-output days create
+    // `unstructured_high_output` resolutions that count toward the
+    // streak even when no workout was logged. Failures here must
+    // never block the adherence response — a wearable hiccup
+    // shouldn't break the dashboard.
+    let ghostDateMs: number[] = [];
+    try {
+      const { evaluateGhostModeWindow } = await import("./ghost-mode-service");
+      await evaluateGhostModeWindow(userId, 14);
+      const since = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      const ghostRows = await storage.getDayResolutions(userId, since);
+      ghostDateMs = ghostRows
+        .filter(r => !r.coachOverridden)
+        .map(r => new Date(r.resolutionDate + "T12:00:00Z").getTime());
+    } catch (e) {
+      console.error("[adherence] ghost-mode eval failed:", (e as Error)?.message);
+    }
+
     const workoutDates = logs
       .filter(l => l.completedAt)
       .map(l => new Date(l.completedAt!).getTime())
       .concat(adaptedCheckInDates)
+      .concat(ghostDateMs)
       .sort((a, b) => b - a);
 
     let currentStreak = 0;
@@ -18753,6 +18801,70 @@ async function registerWearableAndBillingRoutes(
       const rows = await storage.getBiometricsForUser(userId, since);
       const filtered = await applyMetricPreferences(userId, rows);
       res.json(filtered);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // ────────────────────────────────────────────────────────────────────────
+  // Task #412 — Ghost Mode adherence
+  // ────────────────────────────────────────────────────────────────────────
+  // Athlete-side: lazily re-evaluate the trailing window so the dashboard
+  // badge reflects last night's wearable data, then return the recent
+  // resolution rows. Evidence is included so the badge can render the
+  // "45 min Zone 2 • 480 kcal" chips inline without a second request.
+  app.get("/api/ghost-mode/recent", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const { evaluateGhostModeWindow } = await import("./ghost-mode-service");
+      const evalResult = await evaluateGhostModeWindow(userId, 14).catch(e => {
+        console.error("[ghost-mode/recent] eval:", e?.message);
+        return { evaluatedDays: 0, resolutionsCreated: 0, resolutions: [] };
+      });
+      const since = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      const rows = await storage.getDayResolutions(userId, since);
+      res.json({
+        resolutions: rows,
+        latest: rows.find(r => !r.coachOverridden) ?? null,
+        justCreated: evalResult.resolutionsCreated,
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Coach-side: list recent ghost days for a client with full evidence so
+  // the coach can sanity-check the auto-resolution before trusting it.
+  app.get("/api/coach/clients/:clientId/ghost-mode", isAuthenticated, async (req, res) => {
+    try {
+      const coachUserId = getUserId(req);
+      const rel = await storage.getCoachClient(coachUserId, req.params.clientId);
+      if (!rel) return res.status(403).json({ message: "Not your client" });
+      const { evaluateGhostModeWindow } = await import("./ghost-mode-service");
+      await evaluateGhostModeWindow(req.params.clientId, 14).catch(() => undefined);
+      const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      const rows = await storage.getDayResolutions(req.params.clientId, since);
+      res.json({ resolutions: rows });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // One-click coach override: marks the resolution as `coach_overridden`
+  // so the day reverts to "missed" for streak/alert purposes. We keep
+  // the row (rather than deleting) so the audit trail survives.
+  app.post("/api/coach/clients/:clientId/ghost-mode/:date/override", isAuthenticated, async (req, res) => {
+    try {
+      const coachUserId = getUserId(req);
+      const rel = await storage.getCoachClient(coachUserId, req.params.clientId);
+      if (!rel) return res.status(403).json({ message: "Not your client" });
+      const updated = await storage.setDayResolutionCoachOverride(
+        req.params.clientId,
+        req.params.date,
+        coachUserId,
+      );
+      if (!updated) return res.status(404).json({ message: "No ghost-mode resolution found for that date" });
+      res.json(updated);
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }

@@ -18,7 +18,22 @@ async function ruleMissedSessions(clientUserId: string): Promise<RuleResult | nu
   const last = logs[0];
   const now = Date.now();
   const lastTs = last?.completedAt ? new Date(last.completedAt).getTime() : 0;
-  const daysSince = lastTs ? Math.floor((now - lastTs) / DAY_MS) : 999;
+  let daysSince = lastTs ? Math.floor((now - lastTs) / DAY_MS) : 999;
+
+  // Task #412 — Ghost Mode resolutions count as activity for the
+  // missed-session detector so an athlete whose wearable already
+  // covered the day doesn't get a false-alarm "no completed sessions"
+  // alert. We use the most-recent non-overridden ghost day as a
+  // virtual "last activity" timestamp.
+  const since = new Date(now - 30 * DAY_MS).toISOString().slice(0, 10);
+  const ghostDays = await storage.getDayResolutions(clientUserId, since).catch(() => []);
+  const lastGhost = ghostDays.find(g => !g.coachOverridden);
+  if (lastGhost) {
+    const ghostTs = new Date(lastGhost.resolutionDate + "T12:00:00Z").getTime();
+    const ghostDaysSince = Math.floor((now - ghostTs) / DAY_MS);
+    if (ghostDaysSince < daysSince) daysSince = Math.max(0, ghostDaysSince);
+  }
+
   if (daysSince >= 4) {
     // Tiered severity (Task #257): yellow at 4-6d, orange at 7-8d, red at 9d+.
     // Mirrored visually in the coach command center risk chip + roster card.

@@ -7,7 +7,7 @@ import {
   cardioProfiles, vo2TestResults, cardioPlans, creatineLogs, userProfiles, menstrualCycleLogs,
   labReports,
   type LabReport, type InsertLabReport,
-  progressPhotos, recompSnapshots, nutritionLogs, exerciseSwaps, trainingRescheduleOverrides,
+  progressPhotos, recompSnapshots, nutritionLogs, exerciseSwaps, trainingRescheduleOverrides, dayResolutions,
   mealPlans, shoppingLists, dietitianMessages,
   type MealPlan, type InsertMealPlan,
   type ShoppingList, type InsertShoppingList,
@@ -60,6 +60,7 @@ import {
   type NutritionLog, type InsertNutritionLog,
   type ExerciseSwap, type InsertExerciseSwap,
   type TrainingRescheduleOverride, type InsertTrainingRescheduleOverride,
+  type DayResolution, type InsertDayResolution,
   type CoachProfile, type InsertCoachProfile,
   type CoachClient, type InsertCoachClient,
   type ClientInvite, type InsertClientInvite,
@@ -351,6 +352,12 @@ export interface IStorage {
   getTrainingRescheduleOverrides(userId: string, userProgramId: number): Promise<TrainingRescheduleOverride[]>;
   upsertTrainingRescheduleOverride(data: InsertTrainingRescheduleOverride): Promise<TrainingRescheduleOverride>;
   deleteTrainingRescheduleOverride(userId: string, userProgramId: number, dateKey: string): Promise<void>;
+
+  // Task #412 — Ghost Mode auto-resolved missed days.
+  upsertDayResolution(data: InsertDayResolution): Promise<DayResolution>;
+  getDayResolutions(userId: string, sinceDate: string): Promise<DayResolution[]>;
+  getDayResolution(userId: string, resolutionDate: string): Promise<DayResolution | undefined>;
+  setDayResolutionCoachOverride(userId: string, resolutionDate: string, coachUserId: string): Promise<DayResolution | undefined>;
 
   getCoachProfile(coachUserId: string): Promise<CoachProfile | undefined>;
   getCoachProfileBySlug(slug: string): Promise<CoachProfile | undefined>;
@@ -2114,6 +2121,63 @@ export class DatabaseStorage implements IStorage {
         eq(trainingRescheduleOverrides.dateKey, dateKey),
       ),
     );
+  }
+
+  // Task #412 — Ghost Mode day resolutions. The (user, resolution_date)
+  // unique index lets us safely upsert from the lazy evaluator without
+  // a race; we delete-then-insert so a re-evaluation can refresh the
+  // evidence payload while preserving the row's id semantics for the
+  // caller. Coach overrides go through a dedicated update so we don't
+  // accidentally clobber the override flag on a rerun.
+  async upsertDayResolution(data: InsertDayResolution): Promise<DayResolution> {
+    const existing = await this.getDayResolution(data.userId, data.resolutionDate);
+    if (existing) {
+      // Never overwrite a row the coach has already overridden — the
+      // override is the authoritative state and a fresh wearable sync
+      // shouldn't silently un-flag the day for them.
+      if (existing.coachOverridden) return existing;
+      const [updated] = await db.update(dayResolutions)
+        .set({ status: data.status, evidence: data.evidence ?? null })
+        .where(eq(dayResolutions.id, existing.id))
+        .returning();
+      return updated;
+    }
+    const [created] = await db.insert(dayResolutions).values(data).returning();
+    return created;
+  }
+
+  async getDayResolutions(userId: string, sinceDate: string): Promise<DayResolution[]> {
+    return db.select().from(dayResolutions).where(
+      and(
+        eq(dayResolutions.userId, userId),
+        gte(dayResolutions.resolutionDate, sinceDate),
+      ),
+    ).orderBy(desc(dayResolutions.resolutionDate));
+  }
+
+  async getDayResolution(userId: string, resolutionDate: string): Promise<DayResolution | undefined> {
+    const [row] = await db.select().from(dayResolutions).where(
+      and(
+        eq(dayResolutions.userId, userId),
+        eq(dayResolutions.resolutionDate, resolutionDate),
+      ),
+    ).limit(1);
+    return row;
+  }
+
+  async setDayResolutionCoachOverride(userId: string, resolutionDate: string, coachUserId: string): Promise<DayResolution | undefined> {
+    const [updated] = await db.update(dayResolutions)
+      .set({
+        coachOverridden: true,
+        coachOverriddenAt: new Date(),
+        coachOverriddenBy: coachUserId,
+      })
+      .where(and(
+        eq(dayResolutions.userId, userId),
+        eq(dayResolutions.resolutionDate, resolutionDate),
+      ))
+      .returning();
+    return updated;
   }
 
   async getCoachProfile(coachUserId: string): Promise<CoachProfile | undefined> {

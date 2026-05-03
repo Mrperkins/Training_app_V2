@@ -574,6 +574,13 @@ export default function Dashboard() {
   const dashboardQ = useQuery<DashboardResp>({ queryKey: ["/api/dashboard"] });
   const { data: dashboard } = dashboardQ;
   const { data: adherence } = useQuery<AdherenceResp>({ queryKey: ["/api/adherence"] });
+  // Task #412 — Ghost Mode resolutions for the trailing window. Drives
+  // the "Counted via wearable" badge in the streak card panel so the
+  // athlete sees why their streak survived a day without a logged lift.
+  const { data: ghostMode } = useQuery<{
+    resolutions: Array<{ id: number; resolutionDate: string; status: string; coachOverridden: boolean; evidence: any }>;
+    latest: { resolutionDate: string; evidence: any } | null;
+  }>({ queryKey: ["/api/ghost-mode/recent"] });
   const { data: recovery } = useQuery<RecoveryResp>({ queryKey: ["/api/recovery-status"] });
   const profileQ = useQuery<ProfileResp>({ queryKey: ["/api/profile"] });
   const { data: profile } = profileQ;
@@ -2283,6 +2290,73 @@ export default function Dashboard() {
                   </div>
                   <div style={{ fontFamily: V.display, fontSize: 32, color: V.orange, lineHeight: 1 }}>{streak}</div>
                   <div style={{ fontSize: 11, color: V.muted }}>{streak === 1 ? "day" : "days"}</div>
+                  {(() => {
+                    // Task #412 — When the most recent resolution date matches
+                    // yesterday or today, surface a compact "Counted via
+                    // wearable" badge so the athlete sees the streak was saved
+                    // by their wearable activity, not a phantom calculation.
+                    const latest = ghostMode?.latest;
+                    if (!latest) return null;
+                    const ev = (latest.evidence as any) || {};
+                    const dt = new Date(latest.resolutionDate + "T12:00:00Z");
+                    const ageDays = Math.floor((Date.now() - dt.getTime()) / 86400000);
+                    if (ageDays > 3) return null;
+                    const chips: string[] = [];
+                    if (ev.zone2PlusMinutes) chips.push(`${ev.zone2PlusMinutes} min Z2+`);
+                    if (ev.activeKcal) chips.push(`${ev.activeKcal} kcal`);
+                    if (ev.strengthSessionLogged) chips.push("Strength logged");
+                    return (
+                      <div
+                        data-testid="badge-ghost-mode"
+                        style={{
+                          marginTop: 8, padding: "6px 8px", borderRadius: 8,
+                          background: `${V.orange}15`, border: `1px solid ${V.orange}40`,
+                          fontSize: 10, color: V.orange, fontWeight: 600,
+                          letterSpacing: 0.3,
+                        }}
+                      >
+                        ✦ Counted via wearable
+                        {chips.length > 0 && (
+                          <div style={{ marginTop: 2, fontSize: 9, color: V.muted, fontWeight: 500, letterSpacing: 0 }}>
+                            {chips.join(" · ")}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+                  {(() => {
+                    // Task #412 (review fix) — Athlete-facing daily summary
+                    // sentence directly under the badge so the athlete
+                    // understands *why* the streak held — not just that it
+                    // did. Uses the most recent ghost resolution and reads
+                    // like "Yesterday's wearable activity (48 min Z2+ ·
+                    // 480 kcal) counted as a session."
+                    const latest = ghostMode?.latest;
+                    if (!latest) return null;
+                    const ev = (latest.evidence as any) || {};
+                    const dt = new Date(latest.resolutionDate + "T12:00:00Z");
+                    const ageDays = Math.floor((Date.now() - dt.getTime()) / 86400000);
+                    if (ageDays > 3) return null;
+                    const when = ageDays <= 0 ? "Today's"
+                      : ageDays === 1 ? "Yesterday's"
+                      : `${ageDays} days ago,`;
+                    const parts: string[] = [];
+                    if (ev.zone2PlusMinutes) parts.push(`${ev.zone2PlusMinutes} min Z2+`);
+                    if (ev.activeKcal) parts.push(`${ev.activeKcal} kcal`);
+                    if (ev.strengthSessionLogged) parts.push("strength session");
+                    const detail = parts.length ? ` (${parts.join(" · ")})` : "";
+                    return (
+                      <div
+                        data-testid="text-ghost-summary"
+                        style={{
+                          marginTop: 6, fontSize: 10, color: V.muted,
+                          fontStyle: "italic", lineHeight: 1.35,
+                        }}
+                      >
+                        {when} wearable activity{detail} counted as a session.
+                      </div>
+                    );
+                  })()}
                   {open && (
                     <div
                       data-testid="panel-streak"
@@ -2307,6 +2381,14 @@ export default function Dashboard() {
                           {rate != null ? `${Math.round(rate * 100)}%` : "—"}
                         </span>
                       </div>
+                      {ghostMode && ghostMode.resolutions.filter(r => !r.coachOverridden).length > 0 && (
+                        <div style={{ display: "flex", justifyContent: "space-between" }} data-testid="text-ghost-count">
+                          <span>Wearable-counted</span>
+                          <span style={{ color: V.orange, fontWeight: 600 }}>
+                            {ghostMode.resolutions.filter(r => !r.coachOverridden).length} day{ghostMode.resolutions.filter(r => !r.coachOverridden).length === 1 ? "" : "s"}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   )}
                 </button>

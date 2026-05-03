@@ -1783,6 +1783,7 @@ export default function CoachClientDetail() {
         <ClientReadinessCard clientId={clientId} />
         <ClientTrainingEmphasisCard clientId={clientId} />
         <ClientBiometricsCard clientId={clientId} />
+        <ClientGhostModeCard clientId={clientId} />
         <ClientAnthropometryCard clientId={clientId} />
         <ClientHealthFlagsCard clientId={clientId} />
         <ClientAssessmentsSection clientId={clientId} />
@@ -4863,6 +4864,144 @@ function ClientParqClearanceHistory({ clientId }: { clientId: string }) {
               )}
             </li>
           ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+// Task #412 — Ghost Mode evidence card. Lists the trailing 30-day
+// auto-resolved missed days with the wearable evidence that earned
+// each one its `unstructured_high_output` reclassification, plus a
+// one-click override that flips the day back to "missed" if the
+// coach disagrees with the auto-resolve. The override is non-
+// destructive (the row is kept with `coach_overridden=true`) so the
+// audit trail survives.
+interface GhostModeRow {
+  id: number;
+  resolutionDate: string;
+  status: string;
+  coachOverridden: boolean;
+  coachOverriddenAt: string | null;
+  coachOverriddenBy: string | null;
+  evidence: {
+    zone2PlusMinutes: number | null;
+    activeKcal: number | null;
+    sessionDurationMinutes: number | null;
+    strengthSessionLogged: boolean;
+    primaryActivity: string | null;
+    source: string | null;
+    pathway: string | null;
+    reason?: string;
+  } | null;
+}
+
+function ClientGhostModeCard({ clientId }: { clientId: string }) {
+  const { toast } = useToast();
+  const { data, isLoading } = useQuery<{ resolutions: GhostModeRow[] }>({
+    queryKey: ["/api/coach/clients", clientId, "ghost-mode"],
+  });
+  const overrideMut = useMutation({
+    mutationFn: async (date: string) => {
+      const res = await apiRequest("POST", `/api/coach/clients/${clientId}/ghost-mode/${date}/override`, {});
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/clients", clientId, "ghost-mode"] });
+      toast({ title: "Marked as missed", description: "Reverted ghost-mode resolution." });
+    },
+    onError: (e: Error) => toast({ title: "Failed", description: e.message, variant: "destructive" }),
+  });
+
+  if (isLoading) {
+    return (
+      <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }} data-testid="card-ghost-mode-loading">
+        <div className="p-4 text-xs text-[var(--t4)] inline-flex items-center gap-2"><Dots /> Loading wearable adherence…</div>
+      </div>
+    );
+  }
+  const rows = (data?.resolutions || []);
+  if (rows.length === 0) {
+    return (
+      <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }} data-testid="card-ghost-mode-empty">
+        <div className="p-4">
+          <h4 className="text-xs font-bold uppercase tracking-wider mb-1">Ghost Mode (last 30d)</h4>
+          <p className="text-xs text-[var(--t4)]">No auto-resolved missed days. Athlete has been logging or has no qualifying wearable activity.</p>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }} data-testid="card-ghost-mode">
+      <div className="p-4">
+        <div className="flex items-center justify-between mb-3">
+          <h4 className="text-xs font-bold uppercase tracking-wider">Ghost Mode — Wearable-counted Days</h4>
+          <span className="text-[10px] text-[var(--t4)]">{rows.filter(r => !r.coachOverridden).length} active · {rows.length} total</span>
+        </div>
+        <ul className="space-y-2" data-testid="list-ghost-rows">
+          {rows.map(row => {
+            const ev = row.evidence ?? {} as GhostModeRow["evidence"];
+            const chips: string[] = [];
+            if (ev?.zone2PlusMinutes) chips.push(`${ev.zone2PlusMinutes} min Zone 2+`);
+            if (ev?.activeKcal) chips.push(`${ev.activeKcal} kcal`);
+            if (ev?.strengthSessionLogged) chips.push("Strength session");
+            if (ev?.sessionDurationMinutes && !ev.zone2PlusMinutes) chips.push(`${ev.sessionDurationMinutes} min session`);
+            if (ev?.primaryActivity) chips.push(ev.primaryActivity);
+            const accent = row.coachOverridden ? C.t4 : C.amber;
+            return (
+              <li
+                key={row.id}
+                data-testid={`row-ghost-${row.resolutionDate}`}
+                style={{
+                  border: `1px solid ${tint(accent, 30)}`,
+                  borderLeft: `3px solid ${accent}`,
+                  borderRadius: 6, padding: "8px 10px",
+                  background: row.coachOverridden ? "transparent" : tint(C.amber, 0.06),
+                  display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12,
+                }}
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs font-bold tabular-nums" style={{ color: C.t1 }}>{row.resolutionDate}</span>
+                    {row.coachOverridden ? (
+                      <span className="text-[9px] font-bold uppercase tracking-wider" style={{ color: C.t4 }} data-testid={`badge-overridden-${row.resolutionDate}`}>
+                        Marked as missed
+                      </span>
+                    ) : (
+                      <span className="text-[9px] font-bold uppercase tracking-wider" style={{ color: C.amber }}>
+                        Counted via {ev?.source ?? "wearable"}
+                      </span>
+                    )}
+                  </div>
+                  {chips.length > 0 && (
+                    <div className="text-[10px] mt-1" style={{ color: C.t3 }} data-testid={`text-evidence-${row.resolutionDate}`}>
+                      {chips.join(" · ")}
+                    </div>
+                  )}
+                  {ev?.reason && (
+                    <div className="text-[10px] italic mt-0.5" style={{ color: C.t4 }}>{ev.reason}</div>
+                  )}
+                </div>
+                {!row.coachOverridden && (
+                  <button
+                    type="button"
+                    data-testid={`button-mark-missed-${row.resolutionDate}`}
+                    onClick={() => overrideMut.mutate(row.resolutionDate)}
+                    disabled={overrideMut.isPending}
+                    style={{
+                      background: "transparent", color: C.crimson,
+                      border: `1px solid ${tint(C.crimson, 40)}`,
+                      borderRadius: 6, padding: "4px 8px", fontSize: 10,
+                      fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase",
+                      cursor: overrideMut.isPending ? "wait" : "pointer", whiteSpace: "nowrap",
+                    }}
+                  >
+                    Mark as missed
+                  </button>
+                )}
+              </li>
+            );
+          })}
         </ul>
       </div>
     </div>

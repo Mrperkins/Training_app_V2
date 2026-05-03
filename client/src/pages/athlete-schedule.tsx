@@ -223,6 +223,22 @@ function Tabs({ tab, onChange }: { tab: TabId; onChange: (t: TabId) => void }) {
 // ── Calendar tab ────────────────────────────────────────────────────
 function CalendarTab({ prog, initialDate, isLogsLoading }: { prog: TrainingProgram; initialDate: Date | null; isLogsLoading: boolean }) {
   const today = startOfDay(new Date());
+  // Task #412 (review fix) — Pull ghost-mode resolutions so the
+  // calendar's past-day markers can show "Counted via wearable" on
+  // dates that would otherwise render as the red Skipped X. Without
+  // this surface the schedule view contradicts the dashboard streak —
+  // an athlete sees a missed-X on a day the streak has already
+  // forgiven.
+  const { data: ghostMode } = useQuery<{
+    resolutions: Array<{ resolutionDate: string; coachOverridden: boolean; evidence: any }>;
+  }>({ queryKey: ["/api/ghost-mode/recent"] });
+  const ghostByDate = useMemo(() => {
+    const map = new Map<string, { evidence: any }>();
+    for (const r of ghostMode?.resolutions ?? []) {
+      if (!r.coachOverridden) map.set(r.resolutionDate, { evidence: r.evidence });
+    }
+    return map;
+  }, [ghostMode]);
   // The dashboard mini-calendar deep-links here with a ?date=… param.
   // We honour it for both the visible month AND the selected day so the
   // user lands exactly where they tapped.
@@ -295,8 +311,13 @@ function CalendarTab({ prog, initialDate, isLogsLoading }: { prog: TrainingProgr
           // Defer the completed/skipped split until logs have actually
           // loaded — otherwise every past planned day flashes red for the
           // ~100ms before the workout-logs query resolves.
+          const ghostHit = ghostByDate.get(dk);
           const completedPast = past && !isRest && !!log;
-          const skippedPast = past && !isRest && !log && !isLogsLoading;
+          // A ghost-covered day takes precedence over the Skipped marker —
+          // it's the same logic the streak uses, so the calendar stays in
+          // sync with the dashboard "Counted via wearable" badge.
+          const skippedPast = past && !isRest && !log && !isLogsLoading && !ghostHit;
+          const ghostPast = past && !isRest && !log && !!ghostHit;
           return (
             <div
               key={i}
@@ -311,11 +332,13 @@ function CalendarTab({ prog, initialDate, isLogsLoading }: { prog: TrainingProgr
                 background: today_ ? `${V.volt}15`
                   : isSelected ? `${c}12`
                   : completedPast ? `${V.green}0c`
+                  : ghostPast ? `${V.orange}0c`
                   : skippedPast ? `${V.red}08`
                   : V.card,
                 border: today_ ? `1.5px solid ${V.volt}60`
                   : isSelected ? `1.5px solid ${c}50`
                   : completedPast ? `1px solid ${V.green}30`
+                  : ghostPast ? `1px solid ${V.orange}40`
                   : skippedPast ? `1px solid ${V.red}25`
                   : isRest ? "1px solid #1a1a1a"
                   : `1px solid ${c}25`,
@@ -335,6 +358,15 @@ function CalendarTab({ prog, initialDate, isLogsLoading }: { prog: TrainingProgr
                     stroke={V.green} strokeWidth="3.5" strokeLinecap="round">
                     <polyline points="20 6 9 17 4 12" />
                   </svg>
+                </div>
+              )}
+              {ghostPast && (
+                <div
+                  data-testid={`marker-ghost-${dk}`}
+                  title={`Counted via wearable${ghostHit?.evidence?.zone2PlusMinutes ? ` · ${ghostHit.evidence.zone2PlusMinutes} min Z2+` : ""}${ghostHit?.evidence?.activeKcal ? ` · ${ghostHit.evidence.activeKcal} kcal` : ""}`}
+                  style={{ position: "absolute", top: 3, right: 3, color: V.orange, fontSize: 9, lineHeight: 1, fontWeight: 700 }}
+                >
+                  ✦
                 </div>
               )}
               {skippedPast && (

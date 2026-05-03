@@ -962,6 +962,34 @@ export const insertTrainingRescheduleOverrideSchema = createInsertSchema(trainin
 export type TrainingRescheduleOverride = typeof trainingRescheduleOverrides.$inferSelect;
 export type InsertTrainingRescheduleOverride = z.infer<typeof insertTrainingRescheduleOverrideSchema>;
 
+// Task #412 — Ghost Mode auto-resolved missed days. One row per
+// (user, resolution_date) records that the day, which would otherwise
+// have been a missed programmed session, was reclassified as
+// `unstructured_high_output` because the connected wearable showed a
+// qualifying training stimulus. The streak preserver, the athlete's
+// "Counted via wearable" badge, and the coach client view all read
+// from this table. `coachOverridden=true` means the coach manually
+// reverted the resolution back to "missed" — the row is kept as an
+// audit trail rather than deleted.
+export const dayResolutions = pgTable("day_resolutions", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  resolutionDate: text("resolution_date").notNull(), // YYYY-MM-DD
+  status: text("status").notNull(),                  // unstructured_high_output
+  evidence: jsonb("evidence"),                       // GhostDayEvidence
+  coachOverridden: boolean("coach_overridden").notNull().default(false),
+  coachOverriddenAt: timestamp("coach_overridden_at"),
+  coachOverriddenBy: text("coach_overridden_by"),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (t) => ({
+  uniqUserDate: uniqueIndex("day_resolutions_user_date_uniq").on(t.userId, t.resolutionDate),
+}));
+
+export const insertDayResolutionSchema = createInsertSchema(dayResolutions)
+  .omit({ id: true, createdAt: true });
+export type DayResolution = typeof dayResolutions.$inferSelect;
+export type InsertDayResolution = z.infer<typeof insertDayResolutionSchema>;
+
 export const insertCardioProfileSchema = createInsertSchema(cardioProfiles).omit({ id: true });
 export const insertVo2TestResultSchema = createInsertSchema(vo2TestResults).omit({ id: true, recordedAt: true });
 export const insertCardioPlanSchema = createInsertSchema(cardioPlans).omit({ id: true, createdAt: true });
