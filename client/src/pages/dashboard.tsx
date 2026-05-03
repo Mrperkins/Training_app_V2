@@ -9,6 +9,7 @@ import { Silhouette, muscleToSilhouette } from "@/components/dashboard/silhouett
 import { Ring } from "@/components/dashboard/ring";
 import { ExerciseSwapDialog } from "@/components/exercise-swap-dialog";
 import { SubProgramCard } from "@/components/sub-program-card";
+import { TrainingCalendarCard } from "@/components/dashboard/training-calendar-card";
 // Task #270 — Cycle phase chip (renders only when athlete has opted in).
 import { DashboardCyclePhaseChip } from "@/components/cycle-tracking-card";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -1465,6 +1466,15 @@ export default function Dashboard() {
             </>
           );
         })()}
+
+        {/* ─── TRAINING CALENDAR CARD (task #385) ─────────────── */}
+        {/* Expandable program-aware calendar — collapsed view shows the
+            current week's session strip; expanded view shows the full
+            month grid. Replaces nothing; the legacy WEEK STRIP below
+            still renders the dashboard's training-flavor signals. */}
+        <div style={stagger(1)}>
+          <TrainingCalendarCard />
+        </div>
 
         {/* ─── WEEK STRIP ─────────────────────────────────────── */}
         {hasProgram && (

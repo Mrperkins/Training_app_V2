@@ -842,6 +842,33 @@ export const insertExerciseSwapSchema = createInsertSchema(exerciseSwaps).omit({
 export type ExerciseSwap = typeof exerciseSwaps.$inferSelect;
 export type InsertExerciseSwap = z.infer<typeof insertExerciseSwapSchema>;
 
+// Task #385 — Per-athlete training-calendar reschedule overrides.
+// When an athlete drags a programmed session from its original date onto
+// a nearby day via the bottom-sheet picker, we persist the change as an
+// override row keyed by (userProgramId, dateKey). The dateKey is the
+// YYYY-MM-DD calendar date the athlete now intends to perform that
+// sessionKey on; sessionKey is the program's day-key (e.g. "A", "B",
+// dayLabel slug, or special "R"/"REC"). Two rows together describe a
+// move: source date gets sessionKey "R" (rest), destination date gets the
+// moved session. Coach screens never read this table — it is purely an
+// athlete-facing scheduling preference.
+export const trainingRescheduleOverrides = pgTable("training_reschedule_overrides", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  userProgramId: integer("user_program_id").notNull().references(() => userPrograms.id),
+  dateKey: text("date_key").notNull(),
+  sessionKey: text("session_key").notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (t) => ({
+  uniqDate: uniqueIndex("training_reschedule_overrides_user_program_date_uniq")
+    .on(t.userProgramId, t.dateKey),
+}));
+
+export const insertTrainingRescheduleOverrideSchema = createInsertSchema(trainingRescheduleOverrides)
+  .omit({ id: true, createdAt: true });
+export type TrainingRescheduleOverride = typeof trainingRescheduleOverrides.$inferSelect;
+export type InsertTrainingRescheduleOverride = z.infer<typeof insertTrainingRescheduleOverrideSchema>;
+
 export const insertCardioProfileSchema = createInsertSchema(cardioProfiles).omit({ id: true });
 export const insertVo2TestResultSchema = createInsertSchema(vo2TestResults).omit({ id: true, recordedAt: true });
 export const insertCardioPlanSchema = createInsertSchema(cardioPlans).omit({ id: true, createdAt: true });

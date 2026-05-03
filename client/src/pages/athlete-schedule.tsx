@@ -1,1093 +1,940 @@
-import { useEffect, useMemo, useState } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
+// Task #385 — Athlete training calendar (`/schedule`).
+// Replaces the previous coach-meeting-only calendar with a four-tab
+// VOLT-styled program calendar:
+//   • Calendar  – month grid with daily session detail
+//   • Program   – 10-week program timeline with expandable weeks
+//   • Upcoming  – next 7 days at a glance + deload countdown
+//   • Sessions  – the existing coach-meeting calendar (now embedded)
+// All training data is derived from the athlete's active UserProgram +
+// ProgramWorkouts via useTrainingProgram(). Reschedule moves persist
+// per athlete via /api/training-reschedule-overrides so a moved
+// session stays moved across reloads.
+import { useMemo, useState } from "react";
 import { useLocation } from "wouter";
+import { useQuery } from "@tanstack/react-query";
+import type { ProgramExercise, Exercise } from "@shared/schema";
 import {
-  Calendar,
-  Video,
-  MapPin,
-  X,
-  ChevronLeft,
-  ChevronRight,
-  CalendarClock,
-} from "lucide-react";
-import { Skeleton } from "@/components/ui/skeleton";
-import { C, Ic, Label, tint, Dots } from "@/lib/volt";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+  V, Ico, PhaseProgressBar,
+  REST_KEY, RECOVERY_KEY,
+  MONTH_NAMES, DOW_INITIALS, DOW_NAMES,
+  buildMonthGrid, dateKeyOf, addDays, startOfDay,
+  getSessionForDate, phaseForWeek, isWithinProgramWindow,
+  useTrainingProgram, useRescheduleOverrides,
+  type TrainingProgram,
+} from "@/lib/training-calendar";
 import { useToast } from "@/hooks/use-toast";
-import {
-  EVENT_TYPES,
-  normalizeType,
-  STATUS_LABELS,
-  STATUS_COLORS,
-  startOfMonth,
-  endOfMonth,
-  addMonths,
-  sameDay,
-  fmtTime,
-  fmtDayLong,
-  buildCalendarDays,
-  CalendarGrid,
-  AgendaList,
-  EventRow,
-  CalendarSubscribeCard,
-} from "@/lib/schedule-shared";
+import CoachMeetingCalendar from "@/components/coach-meeting-calendar";
 
-// Athlete-side session shape returned by GET /api/sessions. Mirrors the
-// existing CoachSession DTO but enriched with the coach's display name and
-// without coach-private notes.
-interface AthleteSession {
-  id: number;
-  coachUserId: string;
-  athleteUserId: string;
-  coachDisplayName?: string;
-  type: string;
-  status: string;
-  scheduledAt: string | null;
-  durationMinutes: number;
-  meetingUrl: string | null;
-  location: string | null;
-  note: string | null;
-  athleteRecap: string | null;
-  rateCents: number | null;
-  paymentStatus: string | null;
-  recapSentAt: string | null;
-  createdAt: string | null;
-  // Set when athlete has asked the coach to reschedule a confirmed
-  // session and the coach hasn't responded yet.
-  proposedScheduledAt: string | null;
-  proposedDurationMinutes: number | null;
-  proposedNote: string | null;
-}
-
-function navBtnStyle() {
-  return {
-    background: C.ink2,
-    border: `1px solid ${C.seam}`,
-    borderRadius: 8,
-    width: 36,
-    height: 36,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    cursor: "pointer",
-  } as const;
-}
-
-function fmtMonth(d: Date) {
-  return d.toLocaleDateString("en-US", { month: "long", year: "numeric" });
-}
+const TAB_IDS = ["calendar", "program", "upcoming", "sessions"] as const;
+type TabId = typeof TAB_IDS[number];
+const TAB_LABELS: Record<TabId, string> = {
+  calendar: "Calendar", program: "Program", upcoming: "Upcoming", sessions: "Sessions",
+};
 
 export default function AthleteSchedulePage() {
-  const [, setLocation] = useLocation();
-  const { toast } = useToast();
-  const [cursor, setCursor] = useState<Date>(startOfMonth(new Date()));
-  const [selectedDay, setSelectedDay] = useState<Date | null>(new Date());
-  const [view, setView] = useState<"calendar" | "agenda">("calendar");
-  const [selectedSessionId, setSelectedSessionId] = useState<number | null>(null);
-
-  // Show feedback toast when returning from Stripe checkout (mirrors /sessions).
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const payment = params.get("payment");
-    if (payment === "success") {
-      toast({ title: "Payment received!", description: "Your session has been paid. Your coach will confirm shortly." });
-      window.history.replaceState({}, "", "/schedule");
-    } else if (payment === "cancelled") {
-      toast({ title: "Payment cancelled", description: "You can pay anytime from your schedule.", variant: "destructive" });
-      window.history.replaceState({}, "", "/schedule");
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // GET /api/sessions already returns athlete-only sessions enriched with
-  // coachDisplayName, so we don't need a separate range endpoint.
-  const sessionsQ = useQuery<AthleteSession[]>({ queryKey: ["/api/sessions"] });
-  const sessions = sessionsQ.data ?? [];
-
-  const today = new Date();
-  const calendarDays = useMemo(() => buildCalendarDays(cursor), [cursor]);
-
-  // Group sessions by yyyy-m-d for fast lookup. Declined sessions are
-  // hidden from the calendar view so the day grid only reflects sessions
-  // the athlete still needs to think about (matches coach calendar
-  // behavior in AgendaList).
-  const sessionsByDay = useMemo(() => {
-    const map = new Map<string, AthleteSession[]>();
-    for (const s of sessions) {
-      if (!s.scheduledAt) continue;
-      if (s.status === "declined") continue;
-      const d = new Date(s.scheduledAt);
-      const k = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-      if (!map.has(k)) map.set(k, []);
-      map.get(k)!.push(s);
-    }
-    // Sort each day chronologically.
-    Array.from(map.values()).forEach((list: AthleteSession[]) => {
-      list.sort((a, b) => new Date(a.scheduledAt!).getTime() - new Date(b.scheduledAt!).getTime());
-    });
-    return map;
-  }, [sessions]);
-
-  function dayKey(d: Date) {
-    return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-  }
-  function eventsForDay(d: Date) {
-    return sessionsByDay.get(dayKey(d)) ?? [];
-  }
-
-  const selected = selectedDay ?? today;
-  const selectedDayEvents = eventsForDay(selected);
-  const selectedSession = selectedSessionId
-    ? sessions.find((s) => s.id === selectedSessionId) ?? null
-    : null;
+  const { data: prog, isLoading, hasProgram } = useTrainingProgram();
+  const [tab, setTab] = useState<TabId>("calendar");
 
   return (
     <div
-      style={{ background: C.ink, minHeight: "100vh", color: C.t1, fontFamily: "'DM Sans',sans-serif" }}
       data-testid="page-athlete-schedule"
+      style={{
+        background: V.bg, minHeight: "100vh", color: V.white,
+        fontFamily: V.sans, paddingBottom: 90,
+      }}
     >
-      <div className="max-w-lg mx-auto px-4 pt-6 pb-24" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-        {/* Header */}
-        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
-          <div>
-            <Label>MY SCHEDULE</Label>
-            <h1
-              style={{
-                fontFamily: "'Rajdhani',sans-serif",
-                fontWeight: 700,
-                fontSize: 36,
-                lineHeight: 0.95,
-                letterSpacing: "-0.01em",
-                color: C.t1,
-                marginTop: 6,
-              }}
-            >
-              SCHEDULE
-            </h1>
-          </div>
-          <button
-            type="button"
-            onClick={() => setLocation("/coaches")}
-            data-testid="button-find-coaches"
-            style={{
-              background: C.volt,
-              color: C.ink,
-              border: "none",
-              borderRadius: 8,
-              padding: "10px 14px",
-              fontFamily: "'Rajdhani',sans-serif",
-              fontWeight: 700,
-              fontSize: 12,
-              letterSpacing: "0.06em",
-              textTransform: "uppercase",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-              marginTop: 4,
-            }}
-          >
-            <Ic n="person" sz={13} col={C.ink} />
-            Find a Coach
-          </button>
-        </div>
-
-        {/* View toggle */}
-        <div
-          style={{
-            display: "flex",
-            background: C.ink3,
-            borderRadius: 10,
-            padding: 3,
-            border: `1px solid ${C.seam}`,
-          }}
-        >
-          {(["calendar", "agenda"] as const).map((v) => {
-            const active = view === v;
-            return (
-              <button
-                key={v}
-                type="button"
-                onClick={() => setView(v)}
-                data-testid={`tab-view-${v}`}
-                style={{
-                  flex: 1,
-                  padding: "8px 0",
-                  borderRadius: 8,
-                  border: "none",
-                  background: active ? C.volt : "transparent",
-                  color: active ? C.ink : C.t3,
-                  fontFamily: "'Rajdhani',sans-serif",
-                  fontWeight: 700,
-                  fontSize: 12,
-                  letterSpacing: "0.1em",
-                  textTransform: "uppercase",
-                  cursor: "pointer",
-                }}
-              >
-                {v === "calendar" ? "Calendar" : "Agenda"}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Month navigation (calendar view only) */}
-        {view === "calendar" && (
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-            <button
-              type="button"
-              onClick={() => setCursor(addMonths(cursor, -1))}
-              data-testid="button-prev-month"
-              style={navBtnStyle()}
-            >
-              <ChevronLeft style={{ width: 18, height: 18, color: C.t2 }} />
-            </button>
-            <div
-              style={{
-                fontFamily: "'Rajdhani',sans-serif",
-                fontWeight: 700,
-                fontSize: 18,
-                color: C.t1,
-                textTransform: "uppercase",
-                letterSpacing: "0.04em",
-              }}
-              data-testid="text-month"
-            >
-              {fmtMonth(cursor)}
-            </div>
-            <button
-              type="button"
-              onClick={() => setCursor(addMonths(cursor, 1))}
-              data-testid="button-next-month"
-              style={navBtnStyle()}
-            >
-              <ChevronRight style={{ width: 18, height: 18, color: C.t2 }} />
-            </button>
-          </div>
-        )}
-
-        {/* Calendar / Agenda */}
-        {sessionsQ.isLoading ? (
-          <Skeleton className="h-72 w-full rounded-xl" />
-        ) : view === "calendar" ? (
-          <CalendarGrid
-            cursor={cursor}
-            calendarDays={calendarDays}
-            today={today}
-            selected={selected}
-            eventsForDay={eventsForDay}
-            onSelectDay={(d) => { setSelectedDay(d); setSelectedSessionId(null); }}
-          />
-        ) : (
-          <AgendaList
-            sessions={sessions}
-            emptyMessage="Nothing on the calendar yet — book a session with a coach."
-            subtitleNameFor={(s) => s.coachDisplayName ?? "Coach"}
-            onSelect={(s) => { setSelectedSessionId(s.id); setSelectedDay(s.scheduledAt ? new Date(s.scheduledAt) : null); }}
-          />
-        )}
-
-        {/* Day detail panel (calendar mode) */}
-        {view === "calendar" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <h2
-              style={{
-                fontFamily: "'Rajdhani',sans-serif",
-                fontWeight: 700,
-                fontSize: 18,
-                color: C.t1,
-                letterSpacing: "0.02em",
-              }}
-              data-testid="text-selected-day"
-            >
-              {fmtDayLong(selected).toUpperCase()}
-            </h2>
-
-            {selectedDayEvents.length === 0 ? (
-              <div
-                data-testid="empty-day"
-                style={{
-                  background: C.ink2,
-                  border: `1px dashed ${C.seam}`,
-                  borderRadius: 12,
-                  padding: 24,
-                  textAlign: "center",
-                  color: C.t4,
-                  fontSize: 13,
-                }}
-              >
-                Nothing scheduled. Tap "Find a Coach" to book.
+      <div className="max-w-lg mx-auto" style={{ position: "relative" }}>
+        {isLoading && <LoadingShell />}
+        {!isLoading && !hasProgram && <EmptyShell />}
+        {!isLoading && hasProgram && prog && (
+          <>
+            <Hero prog={prog} />
+            <Tabs tab={tab} onChange={setTab} />
+            {tab === "calendar" && <CalendarTab prog={prog} />}
+            {tab === "program" && <ProgramTab prog={prog} />}
+            {tab === "upcoming" && <UpcomingTab prog={prog} />}
+            {tab === "sessions" && (
+              <div style={{ padding: "16px 20px 0" }} data-testid="tab-content-sessions">
+                <CoachMeetingCalendar embedded />
               </div>
-            ) : (
-              selectedDayEvents.map((e) => (
-                <EventRow
-                  key={e.id}
-                  session={e}
-                  subtitleName={e.coachDisplayName ?? "Coach"}
-                  onClick={() => setSelectedSessionId(e.id)}
-                />
-              ))
             )}
-          </div>
+          </>
         )}
+      </div>
+    </div>
+  );
+}
 
-        {/* Empty state (no sessions at all) */}
-        {!sessionsQ.isLoading && sessions.length === 0 && view === "agenda" && (
-          <div
-            data-testid="empty-state"
+// ── Loading / Empty states ──────────────────────────────────────────
+function LoadingShell() {
+  return (
+    <div style={{ padding: 32, textAlign: "center" }} data-testid="state-schedule-loading">
+      <div style={{ fontFamily: V.disp, fontSize: 32, color: V.volt, letterSpacing: 1.5 }}>LOADING</div>
+      <div style={{ fontSize: 12, color: V.muted, marginTop: 8 }}>Pulling your training calendar…</div>
+    </div>
+  );
+}
+
+function EmptyShell() {
+  const [, setLocation] = useLocation();
+  return (
+    <div style={{ padding: "60px 20px", textAlign: "center" }} data-testid="state-schedule-empty">
+      <div style={{ fontFamily: V.disp, fontSize: 40, color: V.white, letterSpacing: 1.5, lineHeight: 0.95 }}>NO ACTIVE</div>
+      <div style={{ fontFamily: V.disp, fontSize: 40, color: V.volt, letterSpacing: 1.5, lineHeight: 0.95, marginBottom: 16 }}>PROGRAM</div>
+      <div style={{ fontSize: 13, color: V.soft, lineHeight: 1.5, maxWidth: 280, margin: "0 auto 20px" }}>
+        Pick a training program to see your weekly calendar, phase progress, and upcoming sessions.
+      </div>
+      <button
+        type="button"
+        data-testid="button-browse-programs"
+        onClick={() => setLocation("/programs")}
+        style={{
+          background: V.volt, color: V.bg, border: "none",
+          borderRadius: 12, padding: "12px 24px",
+          fontFamily: V.disp, fontSize: 16, letterSpacing: 1.2, cursor: "pointer",
+        }}
+      >
+        BROWSE PROGRAMS
+      </button>
+    </div>
+  );
+}
+
+// ── Hero ────────────────────────────────────────────────────────────
+function Hero({ prog }: { prog: TrainingProgram }) {
+  const sessionsThisWeek = (prog.weekPatterns[prog.currentWeek] || []).filter(k => k !== REST_KEY).length;
+  const deloadPhase = prog.phases.find(p => p.name === "Deload");
+  const deloadWeek = deloadPhase?.weeks?.[0] ?? prog.totalWeeks;
+  return (
+    <div style={{ position: "relative", overflow: "hidden" }}>
+      <div style={{
+        position: "absolute", inset: 0,
+        background: `radial-gradient(ellipse at 15% 0%,#1c1400,transparent 55%),
+          radial-gradient(ellipse at 85% 70%,#100a00,transparent 50%),
+          linear-gradient(170deg,#141000,#090909)`,
+      }} />
+      <svg style={{ position: "absolute", inset: 0, opacity: 0.05 }} width="100%" height="100%" viewBox="0 0 430 240">
+        {Array.from({ length: 16 }).map((_, i) => (
+          <line key={i} x1={i * 34 - 180} y1={0} x2={i * 34 + 200} y2={240} stroke={V.volt} strokeWidth=".8" />
+        ))}
+      </svg>
+      <div style={{
+        position: "absolute", left: 0, top: 0, bottom: 0, width: 3,
+        background: `linear-gradient(180deg,transparent,${V.volt},transparent)`,
+      }} />
+
+      <div style={{ position: "relative", padding: "52px 20px 22px" }}>
+        <div data-testid="text-hero-program-name" style={{
+          fontSize: 10, fontWeight: 700, color: "#383838",
+          letterSpacing: 1.8, textTransform: "uppercase", marginBottom: 3,
+        }}>
+          {prog.program.name}
+        </div>
+        <div style={{ fontFamily: V.disp, fontSize: 48, color: V.white, letterSpacing: 1.5, lineHeight: 0.88 }}>TRAINING</div>
+        <div style={{ fontFamily: V.disp, fontSize: 48, color: V.volt, letterSpacing: 1.5, lineHeight: 0.88, marginBottom: 16 }}>CALENDAR</div>
+
+        <div style={{ marginBottom: 14 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
+            <span style={{ fontSize: 9, fontWeight: 700, color: V.muted, textTransform: "uppercase", letterSpacing: 1.2 }}>Program Progress</span>
+            <span data-testid="text-hero-week" style={{ fontFamily: V.disp, fontSize: 14, color: V.volt }}>
+              Week {prog.currentWeek} of {prog.totalWeeks}
+            </span>
+          </div>
+          <PhaseProgressBar phases={prog.phases} currentWeek={prog.currentWeek} />
+        </div>
+
+        <div style={{
+          display: "flex", background: "rgba(0,0,0,.45)", backdropFilter: "blur(8px)",
+          border: "1px solid #262626", borderRadius: 14, overflow: "hidden",
+        }}>
+          {[
+            { val: `Wk ${prog.currentWeek}`, sub: "Current Week", color: V.volt, testid: "stat-current-week" },
+            { val: `${prog.sessionsCompleted}/${prog.totalSessionsPlanned}`, sub: "Sessions Done", color: V.white, testid: "stat-sessions-done" },
+            { val: String(sessionsThisWeek), sub: "This Week", color: V.white, testid: "stat-this-week" },
+            { val: `Wk ${deloadWeek}`, sub: "Deload", color: V.green, testid: "stat-deload" },
+          ].map((s, i) => (
+            <div key={i} data-testid={s.testid} style={{
+              flex: 1, padding: "11px 4px", textAlign: "center",
+              borderRight: i < 3 ? "1px solid #262626" : "none",
+            }}>
+              <div style={{ fontFamily: V.disp, fontSize: 18, color: s.color, lineHeight: 1 }}>{s.val}</div>
+              <div style={{ fontSize: 7, fontWeight: 700, color: V.muted, textTransform: "uppercase", letterSpacing: 0.5, marginTop: 2 }}>{s.sub}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Tabs ────────────────────────────────────────────────────────────
+function Tabs({ tab, onChange }: { tab: TabId; onChange: (t: TabId) => void }) {
+  return (
+    <div style={{
+      display: "flex", background: V.card, borderBottom: `1px solid ${V.border}`,
+      position: "sticky", top: 0, zIndex: 40,
+    }}>
+      {TAB_IDS.map(t => {
+        const active = tab === t;
+        return (
+          <button
+            key={t}
+            type="button"
+            data-testid={`tab-${t}`}
+            onClick={() => onChange(t)}
             style={{
-              background: C.ink2,
-              border: `1px solid ${C.seam}`,
-              borderRadius: 12,
-              padding: 32,
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              gap: 12,
-              textAlign: "center",
+              flex: 1, height: 44, border: "none",
+              background: active ? V.volt : "transparent",
+              fontSize: 11, fontWeight: 700,
+              color: active ? V.bg : V.muted,
+              transition: "all .15s",
+              cursor: "pointer",
+              fontFamily: V.sans,
+              textTransform: "none",
+              letterSpacing: 0,
             }}
           >
-            <div
-              style={{
-                width: 48, height: 48, borderRadius: 12,
-                background: tint(C.volt, 10),
-                display: "flex", alignItems: "center", justifyContent: "center",
-              }}
-            >
-              <Calendar style={{ width: 24, height: 24, color: C.volt, strokeWidth: 1.6 }} />
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <p style={{ fontSize: 14, fontWeight: 700, color: C.t2, fontFamily: "'Rajdhani',sans-serif", letterSpacing: "0.02em" }}>
-                YOUR CALENDAR IS CLEAR
-              </p>
-              <p style={{ fontSize: 12, color: C.t5, lineHeight: 1.5 }}>
-                Browse coaches and book your first session.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setLocation("/coaches")}
-              data-testid="button-empty-find-coach"
-              style={{
-                marginTop: 4,
-                padding: "9px 18px",
-                borderRadius: 8,
-                background: C.volt,
-                color: C.ink,
-                border: "none",
-                fontFamily: "'Rajdhani',sans-serif",
-                fontWeight: 700,
-                fontSize: 12,
-                letterSpacing: "0.06em",
-                textTransform: "uppercase",
-                cursor: "pointer",
-              }}
-            >
-              Find a Coach
-            </button>
-          </div>
-        )}
+            {TAB_LABELS[t]}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
-        <CalendarSubscribeCard />
+// ── Calendar tab ────────────────────────────────────────────────────
+function CalendarTab({ prog }: { prog: TrainingProgram }) {
+  const today = startOfDay(new Date());
+  const [viewDate, setViewDate] = useState<Date>(() => new Date(today.getFullYear(), today.getMonth(), 1));
+  const [selectedDay, setSelectedDay] = useState<Date | null>(today);
+  const [rescheduling, setRescheduling] = useState<Date | null>(null);
+  const { setOverride } = useRescheduleOverrides(prog.active.id);
+  const { toast } = useToast();
+
+  const calDays = useMemo(
+    () => buildMonthGrid(viewDate.getFullYear(), viewDate.getMonth()),
+    [viewDate],
+  );
+
+  const selInfo = selectedDay ? getSessionForDate(prog, selectedDay) : null;
+  const selSession = selInfo ? prog.sessionsByKey[selInfo.sessionKey] : null;
+
+  const isToday = (d: Date) => dateKeyOf(d) === dateKeyOf(today);
+  const isPast = (d: Date) => startOfDay(d).getTime() < today.getTime();
+
+  const onConvertToRecovery = () => {
+    if (!selectedDay) return;
+    // Out-of-program dates can't host recovery sessions — guard so the UI
+    // never writes overrides whose dates fall outside the program window.
+    if (!isWithinProgramWindow(prog, selectedDay)) {
+      toast({ title: "Outside program window", variant: "destructive" });
+      return;
+    }
+    setOverride.mutate(
+      { dateKey: dateKeyOf(selectedDay), sessionKey: RECOVERY_KEY },
+      {
+        onSuccess: () => toast({ title: "Recovery session scheduled" }),
+        onError: () => toast({ title: "Couldn't update", variant: "destructive" }),
+      },
+    );
+  };
+
+  return (
+    <div style={{ padding: "16px 20px 0" }} data-testid="tab-content-calendar">
+      <MonthNav viewDate={viewDate} onPrev={() => setViewDate(d => new Date(d.getFullYear(), d.getMonth() - 1, 1))}
+        onNext={() => setViewDate(d => new Date(d.getFullYear(), d.getMonth() + 1, 1))} />
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(7,1fr)", gap: 3, marginBottom: 3 }}>
+        {DOW_INITIALS.map((d, i) => (
+          <div key={i} style={{
+            textAlign: "center", fontSize: 9, fontWeight: 700,
+            color: V.muted, textTransform: "uppercase", letterSpacing: 0.8, padding: "4px 0",
+          }}>{d}</div>
+        ))}
       </div>
 
-      {selectedSession && (
-        <SessionDetailModal
-          session={selectedSession}
-          onClose={() => setSelectedSessionId(null)}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(7,1fr)", gap: 3, marginBottom: 16 }}>
+        {calDays.map((day, i) => {
+          if (!day) return <div key={i} />;
+          const cellDate = new Date(viewDate.getFullYear(), viewDate.getMonth(), day);
+          const info = getSessionForDate(prog, cellDate);
+          const sk = info?.sessionKey;
+          const session = sk ? prog.sessionsByKey[sk] : null;
+          const today_ = isToday(cellDate);
+          const past = isPast(cellDate) && !today_;
+          const isRest = !sk || sk === REST_KEY;
+          const isSelected = selectedDay != null && dateKeyOf(cellDate) === dateKeyOf(selectedDay);
+          const c = session?.color || V.muted;
+          return (
+            <div
+              key={i}
+              role="button"
+              tabIndex={0}
+              data-testid={`day-cell-${dateKeyOf(cellDate)}`}
+              onClick={() => setSelectedDay(cellDate)}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") setSelectedDay(cellDate); }}
+              style={{
+                minHeight: 48, borderRadius: 11,
+                background: today_ ? `${V.volt}15`
+                  : isSelected ? `${c}12`
+                  : past && !isRest ? `${c}06`
+                  : V.card,
+                border: today_ ? `1.5px solid ${V.volt}60`
+                  : isSelected ? `1.5px solid ${c}50`
+                  : isRest ? "1px solid #1a1a1a"
+                  : `1px solid ${c}25`,
+                cursor: "pointer",
+                display: "flex", flexDirection: "column",
+                alignItems: "center", justifyContent: "flex-start",
+                padding: "5px 3px 4px", position: "relative", overflow: "hidden",
+                transition: "border-color .15s",
+                boxShadow: today_ ? `0 0 10px ${V.volt}20`
+                  : isSelected ? `0 0 8px ${c}15` : "none",
+              }}
+            >
+              {past && !isRest && sk && (
+                <div style={{ position: "absolute", top: 3, right: 3 }}>
+                  <svg width="8" height="8" viewBox="0 0 24 24" fill="none"
+                    stroke={c} strokeWidth="3" strokeLinecap="round" opacity=".7">
+                    <polyline points="20 6 9 17 4 12" />
+                  </svg>
+                </div>
+              )}
+              {info?.isOverridden && (
+                <div data-testid={`marker-overridden-${dateKeyOf(cellDate)}`} style={{
+                  position: "absolute", top: 3, left: 3, width: 4, height: 4,
+                  borderRadius: "50%", background: V.orange,
+                }} />
+              )}
+              <div style={{
+                fontFamily: V.disp, fontSize: 15, lineHeight: 1,
+                color: today_ ? V.volt : isSelected ? c : past ? V.muted : V.white,
+              }}>{day}</div>
+              {!isRest && sk && (
+                <div style={{
+                  width: 6, height: 6, borderRadius: "50%",
+                  background: c, marginTop: 3, boxShadow: `0 0 4px ${c}80`,
+                  opacity: past ? 0.6 : 1,
+                }} />
+              )}
+              {!isRest && session && (
+                <div style={{
+                  fontSize: 6, fontWeight: 700, color: past ? V.muted : c,
+                  textTransform: "uppercase", letterSpacing: 0.3,
+                  marginTop: 2, lineHeight: 1, textAlign: "center",
+                }}>{sk}</div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {selectedDay && selSession && selInfo && selInfo.sessionKey !== REST_KEY && (
+        <SessionDetailCard
+          prog={prog}
+          date={selectedDay}
+          info={selInfo}
+          session={selSession}
+          isToday={isToday(selectedDay)}
+          isPast={isPast(selectedDay) && !isToday(selectedDay)}
+          onReschedule={() => setRescheduling(selectedDay)}
+        />
+      )}
+
+      {selectedDay && (!selSession || selInfo?.sessionKey === REST_KEY) && (
+        isWithinProgramWindow(prog, selectedDay) ? (
+          <RestDayCard
+            date={selectedDay}
+            onConvertToRecovery={onConvertToRecovery}
+            pending={setOverride.isPending}
+          />
+        ) : (
+          <div data-testid="card-out-of-program" style={{
+            background: V.card, border: "1px solid #1e1e1e",
+            borderRadius: 18, padding: 16, marginBottom: 16,
+            fontSize: 12, color: V.muted, textAlign: "center",
+          }}>
+            {MONTH_NAMES[selectedDay.getMonth()]} {selectedDay.getDate()} is outside your program window.
+          </div>
+        )
+      )}
+
+      {rescheduling && (
+        <RescheduleSheet
+          prog={prog}
+          source={rescheduling}
+          onClose={() => setRescheduling(null)}
         />
       )}
     </div>
   );
 }
 
-// ─── Detail Modal ───────────────────────────────────────────────────────────
-function SessionDetailModal({
-  session,
-  onClose,
+function MonthNav({ viewDate, onPrev, onNext }: { viewDate: Date; onPrev: () => void; onNext: () => void }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+      <button type="button" onClick={onPrev} data-testid="button-prev-month" style={navBtnStyle()}>
+        <Ico d="M15 18l-6-6 6-6" size={14} color={V.soft} sw={2.5} />
+      </button>
+      <div data-testid="text-month" style={{ fontFamily: V.disp, fontSize: 22, letterSpacing: 0.5, color: V.white }}>
+        {MONTH_NAMES[viewDate.getMonth()]} {viewDate.getFullYear()}
+      </div>
+      <button type="button" onClick={onNext} data-testid="button-next-month" style={navBtnStyle()}>
+        <Ico d="M9 18l6-6-6-6" size={14} color={V.soft} sw={2.5} />
+      </button>
+    </div>
+  );
+}
+
+function navBtnStyle() {
+  return {
+    width: 36, height: 36, borderRadius: 10, background: V.card,
+    border: "1px solid #2a2a2a", cursor: "pointer",
+    display: "flex", alignItems: "center", justifyContent: "center",
+  } as const;
+}
+
+// ── Session detail (today / past / future training day) ─────────────
+function SessionDetailCard({
+  prog, date, info, session, isToday, isPast, onReschedule,
 }: {
-  session: AthleteSession;
-  onClose: () => void;
+  prog: TrainingProgram;
+  date: Date;
+  info: ReturnType<typeof getSessionForDate> & object;
+  session: NonNullable<TrainingProgram["sessionsByKey"][string]>;
+  isToday: boolean;
+  isPast: boolean;
+  onReschedule: () => void;
 }) {
-  const { toast } = useToast();
-  const [recapExpanded, setRecapExpanded] = useState(false);
-  const meta = EVENT_TYPES[normalizeType(session.type)];
-  const statusColor = STATUS_COLORS[session.status] ?? C.t4;
-  const statusLabel = STATUS_LABELS[session.status] ?? session.status;
-  const date = session.scheduledAt ? new Date(session.scheduledAt) : null;
-  const isPaid = session.paymentStatus === "paid";
-  const isUnpaid = session.paymentStatus === "unpaid" || session.paymentStatus == null;
-  const needsPayment =
-    session.rateCents != null &&
-    session.rateCents > 0 &&
-    isUnpaid &&
-    session.status !== "declined" &&
-    session.status !== "cancelled";
-
-  const cancelMutation = useMutation({
-    mutationFn: () => apiRequest("DELETE", `/api/sessions/${session.id}`),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
-      toast({ title: "Session cancelled", description: "Your request has been withdrawn." });
-      onClose();
-    },
-    onError: (e: Error) => {
-      toast({ title: "Could not cancel", description: e.message, variant: "destructive" });
+  const [, setLocation] = useLocation();
+  // Use the date-specific workoutId from `info` (resolved via
+  // workoutsByWeekDay) so Week N's exercises render — not the first
+  // occurrence of the same dayLabel as we'd get from `session`.
+  const workoutId = info.programWorkoutId ?? session.programWorkoutId;
+  const exQ = useQuery<ProgramExercise[]>({
+    queryKey: ["/api/program-workouts", workoutId, "exercises"],
+    enabled: workoutId != null,
+    queryFn: async () => {
+      const res = await fetch(`/api/program-workouts/${workoutId}/exercises`);
+      return res.json();
     },
   });
-
-  // Reschedule request state
-  const hasPendingReschedule = !!session.proposedScheduledAt;
-  const proposedDate = session.proposedScheduledAt ? new Date(session.proposedScheduledAt) : null;
-  const isPast = date ? date.getTime() < Date.now() : false;
-  const canRequestReschedule =
-    session.status === "confirmed" && !hasPendingReschedule && !isPast;
-
-  const [rescheduleOpen, setRescheduleOpen] = useState(false);
-  const defaultRescheduleDate = useMemo(() => {
-    if (!date) return "";
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-  }, [date]);
-  const [rescheduleForm, setRescheduleForm] = useState({
-    proposedScheduledAt: defaultRescheduleDate,
-    proposedDurationMinutes: String(session.durationMinutes ?? 60),
-    proposedNote: "",
-  });
-
-  const requestRescheduleMutation = useMutation({
-    mutationFn: (payload: { proposedScheduledAt: string; proposedDurationMinutes: number; proposedNote: string }) =>
-      apiRequest("POST", `/api/sessions/${session.id}/reschedule-request`, payload),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
-      toast({ title: "Reschedule sent", description: "Your coach will accept or decline." });
-      setRescheduleOpen(false);
-    },
-    onError: (e: Error) => toast({ title: "Could not send", description: e.message, variant: "destructive" }),
-  });
-
-  const withdrawRescheduleMutation = useMutation({
-    mutationFn: () => apiRequest("DELETE", `/api/sessions/${session.id}/reschedule-request`),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
-      toast({ title: "Reschedule withdrawn" });
-    },
-    onError: (e: Error) => toast({ title: "Could not withdraw", description: e.message, variant: "destructive" }),
-  });
-
-  const payMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("POST", `/api/sessions/${session.id}/checkout`, {});
-      const { url } = await res.json();
-      return url as string;
-    },
-    onSuccess: (url) => {
-      queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
-      window.location.href = url;
-    },
-    onError: (e: Error) => {
-      toast({ title: "Payment unavailable", description: e.message, variant: "destructive" });
-    },
-  });
+  const exsListQ = useQuery<Exercise[]>({ queryKey: ["/api/exercises"] });
+  const exNameById = useMemo(() => {
+    const m = new Map<number, string>();
+    for (const e of (exsListQ.data ?? [])) m.set(e.id, e.name);
+    return m;
+  }, [exsListQ.data]);
 
   return (
-    <div
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "rgba(0,0,0,0.7)",
-        backdropFilter: "blur(8px)",
-        zIndex: 800,
-        display: "flex",
-        alignItems: "flex-end",
-        justifyContent: "center",
-      }}
-      onClick={onClose}
-      data-testid="modal-session-detail"
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          background: C.ink,
-          border: `1px solid ${C.seam}`,
-          borderTop: `3px solid ${meta.color}`,
-          borderRadius: "16px 16px 0 0",
-          width: "100%",
-          maxWidth: 520,
-          maxHeight: "90vh",
-          overflowY: "auto",
-          // Bottom padding respects the iOS home-indicator safe area so
-          // primary CTAs at the bottom of the session sheet stay tappable.
-          padding: "20px 20px calc(20px + env(safe-area-inset-bottom, 0px))",
-          display: "flex",
-          flexDirection: "column",
-          gap: 14,
-        }}
-      >
-        {/* Header */}
-        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              {meta.needsLocation ? (
-                <MapPin style={{ width: 16, height: 16, color: meta.color, strokeWidth: 1.6 }} />
-              ) : meta.needsMeetingUrl ? (
-                <Video style={{ width: 16, height: 16, color: meta.color, strokeWidth: 1.6 }} />
-              ) : (
-                <Ic n="check" sz={16} col={meta.color} />
-              )}
-              <span
-                style={{
-                  fontFamily: "'Rajdhani',sans-serif",
-                  fontWeight: 700,
-                  fontSize: 16,
-                  color: C.t1,
-                  textTransform: "uppercase",
-                  letterSpacing: "0.04em",
-                }}
-                data-testid="text-detail-type"
-              >
-                {meta.label}
-              </span>
+    <div data-testid="card-session-detail" style={{
+      background: V.card, border: `1px solid ${session.color}30`,
+      borderRadius: 18, overflow: "hidden", marginBottom: 16, position: "relative",
+    }}>
+      <div style={{
+        position: "absolute", top: 0, left: 0, right: 0, height: 2,
+        background: `linear-gradient(90deg,${session.color}80,transparent)`,
+      }} />
+      <div style={{ padding: "16px 16px 0" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10 }}>
+          <div>
+            <div style={{
+              fontSize: 9, fontWeight: 700, color: session.color,
+              textTransform: "uppercase", letterSpacing: 1.2, marginBottom: 3,
+            }}>
+              {MONTH_NAMES[date.getMonth()]} {date.getDate()} · Week {info.weekNum}
+              {info.isOverridden ? " · Moved" : ""}
             </div>
-            {session.coachDisplayName && (
-              <span style={{ fontSize: 12, color: C.t4 }} data-testid="text-detail-coach-name">
-                with {session.coachDisplayName}
-              </span>
-            )}
+            <div data-testid="text-session-name" style={{
+              fontFamily: V.disp, fontSize: 24, letterSpacing: 0.5, color: V.white, lineHeight: 1,
+            }}>{session.name}</div>
+            <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
+              {session.muscles.map(m => (
+                <div key={m} style={{
+                  background: `${session.color}12`, border: `1px solid ${session.color}25`,
+                  borderRadius: 20, padding: "2px 8px",
+                  fontSize: 9, fontWeight: 700, color: session.color,
+                }}>{m}</div>
+              ))}
+            </div>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            {isPaid && (
-              <span
-                data-testid="badge-detail-paid"
-                style={{
-                  padding: "2px 8px",
-                  borderRadius: 4,
-                  background: tint(C.emerald, 13),
-                  color: C.emerald,
-                  fontSize: 9,
-                  fontWeight: 700,
-                  letterSpacing: "0.16em",
-                  textTransform: "uppercase",
-                  fontFamily: "'DM Sans',sans-serif",
-                }}
-              >
-                PAID
-              </span>
-            )}
-            <span
-              data-testid="badge-detail-status"
-              style={{
-                padding: "3px 8px",
-                borderRadius: 4,
-                background: tint(statusColor, 13),
-                color: statusColor,
-                fontSize: 9,
-                fontWeight: 700,
-                letterSpacing: "0.16em",
-                textTransform: "uppercase",
-                fontFamily: "'DM Sans',sans-serif",
-              }}
-            >
-              {statusLabel}
-            </span>
-            <button
-              type="button"
-              onClick={onClose}
-              data-testid="button-close-detail"
-              style={{
-                background: "transparent",
-                border: "none",
-                cursor: "pointer",
-                padding: 4,
-                color: C.t4,
-              }}
-            >
-              <X style={{ width: 18, height: 18 }} />
-            </button>
+          <div style={{
+            background: V.card2, border: "1px solid #2a2a2a",
+            borderRadius: 12, padding: 10, textAlign: "center", flexShrink: 0,
+          }}>
+            <div style={{ fontFamily: V.disp, fontSize: 22, color: session.color, lineHeight: 1 }}>{session.duration}</div>
+            <div style={{ fontSize: 8, fontWeight: 700, color: V.muted, textTransform: "uppercase", letterSpacing: 0.7, marginTop: 1 }}>min</div>
           </div>
         </div>
 
-        {/* When */}
-        <div
+        {exQ.isLoading && (
+          <div style={{ fontSize: 12, color: V.muted, padding: "10px 0" }}>Loading exercises…</div>
+        )}
+        {!exQ.isLoading && (exQ.data ?? []).map((pe, i, arr) => (
+          <div key={pe.id} data-testid={`row-exercise-${pe.id}`} style={{
+            display: "flex", alignItems: "center", gap: 10, padding: "9px 0",
+            borderBottom: i < arr.length - 1 ? "1px solid #151515" : "none",
+          }}>
+            <div style={{
+              width: 20, height: 20, borderRadius: 6, flexShrink: 0,
+              background: `${session.color}12`, border: `1px solid ${session.color}20`,
+              display: "flex", alignItems: "center", justifyContent: "center",
+            }}>
+              <span style={{ fontFamily: V.disp, fontSize: 11, color: session.color }}>{i + 1}</span>
+            </div>
+            <span style={{ fontSize: 12, color: V.off }}>
+              {exNameById.get(pe.exerciseId) ?? `Exercise #${pe.exerciseId}`} {pe.sets}×{pe.reps}
+            </span>
+          </div>
+        ))}
+        {!exQ.isLoading && (exQ.data ?? []).length === 0 && (
+          <div style={{ fontSize: 12, color: V.muted, padding: "8px 0 4px" }}>
+            No exercises programmed for this session.
+          </div>
+        )}
+      </div>
+
+      <div style={{ display: "flex", gap: 8, padding: "12px 16px 16px" }}>
+        {isToday && (
+          <button
+            type="button"
+            data-testid="button-start-session"
+            onClick={() => setLocation("/workout")}
+            style={{
+              flex: 2, height: 42, borderRadius: 12,
+              background: session.color, border: "none", cursor: "pointer",
+              fontFamily: V.disp, fontSize: 16, letterSpacing: 1.5, color: V.bg,
+              boxShadow: `0 4px 16px ${session.color}35`,
+            }}
+          >START SESSION</button>
+        )}
+        <button
+          type="button"
+          onClick={onReschedule}
+          data-testid="button-reschedule"
           style={{
-            background: C.ink2,
-            border: `1px solid ${C.seam}`,
-            borderRadius: 10,
-            padding: "10px 12px",
-            display: "flex",
-            flexDirection: "column",
-            gap: 4,
+            flex: 1, height: 42, borderRadius: 12,
+            background: "#1a1a1a", border: "1px solid #2a2a2a", cursor: "pointer",
+            display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
+            fontSize: 11, fontWeight: 700, color: V.soft,
           }}
         >
-          <span style={{ fontSize: 10, color: C.t5, letterSpacing: "0.16em", textTransform: "uppercase", fontWeight: 700, fontFamily: "'DM Sans',sans-serif" }}>
-            WHEN
-          </span>
-          <span style={{ fontSize: 14, color: C.t1 }} data-testid="text-detail-when">
-            {date
-              ? `${fmtDayLong(date)} · ${fmtTime(date)}`
-              : "Not yet scheduled"}
-            <span style={{ color: C.t4, marginLeft: 6 }}>· {session.durationMinutes}m</span>
-            {session.rateCents != null && session.rateCents > 0 && (
-              <span style={{ color: C.t4, marginLeft: 6 }}>· ${Math.round(session.rateCents / 100)}</span>
-            )}
-          </span>
-        </div>
-
-        {/* Location (in-person) */}
-        {meta.needsLocation && session.location && (
-          <div
-            style={{
-              background: C.ink2,
-              border: `1px solid ${C.seam}`,
-              borderRadius: 10,
-              padding: "10px 12px",
-              display: "flex",
-              flexDirection: "column",
-              gap: 4,
-            }}
-            data-testid="block-detail-location"
-          >
-            <span style={{ fontSize: 10, color: C.t5, letterSpacing: "0.16em", textTransform: "uppercase", fontWeight: 700, fontFamily: "'DM Sans',sans-serif" }}>
-              WHERE
-            </span>
-            <span style={{ fontSize: 14, color: C.t1 }}>{session.location}</span>
-          </div>
-        )}
-
-        {/* Athlete booking note */}
-        {session.note && (
-          <div
-            style={{
-              background: C.ink2,
-              border: `1px solid ${C.seam}`,
-              borderRadius: 10,
-              padding: "10px 12px",
-              display: "flex",
-              flexDirection: "column",
-              gap: 4,
-            }}
-          >
-            <span style={{ fontSize: 10, color: C.t5, letterSpacing: "0.16em", textTransform: "uppercase", fontWeight: 700, fontFamily: "'DM Sans',sans-serif" }}>
-              YOUR NOTE
-            </span>
-            <p style={{ fontSize: 13, color: C.t2, fontStyle: "italic", lineHeight: 1.45, margin: 0 }} data-testid="text-detail-note">
-              "{session.note}"
-            </p>
-          </div>
-        )}
-
-        {/* Coach recap (completed) */}
-        {session.athleteRecap && session.status === "completed" && (
-          <div
-            data-testid="card-detail-recap"
-            style={{
-              background: tint(C.sapphire, 8),
-              border: `1px solid ${tint(C.sapphire, 25)}`,
-              borderRadius: 10,
-              overflow: "hidden",
-            }}
-          >
-            <button
-              type="button"
-              data-testid="button-toggle-recap"
-              onClick={() => setRecapExpanded((v) => !v)}
-              style={{
-                width: "100%",
-                background: "transparent",
-                border: "none",
-                cursor: "pointer",
-                padding: "10px 12px",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 6,
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <Ic n="pencil" sz={11} col={C.sapphire} />
-                <span style={{
-                  fontSize: 10, fontWeight: 700, letterSpacing: "0.14em",
-                  color: C.sapphire, textTransform: "uppercase",
-                  fontFamily: "'DM Sans',sans-serif",
-                }}>
-                  {recapExpanded ? "Hide Coach Recap" : "View Coach Recap"}
-                </span>
-              </div>
-              <Ic n={recapExpanded ? "chevD" : "chevR"} sz={11} col={C.sapphire} />
-            </button>
-            {recapExpanded && (
-              <p
-                data-testid="text-detail-recap"
-                style={{
-                  fontSize: 12, color: C.t2, lineHeight: 1.55,
-                  fontFamily: "'DM Sans',sans-serif",
-                  padding: "0 12px 12px",
-                  margin: 0,
-                }}
-              >
-                {session.athleteRecap}
-              </p>
-            )}
-          </div>
-        )}
-
-        {/* Pay now */}
-        {needsPayment && session.rateCents != null && (
+          <Ico d="M8 17l4 4 4-4 M12 12v9 M4.88 4.88A4.004 4.004 0 0 0 4 7v1a4 4 0 0 0 4 4h8a4 4 0 0 0 4-4V7a4 4 0 0 0-4-4H8.12"
+            size={13} color={V.muted} />
+          Reschedule
+        </button>
+        {!isToday && (
           <button
             type="button"
-            onClick={() => payMutation.mutate()}
-            disabled={payMutation.isPending}
-            data-testid="button-detail-pay"
+            data-testid={isPast ? "button-mark-done" : "button-log-notes"}
+            onClick={() => setLocation(isPast ? "/workout" : "/program-detail")}
             style={{
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 6,
-              padding: "12px 16px",
-              borderRadius: 10,
-              background: C.volt,
-              color: C.ink,
-              border: "none",
-              fontFamily: "'Rajdhani',sans-serif",
-              fontWeight: 700,
-              fontSize: 13,
-              letterSpacing: "0.06em",
-              textTransform: "uppercase",
-              cursor: payMutation.isPending ? "not-allowed" : "pointer",
-              opacity: payMutation.isPending ? 0.7 : 1,
+              flex: isPast ? 2 : 1, height: 42, borderRadius: 12,
+              background: `${session.color}12`,
+              border: `1px solid ${session.color}28`, cursor: "pointer",
+              fontSize: 11, fontWeight: 700, color: session.color,
             }}
-          >
-            {payMutation.isPending ? <Dots size={6} color={C.ink} /> : (
-              <>
-                <Ic n="scale" sz={13} col={C.ink} />
-                Pay ${Math.round(session.rateCents / 100)}
-              </>
-            )}
-          </button>
-        )}
-
-        {/* Join Meeting (confirmed virtual) */}
-        {session.status === "confirmed" && session.meetingUrl && (
-          <a
-            href={session.meetingUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            data-testid="link-detail-meeting"
-            style={primaryLinkStyle(C.sapphire)}
-          >
-            <Video style={{ width: 14, height: 14, strokeWidth: 1.6 }} />
-            Join Meeting
-          </a>
-        )}
-
-        {/* Open in Maps (confirmed in-person with location) */}
-        {session.status === "confirmed" && session.location && meta.needsLocation && (
-          <a
-            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(session.location)}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            data-testid="link-detail-maps"
-            style={primaryLinkStyle(C.orchid)}
-          >
-            <MapPin style={{ width: 14, height: 14, strokeWidth: 1.6 }} />
-            Open in Maps
-          </a>
-        )}
-
-        {/* Add to Google / Apple Calendar — confirmed sessions only */}
-        {session.status === "confirmed" && session.scheduledAt && (
-          <a
-            href={`/api/sessions/${session.id}/calendar.ics`}
-            data-testid="link-detail-add-to-calendar"
-            style={primaryLinkStyle(C.emerald)}
-          >
-            <Calendar style={{ width: 14, height: 14, strokeWidth: 1.6 }} />
-            Add to Calendar
-          </a>
-        )}
-
-        {/* Pending reschedule banner */}
-        {hasPendingReschedule && proposedDate && (
-          <div
-            data-testid="banner-reschedule-pending"
-            style={{
-              background: tint(C.amber, 10),
-              border: `1px solid ${tint(C.amber, 30)}`,
-              borderRadius: 10,
-              padding: "10px 12px",
-              display: "flex",
-              flexDirection: "column",
-              gap: 6,
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <CalendarClock style={{ width: 13, height: 13, color: C.amber, strokeWidth: 1.8 }} />
-              <span
-                style={{
-                  fontSize: 10, fontWeight: 700, letterSpacing: "0.14em",
-                  color: C.amber, textTransform: "uppercase",
-                  fontFamily: "'DM Sans',sans-serif",
-                }}
-              >
-                Reschedule Pending
-              </span>
-            </div>
-            <span style={{ fontSize: 12, color: C.t2, lineHeight: 1.5 }} data-testid="text-reschedule-proposed">
-              You asked to move this to {fmtDayLong(proposedDate)} at {fmtTime(proposedDate)}
-              {session.proposedDurationMinutes != null && session.proposedDurationMinutes !== session.durationMinutes
-                ? ` (${session.proposedDurationMinutes}m)`
-                : ""}.
-              Your coach hasn't responded yet.
-            </span>
-            <button
-              type="button"
-              onClick={() => withdrawRescheduleMutation.mutate()}
-              disabled={withdrawRescheduleMutation.isPending}
-              data-testid="button-withdraw-reschedule"
-              style={{
-                alignSelf: "flex-start",
-                marginTop: 4,
-                background: "transparent",
-                border: `1px solid ${tint(C.amber, 30)}`,
-                color: C.amber,
-                borderRadius: 6,
-                padding: "5px 10px",
-                fontSize: 10,
-                fontWeight: 700,
-                letterSpacing: "0.08em",
-                textTransform: "uppercase",
-                fontFamily: "'DM Sans',sans-serif",
-                cursor: withdrawRescheduleMutation.isPending ? "not-allowed" : "pointer",
-                opacity: withdrawRescheduleMutation.isPending ? 0.6 : 1,
-              }}
-            >
-              {withdrawRescheduleMutation.isPending ? <Dots size={5} color={C.amber} /> : "Withdraw Request"}
-            </button>
-          </div>
-        )}
-
-        {/* Request reschedule (confirmed, no pending request, not in past) */}
-        {canRequestReschedule && !rescheduleOpen && (
-          <button
-            type="button"
-            onClick={() => {
-              setRescheduleForm({
-                proposedScheduledAt: defaultRescheduleDate,
-                proposedDurationMinutes: String(session.durationMinutes ?? 60),
-                proposedNote: "",
-              });
-              setRescheduleOpen(true);
-            }}
-            data-testid="button-request-reschedule"
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 6,
-              padding: "10px 14px",
-              borderRadius: 10,
-              border: `1px solid ${tint(C.amber, 30)}`,
-              background: tint(C.amber, 10),
-              color: C.amber,
-              fontFamily: "'DM Sans',sans-serif",
-              fontWeight: 700,
-              fontSize: 11,
-              letterSpacing: "0.08em",
-              textTransform: "uppercase",
-              cursor: "pointer",
-            }}
-          >
-            <CalendarClock style={{ width: 13, height: 13, strokeWidth: 1.8 }} />
-            Request Reschedule
-          </button>
-        )}
-
-        {/* Inline reschedule form */}
-        {canRequestReschedule && rescheduleOpen && (
-          <div
-            data-testid="form-reschedule"
-            style={{
-              background: C.ink2,
-              border: `1px solid ${tint(C.amber, 30)}`,
-              borderRadius: 10,
-              padding: 12,
-              display: "flex",
-              flexDirection: "column",
-              gap: 10,
-            }}
-          >
-            <span style={{ fontSize: 10, color: C.amber, letterSpacing: "0.16em", textTransform: "uppercase", fontWeight: 700, fontFamily: "'DM Sans',sans-serif" }}>
-              Propose a new time
-            </span>
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              <Label color={C.t5}>Date &amp; Time</Label>
-              <input
-                type="datetime-local"
-                value={rescheduleForm.proposedScheduledAt}
-                onChange={(e) => setRescheduleForm({ ...rescheduleForm, proposedScheduledAt: e.target.value })}
-                data-testid="input-reschedule-datetime"
-                style={rescheduleInputStyle()}
-              />
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              <Label color={C.t5}>Duration (minutes)</Label>
-              <input
-                type="number"
-                min={5}
-                step={5}
-                value={rescheduleForm.proposedDurationMinutes}
-                onChange={(e) => setRescheduleForm({ ...rescheduleForm, proposedDurationMinutes: e.target.value })}
-                data-testid="input-reschedule-duration"
-                style={rescheduleInputStyle()}
-              />
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              <Label color={C.t5}>Note (optional)</Label>
-              <textarea
-                value={rescheduleForm.proposedNote}
-                onChange={(e) => setRescheduleForm({ ...rescheduleForm, proposedNote: e.target.value })}
-                rows={2}
-                placeholder="Why you'd like to move it"
-                data-testid="input-reschedule-note"
-                style={{ ...rescheduleInputStyle(), resize: "vertical", lineHeight: 1.45 }}
-              />
-            </div>
-            <div style={{ display: "flex", gap: 8 }}>
-              <button
-                type="button"
-                onClick={() => setRescheduleOpen(false)}
-                data-testid="button-reschedule-cancel"
-                style={{
-                  flex: "0 0 auto",
-                  background: "transparent",
-                  border: `1px solid ${C.seam}`,
-                  color: C.t3,
-                  borderRadius: 8,
-                  padding: "9px 14px",
-                  fontFamily: "'DM Sans',sans-serif",
-                  fontWeight: 700,
-                  fontSize: 11,
-                  letterSpacing: "0.08em",
-                  textTransform: "uppercase",
-                  cursor: "pointer",
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const d = new Date(rescheduleForm.proposedScheduledAt);
-                  if (isNaN(d.getTime())) {
-                    toast({ title: "Invalid date", variant: "destructive" });
-                    return;
-                  }
-                  const dur = parseInt(rescheduleForm.proposedDurationMinutes, 10);
-                  if (!Number.isFinite(dur) || dur <= 0) {
-                    toast({ title: "Invalid duration", variant: "destructive" });
-                    return;
-                  }
-                  requestRescheduleMutation.mutate({
-                    proposedScheduledAt: d.toISOString(),
-                    proposedDurationMinutes: dur,
-                    proposedNote: rescheduleForm.proposedNote.trim(),
-                  });
-                }}
-                disabled={requestRescheduleMutation.isPending}
-                data-testid="button-reschedule-submit"
-                style={{
-                  flex: 1,
-                  background: C.amber,
-                  border: "none",
-                  color: C.ink,
-                  borderRadius: 8,
-                  padding: "9px 14px",
-                  fontFamily: "'Rajdhani',sans-serif",
-                  fontWeight: 700,
-                  fontSize: 12,
-                  letterSpacing: "0.08em",
-                  textTransform: "uppercase",
-                  cursor: requestRescheduleMutation.isPending ? "not-allowed" : "pointer",
-                  opacity: requestRescheduleMutation.isPending ? 0.7 : 1,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 6,
-                }}
-              >
-                {requestRescheduleMutation.isPending ? <Dots size={5} color={C.ink} /> : "Send Request"}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Cancel (only pending requests can be self-cancelled by athlete) */}
-        {session.status === "requested" && (
-          <button
-            type="button"
-            onClick={() => cancelMutation.mutate()}
-            disabled={cancelMutation.isPending}
-            data-testid="button-detail-cancel"
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 6,
-              padding: "10px 14px",
-              borderRadius: 10,
-              border: `1px solid ${tint(C.crimson, 30)}`,
-              background: tint(C.crimson, 10),
-              color: C.crimson,
-              fontFamily: "'DM Sans',sans-serif",
-              fontWeight: 700,
-              fontSize: 11,
-              letterSpacing: "0.08em",
-              textTransform: "uppercase",
-              cursor: cancelMutation.isPending ? "not-allowed" : "pointer",
-              opacity: cancelMutation.isPending ? 0.6 : 1,
-            }}
-          >
-            {cancelMutation.isPending ? <Dots size={5} color={C.crimson} /> : (
-              <>
-                <X style={{ width: 12, height: 12, strokeWidth: 2 }} />
-                Cancel Request
-              </>
-            )}
-          </button>
+          >{isPast ? "Mark Done" : "Log Notes"}</button>
         )}
       </div>
     </div>
   );
 }
 
-function rescheduleInputStyle(): React.CSSProperties {
-  return {
-    background: C.ink,
-    border: `1px solid ${C.seam}`,
-    borderRadius: 8,
-    color: C.t1,
-    padding: "9px 11px",
-    fontSize: 13,
-    fontFamily: "'DM Sans',sans-serif",
-    width: "100%",
-    outline: "none",
-  };
+function RestDayCard({ date, onConvertToRecovery, pending }: { date: Date; onConvertToRecovery: () => void; pending: boolean }) {
+  return (
+    <div data-testid="card-rest-day" style={{
+      background: V.card, border: "1px solid #1e1e1e",
+      borderRadius: 18, padding: 16, marginBottom: 16,
+    }}>
+      <div style={{ fontSize: 11, fontWeight: 700, color: V.muted, marginBottom: 4 }}>
+        {MONTH_NAMES[date.getMonth()]} {date.getDate()} · Rest Day
+      </div>
+      <div style={{ fontSize: 13, color: V.soft, lineHeight: 1.6, marginBottom: 12 }}>
+        Scheduled rest. Use this time for recovery work, nutrition focus, or light mobility.
+      </div>
+      <button
+        type="button"
+        data-testid="button-convert-recovery"
+        onClick={onConvertToRecovery}
+        disabled={pending}
+        style={{
+          background: `${V.green}12`, border: `1px solid ${V.green}25`,
+          borderRadius: 11, padding: "8px 16px", cursor: pending ? "wait" : "pointer",
+          fontSize: 11, fontWeight: 700, color: V.green, opacity: pending ? 0.6 : 1,
+        }}
+      >
+        {pending ? "Saving…" : "Convert to Recovery Session"}
+      </button>
+    </div>
+  );
 }
 
-function primaryLinkStyle(color: string): React.CSSProperties {
-  return {
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    padding: "10px 14px",
-    borderRadius: 10,
-    background: tint(color, 13),
-    color,
-    border: `1px solid ${tint(color, 30)}`,
-    fontSize: 13,
-    fontWeight: 600,
-    fontFamily: "'DM Sans',sans-serif",
-    textDecoration: "none",
+// ── Reschedule bottom-sheet ─────────────────────────────────────────
+function RescheduleSheet({ prog, source, onClose }: { prog: TrainingProgram; source: Date; onClose: () => void }) {
+  const { setOverride } = useRescheduleOverrides(prog.active.id);
+  const { toast } = useToast();
+  const sourceInfo = getSessionForDate(prog, source);
+  const sourceKey = sourceInfo?.sessionKey;
+
+  const offsets = [-2, -1, 1, 2, 3];
+
+  const move = async (target: Date) => {
+    if (!sourceKey || sourceKey === REST_KEY) {
+      toast({ title: "Nothing to move from this date", variant: "destructive" });
+      return;
+    }
+    if (!isWithinProgramWindow(prog, target)) {
+      toast({ title: "Target date is outside your program", variant: "destructive" });
+      return;
+    }
+    try {
+      // Two writes: target gets the moved session, source becomes Rest.
+      await setOverride.mutateAsync({ dateKey: dateKeyOf(target), sessionKey: sourceKey });
+      await setOverride.mutateAsync({ dateKey: dateKeyOf(source), sessionKey: REST_KEY });
+      toast({ title: `Moved to ${MONTH_NAMES[target.getMonth()]} ${target.getDate()}` });
+      onClose();
+    } catch {
+      toast({ title: "Reschedule failed", variant: "destructive" });
+    }
   };
+
+  return (
+    <div
+      data-testid="sheet-reschedule"
+      onClick={onClose}
+      style={{
+        position: "fixed", inset: 0, zIndex: 200,
+        background: "rgba(0,0,0,.85)", backdropFilter: "blur(8px)",
+        display: "flex", alignItems: "flex-end",
+      }}
+    >
+      <div onClick={e => e.stopPropagation()} style={{
+        width: "100%", maxWidth: 512, margin: "0 auto",
+        background: "#141414", borderRadius: "22px 22px 0 0",
+        border: "1px solid #242424", borderBottom: "none",
+        padding: "20px 20px 36px",
+      }}>
+        <div style={{ textAlign: "center", marginBottom: 18 }}>
+          <div style={{ width: 36, height: 4, borderRadius: 2, background: "#2a2a2a", margin: "0 auto 12px" }} />
+          <div style={{ fontFamily: V.disp, fontSize: 22, letterSpacing: 0.5 }}>RESCHEDULE SESSION</div>
+          <div style={{ fontSize: 11, color: V.muted, marginTop: 4 }}>
+            Move {MONTH_NAMES[source.getMonth()]} {source.getDate()} to another day this week
+          </div>
+        </div>
+        {offsets.map(offset => {
+          const target = addDays(source, offset);
+          const info = getSessionForDate(prog, target);
+          const sk = info?.sessionKey;
+          const targetSession = sk ? prog.sessionsByKey[sk] : null;
+          const isRest = !sk || sk === REST_KEY;
+          const dk = dateKeyOf(target);
+          return (
+            <button
+              key={offset}
+              type="button"
+              data-testid={`button-reschedule-offset-${offset}`}
+              onClick={() => move(target)}
+              disabled={setOverride.isPending}
+              style={{
+                display: "flex", width: "100%", alignItems: "center", justifyContent: "space-between",
+                background: "#1a1a1a", border: "1px solid #2a2a2a",
+                borderRadius: 13, padding: "12px 16px",
+                cursor: setOverride.isPending ? "wait" : "pointer",
+                marginBottom: 6, opacity: setOverride.isPending ? 0.6 : 1,
+              }}
+            >
+              <span style={{ fontSize: 14, fontWeight: 700, color: V.white }}>
+                {MONTH_NAMES[target.getMonth()]} {target.getDate()}
+                <span style={{ fontSize: 11, fontWeight: 400, color: V.muted, marginLeft: 8 }}>
+                  ({offset > 0 ? `+${offset}` : offset} day{Math.abs(offset) !== 1 ? "s" : ""})
+                </span>
+              </span>
+              <span data-testid={`status-offset-${offset}`} style={{
+                fontSize: 11, color: isRest ? V.green : (targetSession?.color || V.muted), fontWeight: 700,
+              }}>
+                {isRest ? "Free" : `Conflict: ${sk}`}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ── Program tab (10-week timeline) ──────────────────────────────────
+function ProgramTab({ prog }: { prog: TrainingProgram }) {
+  const [expandWeek, setExpandWeek] = useState<number | null>(prog.currentWeek);
+  return (
+    <div style={{ padding: "20px 20px 0" }} data-testid="tab-content-program">
+      <div style={{ fontFamily: V.disp, fontSize: 22, letterSpacing: 1, marginBottom: 6 }}>
+        {prog.totalWeeks}-WEEK PROGRAM
+      </div>
+      <div style={{ fontSize: 12, color: V.muted, marginBottom: 16 }}>{prog.program.name}</div>
+
+      <div style={{ display: "flex", gap: 8, marginBottom: 16, overflowX: "auto" }}>
+        {prog.phases.map(p => (
+          <div key={p.name} data-testid={`chip-phase-${p.name.toLowerCase()}`} style={{
+            flexShrink: 0, display: "flex", alignItems: "center", gap: 6,
+            background: V.card, border: `1px solid ${p.color}25`,
+            borderRadius: 20, padding: "5px 10px",
+          }}>
+            <div style={{ width: 8, height: 8, borderRadius: "50%", background: p.color }} />
+            <span style={{ fontSize: 10, fontWeight: 700, color: p.color }}>{p.name}</span>
+          </div>
+        ))}
+      </div>
+
+      {Array.from({ length: prog.totalWeeks }, (_, wi) => {
+        const weekNum = wi + 1;
+        const phase = phaseForWeek(prog.phases, weekNum);
+        const pattern = prog.weekPatterns[weekNum] || [];
+        const isCurrentWeek = weekNum === prog.currentWeek;
+        const isExpanded = expandWeek === weekNum;
+        const isPast = weekNum < prog.currentWeek;
+        return (
+          <div key={weekNum} data-testid={`row-week-${weekNum}`} style={{
+            background: V.card,
+            border: `1px solid ${isCurrentWeek ? phase?.color + "40" : V.border}`,
+            borderRadius: 16, marginBottom: 8, overflow: "hidden",
+            boxShadow: isCurrentWeek ? `0 0 16px ${phase?.color}15` : "none",
+            transition: "border-color .2s",
+          }}>
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => setExpandWeek(isExpanded ? null : weekNum)}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") setExpandWeek(isExpanded ? null : weekNum); }}
+              style={{ padding: "14px 16px", display: "flex", alignItems: "center", gap: 12, cursor: "pointer" }}
+            >
+              <div style={{
+                width: 40, height: 40, borderRadius: 11, flexShrink: 0,
+                background: isCurrentWeek ? `${phase?.color}18` : isPast ? `${phase?.color}0a` : "#1a1a1a",
+                border: `1px solid ${isCurrentWeek ? phase?.color + "40" : isPast ? phase?.color + "20" : "#2a2a2a"}`,
+                display: "flex", flexDirection: "column",
+                alignItems: "center", justifyContent: "center", position: "relative",
+              }}>
+                {isPast && !isCurrentWeek && (
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+                    stroke={phase?.color} strokeWidth="2.5" strokeLinecap="round"
+                    opacity=".6"><polyline points="20 6 9 17 4 12" /></svg>
+                )}
+                {!isPast && (
+                  <>
+                    <span style={{ fontFamily: V.disp, fontSize: 11, color: isCurrentWeek ? phase?.color : V.muted, lineHeight: 1 }}>WK</span>
+                    <span style={{ fontFamily: V.disp, fontSize: 18, color: isCurrentWeek ? phase?.color : V.muted, lineHeight: 1 }}>{weekNum}</span>
+                  </>
+                )}
+                {isCurrentWeek && (
+                  <div style={{
+                    position: "absolute", top: -2, right: -2,
+                    width: 8, height: 8, borderRadius: "50%", background: phase?.color,
+                    boxShadow: `0 0 6px ${phase?.color}`,
+                  }} />
+                )}
+              </div>
+              <div style={{ flex: 1 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 2 }}>
+                  <span style={{ fontSize: 13, fontWeight: 700, color: isCurrentWeek ? phase?.color : V.white }}>
+                    Week {weekNum}{isCurrentWeek ? " · Current" : ""}
+                  </span>
+                  {phase && (
+                    <div style={{
+                      background: `${phase.color}12`, border: `1px solid ${phase.color}25`,
+                      borderRadius: 20, padding: "1px 8px",
+                      fontSize: 8, fontWeight: 700, color: phase.color,
+                      textTransform: "uppercase", letterSpacing: 0.7,
+                    }}>{phase.name}</div>
+                  )}
+                </div>
+                <div style={{ fontSize: 10, color: V.muted }}>{phase?.desc}</div>
+              </div>
+              <div style={{ display: "flex", gap: 3 }}>
+                {pattern.map((s, i) => (
+                  <div key={i} style={{
+                    width: 6, height: 6, borderRadius: "50%",
+                    background: s === REST_KEY ? V.border2 : prog.sessionsByKey[s]?.color || V.muted,
+                    opacity: isPast ? 0.6 : s === REST_KEY ? 0.3 : 1,
+                  }} />
+                ))}
+              </div>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none"
+                stroke={V.muted} strokeWidth="2.5" strokeLinecap="round"
+                style={{ transform: isExpanded ? "rotate(90deg)" : "none", transition: "transform .2s", flexShrink: 0 }}>
+                <path d="M9 18l6-6-6-6" />
+              </svg>
+            </div>
+            {isExpanded && (
+              <div data-testid={`week-expanded-${weekNum}`} style={{ borderTop: "1px solid #1a1a1a", padding: "12px 16px 14px" }}>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  {DOW_NAMES.map((day, di) => {
+                    const sk = pattern[di];
+                    const session = sk ? prog.sessionsByKey[sk] : null;
+                    const isRest = sk === REST_KEY;
+                    return (
+                      <div key={di} style={{
+                        flex: 1, minWidth: 38,
+                        background: isRest ? "transparent" : `${session?.color}10`,
+                        border: `1px solid ${isRest ? "#1a1a1a" : session?.color + "28"}`,
+                        borderRadius: 10, padding: "8px 4px", textAlign: "center",
+                      }}>
+                        <div style={{ fontSize: 7, fontWeight: 700, color: V.muted, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 3 }}>{day}</div>
+                        <div style={{ fontFamily: V.disp, fontSize: 13, color: isRest ? V.muted : session?.color, lineHeight: 1 }}>{sk}</div>
+                        {!isRest && session && (
+                          <div style={{ fontSize: 6, color: V.muted, marginTop: 2, lineHeight: 1.2 }}>
+                            {session.name.split(" ").slice(0, 1).join(" ")}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })}
+      <div style={{ height: 20 }} />
+    </div>
+  );
+}
+
+// ── Upcoming tab ────────────────────────────────────────────────────
+function UpcomingTab({ prog }: { prog: TrainingProgram }) {
+  const [, setLocation] = useLocation();
+  const today = startOfDay(new Date());
+  const days = Array.from({ length: 7 }, (_, i) => addDays(today, i));
+  const last = days[days.length - 1];
+  const startStr = `${MONTH_NAMES[today.getMonth()]} ${today.getDate()}`;
+  const endStr = `${MONTH_NAMES[last.getMonth()]} ${last.getDate()}`;
+
+  const startInfo = getSessionForDate(prog, today);
+  const endInfo = getSessionForDate(prog, last);
+  const wkRange = startInfo && endInfo
+    ? (startInfo.weekNum === endInfo.weekNum ? `Week ${startInfo.weekNum}` : `Week ${startInfo.weekNum}–${endInfo.weekNum}`)
+    : "";
+
+  // Deload countdown
+  const deloadPhase = prog.phases.find(p => p.name === "Deload");
+  const deloadWeek = deloadPhase?.weeks?.[0] ?? null;
+  const weeksToDeload = deloadWeek != null ? Math.max(0, deloadWeek - prog.currentWeek) : null;
+  const deloadStartDate = deloadWeek != null
+    ? addDays(prog.programStart, (deloadWeek - 1) * 7)
+    : null;
+
+  return (
+    <div style={{ padding: "20px 20px 0" }} data-testid="tab-content-upcoming">
+      <div style={{ fontFamily: V.disp, fontSize: 22, letterSpacing: 1, marginBottom: 6 }}>NEXT 7 DAYS</div>
+      <div style={{ fontSize: 12, color: V.muted, marginBottom: 16 }}>{startStr} – {endStr} · {wkRange}</div>
+
+      {days.map((d, i) => {
+        const info = getSessionForDate(prog, d);
+        const sk = info?.sessionKey;
+        const session = sk ? prog.sessionsByKey[sk] : null;
+        const isRest = !sk || sk === REST_KEY;
+        const isToday_ = i === 0;
+        const dayName = DOW_NAMES[(d.getDay() + 6) % 7];
+        const c = session?.color || V.muted;
+        return (
+          <div key={i} data-testid={`row-upcoming-${dateKeyOf(d)}`} style={{
+            background: isToday_ ? `${V.volt}08` : V.card,
+            border: `1.5px solid ${isToday_ ? V.volt + "35" : isRest ? "#1a1a1a" : c + "25"}`,
+            borderRadius: 16, marginBottom: 8, overflow: "hidden", position: "relative",
+          }}>
+            {isToday_ && (
+              <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 2,
+                background: `linear-gradient(90deg,${V.volt}80,transparent)` }} />
+            )}
+            {!isRest && !isToday_ && (
+              <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 2,
+                background: `linear-gradient(90deg,${c}60,transparent)` }} />
+            )}
+            <div style={{ padding: "14px 16px", display: "flex", gap: 12, alignItems: "center" }}>
+              <div style={{
+                width: 52, height: 52, borderRadius: 14, flexShrink: 0,
+                background: isToday_ ? `${V.volt}14` : "#1a1a1a",
+                border: `1px solid ${isToday_ ? V.volt + "40" : "#2a2a2a"}`,
+                display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
+              }}>
+                <div style={{ fontSize: 8, fontWeight: 700, color: isToday_ ? V.volt : V.muted, textTransform: "uppercase" }}>{dayName}</div>
+                <div style={{ fontFamily: V.disp, fontSize: 24, color: isToday_ ? V.volt : V.white, lineHeight: 1 }}>{d.getDate()}</div>
+                <div style={{ fontSize: 7, color: isToday_ ? V.volt : V.muted }}>{MONTH_NAMES[d.getMonth()]}</div>
+              </div>
+              {!isRest && session ? (
+                <div style={{ flex: 1 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+                    <div style={{ width: 8, height: 8, borderRadius: "50%", background: c, boxShadow: `0 0 5px ${c}80` }} />
+                    <span style={{ fontSize: 14, fontWeight: 700, color: V.white }}>{session.name}</span>
+                    {isToday_ && (
+                      <div style={{
+                        background: `${V.volt}14`, border: `1px solid ${V.volt}30`,
+                        borderRadius: 20, padding: "1px 8px",
+                        fontSize: 8, fontWeight: 700, color: V.volt,
+                      }}>TODAY</div>
+                    )}
+                  </div>
+                  <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginBottom: 4 }}>
+                    {session.muscles.map(m => (
+                      <span key={m} style={{ fontSize: 9, fontWeight: 700, color: V.muted }}>{m}</span>
+                    ))}
+                  </div>
+                  <div style={{ fontSize: 10, color: V.muted }}>
+                    {session.duration} min{session.programWorkoutId ? "" : " · planned"}
+                  </div>
+                </div>
+              ) : (
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: V.muted, marginBottom: 2 }}>Rest Day</div>
+                  <div style={{ fontSize: 10, color: V.muted }}>Recovery · mobility · nutrition focus</div>
+                </div>
+              )}
+              {!isRest && (
+                <button
+                  type="button"
+                  data-testid={isToday_ ? "button-upcoming-start" : `button-upcoming-view-${dateKeyOf(d)}`}
+                  onClick={() => setLocation(isToday_ ? "/workout" : "/program-detail")}
+                  style={{
+                    height: 36, padding: "0 14px", borderRadius: 11, flexShrink: 0,
+                    background: isToday_ ? V.volt : `${c}12`,
+                    border: `1px solid ${isToday_ ? V.volt : c + "28"}`, cursor: "pointer",
+                    fontFamily: V.disp, fontSize: 14, letterSpacing: 1,
+                    color: isToday_ ? V.bg : c,
+                    boxShadow: isToday_ ? `0 4px 14px ${V.volt}35` : "none",
+                  }}
+                >{isToday_ ? "START" : "VIEW"}</button>
+              )}
+            </div>
+          </div>
+        );
+      })}
+
+      {deloadWeek != null && weeksToDeload != null && (
+        <div data-testid="card-deload-countdown" style={{
+          background: `${V.green}08`, border: `1px solid ${V.green}20`,
+          borderRadius: 16, padding: "14px 16px", marginBottom: 24,
+          display: "flex", alignItems: "center", gap: 14,
+        }}>
+          <div style={{
+            width: 48, height: 48, borderRadius: 13, flexShrink: 0,
+            background: `${V.green}14`, border: `1px solid ${V.green}28`,
+            display: "flex", alignItems: "center", justifyContent: "center",
+          }}>
+            <Ico d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z M12 6v6l4 2" size={20} color={V.green} />
+          </div>
+          <div>
+            <div style={{ fontSize: 9, fontWeight: 700, color: V.green, textTransform: "uppercase", letterSpacing: 1.2, marginBottom: 2 }}>
+              Deload Week
+            </div>
+            <div style={{ fontSize: 13, fontWeight: 700, color: V.white, marginBottom: 1 }}>
+              {weeksToDeload === 0 ? "This week" : `${weeksToDeload} week${weeksToDeload === 1 ? "" : "s"} away`} · Week {deloadWeek}
+            </div>
+            <div style={{ fontSize: 11, color: V.muted }}>
+              {deloadStartDate ? `${MONTH_NAMES[deloadStartDate.getMonth()]} ${deloadStartDate.getDate()} · ` : ""}50% volume · full recovery
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }

@@ -1,0 +1,468 @@
+// Task #385 — Shared training-calendar primitives.
+// Centralises the data fetch + derivation pipeline that maps the
+// athlete's active program (UserProgram + ProgramWorkout rows) onto
+// calendar dates so both the /schedule training tabs and the dashboard
+// expandable card render off identical state. Keeps phase derivation,
+// session-key assignment, override merging, and the small visual
+// primitives (PhaseProgressBar, SessionDot) in one place so the two
+// surfaces never drift.
+import { useMemo } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import type { Program, ProgramWorkout, UserProgram, TrainingRescheduleOverride } from "@shared/schema";
+import { apiRequest, queryClient } from "./queryClient";
+
+export const V = {
+  bg: "#090909", card: "#111", card2: "#161616",
+  border: "#1e1e1e", border2: "#262626",
+  volt: "#C8FF00", white: "#fff", off: "#ccc", muted: "#444", soft: "#666",
+  red: "#FF453A", orange: "#FF9F0A", blue: "#0A84FF",
+  green: "#30D158", purple: "#BF5AF2", teal: "#5AC8FA",
+  disp: "'Bebas Neue','Anton',sans-serif",
+  sans: "'DM Sans','Helvetica Neue',sans-serif",
+} as const;
+
+// Palette for letter-keyed sessions. The key indexes into this when we
+// can't find an explicit color in the program data; A→blue, B→volt, etc.
+const SESSION_PALETTE: string[] = [V.blue, V.volt, V.teal, V.purple, V.orange, V.green, V.red];
+
+export const REST_KEY = "R";
+export const RECOVERY_KEY = "REC";
+export const DELOAD_KEY = "DL";
+
+export type Phase = {
+  name: string;
+  weeks: number[];
+  color: string;
+  desc: string;
+};
+
+export type SessionDef = {
+  key: string;
+  name: string;
+  color: string;
+  muscles: string[];
+  duration: number;
+  programWorkoutId: number | null;  // null for synthetic R/REC/DL
+};
+
+export type DayInfo = {
+  sessionKey: string;
+  weekNum: number;
+  dayOfWeek: number; // 0=Mon..6=Sun
+  programWorkoutId: number | null;
+  isOverridden: boolean;
+};
+
+export type TrainingProgram = {
+  active: UserProgram;
+  program: Program;
+  totalWeeks: number;
+  currentWeek: number;       // derived from startedAt+now, clamped 1..totalWeeks
+  programStart: Date;        // anchor (Monday-aligned) for week 1 day 1
+  phases: Phase[];
+  sessionsByKey: Record<string, SessionDef>;
+  // Map weekNumber → 7-element array of session keys (Mon..Sun). When the
+  // program has no workout for a given (week, dayOfWeek) we fill REST_KEY.
+  weekPatterns: Record<number, string[]>;
+  // Map weekNumber → 7-element array of programWorkout IDs (or null). Used
+  // by `getSessionForDate` so exercise lookups return THAT date's actual
+  // workout — not the first occurrence of the same dayLabel as we'd get
+  // from `sessionsByKey`. Critical for any program where the same session
+  // letter has different exercises across weeks.
+  workoutsByWeekDay: Record<number, (number | null)[]>;
+  overrides: Record<string, string>; // dateKey (YYYY-MM-DD) → sessionKey
+  totalSessionsPlanned: number;
+  sessionsCompleted: number;
+};
+
+// ── Date helpers ────────────────────────────────────────────────────
+export function dateKeyOf(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+export function startOfDay(d: Date): Date {
+  const x = new Date(d);
+  x.setHours(0, 0, 0, 0);
+  return x;
+}
+
+// Snap a date back to the most-recent Monday (so program week boundaries
+// always start on Monday regardless of when the athlete enrolled).
+export function snapToMonday(d: Date): Date {
+  const x = startOfDay(d);
+  const dow = x.getDay(); // 0=Sun
+  const offset = dow === 0 ? -6 : 1 - dow;
+  x.setDate(x.getDate() + offset);
+  return x;
+}
+
+export function addDays(d: Date, n: number): Date {
+  const x = new Date(d);
+  x.setDate(x.getDate() + n);
+  return x;
+}
+
+export function daysBetween(a: Date, b: Date): number {
+  const ms = startOfDay(a).getTime() - startOfDay(b).getTime();
+  return Math.round(ms / 86_400_000);
+}
+
+// ── Phase derivation (fallback) ─────────────────────────────────────
+// Splits totalWeeks into Accumulation / Intensification / Peaking /
+// Deload using the canonical 30/40/20/10 ratio with floors so very
+// short programs still get something reasonable. Always assigns the
+// final week to Deload if total ≥ 4. Phases with 0 weeks are dropped
+// so the progress bar never renders empty segments.
+const PHASE_DEFS: Array<{ name: string; color: string; desc: string }> = [
+  { name: "Accumulation", color: V.blue, desc: "Volume build · 3–4 sets · RPE 7–8" },
+  { name: "Intensification", color: V.volt, desc: "Load increase · 4–5 sets · RPE 8–9" },
+  { name: "Peaking", color: V.orange, desc: "Strength peak · 5×3 · RPE 9–9.5" },
+  { name: "Deload", color: V.green, desc: "50% volume · full recovery" },
+];
+
+export function derivePhases(totalWeeks: number): Phase[] {
+  const total = Math.max(1, totalWeeks | 0);
+  if (total === 1) {
+    return [{ ...PHASE_DEFS[0], weeks: [1] }];
+  }
+  if (total <= 3) {
+    const accum = Array.from({ length: total - 1 }, (_, i) => i + 1);
+    return [
+      { ...PHASE_DEFS[0], weeks: accum },
+      { ...PHASE_DEFS[3], weeks: [total] },
+    ];
+  }
+  const deload = 1;
+  const peakRaw = Math.max(1, Math.round(total * 0.2));
+  const peaking = Math.min(peakRaw, total - 3);
+  const remaining = total - deload - peaking;
+  const accum = Math.max(1, Math.round(remaining * 0.43));
+  const inten = Math.max(1, remaining - accum);
+  const counts = [accum, inten, peaking, deload];
+  const out: Phase[] = [];
+  let w = 1;
+  counts.forEach((c, i) => {
+    if (c <= 0) return;
+    const weeks: number[] = [];
+    for (let k = 0; k < c; k++) weeks.push(w++);
+    out.push({ ...PHASE_DEFS[i], weeks });
+  });
+  return out;
+}
+
+export function phaseForWeek(phases: Phase[], week: number): Phase | undefined {
+  return phases.find(p => p.weeks.includes(week));
+}
+
+// ── Session-key assignment from ProgramWorkouts ─────────────────────
+// Each unique dayLabel becomes a single letter (A..F). dayNumber on the
+// row already tells us its weekday (1=Mon..7=Sun) so we can build a
+// 7-cell pattern per week deterministically.
+function assignSessionKeys(workouts: ProgramWorkout[]): { byLabel: Map<string, string>; ordered: string[] } {
+  const seen = new Map<string, string>();
+  const ordered: string[] = [];
+  // Deterministic order: by week 1 day order first, then by workout id.
+  const sorted = [...workouts].sort((a, b) => {
+    if (a.weekNumber !== b.weekNumber) return a.weekNumber - b.weekNumber;
+    if (a.dayNumber !== b.dayNumber) return a.dayNumber - b.dayNumber;
+    return a.id - b.id;
+  });
+  for (const w of sorted) {
+    const label = (w.dayLabel || `Day ${w.dayNumber}`).trim();
+    if (!seen.has(label)) {
+      const letter = String.fromCharCode(65 + seen.size);
+      seen.set(label, letter);
+      ordered.push(letter);
+    }
+  }
+  return { byLabel: seen, ordered };
+}
+
+// Synthesize session metadata. For real workouts we pull from the row;
+// for the special R/REC/DL keys we use built-in placeholders.
+function buildSessions(workouts: ProgramWorkout[], byLabel: Map<string, string>): Record<string, SessionDef> {
+  const out: Record<string, SessionDef> = {
+    [REST_KEY]: { key: REST_KEY, name: "Rest", color: V.muted, muscles: [], duration: 0, programWorkoutId: null },
+    [RECOVERY_KEY]: { key: RECOVERY_KEY, name: "Recovery", color: V.green, muscles: ["Mobility"], duration: 30, programWorkoutId: null },
+    [DELOAD_KEY]: { key: DELOAD_KEY, name: "Deload", color: V.green, muscles: ["Full Body"], duration: 40, programWorkoutId: null },
+  };
+  // Pick the first workout per label as the canonical session
+  const seenKeys = new Set<string>();
+  for (const w of workouts) {
+    const label = (w.dayLabel || `Day ${w.dayNumber}`).trim();
+    const key = byLabel.get(label)!;
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    const palette = SESSION_PALETTE[key.charCodeAt(0) - 65] || V.volt;
+    out[key] = {
+      key,
+      name: label,
+      color: palette,
+      muscles: muscleGroupsFromLabel(label),
+      duration: estimateDurationFromLabel(label),
+      programWorkoutId: w.id,
+    };
+  }
+  return out;
+}
+
+// Heuristic muscle-group chips from the dayLabel. We only have the
+// label as a signal until exercises are loaded; a real session-detail
+// view will replace these with actual muscle groups.
+function muscleGroupsFromLabel(label: string): string[] {
+  const l = label.toLowerCase();
+  const tags: string[] = [];
+  if (/upper|push|chest|shoulder|triceps?/.test(l)) tags.push("Upper");
+  if (/lower|squat|leg|quad|hamstring|glute/.test(l)) tags.push("Lower");
+  if (/back|pull|row/.test(l)) tags.push("Back");
+  if (/core|abs/.test(l)) tags.push("Core");
+  if (tags.length === 0) tags.push("Full Body");
+  return tags;
+}
+
+function estimateDurationFromLabel(label: string): number {
+  const l = label.toLowerCase();
+  if (/deload|recovery|mobility/.test(l)) return 40;
+  if (/full|total/.test(l)) return 75;
+  return 60;
+}
+
+// Map (week, day-of-week 0..6) → workout. dayNumber on the row is 1..7
+// where 1=Mon by convention; we coerce anything outside that range to
+// dayNumber-1 mod 7 so we never crash on unusual data.
+function buildWeekPatterns(
+  workouts: ProgramWorkout[],
+  totalWeeks: number,
+  byLabel: Map<string, string>,
+): { keys: Record<number, string[]>; ids: Record<number, (number | null)[]> } {
+  const keys: Record<number, string[]> = {};
+  const ids: Record<number, (number | null)[]> = {};
+  for (let w = 1; w <= totalWeeks; w++) {
+    keys[w] = Array(7).fill(REST_KEY);
+    ids[w] = Array(7).fill(null);
+  }
+  for (const wkt of workouts) {
+    const week = wkt.weekNumber;
+    if (!keys[week]) continue;
+    const dow = ((wkt.dayNumber - 1) % 7 + 7) % 7;
+    const label = (wkt.dayLabel || `Day ${wkt.dayNumber}`).trim();
+    const key = byLabel.get(label) || REST_KEY;
+    keys[week][dow] = key;
+    ids[week][dow] = wkt.id;
+  }
+  return { keys, ids };
+}
+
+// ── Hooks ───────────────────────────────────────────────────────────
+export function useTrainingProgram(): {
+  data: TrainingProgram | null;
+  isLoading: boolean;
+  hasProgram: boolean;
+} {
+  const activeQ = useQuery<UserProgram | null>({ queryKey: ["/api/active-program"] });
+  const programId = activeQ.data?.programId ?? null;
+  const programQ = useQuery<Program>({
+    queryKey: ["/api/programs", programId],
+    enabled: programId != null,
+  });
+  const workoutsQ = useQuery<ProgramWorkout[]>({
+    queryKey: ["/api/programs", programId, "workouts"],
+    enabled: programId != null,
+    queryFn: async () => {
+      const res = await fetch(`/api/programs/${programId}/workouts`);
+      return res.json();
+    },
+  });
+  const overridesQ = useQuery<TrainingRescheduleOverride[]>({
+    queryKey: ["/api/training-reschedule-overrides", activeQ.data?.id],
+    enabled: activeQ.data?.id != null,
+    queryFn: async () => {
+      const res = await fetch(`/api/training-reschedule-overrides?userProgramId=${activeQ.data!.id}`);
+      return res.json();
+    },
+  });
+
+  const isLoading = activeQ.isLoading || (programId != null && (programQ.isLoading || workoutsQ.isLoading));
+  const hasProgram = !!activeQ.data && !!programQ.data;
+
+  const data = useMemo<TrainingProgram | null>(() => {
+    if (!activeQ.data || !programQ.data || !workoutsQ.data) return null;
+    const active = activeQ.data;
+    const program = programQ.data;
+    const workouts = workoutsQ.data;
+    const totalWeeks = Math.max(1, program.totalWeeks || 1);
+    const startRaw = active.startedAt ? new Date(active.startedAt) : new Date();
+    const programStart = snapToMonday(startRaw);
+    const today = startOfDay(new Date());
+    const elapsedDays = Math.max(0, daysBetween(today, programStart));
+    const elapsedWeek = Math.floor(elapsedDays / 7) + 1;
+    const currentWeek = Math.max(1, Math.min(totalWeeks, elapsedWeek));
+    const phases = derivePhases(totalWeeks);
+    const { byLabel } = assignSessionKeys(workouts);
+    const sessionsByKey = buildSessions(workouts, byLabel);
+    const built = buildWeekPatterns(workouts, totalWeeks, byLabel);
+    const weekPatterns = built.keys;
+    const workoutsByWeekDay = built.ids;
+    const overrides: Record<string, string> = {};
+    for (const row of (overridesQ.data ?? [])) {
+      overrides[row.dateKey] = row.sessionKey;
+    }
+    const totalSessionsPlanned = workouts.length;
+    // Sessions completed = weeks fully past × dayCountInWeek + days within current week.
+    // We don't have set/log joins here, so this is a planned-progress estimate.
+    const completedWeeks = Math.max(0, currentWeek - 1);
+    const daysIntoCurrentWeek = Math.max(0, Math.min(7, elapsedDays - completedWeeks * 7));
+    let sessionsCompleted = 0;
+    for (let w = 1; w <= completedWeeks; w++) {
+      sessionsCompleted += (weekPatterns[w] || []).filter(k => k !== REST_KEY).length;
+    }
+    sessionsCompleted += (weekPatterns[currentWeek] || [])
+      .slice(0, daysIntoCurrentWeek)
+      .filter(k => k !== REST_KEY).length;
+
+    return {
+      active, program, totalWeeks, currentWeek, programStart,
+      phases, sessionsByKey, weekPatterns, workoutsByWeekDay, overrides,
+      totalSessionsPlanned, sessionsCompleted,
+    };
+  }, [activeQ.data, programQ.data, workoutsQ.data, overridesQ.data]);
+
+  return { data, isLoading, hasProgram };
+}
+
+// Resolve which session a given date maps to, applying overrides. When
+// the date falls outside the program window returns null.
+export function getSessionForDate(prog: TrainingProgram, date: Date): DayInfo | null {
+  const today = startOfDay(date);
+  const elapsed = daysBetween(today, prog.programStart);
+  if (elapsed < 0) return null;
+  const weekNum = Math.floor(elapsed / 7) + 1;
+  if (weekNum > prog.totalWeeks) return null;
+  const dow = elapsed - (weekNum - 1) * 7;
+  const programmedKey = prog.weekPatterns[weekNum]?.[dow] ?? REST_KEY;
+  const dk = dateKeyOf(today);
+  const override = prog.overrides[dk];
+  const finalKey = override ?? programmedKey;
+  // For the canonical date, prefer the actual (week, day) workout id so a
+  // Week 5 session pulls Week 5 exercises (not Week 1's). Only fall back
+  // to the session-key default when the override moved a session here
+  // from a different date — in that case we have no per-date row to use.
+  const perDateId = prog.workoutsByWeekDay[weekNum]?.[dow] ?? null;
+  const sess = prog.sessionsByKey[finalKey];
+  const programWorkoutId =
+    override == null ? perDateId : (sess?.programWorkoutId ?? null);
+  return {
+    sessionKey: finalKey,
+    weekNum,
+    dayOfWeek: dow,
+    programWorkoutId,
+    isOverridden: override != null && override !== programmedKey,
+  };
+}
+
+// True iff `date` lies within the program window [programStart,
+// programStart + totalWeeks*7). Calendar UI uses this to gate
+// reschedule + recovery actions on out-of-program cells.
+export function isWithinProgramWindow(prog: TrainingProgram, date: Date): boolean {
+  const elapsed = daysBetween(startOfDay(date), prog.programStart);
+  return elapsed >= 0 && elapsed < prog.totalWeeks * 7;
+}
+
+// ── Reschedule mutations ────────────────────────────────────────────
+export function useRescheduleOverrides(userProgramId: number | undefined) {
+  const setOverride = useMutation({
+    mutationFn: async (vars: { dateKey: string; sessionKey: string }) => {
+      if (userProgramId == null) throw new Error("No active program");
+      return apiRequest("POST", "/api/training-reschedule-overrides", {
+        userProgramId, dateKey: vars.dateKey, sessionKey: vars.sessionKey,
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/training-reschedule-overrides", userProgramId] });
+    },
+  });
+  const clearOverride = useMutation({
+    mutationFn: async (vars: { dateKey: string }) => {
+      if (userProgramId == null) throw new Error("No active program");
+      const url = `/api/training-reschedule-overrides?userProgramId=${userProgramId}&dateKey=${encodeURIComponent(vars.dateKey)}`;
+      return apiRequest("DELETE", url);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/training-reschedule-overrides", userProgramId] });
+    },
+  });
+  return { setOverride, clearOverride };
+}
+
+// ── Calendar grid helper ────────────────────────────────────────────
+export function buildMonthGrid(year: number, month: number): (number | null)[] {
+  const firstDow = new Date(year, month, 1).getDay(); // 0=Sun
+  const days: (number | null)[] = [];
+  for (let i = 0; i < firstDow; i++) days.push(null);
+  const dim = new Date(year, month + 1, 0).getDate();
+  for (let d = 1; d <= dim; d++) days.push(d);
+  // Pad to a multiple of 7 so the grid always renders complete rows.
+  while (days.length % 7 !== 0) days.push(null);
+  return days;
+}
+
+export const MONTH_NAMES = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+export const DOW_INITIALS = ["S","M","T","W","T","F","S"];
+export const DOW_NAMES = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+
+// ── Visual primitives ───────────────────────────────────────────────
+export function Ico({ d, size = 16, color = V.muted, sw = 1.8 }: { d: string; size?: number; color?: string; sw?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none"
+      stroke={color} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">
+      <path d={d} />
+    </svg>
+  );
+}
+
+export function PhaseProgressBar({ phases, currentWeek }: { phases: Phase[]; currentWeek: number }) {
+  return (
+    <div>
+      <div style={{ display: "flex", gap: 3, height: 8 }}>
+        {phases.map((phase, pi) => {
+          const reached = phase.weeks.filter(w => w <= currentWeek).length;
+          const pct = (reached / phase.weeks.length) * 100;
+          const anyReached = phase.weeks.some(w => w <= currentWeek);
+          return (
+            <div key={pi} style={{
+              flex: phase.weeks.length, borderRadius: 4, overflow: "hidden",
+              background: V.border2, position: "relative",
+            }}>
+              <div style={{
+                position: "absolute", inset: 0, background: phase.color,
+                opacity: anyReached ? 0.7 : 0.2,
+                width: `${pct}%`,
+                transition: "width .6s ease",
+              }} />
+            </div>
+          );
+        })}
+      </div>
+      <div style={{ display: "flex", gap: 3, marginTop: 4 }}>
+        {phases.map((phase, pi) => (
+          <div key={pi} style={{
+            flex: phase.weeks.length, fontSize: 7, fontWeight: 700,
+            color: phase.color, textTransform: "uppercase",
+            letterSpacing: 0.5, opacity: 0.8,
+          }}>
+            {phase.name}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// Color resolver — used in many call sites.
+export function colorForKey(prog: TrainingProgram, key: string | undefined | null): string {
+  if (!key) return V.muted;
+  return prog.sessionsByKey[key]?.color ?? V.muted;
+}

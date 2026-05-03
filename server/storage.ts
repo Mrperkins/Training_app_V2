@@ -7,7 +7,7 @@ import {
   cardioProfiles, vo2TestResults, cardioPlans, creatineLogs, userProfiles, menstrualCycleLogs,
   labReports,
   type LabReport, type InsertLabReport,
-  progressPhotos, recompSnapshots, nutritionLogs, exerciseSwaps,
+  progressPhotos, recompSnapshots, nutritionLogs, exerciseSwaps, trainingRescheduleOverrides,
   mealPlans, shoppingLists, dietitianMessages,
   type MealPlan, type InsertMealPlan,
   type ShoppingList, type InsertShoppingList,
@@ -56,6 +56,7 @@ import {
   type RecompSnapshot, type InsertRecompSnapshot,
   type NutritionLog, type InsertNutritionLog,
   type ExerciseSwap, type InsertExerciseSwap,
+  type TrainingRescheduleOverride, type InsertTrainingRescheduleOverride,
   type CoachProfile, type InsertCoachProfile,
   type CoachClient, type InsertCoachClient,
   type ClientInvite, type InsertClientInvite,
@@ -334,6 +335,10 @@ export interface IStorage {
   createExerciseSwap(data: InsertExerciseSwap): Promise<ExerciseSwap>;
   deleteExerciseSwap(id: number, userId: string): Promise<void>;
   deleteExerciseSwapByProgramExercise(programExerciseId: number, userProgramId: number, userId: string): Promise<void>;
+  // Task #385 — Training calendar reschedule overrides (athlete-only).
+  getTrainingRescheduleOverrides(userId: string, userProgramId: number): Promise<TrainingRescheduleOverride[]>;
+  upsertTrainingRescheduleOverride(data: InsertTrainingRescheduleOverride): Promise<TrainingRescheduleOverride>;
+  deleteTrainingRescheduleOverride(userId: string, userProgramId: number, dateKey: string): Promise<void>;
 
   getCoachProfile(coachUserId: string): Promise<CoachProfile | undefined>;
   getCoachProfileBySlug(slug: string): Promise<CoachProfile | undefined>;
@@ -2005,6 +2010,43 @@ export class DatabaseStorage implements IStorage {
         eq(exerciseSwaps.userProgramId, userProgramId),
         eq(exerciseSwaps.userId, userId)
       )
+    );
+  }
+
+  // Task #385 — Training-calendar reschedule overrides. Stored per
+  // (userProgramId, dateKey); upsert deletes any existing row for the same
+  // date before inserting so the unique index on (userProgramId, dateKey)
+  // can never collide. We always include `userId` in the WHERE clause as a
+  // defense-in-depth check even though the FK to user_programs already
+  // restricts the row to the owner.
+  async getTrainingRescheduleOverrides(userId: string, userProgramId: number): Promise<TrainingRescheduleOverride[]> {
+    return db.select().from(trainingRescheduleOverrides).where(
+      and(
+        eq(trainingRescheduleOverrides.userId, userId),
+        eq(trainingRescheduleOverrides.userProgramId, userProgramId),
+      ),
+    );
+  }
+
+  async upsertTrainingRescheduleOverride(data: InsertTrainingRescheduleOverride): Promise<TrainingRescheduleOverride> {
+    await db.delete(trainingRescheduleOverrides).where(
+      and(
+        eq(trainingRescheduleOverrides.userId, data.userId),
+        eq(trainingRescheduleOverrides.userProgramId, data.userProgramId),
+        eq(trainingRescheduleOverrides.dateKey, data.dateKey),
+      ),
+    );
+    const [created] = await db.insert(trainingRescheduleOverrides).values(data).returning();
+    return created;
+  }
+
+  async deleteTrainingRescheduleOverride(userId: string, userProgramId: number, dateKey: string): Promise<void> {
+    await db.delete(trainingRescheduleOverrides).where(
+      and(
+        eq(trainingRescheduleOverrides.userId, userId),
+        eq(trainingRescheduleOverrides.userProgramId, userProgramId),
+        eq(trainingRescheduleOverrides.dateKey, dateKey),
+      ),
     );
   }
 

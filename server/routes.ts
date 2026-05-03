@@ -5,7 +5,7 @@ import { type Server } from "http";
 import { storage } from "./storage";
 import { seedDatabase } from "./seed";
 import { seedDummyClients, seedDevPayments } from "./seed-dev-clients";
-import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertCreatineProtocolSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, insertCoachRateSchema, type ProgressionSuggestion, type InsertUserProfile, type UserSupplement, userProfiles, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS, MEASURED_RMR_FRESHNESS_DAYS } from "@shared/schema";
+import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertCreatineProtocolSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, insertCoachRateSchema, insertTrainingRescheduleOverrideSchema, type ProgressionSuggestion, type InsertUserProfile, type UserSupplement, userProfiles, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS, MEASURED_RMR_FRESHNESS_DAYS } from "@shared/schema";
 import { buildTriageResult, ALERTABLE_TIERS, tierToAlertSeverity } from "./biomarker-triage";
 import { openai } from "./replit_integrations/image/client";
 import Anthropic from "@anthropic-ai/sdk";
@@ -793,6 +793,33 @@ export async function registerRoutes(
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("[migration] task #300 doming_flags.source FAILED:", msg);
+  }
+
+  // Task #385 — Athlete-side training-calendar reschedule overrides.
+  // Persists per-athlete date->sessionKey moves so a session dragged from
+  // its programmed date to a nearby day stays moved across reloads. The
+  // unique index on (user_program_id, date_key) enforces "one override per
+  // calendar date per athlete program" so the upsert path can safely
+  // delete+insert.
+  try {
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS training_reschedule_overrides (
+        id serial PRIMARY KEY,
+        user_id text NOT NULL,
+        user_program_id integer NOT NULL REFERENCES user_programs(id),
+        date_key text NOT NULL,
+        session_key text NOT NULL,
+        created_at timestamp DEFAULT now()
+      )
+    `);
+    await db.execute(sql`
+      CREATE UNIQUE INDEX IF NOT EXISTS training_reschedule_overrides_user_program_date_uniq
+        ON training_reschedule_overrides (user_program_id, date_key)
+    `);
+    console.log("[migration] task #385: training_reschedule_overrides ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] task #385 training_reschedule_overrides FAILED:", msg);
   }
 
   // Task #271 — Cardiometabolic safety flags on user_profiles. Drives the
@@ -1862,6 +1889,57 @@ export async function registerRoutes(
     const userId = getUserId(req);
     const active = await storage.getActiveUserProgram(userId);
     res.json(active || null);
+  });
+
+  // Task #385 — Athlete-side training-calendar reschedule overrides.
+  // GET returns all override rows for the active user-program so the
+  // client can build a date->sessionKey override map. POST upserts a
+  // single (dateKey, sessionKey) row; DELETE clears one row by dateKey.
+  // Validates the userProgramId belongs to the requesting user before
+  // any write so a coerced body can't mutate someone else's calendar.
+  app.get("/api/training-reschedule-overrides", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const userProgramIdRaw = req.query.userProgramId;
+    const upid = Number(userProgramIdRaw);
+    if (!Number.isFinite(upid) || upid <= 0) {
+      return res.status(400).json({ message: "userProgramId required" });
+    }
+    const owned = await storage.getUserProgram(upid);
+    if (!owned || owned.userId !== userId) {
+      return res.status(403).json({ message: "Not your program" });
+    }
+    const rows = await storage.getTrainingRescheduleOverrides(userId, upid);
+    res.json(rows);
+  });
+
+  app.post("/api/training-reschedule-overrides", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const parsed = insertTrainingRescheduleOverrideSchema.safeParse({ ...req.body, userId });
+    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(parsed.data.dateKey)) {
+      return res.status(400).json({ message: "dateKey must be YYYY-MM-DD" });
+    }
+    const owned = await storage.getUserProgram(parsed.data.userProgramId);
+    if (!owned || owned.userId !== userId) {
+      return res.status(403).json({ message: "Not your program" });
+    }
+    const created = await storage.upsertTrainingRescheduleOverride(parsed.data);
+    res.json(created);
+  });
+
+  app.delete("/api/training-reschedule-overrides", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const upid = Number(req.query.userProgramId);
+    const dateKey = String(req.query.dateKey ?? "");
+    if (!Number.isFinite(upid) || upid <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
+      return res.status(400).json({ message: "userProgramId + dateKey required" });
+    }
+    const owned = await storage.getUserProgram(upid);
+    if (!owned || owned.userId !== userId) {
+      return res.status(403).json({ message: "Not your program" });
+    }
+    await storage.deleteTrainingRescheduleOverride(userId, upid, dateKey);
+    res.json({ ok: true });
   });
 
   app.get("/api/user-programs", isAuthenticated, async (req, res) => {
