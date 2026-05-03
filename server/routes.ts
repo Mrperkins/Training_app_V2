@@ -2274,6 +2274,11 @@ export async function registerRoutes(
     try {
       const wger = await import("./wger");
       let mediaUrl: string | null = null;
+      // True iff linkWgerExercise() persisted gif_url for us via its
+      // patch. Tracks actual write success rather than inferring it
+      // from preconditions, so a unique-collision failure still falls
+      // through to the explicit cache write below.
+      let linkPatchPersistedGif = false;
 
       if (exercise.wgerExerciseId) {
         const info = await wger.getExerciseInfo(exercise.wgerExerciseId);
@@ -2300,6 +2305,7 @@ export async function registerRoutes(
           // request — keep mediaUrl so we can still serve the image.
           try {
             await storage.linkWgerExercise(id, cand.wgerId, patch);
+            if (mediaUrl) linkPatchPersistedGif = true;
           } catch (linkErr) {
             console.warn("[wger] link collision", id, cand.wgerId, linkErr instanceof Error ? linkErr.message : linkErr);
           }
@@ -2317,12 +2323,10 @@ export async function registerRoutes(
       }
 
       // Cache the URL on the row so subsequent requests hit the fast
-      // path above. The wger search branch already persisted gifUrl as
-      // part of linkWgerExercise's patch, so skip the redundant write
-      // there. The by-id branch and the RapidAPI fallback branch both
-      // need an explicit cache write.
-      const wroteViaLinkPatch = !exercise.wgerExerciseId && process.env.EXERCISE_GIF_FALLBACK !== "rapidapi";
-      if (mediaUrl && !wroteViaLinkPatch) {
+      // path above. Skip only when linkWgerExercise's patch already
+      // persisted it; that boolean is set on actual write success, so
+      // a link collision still triggers the explicit cache write here.
+      if (mediaUrl && !linkPatchPersistedGif) {
         await storage.updateExerciseGifUrl(id, mediaUrl);
       }
 
