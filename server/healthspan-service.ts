@@ -27,6 +27,22 @@ export interface BiomarkerTarget {
 export interface TrajectoryPoint {
   date: string;          // YYYY-MM-DD
   value: number;
+  // Source document metadata so the UI can render a "from DEXA on 3/12/25"
+  // chip on each point. `source` is the storage layer's source enum (e.g.
+  // "biomarker_panel", "manual", "dexa", "vo2max", "rmr").
+  source: string;
+  labReportId: number | null;
+  biomarkerPanelId: number | null;
+}
+
+// Window summaries for "min / max / mean over the last 3 / 6 / 12 months".
+// A null window means there's no reading inside that window.
+export interface WindowBand {
+  windowMonths: 3 | 6 | 12;
+  min: number;
+  max: number;
+  mean: number;
+  count: number;
 }
 
 export interface TrajectoryCard {
@@ -34,18 +50,55 @@ export interface TrajectoryCard {
   label: string;
   unit: string;
   series: TrajectoryPoint[];
-  latest: { date: string; value: number } | null;
+  latest: { date: string; value: number; source: string; labReportId: number | null; biomarkerPanelId: number | null } | null;
   previous: { date: string; value: number } | null;  // for delta computation
   target: BiomarkerTarget | null;
   status: "optimal" | "warn" | "off" | "unknown";
   // 1 sentence summary shown under the card title.
   summary: string;
+  // Min/max/mean over the trailing 3, 6, 12-month windows. Renders as a
+  // band overlay on the trajectory chart so the athlete can see "where
+  // I've been" vs "where I am right now".
+  bands: WindowBand[];
+}
+
+// Composite derived card not tied to a single biomarker — e.g. ApoB:hs-CRP
+// ratio (joint atherogenic + inflammatory load) or VO2-derived biological
+// age. Renders alongside the per-marker cards.
+export interface DerivedCard {
+  key: string;
+  label: string;
+  value: number | null;
+  unit: string;
+  status: "optimal" | "warn" | "off" | "unknown";
+  summary: string;
+  rationale: string;
+  // The components that produced the derived value, so the UI can show
+  // "computed from VO2max=51.2 (Mar 2025) and chronological age 38".
+  components: Array<{ key: string; value: number | null; date: string | null }>;
+}
+
+// One row in the "What changed your programming this month" panel —
+// each lab update is paired with the programming-bias surface(s) it
+// influences (cardio prescription / lift bias / supplement guidance).
+export interface ProgrammingChange {
+  observedDate: string;          // YYYY-MM-DD
+  key: HealthspanBiomarkerKey;
+  label: string;
+  value: number;
+  unit: string;
+  source: string;
+  // Plain-English explanation of why this lab update matters for the
+  // athlete's plan. Surfaced verbatim in the UI.
+  programmingImpact: string;
 }
 
 export interface HealthspanDashboard {
   cards: TrajectoryCard[];
-  // Top-line composite — naive average of card statuses, kept simple
-  // because a real biological-age model is a follow-up task (#415 defers).
+  derived: DerivedCard[];
+  // Last 30 days of biomarker updates that nudged the programming bias.
+  programmingChanges: ProgrammingChange[];
+  // Top-line composite — naive average of card statuses, kept simple.
   compositeStatus: "optimal" | "warn" | "off" | "unknown";
   // Cards intentionally NOT shown on the dashboard (no data + no target);
   // the UI uses this to render an "Add a lab" CTA list.
@@ -202,6 +255,166 @@ function summarize(card: Pick<TrajectoryCard, "latest" | "previous" | "target" |
   return `Off target (${sign}${pct}% vs optimal).`;
 }
 
+function bandsFor(series: TrajectoryPoint[]): WindowBand[] {
+  const out: WindowBand[] = [];
+  const today = new Date();
+  for (const months of [3, 6, 12] as const) {
+    const cutoff = new Date(today.getTime() - months * 30 * 24 * 3600 * 1000)
+      .toISOString().slice(0, 10);
+    const inWindow = series.filter(p => p.date >= cutoff);
+    if (inWindow.length === 0) continue;
+    const vals = inWindow.map(p => p.value);
+    out.push({
+      windowMonths: months,
+      min: Math.min(...vals),
+      max: Math.max(...vals),
+      mean: Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 100) / 100,
+      count: inWindow.length,
+    });
+  }
+  return out;
+}
+
+// VO2-derived biological age: where on the Cooper age-norm table does this
+// athlete's measured VO2max land? If a 38-year-old man has VO2max 50, that
+// matches the "20s" Cooper Excellent target → bio age estimate ≈ 25.
+// The model is intentionally simple — it's a useful trajectory marker, not
+// a clinical diagnostic.
+function biologicalAgeFromVo2(vo2: number, sex: "male" | "female" | null): number | null {
+  const table = (sex === "female") ? VO2_TARGETS_FEMALE : VO2_TARGETS_MALE;
+  // Find the highest age band where the target is still ≤ vo2 (the athlete
+  // beats that band's "Excellent" cutoff). The bio-age estimate is the
+  // midpoint of that decade.
+  // Walk youngest → oldest; the first decade whose Excellent target the
+  // athlete clears is the bio-age band. (Targets fall as age rises, so the
+  // 20s cutoff is the highest bar — clearing it means the athlete has the
+  // cardio of someone in their 20s.)
+  const decades = [20, 30, 40, 50, 60, 70];
+  for (const d of decades) {
+    if (vo2 >= table[String(d)]) {
+      return d === 70 ? 75 : d + 5;
+    }
+  }
+  // Below even the 70+ cutoff — cap at 75.
+  return 75;
+}
+
+function buildDerivedCards(
+  cards: TrajectoryCard[],
+  age: number | null,
+  sex: "male" | "female" | null,
+): DerivedCard[] {
+  const derived: DerivedCard[] = [];
+  const apoB = cards.find(c => c.key === "apoB");
+  const hsCRP = cards.find(c => c.key === "hsCRP");
+  const vo2 = cards.find(c => c.key === "vo2max");
+
+  // ApoB × hs-CRP composite — both axes of cardiovascular risk in one card.
+  // Multiplied (not divided) because both contribute additively to the risk
+  // surface; we compare against the optimal-product (60 × 0.5 = 30).
+  if (apoB?.latest && hsCRP?.latest) {
+    const product = apoB.latest.value * hsCRP.latest.value;
+    const optimalProduct = 60 * 0.5;
+    let status: DerivedCard["status"] = "optimal";
+    if (product > optimalProduct * 4) status = "off";
+    else if (product > optimalProduct * 2) status = "warn";
+    derived.push({
+      key: "apoB_hsCRP_index",
+      label: "ApoB × hs-CRP Index",
+      value: Math.round(product * 10) / 10,
+      unit: "mg/dL · mg/L",
+      status,
+      summary:
+        status === "optimal" ? "Both atherogenic and inflammatory load are low."
+        : status === "warn"  ? "One axis is elevated — review lipids and inflammation drivers."
+        : "Both atherogenic and inflammatory load are elevated — high CVD risk multiplier.",
+      rationale: "ApoB × hs-CRP captures the combined cholesterol-particle load and vascular inflammation. Optimal target ≈ 30 (ApoB ≤ 60 × hs-CRP ≤ 0.5).",
+      components: [
+        { key: "apoB",  value: apoB.latest.value,  date: apoB.latest.date },
+        { key: "hsCRP", value: hsCRP.latest.value, date: hsCRP.latest.date },
+      ],
+    });
+  }
+
+  // VO2-derived biological age trend.
+  if (vo2?.latest && age != null) {
+    const bioAge = biologicalAgeFromVo2(vo2.latest.value, sex);
+    const delta = bioAge != null ? bioAge - age : null;
+    let status: DerivedCard["status"] = "unknown";
+    if (delta != null) {
+      if (delta <= -5) status = "optimal";
+      else if (delta <= 5) status = "warn";
+      else status = "off";
+    }
+    const summary = delta == null ? "—"
+      : delta < 0 ? `Your cardiorespiratory fitness reads ${Math.abs(delta)} years younger than your chronological age.`
+      : delta === 0 ? "Your cardiorespiratory fitness matches your chronological age."
+      : `Your cardiorespiratory fitness reads ${delta} years older than your chronological age.`;
+    derived.push({
+      key: "biological_age_vo2",
+      label: "Biological Age (VO₂)",
+      value: bioAge,
+      unit: "years",
+      status,
+      summary,
+      rationale: "Estimated by mapping your VO₂max to Cooper Institute age-band Excellent norms. A robust longevity trajectory marker, not a clinical diagnostic.",
+      components: [
+        { key: "vo2max",            value: vo2.latest.value, date: vo2.latest.date },
+        { key: "chronological_age", value: age,              date: null },
+      ],
+    });
+  }
+
+  return derived;
+}
+
+// "What changed your programming this month" — surfaces every biomarker
+// update from the last 30 days alongside a plain-English explanation of
+// why it matters for the athlete's plan.
+const PROGRAMMING_IMPACT: Partial<Record<HealthspanBiomarkerKey, (status: TrajectoryCard["status"]) => string>> = {
+  vo2max: (s) => s === "off"
+    ? "Below age-band target — Zone-2 volume increased and a weekly VO₂ interval session is prioritized."
+    : "Cardio prescription holds: 3× Zone-2 + 1× VO₂ interval per week.",
+  apoB: (s) => s === "off"
+    ? "Above target — fiber + lipid-lowering nutrition emphasized; cardio Zone-2 minutes increased."
+    : "ApoB on target — current nutrition and cardio cadence holds.",
+  hsCRP: (s) => s === "off"
+    ? "Elevated inflammation — sleep, alcohol audit, and recovery emphasis added; high-intensity sessions reduced."
+    : "Inflammation low — recovery cadence holds.",
+  bmd: (s) => s === "off"
+    ? "Below target — heavy axial-loading lifts (squat / deadlift) prioritized 2× per week minimum."
+    : "Bone density on track — current bone-loading lift cadence holds.",
+  rmr: () => "RMR logged — used to anchor maintenance kcal and watch for energy-availability drift.",
+  ldl:  (s) => s === "off" ? "LDL elevated — same lipid-lowering nutrition emphasis as ApoB." : "LDL on track.",
+  hdl:  (s) => s === "off" ? "HDL low — Zone-2 minutes increased to raise HDL." : "HDL on track.",
+  triglycerides: (s) => s === "off" ? "Triglycerides elevated — refined-carb audit + Zone-2 increase." : "Triglycerides on track.",
+  lpA:  (s) => s === "off" ? "Lp(a) elevated — largely genetic; aggressive ApoB/LDL targets enforced." : "Lp(a) tracked.",
+};
+
+function buildProgrammingChanges(rows: Array<{ key: string; value: number; unit: string; observedDate: string; source: string }>, cards: TrajectoryCard[]): ProgrammingChange[] {
+  const cutoff = new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString().slice(0, 10);
+  const out: ProgrammingChange[] = [];
+  for (const r of rows) {
+    if (r.observedDate < cutoff) continue;
+    if (!HEALTHSPAN_BIOMARKER_KEYS.includes(r.key as HealthspanBiomarkerKey)) continue;
+    const k = r.key as HealthspanBiomarkerKey;
+    const card = cards.find(c => c.key === k);
+    const buildImpact = PROGRAMMING_IMPACT[k];
+    if (!buildImpact) continue;
+    out.push({
+      observedDate: r.observedDate,
+      key: k,
+      label: KEY_LABEL[k],
+      value: r.value,
+      unit: r.unit,
+      source: r.source,
+      programmingImpact: buildImpact(card?.status ?? "unknown"),
+    });
+  }
+  // Most recent first.
+  return out.sort((a, b) => b.observedDate.localeCompare(a.observedDate));
+}
+
 export async function buildHealthspanDashboard(userId: string): Promise<HealthspanDashboard> {
   const profile = await storage.getUserProfile(userId);
   const age = profile?.age ?? null;
@@ -226,9 +439,20 @@ export async function buildHealthspanDashboard(userId: string): Promise<Healthsp
     const target: BiomarkerTarget | null =
       key === "vo2max" ? vo2Target(age, sex) : (STATIC_TARGETS[key] ?? null);
 
-    const series: TrajectoryPoint[] = rows.map(r => ({ date: r.observedDate, value: r.value }));
-    const latest = series.length ? series[series.length - 1] : null;
-    const previous = series.length > 1 ? series[series.length - 2] : null;
+    const series: TrajectoryPoint[] = rows.map(r => ({
+      date: r.observedDate, value: r.value,
+      source: r.source,
+      labReportId: r.labReportId ?? null,
+      biomarkerPanelId: r.biomarkerPanelId ?? null,
+    }));
+    const lastRow = series.length ? series[series.length - 1] : null;
+    const latest = lastRow ? {
+      date: lastRow.date, value: lastRow.value,
+      source: lastRow.source, labReportId: lastRow.labReportId,
+      biomarkerPanelId: lastRow.biomarkerPanelId,
+    } : null;
+    const prevRow = series.length > 1 ? series[series.length - 2] : null;
+    const previous = prevRow ? { date: prevRow.date, value: prevRow.value } : null;
     const status = latest ? classify(latest.value, target) : "unknown";
     const card: TrajectoryCard = {
       key,
@@ -236,6 +460,7 @@ export async function buildHealthspanDashboard(userId: string): Promise<Healthsp
       unit: KEY_UNIT[key],
       series, latest, previous, target, status,
       summary: "",
+      bands: bandsFor(series),
     };
     card.summary = summarize(card);
 
@@ -251,7 +476,10 @@ export async function buildHealthspanDashboard(userId: string): Promise<Healthsp
       : statuses.includes("warn") ? "warn"
       : "optimal";
 
-  return { cards, compositeStatus, missing };
+  const derived = buildDerivedCards(cards, age, sex);
+  const programmingChanges = buildProgrammingChanges(allRows, cards);
+
+  return { cards, derived, programmingChanges, compositeStatus, missing };
 }
 
 // ──────────────────────────────────────────────────────────────────────────────

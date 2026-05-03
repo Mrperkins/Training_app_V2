@@ -21,21 +21,42 @@ const TEAL = "#14B8A6";
 type Direction = "higher_better" | "lower_better" | "stable";
 type Status = "optimal" | "warn" | "off" | "unknown";
 
-interface TrajectoryPoint { date: string; value: number }
+interface TrajectoryPoint {
+  date: string; value: number;
+  source: string;
+  labReportId: number | null;
+  biomarkerPanelId: number | null;
+}
 interface BiomarkerTarget {
   optimal: number; warn: number; unit: string; direction: Direction; rationale: string;
+}
+interface WindowBand {
+  windowMonths: 3 | 6 | 12;
+  min: number; max: number; mean: number; count: number;
 }
 interface TrajectoryCard {
   key: string; label: string; unit: string;
   series: TrajectoryPoint[];
-  latest: { date: string; value: number } | null;
+  latest: { date: string; value: number; source: string; labReportId: number | null; biomarkerPanelId: number | null } | null;
   previous: { date: string; value: number } | null;
   target: BiomarkerTarget | null;
   status: Status;
   summary: string;
+  bands: WindowBand[];
+}
+interface DerivedCard {
+  key: string; label: string; value: number | null; unit: string;
+  status: Status; summary: string; rationale: string;
+  components: Array<{ key: string; value: number | null; date: string | null }>;
+}
+interface ProgrammingChange {
+  observedDate: string; key: string; label: string; value: number;
+  unit: string; source: string; programmingImpact: string;
 }
 interface DashboardResp {
   cards: TrajectoryCard[];
+  derived: DerivedCard[];
+  programmingChanges: ProgrammingChange[];
   compositeStatus: Status;
   missing: { key: string; label: string }[];
 }
@@ -137,6 +158,55 @@ function TrajectoryChart({ card }: { card: TrajectoryCard }) {
   );
 }
 
+function sourceLabel(source: string): string {
+  switch (source) {
+    case "biomarker_panel": return "Blood panel";
+    case "dexa":            return "DEXA scan";
+    case "vo2max":          return "VO₂ max test";
+    case "rmr":             return "RMR test";
+    case "manual":          return "Manual entry";
+    default:                return source;
+  }
+}
+
+function DerivedTile({ card }: { card: DerivedCard }) {
+  const color = statusColor(card.status);
+  return (
+    <div data-testid={`card-derived-${card.key}`} style={{
+      background: C.ink2, border: `1px solid ${C.seam}`,
+      borderLeft: `2px solid ${color}`, padding: 14, marginBottom: 12,
+    }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 4 }}>
+        <div>
+          <div style={{ fontSize: 11, fontWeight: 700, color: C.t2, letterSpacing: 1, textTransform: "uppercase" }}>
+            {card.label}
+          </div>
+          <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginTop: 2 }}>
+            <div data-testid={`text-derived-value-${card.key}`} style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 28, color: C.t1, fontWeight: 700 }}>
+              {card.value != null ? fmtNum(card.value) : "—"}
+            </div>
+            <div style={{ fontSize: 11, color: C.t3 }}>{card.unit}</div>
+          </div>
+        </div>
+        <div data-testid={`derived-status-${card.key}`} style={{
+          padding: "2px 8px", borderRadius: 10,
+          background: tint(color, 12), border: `1px solid ${tint(color, 30)}`,
+          fontSize: 10, color, fontWeight: 700, letterSpacing: 0.6, textTransform: "uppercase", height: "fit-content",
+        }}>
+          {statusLabel(card.status)}
+        </div>
+      </div>
+      <div style={{ fontSize: 12, color: C.t1, marginBottom: 6, lineHeight: 1.4 }}>{card.summary}</div>
+      <div style={{ fontSize: 10, color: C.t3, fontStyle: "italic", lineHeight: 1.4 }}>{card.rationale}</div>
+      {card.components.length > 0 && (
+        <div style={{ fontSize: 10, color: C.t4, marginTop: 6 }}>
+          From: {card.components.map(c => `${c.key}=${c.value ?? "?"}${c.date ? ` (${shortDate(c.date)})` : ""}`).join(" · ")}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function CardTile({ card }: { card: TrajectoryCard }) {
   const color = statusColor(card.status);
   const delta = deltaText(card);
@@ -183,6 +253,14 @@ function CardTile({ card }: { card: TrajectoryCard }) {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 6 }}>
         <div style={{ fontSize: 10, color: C.t3 }}>
           {card.latest ? `Last: ${shortDate(card.latest.date)}` : ""}
+          {card.latest?.source && (
+            <span data-testid={`source-${card.key}`} style={{
+              marginLeft: 6, padding: "1px 6px", borderRadius: 8,
+              background: tint(C.t3, 14), color: C.t2, fontSize: 9, fontWeight: 600,
+            }}>
+              {sourceLabel(card.latest.source)}
+            </span>
+          )}
         </div>
         {delta && (
           <div data-testid={`delta-${card.key}`} style={{ fontSize: 10, color: delta.color, fontWeight: 600 }}>
@@ -190,6 +268,29 @@ function CardTile({ card }: { card: TrajectoryCard }) {
           </div>
         )}
       </div>
+      {card.bands.length > 0 && (
+        <div data-testid={`bands-${card.key}`} style={{
+          marginTop: 8, paddingTop: 8, borderTop: `1px dashed ${C.seam}`,
+          display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6,
+        }}>
+          {[3, 6, 12].map(months => {
+            const b = card.bands.find(x => x.windowMonths === months);
+            return (
+              <div key={months} data-testid={`band-${card.key}-${months}m`} style={{ fontSize: 10, color: C.t3, textAlign: "center" }}>
+                <div style={{ color: C.t4, fontWeight: 700, letterSpacing: 0.6 }}>{months}M</div>
+                {b ? (
+                  <div style={{ color: C.t2, marginTop: 2 }}>
+                    {fmtNum(b.min)}–{fmtNum(b.max)}
+                    <div style={{ color: C.t4, fontSize: 9 }}>μ {fmtNum(b.mean)} · n={b.count}</div>
+                  </div>
+                ) : (
+                  <div style={{ color: C.t4, marginTop: 2 }}>—</div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
       {card.target?.rationale && (
         <div style={{ fontSize: 10, color: C.t3, marginTop: 8, fontStyle: "italic", lineHeight: 1.4 }}>
           {card.target.rationale}
@@ -385,6 +486,55 @@ export default function HealthspanPage() {
         {(data?.cards ?? []).map(card => (
           <CardTile key={card.key} card={card} />
         ))}
+
+        {/* Derived composite cards — ApoB × hs-CRP risk index + VO2-derived
+            biological age. These render alongside the per-marker cards so
+            the athlete sees joint cardiovascular load and longevity-fitness
+            trajectory in one place. */}
+        {(data?.derived ?? []).length > 0 && (
+          <div style={{ marginTop: 8 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: C.t2, letterSpacing: 1.2, textTransform: "uppercase", marginBottom: 10 }}>
+              Composite Indices
+            </div>
+            {(data?.derived ?? []).map(card => (
+              <DerivedTile key={card.key} card={card} />
+            ))}
+          </div>
+        )}
+
+        {/* "What changed your programming this month" — ties recent lab
+            updates to the programming bias surfaces they nudged so the
+            athlete (and coach, via the same payload) can see the cause/
+            effect chain. Hidden when no relevant updates in the last 30d. */}
+        {(data?.programmingChanges ?? []).length > 0 && (
+          <div data-testid="section-programming-changes" style={{ marginTop: 24 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: C.t2, letterSpacing: 1.2, textTransform: "uppercase", marginBottom: 10 }}>
+              What Changed Your Programming This Month
+            </div>
+            {(data?.programmingChanges ?? []).map((c, i) => (
+              <div
+                key={`${c.key}-${c.observedDate}-${i}`}
+                data-testid={`programming-change-${c.key}-${i}`}
+                style={{
+                  background: C.ink2, border: `1px solid ${C.seam}`,
+                  borderLeft: `2px solid ${TEAL}`, padding: 12, marginBottom: 8,
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 4 }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: C.t1 }}>
+                    {c.label} · {fmtNum(c.value)} {c.unit}
+                  </div>
+                  <div style={{ fontSize: 10, color: C.t3 }}>
+                    {shortDate(c.observedDate)} · {sourceLabel(c.source)}
+                  </div>
+                </div>
+                <div style={{ fontSize: 11, color: C.t2, lineHeight: 1.4 }}>
+                  {c.programmingImpact}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* Add a reading section — surface every missing primary key. */}
         {(data?.missing ?? []).length > 0 && (
