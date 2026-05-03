@@ -69,6 +69,12 @@ export interface BloodPanelParsed {
   vitaminDNgMl: number | null;
   hsCrpMgL: number | null;
   hemoglobinGDl: number | null;
+  // Task #415 — Healthspan lipid panel.
+  apoBMgDl: number | null;
+  ldlMgDl: number | null;
+  hdlMgDl: number | null;
+  triglyceridesMgDl: number | null;
+  lpAMgDl: number | null;
   notes: string | null;
 }
 
@@ -144,6 +150,11 @@ const TYPE_SCHEMAS: Record<LabReportType, string> = {
   vitaminDNgMl: number | null;        // 25-OH vitamin D
   hsCrpMgL: number | null;            // hs-CRP
   hemoglobinGDl: number | null;
+  apoBMgDl: number | null;            // Apolipoprotein B, mg/dL
+  ldlMgDl: number | null;             // LDL cholesterol, mg/dL
+  hdlMgDl: number | null;             // HDL cholesterol, mg/dL
+  triglyceridesMgDl: number | null;   // Triglycerides, mg/dL
+  lpAMgDl: number | null;             // Lipoprotein(a), mg/dL
   notes: string | null;
 }`,
 };
@@ -341,6 +352,11 @@ function coerceForType(type: LabReportType, raw: any): any {
         vitaminDNgMl: num(raw?.vitaminDNgMl),
         hsCrpMgL: num(raw?.hsCrpMgL),
         hemoglobinGDl: num(raw?.hemoglobinGDl),
+        apoBMgDl: num(raw?.apoBMgDl),
+        ldlMgDl: num(raw?.ldlMgDl),
+        hdlMgDl: num(raw?.hdlMgDl),
+        triglyceridesMgDl: num(raw?.triglyceridesMgDl),
+        lpAMgDl: num(raw?.lpAMgDl),
         notes: str(raw?.notes),
       } satisfies BloodPanelParsed;
     }
@@ -360,7 +376,10 @@ const OPTIONAL_FIELDS: Record<LabReportType, Set<string>> = {
   // sex is optional only in the sense that the user can fall back to
   // their profile sex at confirmation; the UI already prompts for it,
   // so we still flag null sex so the reviewer notices.
-  blood_panel: new Set(["notes"]),
+  // Lipid panel + Lp(a) flagged optional — many panels don't include
+  // ApoB or Lp(a), and we don't want to bury the standard markers in
+  // "needs review" warnings when the lab simply didn't report them.
+  blood_panel: new Set(["notes", "apoBMgDl", "ldlMgDl", "hdlMgDl", "triglyceridesMgDl", "lpAMgDl"]),
 };
 
 function collectNullFields(type: LabReportType, values: Record<string, unknown>): string[] {

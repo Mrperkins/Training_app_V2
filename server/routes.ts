@@ -1574,9 +1574,52 @@ export async function registerRoutes(
       )
     `);
     await db.execute(sql`CREATE INDEX IF NOT EXISTS biomarker_panels_client_idx ON biomarker_panels (client_user_id, lab_date DESC)`);
+    // Task #415 — Healthspan lipid panel columns added in-place so existing
+    // panels keep working and new confirms can store ApoB / lipids / Lp(a).
+    await db.execute(sql`ALTER TABLE biomarker_panels ADD COLUMN IF NOT EXISTS apo_b_mg_dl REAL`);
+    await db.execute(sql`ALTER TABLE biomarker_panels ADD COLUMN IF NOT EXISTS ldl_mg_dl REAL`);
+    await db.execute(sql`ALTER TABLE biomarker_panels ADD COLUMN IF NOT EXISTS hdl_mg_dl REAL`);
+    await db.execute(sql`ALTER TABLE biomarker_panels ADD COLUMN IF NOT EXISTS triglycerides_mg_dl REAL`);
+    await db.execute(sql`ALTER TABLE biomarker_panels ADD COLUMN IF NOT EXISTS lp_a_mg_dl REAL`);
     console.log("[migration] biomarker_panels table ensured");
   } catch (e: unknown) {
     console.error("[migration] biomarker_panels FAILED:", e instanceof Error ? e.message : e);
+    throw e;
+  }
+
+  // Task #415 — biomarker_history (longitudinal store) ─────────────────────
+  // Decoupled from any single document so VO2 max from vo2max labs, ApoB
+  // from blood panels, BMD from DEXA, and RMR from RMR tests all stack into
+  // one time-series for the Healthspan trajectory charts. Unique on
+  // (user, key, observed_date) so re-confirming a lab updates the value
+  // rather than creating duplicates.
+  try {
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS biomarker_history (
+        id SERIAL PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        key TEXT NOT NULL,
+        value REAL NOT NULL,
+        unit TEXT NOT NULL,
+        observed_date TEXT NOT NULL,
+        source TEXT NOT NULL,
+        lab_report_id INTEGER,
+        biomarker_panel_id INTEGER,
+        notes TEXT,
+        created_at TIMESTAMP DEFAULT NOW()
+      )
+    `);
+    await db.execute(sql`
+      CREATE UNIQUE INDEX IF NOT EXISTS biomarker_history_user_key_date_idx
+        ON biomarker_history (user_id, key, observed_date)
+    `);
+    await db.execute(sql`
+      CREATE INDEX IF NOT EXISTS biomarker_history_user_key_idx
+        ON biomarker_history (user_id, key)
+    `);
+    console.log("[migration] task #415: biomarker_history ensured");
+  } catch (e: unknown) {
+    console.error("[migration] task #415 biomarker_history FAILED:", e instanceof Error ? e.message : e);
     throw e;
   }
 
@@ -9767,6 +9810,12 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       vitaminDNgMl: z.number().min(0).max(200).nullable().optional(),
       hsCrpMgL: z.number().min(0).max(200).nullable().optional(),
       hemoglobinGDl: z.number().min(2).max(25).nullable().optional(),
+      // Task #415 — Healthspan lipid panel.
+      apoBMgDl: z.number().min(0).max(400).nullable().optional(),
+      ldlMgDl: z.number().min(0).max(500).nullable().optional(),
+      hdlMgDl: z.number().min(0).max(200).nullable().optional(),
+      triglyceridesMgDl: z.number().min(0).max(2000).nullable().optional(),
+      lpAMgDl: z.number().min(0).max(500).nullable().optional(),
       notes: z.string().max(2000).nullable().optional(),
     });
 
@@ -9848,6 +9897,17 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
           notes: v.notes ?? null,
         });
         bodyCompositionId = created.id;
+        // Task #415 — DEXA bone density into Healthspan history.
+        if (v.boneDensityGCm2 != null) {
+          try {
+            const { upsertBiomarkerHistory } = await import("./healthspan-service");
+            await upsertBiomarkerHistory({
+              userId: ownerUserId, key: "bmd", value: v.boneDensityGCm2,
+              unit: "g/cm²", observedDate: v.testDate, source: "lab_report",
+              labReportId: report.id, biomarkerPanelId: null, notes: null,
+            });
+          } catch (e) { console.error("[healthspan] dexa→history failed:", (e as Error).message); }
+        }
         // Mirror weight + body fat into the live profile so all downstream
         // calculators (TDEE, macros, training-load) see the latest scan
         // values without waiting on a separate weigh-in. We also push
@@ -9895,6 +9955,15 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
           from: measuredRmrBefore,
           to: measuredRmrAfter,
         });
+        // Task #415 — RMR into Healthspan history.
+        try {
+          const { upsertBiomarkerHistory } = await import("./healthspan-service");
+          await upsertBiomarkerHistory({
+            userId: ownerUserId, key: "rmr", value: v.measuredRmrKcal,
+            unit: "kcal/day", observedDate: v.testDate, source: "lab_report",
+            labReportId: report.id, biomarkerPanelId: null, notes: null,
+          });
+        } catch (e) { console.error("[healthspan] rmr→history failed:", (e as Error).message); }
         const r = await storage.recalibrateFatLossTargetIfDue(ownerUserId, { force: true });
         if (r.recalibrated) {
           recalibration = { previousCalories: r.previousCalories, newCalories: r.newCalories };
@@ -9918,6 +9987,17 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
           vt2Watts: v.vt2Watts ?? null,
         });
         vo2TestResultId = created.id;
+        // Task #415 — VO2 max into Healthspan history (the cornerstone
+        // longevity biomarker — every 1 ml/kg/min of VO2 max ≈ ~9% lower
+        // all-cause mortality at the population level).
+        try {
+          const { upsertBiomarkerHistory } = await import("./healthspan-service");
+          await upsertBiomarkerHistory({
+            userId: ownerUserId, key: "vo2max", value: v.vo2maxMlKgMin,
+            unit: "ml/kg/min", observedDate: v.testDate, source: "lab_report",
+            labReportId: report.id, biomarkerPanelId: null, notes: null,
+          });
+        } catch (e) { console.error("[healthspan] vo2max→history failed:", (e as Error).message); }
         // Refresh cardio profile baseline so the engine prescribes off the
         // measured VO2 / HRmax instead of stale field-test estimates.
         const cardio = await storage.getCardioProfile(ownerUserId);
@@ -9981,8 +10061,11 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         }
       } else if (report.type === "blood_panel") {
         const v = values as z.infer<typeof bloodConfirmSchema>;
-        const hasAny = [v.freeTestosteroneNgDl, v.cortisolUgDl, v.ferritinNgMl, v.vitaminDNgMl, v.hsCrpMgL, v.hemoglobinGDl]
-          .some((x) => x != null);
+        const hasAny = [
+          v.freeTestosteroneNgDl, v.cortisolUgDl, v.ferritinNgMl, v.vitaminDNgMl,
+          v.hsCrpMgL, v.hemoglobinGDl,
+          v.apoBMgDl, v.ldlMgDl, v.hdlMgDl, v.triglyceridesMgDl, v.lpAMgDl,
+        ].some((x) => x != null);
         if (!hasAny) throw new Error("Enter at least one lab value before saving.");
         // Resolve the alerting coach — when a coach uploaded the panel we
         // alert that coach directly; for athlete self-uploads we look up
@@ -10008,9 +10091,22 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
           vitaminDNgMl: v.vitaminDNgMl ?? null,
           hsCrpMgL: v.hsCrpMgL ?? null,
           hemoglobinGDl: v.hemoglobinGDl ?? null,
+          apoBMgDl: v.apoBMgDl ?? null,
+          ldlMgDl: v.ldlMgDl ?? null,
+          hdlMgDl: v.hdlMgDl ?? null,
+          triglyceridesMgDl: v.triglyceridesMgDl ?? null,
+          lpAMgDl: v.lpAMgDl ?? null,
           notes: v.notes ?? null,
         });
         biomarkerPanelId = panel.id;
+        // Task #415 — Mirror the confirmed values into the Healthspan
+        // longitudinal store so trajectory charts populate immediately.
+        try {
+          const { ingestPanelIntoHistory } = await import("./healthspan-service");
+          await ingestPanelIntoHistory(ownerUserId, panel, report.id);
+        } catch (histErr) {
+          console.error("[healthspan] panel→history ingest failed:", (histErr as Error).message);
+        }
         // Triage + alert mirroring the coach-uploaded biomarker route.
         const triage = buildTriageResult(panel);
         changeSummary.items.push({ label: "Biomarker triage tier", from: null, to: triage.tierLabel });
@@ -17959,6 +18055,70 @@ async function registerWearableAndBillingRoutes(
       res.json(filtered);
     } catch (e: any) {
       res.status(500).json({ message: e.message });
+    }
+  });
+
+  // ────────────────────────────────────────────────────────────────────────
+  // Task #415 — Healthspan / Longevity dashboard
+  // ────────────────────────────────────────────────────────────────────────
+  // Returns the trajectory cards (VO2 max, ApoB, hs-CRP, BMD, RMR, lipids)
+  // built from the longitudinal `biomarker_history` store. The athlete sees
+  // each card as a small area chart with the longevity-optimal target line
+  // overlaid + a status chip (optimal / warn / off-target).
+  app.get("/api/healthspan/dashboard", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const { buildHealthspanDashboard } = await import("./healthspan-service");
+      const dashboard = await buildHealthspanDashboard(userId);
+      res.json(dashboard);
+    } catch (e: any) {
+      console.error("[healthspan/dashboard]", e?.message);
+      res.status(500).json({ message: e?.message || "Failed to build dashboard" });
+    }
+  });
+
+  // Per-key history endpoint — used by the "expand" view on a trajectory
+  // card so we don't ship the full 5-year series for every key in the
+  // dashboard payload.
+  app.get("/api/healthspan/history/:key", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const key = String(req.params.key);
+      const { HEALTHSPAN_BIOMARKER_KEYS } = await import("@shared/schema");
+      if (!(HEALTHSPAN_BIOMARKER_KEYS as readonly string[]).includes(key)) {
+        return res.status(400).json({ message: "Unknown biomarker key" });
+      }
+      const rows = await storage.getBiomarkerHistory(userId, key);
+      res.json({ key, rows });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed" });
+    }
+  });
+
+  // Manual entry — for athletes who already have older lab values they
+  // want to backfill before they accumulate new uploads.
+  app.post("/api/healthspan/manual", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const { HEALTHSPAN_BIOMARKER_KEYS } = await import("@shared/schema");
+      const schema = z.object({
+        key: z.enum(HEALTHSPAN_BIOMARKER_KEYS as unknown as [string, ...string[]]),
+        value: z.number().finite(),
+        unit: z.string().min(1).max(40),
+        observedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        notes: z.string().max(500).nullable().optional(),
+      });
+      const v = schema.parse(req.body);
+      const { upsertBiomarkerHistory } = await import("./healthspan-service");
+      await upsertBiomarkerHistory({
+        userId, key: v.key, value: v.value, unit: v.unit,
+        observedDate: v.observedDate, source: "manual",
+        labReportId: null, biomarkerPanelId: null, notes: v.notes ?? null,
+      });
+      res.json({ ok: true });
+    } catch (e: any) {
+      const status = e?.name === "ZodError" ? 400 : 500;
+      res.status(status).json({ message: e?.message || "Failed" });
     }
   });
 

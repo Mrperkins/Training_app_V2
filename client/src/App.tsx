@@ -44,6 +44,7 @@ import ProgramBuilder from "@/pages/program-builder";
 import RecoveryScore from "@/pages/recovery-score";
 import RecoveryHub from "@/pages/recovery-hub";
 import Sleep from "@/pages/sleep";
+import Healthspan from "@/pages/healthspan";
 import Challenges from "@/pages/challenges";
 import WorkoutMusic from "@/pages/workout-music";
 import AISpotter from "@/pages/ai-spotter";
@@ -133,6 +134,7 @@ function Router() {
       <Route path="/recovery-score" component={RecoveryScore} />
       <Route path="/recovery-hub" component={RecoveryHub} />
       <Route path="/sleep" component={Sleep} />
+      <Route path="/healthspan" component={Healthspan} />
       <Route path="/challenges" component={Challenges} />
       <Route path="/workout-music" component={WorkoutMusic} />
       <Route path="/ai-spotter" component={AISpotter} />

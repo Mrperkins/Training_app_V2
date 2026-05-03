@@ -2,7 +2,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
-import { ArrowLeft, MessageCircle, Send, Check, Clock, AlertTriangle, Heart, Wrench, Plus, Play, Trash2, X } from "lucide-react";
+import { ArrowLeft, MessageCircle, Send, Check, Clock, AlertTriangle, Heart, HeartPulse, Wrench, Plus, Play, Trash2, X } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { C, Ic, Arc, Num, Label, Rule, tint } from "@/lib/volt";
@@ -961,6 +961,38 @@ export default function RecoveryHub() {
               when they feel better. Hidden when there are no active
               reports so it never adds noise to a healthy day. */}
           <PainLogSection />
+
+          {/* Task #415 — Entry tile to the Healthspan / longevity dashboard.
+              Surfaces VO2 max, ApoB, hs-CRP, BMD, RMR trajectories with
+              age-/sex-aware longevity targets. Mirrors the sleep-hub tile
+              styling so the recovery CTA stack stays consistent. */}
+          <button
+            type="button"
+            data-testid="button-open-healthspan"
+            onClick={() => navigate("/healthspan")}
+            style={{
+              width: "100%", padding: "12px 14px", marginBottom: 14,
+              background: tint("#14B8A6", 6),
+              border: `1px solid ${tint("#14B8A6", 22)}`,
+              borderLeft: `3px solid #14B8A6`,
+              borderRadius: 12, cursor: "pointer", textAlign: "left",
+              display: "flex", alignItems: "center", gap: 12,
+            }}
+          >
+            <HeartPulse size={18} color="#14B8A6" />
+            <div style={{ flex: 1 }}>
+              <div style={{
+                fontSize: 11, fontWeight: 700, color: "#14B8A6",
+                letterSpacing: 1.2, textTransform: "uppercase",
+              }}>Healthspan Trajectories</div>
+              <div style={{ fontSize: 12, color: C.t2, marginTop: 2 }}>
+                VO₂ Max, ApoB, hs-CRP, BMD over time.
+              </div>
+            </div>
+            <div style={{ fontSize: 11, fontWeight: 700, color: "#14B8A6", letterSpacing: 0.8, textTransform: "uppercase" }}>
+              Open
+            </div>
+          </button>
 
           {/* Task #398 — Entry tile to the Sleep Optimization Hub. Mirrors
               the pain-report tile pattern above so it slots cleanly into

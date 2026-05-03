@@ -1,6 +1,6 @@
 import { randomBytes } from "crypto";
 import { db } from "./db";
-import { eq, and, desc, inArray, notInArray, isNotNull, isNull, sql, or, gte, lte, like } from "drizzle-orm";
+import { eq, and, desc, asc, inArray, notInArray, isNotNull, isNull, sql, or, gte, lte, like } from "drizzle-orm";
 import {
   exercises, programs, programWorkouts, programExercises,
   userPrograms, workoutLogs, setLogs, bodyComposition, dailyCheckIns,
@@ -94,6 +94,7 @@ import {
   type WearableMetricPreference, type InsertWearableMetricPreference,
   type BillingDunningEvent, type InsertBillingDunningEvent,
   biomarkerPanels,
+  biomarkerHistory,
   type BiomarkerPanel, type InsertBiomarkerPanel,
   affiliates, attributedSignups, commissionEvents, affiliatePayouts,
   type Affiliate, type InsertAffiliate,
@@ -423,6 +424,25 @@ export interface IStorage {
   getBiomarkerPanels(clientUserId: string): Promise<BiomarkerPanel[]>;
   getLatestBiomarkerPanel(clientUserId: string): Promise<BiomarkerPanel | undefined>;
   getLatestBiomarkerPanelsForClients(clientUserIds: string[]): Promise<Map<string, BiomarkerPanel>>;
+
+  // Task #415 — Healthspan biomarker history (longitudinal store).
+  // Upsert is keyed on (userId, key, observedDate) so re-confirming a lab
+  // updates the value rather than appending a duplicate row.
+  upsertBiomarkerHistory(data: {
+    userId: string; key: string; value: number; unit: string;
+    observedDate: string; source: string;
+    labReportId?: number | null; biomarkerPanelId?: number | null;
+    notes?: string | null;
+  }): Promise<void>;
+  getBiomarkerHistory(userId: string, key: string, sinceDate?: string): Promise<Array<{
+    id: number; key: string; value: number; unit: string;
+    observedDate: string; source: string;
+    labReportId: number | null; biomarkerPanelId: number | null;
+  }>>;
+  getAllBiomarkerHistory(userId: string, sinceDate?: string): Promise<Array<{
+    id: number; key: string; value: number; unit: string;
+    observedDate: string; source: string;
+  }>>;
   deleteBiomarkerPanel(id: number): Promise<void>;
 
   // Task #344 — Lab & Test report uploads.
@@ -2527,6 +2547,66 @@ export class DatabaseStorage implements IStorage {
       .orderBy(desc(biomarkerPanels.labDate), desc(biomarkerPanels.id))
       .limit(1);
     return row;
+  }
+
+  // Task #415 — Healthspan biomarker history methods. ─────────────────────
+  async upsertBiomarkerHistory(data: {
+    userId: string; key: string; value: number; unit: string;
+    observedDate: string; source: string;
+    labReportId?: number | null; biomarkerPanelId?: number | null;
+    notes?: string | null;
+  }): Promise<void> {
+    await db.insert(biomarkerHistory).values({
+      userId: data.userId,
+      key: data.key,
+      value: data.value,
+      unit: data.unit,
+      observedDate: data.observedDate,
+      source: data.source,
+      labReportId: data.labReportId ?? null,
+      biomarkerPanelId: data.biomarkerPanelId ?? null,
+      notes: data.notes ?? null,
+    }).onConflictDoUpdate({
+      target: [biomarkerHistory.userId, biomarkerHistory.key, biomarkerHistory.observedDate],
+      set: {
+        value: data.value,
+        unit: data.unit,
+        source: data.source,
+        labReportId: data.labReportId ?? null,
+        biomarkerPanelId: data.biomarkerPanelId ?? null,
+        notes: data.notes ?? null,
+      },
+    });
+  }
+
+  async getBiomarkerHistory(userId: string, key: string, sinceDate?: string) {
+    const conds = [eq(biomarkerHistory.userId, userId), eq(biomarkerHistory.key, key)];
+    if (sinceDate) conds.push(gte(biomarkerHistory.observedDate, sinceDate));
+    const rows = await db.select({
+      id: biomarkerHistory.id,
+      key: biomarkerHistory.key,
+      value: biomarkerHistory.value,
+      unit: biomarkerHistory.unit,
+      observedDate: biomarkerHistory.observedDate,
+      source: biomarkerHistory.source,
+      labReportId: biomarkerHistory.labReportId,
+      biomarkerPanelId: biomarkerHistory.biomarkerPanelId,
+    }).from(biomarkerHistory).where(and(...conds)).orderBy(asc(biomarkerHistory.observedDate));
+    return rows;
+  }
+
+  async getAllBiomarkerHistory(userId: string, sinceDate?: string) {
+    const conds = [eq(biomarkerHistory.userId, userId)];
+    if (sinceDate) conds.push(gte(biomarkerHistory.observedDate, sinceDate));
+    const rows = await db.select({
+      id: biomarkerHistory.id,
+      key: biomarkerHistory.key,
+      value: biomarkerHistory.value,
+      unit: biomarkerHistory.unit,
+      observedDate: biomarkerHistory.observedDate,
+      source: biomarkerHistory.source,
+    }).from(biomarkerHistory).where(and(...conds)).orderBy(asc(biomarkerHistory.observedDate));
+    return rows;
   }
 
   async getLatestBiomarkerPanelsForClients(clientUserIds: string[]): Promise<Map<string, BiomarkerPanel>> {

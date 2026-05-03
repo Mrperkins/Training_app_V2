@@ -5,7 +5,8 @@ export type PathwayKey =
   | "rehab"
   | "wedding"
   | "intrapartum"
-  | "postpartum";
+  | "postpartum"
+  | "healthspan";
 
 export interface PathwayDefinition {
   key: PathwayKey;
@@ -115,6 +116,24 @@ export const PATHWAYS: Record<PathwayKey, PathwayDefinition> = {
     ],
     redFlags: ["bleeding", "incontinence", "doming", "pelvic pressure"],
   },
+  // Task #415 — Healthspan / longevity pathway. Biases programming toward
+  // Zone-2 cardio + weekly VO2 Max intervals + bone-loading resistance work,
+  // and tracks biomarker trajectories (VO2, ApoB, hs-CRP, BMD, RMR) over
+  // years rather than weeks. No hard contraindications (it's not a clinical
+  // pathway), but we keep loaded spinal flexion off the menu by default to
+  // protect older athletes' lumbar discs and BMD trajectory.
+  healthspan: {
+    key: "healthspan",
+    label: "Healthspan",
+    color: "#14B8A6",
+    tagline: "Train for the next 30 years.",
+    description: "Longevity-first programming with Zone-2 base, weekly VO2 max intervals, and bone-loading lifts. Tracks biomarker trajectories over years.",
+    idealFor: "Athletes optimizing for lifespan + healthspan — VO2 max, ApoB, hs-CRP, bone density.",
+    badge: "Specialized",
+    clinical: false,
+    contraindications: ["loaded spinal flexion"],
+    redFlags: ["chest pain", "fainting", "new shortness of breath"],
+  },
 };
 
 export const PATHWAY_KEYS: PathwayKey[] = [
@@ -125,6 +144,7 @@ export const PATHWAY_KEYS: PathwayKey[] = [
   "wedding",
   "intrapartum",
   "postpartum",
+  "healthspan",
 ];
 
 export const CLINICAL_PATHWAY_KEYS: PathwayKey[] = PATHWAY_KEYS.filter(

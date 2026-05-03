@@ -1,5 +1,5 @@
 import { sql, relations } from "drizzle-orm";
-import { pgTable, text, varchar, integer, real, serial, jsonb, boolean, timestamp, unique, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, integer, real, serial, jsonb, boolean, timestamp, unique, uniqueIndex, index } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -1337,6 +1337,15 @@ export const biomarkerPanels = pgTable("biomarker_panels", {
   vitaminDNgMl: real("vitamin_d_ng_ml"),
   hsCrpMgL: real("hs_crp_mg_l"),
   hemoglobinGDl: real("hemoglobin_g_dl"),
+  // Task #415 — Healthspan lipid panel. ApoB is the single best
+  // CVD-risk lipoprotein marker (Sniderman et al). LDL/HDL/triglycerides
+  // round out the standard panel; Lp(a) is genetically fixed but tracked
+  // once for stratification.
+  apoBMgDl: real("apo_b_mg_dl"),
+  ldlMgDl: real("ldl_mg_dl"),
+  hdlMgDl: real("hdl_mg_dl"),
+  triglyceridesMgDl: real("triglycerides_mg_dl"),
+  lpAMgDl: real("lp_a_mg_dl"),
   notes: text("notes"),
   createdAt: timestamp("created_at").defaultNow(),
 });
@@ -1346,6 +1355,63 @@ export const insertBiomarkerPanelSchema = createInsertSchema(biomarkerPanels).om
 });
 export type BiomarkerPanel = typeof biomarkerPanels.$inferSelect;
 export type InsertBiomarkerPanel = z.infer<typeof insertBiomarkerPanelSchema>;
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Task #415 — Healthspan biomarker history (longitudinal store)
+// ──────────────────────────────────────────────────────────────────────────────
+// One row per (user, key, observed-at). Decoupled from the source document so
+// VO2 max from a vo2max lab report, ApoB from a blood panel, and BMD from a
+// DEXA all stack into the same time-series for the Healthspan trajectory
+// charts. Unique on (user, key, observedDate) so re-confirming a lab report
+// updates the value rather than creating duplicates.
+export const HEALTHSPAN_BIOMARKER_KEYS = [
+  "vo2max",            // ml/kg/min
+  "apoB",              // mg/dL
+  "ldl",               // mg/dL
+  "hdl",               // mg/dL
+  "triglycerides",     // mg/dL
+  "lpA",               // mg/dL (Lipoprotein(a))
+  "hsCRP",             // mg/L
+  "bmd",               // g/cm² (DEXA average)
+  "rmr",               // kcal/day measured
+  "ferritin",          // ng/mL
+  "vitaminD",          // ng/mL
+  "freeTestosterone",  // ng/dL
+  "cortisol",          // µg/dL
+  "hemoglobin",        // g/dL
+] as const;
+export type HealthspanBiomarkerKey = typeof HEALTHSPAN_BIOMARKER_KEYS[number];
+
+export const biomarkerHistory = pgTable("biomarker_history", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  // One of HEALTHSPAN_BIOMARKER_KEYS — kept as text so we can extend the
+  // catalog without a schema migration. Validated at the API/storage edge.
+  key: text("key").notNull(),
+  value: real("value").notNull(),
+  unit: text("unit").notNull(),
+  // YYYY-MM-DD — date the sample was actually taken, not when it was logged.
+  observedDate: text("observed_date").notNull(),
+  // What document/source produced this row. "lab_report" | "biomarker_panel"
+  // | "manual" today; future wearable/EHR sources can add their own labels.
+  source: text("source").notNull(),
+  // FK back to lab_reports.id when source === "lab_report" so the
+  // trajectory tooltip can deep-link to the original PDF.
+  labReportId: integer("lab_report_id"),
+  // FK back to biomarker_panels.id when source === "biomarker_panel".
+  biomarkerPanelId: integer("biomarker_panel_id"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (t) => [
+  uniqueIndex("biomarker_history_user_key_date_idx").on(t.userId, t.key, t.observedDate),
+  index("biomarker_history_user_key_idx").on(t.userId, t.key),
+]);
+
+export const insertBiomarkerHistorySchema = createInsertSchema(biomarkerHistory).omit({
+  id: true, createdAt: true,
+});
+export type BiomarkerHistory = typeof biomarkerHistory.$inferSelect;
+export type InsertBiomarkerHistory = z.infer<typeof insertBiomarkerHistorySchema>;
 
 // ── Task #344 — Lab & Test report uploads ────────────────────────────────
 // Athletes (or coaches on their behalf) upload PDF/image reports of
