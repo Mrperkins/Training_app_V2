@@ -305,9 +305,18 @@ export function useTacticalAudio({ cues, active }: UseTacticalAudioArgs): {
   const cuesRef = useRef(cues);
   useEffect(() => { cuesRef.current = cues; }, [cues]);
 
+  // Keep the keepalive ref-counted by the user's master switch, not
+  // just by `active`. When tactical audio is off there's no reason to
+  // hold a silent looping audio element open.
+  const keepaliveActive = active && !!cues.prefs?.tacticalAudioEnabled;
+  useEffect(() => {
+    if (!keepaliveActive) return;
+    acquireAudioKeepalive();
+    return () => { releaseAudioKeepalive(); };
+  }, [keepaliveActive]);
+
   useEffect(() => {
     if (!active) return;
-    acquireAudioKeepalive();
     const sched = schedRef.current!;
     const off = subscribeTacticalEvents((event) => {
       const prefs: CueVoicePrefs | null = cuesRef.current.prefs;
@@ -375,7 +384,6 @@ export function useTacticalAudio({ cues, active }: UseTacticalAudioArgs): {
     return () => {
       off();
       sched.clear();
-      releaseAudioKeepalive();
     };
   }, [active]);
 

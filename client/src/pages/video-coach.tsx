@@ -1479,9 +1479,11 @@ export default function VideoCoach() {
         // enabled, so per-rep velocity flows even outside VBT-guided
         // mode. The expensive POST /api/workout/vbt/sample only fires
         // in the original VBT-guided branch below.
+        // Run the estimator whenever tactical audio is enabled — even
+        // when per-rep velocity callouts are off — so the post-set
+        // summary can still report average velocity.
         const tacticalVelocityActive =
-          trackingRef.current && cuesRef.current.prefs?.tacticalAudioEnabled
-          && cuesRef.current.prefs?.velocityCalloutsEnabled;
+          trackingRef.current && !!cuesRef.current.prefs?.tacticalAudioEnabled;
         if (estimator && (tacticalVelocityActive || (currentGuidedStep && currentGuidedStep.programExercise.progressionMode === "vbt"))) {
           const rep = estimator.ingest(
             mirroredLm as unknown as import("@/lib/pose-engine").Landmarks33,
