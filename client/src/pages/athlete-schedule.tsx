@@ -748,8 +748,30 @@ function RescheduleSheet({ prog, source, onClose }: { prog: TrainingProgram; sou
   const { toast } = useToast();
   const sourceInfo = getSessionForDate(prog, source);
   const sourceKey = sourceInfo?.sessionKey;
+  // Task #392 — Free-form date picker. Athletes can drag a session to any
+  // in-program date (vacation/travel) instead of being capped at ±2/±3.
+  // Default the picker to the source date so the input opens near the
+  // session being moved.
+  const [pickedDateKey, setPickedDateKey] = useState<string>(dateKeyOf(source));
+  const minDateKey = dateKeyOf(prog.programStart);
+  const maxDateKey = dateKeyOf(addDays(prog.programStart, prog.totalWeeks * 7 - 1));
 
   const offsets = [-2, -1, 1, 2, 3];
+
+  // Parse the YYYY-MM-DD value back into a local Date so the conflict
+  // preview + move() use the same calendar day the athlete picked
+  // (avoids the UTC drift you get from `new Date("2026-05-04")`).
+  const pickedDate = useMemo(() => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(pickedDateKey);
+    if (!m) return null;
+    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  }, [pickedDateKey]);
+  const pickedInfo = pickedDate ? getSessionForDate(prog, pickedDate) : null;
+  const pickedSk = pickedInfo?.sessionKey;
+  const pickedSession = pickedSk ? prog.sessionsByKey[pickedSk] : null;
+  const pickedIsRest = !pickedSk || pickedSk === REST_KEY;
+  const pickedIsSource = pickedDate && dateKeyOf(pickedDate) === dateKeyOf(source);
+  const pickedInWindow = pickedDate ? isWithinProgramWindow(prog, pickedDate) : false;
 
   const move = async (target: Date) => {
     if (!sourceKey || sourceKey === REST_KEY) {
@@ -791,9 +813,86 @@ function RescheduleSheet({ prog, source, onClose }: { prog: TrainingProgram; sou
           <div style={{ width: 36, height: 4, borderRadius: 2, background: "#2a2a2a", margin: "0 auto 12px" }} />
           <div style={{ fontFamily: V.disp, fontSize: 22, letterSpacing: 0.5 }}>RESCHEDULE SESSION</div>
           <div style={{ fontSize: 11, color: V.muted, marginTop: 4 }}>
-            Move {MONTH_NAMES[source.getMonth()]} {source.getDate()} to another day this week
+            Move {MONTH_NAMES[source.getMonth()]} {source.getDate()} to any in-program date
           </div>
         </div>
+
+        {/* Task #392 — Free-form date picker for moves beyond ±3 days. */}
+        <div style={{ marginBottom: 14 }}>
+          <div style={{
+            fontSize: 9, fontWeight: 700, color: V.muted,
+            textTransform: "uppercase", letterSpacing: 1.2, marginBottom: 6,
+          }}>Pick any date</div>
+          <div style={{
+            display: "flex", gap: 8, alignItems: "stretch",
+            background: "#1a1a1a", border: "1px solid #2a2a2a",
+            borderRadius: 13, padding: 8,
+          }}>
+            <input
+              type="date"
+              data-testid="input-reschedule-date"
+              value={pickedDateKey}
+              min={minDateKey}
+              max={maxDateKey}
+              onChange={(e) => setPickedDateKey(e.target.value)}
+              style={{
+                flex: 1, background: "#0f0f0f", color: V.white,
+                border: "1px solid #2a2a2a", borderRadius: 9,
+                padding: "8px 10px", fontFamily: V.sans, fontSize: 13,
+                colorScheme: "dark",
+              }}
+            />
+            <button
+              type="button"
+              data-testid="button-reschedule-pick"
+              disabled={
+                setOverride.isPending || !pickedDate ||
+                !pickedInWindow || !!pickedIsSource
+              }
+              onClick={() => pickedDate && move(pickedDate)}
+              style={{
+                padding: "0 14px", borderRadius: 9,
+                background:
+                  !pickedDate || !pickedInWindow || pickedIsSource
+                    ? "#2a2a2a"
+                    : V.volt,
+                color:
+                  !pickedDate || !pickedInWindow || pickedIsSource
+                    ? V.muted
+                    : V.bg,
+                border: "none",
+                cursor:
+                  setOverride.isPending || !pickedDate || !pickedInWindow || pickedIsSource
+                    ? "not-allowed"
+                    : "pointer",
+                fontFamily: V.disp, fontSize: 14, letterSpacing: 1,
+              }}
+            >MOVE</button>
+          </div>
+          {pickedDate && (
+            <div data-testid="status-reschedule-pick" style={{
+              fontSize: 11, marginTop: 6, paddingLeft: 2,
+              color: !pickedInWindow ? V.red
+                : pickedIsSource ? V.muted
+                : pickedIsRest ? V.green
+                : (pickedSession?.color || V.orange),
+              fontWeight: 700,
+            }}>
+              {!pickedInWindow
+                ? "Outside your program window"
+                : pickedIsSource
+                ? "That's the same day"
+                : pickedIsRest
+                ? "Free — no conflict"
+                : `Conflict: ${pickedSk} already scheduled`}
+            </div>
+          )}
+        </div>
+
+        <div style={{
+          fontSize: 9, fontWeight: 700, color: V.muted,
+          textTransform: "uppercase", letterSpacing: 1.2, marginBottom: 6,
+        }}>Quick offsets</div>
         {offsets.map(offset => {
           const target = addDays(source, offset);
           const info = getSessionForDate(prog, target);
