@@ -4229,42 +4229,11 @@ export async function registerRoutes(
       scheduleEvaluation(userId);
     } catch (err) { console.error("[state-machine] schedule on body-comp failed:", err); }
 
-    // Task #274 — Fat Loss dynamic-TDEE recalibration. Fires *after* the new
-    // body-comp row lands so the helper sees the latest weight. The helper
-    // is a no-op for non-Fat-Loss athletes and short-circuits when the
-    // every-2-weeks cadence hasn't elapsed, so this is safe to call on every
-    // body-composition POST. When it does fire, push a client notification
-    // so the athlete sees the toast/banner the next time the nutrition page
-    // mounts.
-    try {
-      const recal = await storage.recalibrateFatLossTargetIfDue(userId);
-      // Only emit a notification when the recalibration *actually* moved
-      // the calorie target. Rounding to whole-kcal targets means a tiny
-      // weight change can produce identical newCalories/previousCalories
-      // values; surfacing a "target adjusted from 2100 to 2100" toast in
-      // that case would be noise.
-      if (
-        recal.recalibrated &&
-        recal.newCalories &&
-        recal.previousCalories &&
-        recal.newCalories !== recal.previousCalories
-      ) {
-        await storage.createClientNotification({
-          userId,
-          type: "fat_loss_recalibration",
-          message: `Updated for your new weight — calorie target adjusted from ${recal.previousCalories} to ${recal.newCalories} kcal/day.`,
-          link: "/nutrition",
-          payload: {
-            previousCalories: recal.previousCalories,
-            newCalories: recal.newCalories,
-            previousWeightLb: recal.previousWeightLb ?? null,
-            newWeightLb: recal.newWeightLb ?? null,
-          },
-        });
-      }
-    } catch (err) {
-      console.error("[fat-loss] recalibration on body-comp POST failed:", err);
-    }
+    // Task #381 supersedes Task #274's silent auto-recalibration on
+    // body-comp POST. Nutrition target changes now flow through the
+    // proposal-review surface below so the athlete consents before
+    // their plan moves. Cron-driven recalibration paths are unchanged.
+
     // Task #381 — fan-out cross-domain proposed updates after a new
     // body-comp row lands so the athlete sees a single review surface
     // instead of having to chase each domain page.

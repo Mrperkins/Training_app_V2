@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ArrowLeft, Apple, Dumbbell, Heart, Pill, Loader2, CheckCircle2, XCircle } from "lucide-react";
+import { ArrowLeft, Apple, Dumbbell, Heart, Pill, Loader2, CheckCircle2, XCircle, History } from "lucide-react";
 import { C } from "@/lib/volt";
 import type { PlanProposal, ProposalChange, ProposalDomain } from "@shared/schema";
 
@@ -18,6 +18,24 @@ const DOMAIN_META: Record<ProposalDomain, { label: string; icon: any; tint: stri
   recovery:    { label: "Recovery",    icon: Heart,    tint: "#EC4899" },
 };
 
+const REFRESH_KEYS = [
+  "/api/proposals",
+  "/api/profile",
+  "/api/supplements",
+  "/api/dashboard",
+  "/api/recovery-routines",
+  "/api/recovery-status",
+  "/api/nutrition-logs",
+  "/api/biometrics/me",
+  "/api/check-in/today",
+];
+
+function refreshAll() {
+  for (const key of REFRESH_KEYS) {
+    queryClient.invalidateQueries({ queryKey: [key] });
+  }
+}
+
 function formatVal(v: number | string | null, unit?: string | null) {
   if (v == null || v === "") return "—";
   if (typeof v === "number") return `${v}${unit ? ` ${unit}` : ""}`;
@@ -25,11 +43,12 @@ function formatVal(v: number | string | null, unit?: string | null) {
 }
 
 function ChangeRow({
-  change, checked, onToggle,
+  change, checked, onToggle, readOnly,
 }: {
   change: ProposalChange;
   checked: boolean;
-  onToggle: (id: string, v: boolean) => void;
+  onToggle?: (id: string, v: boolean) => void;
+  readOnly?: boolean;
 }) {
   const meta = DOMAIN_META[change.domain];
   const Icon = meta.icon;
@@ -39,11 +58,13 @@ function ChangeRow({
       style={{ borderColor: "rgba(255,255,255,0.08)", background: "rgba(255,255,255,0.02)" }}
       data-testid={`row-change-${change.id}`}
     >
-      <Checkbox
-        checked={checked}
-        onCheckedChange={(v) => onToggle(change.id, v === true)}
-        data-testid={`checkbox-change-${change.id}`}
-      />
+      {!readOnly && (
+        <Checkbox
+          checked={checked}
+          onCheckedChange={(v) => onToggle?.(change.id, v === true)}
+          data-testid={`checkbox-change-${change.id}`}
+        />
+      )}
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 mb-1">
           <span
@@ -75,14 +96,18 @@ function ChangeRow({
   );
 }
 
-function ProposalCard({ proposal }: { proposal: PlanProposal }) {
+function ProposalCard({
+  proposal,
+  picks,
+  setPicks,
+}: {
+  proposal: PlanProposal;
+  picks: Record<string, boolean>;
+  setPicks: (next: Record<string, boolean>) => void;
+}) {
   const { toast } = useToast();
   const changes = (proposal.changes as ProposalChange[]) ?? [];
-  // Default: every change starts checked.
-  const [picks, setPicks] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(changes.map((c) => [c.id, true])),
-  );
-  const togglePick = (id: string, v: boolean) => setPicks((p) => ({ ...p, [id]: v }));
+  const togglePick = (id: string, v: boolean) => setPicks({ ...picks, [id]: v });
 
   const resolveMutation = useMutation({
     mutationFn: async (mode: "accept" | "reject") => {
@@ -104,19 +129,7 @@ function ProposalCard({ proposal }: { proposal: PlanProposal }) {
           ? "Your existing plan stays in place."
           : "Your nutrition, supplement, and recovery plans are updated.",
       });
-      for (const key of [
-        "/api/proposals",
-        "/api/profile",
-        "/api/supplements",
-        "/api/dashboard",
-        "/api/recovery-routines",
-        "/api/recovery-status",
-        "/api/nutrition-logs",
-        "/api/biometrics/me",
-        "/api/check-in/today",
-      ]) {
-        queryClient.invalidateQueries({ queryKey: [key] });
-      }
+      refreshAll();
     },
     onError: (err: any) => {
       toast({ title: "Could not save", description: err?.message || "Please try again", variant: "destructive" });
@@ -188,10 +201,104 @@ function ProposalCard({ proposal }: { proposal: PlanProposal }) {
   );
 }
 
+function HistoryCard({ proposal }: { proposal: PlanProposal }) {
+  const changes = (proposal.changes as ProposalChange[]) ?? [];
+  const ts = proposal.resolvedAt ? new Date(proposal.resolvedAt).toLocaleString() : "—";
+  const statusColor = proposal.status === "accepted" ? C.volt : "#777";
+  return (
+    <Card style={{ background: C.panel, borderColor: "rgba(255,255,255,0.06)" }} data-testid={`card-history-${proposal.id}`}>
+      <CardHeader className="pb-2">
+        <div className="flex items-center justify-between gap-2">
+          <CardTitle className="text-sm text-white">
+            {proposal.triggerLabel || "Plan updates"}{" "}
+            <span className="text-xs uppercase tracking-wide ml-1" style={{ color: statusColor }}>
+              {proposal.status}
+            </span>
+          </CardTitle>
+          <span className="text-xs text-zinc-500">{ts}</span>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {changes.map((c) => <ChangeRow key={c.id} change={c} checked={false} readOnly />)}
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function ProposedUpdatesPage() {
-  const { data, isLoading } = useQuery<PlanProposal[]>({
-    queryKey: ["/api/proposals"],
+  const { toast } = useToast();
+  const [showHistory, setShowHistory] = useState(false);
+
+  const pendingQ = useQuery<PlanProposal[]>({ queryKey: ["/api/proposals"] });
+  const historyQ = useQuery<PlanProposal[]>({
+    queryKey: ["/api/proposals", { status: "all" }],
+    queryFn: async () => {
+      const r = await fetch("/api/proposals?status=all", { credentials: "include" });
+      if (!r.ok) throw new Error("Failed to load history");
+      return r.json();
+    },
+    enabled: showHistory,
   });
+
+  // Page-level pick state, keyed by `${proposalId}:${changeId}`, so the
+  // batch buttons can act across every pending bundle in one transaction
+  // per bundle.
+  const pending = pendingQ.data ?? [];
+  const [picksByProposal, setPicksByProposal] = useState<Record<number, Record<string, boolean>>>({});
+  const getPicks = (p: PlanProposal): Record<string, boolean> => {
+    if (picksByProposal[p.id]) return picksByProposal[p.id];
+    const init = Object.fromEntries(((p.changes as ProposalChange[]) ?? []).map((c) => [c.id, true]));
+    return init;
+  };
+  const setPicks = (p: PlanProposal, next: Record<string, boolean>) =>
+    setPicksByProposal((prev) => ({ ...prev, [p.id]: next }));
+
+  const batchMutation = useMutation({
+    mutationFn: async (mode: "accept" | "reject") => {
+      // Resolve each pending bundle in series so a partial failure (e.g.
+      // a stale supplement target) reports cleanly. Each bundle still
+      // commits atomically server-side via the resolve transaction.
+      const results: { id: number; ok: boolean; err?: string }[] = [];
+      for (const p of pending) {
+        const changes = (p.changes as ProposalChange[]) ?? [];
+        const picks = getPicks(p);
+        const resolution = Object.fromEntries(
+          changes.map((c) => [
+            c.id,
+            mode === "reject" ? "rejected" as const :
+              (picks[c.id] ? "accepted" as const : "rejected" as const),
+          ]),
+        );
+        try {
+          await apiRequest("POST", `/api/proposals/${p.id}/resolve`, {
+            resolution, note: mode === "reject" ? "Declined by athlete (batch)" : null,
+          });
+          results.push({ id: p.id, ok: true });
+        } catch (err: any) {
+          results.push({ id: p.id, ok: false, err: err?.message || "failed" });
+        }
+      }
+      return results;
+    },
+    onSuccess: (results, mode) => {
+      const failed = results.filter((r) => !r.ok);
+      if (failed.length === 0) {
+        toast({
+          title: mode === "reject" ? "All proposals dismissed" : "All updates applied",
+          description: `${results.length} bundle${results.length === 1 ? "" : "s"} resolved.`,
+        });
+      } else {
+        toast({
+          title: `${results.length - failed.length} of ${results.length} resolved`,
+          description: `Failed: ${failed.map((f) => `#${f.id}`).join(", ")}`,
+          variant: "destructive",
+        });
+      }
+      refreshAll();
+    },
+  });
+
+  const isLoading = pendingQ.isLoading;
 
   return (
     <div className="min-h-screen" style={{ background: C.ink, color: "#fff" }}>
@@ -202,7 +309,7 @@ export default function ProposedUpdatesPage() {
               <ArrowLeft className="w-5 h-5" />
             </Button>
           </Link>
-          <div>
+          <div className="flex-1">
             <h1 className="text-2xl font-bold">Proposed updates</h1>
             <p className="text-sm text-zinc-400">
               Your coaching team recomputes nutrition, supplements, and recovery whenever your numbers change. Review before they go live.
@@ -214,21 +321,82 @@ export default function ProposedUpdatesPage() {
           <div className="flex items-center justify-center py-12 text-zinc-400" data-testid="status-loading">
             <Loader2 className="w-5 h-5 animate-spin mr-2" /> Loading…
           </div>
-        ) : !data || data.length === 0 ? (
+        ) : pending.length === 0 ? (
           <Card style={{ background: C.panel, borderColor: "rgba(255,255,255,0.08)" }} data-testid="status-empty">
             <CardContent className="py-10 text-center">
               <CheckCircle2 className="w-10 h-10 mx-auto mb-3" style={{ color: C.volt }} />
-              <h2 className="text-lg font-semibold mb-1">You're all caught up</h2>
-              <p className="text-sm text-zinc-400">
-                We'll surface new proposals here whenever a lab confirms, you log a new body composition, or your profile changes.
+              <p className="text-sm text-zinc-300">
+                No proposed updates — your plan is up to date.
               </p>
             </CardContent>
           </Card>
         ) : (
-          <div className="space-y-4" data-testid="list-proposals">
-            {data.map((p) => <ProposalCard key={p.id} proposal={p} />)}
-          </div>
+          <>
+            {pending.length > 1 && (
+              <div className="flex flex-wrap items-center gap-2 mb-4" data-testid="batch-actions">
+                <span className="text-xs uppercase tracking-wide text-zinc-500 mr-1">
+                  {pending.length} pending bundles
+                </span>
+                <Button
+                  size="sm"
+                  onClick={() => batchMutation.mutate("accept")}
+                  disabled={batchMutation.isPending}
+                  style={{ background: C.volt, color: "#000" }}
+                  className="font-semibold hover:opacity-90"
+                  data-testid="button-accept-all"
+                >
+                  <CheckCircle2 className="w-4 h-4 mr-2" /> Accept all selected
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => batchMutation.mutate("reject")}
+                  disabled={batchMutation.isPending}
+                  data-testid="button-reject-all"
+                >
+                  <XCircle className="w-4 h-4 mr-2" /> Dismiss all
+                </Button>
+              </div>
+            )}
+            <div className="space-y-4" data-testid="list-proposals">
+              {pending.map((p) => (
+                <ProposalCard
+                  key={p.id}
+                  proposal={p}
+                  picks={getPicks(p)}
+                  setPicks={(next) => setPicks(p, next)}
+                />
+              ))}
+            </div>
+          </>
         )}
+
+        <div className="mt-8 border-t pt-4" style={{ borderColor: "rgba(255,255,255,0.06)" }}>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setShowHistory((v) => !v)}
+            data-testid="button-toggle-history"
+          >
+            <History className="w-4 h-4 mr-2" />
+            {showHistory ? "Hide history" : "Show resolved history"}
+          </Button>
+          {showHistory && (
+            <div className="mt-3 space-y-3" data-testid="list-history">
+              {historyQ.isLoading ? (
+                <div className="text-zinc-500 text-sm flex items-center">
+                  <Loader2 className="w-4 h-4 animate-spin mr-2" /> Loading history…
+                </div>
+              ) : (historyQ.data ?? []).filter((p) => p.status !== "pending").length === 0 ? (
+                <p className="text-zinc-500 text-sm">No prior proposals yet.</p>
+              ) : (
+                (historyQ.data ?? [])
+                  .filter((p) => p.status !== "pending")
+                  .map((p) => <HistoryCard key={p.id} proposal={p} />)
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
