@@ -17312,6 +17312,67 @@ async function registerWearableAndBillingRoutes(
       }
     });
 
+    // Task #378 — streak + weekly compliance for the Recovery Hub hero.
+    // Aggregates the existing recovery_modality_completions rows: a "day"
+    // counts the moment the athlete completes any recovery modality on
+    // that calendar date. Returns the current consecutive-day streak,
+    // this week's completion %, and the last 28 days as a flat day list
+    // so the client can render a 4-week heatmap without further math.
+    app.get("/api/recovery/streak", isAuthenticated, async (req, res) => {
+      try {
+        const userId = getUserId(req);
+        const today = todayStr();
+        const yesterday = (() => {
+          const d = new Date();
+          d.setUTCDate(d.getUTCDate() - 1);
+          return d.toISOString().slice(0, 10);
+        })();
+
+        // Streak — walk distinct completion dates DESC, unbounded, so a
+        // streak longer than the heatmap window is reported correctly.
+        // Streak preservation: if today isn't done yet but yesterday is,
+        // start counting at yesterday so the streak doesn't drop until
+        // the day actually elapses without a completion.
+        const allDatesDesc = await storage.getRecoveryCompletionDatesDesc(userId);
+        const dateSet = new Set(allDatesDesc);
+        let currentStreak = 0;
+        let cursor: string | null =
+          dateSet.has(today) ? today
+          : dateSet.has(yesterday) ? yesterday
+          : null;
+        while (cursor && dateSet.has(cursor)) {
+          currentStreak++;
+          const c = new Date(cursor + "T00:00:00Z");
+          c.setUTCDate(c.getUTCDate() - 1);
+          cursor = c.toISOString().slice(0, 10);
+        }
+
+        // Heatmap — independent 28-day window (oldest → newest).
+        const heatmapDays: { date: string; done: boolean }[] = [];
+        for (let i = 27; i >= 0; i--) {
+          const d = new Date();
+          d.setUTCDate(d.getUTCDate() - i);
+          const ds = d.toISOString().slice(0, 10);
+          heatmapDays.push({ date: ds, done: dateSet.has(ds) });
+        }
+
+        // Weekly completion % — last 7 days (inclusive of today).
+        const last7 = heatmapDays.slice(-7);
+        const last7Done = last7.filter(d => d.done).length;
+        const weekCompletionPct = Math.round((last7Done / 7) * 100);
+
+        res.json({
+          currentStreak,
+          weekCompletionPct,
+          weekDoneCount: last7Done,
+          weekTotalDays: 7,
+          days: heatmapDays,
+        });
+      } catch (e: any) {
+        res.status(500).json({ message: e.message });
+      }
+    });
+
     app.get("/api/recovery/chat", isAuthenticated, async (req, res) => {
       try {
         const userId = getUserId(req);

@@ -200,6 +200,10 @@ export interface IStorage {
   upsertRecoveryToolInventory(data: InsertRecoveryToolInventory): Promise<RecoveryToolInventory>;
   getRecoveryCompletionsForDate(userId: string, date: string): Promise<RecoveryModalityCompletion[]>;
   getRecoveryCompletionsSince(userId: string, sinceDate: string): Promise<RecoveryModalityCompletion[]>;
+  // Task #378 — distinct YYYY-MM-DD completion dates for an athlete in
+  // descending order (most recent first). Used to compute the
+  // current-streak length without bounding the lookup window.
+  getRecoveryCompletionDatesDesc(userId: string): Promise<string[]>;
   upsertRecoveryCompletion(data: InsertRecoveryModalityCompletion): Promise<RecoveryModalityCompletion>;
   deleteRecoveryCompletion(userId: string, modalityId: string, completedDate: string): Promise<void>;
   getRecoveryChatMessages(userId: string, limit?: number): Promise<RecoveryChatMessage[]>;
@@ -1144,6 +1148,15 @@ export class DatabaseStorage implements IStorage {
         sql`${recoveryModalityCompletions.completedDate} >= ${sinceDate}`,
       ))
       .orderBy(desc(recoveryModalityCompletions.completedDate));
+  }
+
+  async getRecoveryCompletionDatesDesc(userId: string): Promise<string[]> {
+    const rows = await db
+      .selectDistinct({ d: recoveryModalityCompletions.completedDate })
+      .from(recoveryModalityCompletions)
+      .where(eq(recoveryModalityCompletions.userId, userId))
+      .orderBy(desc(recoveryModalityCompletions.completedDate));
+    return rows.map(r => r.d);
   }
 
   async upsertRecoveryCompletion(data: InsertRecoveryModalityCompletion): Promise<RecoveryModalityCompletion> {

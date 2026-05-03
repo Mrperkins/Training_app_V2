@@ -60,6 +60,14 @@ interface TodayPayload {
   recommendation: ReadinessRec;
 }
 
+interface StreakPayload {
+  currentStreak: number;
+  weekCompletionPct: number;
+  weekDoneCount: number;
+  weekTotalDays: number;
+  days: { date: string; done: boolean }[];
+}
+
 interface ChatMessage {
   id: number;
   role: "user" | "assistant";
@@ -393,6 +401,7 @@ export default function RecoveryHub() {
   const [libCat, setLibCat] = useState<ModalityCategory>("foam_rolling");
   const [editingTools, setEditingTools] = useState(false);
   const [chatInput, setChatInput] = useState("");
+  const [showHeatmap, setShowHeatmap] = useState(false);
   const chatEnd = useRef<HTMLDivElement | null>(null);
 
   const toolsQuery = useQuery<{ toolIds: string[] | null }>({
@@ -407,6 +416,12 @@ export default function RecoveryHub() {
   const chatQuery = useQuery<ChatMessage[]>({
     queryKey: ["/api/recovery/chat"],
     enabled: !!toolsQuery.data?.toolIds && tab === "coach",
+  });
+
+  // Task #378 — recovery streak + weekly compliance for the hero.
+  const streakQuery = useQuery<StreakPayload>({
+    queryKey: ["/api/recovery/streak"],
+    enabled: !!toolsQuery.data?.toolIds,
   });
 
   const saveToolsMutation = useMutation({
@@ -429,7 +444,10 @@ export default function RecoveryHub() {
       if (done) return apiRequest("DELETE", `/api/recovery/completions/${id}`);
       return apiRequest("POST", "/api/recovery/completions", { modalityId: id });
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/recovery/today"] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/recovery/today"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/recovery/streak"] });
+    },
   });
 
   const sendChatMutation = useMutation({
@@ -590,6 +608,91 @@ export default function RecoveryHub() {
               </div>
             ))}
           </div>
+
+          {/* Task #378 — Streak + weekly compliance card. Tap to reveal a
+              4-week heatmap so the athlete can see longer-term adherence
+              without leaving the hub. */}
+          {streakQuery.data && (
+            <button
+              type="button"
+              onClick={() => setShowHeatmap(v => !v)}
+              data-testid="button-toggle-streak-heatmap"
+              aria-expanded={showHeatmap}
+              style={{
+                width: "100%", marginTop: 10, padding: "12px 14px",
+                background: tint(C.void, 60), backdropFilter: "blur(8px)",
+                border: `1px solid ${C.seam}`, borderRadius: 14,
+                cursor: "pointer", textAlign: "left",
+                display: "flex", flexDirection: "column", gap: 10,
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+                {/* Streak */}
+                <div style={{ display: "flex", alignItems: "baseline", gap: 6 }} data-testid="text-recovery-streak">
+                  <Num size={26} color={C.volt}>{streakQuery.data.currentStreak}</Num>
+                  <div style={{ fontSize: 9, fontWeight: 700, color: C.t4, textTransform: "uppercase", letterSpacing: .8 }}>
+                    {streakQuery.data.currentStreak === 1 ? "day streak" : "days streak"}
+                  </div>
+                </div>
+                <div style={{ width: 1, alignSelf: "stretch", background: C.seam }} />
+                {/* Weekly compliance ring */}
+                <div style={{ display: "flex", alignItems: "center", gap: 10, flex: 1 }} data-testid="text-week-compliance">
+                  <Arc pct={streakQuery.data.weekCompletionPct / 100} size={40} stroke={4} color={C.emerald}>
+                    <div style={{ display: "flex", alignItems: "baseline", gap: 1 }}>
+                      <Num size={12} color={C.emerald}>{streakQuery.data.weekCompletionPct}</Num>
+                      <span style={{ fontSize: 8, color: C.emerald, fontWeight: 700 }}>%</span>
+                    </div>
+                  </Arc>
+                  <div style={{ display: "flex", flexDirection: "column" }}>
+                    <Label color={C.t4}>This week</Label>
+                    <div style={{ fontSize: 11, color: C.t2, marginTop: 2 }}>
+                      {streakQuery.data.weekDoneCount}/{streakQuery.data.weekTotalDays} days complete
+                    </div>
+                  </div>
+                </div>
+                <div style={{
+                  fontSize: 9, fontWeight: 700, color: C.t4,
+                  textTransform: "uppercase", letterSpacing: .8,
+                }}>{showHeatmap ? "Hide" : "View 4w"}</div>
+              </div>
+
+              {showHeatmap && (
+                <div data-testid="grid-recovery-heatmap" style={{ marginTop: 4 }}>
+                  <div style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(7, 1fr)",
+                    gap: 4,
+                  }}>
+                    {streakQuery.data.days.map((d) => {
+                      const dt = new Date(d.date + "T00:00:00Z");
+                      const label = dt.toUTCString().slice(5, 11).trim();
+                      return (
+                        <div
+                          key={d.date}
+                          title={`${label}: ${d.done ? "complete" : "missed"}`}
+                          data-testid={`cell-heatmap-${d.date}`}
+                          style={{
+                            aspectRatio: "1 / 1",
+                            borderRadius: 4,
+                            background: d.done ? C.emerald : tint(C.t4, 8),
+                            border: `1px solid ${d.done ? tint(C.emerald, 30) : C.seam}`,
+                            opacity: d.done ? 1 : 0.6,
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                  <div style={{
+                    marginTop: 8, fontSize: 10, color: C.t4,
+                    display: "flex", justifyContent: "space-between",
+                  }}>
+                    <span>4 weeks ago</span>
+                    <span>Today</span>
+                  </div>
+                </div>
+              )}
+            </button>
+          )}
 
           {ctx && ctx.readiness == null && (
             <div
