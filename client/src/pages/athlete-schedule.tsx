@@ -31,8 +31,26 @@ const TAB_LABELS: Record<TabId, string> = {
   calendar: "Calendar", program: "Program", upcoming: "Upcoming", sessions: "Sessions",
 };
 
+// Parse a YYYY-MM-DD query-string `date` param (set by the dashboard
+// mini-calendar deep links) into a local Date. Returns null when no
+// param is present or the value isn't a valid calendar date — the
+// Calendar tab then falls back to today.
+function readDateParam(): Date | null {
+  if (typeof window === "undefined") return null;
+  const sp = new URLSearchParams(window.location.search);
+  const raw = sp.get("date");
+  if (!raw) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+  if (!m) return null;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return isNaN(d.getTime()) ? null : d;
+}
+
 export default function AthleteSchedulePage() {
   const { data: prog, isLoading, hasProgram } = useTrainingProgram();
+  const initialDate = useMemo(readDateParam, []);
+  // If the page is opened with ?date=… we land directly on Calendar so
+  // the user sees the day they tapped on the dashboard.
   const [tab, setTab] = useState<TabId>("calendar");
 
   return (
@@ -50,7 +68,7 @@ export default function AthleteSchedulePage() {
           <>
             <Hero prog={prog} />
             <Tabs tab={tab} onChange={setTab} />
-            {tab === "calendar" && <CalendarTab prog={prog} />}
+            {tab === "calendar" && <CalendarTab prog={prog} initialDate={initialDate} />}
             {tab === "program" && <ProgramTab prog={prog} />}
             {tab === "upcoming" && <UpcomingTab prog={prog} />}
             {tab === "sessions" && (
@@ -203,10 +221,14 @@ function Tabs({ tab, onChange }: { tab: TabId; onChange: (t: TabId) => void }) {
 }
 
 // ── Calendar tab ────────────────────────────────────────────────────
-function CalendarTab({ prog }: { prog: TrainingProgram }) {
+function CalendarTab({ prog, initialDate }: { prog: TrainingProgram; initialDate: Date | null }) {
   const today = startOfDay(new Date());
-  const [viewDate, setViewDate] = useState<Date>(() => new Date(today.getFullYear(), today.getMonth(), 1));
-  const [selectedDay, setSelectedDay] = useState<Date | null>(today);
+  // The dashboard mini-calendar deep-links here with a ?date=… param.
+  // We honour it for both the visible month AND the selected day so the
+  // user lands exactly where they tapped.
+  const startDay = initialDate ? startOfDay(initialDate) : today;
+  const [viewDate, setViewDate] = useState<Date>(() => new Date(startDay.getFullYear(), startDay.getMonth(), 1));
+  const [selectedDay, setSelectedDay] = useState<Date | null>(startDay);
   const [rescheduling, setRescheduling] = useState<Date | null>(null);
   const { setOverride } = useRescheduleOverrides(prog.active.id);
   const { toast } = useToast();

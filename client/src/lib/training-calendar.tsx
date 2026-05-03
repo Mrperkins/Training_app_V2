@@ -123,6 +123,68 @@ const PHASE_DEFS: Array<{ name: string; color: string; desc: string }> = [
   { name: "Deload", color: V.green, desc: "50% volume · full recovery" },
 ];
 
+// Per-program phase metadata. Mirrors PHASE_INFO in pages/program-detail.tsx
+// so the calendar shows the program's actual phase layout (Hypertrophy /
+// Strength) instead of falling back to the generic 30/40/20/10 split. We
+// inline the table here (rather than importing the page) to keep the lib
+// import-graph clean. Keep both in sync if you change one.
+const PROGRAM_PHASES: Record<string, Array<{ name: string; description: string; weeks: [number, number] }>> = {
+  powerbuilding: [
+    { name: "Hypertrophy", description: "High volume training to build muscle size. Focus on controlled reps, moderate weight, and progressive overload through volume.", weeks: [1, 5] },
+    { name: "Strength", description: "Shift to heavier loads with lower reps. Build peak strength on the big compound lifts while maintaining muscle.", weeks: [6, 10] },
+  ],
+  fundamentals_fullbody: [
+    { name: "Hypertrophy Base", description: "Build a strong foundation with higher rep ranges. Learn movement patterns while developing muscle and work capacity.", weeks: [1, 4] },
+    { name: "Strength Base", description: "Progress to heavier loads as your technique improves. Develop raw strength while keeping the muscle you've built.", weeks: [5, 8] },
+  ],
+  fundamentals_upper_lower: [
+    { name: "Hypertrophy Base", description: "Alternate upper and lower days with moderate to high reps. Build muscle across your entire frame with balanced volume.", weeks: [1, 4] },
+    { name: "Strength Base", description: "Increase intensity while keeping the upper/lower structure. Push your compound lifts to new personal records.", weeks: [5, 8] },
+  ],
+  fundamentals_bodypart: [
+    { name: "Hypertrophy Base", description: "Dedicated days per muscle group with higher volume. Each session targets a specific area for maximum growth stimulus.", weeks: [1, 4] },
+    { name: "Strength Base", description: "Maintain the body part focus while shifting to heavier compound movements. Build strength in your weakest areas.", weeks: [5, 8] },
+  ],
+};
+
+// Resolve a phase color from its name. Recognised buckets (Accumulation /
+// Hypertrophy = blue, Intensification / Strength = volt, Peaking = orange,
+// Deload = green) keep the mockup's color story intact regardless of
+// whether phases come from PROGRAM_PHASES or the fallback split.
+function colorForPhaseName(name: string): string {
+  const n = name.toLowerCase();
+  if (/accum|hyper/.test(n)) return V.blue;
+  if (/intens|strength/.test(n)) return V.volt;
+  if (/peak/.test(n)) return V.orange;
+  if (/deload|recovery/.test(n)) return V.green;
+  return V.volt;
+}
+
+// Read real phase data from the program when available, otherwise fall
+// back to the canonical 30/40/20/10 split. We always clamp the
+// per-phase week ranges to [1..totalWeeks] so a stale PROGRAM_PHASES
+// entry (e.g. weeks [1..10] on a 6-week program) can never produce
+// out-of-bounds segments.
+export function derivePhasesForProgram(
+  programType: string | null | undefined,
+  totalWeeks: number,
+): Phase[] {
+  const real = programType ? PROGRAM_PHASES[programType] : undefined;
+  if (real && real.length > 0) {
+    const out: Phase[] = [];
+    for (const p of real) {
+      const lo = Math.max(1, p.weeks[0]);
+      const hi = Math.min(totalWeeks, p.weeks[1]);
+      if (hi < lo) continue;
+      const weeks: number[] = [];
+      for (let w = lo; w <= hi; w++) weeks.push(w);
+      out.push({ name: p.name, weeks, color: colorForPhaseName(p.name), desc: p.description });
+    }
+    if (out.length > 0) return out;
+  }
+  return derivePhases(totalWeeks);
+}
+
 export function derivePhases(totalWeeks: number): Phase[] {
   const total = Math.max(1, totalWeeks | 0);
   if (total === 1) {
@@ -300,7 +362,7 @@ export function useTrainingProgram(): {
     const elapsedDays = Math.max(0, daysBetween(today, programStart));
     const elapsedWeek = Math.floor(elapsedDays / 7) + 1;
     const currentWeek = Math.max(1, Math.min(totalWeeks, elapsedWeek));
-    const phases = derivePhases(totalWeeks);
+    const phases = derivePhasesForProgram(program.type, totalWeeks);
     const { byLabel } = assignSessionKeys(workouts);
     const sessionsByKey = buildSessions(workouts, byLabel);
     const built = buildWeekPatterns(workouts, totalWeeks, byLabel);

@@ -6,7 +6,7 @@
 // the shared training-calendar lib so the two surfaces are 100%
 // consistent.
 import { useMemo, useState } from "react";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import {
   V, Ico, REST_KEY,
   MONTH_NAMES, DOW_INITIALS, DOW_NAMES,
@@ -15,8 +15,15 @@ import {
   type TrainingProgram,
 } from "@/lib/training-calendar";
 
+// /schedule deep-link helper. The athlete-schedule page reads the
+// ?date=YYYY-MM-DD param to pre-select the matching day on the
+// Calendar tab, keeping the dashboard mini-calendar and the full
+// calendar in sync after a tap.
+const SCHEDULE_LINK = (d: Date) => `/schedule?date=${dateKeyOf(d)}`;
+
 export function TrainingCalendarCard() {
   const { data: prog, hasProgram } = useTrainingProgram();
+  const [, setLocation] = useLocation();
   const [expanded, setExpanded] = useState(false);
   const [viewDate, setViewDate] = useState<Date>(() => {
     const d = new Date();
@@ -52,26 +59,47 @@ export function TrainingCalendarCard() {
         overflow: "hidden",
       }}
     >
-      <button
-        type="button"
-        data-testid="button-toggle-training-calendar"
-        onClick={() => setExpanded(v => !v)}
-        aria-expanded={expanded}
-        style={{
-          width: "100%", display: "flex", alignItems: "center", gap: 8,
-          padding: "12px 14px", background: "transparent", border: "none",
-          cursor: "pointer", color: V.white, fontFamily: V.sans,
-        }}
-      >
-        <Ico d="M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2z" size={14} color={V.volt} />
-        <span style={{ flex: 1, textAlign: "left", fontSize: 11, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase", color: V.volt }}>
-          Training Calendar
-        </span>
-        <span style={{ fontSize: 10, color: V.muted, fontWeight: 700, letterSpacing: 0.8, textTransform: "uppercase" }}>
-          Wk {prog.currentWeek}/{prog.totalWeeks}
-        </span>
-        <Ico d={expanded ? "M18 15l-6-6-6 6" : "M6 9l6 6 6-6"} size={14} color={V.muted} />
-      </button>
+      {/* Header — tapping the title takes you to the full /schedule
+          page (the canonical interaction). The chevron on the right
+          stays as a separate inline expand/collapse so users can also
+          peek at the month grid here without leaving Home. */}
+      <div style={{
+        display: "flex", alignItems: "center", gap: 8,
+        padding: "12px 14px",
+      }}>
+        <button
+          type="button"
+          data-testid="button-open-training-calendar"
+          onClick={() => setLocation(SCHEDULE_LINK(today))}
+          style={{
+            flex: 1, display: "flex", alignItems: "center", gap: 8,
+            background: "transparent", border: "none", cursor: "pointer",
+            color: V.white, fontFamily: V.sans, padding: 0, textAlign: "left",
+          }}
+        >
+          <Ico d="M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2z" size={14} color={V.volt} />
+          <span style={{ flex: 1, fontSize: 11, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase", color: V.volt }}>
+            Training Calendar
+          </span>
+          <span style={{ fontSize: 10, color: V.muted, fontWeight: 700, letterSpacing: 0.8, textTransform: "uppercase" }}>
+            Wk {prog.currentWeek}/{prog.totalWeeks}
+          </span>
+        </button>
+        <button
+          type="button"
+          data-testid="button-toggle-training-calendar"
+          onClick={() => setExpanded(v => !v)}
+          aria-expanded={expanded}
+          aria-label={expanded ? "Collapse calendar" : "Expand calendar"}
+          style={{
+            width: 28, height: 28, borderRadius: 8,
+            background: "transparent", border: "1px solid #232323",
+            cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
+          }}
+        >
+          <Ico d={expanded ? "M18 15l-6-6-6 6" : "M6 9l6 6 6-6"} size={12} color={V.muted} />
+        </button>
+      </div>
 
       {/* Always-visible weekly strip */}
       <div style={{ padding: "0 14px 12px", display: "flex", gap: 6 }}>
@@ -85,7 +113,7 @@ export function TrainingCalendarCard() {
           return (
             <Link
               key={i}
-              href="/schedule"
+              href={SCHEDULE_LINK(d)}
               data-testid={`strip-day-${dateKeyOf(d)}`}
               style={{
                 flex: 1, display: "flex", flexDirection: "column",
@@ -120,6 +148,21 @@ export function TrainingCalendarCard() {
       {expanded && (
         <ExpandedMonth prog={prog} viewDate={viewDate} setViewDate={setViewDate} today={today} />
       )}
+
+      {/* Always-visible CTA into the full calendar so the affordance
+          is obvious even when the user hasn't tapped a day cell. */}
+      <Link
+        href={SCHEDULE_LINK(today)}
+        data-testid="link-view-full-calendar"
+        style={{
+          display: "block", textAlign: "center", padding: "10px 14px",
+          borderTop: `1px solid ${V.border}`,
+          fontSize: 10, fontWeight: 800, letterSpacing: 1.4,
+          color: V.volt, textTransform: "uppercase", textDecoration: "none",
+        }}
+      >
+        View Full Calendar →
+      </Link>
     </div>
   );
 }
@@ -174,7 +217,7 @@ function ExpandedMonth({
           return (
             <Link
               key={i}
-              href="/schedule"
+              href={SCHEDULE_LINK(cellDate)}
               data-testid={`card-day-${dateKeyOf(cellDate)}`}
               style={{
                 minHeight: 36, borderRadius: 8,
