@@ -97,22 +97,11 @@ import { CoachSlideMenu } from "@/components/coach-slide-menu";
 import { VoltClientHeader, VoltSlideMenu, AFFILIATE_NAV_GROUPS } from "@/components/volt-client-shell";
 import { C, Ic, Dots, tint } from "@/lib/volt";
 
-// Task #415 — Healthspan home routing. Athletes on the longevity
-// pathway land on the trajectory dashboard (KPIs they actually
-// care about) rather than the generic athlete dashboard. Falls back
-// to Dashboard while profile is loading or for any other pathway.
+// Home routing. All pathways land on the standard athlete Dashboard;
+// the Healthspan page is still reachable at /healthspan. (Previously the
+// "healthspan" pathway forced the Healthspan dashboard onto the home
+// screen — reverted per user request.)
 function HomeRouter() {
-  const { data: profile, isLoading } = useQuery<{ pathway?: string | null } | null>({
-    queryKey: ["/api/profile"],
-  });
-  if (isLoading) {
-    return (
-      <div style={{ padding: 40, display: "flex", alignItems: "center", justifyContent: "center" }} data-testid="status-home-loading">
-        <Loader2 className="animate-spin" size={20} />
-      </div>
-    );
-  }
-  if (profile?.pathway === "healthspan") return <Healthspan />;
   return <Dashboard />;
 }
 
