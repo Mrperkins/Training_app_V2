@@ -23,6 +23,7 @@ import type {
 } from "@shared/schema";
 import { C, tint } from "@/lib/volt";
 import SupplementsPage from "@/pages/supplements";
+import { useIsMobile } from "@/hooks/use-mobile";
 
 interface NutritionLog {
   id: number;
@@ -2749,6 +2750,14 @@ export default function NutritionPage() {
       : "today";
   })();
   const [tab, setTab] = useState<NutritionTab>(initialTab);
+  const isMobile = useIsMobile();
+  const tabBtnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  useEffect(() => {
+    const el = tabBtnRefs.current[tab];
+    if (el && typeof el.scrollIntoView === "function") {
+      el.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+    }
+  }, [tab]);
   // Keep tab in sync if the URL `?tab=` changes while the page stays mounted
   // (e.g. dashboard card → /nutrition?tab=supplements while already on
   // /nutrition). Listen for popstate + a custom location event from wouter.
@@ -3127,15 +3136,22 @@ export default function NutritionPage() {
       {/* Tab bar — VOLT premium sticky, full-bleed */}
       <div
         data-testid="nav-nutrition-tabs"
+        className="nutrition-tabs-strip"
         style={{
           position: "sticky", top: 56, zIndex: 40,
           display: "flex",
+          overflowX: isMobile ? "auto" : "hidden",
+          overflowY: "hidden",
+          WebkitOverflowScrolling: "touch",
+          scrollbarWidth: "none",
+          msOverflowStyle: "none",
           background: tint(C.ink, 94),
           backdropFilter: "blur(18px) saturate(180%)",
           WebkitBackdropFilter: "blur(18px) saturate(180%)",
           borderBottom: `1px solid ${C.seam}`,
         }}
       >
+        <style>{`.nutrition-tabs-strip::-webkit-scrollbar{display:none}`}</style>
         {[
           { id: "today" as const, label: "Dashboard" },
           { id: "chat"  as const, label: "Dietitian" },
@@ -3147,12 +3163,15 @@ export default function NutritionPage() {
           return (
             <button
               key={t.id}
+              ref={(el) => { tabBtnRefs.current[t.id] = el; }}
               onClick={() => setTab(t.id)}
               data-testid={`tab-${t.id}`}
               style={{
-                flex: 1,
-                padding: "12px 4px 10px",
-                fontSize: 11, fontWeight: 700,
+                flex: isMobile ? "0 0 auto" : 1,
+                whiteSpace: "nowrap",
+                padding: isMobile ? "12px 18px 10px" : "12px 4px 10px",
+                fontSize: isMobile ? 12 : 11,
+                fontWeight: 700,
                 letterSpacing: 1.1, textTransform: "uppercase",
                 background: isActive ? tint(C.volt, 5) : "transparent",
                 color: isActive ? C.volt : C.t4,
