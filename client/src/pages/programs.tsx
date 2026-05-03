@@ -1,6 +1,7 @@
-import { useState, useMemo, type CSSProperties, type ReactNode } from "react";
+import { useState, useMemo, useEffect, type CSSProperties, type ReactNode } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation, Link } from "wouter";
+import ExercisesPage from "@/pages/exercises";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { C, Ic, tint } from "@/lib/volt";
@@ -532,7 +533,96 @@ function SideTile({
 }
 
 // ─── Page ──────────────────────────────────────────────────────────────
+type LibraryTab = "programs" | "exercises";
+
+function readTabFromUrl(): LibraryTab {
+  if (typeof window === "undefined") return "programs";
+  const q = new URLSearchParams(window.location.search).get("tab");
+  return q === "exercises" ? "exercises" : "programs";
+}
+
 export default function Programs() {
+  const [, setLocation] = useLocation();
+  const [tab, setTab] = useState<LibraryTab>(() => readTabFromUrl());
+
+  // Keep tab synced with the URL when navigation happens elsewhere
+  // (e.g. /exercises redirects to /programs?tab=exercises while this
+  // page is already mounted).
+  useEffect(() => {
+    const sync = () => setTab(readTabFromUrl());
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, []);
+
+  const onSelectTab = (next: LibraryTab) => {
+    setTab(next);
+    const url = next === "exercises" ? "/programs?tab=exercises" : "/programs";
+    setLocation(url);
+  };
+
+  const TabBar = (
+    <div
+      data-testid="nav-library-tabs"
+      style={{
+        position: "sticky", top: 0, zIndex: 45,
+        display: "flex",
+        background: tint(D.bg, 94),
+        backdropFilter: "blur(18px) saturate(180%)",
+        WebkitBackdropFilter: "blur(18px) saturate(180%)",
+        borderBottom: `1px solid ${D.border}`,
+        maxWidth: 512,
+        margin: "0 auto",
+      }}
+    >
+      {[
+        { id: "programs" as const, label: "Programs" },
+        { id: "exercises" as const, label: "Exercises" },
+      ].map(t => {
+        const isActive = tab === t.id;
+        return (
+          <button
+            key={t.id}
+            onClick={() => onSelectTab(t.id)}
+            data-testid={`tab-${t.id}`}
+            style={{
+              flex: 1,
+              padding: "12px 4px 10px",
+              fontSize: 11, fontWeight: 700,
+              letterSpacing: 1.1, textTransform: "uppercase",
+              background: isActive ? tint(D.volt, 5) : "transparent",
+              color: isActive ? D.volt : D.muted,
+              border: "none",
+              borderBottom: `2px solid ${isActive ? D.volt : "transparent"}`,
+              cursor: "pointer",
+              transition: "color 120ms, background 120ms",
+              fontFamily: D.sans,
+            }}
+          >
+            {t.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  if (tab === "exercises") {
+    return (
+      <div style={{ background: D.bg, minHeight: "100vh" }} data-testid="page-library-exercises">
+        {TabBar}
+        <ExercisesPage />
+      </div>
+    );
+  }
+
+  return (
+    <>
+      {TabBar}
+      <ProgramsTabContent />
+    </>
+  );
+}
+
+function ProgramsTabContent() {
   const [, setLocation] = useLocation();
 
   const { data: programs, isLoading } = useQuery<Program[]>({
