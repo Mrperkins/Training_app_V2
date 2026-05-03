@@ -182,9 +182,9 @@ function stripHtml(html: string): string {
 }
 
 export function pickEnglish(info: ExerciseInfo): ExerciseInfoEn | null {
-  const t =
-    info.translations.find((x) => x.language === ENGLISH_LANGUAGE_ID) ??
-    info.translations[0];
+  // English-only by design — return null when wger has no English
+  // translation so non-English text never leaks into the local catalog.
+  const t = info.translations.find((x) => x.language === ENGLISH_LANGUAGE_ID);
   if (!t || !t.name) return null;
   const mainImg =
     info.images.find((i) => i.is_main)?.image ?? info.images[0]?.image ?? null;
