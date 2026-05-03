@@ -297,6 +297,67 @@ function Skeleton({
   );
 }
 
+// Task #398 — Compact "last night" sleep widget for the home dashboard.
+// Renders only when there's a sleep_log to show. Tapping it opens the
+// full Sleep Optimization Hub at /sleep.
+function SleepLastNightWidget() {
+  const q = useQuery<{ latest: { date: string; score: number | null; durationHours: number | null; hrvMs: number | null; source: string } | null }>({
+    queryKey: ["/api/sleep/summary"],
+    refetchOnWindowFocus: false,
+  });
+  const latest = q.data?.latest;
+  if (!latest || (latest.score == null && latest.durationHours == null)) return null;
+  const score = latest.score ?? 0;
+  const color = score >= 80 ? "#10b981" : score >= 60 ? "#a3e635" : score >= 40 ? "#f59e0b" : "#ef4444";
+  return (
+    <Link
+      href="/sleep"
+      data-testid="widget-sleep-last-night"
+      style={{
+        display: "flex", alignItems: "center", gap: 12,
+        margin: "12px 16px 0", padding: "12px 14px",
+        background: "linear-gradient(135deg, #0a1426 0%, #050a14 100%)",
+        border: "1px solid rgba(56,139,253,.25)",
+        borderLeft: "3px solid #388bfd",
+        textDecoration: "none", color: V.white,
+      }}
+    >
+      <div style={{
+        width: 42, height: 42, borderRadius: 21,
+        background: "rgba(56,139,253,.12)",
+        border: `2px solid ${color}`,
+        display: "flex", alignItems: "center", justifyContent: "center",
+        flexShrink: 0,
+      }}>
+        <span data-testid="text-widget-sleep-score" style={{
+          fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+          fontSize: 16, color, lineHeight: 1,
+        }}>{latest.score ?? "—"}</span>
+      </div>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{
+          fontSize: 9, fontWeight: 800, letterSpacing: 1.5,
+          textTransform: "uppercase", color: "#388bfd",
+        }}>Last night</div>
+        <div data-testid="text-widget-sleep-duration" style={{
+          fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+          fontSize: 18, marginTop: 2, color: V.white,
+        }}>
+          {latest.durationHours != null ? `${latest.durationHours.toFixed(1)}h sleep` : "Sleep logged"}
+          {latest.hrvMs != null && (
+            <span style={{ fontSize: 12, color: V.muted, fontWeight: 500, marginLeft: 8 }}>
+              · {Math.round(latest.hrvMs)} ms HRV
+            </span>
+          )}
+        </div>
+      </div>
+      <div style={{
+        fontSize: 10, fontWeight: 800, letterSpacing: 1, color: "#388bfd",
+      }}>OPEN ›</div>
+    </Link>
+  );
+}
+
 export default function Dashboard() {
   const { user } = useAuth() as { user: PublicUser | null | undefined };
   const { timeFormat } = useUnits();
@@ -756,6 +817,10 @@ export default function Dashboard() {
         data-testid="page-home"
       >
         <TopInsightCard />
+        {/* Task #398 — Last-night sleep widget. Compact entry to /sleep,
+            hidden when there's no log to show so it doesn't add empty
+            chrome to first-run dashboards. */}
+        <SleepLastNightWidget />
         <ProposedUpdatesBanner />
         {showMedicalBanner && (
           <Link

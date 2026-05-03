@@ -1711,6 +1711,31 @@ export async function registerRoutes(
     await db.execute(sql`
       ALTER TABLE meal_plans ADD COLUMN IF NOT EXISTS week_start text
     `);
+    // Task #398 — Sleep Optimization Hub. Per-night canonical sleep row,
+    // wearable or manual. Idempotent boot migration mirrors the pattern in
+    // task #397 above; the (user_id, date) unique constraint guarantees
+    // wearable rows overwrite manual rows for the same night.
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS sleep_logs (
+        id serial PRIMARY KEY,
+        user_id text NOT NULL,
+        date text NOT NULL,
+        source text NOT NULL,
+        duration_hours real,
+        bedtime text,
+        waketime text,
+        quality_rating integer,
+        hrv_ms real,
+        stages jsonb,
+        hygiene jsonb,
+        hygiene_score integer,
+        score integer,
+        notes text,
+        created_at timestamp DEFAULT now(),
+        updated_at timestamp DEFAULT now(),
+        CONSTRAINT sleep_logs_user_date UNIQUE (user_id, date)
+      )
+    `);
     await db.execute(sql`
       CREATE TABLE IF NOT EXISTS shopping_lists (
         id serial PRIMARY KEY,
@@ -17932,6 +17957,157 @@ async function registerWearableAndBillingRoutes(
       // metric they do.
       const filtered = await applyMetricPreferences(req.params.clientId, rows);
       res.json(filtered);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // ────────────────────────────────────────────────────────────────────────
+  // Task #398 — Sleep Optimization Hub
+  // ────────────────────────────────────────────────────────────────────────
+  // Returns the canonical "/sleep" payload: last night, 7/30/90-day trend,
+  // tonight's plan, and the sleep→readiness delta. Self-syncs from biometrics
+  // for any wearable rows that haven't yet produced a sleep_logs row, so a
+  // freshly-connected wearable shows last night without waiting for the
+  // next poll.
+  app.get("/api/sleep/summary", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const { syncSleepFromBiometrics, getSleepTrend, getSleepReadinessDelta, get7dHrvBaseline } = await import("./sleep-service");
+      // Heal: ensure we have sleep_logs rows for any biometrics nights in the
+      // last 7 days that have sleepHours but no derived sleep_log yet.
+      const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      const recentBio = await storage.getBiometricsForUser(userId, since);
+      const dates = Array.from(new Set(recentBio.filter(b => b.sleepHours).map(b => b.recordedDate)));
+      for (const d of dates) {
+        const existing = await storage.getSleepLog(userId, d);
+        if (!existing || existing.source === "wearable") {
+          // Re-sync wearable rows so score reflects the latest baseline.
+          // Log failures so DB/service errors stay visible — the response
+          // itself can still succeed with the rows that did materialize.
+          try { await syncSleepFromBiometrics(userId, d); }
+          catch (syncErr) {
+            console.error(`[sleep/summary] heal sync failed ${userId}/${d}:`, (syncErr as Error).message);
+          }
+        }
+      }
+      const [trend, latest, delta, hrvBaseline] = await Promise.all([
+        getSleepTrend(userId, 90),
+        storage.getLatestSleepLog(userId),
+        getSleepReadinessDelta(userId),
+        get7dHrvBaseline(userId, new Date()),
+      ]);
+      const wearables = await storage.listWearableConnections(userId);
+      const hasWearableSleep = wearables.some(w => w.status === "connected");
+      res.json({
+        latest: latest ?? null,
+        trend,
+        delta,
+        hrvBaseline,
+        hasWearableSleep,
+      });
+    } catch (e: any) {
+      console.error("[sleep/summary]", e);
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Tonight's plan: bedtime window + cutoffs + supplement timing + pathway notes.
+  app.get("/api/sleep/tonight", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const { buildTonightsPlan } = await import("./sleep-service");
+      const plan = await buildTonightsPlan(userId);
+      res.json(plan);
+    } catch (e: any) {
+      console.error("[sleep/tonight]", e);
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Hygiene checklist catalog (server-driven so weights stay in one place).
+  app.get("/api/sleep/hygiene-items", isAuthenticated, async (_req, res) => {
+    try {
+      const { HYGIENE_ITEMS } = await import("./sleep-service");
+      res.json(HYGIENE_ITEMS);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Manual log creation/update — bedtime, waketime, quality rating, hygiene.
+  // Recomputes hygieneScore + composite score on every write so trends update
+  // immediately. (date, userId) is unique → idempotent upsert.
+  app.post("/api/sleep/manual", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const { computeHygieneScore, computeSleepScore, get7dHrvBaseline } = await import("./sleep-service");
+      const body = req.body as {
+        date?: string;
+        bedtime?: string | null;
+        waketime?: string | null;
+        durationHours?: number | null;
+        qualityRating?: number | null;
+        hygiene?: Record<string, boolean> | null;
+        notes?: string | null;
+      };
+      const date = (body.date || new Date().toISOString().slice(0, 10)).slice(0, 10);
+      // Compute duration from bedtime/waketime when not explicitly provided.
+      let durationHours = body.durationHours ?? null;
+      if (durationHours == null && body.bedtime && body.waketime) {
+        const [bh, bm] = body.bedtime.split(":").map(Number);
+        const [wh, wm] = body.waketime.split(":").map(Number);
+        if (![bh, bm, wh, wm].some(isNaN)) {
+          let mins = (wh * 60 + wm) - (bh * 60 + bm);
+          if (mins <= 0) mins += 24 * 60; // crossed midnight
+          durationHours = Math.round((mins / 60) * 10) / 10;
+        }
+      }
+      const hygiene = body.hygiene ?? null;
+      const hygieneScore = hygiene ? computeHygieneScore(hygiene) : null;
+      const baseline = await get7dHrvBaseline(userId, new Date(date));
+      // Pull the morning's HRV from biometrics if available so the score has
+      // a third signal even on manual logs.
+      const dayBio = await storage.getBiometricsForUser(userId, date);
+      const hrvMs = dayBio.find(b => b.recordedDate === date)?.hrvMs ?? null;
+      const score = computeSleepScore({
+        durationHours,
+        hrvMs,
+        hrvBaseline: baseline,
+        hygieneScore,
+        qualityRating: body.qualityRating ?? null,
+      });
+      const existing = await storage.getSleepLog(userId, date);
+      // Don't downgrade a wearable-sourced row to manual; only allow manual
+      // edits to layer hygiene/quality on top.
+      const source = existing?.source === "wearable" ? "wearable" : "manual";
+      const saved = await storage.upsertSleepLog({
+        userId,
+        date,
+        source,
+        durationHours: durationHours ?? existing?.durationHours ?? null,
+        bedtime: body.bedtime ?? existing?.bedtime ?? null,
+        waketime: body.waketime ?? existing?.waketime ?? null,
+        qualityRating: body.qualityRating ?? existing?.qualityRating ?? null,
+        hrvMs: hrvMs ?? existing?.hrvMs ?? null,
+        stages: existing?.stages ?? null,
+        hygiene,
+        hygieneScore,
+        score,
+        notes: body.notes ?? existing?.notes ?? null,
+      });
+      res.json(saved);
+    } catch (e: any) {
+      console.error("[sleep/manual]", e);
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.delete("/api/sleep/manual/:date", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      await storage.deleteSleepLog(userId, req.params.date);
+      res.json({ ok: true });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }

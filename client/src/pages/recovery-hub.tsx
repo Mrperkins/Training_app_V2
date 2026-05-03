@@ -962,6 +962,37 @@ export default function RecoveryHub() {
               reports so it never adds noise to a healthy day. */}
           <PainLogSection />
 
+          {/* Task #398 — Entry tile to the Sleep Optimization Hub. Mirrors
+              the pain-report tile pattern above so it slots cleanly into
+              the Recovery Hub's CTA stack. */}
+          <button
+            type="button"
+            data-testid="button-open-sleep-hub"
+            onClick={() => navigate("/sleep")}
+            style={{
+              width: "100%", padding: "12px 14px", marginBottom: 14,
+              background: tint(C.sapphire, 6),
+              border: `1px solid ${tint(C.sapphire, 22)}`,
+              borderLeft: `3px solid ${C.sapphire}`,
+              borderRadius: 12, cursor: "pointer", textAlign: "left",
+              display: "flex", alignItems: "center", gap: 12,
+            }}
+          >
+            <Heart size={18} color={C.sapphire} />
+            <div style={{ flex: 1 }}>
+              <div style={{
+                fontSize: 11, fontWeight: 700, color: C.sapphire,
+                letterSpacing: 1.2, textTransform: "uppercase",
+              }}>Sleep Optimization Hub</div>
+              <div style={{ fontSize: 12, color: C.t2, marginTop: 2 }}>
+                Last night, tonight's plan, hygiene checklist.
+              </div>
+            </div>
+            <div style={{ fontSize: 11, fontWeight: 700, color: C.sapphire, letterSpacing: 0.8, textTransform: "uppercase" }}>
+              Open
+            </div>
+          </button>
+
           {/* Task #377 — Saved routines, surfaced above Today's auto-generated
               plan. One-tap to expand and run; trash icon removes the saved
               bundle. Each modality renders as a normal ExerciseCard so the

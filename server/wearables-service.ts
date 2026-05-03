@@ -286,6 +286,7 @@ export async function syncConnectionData(userId: string, provider: WearableProvi
     byDate.set(s.recordedDate, mergeSample(prev, s));
   }
 
+  const sleepDates: string[] = [];
   for (const [date, s] of Array.from(byDate.entries())) {
     await storage.upsertBiometric({
       userId,
@@ -297,7 +298,11 @@ export async function syncConnectionData(userId: string, provider: WearableProvi
       recoveryScore: s.recoveryScore ?? null,
       raw: (s.raw as Record<string, unknown>) ?? null,
     });
+    if (s.sleepHours != null) sleepDates.push(date);
   }
+  // Task #398 — refresh derived sleep_logs rows for any dates that came back
+  // with sleep data so the Sleep Hub reflects last night without delay.
+  await syncSleepLogsForDates(userId, sleepDates);
 
   const now = new Date();
   await storage.upsertWearableConnection({
@@ -505,6 +510,23 @@ async function fetchGarminWindow(token: string, since: Date): Promise<Array<Part
     sleepHours: r.sleepingTimeInSeconds ? r.sleepingTimeInSeconds / 3600 : null,
     raw: r as Record<string, unknown>,
   }));
+}
+
+// Task #398 — After biometrics land for the user, refresh sleep_logs rows
+// for any dates whose biometrics carry sleep data so the Sleep Hub shows
+// last-night metrics without waiting for an external trigger. Failures
+// here are non-fatal — the wearables sync itself succeeded.
+async function syncSleepLogsForDates(userId: string, dates: string[]): Promise<void> {
+  if (dates.length === 0) return;
+  try {
+    const { syncSleepFromBiometrics } = await import("./sleep-service");
+    for (const d of dates) {
+      try { await syncSleepFromBiometrics(userId, d); }
+      catch (e) { log(`wearables: sleep_logs sync failed ${userId}/${d}: ${(e as Error).message}`, "wearables"); }
+    }
+  } catch (e) {
+    log(`wearables: sleep-service import failed: ${(e as Error).message}`, "wearables");
+  }
 }
 
 async function writeDemoBiometric(userId: string, source: WearableProvider): Promise<void> {

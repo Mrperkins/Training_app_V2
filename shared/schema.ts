@@ -2294,6 +2294,49 @@ export const insertBiometricSchema = createInsertSchema(biometrics).omit({ id: t
 export type Biometric = typeof biometrics.$inferSelect;
 export type InsertBiometric = z.infer<typeof insertBiometricSchema>;
 
+// ── Task #398 — Sleep Optimization Hub ────────────────────────────────────────
+// Per-night sleep record. Wearable-sourced rows are written by the wearables
+// sync (durationHours derived from biometrics.sleepHours, stages from raw
+// payload when available); manual rows are written by the athlete from the
+// /sleep page when no wearable is connected. The (userId, date) unique
+// constraint guarantees one canonical row per night regardless of source —
+// wearable rows overwrite manual rows when they arrive.
+export type SleepStages = {
+  deepMin?: number;
+  remMin?: number;
+  lightMin?: number;
+  awakeMin?: number;
+};
+
+export type SleepHygieneChecklist = Record<string, boolean>;
+
+export const sleepLogs = pgTable("sleep_logs", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  date: text("date").notNull(),                    // YYYY-MM-DD (night-of date)
+  source: text("source").notNull(),                // wearable | manual
+  durationHours: real("duration_hours"),
+  bedtime: text("bedtime"),                        // HH:MM (athlete-local)
+  waketime: text("waketime"),                      // HH:MM (athlete-local)
+  qualityRating: integer("quality_rating"),        // 1-5 (manual only)
+  hrvMs: real("hrv_ms"),                           // morning HRV when available
+  stages: jsonb("stages").$type<SleepStages>(),
+  hygiene: jsonb("hygiene").$type<SleepHygieneChecklist>(),
+  hygieneScore: integer("hygiene_score"),          // 0-100, derived from hygiene
+  score: integer("score"),                         // 0-100 composite sleep score
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+}, (t) => [
+  unique("sleep_logs_user_date").on(t.userId, t.date),
+]);
+
+export const insertSleepLogSchema = createInsertSchema(sleepLogs).omit({
+  id: true, createdAt: true, updatedAt: true,
+});
+export type SleepLog = typeof sleepLogs.$inferSelect;
+export type InsertSleepLog = z.infer<typeof insertSleepLogSchema>;
+
 // ── Trainer billing dunning history (D0/D3/D7 reminders) ──────────────────────
 export const billingDunningEvents = pgTable("billing_dunning_events", {
   id: serial("id").primaryKey(),

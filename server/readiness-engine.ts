@@ -44,6 +44,19 @@ export async function computeReadinessForUser(userId: string, today: Date = new 
     seen.add(row.recordedDate);
     hrvSamples.push({ date: row.recordedDate, hrvMs: row.hrvMs });
   }
+  // Task #398 — Sleep Optimization Hub. Manual + wearable sleep_logs carry
+  // their own HRV reading (pulled from the same morning's biometrics when
+  // wearable, or self-reported manually). Use them as a fallback for any
+  // date the biometrics table didn't cover so the Sleep Hub's sleep score
+  // can directly improve the readiness verdict for athletes without a
+  // recovery-grade wearable.
+  const sleepLogs = await storage.getSleepLogsSince(userId, hrvSince);
+  for (const log of sleepLogs) {
+    if (!log.hrvMs || !log.date) continue;
+    if (seen.has(log.date)) continue;
+    seen.add(log.date);
+    hrvSamples.push({ date: log.date, hrvMs: log.hrvMs });
+  }
 
   // Trailing 35 days of completed workout logs → daily sum(sets * reps).
   const workloadSince = today.getTime() - 35 * DAY_MS;

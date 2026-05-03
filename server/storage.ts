@@ -90,6 +90,7 @@ import {
   wearableConnections, biometrics, billingDunningEvents, wearableMetricPreferences,
   type WearableConnection, type InsertWearableConnection,
   type Biometric, type InsertBiometric,
+  sleepLogs, type SleepLog, type InsertSleepLog,
   type WearableMetricPreference, type InsertWearableMetricPreference,
   type BillingDunningEvent, type InsertBillingDunningEvent,
   biomarkerPanels,
@@ -630,6 +631,13 @@ export interface IStorage {
   upsertBiometric(data: InsertBiometric): Promise<Biometric>;
   getBiometricsForUser(userId: string, sinceDate?: string): Promise<Biometric[]>;
   getLatestBiometric(userId: string): Promise<Biometric | undefined>;
+
+  // Task #398 — Sleep logs (canonical per-night row, wearable or manual).
+  upsertSleepLog(data: InsertSleepLog): Promise<SleepLog>;
+  getSleepLog(userId: string, date: string): Promise<SleepLog | undefined>;
+  getLatestSleepLog(userId: string): Promise<SleepLog | undefined>;
+  getSleepLogsSince(userId: string, sinceDate: string): Promise<SleepLog[]>;
+  deleteSleepLog(userId: string, date: string): Promise<void>;
 
   // Wearable metric source-of-truth preferences
   listMetricPreferences(userId: string): Promise<WearableMetricPreference[]>;
@@ -3908,6 +3916,53 @@ export class DatabaseStorage implements IStorage {
       .where(eq(biometrics.userId, userId))
       .orderBy(desc(biometrics.recordedDate)).limit(1);
     return row;
+  }
+
+  // ── Task #398 — Sleep logs ────────────────────────────────────────────────
+  async upsertSleepLog(data: InsertSleepLog): Promise<SleepLog> {
+    // Atomic upsert via ON CONFLICT so a wearable webhook + manual save
+    // racing on the same (user, date) row can't double-insert and trip
+    // the sleep_logs_user_date unique constraint.
+    const [row] = await db.insert(sleepLogs).values(data)
+      .onConflictDoUpdate({
+        target: [sleepLogs.userId, sleepLogs.date],
+        set: {
+          source: data.source,
+          durationHours: data.durationHours ?? null,
+          bedtime: data.bedtime ?? null,
+          waketime: data.waketime ?? null,
+          qualityRating: data.qualityRating ?? null,
+          hrvMs: data.hrvMs ?? null,
+          stages: data.stages ?? null,
+          hygiene: data.hygiene ?? null,
+          hygieneScore: data.hygieneScore ?? null,
+          score: data.score ?? null,
+          notes: data.notes ?? null,
+          updatedAt: new Date(),
+        },
+      })
+      .returning();
+    return row;
+  }
+  async getSleepLog(userId: string, date: string): Promise<SleepLog | undefined> {
+    const [row] = await db.select().from(sleepLogs)
+      .where(and(eq(sleepLogs.userId, userId), eq(sleepLogs.date, date))).limit(1);
+    return row;
+  }
+  async getLatestSleepLog(userId: string): Promise<SleepLog | undefined> {
+    const [row] = await db.select().from(sleepLogs)
+      .where(eq(sleepLogs.userId, userId))
+      .orderBy(desc(sleepLogs.date)).limit(1);
+    return row;
+  }
+  async getSleepLogsSince(userId: string, sinceDate: string): Promise<SleepLog[]> {
+    return db.select().from(sleepLogs)
+      .where(and(eq(sleepLogs.userId, userId), sql`${sleepLogs.date} >= ${sinceDate}`))
+      .orderBy(sleepLogs.date);
+  }
+  async deleteSleepLog(userId: string, date: string): Promise<void> {
+    await db.delete(sleepLogs)
+      .where(and(eq(sleepLogs.userId, userId), eq(sleepLogs.date, date)));
   }
 
   // ── Wearable metric source-of-truth preferences ─────────────────────────────
