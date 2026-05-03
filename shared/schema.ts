@@ -41,7 +41,13 @@ export const exercises = pgTable("exercises", {
   // lookups fetch by wger id (O(1)) instead of name search. Nullable
   // because not every row has a confident wger match.
   wgerExerciseId: integer("wger_exercise_id"),
-});
+}, (t) => [
+  // Task #437 — Mirrors the runtime DDL in server/routes.ts boot
+  // migration. Postgres treats NULL as distinct in unique indexes, so
+  // many rows can stay unlinked while non-null ids remain globally
+  // unique. Declared here so the schema is the single source of truth.
+  uniqueIndex("exercises_wger_exercise_id_unique").on(t.wgerExerciseId),
+]);
 
 export const programs = pgTable("programs", {
   id: serial("id").primaryKey(),
