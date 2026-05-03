@@ -1,0 +1,144 @@
+existing_id,existing_name,equipment,muscle,top_match_id,top_match_name,score,name_score,equipment_match,muscle_match,runner_up,runner_up_score
+104,"Barbell Back Squat","Barbell","Quads",1627,"Barbell squat",0.633,0.667,1,0,"Barbell Squat",0.633
+105,"Dumbbell Shoulder Press","Dumbbell","Shoulders",1337,"Shoulder Press (Dumbbell)",0.853,0.817,1,1,"Incline Dumbbell Press",0.600
+106,"Cable Chest Fly","Cable","Chest",1922,"Seated Cable chest fly",0.820,0.900,0,1,"Cable Fly Middle Chest",0.700
+108,"Dumbbell Goblet Squat","Dumbbell","Quads",203,"Dumbbell Goblet Squat",0.900,1.000,1,0,"Dumbbell Front Squat",0.500
+24,"Chest-Supported T-Bar Row","machine","back",919,"T-Bar row",0.700,0.750,0,1,"Incline Chest-Supported Dumbbell Row",0.443
+30,"Dumbbell Shrug","dumbbells","traps",1645,"Dumbbell Shrug",0.900,1.000,1,0,"LYING DUMBBELL ROW SS SEATED SHRUG",0.367
+35,"Concentration Bicep Curl","dumbbells","biceps",1649,"Concentration Curl",0.733,0.667,1,1,"lying bicep curl",0.600
+41,"Single-Arm Row","dumbbells","back",1637,"Single arm row",0.900,1.000,0,1,"Single Arm Plank to Row",0.700
+52,"Incline Shrug","dumbbells","traps",1645,"Dumbbell Shrug",0.367,0.333,1,0,"Incline Dumbbell Row",0.300
+58,"Floor Skull Crusher","barbell","triceps",1468,"Floor Skull Crusher",0.900,1.000,0,1,"Incline Skull Crush",0.260
+5,"Close-Grip Bench Press","barbell","triceps",1897,"Close-Grip Bench Press",1.000,1.000,1,1,"Dumbbell close grip bench press",0.860
+6,"Barbell Curl","barbell","biceps",51,"Barbell Wrist Curl",0.733,0.667,1,1,"Barbell Reverse Wrist Curl",0.500
+109,"Dumbbell Chest Press","Dumbbell","Chest",1278,"Dumbbell Chest Press",0.900,1.000,0,1,"Chest Press",0.753
+110,"Cable Face Pull","Cable","Shoulders",1755,"Shoulder Y-pull cable",0.420,0.400,0,1,"Cable pull through",0.400
+111,"Supinated Pulldown","cable","back",1697,"Lat Pulldown (Wide Grip)",0.367,0.333,0,1,"Modified pulldown",0.367
+112,"Standing Dumbbell Shoulder Press","dumbbells","shoulders",1337,"Shoulder Press (Dumbbell)",0.720,0.650,1,1,"Standing Dowel Shoulder press",0.580
+113,"Dumbbell Fly","dumbbells","chest",308,"Incline Dumbbell Fly",0.853,0.817,1,1,"Dumbbell Incline Fly",0.733
+114,"Decline Dumbbell Press","dumbbells","chest",186,"Decline Bench Press Dumbbell",0.800,0.750,1,1,"Incline Dumbbell Press",0.600
+115,"Decline Barbell Press","barbell","chest",185,"Decline Bench Press Barbell",0.800,0.750,1,1,"Barbell Bench Press - NB",0.520
+116,"Standing Cable Hip Abduction","cable","glutes",1672,"Seated Hip Abduction",0.420,0.400,0,1,"Machine Hip Abduction",0.420
+79,"Dumbbell Supinated Curl","dumbbells","biceps",1931,"Dumbbell Curl",0.733,0.667,1,1,"Dumbbell Cheat Curl",0.600
+89,"Spider Curl","dumbbells","biceps",1465,"Spider Curl",0.900,1.000,0,1,"Reverse Curl",0.467
+100,"Dumbbell Incline Curl","dumbbells","biceps",204,"Dumbbell Incline Curl",1.000,1.000,1,1,"Dumbbell Curl",0.733
+10,"Bulgarian Split Squat","dumbbells","quads",1366,"Dumbbell Split Squat",0.500,0.500,1,0,"Bulgarian Squat with Dumbbells",0.500
+11,"Hip Thrust","barbell","glutes",294,"Hip Thrust",1.000,1.000,1,1,"Barbell Hip Thrust",0.853
+12,"Leg Extension","machine","quads",369,"Leg Extension",0.800,1.000,0,0,"Leg Extension",0.800
+14,"Weighted Pull-Up","bodyweight","back",1542,"Wide Pull Up",0.500,0.500,0,1,"Archer Pull Up",0.500
+16,"Chin-Up","bodyweight","back",152,"Chin Up",0.900,1.000,0,1,"Chin-ups",0.487
+17,"Face Pull","cable","shoulders",1639,"Dumbbell Bent Over Face Pull",0.540,0.550,0,1,"High Pull",0.367
+18,"Triceps Pressdown","cable","triceps",1185,"Triceps Pushdown",0.367,0.333,0,1,"Triceps Overhead (Dumbbell)",0.367
+119,"Single Leg Dumbbell Hip Thrust","dumbbells","glutes",1234,"Dumbbell Single-leg Hip Thrust",0.900,1.000,0,1,"Dumbbell Hip Thrust",0.800
+120,"Assisted Chin-Up","machine","back",152,"Chin Up",0.753,0.817,0,1,"Assisted chin-ups",0.620
+22,"Pendlay Row","barbell","back",508,"Row",0.720,0.650,1,1,"Meadows Row",0.467
+23,"Chest-Supported Dumbbell Row","dumbbells","back",1283,"Incline Chest-Supported Dumbbell Row",0.960,0.950,1,1,"Incline Dumbbell Row",0.520
+25,"Barbell Skull Crusher","barbell","triceps",1468,"Floor Skull Crusher",0.500,0.500,0,1,"Barbell Triceps Extension",0.360
+27,"Standing Calf Raise","machine","calves",622,"Standing Calf Raises",0.620,0.650,0,1,"Standing Calf Stretch",0.500
+31,"Band Pull-Apart","band","shoulders",1826,"Band pull-apart with external rotation",0.800,0.750,1,1,"Band pull-aparts",0.520
+121,"Bent Over Reverse Dumbbell Flye","dumbbells","shoulders",1085,"Dumbbell Bent Over Row",0.600,0.500,1,1,"Bent Over Rowing Dumbbell",0.600
+135,"Seated Overhead Dumbbell Press","Dumbbell","Shoulders",1277,"Incline Dumbbell Press",0.520,0.400,1,1,"Dumbbell Floor Press",0.520
+136,"Cable Lateral Raises","Cable","Shoulders",1378,"Cable Lateral Raises (Single Arm)",0.900,1.000,0,1,"Lateral Raises",0.753
+137,"Cable Tricep Pushdowns","Cable","Triceps",1509,"Cable Tricep Kickback",0.500,0.500,0,1,"Tricep Rope Pushdowns",0.500
+138,"Walking Lunges","Dumbbell","Quads",1903,"Walking Lunges",0.800,1.000,0,0,"Dumbbell Lunges Walking",0.633
+139,"Seated Leg Curl","Machine","Hamstrings",364,"Leg Curl",0.753,0.817,0,1,"Leg curl with elastic",0.500
+140,"Barbell Bent-Over Rows","Barbell","Back",81,"Bent Over Dumbbell Rows",0.580,0.600,0,1,"Bent Over Rowing",0.520
+141,"Pull-Ups","Bodyweight","Back",1695,"Pull-Ups (Wide Grip)",0.900,1.000,0,1,"Pull-Ups (Neutral Grip)",0.900
+33,"Hammer Curl","dumbbells","biceps",1932,"Hammer Curl",1.000,1.000,1,1,"TRX hammer curl",0.753
+37,"Barbell Floor Press","barbell","chest",1295,"Barbell Bench Press - NB",0.520,0.400,1,1,"Decline Bench Press Barbell",0.520
+38,"Deficit Push-Up","bodyweight","chest",1551,"Push-Up",0.753,0.817,0,1,"Deficit Push ups",0.620
+39,"Helms Row","dumbbells","back",1303,"Helms Row",1.000,1.000,1,1,"Row",0.720
+42,"Nordic Ham Curl","bodyweight","hamstrings",910,"Nordic Curl",0.633,0.667,0,1,"Reverse Nordic Curl",0.400
+43,"Glute Ham Raise","machine","hamstrings",1528,"Glute Drive",0.300,0.250,0,1,"Glute Bridge",0.300
+32,"Good Morning","barbell","hamstrings",1392,"Good Morning",0.900,1.000,0,1,"Standing Pancake Good Morning",0.620
+45,"Hip Abduction","machine","glutes",1672,"Seated Hip Abduction",0.753,0.817,0,1,"Machine Hip Abduction",0.753
+48,"Barbell 45 Degree Hyperextension","barbell","glutes",1627,"Barbell squat",0.360,0.200,1,1,"Barbell Row (Overhand)",0.260
+49,"Lean-Away Lateral Raise","dumbbells","shoulders",1752,"Side lateral raise - Front (Cable)",0.367,0.333,0,1,"Side lateral raise - Back (Cable)",0.367
+50,"Upright Row","barbell","shoulders",1229,"Dumbbell upright-row",0.753,0.817,0,1,"Row",0.620
+53,"Neck Flexion/Extension","bodyweight","core",1717,"Neck extension",0.533,0.667,0,0,"Plank-to-Elbow Extension",0.260
+54,"Pause Barbell Bench Press","barbell","chest",73,"Bench Press",0.720,0.650,1,1,"Barbell Bench Press - NB",0.680
+60,"Sumo Box Squat","barbell","quads",977,"Box squat",0.653,0.817,0,0,"Low Box Squat - Wide Stance",0.367
+57,"Flat-Back Barbell Bench Press","barbell","chest",73,"Bench Press",0.640,0.550,1,1,"Barbell Bench Press - NB",0.600
+62,"Neutral Grip Pull-Up","bodyweight","back",1880,"Wide Grip Pull Up",0.580,0.600,0,1,"Neutral-grip pull-ups or TRX rows",0.463
+64,"Dumbbell Seated Shoulder Press","dumbbells","shoulders",1337,"Shoulder Press (Dumbbell)",0.720,0.650,1,1,"Incline Dumbbell Press",0.520
+65,"Pec Deck","machine","chest",1904,"Pec Deck",0.900,1.000,0,1,"Pec deck rear delt fly",0.440
+66,"Reverse Pec Deck","machine","shoulders",1904,"Pec Deck",0.653,0.817,0,0,"Pec deck rear delt fly",0.367
+56,"Pause High-Bar Squat","barbell","quads",1803,"Trap Bar Squat",0.320,0.400,0,0,"Pin Squat",0.260
+67,"Cable Lateral Raise","cable","shoulders",1882,"High-Cable Lateral Raise",0.820,0.900,0,1,"Behind the Back Cable Lateral Raise",0.700
+142,"Face Pulls","Cable","Shoulders",1732,"Face pulls with yellow/green band",0.440,0.550,0,0,"Bent High Pulls",0.300
+68,"Dumbbell Row","dumbbells","back",310,"Incline Dumbbell Row",0.853,0.817,1,1,"Row",0.720
+71,"Single-Arm Cable Curl","cable","biceps",584,"Single-arm Preacher Curl",0.580,0.600,0,1,"Trx Single Arm Bicep Curl",0.500
+74,"Seated Face Pull","cable","shoulders",1639,"Dumbbell Bent Over Face Pull",0.367,0.333,0,1,"High Pull",0.300
+75,"Single-Arm Rope Tricep Extension","cable","triceps",1668,"One Arm Overhead Cable Tricep Extension",0.400,0.375,0,1,"TRX Tricep Extension",0.367
+76,"Lat Pulldown","cable","back",1697,"Lat Pulldown (Wide Grip)",0.900,1.000,0,1,"Neutral Grip Lat Pulldown",0.620
+70,"Assisted Dip","machine","chest",1737,"Assisted chin-ups",0.200,0.250,0,0,"Assisted Pull-Up",0.200
+143,"Barbell Bicep Curls","Barbell","Biceps",91,"Biceps Curls With Barbell",0.600,0.500,1,1,"Reverse Grip Barbell Curls",0.520
+144,"Cable Rear Delt Fly","Cable","Shoulders",1936,"Cable Rear-Delt Fly (single arm)",0.900,1.000,0,1,"Cable Rear Delt Fly",0.900
+145,"Conventional Deadlift","Barbell","Full Body",189,"Deficit Deadlift",0.367,0.333,1,0,"Romanian Deadlift",0.367
+146,"Bulgarian Split Squats","Dumbbell","Glutes",988,"Bulgarian split squats left",0.720,0.900,0,0,"Bulgarian split squats right",0.720
+148,"Donkey Calf Raise","Machine","Calves",1243,"Double Leg Calf Raise",0.420,0.400,0,1,"Seated Dumbbell Calf Raise",0.420
+83,"Crunch","bodyweight","core",1648,"Weighted Crunch",0.620,0.650,0,1,"Levitation Crunch",0.620
+84,"Plank","bodyweight","core",1317,"Plank",0.900,1.000,0,1,"Plank",0.900
+85,"Dumbbell Bench Press","dumbbells","chest",1676,"Dumbbell Bench Press",1.000,1.000,1,1,"Incline Dumbbell Bench Press",0.920
+87,"Reverse Lunge","dumbbells","quads",999,"Reverse lunges",0.387,0.483,0,0,"Reverse Curl",0.367
+90,"Dumbbell Skull Crusher","dumbbells","triceps",1468,"Floor Skull Crusher",0.500,0.500,0,1,"Tricep Dumbbell Kickback",0.360
+91,"Incline Dumbbell Bench Press","dumbbells","chest",1276,"Incline Dumbbell Bench Press",1.000,1.000,1,1,"Incline Bench Press - Dumbbell",1.000
+92,"Standing Hammer Curl","dumbbells","biceps",1932,"Hammer Curl",0.853,0.817,1,1,"Standing Bicep Curl",0.600
+93,"Rope Tricep Pressdown","cable","triceps",1900,"Tricep Rope Pushdowns",0.500,0.500,0,1,"Tricep Dumbbell Kickback",0.260
+95,"Cable Kickback","cable","glutes",1509,"Cable Tricep Kickback",0.533,0.667,0,0,"Glute Kickback (Machine)",0.367
+98,"Bayesian Cable Curl","cable","biceps",1493,"Bayesian Curl",0.633,0.667,0,1,"Overhand Cable Curl",0.500
+99,"Cable Lateral Raise (both arms)","cable","shoulders",1882,"High-Cable Lateral Raise",0.820,0.900,0,1,"Behind the Back Cable Lateral Raise",0.700
+101,"Overhead Dumbbell Tricep Extension","dumbbells","triceps",1513,"Overhead Cable Tricep Extension",0.580,0.600,0,1,"Tricep Dumbbell Kickback",0.520
+103,"Tricep Dip","bodyweight","triceps",655,"Tricep Dumbbell Kickback",0.300,0.250,0,1,"TRX Tricep Extension",0.300
+73,"Lying Leg Curl","machine","hamstrings",364,"Leg Curl",0.753,0.817,0,1,"Leg curl with elastic",0.500
+78,"Cable Flye","cable","chest",1473,"Reverse Cable Flye",0.653,0.817,0,0,"Bent over Cable Flye",0.620
+133,"Flat Barbell Bench Press","Barbell","Chest",73,"Bench Press",0.720,0.650,1,1,"Barbell Bench Press - NB",0.680
+134,"Incline Dumbbell Press","Dumbbell","Chest",1277,"Incline Dumbbell Press",1.000,1.000,1,1,"Incline Dumbbell Bench Press",0.800
+59,"Low-Bar Back Squat","barbell","quads",397,"Low Box Squat - Wide Stance",0.329,0.286,1,0,"Trap Bar Squat",0.320
+149,"Wall Plank","Bodyweight","Core",1317,"Plank",0.620,0.650,0,1,"Plank",0.620
+107,"Side Plank","Bodyweight","Core",580,"Side Plank",0.900,1.000,0,1,"Side Plank",0.900
+69,"Dumbbell Walking Lunge","dumbbells","quads",1651,"Dumbbell Rear Lunge",0.500,0.500,1,0,"Dumbbell Lunges Walking",0.500
+55,"Pause Deadlift","barbell","full_body",189,"Deficit Deadlift",0.367,0.333,1,0,"Pause Bench",0.367
+29,"Romanian Deadlift","barbell","hamstrings",1750,"Romanian Deadlift",0.900,1.000,0,1,"Romanian Deadlift",0.900
+150,"Heel Slide","Bodyweight","Core",1411,"Heel Touches",0.367,0.333,0,1,"",0.000
+151,"Pallof Press","Cable","Core",1194,"PALLOF PRESS",0.900,1.000,0,1,"Kreis Press DB",0.300
+152,"Dead Bug (Tabletop)","Bodyweight","Core",1937,"Dead Bug",0.900,1.000,0,1,"Dead Bug",0.900
+153,"Box Squat (above parallel)","Barbell","Legs",977,"Box squat",0.900,1.000,0,1,"1 Leg Box Squat",0.620
+154,"Hip Hinge w/ Dowel","Bodyweight","Legs",1578,"Hip hinge",0.620,0.650,0,1,"Hip Thrust",0.160
+155,"Half-Kneeling Landmine Press","Barbell","Shoulders",346,"Landmine press",0.720,0.650,1,1,"Landmine Squat to Press",0.520
+156,"Incline Push-Up","Bodyweight","Chest",313,"Incline Push up",0.900,1.000,0,1,"Push-Up",0.753
+157,"Chest-Supported DB Row","Dumbbell","Back",1283,"Incline Chest-Supported Dumbbell Row",0.600,0.500,1,1,"Row",0.520
+44,"Snatch-Grip Romanian Deadlift","barbell","hamstrings",1750,"Romanian Deadlift",0.620,0.650,0,1,"Romanian Deadlift",0.620
+36,"Block Pull","barbell","back",259,"Front Pull narrow",0.400,0.250,1,1,"Front pull wide",0.400
+97,"Barbell Overhead Press","barbell","shoulders",1893,"Overhead Barbell Press",1.000,1.000,1,1,"Overhead Press",0.853
+77,"Military Press","barbell","shoulders",418,"Military Press mit SZ-Bar",0.540,0.550,0,1,"Landmine press",0.467
+21,"V Sit-Up","bodyweight","core",1476,"Butterfly Sit Up",0.500,0.500,0,1,"Sit Up Elbow Thrust",0.420
+19,"Hanging Leg Raise","bodyweight","core",376,"Leg Raise",0.753,0.817,0,1,"Hanging Leg Raises",0.620
+20,"Bicycle Crunch","bodyweight","core",1412,"bicycle crunches",0.487,0.483,0,1,"Weighted Crunch",0.367
+7,"EZ Bar Curl","barbell","biceps",493,"Reverse Bar Curl",0.500,0.500,0,1,"Reverse Curl",0.400
+13,"Leg Curl","machine","hamstrings",364,"Leg Curl",0.900,1.000,0,1,"Leg curl with elastic",0.753
+47,"Pull-Through","cable","glutes",1751,"Cable pull through",0.753,0.817,0,1,"Bear crawl pull through",0.620
+117,"Dumbbell Leg Curl","dumbbells","hamstrings",364,"Leg Curl",0.753,0.817,0,1,"Dumbbell Curl",0.633
+118,"Dumbbell Standing Calf Raise","dumbbells","calves",1620,"Seated Dumbbell Calf Raise",0.680,0.600,1,1,"Standing Calf Stretch",0.420
+4,"Overhead Press","barbell","shoulders",687,"Overhead Press",1.000,1.000,1,1,"Overhead Barbell Press",0.733
+8,"Dumbbell Incline Press","dumbbells","chest",1277,"Incline Dumbbell Press",1.000,1.000,1,1,"Incline Dumbbell Bench Press",0.800
+9,"Dumbbell Lateral Raise","dumbbells","shoulders",918,"Seated Dumbbell Side Lateral",0.520,0.400,1,1,"Seated Dumbbell Calf Raise",0.420
+15,"Weighted Dip","bodyweight","chest",1902,"Weighted push-ups",0.300,0.250,0,1,"Weighted Crunch",0.267
+26,"Pec Flye","machine","chest",1904,"Pec Deck",0.367,0.333,0,1,"Extreme Pec Stretch",0.300
+28,"Seated Calf Raise","machine","calves",1620,"Seated Dumbbell Calf Raise",0.700,0.750,0,1,"Double Leg Calf Raise",0.420
+34,"Incline Dumbbell Curl","dumbbells","biceps",204,"Dumbbell Incline Curl",1.000,1.000,1,1,"Dumbbell Curl",0.853
+40,"Single-Arm Lat Pulldown","cable","back",1659,"Lat Pulldown - Cross Body Single Arm",0.633,0.667,0,1,"Lat Pulldown (Wide Grip)",0.620
+46,"Band Lateral Walk","band","glutes",1514,"Lateral Walk",0.753,0.817,0,1,"Bear Walk 2",0.260
+51,"Standing Arnold Dumbbell Press","dumbbells","shoulders",1277,"Incline Dumbbell Press",0.520,0.400,1,1,"Dumbbell Floor Press",0.520
+61,"Eccentric-Accentuated Pull-Up","bodyweight","back",1542,"Wide Pull Up",0.420,0.400,0,1,"Archer Pull Up",0.420
+63,"Lat Pullover","cable","back",1273,"Pullover",0.620,0.650,0,1,"Lat Pulldown (Wide Grip)",0.367
+72,"Neutral-Grip Pulldown","cable","back",1510,"Neutral Grip Lat Pulldown",0.700,0.750,0,1,"Wide-grip Pulldown",0.500
+80,"Single-Leg Leg Extension","machine","quads",71,"Single Leg Extension",0.800,1.000,0,0,"Leg Extension",0.653
+147,"Hip Thrusts","Barbell","Glutes",294,"Hip Thrust",0.587,0.483,1,1,"Hip hinge",0.467
+81,"Single-Leg Lying Leg Curl","machine","hamstrings",364,"Leg Curl",0.620,0.650,0,1,"Single Leg RDL",0.420
+86,"Seated Cable Row","cable","back",1117,"Seated Cable Row",0.900,1.000,0,1,"Seated Row (Machine)",0.633
+94,"Leg Press","machine","quads",371,"Leg Press",0.800,1.000,0,0,"Leg Press Toe Press",0.653
+102,"Machine Lateral Raise","machine","shoulders",1654,"Machine lateral wise",0.500,0.500,0,1,"Machine Side Lateral Raises",0.420
+96,"Cable Crunch","cable","core",145,"Cable Woodchoppers",0.367,0.333,0,1,"Weighted Crunch",0.367
+82,"Machine Seated Hip Abduction","machine","glutes",1672,"Seated Hip Abduction",0.820,0.900,0,1,"Machine Hip Abduction",0.700
+1,"Back Squat","barbell","quads",1437,"Pin Squat",0.367,0.333,1,0,"Barbell squat",0.367
