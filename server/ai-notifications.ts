@@ -298,6 +298,16 @@ export async function generateForAthlete(userId: string, trigger: TriggerKind): 
   return emitted;
 }
 
+/**
+ * Task #401 — Ad-hoc emit for supplement intake reminders. The scheduler
+ * computes one signalHash per intake (`supp-intake:<id>`) so each due
+ * dose fires exactly once even if the timeline is fetched repeatedly
+ * across the day.
+ */
+export async function emitInsight(userId: string, candidate: InsightCandidate): Promise<boolean> {
+  return emit(userId, candidate);
+}
+
 /** Background-safe wrapper that swallows all errors. */
 export function fireAndForgetGenerate(userId: string, trigger: TriggerKind): void {
   generateForAthlete(userId, trigger).catch(err => {

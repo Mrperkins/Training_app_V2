@@ -37,6 +37,9 @@ import {
   type LoadVelocityProfile, type InsertLoadVelocityProfile,
   messageThreads, clientMessages, broadcasts, broadcastDeliveries,
   nonScaleVictories, microSessions, userSupplements, supplementLogs,
+  supplementCatalog, supplementIntakeLogs,
+  type SupplementCatalog, type InsertSupplementCatalog,
+  type SupplementIntakeLog, type InsertSupplementIntakeLog,
   type Exercise, type InsertExercise,
   type Program, type InsertProgram,
   type ProgramWorkout, type InsertProgramWorkout,
@@ -506,6 +509,17 @@ export interface IStorage {
   markAllAiNotificationsRead(userId: string): Promise<number>;
   dismissAiNotification(id: number, userId: string): Promise<AiNotification | undefined>;
   hasRecentAiNotification(userId: string, category: AiNotificationCategory, signalHash: string, withinDays: number): Promise<boolean>;
+
+  // Task #401 — Supplement catalog + per-intake logs
+  getSupplementCatalog(): Promise<SupplementCatalog[]>;
+  getSupplementCatalogEntry(key: string): Promise<SupplementCatalog | undefined>;
+  upsertSupplementCatalogEntry(data: InsertSupplementCatalog): Promise<SupplementCatalog>;
+  getSupplementIntakesForDate(userId: string, dateYmd: string): Promise<SupplementIntakeLog[]>;
+  getSupplementIntakesSince(userId: string, sinceDate: string): Promise<SupplementIntakeLog[]>;
+  getSupplementIntake(id: number): Promise<SupplementIntakeLog | undefined>;
+  markSupplementIntake(id: number, userId: string, status: "taken" | "skipped" | "missed"): Promise<SupplementIntakeLog | undefined>;
+  markSupplementIntakeNotified(id: number): Promise<void>;
+  claimSupplementIntakeForNotification(id: number): Promise<boolean>;
 
   createMessageThread(data: InsertMessageThread): Promise<MessageThread>;
   getMessageThread(id: number): Promise<MessageThread | undefined>;
@@ -3632,6 +3646,97 @@ export class DatabaseStorage implements IStorage {
     return db.select().from(supplementLogs)
       .where(and(eq(supplementLogs.userId, userId), sql`${supplementLogs.logDate} >= ${sinceDate}`))
       .orderBy(desc(supplementLogs.logDate));
+  }
+
+  // ── Task #401 — Supplement catalog + intake logs ──────────────────
+  async getSupplementCatalog(): Promise<SupplementCatalog[]> {
+    return db.select().from(supplementCatalog).orderBy(supplementCatalog.name);
+  }
+
+  async getSupplementCatalogEntry(key: string): Promise<SupplementCatalog | undefined> {
+    const [row] = await db.select().from(supplementCatalog).where(eq(supplementCatalog.key, key)).limit(1);
+    return row;
+  }
+
+  async upsertSupplementCatalogEntry(data: InsertSupplementCatalog): Promise<SupplementCatalog> {
+    const [row] = await db
+      .insert(supplementCatalog)
+      .values(data)
+      .onConflictDoUpdate({
+        target: supplementCatalog.key,
+        set: {
+          name: data.name,
+          category: data.category,
+          mechanism: data.mechanism,
+          evidenceGrade: data.evidenceGrade,
+          typicalDoseText: data.typicalDoseText,
+          typicalDoseAmount: data.typicalDoseAmount ?? null,
+          typicalDoseUnit: data.typicalDoseUnit ?? null,
+          contraindications: data.contraindications ?? [],
+          citations: data.citations ?? [],
+          defaultTimingRule: data.defaultTimingRule ?? null,
+          defaultFrequencyPerDay: data.defaultFrequencyPerDay ?? 1,
+          defaultSupplementKey: data.defaultSupplementKey ?? null,
+          updatedAt: new Date(),
+        },
+      })
+      .returning();
+    return row;
+  }
+
+  async getSupplementIntakesForDate(userId: string, dateYmd: string): Promise<SupplementIntakeLog[]> {
+    return db.select().from(supplementIntakeLogs)
+      .where(and(eq(supplementIntakeLogs.userId, userId), eq(supplementIntakeLogs.scheduledFor, dateYmd)))
+      .orderBy(supplementIntakeLogs.scheduledAt);
+  }
+
+  async getSupplementIntakesSince(userId: string, sinceDate: string): Promise<SupplementIntakeLog[]> {
+    return db.select().from(supplementIntakeLogs)
+      .where(and(
+        eq(supplementIntakeLogs.userId, userId),
+        sql`${supplementIntakeLogs.scheduledFor} >= ${sinceDate}`,
+      ))
+      .orderBy(desc(supplementIntakeLogs.scheduledFor));
+  }
+
+  async getSupplementIntake(id: number): Promise<SupplementIntakeLog | undefined> {
+    const [row] = await db.select().from(supplementIntakeLogs).where(eq(supplementIntakeLogs.id, id)).limit(1);
+    return row;
+  }
+
+  async markSupplementIntake(
+    id: number,
+    userId: string,
+    status: "taken" | "skipped" | "missed",
+  ): Promise<SupplementIntakeLog | undefined> {
+    const [row] = await db.update(supplementIntakeLogs)
+      .set({
+        status,
+        takenAt: status === "taken" ? new Date() : null,
+      })
+      .where(and(eq(supplementIntakeLogs.id, id), eq(supplementIntakeLogs.userId, userId)))
+      .returning();
+    return row;
+  }
+
+  async markSupplementIntakeNotified(id: number): Promise<void> {
+    await db.update(supplementIntakeLogs)
+      .set({ notifiedAt: new Date() })
+      .where(eq(supplementIntakeLogs.id, id));
+  }
+
+  /**
+   * Task #401 — Atomic claim used by the reminder emitter so two concurrent
+   * /api/supplements/today calls cannot both fire an inbox notification for
+   * the same dose. Returns true iff this caller won the race (i.e. the row
+   * was previously unclaimed and we just stamped notifiedAt).
+   */
+  async claimSupplementIntakeForNotification(id: number): Promise<boolean> {
+    const result = await db.update(supplementIntakeLogs)
+      .set({ notifiedAt: new Date() })
+      .where(and(eq(supplementIntakeLogs.id, id), isNull(supplementIntakeLogs.notifiedAt)))
+      .returning({ id: supplementIntakeLogs.id });
+    return result.length > 0;
   }
 
   // ---- Bulk client import wizard ----

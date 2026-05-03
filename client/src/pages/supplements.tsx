@@ -8,6 +8,9 @@ import {
   type SupplementKey,
 } from "@shared/supplement-dosing";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import {
+  TodaysTimeline, AdherenceChart, EvidenceDrawer, CatalogPicker,
+} from "@/components/supplement-stack-extras";
 
 const V = {
   volt: "#CCFF00",
@@ -247,6 +250,9 @@ export default function SupplementsPage({ embedded = false }: { embedded?: boole
   const [formError, setFormError] = useState<string | null>(null);
   const [rowError, setRowError] = useState<{ id: number; message: string } | null>(null);
   const [detailRow, setDetailRow] = useState<Row | null>(null);
+  // Task #401 — Evidence drawer + catalog picker (additive UI surfaces).
+  const [evidenceKey, setEvidenceKey] = useState<string | null>(null);
+  const [catalogOpen, setCatalogOpen] = useState(false);
 
   const openCreate = () => {
     setEditingId(null);
@@ -451,6 +457,37 @@ export default function SupplementsPage({ embedded = false }: { embedded?: boole
         </div>
         <button
           type="button"
+          onClick={() => setCatalogOpen(true)}
+          data-testid="button-add-from-catalog"
+          aria-label="Add from catalog"
+          style={{
+            display: "flex", alignItems: "center", gap: 6,
+            background: "transparent", color: V.white,
+            border: `1px solid ${V.border}`,
+            borderRadius: 999, padding: "8px 12px",
+            fontSize: 11, fontWeight: 700, letterSpacing: 1.2,
+            textTransform: "uppercase", cursor: "pointer",
+          }}
+        >
+          Catalog
+        </button>
+        <button
+          type="button"
+          onClick={() => navigate("/supplements/print")}
+          data-testid="button-print-stack"
+          aria-label="Print stack"
+          style={{
+            background: "transparent", color: V.muted,
+            border: `1px solid ${V.border}`,
+            borderRadius: 999, padding: "8px 12px",
+            fontSize: 11, fontWeight: 700, letterSpacing: 1.2,
+            textTransform: "uppercase", cursor: "pointer",
+          }}
+        >
+          Print
+        </button>
+        <button
+          type="button"
           onClick={openCreate}
           data-testid="button-add-supplement"
           aria-label="Add supplement"
@@ -469,6 +506,10 @@ export default function SupplementsPage({ embedded = false }: { embedded?: boole
 
       {/* Body */}
       <div style={{ padding: bodyPadding }}>
+        {/* Task #401 — Today's anchored timeline + 30-day adherence chart. */}
+        <TodaysTimeline onOpenEvidence={(key) => setEvidenceKey(key)} />
+        <AdherenceChart />
+
         {isLoading && !supplements && (
           <div data-testid="text-supplements-loading" style={{
             color: V.muted, fontSize: 13, padding: "20px 4px",
@@ -632,6 +673,19 @@ export default function SupplementsPage({ embedded = false }: { embedded?: boole
         <SupplementDetailModal
           row={detailRow}
           onClose={() => setDetailRow(null)}
+        />
+      )}
+
+      {evidenceKey && (
+        <EvidenceDrawer
+          catalogKey={evidenceKey}
+          onClose={() => setEvidenceKey(null)}
+        />
+      )}
+      {catalogOpen && (
+        <CatalogPicker
+          onClose={() => setCatalogOpen(false)}
+          onAdded={() => setCatalogOpen(false)}
         />
       )}
 

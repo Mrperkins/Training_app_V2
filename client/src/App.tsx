@@ -81,6 +81,7 @@ import AthleteSchedulePage from "@/pages/athlete-schedule";
 import JoinInvite from "@/pages/join-invite";
 import LoginChoice from "@/pages/login-choice";
 import AssessmentsPage from "@/pages/assessments";
+import SupplementsPrintPage from "@/pages/supplements-print";
 import CoachMigration from "@/pages/coach-migration";
 import MigrateLanding from "@/pages/migrate-landing";
 import CoachOnboarding from "@/pages/coach-onboarding";
@@ -136,6 +137,7 @@ function Router() {
       <Route path="/coach-feedback" component={CoachFeedback} />
       <Route path="/coach-feedback/:id" component={CoachFeedback} />
       <Route path="/customize-plan" component={CustomizePlan} />
+      <Route path="/supplements/print" component={SupplementsPrintPage} />
       <Route path="/supplements">
         <Redirect to="/nutrition?tab=supplements" />
       </Route>

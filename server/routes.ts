@@ -5,7 +5,7 @@ import { type Server } from "http";
 import { storage } from "./storage";
 import { seedDatabase } from "./seed";
 import { seedDummyClients, seedDevPayments } from "./seed-dev-clients";
-import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertCreatineProtocolSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, insertCoachRateSchema, insertTrainingRescheduleOverrideSchema, type ProgressionSuggestion, type InsertUserProfile, type UserSupplement, userProfiles, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS, MEASURED_RMR_FRESHNESS_DAYS, AI_NOTIFICATION_CATEGORIES, type AiNotificationCategory, type InboxSnoozedCategories } from "@shared/schema";
+import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertCreatineProtocolSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, insertCoachRateSchema, insertTrainingRescheduleOverrideSchema, type ProgressionSuggestion, type InsertUserProfile, type UserSupplement, type InsertUserSupplement, userProfiles, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS, MEASURED_RMR_FRESHNESS_DAYS, AI_NOTIFICATION_CATEGORIES, type AiNotificationCategory, type InboxSnoozedCategories } from "@shared/schema";
 import { fireAndForgetGenerate as fireInboxGenerate } from "./ai-notifications";
 import { buildTriageResult, ALERTABLE_TIERS, tierToAlertSeverity } from "./biomarker-triage";
 import { openai } from "./replit_integrations/image/client";
@@ -1136,6 +1136,97 @@ export async function registerRoutes(
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("[migration] task #402 pain decision flow FAILED:", msg);
+    throw e;
+  }
+
+  // Task #396 — AI Inbox category prefs (idempotent; columns may already
+  // exist in some envs but the dev DB was last seeded before #396 merged).
+  try {
+    await db.execute(sql`
+      ALTER TABLE user_profiles
+        ADD COLUMN IF NOT EXISTS inbox_muted_categories text[],
+        ADD COLUMN IF NOT EXISTS inbox_snoozed_categories jsonb
+    `);
+    console.log("[migration] task #396: inbox category prefs ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] task #396 inbox prefs FAILED:", msg);
+    throw e;
+  }
+
+  // Task #401 — Supplement catalog + per-intake scheduling.
+  try {
+    await db.execute(sql`
+      ALTER TABLE user_supplements
+        ADD COLUMN IF NOT EXISTS catalog_key text,
+        ADD COLUMN IF NOT EXISTS dosage_amount real,
+        ADD COLUMN IF NOT EXISTS dosage_unit text,
+        ADD COLUMN IF NOT EXISTS frequency_per_day integer DEFAULT 1,
+        ADD COLUMN IF NOT EXISTS timing_rule jsonb
+    `);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS supplement_catalog (
+        id serial PRIMARY KEY,
+        key text NOT NULL UNIQUE,
+        name text NOT NULL,
+        category text NOT NULL,
+        mechanism text NOT NULL,
+        evidence_grade text NOT NULL,
+        typical_dose_text text NOT NULL,
+        typical_dose_amount real,
+        typical_dose_unit text,
+        contraindications text[] NOT NULL DEFAULT '{}'::text[],
+        citations text[] NOT NULL DEFAULT '{}'::text[],
+        default_timing_rule jsonb,
+        default_frequency_per_day integer NOT NULL DEFAULT 1,
+        default_supplement_key text,
+        updated_at timestamp DEFAULT now()
+      )
+    `);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS supplement_intake_logs (
+        id serial PRIMARY KEY,
+        user_id text NOT NULL,
+        user_supplement_id integer NOT NULL REFERENCES user_supplements(id) ON DELETE CASCADE,
+        scheduled_for text NOT NULL,
+        scheduled_at timestamp NOT NULL,
+        taken_at timestamp,
+        status text NOT NULL DEFAULT 'pending',
+        dose_amount real,
+        dose_unit text,
+        dose_label text,
+        notified_at timestamp,
+        created_at timestamp DEFAULT now(),
+        CONSTRAINT supplement_intake_unique UNIQUE (user_supplement_id, scheduled_for, scheduled_at)
+      )
+    `);
+    await db.execute(sql`
+      CREATE INDEX IF NOT EXISTS supplement_intake_user_date_idx
+        ON supplement_intake_logs (user_id, scheduled_for)
+    `);
+    // Seed/refresh the curated evidence catalog.
+    const { SUPPLEMENT_EVIDENCE } = await import("@shared/supplement-evidence");
+    for (const e of SUPPLEMENT_EVIDENCE) {
+      await storage.upsertSupplementCatalogEntry({
+        key: e.key,
+        name: e.name,
+        category: e.category,
+        mechanism: e.mechanism,
+        evidenceGrade: e.evidenceGrade,
+        typicalDoseText: e.typicalDoseText,
+        typicalDoseAmount: e.typicalDoseAmount ?? null,
+        typicalDoseUnit: e.typicalDoseUnit ?? null,
+        contraindications: e.contraindications,
+        citations: e.citations,
+        defaultTimingRule: e.defaultTimingRule,
+        defaultFrequencyPerDay: e.defaultFrequencyPerDay,
+        defaultSupplementKey: e.defaultSupplementKey ?? null,
+      });
+    }
+    console.log(`[migration] task #401: supplement catalog (${SUPPLEMENT_EVIDENCE.length}) + intake logs ensured`);
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] task #401 supplement tracker FAILED:", msg);
     throw e;
   }
 
@@ -11146,6 +11237,194 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const message = e instanceof Error ? e.message : "Failed to log supplement";
       res.status(500).json({ message });
     }
+  });
+
+  // ── Task #401 — Catalog + per-intake timeline ─────────────────────
+  // Curated supplement catalog. Returned in alphabetical order so the
+  // editor can render a search-as-you-type picker without sorting.
+  app.get("/api/supplements/catalog", isAuthenticated, async (_req, res) => {
+    const rows = await storage.getSupplementCatalog();
+    res.json(rows);
+  });
+
+  // Single evidence card payload (mechanism, grade, dose, contraindications,
+  // citations, default timing rule). Used by the per-supplement drawer.
+  app.get("/api/supplements/catalog/:key", isAuthenticated, async (req, res) => {
+    const row = await storage.getSupplementCatalogEntry(String(req.params.key));
+    if (!row) return res.status(404).json({ message: "Not found" });
+    res.json(row);
+  });
+
+  // Add a supplement straight from the catalog. Pre-fills name + dose +
+  // timing rule from the catalog defaults, leaving the per-user editor for
+  // tweaks. Returns the freshly-created user_supplements row.
+  app.post("/api/supplements/from-catalog", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const schema = z.object({
+      catalogKey: z.string().min(1).max(80),
+      dosageAmount: z.number().min(0).max(100000).optional(),
+      dosageUnit: z.string().max(20).optional(),
+      frequencyPerDay: z.number().int().min(1).max(8).optional(),
+      timingRule: z.object({
+        type: z.enum(["clock", "preWorkout", "postWorkout", "preSleep", "withMeal"]),
+        offsetMin: z.number().int().min(0).max(720).optional(),
+        clockTime: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+        mealAnchor: z.enum(["breakfast", "lunch", "dinner"]).optional(),
+      }).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    const entry = await storage.getSupplementCatalogEntry(parsed.data.catalogKey);
+    if (!entry) return res.status(404).json({ message: "Unknown catalog key" });
+    const created = await storage.createUserSupplement({
+      userId,
+      name: entry.name,
+      dose: parsed.data.dosageAmount != null
+        ? `${parsed.data.dosageAmount} ${parsed.data.dosageUnit ?? entry.typicalDoseUnit ?? ""}`.trim()
+        : entry.typicalDoseText,
+      schedule: null,
+      timing: null,
+      notes: null,
+      isActive: true,
+      supplementKey: entry.defaultSupplementKey ?? null,
+      catalogKey: entry.key,
+      dosageAmount: parsed.data.dosageAmount ?? entry.typicalDoseAmount ?? null,
+      dosageUnit: parsed.data.dosageUnit ?? entry.typicalDoseUnit ?? null,
+      frequencyPerDay: parsed.data.frequencyPerDay ?? entry.defaultFrequencyPerDay,
+      timingRule: parsed.data.timingRule ?? entry.defaultTimingRule ?? null,
+    } as InsertUserSupplement);
+    res.json(created);
+  });
+
+  // Today's supplement timeline — materialises any missing intake rows for
+  // today's anchors (workout start, bedtime, meal slots), fires inbox
+  // reminders for any intakes whose scheduledAt is now-or-past + still
+  // pending, and returns the merged timeline ordered by clock time.
+  app.get("/api/supplements/today", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const today = ymdUTC(todayUTC());
+    try {
+      const items = await storage.getUserSupplements(userId);
+      const { materializeDayIntakes } = await import("./supplement-scheduler");
+      await materializeDayIntakes(userId, today, items);
+      const intakes = await storage.getSupplementIntakesForDate(userId, today);
+      // Inbox reminders for due intakes (signal hash per intake → no
+      // re-fire). We fan out asynchronously so the response stays snappy.
+      const { emitInsight } = await import("./ai-notifications");
+      const now = Date.now();
+      const supplementsById = new Map(items.map((s) => [s.id, s] as const));
+      for (const intake of intakes) {
+        if (intake.status !== "pending") continue;
+        if (!intake.scheduledAt || intake.scheduledAt.getTime() > now) continue;
+        if (intake.notifiedAt) continue;
+        const sup = supplementsById.get(intake.userSupplementId);
+        if (!sup) continue;
+        const headline = `${sup.name} — time to take ${intake.doseLabel ?? "your dose"}`;
+        // Atomic claim eliminates the read-then-insert race: only the
+        // request that wins the UPDATE proceeds to emit. The stamp is
+        // applied unconditionally so a deduped emit (e.g. an existing
+        // recent inbox row from yesterday's signal) does not loop us
+        // through the same row on every poll.
+        storage.claimSupplementIntakeForNotification(intake.id).then((claimed) => {
+          if (!claimed) return;
+          return emitInsight(userId, {
+            category: "supplements",
+            severity: "low",
+            headline,
+            body: `Tap to log this dose now or skip it. We'll keep you accountable to your stack.`,
+            sourceSignal: "Supplement timing scheduler",
+            signalHash: `supp-intake:${intake.id}`,
+            deepLink: "/supplements",
+            payload: { intakeId: intake.id, supplementId: sup.id },
+          });
+        }).catch(() => { /* swallow */ });
+      }
+      res.json({
+        date: today,
+        intakes: intakes.map((i) => {
+          const sup = supplementsById.get(i.userSupplementId);
+          return {
+            id: i.id,
+            userSupplementId: i.userSupplementId,
+            name: sup?.name ?? "Supplement",
+            catalogKey: sup?.catalogKey ?? null,
+            scheduledAt: i.scheduledAt,
+            takenAt: i.takenAt,
+            status: i.status,
+            doseLabel: i.doseLabel,
+            doseAmount: i.doseAmount,
+            doseUnit: i.doseUnit,
+          };
+        }),
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to load timeline";
+      res.status(500).json({ message });
+    }
+  });
+
+  // Mark an intake taken or skipped. Taking an intake also writes the
+  // legacy supplement_logs row for backward compat with the streak engine
+  // and the existing creatine page. Skipping just stamps status=skipped.
+  app.post("/api/supplements/intake/:id/:action", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const id = Number(req.params.id);
+    const action = String(req.params.action);
+    if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
+    if (action !== "take" && action !== "skip") {
+      return res.status(400).json({ message: "Invalid action" });
+    }
+    const intake = await storage.getSupplementIntake(id);
+    if (!intake || intake.userId !== userId) return res.status(404).json({ message: "Not found" });
+    const status = action === "take" ? "taken" : "skipped";
+    const updated = await storage.markSupplementIntake(id, userId, status);
+    if (action === "take" && updated) {
+      // Backward compat: keep supplementLogs in sync so the existing
+      // streak/correlation/dashboard surfaces stay accurate.
+      try {
+        await storage.logSupplementTaken({
+          userSupplementId: intake.userSupplementId,
+          userId,
+          logDate: intake.scheduledFor,
+        });
+      } catch { /* unique constraint = already logged */ }
+    }
+    res.json(updated);
+  });
+
+  // 30-day adherence summary across the entire stack. Returns daily
+  // totals (taken/skipped/missed/pending) so the UI can render the stacked
+  // bar chart without a second round-trip.
+  app.get("/api/supplements/adherence", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const rawDays = Number(req.query.days ?? 30);
+    const days = Math.min(90, Math.max(7, Number.isFinite(rawDays) ? Math.floor(rawDays) : 30));
+    const today = todayUTC();
+    const sinceYmd = ymdUTC(addDaysUTC(today, -(days - 1)));
+    const intakes = await storage.getSupplementIntakesSince(userId, sinceYmd);
+    const byDate = new Map<string, { date: string; taken: number; skipped: number; missed: number; pending: number }>();
+    for (let i = days - 1; i >= 0; i--) {
+      const d = ymdUTC(addDaysUTC(today, -i));
+      byDate.set(d, { date: d, taken: 0, skipped: 0, missed: 0, pending: 0 });
+    }
+    for (const i of intakes) {
+      const bucket = byDate.get(i.scheduledFor);
+      if (!bucket) continue;
+      if (i.status === "taken") bucket.taken++;
+      else if (i.status === "skipped") bucket.skipped++;
+      else if (i.status === "missed") bucket.missed++;
+      else bucket.pending++;
+    }
+    const series = Array.from(byDate.values());
+    const totalScheduled = series.reduce((acc, d) => acc + d.taken + d.skipped + d.missed + d.pending, 0);
+    const totalTaken = series.reduce((acc, d) => acc + d.taken, 0);
+    res.json({
+      days,
+      adherencePct: totalScheduled > 0 ? Math.round((totalTaken / totalScheduled) * 100) : null,
+      totalTaken,
+      totalScheduled,
+      series,
+    });
   });
 
   // Per-user only — refresh insights for the current user's own supplements.

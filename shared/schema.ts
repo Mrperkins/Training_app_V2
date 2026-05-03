@@ -1742,6 +1742,24 @@ export const insertMicroSessionSchema = createInsertSchema(microSessions).omit({
 export type MicroSession = typeof microSessions.$inferSelect;
 export type InsertMicroSession = z.infer<typeof insertMicroSessionSchema>;
 
+// Task #401 — Timing rule attached to a userSupplements row. Resolved by
+// the scheduler each day against the athlete's planned workout window /
+// bedtime to produce concrete clock times for the day's intakes.
+//
+// type "clock"        → fire at exact `clockTime` (HH:MM, athlete-local)
+// type "preWorkout"   → fire `offsetMin` minutes before next workout
+// type "postWorkout"  → fire `offsetMin` minutes after next workout
+// type "preSleep"     → fire `offsetMin` minutes before bedtime
+// type "withMeal"     → fire at one of the meal anchors (breakfast/lunch/dinner)
+export type SupplementTimingRuleType =
+  | "clock" | "preWorkout" | "postWorkout" | "preSleep" | "withMeal";
+export interface SupplementTimingRule {
+  type: SupplementTimingRuleType;
+  offsetMin?: number;
+  clockTime?: string; // "HH:MM"
+  mealAnchor?: "breakfast" | "lunch" | "dinner";
+}
+
 export const userSupplements = pgTable("user_supplements", {
   id: serial("id").primaryKey(),
   userId: text("user_id").notNull(),
@@ -1754,24 +1772,21 @@ export const userSupplements = pgTable("user_supplements", {
   insightText: text("insight_text"),
   insightUpdatedAt: timestamp("insight_updated_at"),
   // Task #272 — weight-based dosing engine (ISSN guidance).
-  // Canonical supplement type (e.g. "creatine", "caffeine"). Free-form
-  // rows leave this null and continue to use the legacy text fields.
   supplementKey: text("supplement_key"),
-  // Day-1 of an active loading phase (YYYY-MM-DD, UTC). Used by the
-  // dosing engine to decide whether the athlete is still loading or has
-  // moved to maintenance.
   loadingStartDate: text("loading_start_date"),
-  // Coach- (or self-) set override for total daily dose, in grams.
-  // When present the engine returns this value verbatim and the row
-  // surfaces an "Override" badge so the formula difference is obvious.
   overrideDailyDoseG: real("override_daily_dose_g"),
-  // Optional human-readable reason for the override, recorded by whoever
-  // set it (coach name or "self"). Surfaced under the override badge.
   overrideReason: text("override_reason"),
-  // Audit trail: which user (coach or athlete) last touched the override
-  // and when.
   overrideSetBy: text("override_set_by"),
   overrideSetAt: timestamp("override_set_at"),
+  // Task #401 — rich-catalog linkage + timing rule. catalogKey points to a
+  // supplement_catalog row (see below); dosageAmount/Unit + frequencyPerDay
+  // describe the dose to log per intake; timingRule is a JSON descriptor
+  // resolved by the scheduler into concrete clock times each day.
+  catalogKey: text("catalog_key"),
+  dosageAmount: real("dosage_amount"),
+  dosageUnit: text("dosage_unit"),
+  frequencyPerDay: integer("frequency_per_day").default(1),
+  timingRule: jsonb("timing_rule").$type<SupplementTimingRule>(),
   createdAt: timestamp("created_at").defaultNow(),
 });
 
@@ -1785,16 +1800,65 @@ export const supplementLogs = pgTable("supplement_logs", {
   unique("supplement_log_daily_unique").on(t.userSupplementId, t.logDate),
 ]);
 
+// Task #401 — Curated supplement catalog. Server seeds this on boot from
+// shared/supplement-evidence.ts so both client (via /api/supplements/catalog)
+// and server can read the same canonical records.
+export const supplementCatalog = pgTable("supplement_catalog", {
+  id: serial("id").primaryKey(),
+  key: text("key").notNull().unique(),
+  name: text("name").notNull(),
+  category: text("category").notNull(),
+  mechanism: text("mechanism").notNull(),
+  evidenceGrade: text("evidence_grade").notNull(), // "A" | "B" | "C" | "D"
+  typicalDoseText: text("typical_dose_text").notNull(),
+  typicalDoseAmount: real("typical_dose_amount"),
+  typicalDoseUnit: text("typical_dose_unit"),
+  contraindications: text("contraindications").array().notNull().default(sql`'{}'::text[]`),
+  citations: text("citations").array().notNull().default(sql`'{}'::text[]`),
+  defaultTimingRule: jsonb("default_timing_rule").$type<SupplementTimingRule>(),
+  defaultFrequencyPerDay: integer("default_frequency_per_day").notNull().default(1),
+  defaultSupplementKey: text("default_supplement_key"), // links to dosing engine when applicable
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+// Task #401 — Per-intake scheduled logs. Each row is one planned dose for
+// a specific user supplement on a specific day, with status transitions:
+// pending → taken | skipped | missed. The scheduler materializes these
+// each day; the inbox emits one notification per pending row at scheduledAt.
+export const supplementIntakeLogs = pgTable("supplement_intake_logs", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  userSupplementId: integer("user_supplement_id").notNull().references(() => userSupplements.id, { onDelete: "cascade" }),
+  scheduledFor: text("scheduled_for").notNull(), // YYYY-MM-DD (UTC)
+  scheduledAt: timestamp("scheduled_at").notNull(), // resolved clock time
+  takenAt: timestamp("taken_at"),
+  status: text("status").notNull().default("pending"), // pending | taken | skipped | missed
+  doseAmount: real("dose_amount"),
+  doseUnit: text("dose_unit"),
+  doseLabel: text("dose_label"), // pre-rendered label e.g. "5 g — pre-workout"
+  notifiedAt: timestamp("notified_at"),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (t) => [
+  unique("supplement_intake_unique").on(t.userSupplementId, t.scheduledFor, t.scheduledAt),
+]);
+
 export const insertUserSupplementSchema = createInsertSchema(userSupplements).omit({
   id: true, createdAt: true, insightText: true, insightUpdatedAt: true,
-  // Override audit fields are stamped server-side; the client never sets them.
   overrideSetBy: true, overrideSetAt: true,
 });
 export const insertSupplementLogSchema = createInsertSchema(supplementLogs).omit({ id: true, takenAt: true });
+export const insertSupplementCatalogSchema = createInsertSchema(supplementCatalog).omit({ id: true, updatedAt: true });
+export const insertSupplementIntakeLogSchema = createInsertSchema(supplementIntakeLogs).omit({
+  id: true, createdAt: true, takenAt: true, notifiedAt: true,
+});
 export type UserSupplement = typeof userSupplements.$inferSelect;
 export type InsertUserSupplement = z.infer<typeof insertUserSupplementSchema>;
 export type SupplementLog = typeof supplementLogs.$inferSelect;
 export type InsertSupplementLog = z.infer<typeof insertSupplementLogSchema>;
+export type SupplementCatalog = typeof supplementCatalog.$inferSelect;
+export type InsertSupplementCatalog = z.infer<typeof insertSupplementCatalogSchema>;
+export type SupplementIntakeLog = typeof supplementIntakeLogs.$inferSelect;
+export type InsertSupplementIntakeLog = z.infer<typeof insertSupplementIntakeLogSchema>;
 
 export const messageThreads = pgTable("message_threads", {
   id: serial("id").primaryKey(),

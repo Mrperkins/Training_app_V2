@@ -120,14 +120,27 @@ export async function computeSupplementCorrelation(userId: string, supplementId:
   if (!supplement || supplement.userId !== userId) return null;
 
   const since = daysAgoIso(WINDOW_DAYS);
+  // Task #401 — Prefer per-intake "taken" rows when present (richer signal,
+  // counts split doses correctly). Fall back to the legacy date-based
+  // supplement_logs table so creatine + older stacks still get insights.
   const logs = await storage.getSupplementLogs(supplementId, since);
-  if (logs.length < MIN_LOGS) return null;
+  let intakeDates: string[] = [];
+  try {
+    const intakes = await storage.getSupplementIntakesSince(userId, since);
+    intakeDates = intakes
+      .filter((i) => i.userSupplementId === supplementId && i.status === "taken")
+      .map((i) => i.scheduledFor);
+  } catch { /* table may not exist in some envs — fall back silently */ }
+  const datesTaken = new Set<string>([
+    ...logs.map((l) => l.logDate),
+    ...intakeDates,
+  ]);
+  if (datesTaken.size < MIN_LOGS) return null;
 
   const metrics = await buildDailyMetrics(userId);
   if (metrics.length < MIN_DAYS_WITH_DATA) return null;
 
-  const takenSet = new Set(logs.map(l => l.logDate));
-  const taken = metrics.map(m => takenSet.has(m.date) ? 1 : 0);
+  const taken = metrics.map(m => datesTaken.has(m.date) ? 1 : 0);
 
   const recoveryRes = liftPct(taken, metrics.map(m => m.recovery));
   const sleepRes = liftPct(taken, metrics.map(m => m.sleepHours));
@@ -145,7 +158,7 @@ export async function computeSupplementCorrelation(userId: string, supplementId:
   ].filter(c => Math.abs(c.r) >= R_THRESHOLD && Math.abs(c.lift) >= LIFT_THRESHOLD_PCT);
 
   if (candidates.length === 0) {
-    if (logs.length >= 14) return `Logged ${logs.length}× in last ${WINDOW_DAYS} days — consistency building`;
+    if (datesTaken.size >= 14) return `Logged ${datesTaken.size}× in last ${WINDOW_DAYS} days — consistency building`;
     return null;
   }
   candidates.sort((a, b) => Math.abs(b.lift) - Math.abs(a.lift));
