@@ -4236,6 +4236,22 @@ export async function registerRoutes(
     } catch (err) {
       console.error("[fat-loss] recalibration on body-comp POST failed:", err);
     }
+    // Task #381 — fan-out cross-domain proposed updates after a new
+    // body-comp row lands so the athlete sees a single review surface
+    // instead of having to chase each domain page.
+    try {
+      const { generateProposalForTrigger } = await import("./proposal-generator");
+      await generateProposalForTrigger({
+        userId,
+        trigger: {
+          type: "body_comp_saved",
+          ref: `body_composition:${created.id}`,
+          label: "New body composition entry",
+        },
+      });
+    } catch (err) {
+      console.error("[plan_proposals] generate after body-comp POST failed:", err);
+    }
     res.json(created);
   });
 
@@ -5753,6 +5769,21 @@ export async function registerRoutes(
       ...(existingProfile?.startingLeanMassLb == null ? { startingLeanMassLb } : {}),
     };
     const profile = await storage.upsertUserProfile({ ...snapshotProtected, userId, role: existingProfile?.role || "athlete" });
+    // Task #381 — fan-out cross-domain proposed updates whenever the
+    // profile changed in a way that could move calorie / dosing math.
+    try {
+      const movedKeys = ["currentWeightLb", "heightInches", "age", "sex", "activityLevel", "goalType", "pathway", "fatLossDeficitKcal", "fatFreeMassLb"];
+      const moved = movedKeys.some((k) => (parsed.data as any)[k] !== undefined && (parsed.data as any)[k] !== (existingProfile as any)?.[k]);
+      if (moved) {
+        const { generateProposalForTrigger } = await import("./proposal-generator");
+        await generateProposalForTrigger({
+          userId,
+          trigger: { type: "profile_edited", ref: `profile:${userId}`, label: "Profile updated" },
+        });
+      }
+    } catch (err) {
+      console.error("[plan_proposals] generate after profile edit failed:", err);
+    }
     res.json(profile);
   });
 
@@ -9469,6 +9500,20 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
           uploadedByCoachUserId: report.uploadedByCoachUserId ?? null,
           values: parsed.data,
         });
+        // Task #381 — fan-out cross-domain proposed updates after confirm.
+        try {
+          const { generateProposalForTrigger } = await import("./proposal-generator");
+          await generateProposalForTrigger({
+            userId,
+            trigger: {
+              type: "lab_confirmed",
+              ref: `lab_report:${report.id}`,
+              label: `${report.type.toUpperCase()} confirmed`,
+            },
+          });
+        } catch (err) {
+          console.error("[plan_proposals] generate after lab confirm failed:", err);
+        }
         res.json(out);
       } catch (e: any) {
         console.error("Lab confirm error:", e);
@@ -9547,6 +9592,19 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
           uploadedByCoachUserId: coachId,
           values: parsed.data,
         });
+        try {
+          const { generateProposalForTrigger } = await import("./proposal-generator");
+          await generateProposalForTrigger({
+            userId: clientId,
+            trigger: {
+              type: "lab_confirmed",
+              ref: `lab_report:${report.id}`,
+              label: `${report.type.toUpperCase()} confirmed by coach`,
+            },
+          });
+        } catch (err) {
+          console.error("[plan_proposals] generate after coach lab confirm failed:", err);
+        }
         res.json(out);
       } catch (e: any) {
         console.error("Coach lab confirm error:", e);
@@ -10555,6 +10613,74 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       overrideDailyDoseG: s.overrideDailyDoseG ?? null,
     });
   }
+
+  // ── Task #381 — Cross-domain proposed updates ─────────────────────
+  app.get("/api/proposals", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const status = String(req.query.status ?? "pending");
+    const list = status === "all"
+      ? await storage.listAllPlanProposals(userId, { limit: 50 })
+      : await storage.listPendingPlanProposals(userId);
+    res.json(list);
+  });
+
+  app.post("/api/proposals/:id/resolve", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
+    const schema = z.object({
+      resolution: z.record(z.string(), z.enum(["accepted", "rejected"])),
+      note: z.string().optional().nullable(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    try {
+      const updated = await storage.resolvePlanProposal({
+        id, userId,
+        resolvedBy: `user:${userId}`,
+        resolution: parsed.data.resolution,
+        note: parsed.data.note ?? null,
+      });
+      res.json(updated);
+    } catch (e: any) {
+      res.status(400).json({ message: e?.message || "Failed to resolve proposal" });
+    }
+  });
+
+  // Coach-on-behalf-of-client variant. Mirrors the athlete contract but
+  // stamps the resolvedBy field with the coach id so the audit trail
+  // distinguishes the two paths.
+  app.get("/api/coach/clients/:clientId/proposals", isAuthenticated, async (req, res) => {
+    const clientId = String(req.params.clientId);
+    const coachId = await authorizeCoachForClient(req, res, clientId);
+    if (!coachId) return;
+    res.json(await storage.listPendingPlanProposals(clientId));
+  });
+
+  app.post("/api/coach/clients/:clientId/proposals/:id/resolve", isAuthenticated, async (req, res) => {
+    const clientId = String(req.params.clientId);
+    const coachId = await authorizeCoachForClient(req, res, clientId);
+    if (!coachId) return;
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
+    const schema = z.object({
+      resolution: z.record(z.string(), z.enum(["accepted", "rejected"])),
+      note: z.string().optional().nullable(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    try {
+      const updated = await storage.resolvePlanProposal({
+        id, userId: clientId,
+        resolvedBy: `coach:${coachId}`,
+        resolution: parsed.data.resolution,
+        note: parsed.data.note ?? "Resolved by coach",
+      });
+      res.json(updated);
+    } catch (e: any) {
+      res.status(400).json({ message: e?.message || "Failed to resolve proposal" });
+    }
+  });
 
   app.get("/api/supplements", isAuthenticated, async (req, res) => {
     const userId = getUserId(req);

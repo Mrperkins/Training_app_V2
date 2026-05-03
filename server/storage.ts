@@ -98,6 +98,8 @@ import {
   type CoachCheckinResponse, type InsertCoachCheckinResponse,
   churnRiskSnapshots, type ChurnRiskSnapshot, type InsertChurnRiskSnapshot,
   energyAvailabilitySnapshots, type EnergyAvailabilitySnapshot, type InsertEnergyAvailabilitySnapshot,
+  planProposals, type PlanProposal, type InsertPlanProposal,
+  recoveryRoutines, type RecoveryRoutine,
   rehabPainCheckins, type RehabPainCheckin, type InsertRehabPainCheckin,
   aclTestResults, type AclTestResult, type InsertAclTestResult,
   draPhaseRecords, type DraPhaseRecord, type InsertDraPhaseRecord,
@@ -509,6 +511,26 @@ export interface IStorage {
   getMicroSession(id: number, userId: string): Promise<MicroSession | undefined>;
   completeMicroSession(id: number, userId: string, workoutLogId: number): Promise<MicroSession>;
   getRecentMicroSessions(userId: string, limit?: number): Promise<MicroSession[]>;
+
+  // Task #381 — Connected coaching team. Cross-domain proposed-update bundles.
+  listPendingPlanProposals(userId: string): Promise<PlanProposal[]>;
+  listAllPlanProposals(userId: string, opts?: { limit?: number }): Promise<PlanProposal[]>;
+  getPlanProposal(id: number): Promise<PlanProposal | undefined>;
+  createPlanProposal(data: InsertPlanProposal): Promise<PlanProposal>;
+  // Mark older still-pending bundles for the same trigger source as
+  // "superseded" so the athlete only ever sees the freshest bundle per
+  // source row (e.g. re-confirming the same DEXA replaces the old bundle).
+  supersedePendingProposalsForTrigger(userId: string, triggerRef: string): Promise<void>;
+  // Resolve a bundle. `resolution` is a per-change accept/reject map; the
+  // accept handler runs each accepted change's `apply` directive in a
+  // transaction-like loop and stamps the bundle as accepted/rejected.
+  resolvePlanProposal(opts: {
+    id: number;
+    userId: string;
+    resolvedBy: string;
+    resolution: Record<string, "accepted" | "rejected">;
+    note?: string | null;
+  }): Promise<PlanProposal>;
 
   getUserSupplements(userId: string): Promise<UserSupplement[]>;
   getUserSupplement(id: number): Promise<UserSupplement | undefined>;
@@ -3025,6 +3047,144 @@ export class DatabaseStorage implements IStorage {
       .where(eq(microSessions.userId, userId))
       .orderBy(desc(microSessions.createdAt))
       .limit(limit);
+  }
+
+  // ── Task #381 — Plan proposals ────────────────────────────────────
+  async listPendingPlanProposals(userId: string): Promise<PlanProposal[]> {
+    return db.select().from(planProposals)
+      .where(and(eq(planProposals.userId, userId), eq(planProposals.status, "pending")))
+      .orderBy(desc(planProposals.createdAt));
+  }
+
+  async listAllPlanProposals(userId: string, opts?: { limit?: number }): Promise<PlanProposal[]> {
+    const q = db.select().from(planProposals)
+      .where(eq(planProposals.userId, userId))
+      .orderBy(desc(planProposals.createdAt))
+      .limit(opts?.limit ?? 50);
+    return q;
+  }
+
+  async getPlanProposal(id: number): Promise<PlanProposal | undefined> {
+    const [row] = await db.select().from(planProposals).where(eq(planProposals.id, id));
+    return row;
+  }
+
+  async createPlanProposal(data: InsertPlanProposal): Promise<PlanProposal> {
+    const [created] = await db.insert(planProposals).values(data as any).returning();
+    return created;
+  }
+
+  async supersedePendingProposalsForTrigger(userId: string, triggerRef: string): Promise<void> {
+    await db.update(planProposals)
+      .set({ status: "superseded", resolvedAt: new Date(), resolvedBy: "system" })
+      .where(and(
+        eq(planProposals.userId, userId),
+        eq(planProposals.status, "pending"),
+        eq(planProposals.triggerRef, triggerRef),
+      ));
+  }
+
+  async resolvePlanProposal(opts: {
+    id: number;
+    userId: string;
+    resolvedBy: string;
+    resolution: Record<string, "accepted" | "rejected">;
+    note?: string | null;
+  }): Promise<PlanProposal> {
+    const proposal = await this.getPlanProposal(opts.id);
+    if (!proposal) throw new Error("Proposal not found");
+    if (proposal.userId !== opts.userId) throw new Error("Proposal not owned by user");
+    if (proposal.status !== "pending") throw new Error(`Proposal already ${proposal.status}`);
+
+    const changes = Array.isArray(proposal.changes) ? (proposal.changes as any[]) : [];
+    const validChangeIds = new Set(changes.map((c) => c.id));
+    // Drop unknown change IDs so a malformed client payload can't mark
+    // a bundle accepted with no real applies.
+    for (const k of Object.keys(opts.resolution)) {
+      if (!validChangeIds.has(k)) delete opts.resolution[k];
+    }
+    const acceptedIds = new Set(
+      Object.entries(opts.resolution).filter(([, v]) => v === "accepted").map(([k]) => k),
+    );
+
+    // Apply each accepted change. We don't wrap in a single SQL
+    // transaction because individual side effects (upsertUserProfile,
+    // updateUserSupplement, etc.) span multiple statements that already
+    // run in their own transactions; instead we apply best-effort and
+    // record per-change status in the resolution map.
+    const finalResolution: Record<string, "accepted" | "rejected" | "failed"> = { ...opts.resolution };
+    for (const ch of changes) {
+      if (!acceptedIds.has(ch.id)) continue;
+      const apply = ch.apply;
+      if (!apply) continue;
+      try {
+        if (apply.kind === "set_profile_macros") {
+          const profile = await this.getUserProfile(opts.userId);
+          await this.upsertUserProfile({
+            userId: opts.userId,
+            role: profile?.role || "athlete",
+            recommendedCalories: apply.calories,
+            recommendedProteinG: apply.proteinG,
+            recommendedCarbsG: apply.carbsG,
+            recommendedFatG: apply.fatG,
+          } as any);
+        } else if (apply.kind === "set_supplement_override") {
+          const updatedRows = await db.update(userSupplements)
+            .set({
+              overrideDailyDoseG: apply.dailyDoseG ?? null,
+              overrideReason: apply.reason,
+              overrideSetBy: opts.resolvedBy,
+              overrideSetAt: new Date(),
+            })
+            .where(and(eq(userSupplements.id, apply.supplementId), eq(userSupplements.userId, opts.userId)))
+            .returning({ id: userSupplements.id });
+          if (updatedRows.length === 0) {
+            // Target supplement is gone (deleted/transferred); don't
+            // silently mark accepted.
+            finalResolution[ch.id] = "failed";
+          }
+        } else if (apply.kind === "add_supplement") {
+          await db.insert(userSupplements).values({
+            userId: opts.userId,
+            name: apply.name,
+            supplementKey: apply.supplementKey,
+            dose: apply.dailyDoseG ? `${apply.dailyDoseG} g/day` : null,
+            schedule: "daily",
+            timing: null,
+            isActive: true,
+            overrideDailyDoseG: apply.dailyDoseG ?? null,
+            overrideReason: "Added from proposed update",
+            overrideSetBy: opts.resolvedBy,
+            overrideSetAt: new Date(),
+            loadingStartDate: apply.loadingStartDate ?? null,
+          } as any);
+        } else if (apply.kind === "add_recovery_routine") {
+          await db.insert(recoveryRoutines).values({
+            userId: opts.userId,
+            name: apply.name,
+            modalityIds: apply.modalityIds,
+          } as any);
+        }
+      } catch (err) {
+        console.error(`[plan_proposals] apply failed for change ${ch.id}:`, err);
+        finalResolution[ch.id] = "failed";
+      }
+    }
+
+    // Bundle status: accepted if any change was accepted; rejected if all rejected.
+    const anyAccepted = Object.values(finalResolution).some((v) => v === "accepted");
+    const status = anyAccepted ? "accepted" : "rejected";
+    const [updated] = await db.update(planProposals)
+      .set({
+        status,
+        resolution: finalResolution as any,
+        resolutionNote: opts.note ?? null,
+        resolvedBy: opts.resolvedBy,
+        resolvedAt: new Date(),
+      })
+      .where(eq(planProposals.id, opts.id))
+      .returning();
+    return updated;
   }
 
   async getUserSupplements(userId: string): Promise<UserSupplement[]> {

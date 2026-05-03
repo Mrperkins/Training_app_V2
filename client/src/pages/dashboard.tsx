@@ -14,6 +14,50 @@ import { DashboardCyclePhaseChip } from "@/components/cycle-tracking-card";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 
+// Task #381 — Connected coaching team. Inline banner that surfaces the
+// pending plan_proposals count on the home screen with a deep-link to
+// the review page. Self-gates on the query result so it costs nothing
+// when there's nothing to review.
+function ProposedUpdatesBanner() {
+  const { data } = useQuery<{ id: number }[]>({ queryKey: ["/api/proposals"] });
+  if (!data || data.length === 0) return null;
+  return (
+    <Link
+      href="/proposed-updates"
+      data-testid="banner-proposed-updates"
+      style={{
+        display: "flex",
+        margin: "12px 16px 0",
+        padding: "12px 14px",
+        background: "linear-gradient(135deg, #14180a 0%, #0d1006 100%)",
+        border: "1px solid #C8FF0044",
+        borderLeft: "3px solid #C8FF00",
+        color: "#fff",
+        gap: 12,
+        alignItems: "center",
+        textDecoration: "none",
+      }}
+    >
+      <div style={{
+        width: 32, height: 32, borderRadius: "50%",
+        background: "rgba(200,255,0,.15)", flexShrink: 0,
+        display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16,
+      }}>✦</div>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase", color: "#C8FF00" }}>
+          {data.length} Proposed update{data.length === 1 ? "" : "s"}
+        </div>
+        <div style={{ fontSize: 12, marginTop: 2, lineHeight: 1.4, color: "rgba(255,255,255,.85)" }}>
+          Your coaching team recomputed your plan from your latest numbers.
+        </div>
+      </div>
+      <span style={{ fontSize: 11, fontWeight: 700, color: "#C8FF00", letterSpacing: 1, textTransform: "uppercase" }}>
+        Review →
+      </span>
+    </Link>
+  );
+}
+
 const V = {
   volt: "#C8FF00",
   bg: "#090909",
@@ -651,6 +695,7 @@ export default function Dashboard() {
         }}
         data-testid="page-home"
       >
+        <ProposedUpdatesBanner />
         {showMedicalBanner && (
           <Link
             href="/assessments"

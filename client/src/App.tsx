@@ -34,6 +34,7 @@ import MicroSession from "@/pages/micro-session";
 import RecordsPage from "@/pages/records";
 import NutritionPage from "@/pages/nutrition";
 import ReportCardPage from "@/pages/report-card";
+import ProposedUpdatesPage from "@/pages/proposed-updates";
 import {
   Dumbbell, BarChart3, Zap, User, Loader2,
   Settings, BookOpen, Users, Briefcase, Inbox, Megaphone, Home, Apple, Heart, HeartPulse,
@@ -115,6 +116,7 @@ function Router() {
       <Route path="/records" component={RecordsPage} />
       <Route path="/nutrition" component={NutritionPage} />
       <Route path="/report-card" component={ReportCardPage} />
+      <Route path="/proposed-updates" component={ProposedUpdatesPage} />
       <Route path="/share/nsv/:id" component={ShareCard} />
       <Route path="/share/:id" component={ShareCard} />
       <Route path="/micro" component={MicroSession} />

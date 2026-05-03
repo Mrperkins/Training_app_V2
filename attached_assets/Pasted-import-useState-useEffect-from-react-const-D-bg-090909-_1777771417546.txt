@@ -1,0 +1,600 @@
+import { useState, useEffect } from “react”;
+
+const D = {
+bg:”#090909”, card:”#111”, card2:”#161616”,
+border:”#1e1e1e”, border2:”#262626”,
+volt:”#C8FF00”, white:”#fff”, off:”#ccc”, muted:”#444”, soft:”#666”,
+red:”#FF453A”, orange:”#FF9F0A”, blue:”#0A84FF”,
+green:”#30D158”, purple:”#BF5AF2”, teal:”#5AC8FA”, pink:”#FF375F”,
+disp:”‘Bebas Neue’,‘Anton’,sans-serif”,
+sans:”‘DM Sans’,‘Helvetica Neue’,sans-serif”,
+};
+
+const Ico = ({d,size=16,color=D.muted,sw=1.8}) => (
+<svg width={size} height={size} viewBox="0 0 24 24" fill="none"
+stroke={color} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">
+<path d={d}/></svg>
+);
+
+function Stepper({value, onChange, min=0, max=999, step=1, unit=””}) {
+return (
+<div style={{display:“flex”,alignItems:“center”}}>
+<button onClick={()=>onChange(Math.max(min,+(value)-step))} style={{
+width:52,height:52,borderRadius:“12px 0 0 12px”,
+background:D.card2,border:`1px solid ${D.border2}`,cursor:“pointer”,
+fontFamily:D.disp,fontSize:26,color:D.muted,
+display:“flex”,alignItems:“center”,justifyContent:“center”}}>−</button>
+<div style={{flex:1,height:52,background:D.card,
+border:`1px solid ${D.border2}`,borderLeft:“none”,borderRight:“none”,
+display:“flex”,alignItems:“center”,justifyContent:“center”,gap:4}}>
+<span style={{fontFamily:D.disp,fontSize:28,color:D.volt,lineHeight:1}}>{value}</span>
+{unit&&<span style={{fontSize:12,color:D.muted,marginTop:4}}>{unit}</span>}
+</div>
+<button onClick={()=>onChange(Math.min(max,+(value)+step))} style={{
+width:52,height:52,borderRadius:“0 12px 12px 0”,
+background:D.card2,border:`1px solid ${D.border2}`,cursor:“pointer”,
+fontFamily:D.disp,fontSize:26,color:D.muted,
+display:“flex”,alignItems:“center”,justifyContent:“center”}}>+</button>
+</div>
+);
+}
+
+function SelectCard({label,sub,icon,selected,onSelect,color=D.volt}) {
+return (
+<div onClick={onSelect} style={{
+background:selected?`${color}10`:D.card,
+border:`1.5px solid ${selected?color+"50":D.border}`,
+borderRadius:16,padding:“14px 16px”,cursor:“pointer”,
+position:“relative”,overflow:“hidden”,transition:“all .15s”,
+boxShadow:selected?`0 0 14px ${color}15`:“none”,marginBottom:8,
+}}>
+{selected&&<div style={{position:“absolute”,top:0,left:0,right:0,height:2,
+background:`linear-gradient(90deg,${color}80,transparent)`}}/>}
+<div style={{display:“flex”,alignItems:“center”,gap:12}}>
+<div style={{width:40,height:40,borderRadius:11,flexShrink:0,
+background:selected?`${color}18`:”#1a1a1a”,
+border:`1px solid ${selected?color+"35":"#2a2a2a"}`,
+display:“flex”,alignItems:“center”,justifyContent:“center”,transition:“all .15s”}}>
+{selected
+? <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+stroke={color} strokeWidth="2.5" strokeLinecap="round">
+<polyline points="20 6 9 17 4 12"/></svg>
+: <Ico d={icon||“M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z”} size={16} color=”#555”/>}
+</div>
+<div style={{flex:1}}>
+<div style={{fontSize:14,fontWeight:700,color:selected?color:D.white,lineHeight:1.2}}>{label}</div>
+{sub&&<div style={{fontSize:11,color:D.muted,marginTop:2,lineHeight:1.4}}>{sub}</div>}
+</div>
+</div>
+</div>
+);
+}
+
+function Chip({label,selected,onSelect,color=D.volt,danger=false}) {
+const c=danger?D.red:color;
+return (
+<button onClick={onSelect} style={{
+background:selected?`${c}14`:”#111”,
+border:`1.5px solid ${selected?c+"50":"#222"}`,
+borderRadius:22,padding:“9px 16px”,cursor:“pointer”,
+fontSize:13,fontWeight:600,color:selected?c:D.soft,
+transition:“all .15s”,marginBottom:8,
+}}>{selected&&danger?“✕ “:selected?“✓ “:””}{label}</button>
+);
+}
+
+function SliderRow({label,value,onChange,min,max,step=1,unit,color=D.volt,leftLabel,rightLabel}) {
+const pct=((value-min)/(max-min))*100;
+return (
+<div style={{marginBottom:20}}>
+<div style={{display:“flex”,justifyContent:“space-between”,marginBottom:6}}>
+<span style={{fontSize:11,fontWeight:600,color:D.soft}}>{label}</span>
+<span style={{fontFamily:D.disp,fontSize:18,color,lineHeight:1}}>{value}{unit}</span>
+</div>
+<input type=“range” min={min} max={max} step={step} value={value}
+onChange={e=>onChange(+e.target.value)}
+style={{width:“100%”,height:4,WebkitAppearance:“none”,cursor:“pointer”,outline:“none”,
+background:`linear-gradient(90deg,${color} ${pct}%,${D.border2} ${pct}%)`,borderRadius:2}}/>
+{(leftLabel||rightLabel)&&(
+<div style={{display:“flex”,justifyContent:“space-between”,marginTop:4}}>
+{leftLabel&&<span style={{fontSize:9,color:D.muted}}>{leftLabel}</span>}
+{rightLabel&&<span style={{fontSize:9,color:D.muted}}>{rightLabel}</span>}
+</div>
+)}
+</div>
+);
+}
+
+function StepHeader({line1,line2,sub,color,step,total,phase=“core”}) {
+const c=phase===“deep”?D.teal:D.volt;
+return (
+<div style={{padding:“20px 24px 20px”}}>
+<div style={{display:“flex”,alignItems:“center”,gap:8,marginBottom:10}}>
+<div style={{background:phase===“deep”?`${D.teal}14`:`${D.volt}10`,
+border:`1px solid ${phase==="deep"?D.teal+"30":D.volt+"25"}`,
+borderRadius:20,padding:“3px 10px”,
+fontSize:8,fontWeight:700,color:phase===“deep”?D.teal:D.volt,
+letterSpacing:1,textTransform:“uppercase”,
+}}>{phase===“deep”?“🔬 Deep Profile”:“⚡ Quick Setup”}</div>
+<span style={{fontSize:9,color:D.muted}}>Step {step} of {total}</span>
+</div>
+<div style={{fontFamily:D.disp,fontSize:42,color:D.white,letterSpacing:1.2,lineHeight:.9,marginBottom:2}}>{line1}</div>
+{line2&&<div style={{fontFamily:D.disp,fontSize:42,color:color||c,letterSpacing:1.2,lineHeight:.9,marginBottom:10}}>{line2}</div>}
+{sub&&<div style={{fontSize:13,color:D.muted,lineHeight:1.65,marginTop:line2?4:10}}>{sub}</div>}
+</div>
+);
+}
+
+function GeneratingScreen({isDeep,onDone}) {
+const [step,setStep]=useState(0);
+const steps=isDeep?[
+“Processing your movement profile…”,“Calculating TDEE & macro targets…”,
+“Analyzing lifestyle & sleep patterns…”,“Mapping training age to periodization…”,
+“Configuring auto-regulation parameters…”,“Building your 10-week program…”,
+“Generating meal plan framework…”,“Setting up recovery protocol…”,
+“Calibrating AI coaching personality…”,“Finalizing your complete VOLT profile…”,
+]:[
+“Calculating calorie & macro targets…”,“Selecting your program template…”,
+“Building your 10-week plan…”,“Configuring AI coaching…”,
+“Setting up recovery protocol…”,“Finalizing your VOLT profile…”,
+];
+useEffect(()=>{
+let i=0; const t=setInterval(()=>{i++;setStep(i);if(i>=steps.length-1){clearInterval(t);setTimeout(onDone,900);}},isDeep?480:520);
+return ()=>clearInterval(t);
+},[]);
+const r=52,circ=2*Math.PI*r,fill=(step/steps.length)*circ,c=isDeep?D.teal:D.volt;
+return (
+<div style={{flex:1,display:“flex”,flexDirection:“column”,alignItems:“center”,justifyContent:“center”,padding:“0 32px”,textAlign:“center”}}>
+<div style={{position:“relative”,width:130,height:130,marginBottom:28}}>
+<svg width=“130” height=“130” viewBox=“0 0 130 130” style={{transform:“rotate(-90deg)”}}>
+<circle cx="65" cy="65" r={r} fill="none" stroke={D.border2} strokeWidth="5"/>
+<circle cx=“65” cy=“65” r={r} fill=“none” stroke={c} strokeWidth=“5”
+strokeLinecap=“round” strokeDasharray={`${fill} ${circ-fill}`}
+style={{transition:“stroke-dasharray .4s ease”,filter:`drop-shadow(0 0 10px ${c}80)`}}/>
+</svg>
+<div style={{position:“absolute”,inset:0,display:“flex”,alignItems:“center”,justifyContent:“center”}}>
+<svg width=“32” height=“32” viewBox=“0 0 24 24” fill=“none” stroke={c} strokeWidth=“1.8” strokeLinecap=“round” style={{animation:“spin 2s linear infinite”}}>
+<path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
+</svg>
+</div>
+</div>
+<div style={{fontFamily:D.disp,fontSize:28,letterSpacing:1,marginBottom:4}}>{isDeep?“BUILDING YOUR”:“SETTING UP YOUR”}</div>
+<div style={{fontFamily:D.disp,fontSize:28,color:c,letterSpacing:1,marginBottom:28}}>{isDeep?“COMPLETE PROFILE”:“VOLT PROFILE”}</div>
+<div style={{display:“flex”,flexDirection:“column”,gap:7,width:“100%”,maxWidth:300}}>
+{steps.slice(0,-1).map((s,i)=>(
+<div key={i} style={{display:“flex”,alignItems:“center”,gap:10}}>
+<div style={{width:20,height:20,borderRadius:6,flexShrink:0,
+background:i<step?`${c}18`:”#1a1a1a”,border:`1px solid ${i<step?c+"40":"#2a2a2a"}`,
+display:“flex”,alignItems:“center”,justifyContent:“center”,transition:“all .3s”}}>
+{i<step?<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="3" strokeLinecap="round"><polyline points="20 6 9 17 4 12"/></svg>
+:i===step?<div style={{width:6,height:6,borderRadius:“50%”,background:c,animation:“blink 1s ease infinite”}}/>:null}
+</div>
+<span style={{fontSize:11,color:i<=step?D.soft:D.muted,transition:“color .3s”,textAlign:“left”}}>{s}</span>
+</div>
+))}
+</div>
+</div>
+);
+}
+
+// DATA
+const GOALS=[
+{id:“muscle”,label:“Build Muscle”,sub:“Hypertrophy-focused progressive overload”,icon:“M6 4v4M6 14v4M4 8h4M4 14h4M18 4v4M18 14v4M16 8h4M16 14h4M10 12h4”},
+{id:“fat”,label:“Lose Body Fat”,sub:“Caloric deficit, preserve muscle mass”,icon:“M13 2L3 14h9l-1 8 10-12h-9l1-8z”},
+{id:“strength”,label:“Get Stronger”,sub:“Powerlifting / maximal strength focus”,icon:“M6 4v4M6 14v4M4 8h4M4 14h4M18 4v4M18 14v4M16 8h4M16 14h4M10 12h4”},
+{id:“recomp”,label:“Body Recomp”,sub:“Simultaneously burn fat and build muscle”,icon:“M22 12h-4l-3 9L9 3l-3 9H2”},
+{id:“perf”,label:“Athletic Performance”,sub:“Sport-specific conditioning & power”,icon:“M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z”},
+{id:“health”,label:“General Health”,sub:“Sustainable fitness and long-term wellbeing”,icon:“M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78L12 21.23l8.84-8.84a5.5 5.5 0 0 0 0-7.78z”},
+];
+const LEVELS=[
+{id:“beginner”,label:“Beginner”,sub:“Under 1 year of consistent training”},
+{id:“intermediate”,label:“Intermediate”,sub:“1–3 years, know the basics well”},
+{id:“advanced”,label:“Advanced”,sub:“3–5 years, familiar with periodization”},
+{id:“elite”,label:“Elite / Athlete”,sub:“5+ years, competitive or professionally coached”},
+];
+const EQUIPMENT=[
+{id:“full_gym”,label:“Full Commercial Gym”,sub:“Barbells, machines, cables, everything”},
+{id:“home_barbell”,label:“Home Gym w/ Barbell”,sub:“Rack, bar, plates, some dumbbells”},
+{id:“dumbbells”,label:“Dumbbells Only”,sub:“Fixed or adjustable, no barbell”},
+{id:“bands_mat”,label:“Bands & Mat”,sub:“Resistance bands, bodyweight focus”},
+{id:“bodyweight”,label:“Bodyweight Only”,sub:“No equipment whatsoever”},
+];
+const INJURIES=[“Lower back”,“Knees”,“Shoulders”,“Hips”,“Wrists”,“Ankles”,“Neck”,“Elbows”];
+const DIET_STYLES=[“No restrictions”,“High protein”,“Low carb / Keto”,“Mediterranean”,“Paleo”,“Vegetarian”,“Vegan”,“Gluten free”,“Dairy free”,“Intermittent fasting”];
+const SPORTS=[“Powerlifting”,“Bodybuilding”,“CrossFit”,“Running”,“Cycling”,“MMA / BJJ”,“Football”,“Basketball”,“Soccer”,“Baseball”,“Swimming”,“Rock Climbing”,“Tennis”,“Golf”,“None / General fitness”];
+const TRAINING_TIMES=[“Early morning (5–7am)”,“Morning (7–9am)”,“Midday (11am–1pm)”,“Afternoon (2–4pm)”,“Evening (5–7pm)”,“Late evening (7–9pm)”,“Varies / no preference”];
+const STRESS_OPTS=[{id:“low”,label:“Low”,sub:“Generally calm, good work-life balance”},{id:“moderate”,label:“Moderate”,sub:“Regular stress, manageable most days”},{id:“high”,label:“High”,sub:“Frequently stressed, work/life demands heavy”},{id:“very_high”,label:“Very High”,sub:“Chronically stressed, sleep affected”}];
+const SLEEP_OPTS=[{id:“excellent”,label:“Excellent”,sub:“7–9h, wake refreshed, consistent schedule”},{id:“good”,label:“Good”,sub:“6–8h, mostly restful, some disruptions”},{id:“poor”,label:“Poor”,sub:“Under 6h or frequently disrupted”},{id:“very_poor”,label:“Very Poor”,sub:“Chronic sleep debt, irregular schedule”}];
+const LIMITERS=[“Time (busy schedule)”,“Energy / fatigue”,“Motivation”,“Injuries”,“Knowledge”,“Equipment access”,“Budget”,“Nutrition consistency”,“Recovery”,“Stress / mental load”];
+const PHYSIQUE_PRI=[“Upper body size”,“Lower body development”,“Core definition”,“Overall leanness”,“Arm development”,“Shoulder width”,“Back thickness”,“Chest fullness”,“Glute development”,“Calf development”];
+const CARDIO_TYPES=[“Running / jogging”,“Cycling”,“Swimming”,“Rowing”,“Jump rope”,“HIIT / intervals”,“Stairmaster”,“Walking”,“Elliptical”,“None — I avoid cardio”];
+const SUPPLEMENTS=[“Creatine”,“Whey protein”,“Caffeine / pre-workout”,“Omega-3”,“Vitamin D”,“Magnesium”,“ZMA / Zinc”,“BCAAs”,“Beta-alanine”,“None currently”];
+const RECOVERY_TOOLS=[“Foam roller”,“Massage gun”,“Lacrosse ball”,“Cold plunge / ice bath”,“Sauna”,“Yoga / stretching”,“Resistance bands”,“Yoga mat”,“None”];
+const MOTIV_OPTS=[
+{id:“data”,label:“Data & Metrics”,sub:“Numbers, PRs, and progress charts”,icon:“M22 12h-4l-3 9L9 3l-3 9H2”},
+{id:“visual”,label:“Visual Progress”,sub:“Before/afters, physique changes”,icon:“M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z”},
+{id:“perf”,label:“Performance PRs”,sub:“Lifting records, sport-specific wins”,icon:“M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z”},
+{id:“feel”,label:“How I Feel”,sub:“Energy, mood, mental clarity”,icon:“M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78L12 21.23l8.84-8.84a5.5 5.5 0 0 0 0-7.78z”},
+{id:“social”,label:“Social & Streaks”,sub:“Accountability, challenges, leaderboards”,icon:“M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2 M9 7a4 4 0 1 0 8 0 4 4 0 0 0-8 0”},
+];
+const COACH_OPTS=[
+{id:“direct”,label:“Direct & Blunt”,sub:“Just tell me what to do, no fluff”,icon:“M13 2L3 14h9l-1 8 10-12h-9l1-8z”},
+{id:“explain”,label:“Educational”,sub:“Explain the why behind everything”,icon:“M9 3H5a2 2 0 0 0-2 2v4m6-6h10a2 2 0 0 1 2 2v4M9 3v18m0 0h10a2 2 0 0 0 2-2V9M9 21H5a2 2 0 0 1-2-2V9m0 0h18”},
+{id:“encourage”,label:“Encouraging”,sub:“Positive reinforcement, celebrate every win”,icon:“M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z”},
+{id:“clinical”,label:“Clinical / Research”,sub:“Evidence-based, citations, scientific depth”,icon:“M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z”},
+];
+
+function Shell({children}){
+return(
+<>
+<style>{`@import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:wght@400;500;600;700&display=swap'); *{box-sizing:border-box;margin:0;padding:0;}body{background:#090909;} ::-webkit-scrollbar{display:none;} button{font-family:'DM Sans',sans-serif;cursor:pointer;border:none;} button:active{transform:scale(.97);} input{font-family:'DM Sans',sans-serif;outline:none;}input::placeholder{color:#444;} @keyframes spin{to{transform:rotate(360deg);}}@keyframes blink{0%,100%{opacity:1;}50%{opacity:.2;}} input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;border-radius:50%;background:#C8FF00;border:2px solid #090909;box-shadow:0 0 8px #C8FF0060;cursor:pointer;}`}</style>
+<div style={{maxWidth:430,margin:“0 auto”,height:“100vh”,background:D.bg,fontFamily:D.sans,color:D.white,display:“flex”,flexDirection:“column”,overflow:“hidden”}}>
+{children}
+</div>
+</>
+);
+}
+
+export default function Onboarding({onComplete}) {
+const [phase,setPhase]=useState(“core”);
+const [coreStep,setCoreStep]=useState(0);
+const [deepStep,setDeepStep]=useState(0);
+
+// CORE
+const [name,setName]=useState(””);
+const [gender,setGender]=useState(””);
+const [age,setAge]=useState(28);
+const [heightCm,setH]=useState(178);
+const [weightKg,setW]=useState(86);
+const [imp,setImp]=useState(true);
+const [goal,setGoal]=useState(””);
+const [level,setLevel]=useState(””);
+const [days,setDays]=useState(4);
+const [sessLen,setSessLen]=useState(60);
+const [equip,setEquip]=useState(””);
+const [injuries,setInj]=useState([]);
+const [diet,setDiet]=useState([]);
+
+// DEEP
+const [sport,setSport]=useState([]);
+const [sleepH,setSleepH]=useState(7);
+const [sleepQ,setSleepQ]=useState(””);
+const [stress,setStress]=useState(””);
+const [occupation,setOcc]=useState(””);
+const [actJob,setActJob]=useState(””);
+const [limiters,setLimiters]=useState([]);
+const [physPri,setPhysPri]=useState([]);
+const [cardioTypes,setCardioT]=useState([]);
+const [cardioFreq,setCardioF]=useState(2);
+const [trainTime,setTrainTime]=useState(””);
+const [supps,setSupps]=useState([]);
+const [recovTools,setRecovTools]=useState([]);
+const [bfEst,setBfEst]=useState(18);
+const [targetBf,setTargetBf]=useState(12);
+const [targetW,setTargetW]=useState(182);
+const [timeframe,setTimeframe]=useState(12);
+const [motivStyle,setMotivStyle]=useState(””);
+const [coachStyle,setCoachStyle]=useState(””);
+
+const tog=(arr,set,val,max=99)=>{
+if(arr.includes(val))set(arr.filter(x=>x!==val));
+else if(arr.length<max)set([…arr,val]);
+};
+
+const ht=imp?`${Math.floor(heightCm/2.54/12)}'${Math.round(heightCm/2.54%12)}"`:`${heightCm}cm`;
+const wt=imp?`${Math.round(weightKg*2.205)}lbs`:`${weightKg}kg`;
+
+const CORE_N=9;
+const coreOK=()=>{
+if(coreStep===0)return name.trim().length>0;
+if(coreStep===1)return gender!==””;
+if(coreStep===3)return goal!==””;
+if(coreStep===4)return level!==””;
+if(coreStep===6)return equip!==””;
+return true;
+};
+const DEEP_N=12;
+const deepOK=()=>{
+if(deepStep===1)return sleepQ!==””;
+if(deepStep===2)return stress!==””;
+if(deepStep===9)return motivStyle!==””;
+if(deepStep===10)return coachStyle!==””;
+return true;
+};
+
+if(phase===“generating”) return(
+<Shell><GeneratingScreen isDeep={deepStep>0} onDone={()=>onComplete?.({name,gender,age,heightCm,weightKg,goal,level,days,sessLen,equip,injuries,diet,sport,sleepH,sleepQ,stress,limiters,physPri,cardioTypes,supps,recovTools,motivStyle,coachStyle})}/></Shell>
+);
+
+// BRIDGE SCREEN
+if(phase===“bridge”) return(
+<Shell>
+<div style={{flex:1,overflowY:“auto”,padding:“24px 24px 0”}}>
+{/* success card */}
+<div style={{background:`${D.volt}08`,border:`1px solid ${D.volt}20`,borderRadius:22,padding:“24px”,marginBottom:20,position:“relative”,overflow:“hidden”}}>
+<svg style={{position:“absolute”,right:-10,top:-10,opacity:.05}} width=“120” height=“120” viewBox=“0 0 24 24”>
+<polyline points="20 6 9 17 4 12" fill="none" stroke={D.volt} strokeWidth="1.2" strokeLinecap="round"/>
+</svg>
+<div style={{width:52,height:52,borderRadius:16,background:`${D.volt}18`,border:`1px solid ${D.volt}30`,display:“flex”,alignItems:“center”,justifyContent:“center”,marginBottom:14,boxShadow:`0 0 20px ${D.volt}25`}}>
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke={D.volt} strokeWidth="2" strokeLinecap="round"><polyline points="20 6 9 17 4 12"/></svg>
+</div>
+<div style={{fontFamily:D.disp,fontSize:28,color:D.white,letterSpacing:.5,lineHeight:.95,marginBottom:4}}>{name.toUpperCase()}, YOU’RE SET.</div>
+<div style={{fontFamily:D.disp,fontSize:28,color:D.volt,letterSpacing:.5,lineHeight:.95,marginBottom:12}}>VOLT IS READY.</div>
+<div style={{fontSize:13,color:D.soft,lineHeight:1.7}}>Your core profile is complete. VOLT can build your program and start coaching you right now.</div>
+</div>
+
+```
+    {/* what we have */}
+    <div style={{marginBottom:20}}>
+      <div style={{fontSize:9,fontWeight:700,color:D.muted,textTransform:"uppercase",letterSpacing:1.4,marginBottom:10}}>Profile so far</div>
+      <div style={{display:"flex",gap:7,flexWrap:"wrap"}}>
+        {[
+          {l:goal?GOALS.find(g=>g.id===goal)?.label:"",c:D.volt},
+          {l:level?LEVELS.find(l=>l.id===level)?.label:"",c:D.volt},
+          {l:`${days}×/week`,c:D.blue},{l:`${sessLen}min sessions`,c:D.blue},
+          {l:equip?EQUIPMENT.find(e=>e.id===equip)?.label.split(" ").slice(0,2).join(" "):"",c:D.teal},
+          ...(diet.slice(0,2).map(d=>({l:d,c:D.green}))),
+        ].filter(t=>t.l).map((tag,i)=>(
+          <div key={i} style={{background:`${tag.c}12`,border:`1px solid ${tag.c}28`,borderRadius:20,padding:"4px 10px",fontSize:10,fontWeight:700,color:tag.c}}>{tag.l}</div>
+        ))}
+      </div>
+    </div>
+
+    <div style={{fontFamily:D.disp,fontSize:20,letterSpacing:.5,marginBottom:4}}>WANT A SMARTER VOLT?</div>
+    <div style={{fontSize:12,color:D.muted,lineHeight:1.65,marginBottom:20}}>The optional deep profile takes ~4 minutes. It unlocks significantly more personalized programming, nutrition, recovery, and AI coaching — including your lifestyle, sleep, physique priorities, sport, cardio, coaching style, and more.</div>
+
+    {/* deep option */}
+    <div style={{background:"#0a0e12",border:`1.5px solid ${D.teal}30`,borderRadius:18,padding:"18px",marginBottom:12,position:"relative",overflow:"hidden",cursor:"pointer"}} onClick={()=>setPhase("deep")}>
+      <div style={{position:"absolute",top:0,left:0,right:0,height:2,background:`linear-gradient(90deg,${D.teal}80,transparent)`}}/>
+      <div style={{display:"flex",alignItems:"flex-start",gap:14,marginBottom:14}}>
+        <div style={{width:46,height:46,borderRadius:13,flexShrink:0,background:`${D.teal}18`,border:`1px solid ${D.teal}30`,display:"flex",alignItems:"center",justifyContent:"center"}}>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={D.teal} strokeWidth="1.8" strokeLinecap="round">
+            <path d="M9 3H5a2 2 0 0 0-2 2v4m6-6h10a2 2 0 0 1 2 2v4M9 3v18m0 0h10a2 2 0 0 0 2-2V9M9 21H5a2 2 0 0 1-2-2V9m0 0h18"/>
+          </svg>
+        </div>
+        <div style={{flex:1}}>
+          <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:3}}>
+            <span style={{fontSize:15,fontWeight:700,color:D.white}}>Complete Deep Profile</span>
+            <div style={{background:`${D.teal}14`,border:`1px solid ${D.teal}30`,borderRadius:20,padding:"2px 8px",fontSize:8,fontWeight:700,color:D.teal,letterSpacing:.8}}>RECOMMENDED</div>
+          </div>
+          <div style={{fontSize:12,color:D.muted,marginBottom:12}}>~4 minutes · 12 additional questions</div>
+          <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+            {["Lifestyle & sleep","Sport integration","Physique priorities","Cardio programming","Recovery tools","AI coach personality","Supplement stack","Stress adaptation"].map(u=>(
+              <div key={u} style={{display:"flex",alignItems:"center",gap:4,background:"rgba(90,200,250,.06)",border:"1px solid rgba(90,200,250,.12)",borderRadius:20,padding:"3px 8px"}}>
+                <div style={{width:4,height:4,borderRadius:"50%",background:D.teal}}/>
+                <span style={{fontSize:9,fontWeight:600,color:D.soft}}>{u}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+      <button style={{width:"100%",height:46,borderRadius:13,background:D.teal,border:"none",cursor:"pointer",fontFamily:D.disp,fontSize:18,letterSpacing:1.5,color:D.bg,boxShadow:`0 4px 20px ${D.teal}35`}}>
+        START DEEP PROFILE →
+      </button>
+    </div>
+
+    <button onClick={()=>setPhase("generating")} style={{width:"100%",height:46,borderRadius:13,background:"transparent",border:"1px solid #2a2a2a",cursor:"pointer",fontSize:13,fontWeight:700,color:D.muted,marginBottom:10}}>
+      Skip — launch with core profile
+    </button>
+    <div style={{textAlign:"center",fontSize:10,color:D.muted,lineHeight:1.5,paddingBottom:40}}>
+      You can complete the deep profile anytime in Profile → Settings
+    </div>
+  </div>
+</Shell>
+```
+
+);
+
+// CORE STEPS
+if(phase===“core”) return(
+<Shell>
+<div style={{padding:“52px 24px 0”,flexShrink:0,display:“flex”,alignItems:“center”,justifyContent:“space-between”}}>
+{coreStep>0?<button onClick={()=>setCoreStep(s=>Math.max(0,s-1))} style={{background:“none”,border:“none”,cursor:“pointer”,display:“flex”,alignItems:“center”,gap:5}}><Ico d="M15 18l-6-6 6-6" size={14} color={D.soft} sw={2.5}/><span style={{fontSize:13,fontWeight:700,color:D.soft}}>Back</span></button>
+:<div style={{fontFamily:D.disp,fontSize:20,color:D.volt,letterSpacing:1}}>VOLT</div>}
+<div style={{fontSize:10,fontWeight:700,color:D.muted}}>Core setup · {coreStep+1}/{CORE_N}</div>
+<div style={{width:60}}/>
+</div>
+<div style={{margin:“12px 24px 0”,height:3,background:D.border2,borderRadius:2,overflow:“hidden”,flexShrink:0}}>
+<div style={{height:“100%”,borderRadius:2,background:D.volt,width:`${((coreStep+1)/CORE_N)*100}%`,boxShadow:`0 0 8px ${D.volt}60`,transition:“width .4s ease”}}/>
+</div>
+
+```
+  <div style={{flex:1,overflowY:"auto",paddingBottom:120}}>
+    {coreStep===0&&<><StepHeader line1="WELCOME TO" line2="VOLT" step={1} total={CORE_N} sub="Your AI-powered performance platform. Let's build your profile."/>
+      <div style={{padding:"0 24px"}}>
+        <input value={name} onChange={e=>setName(e.target.value)} onKeyDown={e=>e.key==="Enter"&&coreOK()&&(coreStep<CORE_N-1?setCoreStep(s=>s+1):setPhase("bridge"))} placeholder="First name" autoFocus
+          style={{width:"100%",height:58,background:D.card,border:`1.5px solid ${name.trim()?D.volt+"50":D.border2}`,borderRadius:14,padding:"0 18px",fontFamily:D.disp,fontSize:30,color:D.volt,letterSpacing:.5}}/>
+        {name.trim()&&<div style={{marginTop:12,fontSize:13,color:D.muted}}>Good to meet you, <span style={{color:D.volt,fontWeight:700}}>{name}</span>.</div>}
+      </div>
+    </>}
+
+    {coreStep===1&&<><StepHeader line1={`HEY ${name.toUpperCase()},`} line2="BIOLOGICAL SEX" step={2} total={CORE_N} sub="Sets your baseline hormone and calorie targets. Private."/>
+      <div style={{padding:"0 24px"}}>
+        {[{id:"male",label:"Male"},{id:"female",label:"Female"},{id:"other",label:"Prefer not to say"}].map(g=>(
+          <SelectCard key={g.id} label={g.label} icon="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" selected={gender===g.id} onSelect={()=>setGender(g.id)}/>
+        ))}
+      </div>
+    </>}
+
+    {coreStep===2&&<><StepHeader line1="BODY" line2="STATS" step={3} total={CORE_N} sub="Used for calorie calculation and load programming. Update anytime."/>
+      <div style={{padding:"0 24px"}}>
+        <div style={{display:"flex",background:D.card2,border:"1px solid #2a2a2a",borderRadius:12,padding:3,marginBottom:20}}>
+          {["Imperial","Metric"].map((l,i)=>(
+            <button key={i} onClick={()=>setImp(i===0)} style={{flex:1,height:34,borderRadius:9,border:"none",cursor:"pointer",background:(imp&&i===0)||(!imp&&i===1)?D.volt:"transparent",fontFamily:D.sans,fontSize:12,fontWeight:700,color:(imp&&i===0)||(!imp&&i===1)?D.bg:D.muted,transition:"all .15s"}}>{l}</button>
+          ))}
+        </div>
+        {[{label:"Age",val:age,set:setAge,min:16,max:80,step:1,unit:"yrs"},{label:`Height · ${ht}`,val:heightCm,set:setH,min:130,max:220,step:1,unit:"cm"},{label:`Weight · ${wt}`,val:weightKg,set:setW,min:40,max:200,step:.5,unit:"kg"}].map(f=>(
+          <div key={f.label} style={{marginBottom:16}}>
+            <div style={{fontSize:9,fontWeight:700,color:D.muted,textTransform:"uppercase",letterSpacing:1.2,marginBottom:8}}>{f.label}</div>
+            <Stepper value={f.val} onChange={f.set} min={f.min} max={f.max} step={f.step} unit={f.unit}/>
+          </div>
+        ))}
+      </div>
+    </>}
+
+    {coreStep===3&&<><StepHeader line1="PRIMARY" line2="GOAL" step={4} total={CORE_N} sub="Drives your program, nutrition, and AI coaching direction."/>
+      <div style={{padding:"0 24px"}}>{GOALS.map(g=><SelectCard key={g.id} label={g.label} sub={g.sub} icon={g.icon} selected={goal===g.id} onSelect={()=>setGoal(g.id)}/>)}</div>
+    </>}
+
+    {coreStep===4&&<><StepHeader line1="TRAINING" line2="EXPERIENCE" step={5} total={CORE_N} sub="Be honest — accurate level = correct challenge."/>
+      <div style={{padding:"0 24px"}}>{LEVELS.map(l=><SelectCard key={l.id} label={l.label} sub={l.sub} icon="M22 12h-4l-3 9L9 3l-3 9H2" selected={level===l.id} onSelect={()=>setLevel(l.id)}/>)}</div>
+    </>}
+
+    {coreStep===5&&<><StepHeader line1="YOUR" line2="SCHEDULE" step={6} total={CORE_N} sub="We only schedule sessions that fit your real life."/>
+      <div style={{padding:"0 24px"}}>
+        <div style={{fontSize:9,fontWeight:700,color:D.muted,textTransform:"uppercase",letterSpacing:1.2,marginBottom:10}}>Training days per week</div>
+        <div style={{display:"flex",gap:8,marginBottom:20}}>
+          {[2,3,4,5,6].map(d=>(
+            <button key={d} onClick={()=>setDays(d)} style={{flex:1,height:54,borderRadius:13,cursor:"pointer",background:days===d?`${D.volt}15`:D.card,border:`1.5px solid ${days===d?D.volt+"50":D.border}`,transition:"all .15s",boxShadow:days===d?`0 0 12px ${D.volt}20`:"none"}}>
+              <div style={{fontFamily:D.disp,fontSize:26,color:days===d?D.volt:D.muted,lineHeight:1}}>{d}</div>
+              <div style={{fontSize:8,fontWeight:700,color:D.muted,textTransform:"uppercase",letterSpacing:.7,marginTop:1}}>days</div>
+            </button>
+          ))}
+        </div>
+        <div style={{fontSize:9,fontWeight:700,color:D.muted,textTransform:"uppercase",letterSpacing:1.2,marginBottom:10}}>Session length</div>
+        <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+          {[30,45,60,75,90].map(m=>(
+            <button key={m} onClick={()=>setSessLen(m)} style={{flex:"1 1 70px",height:52,borderRadius:13,cursor:"pointer",background:sessLen===m?`${D.volt}15`:D.card,border:`1.5px solid ${sessLen===m?D.volt+"50":D.border}`,transition:"all .15s"}}>
+              <div style={{fontFamily:D.disp,fontSize:22,color:sessLen===m?D.volt:D.muted,lineHeight:1}}>{m}</div>
+              <div style={{fontSize:8,fontWeight:700,color:D.muted,textTransform:"uppercase",letterSpacing:.7,marginTop:1}}>min</div>
+            </button>
+          ))}
+        </div>
+      </div>
+    </>}
+
+    {coreStep===6&&<><StepHeader line1="TRAINING" line2="SETUP" step={7} total={CORE_N} sub="We only program what you can actually do."/>
+      <div style={{padding:"0 24px"}}>{EQUIPMENT.map(e=><SelectCard key={e.id} label={e.label} sub={e.sub} icon="M3 6h18M3 12h18M3 18h6" selected={equip===e.id} onSelect={()=>setEquip(e.id)}/>)}</div>
+    </>}
+
+    {coreStep===7&&<><StepHeader line1="ANY" line2="INJURIES?" step={8} total={CORE_N} sub="We program around these, not through them. Skip if none."/>
+      <div style={{padding:"0 24px"}}>
+        <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:16}}>{INJURIES.map(inj=><Chip key={inj} label={inj} danger selected={injuries.includes(inj)} onSelect={()=>tog(injuries,setInj,inj)}/>)}</div>
+        {injuries.length>0&&<div style={{background:`${D.orange}08`,border:`1px solid ${D.orange}20`,borderRadius:14,padding:"12px 14px",fontSize:11,color:D.soft,lineHeight:1.65}}>Your coach will modify exercises for flagged areas. Talk to your AI coach about specific pain any time.</div>}
+      </div>
+    </>}
+
+    {coreStep===8&&<><StepHeader line1="NUTRITION" line2="PREFERENCES" step={9} total={CORE_N} sub="Shapes your meal plans. Select all that apply."/>
+      <div style={{padding:"0 24px"}}><div style={{display:"flex",gap:8,flexWrap:"wrap"}}>{DIET_STYLES.map(d=><Chip key={d} label={d} color={D.green} selected={diet.includes(d)} onSelect={()=>tog(diet,setDiet,d)}/>)}</div></div>
+    </>}
+  </div>
+
+  <div style={{flexShrink:0,padding:"12px 24px 40px",background:`linear-gradient(transparent,${D.bg} 35%)`}}>
+    <button onClick={()=>{if(!coreOK())return;coreStep<CORE_N-1?setCoreStep(s=>s+1):setPhase("bridge");}} disabled={!coreOK()} style={{width:"100%",height:56,borderRadius:16,background:coreOK()?D.volt:"#1a1a1a",border:`1px solid ${coreOK()?D.volt:"#2a2a2a"}`,cursor:coreOK()?"pointer":"not-allowed",fontFamily:D.disp,fontSize:20,letterSpacing:2,color:coreOK()?D.bg:D.muted,boxShadow:coreOK()?`0 4px 24px ${D.volt}40`:"none",transition:"all .2s"}}>
+      {coreStep===CORE_N-1?"COMPLETE SETUP →":"CONTINUE →"}
+    </button>
+    {(coreStep===7||coreStep===8)&&<button onClick={()=>coreStep<CORE_N-1?setCoreStep(s=>s+1):setPhase("bridge")} style={{width:"100%",height:36,marginTop:8,border:"none",background:"none",cursor:"pointer",fontSize:12,fontWeight:700,color:D.muted}}>Skip this step</button>}
+  </div>
+</Shell>
+```
+
+);
+
+// DEEP STEPS
+return(
+<Shell>
+<div style={{padding:“52px 24px 0”,flexShrink:0,display:“flex”,alignItems:“center”,justifyContent:“space-between”}}>
+<button onClick={()=>deepStep===0?setPhase(“bridge”):setDeepStep(s=>s-1)} style={{background:“none”,border:“none”,cursor:“pointer”,display:“flex”,alignItems:“center”,gap:5}}><Ico d="M15 18l-6-6 6-6" size={14} color={D.soft} sw={2.5}/><span style={{fontSize:13,fontWeight:700,color:D.soft}}>Back</span></button>
+<div style={{fontSize:10,fontWeight:700,color:D.muted}}>Deep profile · {deepStep+1}/{DEEP_N}</div>
+<div style={{width:60}}/>
+</div>
+<div style={{margin:“12px 24px 0”,height:3,background:D.border2,borderRadius:2,overflow:“hidden”,flexShrink:0}}>
+<div style={{height:“100%”,borderRadius:2,background:D.teal,width:`${((deepStep+1)/DEEP_N)*100}%`,boxShadow:`0 0 8px ${D.teal}60`,transition:“width .4s ease”}}/>
+</div>
+
+```
+  <div style={{flex:1,overflowY:"auto",paddingBottom:120}}>
+    {deepStep===0&&<><StepHeader line1="SPORT &" line2="ACTIVITY" step={1} total={DEEP_N} color={D.teal} phase="deep" sub="Training adapts to your sport. Select up to 3."/>
+      <div style={{padding:"0 24px"}}><div style={{display:"flex",gap:8,flexWrap:"wrap"}}>{SPORTS.map(s=><Chip key={s} label={s} color={D.teal} selected={sport.includes(s)} onSelect={()=>tog(sport,setSport,s,3)}/>)}</div></div>
+    </>}
+
+    {deepStep===1&&<><StepHeader line1="SLEEP &" line2="RECOVERY" step={2} total={DEEP_N} color={D.teal} phase="deep" sub="Sleep is your #1 recovery tool. Shapes training load and deload timing."/>
+      <div style={{padding:"0 24px"}}>
+        <SliderRow label="Average nightly sleep" value={sleepH} onChange={setSleepH} min={4} max={10} step={.5} unit="h" color={D.teal} leftLabel="4h (poor)" rightLabel="10h (optimal)"/>
+        <div style={{fontSize:9,fontWeight:700,color:D.muted,textTransform:"uppercase",letterSpacing:1.2,marginBottom:10}}>Sleep quality</div>
+        {SLEEP_OPTS.map(q=><SelectCard key={q.id} label={q.label} sub={q.sub} icon="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z M12 6v6l4 2" selected={sleepQ===q.id} onSelect={()=>setSleepQ(q.id)} color={D.teal}/>)}
+      </div>
+    </>}
+
+    {deepStep===2&&<><StepHeader line1="STRESS &" line2="LIFESTYLE" step={3} total={DEEP_N} color={D.teal} phase="deep" sub="High stress = lower training capacity. VOLT adapts around your real life."/>
+      <div style={{padding:"0 24px"}}>
+        <div style={{fontSize:9,fontWeight:700,color:D.muted,textTransform:"uppercase",letterSpacing:1.2,marginBottom:10}}>Overall stress level</div>
+        {STRESS_OPTS.map(s=><SelectCard key={s.id} label={s.label} sub={s.sub} icon="M22 12h-4l-3 9L9 3l-3 9H2" selected={stress===s.id} onSelect={()=>setStress(s.id)} color={D.teal}/>)}
+        <div style={{fontSize:9,fontWeight:700,color:D.muted,textTransform:"uppercase",letterSpacing:1.2,marginBottom:8,marginTop:8}}>Occupation (optional)</div>
+        <input value={occupation} onChange={e=>setOcc(e.target.value)} placeholder="e.g. Software engineer, nurse, teacher…" style={{width:"100%",height:46,background:D.card,border:"1px solid #2a2a2a",borderRadius:12,padding:"0 14px",fontSize:13,color:D.white,marginBottom:14}}/>
+        <div style={{fontSize:9,fontWeight:700,color:D.muted,textTransform:"uppercase",letterSpacing:1.2,marginBottom:8}}>Job activity level</div>
+        <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+          {["Sedentary (desk)","Light (on feet some)","Active (on feet all day)","Very active (physical labor)"].map(a=>(
+            <button key={a} onClick={()=>setActJob(a)} style={{background:actJob===a?`${D.teal}12`:"#111",border:`1px solid ${actJob===a?D.teal+"40":"#222"}`,borderRadius:22,padding:"8px 12px",cursor:"pointer",fontSize:11,fontWeight:600,color:actJob===a?D.teal:D.soft}}>{a}</button>
+          ))}
+        </div>
+      </div>
+    </>}
+
+    {deepStep===3&&<><StepHeader line1="WHAT HOLDS" line2="YOU BACK?" step={4} total={DEEP_N} color={D.teal} phase="deep" sub="Knowing your real barriers lets VOLT build a plan you'll actually stick to."/>
+      <div style={{padding:"0 24px"}}><div style={{display:"flex",gap:8,flexWrap:"wrap"}}>{LIMITERS.map(l=><Chip key={l} label={l} color={D.orange} selected={limiters.includes(l)} onSelect={()=>tog(limiters,setLimiters,l)}/>)}</div></div>
+    </>}
+
+    {deepStep===4&&<><StepHeader line1="PHYSIQUE" line2="PRIORITIES" step={5} total={DEEP_N} color={D.teal} phase="deep" sub="Select up to 3. We'll weight programming toward these areas."/>
+      <div style={{padding:"0 24px"}}><div style={{display:"flex",gap:8,flexWrap:"wrap"}}>{PHYSIQUE_PRI.map(p=><Chip key={p} label={p} color={D.purple} selected={physPri.includes(p)} onSelect={()=>tog(physPri,setPhysPri,p,3)}/>)}</div></div>
+    </>}
+
+    {deepStep===5&&<><StepHeader line1="SPECIFIC" line2="TARGETS" step={6} total={DEEP_N} color={D.teal} phase="deep" sub="Concrete targets give VOLT something to aim for. Estimates are fine."/>
+      <div style={{padding:"0 24px"}}>
+        <SliderRow label="Current estimated body fat" value={bfEst} onChange={setBfEst} min={5} max={45} step={1} unit="%" color={D.blue} leftLabel="Very lean (5%)" rightLabel="Higher (45%)"/>
+        <SliderRow label="Target body fat" value={targetBf} onChange={setTargetBf} min={5} max={30} step={1} unit="%" color={D.green} leftLabel="Stage lean (5%)" rightLabel="Healthy (30%)"/>
+        <SliderRow label="Target body weight" value={targetW} onChange={setTargetW} min={100} max={300} step={1} unit=" lbs" color={D.volt}/>
+        <SliderRow label="Target timeframe" value={timeframe} onChange={setTimeframe} min={4} max={52} step={4} unit=" wks" color={D.orange} leftLabel="4 weeks" rightLabel="1 year"/>
+      </div>
+    </>}
+
+    {deepStep===6&&<><StepHeader line1="CARDIO &" line2="CONDITIONING" step={7} total={DEEP_N} color={D.teal} phase="deep" sub="How cardio fits into training matters for recovery and programming."/>
+      <div style={{padding:"0 24px"}}>
+        <SliderRow label="Current cardio sessions/week" value={cardioFreq} onChange={setCardioF} min={0} max={7} step={1} unit="×/wk" color={D.teal} leftLabel="None" rightLabel="Daily"/>
+        <div style={{fontSize:9,fontWeight:700,color:D.muted,textTransform:"uppercase",letterSpacing:1.2,marginBottom:10,marginTop:4}}>Cardio modalities</div>
+        <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>{CARDIO_TYPES.map(c=><Chip key={c} label={c} color={D.teal} selected={cardioTypes.includes(c)} onSelect={()=>tog(cardioTypes,setCardioT,c)}/>)}</div>
+      </div>
+    </>}
+
+    {deepStep===7&&<><StepHeader line1="PREFERRED" line2="TRAINING TIME" step={8} total={DEEP_N} color={D.teal} phase="deep" sub="Timing affects nutrition timing, cortisol, and supplement recommendations."/>
+      <div style={{padding:"0 24px"}}>{TRAINING_TIMES.map(t=><SelectCard key={t} label={t} icon="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z M12 6v6l4 2" selected={trainTime===t} onSelect={()=>setTrainTime(t)} color={D.teal}/>)}</div>
+    </>}
+
+    {deepStep===8&&<><StepHeader line1="CURRENT" line2="SUPPLEMENTS" step={9} total={DEEP_N} color={D.teal} phase="deep" sub="VOLT won't recommend what you already take. Select your current stack."/>
+      <div style={{padding:"0 24px"}}><div style={{display:"flex",gap:8,flexWrap:"wrap"}}>{SUPPLEMENTS.map(s=><Chip key={s} label={s} color={D.volt} selected={supps.includes(s)} onSelect={()=>tog(supps,setSupps,s)}/>)}</div></div>
+    </>}
+
+    {deepStep===9&&<><StepHeader line1="WHAT DRIVES" line2="YOU?" step={10} total={DEEP_N} color={D.teal} phase="deep" sub="VOLT calibrates how it motivates and engages with you."/>
+      <div style={{padding:"0 24px"}}>{MOTIV_OPTS.map(m=><SelectCard key={m.id} label={m.label} sub={m.sub} icon={m.icon} selected={motivStyle===m.id} onSelect={()=>setMotivStyle(m.id)} color={D.teal}/>)}</div>
+    </>}
+
+    {deepStep===10&&<><StepHeader line1="HOW SHOULD" line2="VOLT COACH?" step={11} total={DEEP_N} color={D.teal} phase="deep" sub="This shapes every interaction — feedback, cues, and recommendations."/>
+      <div style={{padding:"0 24px"}}>{COACH_OPTS.map(c=><SelectCard key={c.id} label={c.label} sub={c.sub} icon={c.icon} selected={coachStyle===c.id} onSelect={()=>setCoachStyle(c.id)} color={D.teal}/>)}</div>
+    </>}
+
+    {deepStep===11&&<><StepHeader line1="RECOVERY" line2="TOOLS" step={12} total={DEEP_N} color={D.teal} phase="deep" sub="Your daily recovery plan only includes tools you actually have."/>
+      <div style={{padding:"0 24px"}}>
+        <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:20}}>{RECOVERY_TOOLS.map(r=><Chip key={r} label={r} color={D.teal} selected={recovTools.includes(r)} onSelect={()=>tog(recovTools,setRecovTools,r)}/>)}</div>
+        <div style={{background:`${D.teal}06`,border:`1px solid ${D.teal}20`,borderRadius:16,padding:"16px"}}>
+          <div style={{fontSize:9,fontWeight:700,color:D.teal,textTransform:"uppercase",letterSpacing:1.2,marginBottom:10}}>Deep Profile Complete ✓</div>
+          <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+            {[sport.length?`Sport: ${sport[0]}`:"",`Sleep: ${sleepH}h`,stress?`Stress: ${stress}`:"",`Cardio: ${cardioFreq}×/wk`,motivStyle?`Drive: ${motivStyle}`:"",coachStyle?`Coach: ${coachStyle}`:""].filter(Boolean).map(tag=>(
+              <div key={tag} style={{background:`${D.teal}10`,border:`1px solid ${D.teal}20`,borderRadius:20,padding:"3px 9px",fontSize:9,fontWeight:700,color:D.teal}}>{tag}</div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </>}
+  </div>
+
+  <div style={{flexShrink:0,padding:"12px 24px 40px",background:`linear-gradient(transparent,${D.bg} 35%)`}}>
+    <button onClick={()=>{if(!deepOK())return;deepStep<DEEP_N-1?setDeepStep(s=>s+1):setPhase("generating");}} disabled={!deepOK()} style={{width:"100%",height:56,borderRadius:16,background:deepOK()?D.teal:"#1a1a1a",border:`1px solid ${deepOK()?D.teal:"#2a2a2a"}`,cursor:deepOK()?"pointer":"not-allowed",fontFamily:D.disp,fontSize:20,letterSpacing:2,color:deepOK()?D.bg:D.muted,boxShadow:deepOK()?`0 4px 24px ${D.teal}40`:"none",transition:"all .2s"}}>
+      {deepStep===DEEP_N-1?"BUILD MY COMPLETE PROFILE →":"CONTINUE →"}
+    </button>
+    {deepStep<9&&<button onClick={()=>deepStep<DEEP_N-1?setDeepStep(s=>s+1):setPhase("generating")} style={{width:"100%",height:36,marginTop:8,border:"none",background:"none",cursor:"pointer",fontSize:12,fontWeight:700,color:D.muted}}>Skip this question</button>}
+  </div>
+</Shell>
+```
+
+);
+}

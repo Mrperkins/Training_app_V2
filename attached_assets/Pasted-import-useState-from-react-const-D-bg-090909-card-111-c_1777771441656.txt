@@ -1,0 +1,813 @@
+import { useState } from “react”;
+
+const D = {
+bg:”#090909”, card:”#111”, card2:”#161616”,
+border:”#1e1e1e”, border2:”#262626”,
+volt:”#C8FF00”, white:”#fff”, off:”#ccc”, muted:”#444”, soft:”#666”,
+red:”#FF453A”, orange:”#FF9F0A”, blue:”#0A84FF”,
+green:”#30D158”, purple:”#BF5AF2”, teal:”#5AC8FA”,
+disp:”‘Bebas Neue’,‘Anton’,sans-serif”,
+sans:”‘DM Sans’,‘Helvetica Neue’,sans-serif”,
+};
+
+const Ico = ({d,size=16,color=D.muted,sw=1.8}) => (
+<svg width={size} height={size} viewBox="0 0 24 24" fill="none"
+stroke={color} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">
+<path d={d}/></svg>
+);
+
+/* ─── PROGRAM DATA ───────────────────────────────────────────── */
+const PROGRAM = {
+name:“Powerbuilding 4×/Week”,
+weeks:10,
+currentWeek:6,
+phases:[
+{name:“Accumulation”, weeks:[1,2,3], color:D.blue,   desc:“Volume build · 3–4 sets · RPE 7–8”},
+{name:“Intensification”,weeks:[4,5,6,7], color:D.volt, desc:“Load increase · 4–5 sets · RPE 8–9”},
+{name:“Peaking”,      weeks:[8,9],   color:D.orange, desc:“Strength peak · 5×3 · RPE 9–9.5”},
+{name:“Deload”,       weeks:[10],    color:D.green,  desc:“50% volume · full recovery”},
+],
+sessions:{
+A:{name:“Upper A”,   muscles:[“Chest”,“Shoulders”,“Triceps”],  color:D.blue,   duration:65,
+exercises:[“Barbell Bench Press 5×4”,“OHP 4×6”,“Incline DB Press 3×10”,“Cable Fly 3×12”,“Skull Crusher 3×12”]},
+B:{name:“Lower A”,   muscles:[“Quads”,“Hamstrings”,“Glutes”],  color:D.volt,   duration:70,
+exercises:[“Back Squat 5×4”,“Romanian Deadlift 4×8”,“Leg Press 3×12”,“Leg Curl 3×12”,“Calf Raise 4×15”]},
+C:{name:“Upper B”,   muscles:[“Back”,“Biceps”,“Rear Delts”],   color:D.teal,   duration:65,
+exercises:[“Pendlay Row 5×4”,“Pull-Up 4×6”,“Seated Cable Row 3×10”,“Face Pull 3×15”,“DB Curl 3×12”]},
+D:{name:“Lower B”,   muscles:[“Glutes”,“Quads”,“Core”],        color:D.purple, duration:60,
+exercises:[“Deadlift 4×4”,“Bulgarian Split Squat 3×10”,“Hip Thrust 4×12”,“Leg Extension 3×15”,“Ab Wheel 3×12”]},
+R:{name:“Rest”,      muscles:[],                               color:D.muted,  duration:0, exercises:[]},
+REC:{name:“Recovery”,muscles:[],                              color:D.green,  duration:30, exercises:[“Active recovery or mobility”]},
+DL:{name:“Deload”,   muscles:[“Full Body”],                    color:D.green,  duration:40, exercises:[“50% load, 50% volume”]},
+},
+};
+
+// Generate 10 weeks of schedule
+const WEEK_PATTERNS = {
+1:[“A”,“R”,“B”,“R”,“C”,“R”,“D”],
+2:[“A”,“R”,“B”,“R”,“C”,“R”,“D”],
+3:[“A”,“R”,“B”,“R”,“C”,“R”,“D”],
+4:[“A”,“R”,“B”,“R”,“C”,“R”,“D”],
+5:[“A”,“REC”,“B”,“R”,“C”,“REC”,“D”],
+6:[“A”,“REC”,“B”,“R”,“C”,“REC”,“D”],
+7:[“A”,“REC”,“B”,“R”,“C”,“REC”,“D”],
+8:[“A”,“R”,“B”,“R”,“C”,“R”,“D”],
+9:[“A”,“R”,“B”,“R”,“C”,“R”,“D”],
+10:[“DL”,“R”,“DL”,“R”,“DL”,“R”,“R”],
+};
+
+// Build calendar days for April + May 2026
+function buildCalendar(year=2026, month=3) { // 0-indexed, 3=April
+const first = new Date(year, month, 1).getDay(); // 0=Sun
+const days=[];
+// pad start
+for(let i=0;i<first;i++) days.push(null);
+const daysInMonth = new Date(year, month+1, 0).getDate();
+for(let d=1;d<=daysInMonth;d++) days.push(d);
+return days;
+}
+
+// Map April 2026 dates to sessions
+// Week 6 starts Mon Apr 6, ends Sun Apr 12
+// Week 1 was Mon Mar 2
+function getSessionForDate(day, month) {
+if(!day) return null;
+// April 2026 = month 3, year 2026
+// program started Mar 2 2026
+// days since start:
+const start = new Date(2026, 2, 2); // Mar 2
+const date  = new Date(2026, month, day);
+const diff  = Math.floor((date-start)/(1000*60*60*24));
+if(diff<0) return null;
+const weekNum = Math.floor(diff/7)+1;
+const dayOfWeek = diff%7; // 0=Mon
+if(weekNum>10) return null;
+const pattern = WEEK_PATTERNS[weekNum] || [“R”,“R”,“R”,“R”,“R”,“R”,“R”];
+return {sessionKey:pattern[dayOfWeek], weekNum, dayOfWeek};
+}
+
+const TODAY = {day:28, month:3}; // April 28
+
+export default function TrainingCalendar() {
+const [viewMonth,    setViewMonth]    = useState(3); // April = 3
+const [selectedDay,  setSelectedDay]  = useState(TODAY.day);
+const [tab,          setTab]          = useState(“calendar”);
+const [rescheduling, setRescheduling] = useState(null);
+const [overrides,    setOverrides]    = useState({}); // day -> sessionKey
+const [expandWeek,   setExpandWeek]   = useState(6);
+
+const calDays = buildCalendar(2026, viewMonth);
+const MONTH_NAMES = [“Jan”,“Feb”,“Mar”,“Apr”,“May”,“Jun”,“Jul”,“Aug”,“Sep”,“Oct”,“Nov”,“Dec”];
+
+const getSession = (day) => {
+if(!day) return null;
+const key = `${viewMonth}-${day}`;
+if(overrides[key]) return {sessionKey:overrides[key], …getSessionForDate(day,viewMonth)};
+return getSessionForDate(day, viewMonth);
+};
+
+const selectedInfo = selectedDay ? getSession(selectedDay) : null;
+const selectedSession = selectedInfo ? PROGRAM.sessions[selectedInfo.sessionKey] : null;
+
+const phaseForWeek = (w) => PROGRAM.phases.find(p=>p.weeks.includes(w));
+
+const isToday  = (d) => d===TODAY.day && viewMonth===TODAY.month;
+const isPast   = (d) => {
+const date=new Date(2026,viewMonth,d);
+const today=new Date(2026,TODAY.month,TODAY.day);
+return date<today;
+};
+
+const sessionColor = (sk) => {
+if(!sk||sk===“R”) return D.muted;
+return PROGRAM.sessions[sk]?.color || D.muted;
+};
+
+return (
+<>
+<style>{`@import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:wght@400;500;600;700&display=swap'); *{box-sizing:border-box;margin:0;padding:0;} body{background:#090909;} ::-webkit-scrollbar{display:none;} button{font-family:'DM Sans',sans-serif;cursor:pointer;border:none;} button:active{transform:scale(.97);}`}</style>
+
+```
+  <div style={{maxWidth:430,margin:"0 auto",minHeight:"100vh",
+    background:D.bg,fontFamily:D.sans,color:D.white,paddingBottom:90}}>
+
+    {/* ══ HERO ══ */}
+    <div style={{position:"relative",overflow:"hidden"}}>
+      <div style={{position:"absolute",inset:0,background:`
+        radial-gradient(ellipse at 15% 0%,#1c1400,transparent 55%),
+        radial-gradient(ellipse at 85% 70%,#100a00,transparent 50%),
+        linear-gradient(170deg,#141000,#090909)`}}/>
+      <svg style={{position:"absolute",inset:0,opacity:.05}} width="100%" height="100%" viewBox="0 0 430 240">
+        {Array.from({length:16}).map((_,i)=>(
+          <line key={i} x1={i*34-180} y1={0} x2={i*34+200} y2={240}
+            stroke={D.volt} strokeWidth=".8"/>))}
+      </svg>
+      <div style={{position:"absolute",left:0,top:0,bottom:0,width:3,
+        background:`linear-gradient(180deg,transparent,${D.volt},transparent)`}}/>
+
+      <div style={{position:"relative",padding:"52px 20px 22px"}}>
+        <div style={{fontSize:10,fontWeight:700,color:"#383838",
+          letterSpacing:1.8,textTransform:"uppercase",marginBottom:3}}>
+          {PROGRAM.name}
+        </div>
+        <div style={{fontFamily:D.disp,fontSize:48,color:D.white,letterSpacing:1.5,lineHeight:.88}}>
+          TRAINING</div>
+        <div style={{fontFamily:D.disp,fontSize:48,color:D.volt,
+          letterSpacing:1.5,lineHeight:.88,marginBottom:16}}>CALENDAR</div>
+
+        {/* program progress bar */}
+        <div style={{marginBottom:14}}>
+          <div style={{display:"flex",justifyContent:"space-between",marginBottom:6}}>
+            <span style={{fontSize:9,fontWeight:700,color:D.muted,
+              textTransform:"uppercase",letterSpacing:1.2}}>Program Progress</span>
+            <span style={{fontFamily:D.disp,fontSize:14,color:D.volt}}>
+              Week {PROGRAM.currentWeek} of {PROGRAM.weeks}
+            </span>
+          </div>
+          {/* phase segments */}
+          <div style={{display:"flex",gap:3,height:8}}>
+            {PROGRAM.phases.map((phase,pi)=>(
+              <div key={pi} style={{
+                flex:phase.weeks.length,
+                borderRadius:4,overflow:"hidden",
+                background:D.border2,
+                position:"relative",
+              }}>
+                <div style={{
+                  position:"absolute",inset:0,
+                  background:phase.color,
+                  opacity:phase.weeks.some(w=>w<=PROGRAM.currentWeek)?.7:.2,
+                  width:phase.weeks.filter(w=>w<=PROGRAM.currentWeek).length/phase.weeks.length*100+"%",
+                  transition:"width .6s ease",
+                }}/>
+              </div>
+            ))}
+          </div>
+          {/* phase labels */}
+          <div style={{display:"flex",gap:3,marginTop:4}}>
+            {PROGRAM.phases.map((phase,pi)=>(
+              <div key={pi} style={{flex:phase.weeks.length,
+                fontSize:7,fontWeight:700,color:phase.color,
+                textTransform:"uppercase",letterSpacing:.5,opacity:.8}}>
+                {phase.name}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* stat strip */}
+        <div style={{display:"flex",background:"rgba(0,0,0,.45)",
+          backdropFilter:"blur(8px)",border:"1px solid #262626",
+          borderRadius:14,overflow:"hidden"}}>
+          {[
+            {val:`Wk ${PROGRAM.currentWeek}`,  sub:"Current Week",color:D.volt},
+            {val:"18/40",                      sub:"Sessions Done",color:D.white},
+            {val:"4",                          sub:"This Week",    color:D.white},
+            {val:"Wk 10",                      sub:"Deload",       color:D.green},
+          ].map((s,i)=>(
+            <div key={i} style={{flex:1,padding:"11px 4px",textAlign:"center",
+              borderRight:i<3?"1px solid #262626":"none"}}>
+              <div style={{fontFamily:D.disp,fontSize:18,color:s.color,lineHeight:1}}>{s.val}</div>
+              <div style={{fontSize:7,fontWeight:700,color:D.muted,
+                textTransform:"uppercase",letterSpacing:.5,marginTop:2}}>{s.sub}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+
+    {/* ══ TABS ══ */}
+    <div style={{display:"flex",background:D.card,borderBottom:`1px solid ${D.border}`,
+      position:"sticky",top:0,zIndex:40}}>
+      {[
+        {id:"calendar",l:"Calendar"},
+        {id:"program", l:"Program"},
+        {id:"upcoming",l:"Upcoming"},
+      ].map(t=>(
+        <button key={t.id} onClick={()=>setTab(t.id)} style={{
+          flex:1,height:44,border:"none",
+          background:tab===t.id?D.volt:"transparent",
+          fontSize:11,fontWeight:700,
+          color:tab===t.id?D.bg:D.muted,
+          transition:"all .15s",
+        }}>{t.l}</button>
+      ))}
+    </div>
+
+    {/* ══ CALENDAR TAB ══ */}
+    {tab==="calendar"&&(
+      <div style={{padding:"16px 20px 0"}}>
+        {/* month nav */}
+        <div style={{display:"flex",alignItems:"center",
+          justifyContent:"space-between",marginBottom:12}}>
+          <button onClick={()=>setViewMonth(m=>Math.max(0,m-1))} style={{
+            width:36,height:36,borderRadius:10,background:D.card,
+            border:"1px solid #2a2a2a",cursor:"pointer",
+            display:"flex",alignItems:"center",justifyContent:"center",
+          }}>
+            <Ico d="M15 18l-6-6 6-6" size={14} color={D.soft} sw={2.5}/>
+          </button>
+          <div style={{fontFamily:D.disp,fontSize:22,letterSpacing:.5,color:D.white}}>
+            {MONTH_NAMES[viewMonth]} 2026
+          </div>
+          <button onClick={()=>setViewMonth(m=>Math.min(11,m+1))} style={{
+            width:36,height:36,borderRadius:10,background:D.card,
+            border:"1px solid #2a2a2a",cursor:"pointer",
+            display:"flex",alignItems:"center",justifyContent:"center",
+          }}>
+            <Ico d="M9 18l6-6-6-6" size={14} color={D.soft} sw={2.5}/>
+          </button>
+        </div>
+
+        {/* day headers */}
+        <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",
+          gap:3,marginBottom:3}}>
+          {["S","M","T","W","T","F","S"].map((d,i)=>(
+            <div key={i} style={{textAlign:"center",fontSize:9,fontWeight:700,
+              color:D.muted,textTransform:"uppercase",letterSpacing:.8,
+              padding:"4px 0"}}>{d}</div>
+          ))}
+        </div>
+
+        {/* calendar grid */}
+        <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",gap:3,marginBottom:16}}>
+          {calDays.map((day,i)=>{
+            if(!day) return <div key={i}/>;
+            const info = getSession(day);
+            const sk = info?.sessionKey;
+            const session = sk ? PROGRAM.sessions[sk] : null;
+            const today = isToday(day);
+            const past  = isPast(day) && !today;
+            const isRest = sk==="R" || !sk;
+            const isSelected = day===selectedDay;
+            const c = session?.color || D.muted;
+
+            return (
+              <div key={i} onClick={()=>setSelectedDay(day)} style={{
+                minHeight:48,borderRadius:11,
+                background: today ? `${D.volt}15`
+                  : isSelected ? `${c}12`
+                  : past && !isRest ? `${c}06`
+                  : D.card,
+                border: today ? `1.5px solid ${D.volt}60`
+                  : isSelected ? `1.5px solid ${c}50`
+                  : isRest ? "1px solid #1a1a1a"
+                  : `1px solid ${c}25`,
+                cursor:"pointer",
+                display:"flex",flexDirection:"column",
+                alignItems:"center",justifyContent:"flex-start",
+                padding:"5px 3px 4px",
+                position:"relative",overflow:"hidden",
+                transition:"border-color .15s",
+                boxShadow: today ? `0 0 10px ${D.volt}20`
+                  : isSelected ? `0 0 8px ${c}15`
+                  : "none",
+              }}>
+                {/* completed checkmark */}
+                {past && !isRest && sk&&(
+                  <div style={{position:"absolute",top:3,right:3}}>
+                    <svg width="8" height="8" viewBox="0 0 24 24" fill="none"
+                      stroke={c} strokeWidth="3" strokeLinecap="round" opacity=".7">
+                      <polyline points="20 6 9 17 4 12"/>
+                    </svg>
+                  </div>
+                )}
+                <div style={{fontFamily:D.disp,fontSize:15,lineHeight:1,
+                  color:today?D.volt:isSelected?c:past?D.muted:D.white}}>
+                  {day}</div>
+                {!isRest&&sk&&(
+                  <div style={{
+                    width:6,height:6,borderRadius:"50%",
+                    background:c,marginTop:3,
+                    boxShadow:`0 0 4px ${c}80`,
+                    opacity:past?.6:1,
+                  }}/>
+                )}
+                {!isRest&&session&&(
+                  <div style={{
+                    fontSize:6,fontWeight:700,color:past?D.muted:c,
+                    textTransform:"uppercase",letterSpacing:.3,
+                    marginTop:2,lineHeight:1,textAlign:"center",
+                  }}>{sk}</div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* session detail */}
+        {selectedDay&&selectedSession&&selectedInfo?.sessionKey!=="R"&&(
+          <div style={{
+            background:D.card,border:`1px solid ${selectedSession.color}30`,
+            borderRadius:18,overflow:"hidden",marginBottom:16,
+            position:"relative",
+          }}>
+            <div style={{position:"absolute",top:0,left:0,right:0,height:2,
+              background:`linear-gradient(90deg,${selectedSession.color}80,transparent)`}}/>
+
+            <div style={{padding:"16px 16px 0"}}>
+              <div style={{display:"flex",justifyContent:"space-between",
+                alignItems:"flex-start",marginBottom:10}}>
+                <div>
+                  <div style={{fontSize:9,fontWeight:700,color:selectedSession.color,
+                    textTransform:"uppercase",letterSpacing:1.2,marginBottom:3}}>
+                    {MONTH_NAMES[viewMonth]} {selectedDay} · Week {selectedInfo.weekNum}
+                  </div>
+                  <div style={{fontFamily:D.disp,fontSize:24,letterSpacing:.5,
+                    color:D.white,lineHeight:1}}>{selectedSession.name}</div>
+                  <div style={{display:"flex",gap:6,marginTop:6}}>
+                    {selectedSession.muscles.map(m=>(
+                      <div key={m} style={{
+                        background:`${selectedSession.color}12`,
+                        border:`1px solid ${selectedSession.color}25`,
+                        borderRadius:20,padding:"2px 8px",
+                        fontSize:9,fontWeight:700,color:selectedSession.color,
+                      }}>{m}</div>
+                    ))}
+                  </div>
+                </div>
+                <div style={{
+                  background:D.card2,border:"1px solid #2a2a2a",
+                  borderRadius:12,padding:"10px",textAlign:"center",flexShrink:0,
+                }}>
+                  <div style={{fontFamily:D.disp,fontSize:22,
+                    color:selectedSession.color,lineHeight:1}}>
+                    {selectedSession.duration}</div>
+                  <div style={{fontSize:8,fontWeight:700,color:D.muted,
+                    textTransform:"uppercase",letterSpacing:.7,marginTop:1}}>min</div>
+                </div>
+              </div>
+
+              {/* exercises */}
+              {selectedSession.exercises.map((ex,i)=>(
+                <div key={i} style={{
+                  display:"flex",alignItems:"center",gap:10,
+                  padding:"9px 0",
+                  borderBottom:i<selectedSession.exercises.length-1?`1px solid #151515`:"none",
+                }}>
+                  <div style={{width:20,height:20,borderRadius:6,flexShrink:0,
+                    background:`${selectedSession.color}12`,
+                    border:`1px solid ${selectedSession.color}20`,
+                    display:"flex",alignItems:"center",justifyContent:"center"}}>
+                    <span style={{fontFamily:D.disp,fontSize:11,
+                      color:selectedSession.color}}>{i+1}</span>
+                  </div>
+                  <span style={{fontSize:12,color:D.soft}}>{ex}</span>
+                </div>
+              ))}
+            </div>
+
+            {/* actions */}
+            <div style={{display:"flex",gap:8,padding:"12px 16px 16px"}}>
+              {isToday(selectedDay)&&(
+                <button style={{
+                  flex:2,height:42,borderRadius:12,
+                  background:selectedSession.color,border:"none",cursor:"pointer",
+                  fontFamily:D.disp,fontSize:16,letterSpacing:1.5,color:D.bg,
+                  boxShadow:`0 4px 16px ${selectedSession.color}35`,
+                }}>START SESSION</button>
+              )}
+              <button onClick={()=>setRescheduling(selectedDay)} style={{
+                flex:1,height:42,borderRadius:12,
+                background:"#1a1a1a",border:"1px solid #2a2a2a",cursor:"pointer",
+                display:"flex",alignItems:"center",justifyContent:"center",gap:6,
+                fontSize:11,fontWeight:700,color:D.soft,
+              }}>
+                <Ico d="M8 17l4 4 4-4 M12 12v9 M4.88 4.88A4.004 4.004 0 0 0 4 7v1a4 4 0 0 0 4 4h8a4 4 0 0 0 4-4V7a4 4 0 0 0-4-4H8.12"
+                  size={13} color={D.muted}/>
+                Reschedule
+              </button>
+              {!isToday(selectedDay)&&(
+                <button style={{
+                  flex:isPast(selectedDay)?2:1,height:42,borderRadius:12,
+                  background:`${selectedSession.color}12`,
+                  border:`1px solid ${selectedSession.color}28`,cursor:"pointer",
+                  fontSize:11,fontWeight:700,color:selectedSession.color,
+                }}>{isPast(selectedDay)?"Mark Done":"Log Notes"}</button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* rest day detail */}
+        {selectedDay&&(!selectedSession||selectedInfo?.sessionKey==="R")&&(
+          <div style={{
+            background:D.card,border:"1px solid #1e1e1e",
+            borderRadius:18,padding:"16px",marginBottom:16,
+          }}>
+            <div style={{fontSize:11,fontWeight:700,color:D.muted,marginBottom:4}}>
+              {MONTH_NAMES[viewMonth]} {selectedDay} · Rest Day</div>
+            <div style={{fontSize:13,color:D.soft,lineHeight:1.6,marginBottom:12}}>
+              Scheduled rest. Use this time for recovery work, nutrition focus, or light mobility.</div>
+            <button onClick={()=>{
+              const key=`${viewMonth}-${selectedDay}`;
+              setOverrides(p=>({...p,[key]:"REC"}));
+            }} style={{
+              background:`${D.green}12`,border:`1px solid ${D.green}25`,
+              borderRadius:11,padding:"8px 16px",cursor:"pointer",
+              fontSize:11,fontWeight:700,color:D.green,
+            }}>Convert to Recovery Session</button>
+          </div>
+        )}
+      </div>
+    )}
+
+    {/* ══ PROGRAM TAB ══ */}
+    {tab==="program"&&(
+      <div style={{padding:"20px 20px 0"}}>
+        <div style={{fontFamily:D.disp,fontSize:22,letterSpacing:1,marginBottom:6}}>
+          10-WEEK PROGRAM</div>
+        <div style={{fontSize:12,color:D.muted,marginBottom:16}}>
+          {PROGRAM.name}</div>
+
+        {/* phase legend */}
+        <div style={{display:"flex",gap:8,marginBottom:16,overflowX:"auto"}}>
+          {PROGRAM.phases.map(p=>(
+            <div key={p.name} style={{
+              flexShrink:0,display:"flex",alignItems:"center",gap:6,
+              background:D.card,border:`1px solid ${p.color}25`,
+              borderRadius:20,padding:"5px 10px",
+            }}>
+              <div style={{width:8,height:8,borderRadius:"50%",background:p.color}}/>
+              <span style={{fontSize:10,fontWeight:700,color:p.color}}>{p.name}</span>
+            </div>
+          ))}
+        </div>
+
+        {/* week rows */}
+        {Array.from({length:10},(_,wi)=>{
+          const weekNum = wi+1;
+          const phase   = phaseForWeek(weekNum);
+          const pattern = WEEK_PATTERNS[weekNum]||[];
+          const isCurrentWeek = weekNum===PROGRAM.currentWeek;
+          const isExpanded = expandWeek===weekNum;
+          const isPast = weekNum<PROGRAM.currentWeek;
+
+          return (
+            <div key={weekNum} style={{
+              background:D.card,
+              border:`1px solid ${isCurrentWeek?phase?.color+"40":D.border}`,
+              borderRadius:16,marginBottom:8,overflow:"hidden",
+              boxShadow:isCurrentWeek?`0 0 16px ${phase?.color}15`:"none",
+              transition:"border-color .2s",
+            }}>
+              <div onClick={()=>setExpandWeek(isExpanded?null:weekNum)}
+                style={{padding:"14px 16px",display:"flex",
+                  alignItems:"center",gap:12,cursor:"pointer"}}>
+                {/* week number */}
+                <div style={{
+                  width:40,height:40,borderRadius:11,flexShrink:0,
+                  background:isCurrentWeek?`${phase?.color}18`:isPast?`${phase?.color}0a`:"#1a1a1a",
+                  border:`1px solid ${isCurrentWeek?phase?.color+"40":isPast?phase?.color+"20":"#2a2a2a"}`,
+                  display:"flex",flexDirection:"column",
+                  alignItems:"center",justifyContent:"center",
+                  position:"relative",
+                }}>
+                  {isPast&&!isCurrentWeek&&(
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+                      stroke={phase?.color} strokeWidth="2.5" strokeLinecap="round"
+                      opacity=".6"><polyline points="20 6 9 17 4 12"/></svg>
+                  )}
+                  {!isPast&&(
+                    <>
+                      <span style={{fontFamily:D.disp,fontSize:11,
+                        color:isCurrentWeek?phase?.color:D.muted,lineHeight:1}}>WK</span>
+                      <span style={{fontFamily:D.disp,fontSize:18,
+                        color:isCurrentWeek?phase?.color:D.muted,lineHeight:1}}>{weekNum}</span>
+                    </>
+                  )}
+                  {isCurrentWeek&&(
+                    <div style={{position:"absolute",top:-2,right:-2,
+                      width:8,height:8,borderRadius:"50%",background:phase?.color,
+                      boxShadow:`0 0 6px ${phase?.color}`}}/>
+                  )}
+                </div>
+
+                <div style={{flex:1}}>
+                  <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:2}}>
+                    <span style={{fontSize:13,fontWeight:700,
+                      color:isCurrentWeek?phase?.color:D.white}}>
+                      Week {weekNum}{isCurrentWeek?" · Current":""}
+                    </span>
+                    <div style={{
+                      background:`${phase?.color}12`,border:`1px solid ${phase?.color}25`,
+                      borderRadius:20,padding:"1px 8px",
+                      fontSize:8,fontWeight:700,color:phase?.color,
+                      textTransform:"uppercase",letterSpacing:.7,
+                    }}>{phase?.name}</div>
+                  </div>
+                  <div style={{fontSize:10,color:D.muted}}>{phase?.desc}</div>
+                </div>
+
+                {/* session mini dots */}
+                <div style={{display:"flex",gap:3}}>
+                  {pattern.map((s,i)=>(
+                    <div key={i} style={{
+                      width:6,height:6,borderRadius:"50%",
+                      background:s==="R"?D.border2:PROGRAM.sessions[s]?.color||D.muted,
+                      opacity:isPast?.6:s==="R"?.3:1,
+                    }}/>
+                  ))}
+                </div>
+
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none"
+                  stroke={D.muted} strokeWidth="2.5" strokeLinecap="round"
+                  style={{transform:isExpanded?"rotate(90deg)":"none",
+                    transition:"transform .2s",flexShrink:0}}>
+                  <path d="M9 18l6-6-6-6"/>
+                </svg>
+              </div>
+
+              {/* expanded week detail */}
+              {isExpanded&&(
+                <div style={{borderTop:"1px solid #1a1a1a",
+                  padding:"12px 16px 14px"}}>
+                  <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+                    {["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map((day,di)=>{
+                      const sk=pattern[di];
+                      const session=PROGRAM.sessions[sk];
+                      const isRest=sk==="R";
+                      return (
+                        <div key={di} style={{
+                          flex:1,minWidth:38,
+                          background:isRest?"transparent":`${session?.color}10`,
+                          border:`1px solid ${isRest?"#1a1a1a":session?.color+"28"}`,
+                          borderRadius:10,padding:"8px 4px",textAlign:"center",
+                        }}>
+                          <div style={{fontSize:7,fontWeight:700,color:D.muted,
+                            textTransform:"uppercase",letterSpacing:.5,marginBottom:3}}>{day}</div>
+                          <div style={{fontFamily:D.disp,fontSize:13,
+                            color:isRest?D.muted:session?.color,lineHeight:1}}>{sk}</div>
+                          {!isRest&&session&&(
+                            <div style={{fontSize:6,color:D.muted,marginTop:2,lineHeight:1.2}}>
+                              {session.name.split(" ").slice(0,1).join(" ")}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+        <div style={{height:20}}/>
+      </div>
+    )}
+
+    {/* ══ UPCOMING TAB ══ */}
+    {tab==="upcoming"&&(
+      <div style={{padding:"20px 20px 0"}}>
+        <div style={{fontFamily:D.disp,fontSize:22,letterSpacing:1,marginBottom:6}}>
+          NEXT 7 DAYS</div>
+        <div style={{fontSize:12,color:D.muted,marginBottom:16}}>
+          Apr 28 – May 4 · Week 6–7</div>
+
+        {Array.from({length:7},(_,i)=>{
+          const day=28+i;
+          const isIn=day<=30;
+          const actualDay=isIn?day:day-30;
+          const actualMonth=isIn?3:4;
+          const info=getSessionForDate(actualDay,actualMonth);
+          const sk=info?.sessionKey;
+          const session=sk?PROGRAM.sessions[sk]:null;
+          const isRest=sk==="R"||!sk;
+          const isToday_=i===0;
+          const dayNames=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+          const dayName=dayNames[i];
+          const c=session?.color||D.muted;
+
+          return (
+            <div key={i} style={{
+              background:isToday_?`${D.volt}08`:D.card,
+              border:`1.5px solid ${isToday_?D.volt+"35":isRest?"#1a1a1a":c+"25"}`,
+              borderRadius:16,marginBottom:8,overflow:"hidden",
+              position:"relative",
+            }}>
+              {isToday_&&<div style={{position:"absolute",top:0,left:0,right:0,height:2,
+                background:`linear-gradient(90deg,${D.volt}80,transparent)`}}/>}
+              {!isRest&&!isToday_&&<div style={{position:"absolute",top:0,left:0,right:0,height:2,
+                background:`linear-gradient(90deg,${c}60,transparent)`}}/>}
+
+              <div style={{padding:"14px 16px",display:"flex",gap:12,alignItems:"center"}}>
+                {/* date block */}
+                <div style={{
+                  width:52,height:52,borderRadius:14,flexShrink:0,
+                  background:isToday_?`${D.volt}14`:"#1a1a1a",
+                  border:`1px solid ${isToday_?D.volt+"40":"#2a2a2a"}`,
+                  display:"flex",flexDirection:"column",
+                  alignItems:"center",justifyContent:"center",
+                }}>
+                  <div style={{fontSize:8,fontWeight:700,
+                    color:isToday_?D.volt:D.muted,textTransform:"uppercase"}}>{dayName}</div>
+                  <div style={{fontFamily:D.disp,fontSize:24,
+                    color:isToday_?D.volt:D.white,lineHeight:1}}>{actualDay}</div>
+                  <div style={{fontSize:7,color:isToday_?D.volt:D.muted}}>
+                    {MONTH_NAMES[actualMonth]}</div>
+                </div>
+
+                {/* session info */}
+                {!isRest&&session?(
+                  <div style={{flex:1}}>
+                    <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:4}}>
+                      <div style={{width:8,height:8,borderRadius:"50%",
+                        background:c,boxShadow:`0 0 5px ${c}80`}}/>
+                      <span style={{fontSize:14,fontWeight:700,color:D.white}}>
+                        {session.name}</span>
+                      {isToday_&&<div style={{
+                        background:`${D.volt}14`,border:`1px solid ${D.volt}30`,
+                        borderRadius:20,padding:"1px 8px",
+                        fontSize:8,fontWeight:700,color:D.volt,
+                      }}>TODAY</div>}
+                    </div>
+                    <div style={{display:"flex",gap:5,flexWrap:"wrap",marginBottom:4}}>
+                      {session.muscles.map(m=>(
+                        <span key={m} style={{fontSize:9,fontWeight:700,
+                          color:D.muted}}>{m}</span>
+                      ))}
+                    </div>
+                    <div style={{fontSize:10,color:D.muted}}>
+                      {session.duration} min · {session.exercises.length} exercises
+                    </div>
+                  </div>
+                ):(
+                  <div style={{flex:1}}>
+                    <div style={{fontSize:13,fontWeight:700,color:D.muted,marginBottom:2}}>
+                      Rest Day</div>
+                    <div style={{fontSize:10,color:D.muted}}>
+                      Recovery · mobility · nutrition focus</div>
+                  </div>
+                )}
+
+                {/* CTA */}
+                {!isRest&&(
+                  <button style={{
+                    height:36,padding:"0 14px",borderRadius:11,flexShrink:0,
+                    background:isToday_?D.volt:`${c}12`,
+                    border:`1px solid ${isToday_?D.volt:c+"28"}`,cursor:"pointer",
+                    fontFamily:D.disp,fontSize:14,letterSpacing:1,
+                    color:isToday_?D.bg:c,
+                    boxShadow:isToday_?`0 4px 14px ${D.volt}35`:"none",
+                  }}>{isToday_?"START":"VIEW"}</button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+
+        {/* deload countdown */}
+        <div style={{
+          background:`${D.green}08`,border:`1px solid ${D.green}20`,
+          borderRadius:16,padding:"14px 16px",marginBottom:24,
+          display:"flex",alignItems:"center",gap:14,
+        }}>
+          <div style={{
+            width:48,height:48,borderRadius:13,flexShrink:0,
+            background:`${D.green}14`,border:`1px solid ${D.green}28`,
+            display:"flex",alignItems:"center",justifyContent:"center",
+          }}>
+            <Ico d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z M12 6v6l4 2"
+              size={20} color={D.green}/>
+          </div>
+          <div>
+            <div style={{fontSize:9,fontWeight:700,color:D.green,
+              textTransform:"uppercase",letterSpacing:1.2,marginBottom:2}}>
+              Deload Week</div>
+            <div style={{fontSize:13,fontWeight:700,color:D.white,marginBottom:1}}>
+              4 weeks away · Week 10</div>
+            <div style={{fontSize:11,color:D.muted}}>
+              May 25 · 50% volume · full recovery</div>
+          </div>
+        </div>
+      </div>
+    )}
+
+    {/* reschedule modal */}
+    {rescheduling&&(
+      <div style={{position:"fixed",inset:0,zIndex:200,
+        background:"rgba(0,0,0,.85)",backdropFilter:"blur(8px)",
+        display:"flex",alignItems:"flex-end"}}
+        onClick={()=>setRescheduling(null)}>
+        <div style={{width:"100%",maxWidth:430,margin:"0 auto",
+          background:"#141414",borderRadius:"22px 22px 0 0",
+          border:"1px solid #242424",borderBottom:"none",
+          padding:"20px 20px 36px"}}
+          onClick={e=>e.stopPropagation()}>
+          <div style={{textAlign:"center",marginBottom:18}}>
+            <div style={{width:36,height:4,borderRadius:2,background:"#2a2a2a",
+              margin:"0 auto 12px"}}/>
+            <div style={{fontFamily:D.disp,fontSize:22,letterSpacing:.5}}>
+              RESCHEDULE SESSION</div>
+            <div style={{fontSize:11,color:D.muted,marginTop:4}}>
+              Move {MONTH_NAMES[viewMonth]} {rescheduling} to another day this week
+            </div>
+          </div>
+          {[-2,-1,1,2,3].map(offset=>{
+            const newDay = rescheduling+offset;
+            const info = getSession(newDay);
+            const sk = info?.sessionKey;
+            const session = sk ? PROGRAM.sessions[sk] : null;
+            const isRest = sk==="R"||!sk;
+            return newDay>0&&newDay<=30?(
+              <button key={offset} onClick={()=>{
+                const fromKey=`${viewMonth}-${rescheduling}`;
+                const toKey=`${viewMonth}-${newDay}`;
+                const fromInfo=getSession(rescheduling);
+                if(fromInfo) {
+                  setOverrides(p=>({...p,[toKey]:fromInfo.sessionKey,[fromKey]:"R"}));
+                }
+                setRescheduling(null);
+              }} style={{
+                display:"flex",width:"100%",alignItems:"center",
+                justifyContent:"space-between",
+                background:"#1a1a1a",border:"1px solid #2a2a2a",
+                borderRadius:13,padding:"12px 16px",cursor:"pointer",
+                marginBottom:6,
+              }}>
+                <span style={{fontSize:14,fontWeight:700,color:D.white}}>
+                  {MONTH_NAMES[viewMonth]} {newDay}
+                  <span style={{fontSize:11,fontWeight:400,
+                    color:D.muted,marginLeft:8}}>
+                    ({offset>0?`+${offset}`:offset} day{Math.abs(offset)!==1?"s":""})
+                  </span>
+                </span>
+                <span style={{fontSize:11,
+                  color:isRest?D.green:session?.color||D.muted,fontWeight:700}}>
+                  {isRest?"Free":"Conflict: "+sk}
+                </span>
+              </button>
+            ):null;
+          })}
+        </div>
+      </div>
+    )}
+
+    {/* nav */}
+    <div style={{display:"flex",borderTop:`1px solid ${D.border}`,
+      padding:"10px 0 26px",background:D.bg,
+      position:"fixed",bottom:0,left:"50%",transform:"translateX(-50%)",
+      width:"100%",maxWidth:430,zIndex:50}}>
+      {[
+        {l:"Home",     a:false,d:"M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M9 22V12h6v10"},
+        {l:"Calendar", a:true, d:"M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"},
+        {l:"Workout",  a:false,d:"M6 4v4M6 14v4M4 8h4M4 14h4M18 4v4M18 14v4M16 8h4M16 14h4M10 12h4"},
+        {l:"Progress", a:false,d:"M22 12h-4l-3 9L9 3l-3 9H2"},
+        {l:"Profile",  a:false,d:"M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"},
+      ].map(t=>(
+        <div key={t.l} style={{flex:1,display:"flex",flexDirection:"column",
+          alignItems:"center",gap:4,cursor:"pointer"}}>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none"
+            stroke={t.a?D.volt:D.muted} strokeWidth={t.a?2:1.6}
+            strokeLinecap="round" strokeLinejoin="round"><path d={t.d}/></svg>
+          <span style={{fontSize:10,fontWeight:700,
+            color:t.a?D.volt:D.muted,textTransform:"uppercase",letterSpacing:.8}}>{t.l}</span>
+        </div>
+      ))}
+    </div>
+  </div>
+</>
+```
+
+);
+}
