@@ -5172,15 +5172,15 @@ export async function registerRoutes(
       return r.getFullYear() === n.getFullYear() && r.getMonth() === n.getMonth() && r.getDate() === n.getDate();
     })();
     const disruption = detectCircadianDisruption({
-      defaultShiftSchedule: (profile as any)?.defaultShiftSchedule ?? null,
-      currentShiftType: (profile as any)?.currentShiftType ?? null,
-      currentShiftStartedAt: (profile as any)?.currentShiftStartedAt ?? null,
-      currentShiftEndsAt: (profile as any)?.currentShiftEndsAt ?? null,
-      lastLongHaulTravelAt: (profile as any)?.lastLongHaulTravelAt ?? null,
-      onShift: isToday ? (latest as any)?.onShift ?? null : null,
-      shiftSleepStart: isToday ? (latest as any)?.shiftSleepStart ?? null : null,
-      shiftSleepEnd: isToday ? (latest as any)?.shiftSleepEnd ?? null : null,
-      crossedTimezones: isToday ? (latest as any)?.crossedTimezones ?? null : null,
+      defaultShiftSchedule: profile?.defaultShiftSchedule ?? null,
+      currentShiftType: profile?.currentShiftType ?? null,
+      currentShiftStartedAt: profile?.currentShiftStartedAt ?? null,
+      currentShiftEndsAt: profile?.currentShiftEndsAt ?? null,
+      lastLongHaulTravelAt: profile?.lastLongHaulTravelAt ?? null,
+      onShift: isToday ? latest?.onShift ?? null : null,
+      shiftSleepStart: isToday ? latest?.shiftSleepStart ?? null : null,
+      shiftSleepEnd: isToday ? latest?.shiftSleepEnd ?? null : null,
+      crossedTimezones: isToday ? latest?.crossedTimezones ?? null : null,
       sleepHours: isToday ? latest?.sleepHours ?? null : null,
     });
     return { profile, latestCheckIn: latest, disruption };
@@ -5191,11 +5191,11 @@ export async function registerRoutes(
       const userId = getUserId(req);
       const { profile, disruption } = await computeShiftDisruptionForUser(userId);
       res.json({
-        defaultShiftSchedule: (profile as any)?.defaultShiftSchedule ?? null,
-        currentShiftType: (profile as any)?.currentShiftType ?? null,
-        currentShiftStartedAt: (profile as any)?.currentShiftStartedAt ?? null,
-        currentShiftEndsAt: (profile as any)?.currentShiftEndsAt ?? null,
-        lastLongHaulTravelAt: (profile as any)?.lastLongHaulTravelAt ?? null,
+        defaultShiftSchedule: profile?.defaultShiftSchedule ?? null,
+        currentShiftType: profile?.currentShiftType ?? null,
+        currentShiftStartedAt: profile?.currentShiftStartedAt ?? null,
+        currentShiftEndsAt: profile?.currentShiftEndsAt ?? null,
+        lastLongHaulTravelAt: profile?.lastLongHaulTravelAt ?? null,
         disruption,
       });
     } catch (e) {
@@ -5217,7 +5217,7 @@ export async function registerRoutes(
       : null;
     await db.execute(sql`UPDATE user_profiles SET default_shift_schedule = ${next as any}::jsonb WHERE user_id = ${userId}`);
     const profile = await storage.getUserProfile(userId);
-    res.json({ defaultShiftSchedule: (profile as any)?.defaultShiftSchedule ?? null });
+    res.json({ defaultShiftSchedule: profile?.defaultShiftSchedule ?? null });
   });
 
   app.post("/api/shift/toggle", isAuthenticated, async (req, res) => {
@@ -5231,7 +5231,7 @@ export async function registerRoutes(
     const userId = getUserId(req);
     if (parsed.data.on) {
       const profile = await storage.getUserProfile(userId);
-      const fallbackType = (profile as any)?.defaultShiftSchedule?.type ?? null;
+      const fallbackType = profile?.defaultShiftSchedule?.type ?? null;
       // Fall back to "irregular" so the disruption detector still engages
       // even when an athlete hasn't saved a default schedule. Without a
       // shiftType the detector ignores the onShift flag entirely.
@@ -5386,8 +5386,8 @@ export async function registerRoutes(
     try {
       const userId = getUserId(req);
       const profile = await storage.getUserProfile(userId);
-      const startedAt = (profile as any)?.currentShiftStartedAt as Date | null | undefined;
-      const endsAt = (profile as any)?.currentShiftEndsAt as Date | null | undefined;
+      const startedAt = profile?.currentShiftStartedAt as Date | null | undefined;
+      const endsAt = profile?.currentShiftEndsAt as Date | null | undefined;
       if (!startedAt || !endsAt) return res.json({ plan: null, reason: "No active shift window" });
       const { computeShiftMealPlan } = await import("@shared/circadian");
       const plan = computeShiftMealPlan({
@@ -5494,15 +5494,15 @@ export async function registerRoutes(
       const lastForShift = await storage.getLatestCheckIn(userId);
       const sameDay = lastForShift?.recordedAt
         && new Date(lastForShift.recordedAt).toDateString() === new Date().toDateString();
-      const persistedShift = sameDay ? (lastForShift as any) : null;
+      const persistedShift = sameDay ? lastForShift : null;
       const disruption = detectCircadianDisruption({
-        defaultShiftSchedule: (profile as any)?.defaultShiftSchedule ?? null,
-        currentShiftType: (profile as any)?.currentShiftType ?? null,
-        currentShiftStartedAt: (profile as any)?.currentShiftStartedAt ?? null,
-        currentShiftEndsAt: (profile as any)?.currentShiftEndsAt ?? null,
-        lastLongHaulTravelAt: (profile as any)?.lastLongHaulTravelAt ?? null,
+        defaultShiftSchedule: profile?.defaultShiftSchedule ?? null,
+        currentShiftType: profile?.currentShiftType ?? null,
+        currentShiftStartedAt: profile?.currentShiftStartedAt ?? null,
+        currentShiftEndsAt: profile?.currentShiftEndsAt ?? null,
+        lastLongHaulTravelAt: profile?.lastLongHaulTravelAt ?? null,
         sleepHours: parsed.data.sleepHours ?? null,
-        onShift: parsed.data.onShift ?? persistedShift?.onShift ?? !!(profile as any)?.currentShiftStartedAt,
+        onShift: parsed.data.onShift ?? persistedShift?.onShift ?? !!profile?.currentShiftStartedAt,
         shiftSleepStart: parsed.data.shiftSleepStart ?? persistedShift?.shiftSleepStart ?? null,
         shiftSleepEnd: parsed.data.shiftSleepEnd ?? persistedShift?.shiftSleepEnd ?? null,
         crossedTimezones: parsed.data.crossedTimezones ?? persistedShift?.crossedTimezones ?? null,
@@ -15816,24 +15816,24 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         const isToday = todayCheckIn?.recordedAt
           && new Date(todayCheckIn.recordedAt).toDateString() === new Date().toDateString();
         const disruption = detectCircadianDisruption({
-          defaultShiftSchedule: (profile as any)?.defaultShiftSchedule ?? null,
-          currentShiftType: (profile as any)?.currentShiftType ?? null,
-          currentShiftStartedAt: (profile as any)?.currentShiftStartedAt ?? null,
-          currentShiftEndsAt: (profile as any)?.currentShiftEndsAt ?? null,
-          lastLongHaulTravelAt: (profile as any)?.lastLongHaulTravelAt ?? null,
+          defaultShiftSchedule: profile?.defaultShiftSchedule ?? null,
+          currentShiftType: profile?.currentShiftType ?? null,
+          currentShiftStartedAt: profile?.currentShiftStartedAt ?? null,
+          currentShiftEndsAt: profile?.currentShiftEndsAt ?? null,
+          lastLongHaulTravelAt: profile?.lastLongHaulTravelAt ?? null,
           onShift: isToday ? (todayCheckIn as any)?.onShift ?? null : null,
           shiftSleepStart: isToday ? (todayCheckIn as any)?.shiftSleepStart ?? null : null,
           shiftSleepEnd: isToday ? (todayCheckIn as any)?.shiftSleepEnd ?? null : null,
           crossedTimezones: isToday ? (todayCheckIn as any)?.crossedTimezones ?? null : null,
           sleepHours: isToday ? todayCheckIn?.sleepHours ?? null : null,
         });
-        const currentType = (profile as any)?.currentShiftType ?? null;
+        const currentType = profile?.currentShiftType ?? null;
         shiftStatus = {
           currentShiftType: currentType,
           currentShiftLabel: currentType ? (SHIFT_TYPE_LABELS as any)[currentType] ?? currentType : null,
-          currentShiftStartedAt: (profile as any)?.currentShiftStartedAt ?? null,
-          currentShiftEndsAt: (profile as any)?.currentShiftEndsAt ?? null,
-          lastLongHaulTravelAt: (profile as any)?.lastLongHaulTravelAt ?? null,
+          currentShiftStartedAt: profile?.currentShiftStartedAt ?? null,
+          currentShiftEndsAt: profile?.currentShiftEndsAt ?? null,
+          lastLongHaulTravelAt: profile?.lastLongHaulTravelAt ?? null,
           disruption,
         };
       } catch (sErr: any) {

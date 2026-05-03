@@ -37,9 +37,11 @@ export interface DefaultShiftSchedule {
 }
 
 export interface CircadianInputs {
-  // Profile state
-  defaultShiftSchedule?: DefaultShiftSchedule | null;
-  currentShiftType?: ShiftType | null;
+  // Profile state. Persisted columns are wide string types (drizzle text() /
+  // jsonb) so we accept the loose shape and narrow internally — callers don't
+  // have to cast at every API boundary.
+  defaultShiftSchedule?: { type: string; pattern?: string | null } | null;
+  currentShiftType?: string | null;
   currentShiftStartedAt?: Date | string | null;
   currentShiftEndsAt?: Date | string | null;
   lastLongHaulTravelAt?: Date | string | null;
@@ -203,6 +205,18 @@ export function isHeavyAxialExercise(name: string | null | undefined): boolean {
 //   2. Mid-shift stabiliser — lighter carbs, higher protein (~25%)
 //   3. Mid-shift fuel — caffeine-aware fuel + electrolytes (~20%)
 //   4. Post-shift recovery — rehydration + lighter meal (~25%)
+
+/** Per-exercise circadian swap metadata attached by the program-exercises
+ *  endpoint when heavy axial lifts are downgraded. `applied=true` means the
+ *  exercise/exerciseId on the same row already points at the replacement. */
+export interface CircadianSwap {
+  originalExerciseId: number;
+  originalName: string;
+  replaceWith: { id: number; name: string } | null;
+  severity: CircadianSeverity;
+  applied: boolean;
+  reason: string;
+}
 
 export interface ShiftMealSlot {
   key: "pre" | "mid1" | "mid2" | "post";

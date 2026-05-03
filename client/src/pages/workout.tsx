@@ -16,6 +16,9 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useUnits } from "@/hooks/use-units";
 import type { ProgramWorkout, ProgramExercise, Exercise, SetLog, ExerciseSwap, UserProfile, WorkoutLog } from "@shared/schema";
+import type { CircadianSwap } from "@shared/circadian";
+
+type ProgramExerciseWithCircadian = ProgramExercise & { circadianSwap?: CircadianSwap | null };
 import { ADAPTED_SESSION_LABELS, type AdaptedSessionType, PATHWAYS, type PathwayKey, exerciseConflictsWithPathway } from "@shared/pathways";
 import { isDomingPromptCandidate } from "@shared/postpartum";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -743,7 +746,7 @@ export default function Workout() {
     return workouts.find(w => w.weekNumber === templateWeek && w.dayNumber === currentDay);
   })();
 
-  const { data: programExercises } = useQuery<ProgramExercise[]>({
+  const { data: programExercises } = useQuery<ProgramExerciseWithCircadian[]>({
     queryKey: ["/api/program-workouts", todayWorkout?.id, "exercises"],
     enabled: !!todayWorkout?.id,
   });
@@ -808,7 +811,7 @@ export default function Workout() {
     // Apply check-in/feedback adaptation first; wedding-prep peaking
     // layers on top so the volume cut compounds correctly with any
     // recovery-driven set drop already in effect.
-    let list: ProgramExercise[] = sortedRaw;
+    let list: ProgramExerciseWithCircadian[] = sortedRaw;
     if (adaptation) {
       if (adaptation.type === "rest" || adaptation.type === "mobility") {
         // For rest/mobility we suppress the strength session entirely; the
@@ -2251,14 +2254,14 @@ export default function Workout() {
               <div className={`min-w-0 ${focusMode ? "w-full" : "flex-1"}`}>
                 <h2 className={`font-black tracking-tight ${focusMode ? "text-3xl" : "text-xl"}`} data-testid="text-current-exercise">{currentExercise.name}</h2>
                 <p className={`text-muted-foreground mt-0.5 ${focusMode ? "text-sm" : "text-xs"}`}>{currentPE.sets} sets x {currentPE.reps} reps{currentPE.rpe ? ` @ RPE ${currentPE.rpe}` : ""}</p>
-                {(currentPE as any)?.circadianSwap && (
+                {currentPE?.circadianSwap && (
                   <div
                     data-testid="banner-circadian-swap"
                     className="mt-2 px-2 py-1.5 rounded text-[11px] leading-snug"
                     style={{ background: "rgba(245,158,11,.12)", border: "1px solid rgba(245,158,11,.45)", color: "#f59e0b" }}
                   >
                     <span style={{ fontWeight: 700, textTransform: "uppercase", letterSpacing: 1 }}>Shift adapt · </span>
-                    {(currentPE as any).circadianSwap.reason}
+                    {currentPE.circadianSwap.reason}
                   </div>
                 )}
               </div>
