@@ -15,7 +15,7 @@
 // Run with:  npx tsx server/scripts/backfill-wger.ts
 
 import { db } from "../db";
-import { exercises } from "@shared/schema";
+import { exercises, type Exercise } from "@shared/schema";
 import { isNull, eq } from "drizzle-orm";
 import {
   searchExerciseInfo,
@@ -26,6 +26,20 @@ import {
 } from "../wger";
 
 const SLEEP_MS = 50;
+
+// Same dedupe key used by the runner — keeps pass 2 idempotent
+// against existing rows that were not auto-linked in pass 1.
+function dedupeKey(name: string, equipment: string | null, muscleGroup: string | null): string {
+  const norm = (s: string | null | undefined) =>
+    (s ?? "")
+      .toLowerCase()
+      .replace(/\(.*?\)/g, " ")
+      .replace(/[,\-–_/]/g, " ")
+      .replace(/[^a-z0-9\s]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  return `${norm(name)}|${norm(equipment)}|${norm(muscleGroup)}`;
+}
 
 function muscleGroupFromWger(primary: string[], category: string | null): string {
   const tokens = [...primary, category ?? ""].join(" ").toLowerCase();
@@ -111,37 +125,49 @@ async function enrichExisting(): Promise<{ linked: number; enriched: number; ski
   return { linked, enriched, skipped };
 }
 
-async function importNew(): Promise<{ imported: number; alreadyLinked: number }> {
+async function importNew(): Promise<{ imported: number; alreadyLinked: number; dedupedByKey: number }> {
   const all = await listAllExerciseInfo();
   console.log(`[backfill] pass 2: walking ${all.length} wger exercises`);
 
-  // Build a Set of already-linked wger ids in one query.
-  const existing = await db
-    .select({ wgerId: exercises.wgerExerciseId })
-    .from(exercises);
+  // Pull every existing row once to dedupe by both (a) wger_exercise_id
+  // and (b) normalized (name + equipment + muscle) so we don't duplicate
+  // rows that were left unlinked in pass 1 due to threshold misses.
+  const existing: Exercise[] = await db.select().from(exercises);
   const linkedIds = new Set(
-    existing.map((r) => r.wgerId).filter((x): x is number => x !== null),
+    existing.map((r) => r.wgerExerciseId).filter((x): x is number => x !== null),
+  );
+  const existingKeys = new Set(
+    existing.map((r) => dedupeKey(r.name, r.equipment, r.muscleGroup)),
   );
 
   let imported = 0;
   let alreadyLinked = 0;
+  let dedupedByKey = 0;
 
   for (const cand of all) {
     if (linkedIds.has(cand.wgerId)) {
       alreadyLinked++;
       continue;
     }
+    const candEquip = equipmentFromWger(cand.equipment);
+    const candMuscle = muscleGroupFromWger(cand.primaryMuscles, cand.category);
+    const key = dedupeKey(cand.name, candEquip, candMuscle);
+    if (existingKeys.has(key)) {
+      dedupedByKey++;
+      continue;
+    }
     try {
       await db.insert(exercises).values({
         name: cand.name,
-        muscleGroup: muscleGroupFromWger(cand.primaryMuscles, cand.category),
-        equipment: equipmentFromWger(cand.equipment),
+        muscleGroup: candMuscle,
+        equipment: candEquip,
         description: cand.description || null,
         instructions: cand.description || null,
         gifUrl: cand.imageUrl,
         secondaryMovers: cand.secondaryMuscles.length ? cand.secondaryMuscles : null,
         wgerExerciseId: cand.wgerId,
       });
+      existingKeys.add(key);
       imported++;
       if (imported % 25 === 0) console.log(`  …imported ${imported} so far`);
     } catch (err) {
@@ -149,8 +175,8 @@ async function importNew(): Promise<{ imported: number; alreadyLinked: number }>
     }
   }
 
-  console.log(`[backfill] pass 2 done: imported=${imported} alreadyLinked=${alreadyLinked}`);
-  return { imported, alreadyLinked };
+  console.log(`[backfill] pass 2 done: imported=${imported} alreadyLinked=${alreadyLinked} dedupedByKey=${dedupedByKey}`);
+  return { imported, alreadyLinked, dedupedByKey };
 }
 
 async function main() {
@@ -166,7 +192,8 @@ async function main() {
   console.log(`  enriched copy:    ${p1.enriched}`);
   console.log(`  unlinked:         ${p1.skipped}`);
   console.log(`  imported new:     ${p2.imported}`);
-  await (db as any).$client?.end?.();
+  console.log(`  deduped (name+eq+muscle): ${p2.dedupedByKey}`);
+  // Let Node exit naturally once the event loop drains.
   process.exit(0);
 }
 

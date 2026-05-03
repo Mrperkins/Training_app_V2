@@ -4,15 +4,32 @@
 // so the endpoint can render it back to the caller.
 
 import { db } from "../db";
-import { exercises } from "@shared/schema";
+import { exercises, type Exercise } from "@shared/schema";
 import { isNull, eq } from "drizzle-orm";
 import {
   searchExerciseInfo,
   bestMatch,
   listAllExerciseInfo,
+  type ExerciseInfoEn,
 } from "../wger";
 
 const SLEEP_MS = 50;
+
+// Reused dedupe key: lower-cased, punctuation-stripped, normalized
+// equipment + primary muscle bucket so pass 2 doesn't re-import a
+// wger exercise that already exists locally under a slightly different
+// name/spelling. Mirrors the matcher's `normalize()` behavior.
+function dedupeKey(name: string, equipment: string | null, muscleGroup: string | null): string {
+  const norm = (s: string | null | undefined) =>
+    (s ?? "")
+      .toLowerCase()
+      .replace(/\(.*?\)/g, " ")
+      .replace(/[,\-–_/]/g, " ")
+      .replace(/[^a-z0-9\s]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  return `${norm(name)}|${norm(equipment)}|${norm(muscleGroup)}`;
+}
 
 function muscleGroupFromWger(primary: string[], category: string | null): string {
   const tokens = [...primary, category ?? ""].join(" ").toLowerCase();
@@ -83,29 +100,46 @@ export default async function runBackfill(): Promise<BackfillSummary> {
     await new Promise((r) => setTimeout(r, SLEEP_MS));
   }
 
-  // Pass 2 — import wger exercises not yet linked.
+  // Pass 2 — import wger exercises that don't already exist locally.
+  // Dedupe in two ways: (a) by linked wger_exercise_id (fast), and
+  // (b) by normalized (name, equipment, primary-muscle) so we don't
+  // duplicate rows that were unlinked in pass 1 due to threshold misses
+  // or naming variance. Per spec, only insert when neither key matches.
   const all = await listAllExerciseInfo();
-  const existing = await db.select({ wgerId: exercises.wgerExerciseId }).from(exercises);
-  const linkedIds = new Set(existing.map((r) => r.wgerId).filter((x): x is number => x !== null));
-  let imported = 0, alreadyLinked = 0;
+  const existing: Exercise[] = await db.select().from(exercises);
+  const linkedIds = new Set(
+    existing.map((r) => r.wgerExerciseId).filter((x): x is number => x !== null),
+  );
+  const existingKeys = new Set(
+    existing.map((r) => dedupeKey(r.name, r.equipment, r.muscleGroup)),
+  );
+
+  let imported = 0, alreadyLinked = 0, dedupedByKey = 0;
   for (const cand of all) {
     if (linkedIds.has(cand.wgerId)) { alreadyLinked++; continue; }
+    const candEquip = equipmentFromWger(cand.equipment);
+    const candMuscle = muscleGroupFromWger(cand.primaryMuscles, cand.category);
+    const key = dedupeKey(cand.name, candEquip, candMuscle);
+    if (existingKeys.has(key)) { dedupedByKey++; continue; }
     try {
       await db.insert(exercises).values({
         name: cand.name,
-        muscleGroup: muscleGroupFromWger(cand.primaryMuscles, cand.category),
-        equipment: equipmentFromWger(cand.equipment),
+        muscleGroup: candMuscle,
+        equipment: candEquip,
         description: cand.description || null,
         instructions: cand.description || null,
         gifUrl: cand.imageUrl,
         secondaryMovers: cand.secondaryMuscles.length ? cand.secondaryMuscles : null,
         wgerExerciseId: cand.wgerId,
       });
+      existingKeys.add(key);
       imported++;
     } catch {
       // Likely a unique violation (concurrent run) — skip.
     }
   }
+  // Fold dedupedByKey into alreadyLinked for the simplified summary.
+  alreadyLinked += dedupedByKey;
 
   const after = (await db.select().from(exercises)).length;
   return {
