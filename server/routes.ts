@@ -1261,6 +1261,21 @@ export async function registerRoutes(
     throw e;
   }
 
+  // Task #415 — Healthspan onboarding KPI columns. Must run before the
+  // dev-seed block below (which issues a getUserProfile, projecting these
+  // columns) so the Drizzle select doesn't fail on missing columns.
+  try {
+    await db.execute(sql`
+      ALTER TABLE user_profiles
+        ADD COLUMN IF NOT EXISTS healthspan_target_vo2max REAL,
+        ADD COLUMN IF NOT EXISTS healthspan_target_apo_b REAL
+    `);
+    console.log("[migration] task #415: healthspan KPI columns ensured");
+  } catch (e: unknown) {
+    console.error("[migration] task #415 healthspan KPI cols FAILED:", e instanceof Error ? e.message : e);
+    throw e;
+  }
+
   if (process.env.NODE_ENV === "development") {
     assertDevOnly("dev-test-user seed block");
     await authStorage.upsertUser({ id: DEV_USER_ID, email: DEV_USER.email, firstName: DEV_USER.firstName, lastName: DEV_USER.lastName, profileImageUrl: null });
@@ -6208,6 +6223,8 @@ export async function registerRoutes(
       hasHypertension: !!userProfile?.hasHypertension,
       hasType2Diabetes: !!userProfile?.hasType2Diabetes,
       preferGradePct: parsed.data.preferGradePct ?? null,
+      // Task #415 — pathway hint enables Z2 floor for healthspan athletes.
+      pathway: userProfile?.pathway ?? null,
     });
 
     res.json(result);
@@ -9903,7 +9920,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
             const { upsertBiomarkerHistory } = await import("./healthspan-service");
             await upsertBiomarkerHistory({
               userId: ownerUserId, key: "bmd", value: v.boneDensityGCm2,
-              unit: "g/cm²", observedDate: v.testDate, source: "lab_report",
+              unit: "g/cm²", observedDate: v.testDate, source: "dexa",
               labReportId: report.id, biomarkerPanelId: null, notes: null,
             });
           } catch (e) { console.error("[healthspan] dexa→history failed:", (e as Error).message); }
@@ -9960,7 +9977,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
           const { upsertBiomarkerHistory } = await import("./healthspan-service");
           await upsertBiomarkerHistory({
             userId: ownerUserId, key: "rmr", value: v.measuredRmrKcal,
-            unit: "kcal/day", observedDate: v.testDate, source: "lab_report",
+            unit: "kcal/day", observedDate: v.testDate, source: "rmr",
             labReportId: report.id, biomarkerPanelId: null, notes: null,
           });
         } catch (e) { console.error("[healthspan] rmr→history failed:", (e as Error).message); }
@@ -9994,7 +10011,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
           const { upsertBiomarkerHistory } = await import("./healthspan-service");
           await upsertBiomarkerHistory({
             userId: ownerUserId, key: "vo2max", value: v.vo2maxMlKgMin,
-            unit: "ml/kg/min", observedDate: v.testDate, source: "lab_report",
+            unit: "ml/kg/min", observedDate: v.testDate, source: "vo2max",
             labReportId: report.id, biomarkerPanelId: null, notes: null,
           });
         } catch (e) { console.error("[healthspan] vo2max→history failed:", (e as Error).message); }

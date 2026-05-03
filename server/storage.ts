@@ -439,9 +439,12 @@ export interface IStorage {
     observedDate: string; source: string;
     labReportId: number | null; biomarkerPanelId: number | null;
   }>>;
+  // Source provenance (labReportId / biomarkerPanelId) is part of the
+  // contract so dashboard cards can render accurate source labels.
   getAllBiomarkerHistory(userId: string, sinceDate?: string): Promise<Array<{
     id: number; key: string; value: number; unit: string;
     observedDate: string; source: string;
+    labReportId: number | null; biomarkerPanelId: number | null;
   }>>;
   deleteBiomarkerPanel(id: number): Promise<void>;
 
@@ -2595,6 +2598,10 @@ export class DatabaseStorage implements IStorage {
     return rows;
   }
 
+  // Task #415 — getAllBiomarkerHistory must include labReportId /
+  // biomarkerPanelId so dashboard cards can show accurate provenance
+  // ("from DEXA scan on 3/12/25") and link back to the source document
+  // instead of falling back to a generic source label.
   async getAllBiomarkerHistory(userId: string, sinceDate?: string) {
     const conds = [eq(biomarkerHistory.userId, userId)];
     if (sinceDate) conds.push(gte(biomarkerHistory.observedDate, sinceDate));
@@ -2605,6 +2612,8 @@ export class DatabaseStorage implements IStorage {
       unit: biomarkerHistory.unit,
       observedDate: biomarkerHistory.observedDate,
       source: biomarkerHistory.source,
+      labReportId: biomarkerHistory.labReportId,
+      biomarkerPanelId: biomarkerHistory.biomarkerPanelId,
     }).from(biomarkerHistory).where(and(...conds)).orderBy(asc(biomarkerHistory.observedDate));
     return rows;
   }

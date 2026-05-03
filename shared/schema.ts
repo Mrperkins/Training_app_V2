@@ -526,6 +526,11 @@ export const userProfiles = pgTable("user_profiles", {
   // the athlete's true BMR.
   measuredRmrKcal: integer("measured_rmr_kcal"),
   measuredRmrDate: timestamp("measured_rmr_date"),
+  // Task #415 — Healthspan KPIs captured at onboarding (when goal=longevity).
+  // Override the static longevity-optimal targets used by the trajectory
+  // dashboard so each athlete sees progress against their personal goal.
+  healthspanTargetVo2max: real("healthspan_target_vo2max"),
+  healthspanTargetApoB: real("healthspan_target_apo_b"),
   // Task #382 — VOLT onboarding capture fields. All optional; populated as
   // the athlete walks through the new core (9-step) and deep (12-step) flow.
   // Reuse existing columns wherever they cover the same field

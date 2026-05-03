@@ -168,6 +168,12 @@ export interface PrescriptionInput {
   hasHypertension?: boolean;
   hasType2Diabetes?: boolean;
   preferGradePct?: number | null; // coach can pin a grade
+  // Task #415 — Healthspan pathway integration. When the athlete is on
+  // the longevity pathway and the prescription falls in the Z2 (<=70%
+  // VO2) zone, we enforce a 45-minute floor so each session accumulates
+  // enough mitochondrial-density stimulus to move VO2 / ApoB / hsCRP.
+  // Outside Z2 the engine respects the requested duration as-is.
+  pathway?: string | null;
 }
 
 export interface PrescriptionResult {
@@ -201,10 +207,22 @@ export function prescribeCardio(input: PrescriptionInput): PrescriptionResult {
   const {
     modalityId, targetVo2Pct, currentVo2,
     weightLb = null, hrMax = null,
-    durationMinutes,
     hasHypertension = false, hasType2Diabetes = false,
     preferGradePct = null,
+    pathway = null,
   } = input;
+  let { durationMinutes } = input;
+
+  // Task #415 — Healthspan Z2 floor. Programming bias for longevity is
+  // "minimum 45 min Z2 sessions"; enforce here so coach prescriptions
+  // and engine-driven prescriptions agree on the contract.
+  const healthspanNotes: string[] = [];
+  if (pathway === "healthspan" && targetVo2Pct <= 0.70 && durationMinutes < 45) {
+    healthspanNotes.push(
+      `Healthspan Z2 floor applied: extended ${durationMinutes} → 45 min for mitochondrial stimulus.`
+    );
+    durationMinutes = 45;
+  }
 
   const guard = safetyGuardrails({ hasHypertension, hasType2Diabetes, hrMax, currentVo2 });
 
@@ -279,6 +297,8 @@ export function prescribeCardio(input: PrescriptionInput): PrescriptionResult {
   if (gait === "walk" && (speedMph ?? 0) >= WALK_MAX_MPH - 0.05) {
     notes.push("Walking equation pinned at upper bound — increase grade or switch to running for higher VO2.");
   }
+  // Task #415 — surface healthspan-pathway adjustments to the athlete.
+  for (const n of healthspanNotes) notes.push(n);
 
   const modalityDisplay = getModality(modalityId).displayName;
 

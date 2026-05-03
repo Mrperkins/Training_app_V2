@@ -434,10 +434,22 @@ export async function buildHealthspanDashboard(userId: string): Promise<Healthsp
   const cards: TrajectoryCard[] = [];
   const missing: { key: HealthspanBiomarkerKey; label: string }[] = [];
 
+  // Task #415 — Onboarding-captured KPIs (VO2max + ApoB) override the
+  // static longevity-optimal targets so each athlete sees trajectory
+  // progress against their personal goal.
+  const overrideVo2 = (profile as { healthspanTargetVo2max?: number | null } | null)?.healthspanTargetVo2max ?? null;
+  const overrideApoB = (profile as { healthspanTargetApoB?: number | null } | null)?.healthspanTargetApoB ?? null;
+
   for (const key of PRIMARY_KEYS) {
     const rows = byKey.get(key) ?? [];
-    const target: BiomarkerTarget | null =
+    let target: BiomarkerTarget | null =
       key === "vo2max" ? vo2Target(age, sex) : (STATIC_TARGETS[key] ?? null);
+    if (target && key === "vo2max" && overrideVo2 != null && overrideVo2 > 0) {
+      target = { ...target, optimal: overrideVo2, warn: overrideVo2 - 5 };
+    }
+    if (target && key === "apoB" && overrideApoB != null && overrideApoB > 0) {
+      target = { ...target, optimal: overrideApoB };
+    }
 
     const series: TrajectoryPoint[] = rows.map(r => ({
       date: r.observedDate, value: r.value,

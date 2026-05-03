@@ -728,6 +728,11 @@ interface FormState {
   motivation: string;
   coachStyle: string;
   recoveryTools: string[];
+  // Task #415 — Healthspan KPI capture (only used when goal=longevity).
+  // These become the personal target lines on the trajectory dashboard,
+  // overriding the static longevity-optimal defaults.
+  healthspanTargetVo2max: number;
+  healthspanTargetApoB: number;
 }
 
 const DEFAULTS: FormState = {
@@ -759,6 +764,8 @@ const DEFAULTS: FormState = {
   bodyFatPercent: 20,
   targetBodyFat: 15,
   targetWeightLb: 160,
+  healthspanTargetVo2max: 0,
+  healthspanTargetApoB: 0,
   targetTimelineWeeks: 16,
   cardioFrequency: 2,
   cardioModalities: [],
@@ -800,6 +807,8 @@ function fromExisting(p: VoltOnboardingProfile | null): FormState {
     bodyFatPercent: p.bodyFatPercent ?? DEFAULTS.bodyFatPercent,
     targetBodyFat: p.targetBodyFatPercent ?? DEFAULTS.targetBodyFat,
     targetWeightLb: p.targetWeightLb ?? DEFAULTS.targetWeightLb,
+    healthspanTargetVo2max: (p as { healthspanTargetVo2max?: number | null }).healthspanTargetVo2max ?? DEFAULTS.healthspanTargetVo2max,
+    healthspanTargetApoB: (p as { healthspanTargetApoB?: number | null }).healthspanTargetApoB ?? DEFAULTS.healthspanTargetApoB,
     targetTimelineWeeks: p.targetTimelineWeeks ?? DEFAULTS.targetTimelineWeeks,
     cardioFrequency: p.cardioFrequency ?? DEFAULTS.cardioFrequency,
     cardioModalities: p.cardioModalities ?? [],
@@ -984,6 +993,11 @@ export default function VoltOnboarding({ existingProfile }: Props) {
         postpartumStartDate: pathway === "postpartum" && form.postpartumStartDate ? form.postpartumStartDate : null,
         isBreastfeeding: pathway === "postpartum" ? form.isBreastfeeding : null,
         dueDate: pathway === "intrapartum" && form.dueDate ? form.dueDate : null,
+        // Task #415 — only persist when athlete is on the healthspan
+        // pathway and supplied a positive value; otherwise leave the
+        // column null so the dashboard falls back to the static target.
+        healthspanTargetVo2max: pathway === "healthspan" && form.healthspanTargetVo2max > 0 ? form.healthspanTargetVo2max : null,
+        healthspanTargetApoB: pathway === "healthspan" && form.healthspanTargetApoB > 0 ? form.healthspanTargetApoB : null,
       };
 
       if (macroResult) {
@@ -2020,6 +2034,53 @@ function PathwayDetailStep({ form, update, accent }: { form: FormState; update: 
                 testId="chip-onboarding-breastfeeding-no"
               />
             </div>
+          </div>
+        </div>
+      </>
+    );
+  }
+  if (p === "healthspan") {
+    // Task #415 — capture the athlete's personal VO2max and ApoB
+    // targets up-front. Both are optional (0 = "use the default
+    // longevity-optimal target on the dashboard"), but soliciting
+    // them here turns the trajectory cards into goal-anchored KPIs.
+    return (
+      <>
+        <StepHeader eyebrow="Pathway detail" title="Your healthspan targets" subtitle="Optional — leave at 0 to use longevity-optimal defaults." accent={accent} />
+        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          <div style={{ background: D.card, border: `1px solid ${D.border}`, padding: 16, borderRadius: 8 }}>
+            <Label>Target VO₂max (ml/kg/min)</Label>
+            <input
+              type="number"
+              min={0} max={80} step={0.5}
+              value={form.healthspanTargetVo2max || ""}
+              placeholder="e.g. 50"
+              onChange={e => update({ healthspanTargetVo2max: Number(e.target.value) || 0 })}
+              data-testid="input-onboarding-healthspan-vo2-target"
+              style={{
+                width: "100%", padding: "12px 14px", background: D.bg,
+                border: `1px solid ${D.border}`, color: D.white,
+                fontSize: 16, fontFamily: D.sans, outline: "none",
+                borderRadius: 6, marginTop: 8,
+              }}
+            />
+          </div>
+          <div style={{ background: D.card, border: `1px solid ${D.border}`, padding: 16, borderRadius: 8 }}>
+            <Label>Target ApoB (mg/dL)</Label>
+            <input
+              type="number"
+              min={0} max={150} step={1}
+              value={form.healthspanTargetApoB || ""}
+              placeholder="e.g. 60"
+              onChange={e => update({ healthspanTargetApoB: Number(e.target.value) || 0 })}
+              data-testid="input-onboarding-healthspan-apob-target"
+              style={{
+                width: "100%", padding: "12px 14px", background: D.bg,
+                border: `1px solid ${D.border}`, color: D.white,
+                fontSize: 16, fontFamily: D.sans, outline: "none",
+                borderRadius: 6, marginTop: 8,
+              }}
+            />
           </div>
         </div>
       </>
