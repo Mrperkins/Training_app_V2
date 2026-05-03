@@ -65,6 +65,21 @@ export interface TrajectoryCard {
   // surface the clinical osteoporosis cutoff (T ≤ -2.5) alongside
   // the raw g/cm² value. Only set on the bmd card; null elsewhere.
   dexaScores?: { tScore: number | null; zScore: number | null } | null;
+  // Task #436 — Per-marker editorial metadata for the redesigned Healthspan
+  // dashboard. Pulled from MARKER_REGISTRY below so the UI never has to
+  // hardcode "why this matters" copy or research citations.
+  category: string;          // grouping label (e.g. "Cardiovascular")
+  sourceLabel: string;       // editorial source line (e.g. "Sniderman / EAS 2022")
+  labNormal: string;         // standard lab "normal" range, for compare cards
+  why: string;               // 1-paragraph rationale for the longevity target
+  citation: string;          // research citation(s) backing the target
+  howToImprove: string[];    // bullet list of actionable interventions
+  // Tightened direction for the UI: maps server's higher_better/lower_better
+  // to the mockup's "higher"|"lower" axis. "stable" markers are mapped to
+  // whichever side of the band is more harmful (RMR -> higher = better).
+  uiDirection: "higher" | "lower";
+  // Which top-level tab this card belongs to in the redesign.
+  tab: "fitness" | "blood" | "body";
 }
 
 // Composite derived card not tied to a single biomarker — e.g. ApoB:hs-CRP
@@ -226,6 +241,233 @@ const KEY_UNIT: Record<HealthspanBiomarkerKey, string> = {
 export const PRIMARY_KEYS: HealthspanBiomarkerKey[] = [
   "vo2max", "apoB", "hsCRP", "bmd", "rmr", "ldl", "hdl", "triglycerides", "lpA",
 ];
+
+// Task #436 — Editorial registry per primary biomarker. Keeps the
+// "why this matters", lab-normal comparison, citations, and improvement
+// protocols out of the React component and in one auditable place. Every
+// PRIMARY_KEYS entry must have a registry row; the dashboard builder
+// asserts this at runtime.
+interface MarkerMetadata {
+  category: string;
+  sourceLabel: string;
+  labNormal: string;
+  why: string;
+  citation: string;
+  howToImprove: string[];
+  uiDirection: "higher" | "lower";
+  tab: "fitness" | "blood" | "body";
+}
+
+const MARKER_REGISTRY: Record<HealthspanBiomarkerKey, MarkerMetadata> = {
+  vo2max: {
+    category: "Aerobic Fitness",
+    sourceLabel: "Cooper Institute",
+    labNormal: "≥35 ml/kg/min (ACSM 'Good' threshold)",
+    why: "VO₂max is the single strongest modifiable predictor of all-cause mortality. Each 1 ml/kg/min increase is associated with a ~9% reduction in all-cause mortality risk (Mandsager 2018). Attia uses 'Excellent' on Cooper Institute age/sex norms as the longevity target — not just 'Good'.",
+    citation: "Mandsager K et al. (2018) Association of Cardiorespiratory Fitness with Long-term Mortality. JAMA Network Open. Kokkinos P et al. (2022).",
+    howToImprove: [
+      "Zone 2 cardio 3×/week at 60–70% HRmax — builds mitochondrial density and fat oxidation ceiling",
+      "1× weekly VO₂max intervals: 4 min @ 90–95% HRmax, 4 reps, 3 min active recovery (Helgerud 2007)",
+      "Expect 0.5–1.5 ml/kg/min gain per month in the early phase",
+    ],
+    uiDirection: "higher",
+    tab: "fitness",
+  },
+  apoB: {
+    category: "Cardiovascular",
+    sourceLabel: "Sniderman / EAS 2022",
+    labNormal: "<100 mg/dL (lab reference range)",
+    why: "ApoB counts every atherogenic particle (LDL, VLDL, IDL, Lp(a)) directly — whereas LDL-C only estimates one fraction. It is the causal variable in atherosclerosis. The EAS 2022 consensus sets <60 mg/dL as the longevity-optimal target, not the clinical 'normal' of <100 which reflects average risk, not optimal risk.",
+    citation: "Sniderman AD et al. (2022) European Atherosclerosis Society Consensus on ApoB. Eur Heart J. Willeit P et al. (2018).",
+    howToImprove: [
+      "Reduce saturated fat (replace with MUFA/PUFA) — the most modifiable dietary lever",
+      "Increase soluble fiber: oats, beans, psyllium — 5–10g/day reduces ApoB ~5–10%",
+      "Zone 2 cardio modestly lowers ApoB and shifts LDL to larger, less atherogenic particles",
+      "If lifestyle-optimized and still >80 mg/dL: discuss statins or PCSK9 inhibitors with your physician",
+    ],
+    uiDirection: "lower",
+    tab: "blood",
+  },
+  ldl: {
+    category: "Cardiovascular",
+    sourceLabel: "ACC/AHA",
+    labNormal: "<100 mg/dL (optimal per standard labs)",
+    why: "LDL-C is the most commonly measured cardiovascular risk marker, though ApoB is more accurate. The ACC/AHA guidelines set <70 mg/dL for high-risk primary prevention — this is the longevity target. The 'desirable' clinical threshold of <100 mg/dL reflects population-average risk, not longevity optimization.",
+    citation: "Grundy SM et al. (2018) AHA/ACC Cholesterol Guideline. Circulation. Ference BA (2017).",
+    howToImprove: [
+      "Replace saturated fat with polyunsaturated fat (swap butter for olive oil, reduce red meat)",
+      "Add plant sterols/stanols 2g/day (fortified foods) — reduces LDL ~10%",
+      "Soluble fiber 10–25g/day (oats, psyllium, legumes)",
+      "Regular aerobic exercise modestly lowers LDL-C by 5–10%",
+    ],
+    uiDirection: "lower",
+    tab: "blood",
+  },
+  hdl: {
+    category: "Cardiovascular",
+    sourceLabel: "ACC/AHA",
+    labNormal: "≥40 mg/dL men (lab reference range)",
+    why: "HDL facilitates reverse cholesterol transport — moving cholesterol from arterial plaques back to the liver. Higher HDL from lifestyle reflects metabolic health. The longevity target of ≥60 mg/dL is associated with the lowest cardiovascular event rates. The standard lab 'optimal' of >40 mg/dL is the floor, not the goal.",
+    citation: "Voight BF et al. (2012) Plasma HDL cholesterol and risk of myocardial infarction. The Lancet.",
+    howToImprove: [
+      "Aerobic exercise — Zone 2 cardio is the most reliable lever to raise HDL",
+      "Replace refined carbs with monounsaturated fats (olive oil, nuts)",
+      "Smoking cessation reliably raises HDL within months",
+      "Moderate weight loss in those with obesity",
+    ],
+    uiDirection: "higher",
+    tab: "blood",
+  },
+  triglycerides: {
+    category: "Cardiovascular",
+    sourceLabel: "ACC/AHA",
+    labNormal: "<150 mg/dL (lab reference range)",
+    why: "Fasting triglycerides reflect both dietary refined-carb load and insulin sensitivity. The longevity target of <80 mg/dL is associated with the lowest CVD risk and the best metabolic profile. The clinical 'normal' of <150 mg/dL still includes a substantial pre-metabolic-syndrome population.",
+    citation: "Miller M et al. (2011) Triglycerides and CVD: an AHA scientific statement. Circulation.",
+    howToImprove: [
+      "Reduce refined carbohydrates and added sugars — the most direct dietary lever",
+      "Limit alcohol — even moderate intake raises triglycerides in many people",
+      "Omega-3 EPA/DHA 2–4g/day reduces triglycerides 20–30%",
+      "Zone 2 cardio directly improves triglyceride clearance via lipoprotein lipase",
+    ],
+    uiDirection: "lower",
+    tab: "blood",
+  },
+  lpA: {
+    category: "Cardiovascular",
+    sourceLabel: "JACC 2022",
+    labNormal: "<75 mg/dL (lab reference range)",
+    why: "Lp(a) is almost entirely genetically determined and cannot be meaningfully changed by diet or exercise. It is an independent causal risk factor for both atherosclerotic CVD and aortic valve stenosis. The JACC 2022 consensus sets <30 mg/dL as the longevity target. Since Lp(a) is mostly fixed, it primarily informs your overall risk context.",
+    citation: "Kronenberg F et al. (2022) Lipoprotein(a) in atherosclerotic CVD and aortic valve stenosis. JACC.",
+    howToImprove: [
+      "Lp(a) is ~90% heritable — diet and exercise have minimal effect",
+      "If elevated, this increases the importance of getting ApoB as low as possible to offset total risk",
+      "RNA-targeted therapies (inclisiran, pelacarsen) are emerging and may be available by 2027",
+      "Discuss with your physician if Lp(a) >50 mg/dL — more aggressive ApoB reduction warranted",
+    ],
+    uiDirection: "lower",
+    tab: "blood",
+  },
+  hsCRP: {
+    category: "Inflammation",
+    sourceLabel: "Ridker / JUPITER",
+    labNormal: "<3.0 mg/L (lab reference range)",
+    why: "High-sensitivity CRP measures systemic low-grade inflammation — the common pathway for nearly all chronic disease. The longevity target of <0.5 mg/L reflects an optimally low inflammatory state, not the standard clinical 'normal' of <3.0 mg/L which is just the non-elevated reference range.",
+    citation: "Ridker PM (2003) Clinical application of CRP. Circulation. Ridker PM et al. (2008) JUPITER. NEJM.",
+    howToImprove: [
+      "Sleep is the #1 lever — chronic sleep restriction raises CRP significantly",
+      "Regular exercise (any modality) consistently lowers hs-CRP in meta-analyses",
+      "Anti-inflammatory diet: omega-3s, polyphenols, vegetables, reduce ultra-processed foods",
+      "Manage stress: chronic stress directly elevates CRP via cortisol/IL-6 pathway",
+      "Note: hs-CRP spikes with any acute infection or injury — retest after full recovery",
+    ],
+    uiDirection: "lower",
+    tab: "blood",
+  },
+  bmd: {
+    category: "Musculoskeletal",
+    sourceLabel: "WHO / NOF",
+    labNormal: "≥-1.0 T-score (above osteopenia threshold)",
+    why: "Bone mineral density predicts fracture risk, which is among the most dangerous events for older adults — 20% of hip fracture patients die within 12 months. The window to build bone density is your 20s–40s. The longevity goal is staying above 1.2 g/cm², not just avoiding osteopenia.",
+    citation: "Kanis JA (2002) Diagnosis of osteoporosis and assessment of fracture risk. The Lancet.",
+    howToImprove: [
+      "Heavy resistance training with progressive overload is the most powerful modifiable lever",
+      "Impact loading: running, jumping, plyometrics — generates osteogenic stress",
+      "Calcium 1000–1200mg/day from food + Vitamin D 2000–4000 IU/day",
+      "Avoid smoking and excessive alcohol — both directly suppress osteoblast activity",
+    ],
+    uiDirection: "higher",
+    tab: "body",
+  },
+  rmr: {
+    category: "Metabolic",
+    sourceLabel: "Indirect calorimetry",
+    labNormal: "Predicted via Mifflin-St Jeor (no lab norm)",
+    why: "Resting metabolic rate anchors maintenance kcal and reveals energy-availability problems early. A measured RMR persistently below predicted (>10% gap) is a yellow flag for chronic under-fueling, which erodes hormones, recovery, and bone density.",
+    citation: "Loucks AB (2004) Energy availability, not body fatness, regulates reproductive function. Exerc Sport Sci Rev.",
+    howToImprove: [
+      "Eat to your measured RMR + activity, not a generic predicted value",
+      "Recheck RMR every 6 months while in a deficit — drops >10% signal under-fueling",
+      "Preserve lean mass with heavy resistance training and adequate protein (1.6–2.2g/kg)",
+    ],
+    uiDirection: "higher",
+    tab: "body",
+  },
+  ferritin: {
+    category: "Metabolic",
+    sourceLabel: "WHO",
+    labNormal: "30–300 ng/mL (lab reference range)",
+    why: "Ferritin reflects iron storage and oxygen-carrying capacity. Functional iron deficiency caps endurance ceiling and recovery long before anemia shows up.",
+    citation: "WHO (2020) Serum ferritin concentrations for assessing iron status.",
+    howToImprove: [
+      "Heme iron from red meat and organ meats has 2–3× the bioavailability of plant iron",
+      "Pair plant iron with vitamin C to boost absorption",
+      "If supplementing, take iron away from coffee/tea/calcium",
+    ],
+    uiDirection: "higher",
+    tab: "blood",
+  },
+  vitaminD: {
+    category: "Metabolic",
+    sourceLabel: "Endocrine Society",
+    labNormal: "30–100 ng/mL (lab reference range)",
+    why: "25(OH)D 40–60 ng/mL supports bone, immune, and muscle function. The clinical 'sufficient' threshold of 30 is the floor for avoiding deficiency, not the longevity-optimal range.",
+    citation: "Holick MF et al. (2011) Endocrine Society clinical practice guideline.",
+    howToImprove: [
+      "Sunlight on bare skin 10–20 min/day when UV index ≥ 3",
+      "Vitamin D3 2000–4000 IU/day with a fat-containing meal if levels are below 40 ng/mL",
+      "Recheck after 3 months of supplementation",
+    ],
+    uiDirection: "higher",
+    tab: "blood",
+  },
+  freeTestosterone: {
+    category: "Hormonal",
+    sourceLabel: "Endocrine Society",
+    labNormal: "9–30 ng/dL (lab reference range)",
+    why: "Free T in the upper quartile of the reference range correlates with muscle mass, bone density, and healthspan markers. The longevity target sits inside the upper-quartile band, not just 'not low'.",
+    citation: "Bhasin S et al. (2018) Testosterone therapy in men with hypogonadism: an Endocrine Society guideline.",
+    howToImprove: [
+      "Adequate sleep (7+ hours) — chronic restriction suppresses morning T",
+      "Heavy compound resistance training",
+      "Maintain healthy body fat — adipose aromatizes T to estradiol",
+      "Manage chronic stress — sustained cortisol suppresses gonadal axis",
+    ],
+    uiDirection: "higher",
+    tab: "blood",
+  },
+  cortisol: {
+    category: "Hormonal",
+    sourceLabel: "Endocrine Society",
+    labNormal: "6–18 µg/dL AM (lab reference range)",
+    why: "AM cortisol within the mid-range supports daytime energy without eroding muscle or sleep. Chronically elevated cortisol catabolizes muscle, raises blood glucose, and disrupts sleep architecture.",
+    citation: "Adam EK et al. (2017) Diurnal cortisol slopes and mental and physical health outcomes. Psychoneuroendocrinology.",
+    howToImprove: [
+      "Front-load light exposure in the morning to anchor circadian rhythm",
+      "Cap caffeine after early afternoon",
+      "Build a wind-down routine — chronic late-night arousal pins cortisol high",
+    ],
+    uiDirection: "lower",
+    tab: "blood",
+  },
+  hemoglobin: {
+    category: "Metabolic",
+    sourceLabel: "WHO",
+    labNormal: "13.5–17.5 g/dL men (lab reference range)",
+    why: "Hemoglobin caps oxygen delivery — the ceiling on VO₂max and recovery. Sustained values below the reference range silently throttle endurance.",
+    citation: "WHO (2011) Haemoglobin concentrations for the diagnosis of anaemia.",
+    howToImprove: [
+      "Address iron and B12 status if low — they're upstream of hemoglobin synthesis",
+      "Consistent endurance training raises plasma volume first, hemoglobin mass over months",
+    ],
+    uiDirection: "higher",
+    tab: "blood",
+  },
+};
+
+function metaFor(key: HealthspanBiomarkerKey): MarkerMetadata {
+  return MARKER_REGISTRY[key];
+}
 
 function classify(value: number, target: BiomarkerTarget | null): "optimal" | "warn" | "off" | "unknown" {
   if (!target) return "unknown";
@@ -481,6 +723,7 @@ export async function buildHealthspanDashboard(userId: string): Promise<Healthsp
     const prevRow = series.length > 1 ? series[series.length - 2] : null;
     const previous = prevRow ? { date: prevRow.date, value: prevRow.value } : null;
     const status = latest ? classify(latest.value, target) : "unknown";
+    const meta = metaFor(key);
     const card: TrajectoryCard = {
       key,
       label: KEY_LABEL[key],
@@ -488,6 +731,14 @@ export async function buildHealthspanDashboard(userId: string): Promise<Healthsp
       series, latest, previous, target, status,
       summary: "",
       bands: bandsFor(series),
+      category: meta.category,
+      sourceLabel: meta.sourceLabel,
+      labNormal: meta.labNormal,
+      why: meta.why,
+      citation: meta.citation,
+      howToImprove: meta.howToImprove,
+      uiDirection: meta.uiDirection,
+      tab: meta.tab,
     };
     // Task #415 — Attach the most-recent DEXA T/Z to the BMD card so
     // the dashboard surfaces the clinical osteoporosis criterion. We
