@@ -46,6 +46,11 @@ interface UserProfile {
   recommendedFatG: number | null;
   dietaryPrefs?: string[] | null;
   dietaryRestrictions?: string[] | null;
+  // Used by MealPlanWizard to skip the goal-picker step when the
+  // athlete already supplied their objective during onboarding.
+  goalType?: string | null;
+  goalSubType?: string | null;
+  pathway?: string | null;
 }
 
 type EATier = "optimal" | "reduced" | "low_clinical" | "insufficient_data";
@@ -865,57 +870,29 @@ function DietitianTab({
 
   return (
     <div className="space-y-3">
-      {/* Header bar */}
-      <div
-        className="flex items-center justify-between p-3"
-        style={{
-          background: C.ink2,
-          border: `1px solid ${C.seam}`,
-          borderLeft: `3px solid ${C.volt}`,
-          borderRadius: 14,
-        }}
-      >
-        <div className="flex items-center gap-2">
-          <div
-            className="flex h-9 w-9 items-center justify-center"
-            style={{
-              borderRadius: 10,
-              background: tint(C.volt, 14),
-              border: `1px solid ${tint(C.volt, 32)}`,
-            }}
-          >
-            <Bot className="h-4 w-4" style={{ color: C.volt }} />
-          </div>
-          <div>
-            <div
-              className="font-bebas"
-              style={{ fontSize: 16, color: C.t1, letterSpacing: 1.4 }}
-            >
-              VOLT DIETITIAN
-            </div>
-            <div style={{ fontSize: 10, fontWeight: 700, color: C.volt, letterSpacing: 0.8 }}>● Online</div>
-          </div>
-        </div>
-        <div className="flex items-center gap-1">
-          <Button
-            size="sm"
-            variant={showPrefs ? "default" : "outline"}
-            onClick={() => setShowPrefs(p => !p)}
-            data-testid="button-toggle-prefs"
-          >
-            Preferences
-          </Button>
-          <Button
-            size="icon"
-            variant="ghost"
-            onClick={() => clearMutation.mutate()}
-            disabled={clearMutation.isPending || messages.length === 0}
-            data-testid="button-reset-chat"
-            title="Reset chat"
-          >
-            <RotateCcw className="h-3.5 w-3.5 text-muted-foreground" />
-          </Button>
-        </div>
+      {/* Inline toolbar — replaces the old "VOLT DIETITIAN" sub-header
+          so /nutrition uses the same shared app header as every other
+          page. The Preferences toggle and Reset-chat affordances live
+          here directly above the chat transcript. */}
+      <div className="flex items-center justify-end gap-1">
+        <Button
+          size="sm"
+          variant={showPrefs ? "default" : "outline"}
+          onClick={() => setShowPrefs(p => !p)}
+          data-testid="button-toggle-prefs"
+        >
+          Preferences
+        </Button>
+        <Button
+          size="icon"
+          variant="ghost"
+          onClick={() => clearMutation.mutate()}
+          disabled={clearMutation.isPending || messages.length === 0}
+          data-testid="button-reset-chat"
+          title="Reset chat"
+        >
+          <RotateCcw className="h-3.5 w-3.5 text-muted-foreground" />
+        </Button>
       </div>
 
       {/* Preferences panel */}
@@ -2134,6 +2111,40 @@ const WIZARD_PREP_OPTIONS = [
   { id: "enjoy",    label: "I enjoy cooking",  sub: "1h+/day",       detail: "Full recipes, variety, culinary exploration" },
 ];
 
+// Map a stored profile.goalSubType / goalType onto the wizard's goal
+// option ids. Returns "" when no confident mapping exists, in which
+// case the wizard falls back to the goal-picker step so the athlete
+// always confirms an objective before generation.
+function profileGoalToWizardId(p: UserProfile | undefined | null): string {
+  if (!p) return "";
+  const sub = (p.goalSubType ?? "").toLowerCase();
+  if (sub === "lose_weight" || sub === "lose_fat_percent") return "fat";
+  if (sub === "gain_muscle") return "muscle";
+  if (sub === "recomp") return "recomp";
+  if (sub === "maintain") return "health";
+  // Pathway is a coarser fallback when goalSubType wasn't captured.
+  const pw = (p.pathway ?? "").toLowerCase();
+  if (pw === "fatloss") return "fat";
+  if (pw === "hypertrophy" || pw === "strength" || pw === "powerbuilding") return "muscle";
+  if (pw === "recomp") return "recomp";
+  if (pw === "performance" || pw === "athletic") return "perf";
+  return "";
+}
+
+// Pre-select wizard chips that match the athlete's saved
+// dietary_prefs / dietary_restrictions from onboarding. Loose,
+// case-insensitive substring matching so "high-protein" stored on the
+// profile lights up the "High protein" chip without exact equality.
+function matchOptions(saved: string[] | null | undefined, options: string[]): string[] {
+  if (!saved || saved.length === 0) return [];
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
+  const savedNorm = saved.map(norm);
+  return options.filter(opt => {
+    const o = norm(opt);
+    return savedNorm.some(s => o === s || o.includes(s) || s.includes(o));
+  });
+}
+
 function MealPlanWizard({
   onClose, onPlanReady, calGoal, proteinGoal,
 }: {
@@ -2143,10 +2154,21 @@ function MealPlanWizard({
   proteinGoal: number;
 }) {
   const { toast } = useToast();
-  const [step, setStep] = useState(0);
-  const [goal, setGoal] = useState("");
-  const [styles, setStyles] = useState<string[]>([]);
-  const [avoids, setAvoids] = useState<string[]>([]);
+  // Read the athlete's profile so onboarding-captured pathway, goal
+  // and dietary prefs pre-fill the wizard. We read it from cache if
+  // the parent NutritionPage already fetched it (always true in the
+  // current shell), so this is effectively a synchronous lookup.
+  const { data: profile } = useQuery<UserProfile>({ queryKey: ["/api/profile"] });
+  const profileGoalId = profileGoalToWizardId(profile);
+  const hasProfileGoal = !!profileGoalId;
+  // When pathway+goal are already on file we skip the goal-picker
+  // step and start at preferences (1). Otherwise we keep the existing
+  // 5-step flow.
+  const startStep = hasProfileGoal ? 1 : 0;
+  const [step, setStep] = useState(startStep);
+  const [goal, setGoal] = useState(profileGoalId);
+  const [styles, setStyles] = useState<string[]>(() => matchOptions(profile?.dietaryPrefs ?? null, WIZARD_STYLE_OPTIONS));
+  const [avoids, setAvoids] = useState<string[]>(() => matchOptions(profile?.dietaryRestrictions ?? null, WIZARD_AVOID_OPTIONS));
   const [budget, setBudget] = useState("mid");
   const [prepTime, setPrepTime] = useState("moderate");
   const [mealsPerDay, setMealsPerDay] = useState(3);
@@ -2157,6 +2179,26 @@ function MealPlanWizard({
   const [genError, setGenError] = useState(false);
   const [generatedPlan, setGenPlan] = useState<PlanDay[] | null>(null);
   const [customAvoid, setCustomAvoid] = useState("");
+
+  // If profile loads after the initial render (cache miss), back-fill
+  // the goal/styles/avoids without overwriting anything the user has
+  // already toggled this session.
+  useEffect(() => {
+    if (!profile) return;
+    if (!goal && profileGoalId) {
+      setGoal(profileGoalId);
+      if (step === 0) setStep(1);
+    }
+    if (styles.length === 0) {
+      const m = matchOptions(profile.dietaryPrefs ?? null, WIZARD_STYLE_OPTIONS);
+      if (m.length) setStyles(m);
+    }
+    if (avoids.length === 0) {
+      const m = matchOptions(profile.dietaryRestrictions ?? null, WIZARD_AVOID_OPTIONS);
+      if (m.length) setAvoids(m);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile]);
 
   const GEN_STEPS = [
     "Analyzing your preferences…",
@@ -2247,7 +2289,10 @@ function MealPlanWizard({
   }, [step]);
 
   const canNext = () => (step === 0 ? !!goal : true);
-  const progress = (step / 5) * 100;
+  // Progress excludes any steps we skipped at the front (when the
+  // athlete's goal came from the profile we drop step 0 from the
+  // visible flow, so the bar ends at 100% on the meal-structure step).
+  const progress = ((step - startStep) / (5 - startStep)) * 100;
   const titles = [
     { t: "WHAT'S YOUR GOAL?",          s: "This shapes every meal we build for you." },
     { t: "HOW DO YOU EAT?",            s: "We'll match your preferences, not fight them." },
@@ -2269,11 +2314,11 @@ function MealPlanWizard({
             <X className="h-4 w-4" /> Cancel
           </button>
           <div className="text-[11px] font-bold text-muted-foreground">
-            {step < 5 ? `${step + 1} of 5` : ""}
+            {step < 5 ? `${step - startStep + 1} of ${5 - startStep}` : ""}
           </div>
-          {step > 0 && step < 5 ? (
+          {step > startStep && step < 5 ? (
             <button
-              onClick={() => setStep(s => s - 1)}
+              onClick={() => setStep(s => Math.max(startStep, s - 1))}
               className="text-xs font-bold text-muted-foreground"
               data-testid="button-wizard-back"
             >Back</button>
