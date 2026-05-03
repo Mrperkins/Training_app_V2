@@ -199,7 +199,7 @@ interface ClientDetail {
     currentShiftStartedAt: string | null;
     currentShiftEndsAt: string | null;
     lastLongHaulTravelAt: string | null;
-    disruption: { severity: "none" | "mild" | "severe"; reasons: string[]; axialSwap: boolean };
+    disruption: { severity: "none" | "mild" | "severe"; reasons: string[]; axialSwap: boolean; swapHeavyAxial?: boolean; retimeMacros?: boolean };
   } | null;
   recentWorkouts: Array<{ id: number; completedAt: string | null; duration: number | null; notes: string | null }>;
   recentSetLogs: WorkoutSetGroup[];
@@ -1679,6 +1679,41 @@ export default function CoachClientDetail() {
           )}
         </div>
       </div>
+
+      {shiftStatus?.disruption && shiftStatus.disruption.severity !== "none" && (
+        <div
+          data-testid="card-client-shift-disruption"
+          style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `3px solid ${shiftColor}`, marginTop: 8 }}
+        >
+          <div className="p-3.5 flex items-start gap-3">
+            <div className="w-9 h-9 rounded-md flex items-center justify-center shrink-0" style={{ background: `${shiftColor}1F` }}>
+              <AlertTriangle className="h-4 w-4" style={{ color: shiftColor }} />
+            </div>
+            <div className="flex-1 min-w-0">
+              <div style={{ fontSize: 11, letterSpacing: 1.4, textTransform: "uppercase", color: shiftColor, fontWeight: 800 }}>
+                Shift adaptation · {shiftStatus.disruption.severity}
+              </div>
+              <div style={{ color: C.t1, fontSize: 13, marginTop: 4, lineHeight: 1.4 }} data-testid="text-client-shift-reasons">
+                {shiftStatus.disruption.reasons.join(" ") || "Training and macros are retiming around the shift window."}
+              </div>
+              {(shiftStatus.disruption.swapHeavyAxial || shiftStatus.disruption.retimeMacros) && (
+                <div style={{ display: "flex", gap: 8, marginTop: 6, flexWrap: "wrap" }}>
+                  {shiftStatus.disruption.swapHeavyAxial && (
+                    <Pill color={shiftColor} bg={`${shiftColor}1F`} style={{ fontSize: 10 }}>
+                      <span data-testid="badge-client-shift-axial-swap">Heavy axial → machine/unilateral</span>
+                    </Pill>
+                  )}
+                  {shiftStatus.disruption.retimeMacros && (
+                    <Pill color={shiftColor} bg={`${shiftColor}1F`} style={{ fontSize: 10 }}>
+                      <span data-testid="badge-client-shift-macros">Nutrition retimed to shift window</span>
+                    </Pill>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {latestAdaptation && (
         <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `3px solid ${C.amber}` }} data-testid="card-client-latest-adaptation">

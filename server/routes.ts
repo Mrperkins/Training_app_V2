@@ -5513,6 +5513,22 @@ export async function registerRoutes(
       });
       circadianSeverity = disruption.severity;
       if (disruption.reasons.length) circadianReason = disruption.reasons.join(" ");
+      // Persist severity onto today's check-in row so coach analytics and
+      // post-hoc reviews can attribute the adaptation. The `dailyCheckIns`
+      // table has the column from the boot migration; the update is a no-op
+      // when no row exists for today yet (the next createDailyCheckIn will
+      // capture it via /api/daily-check-ins recompute).
+      if (sameDay && lastForShift?.id) {
+        try {
+          const { db } = await import("./db");
+          const { dailyCheckIns } = await import("@shared/schema");
+          await db.update(dailyCheckIns)
+            .set({ circadianSeverity })
+            .where(eq(dailyCheckIns.id, lastForShift.id));
+        } catch (pErr) {
+          console.warn("[check-in/adapt] persist circadian severity failed:", pErr);
+        }
+      }
     } catch (cErr) {
       console.error("[check-in/adapt] circadian detection failed:", cErr);
     }
