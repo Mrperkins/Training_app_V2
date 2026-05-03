@@ -1,0 +1,14 @@
+## Copy to staging.tfvars and fill in. Never commit the real .tfvars file.
+
+project_id           = "volt-staging-XXXXXX"
+region               = "us-central1"
+name_prefix          = "volt-staging"
+service_name         = "volt-app-staging"
+ar_repo_name         = "volt-images-staging"
+uploads_bucket_name  = "volt-staging-uploads-XXXXXX"  # must be globally unique
+
+db_tier              = "db-custom-1-3840"
+db_availability_type = "ZONAL"
+db_disk_gb           = 20
+run_min_instances    = 0
+run_max_instances    = 3

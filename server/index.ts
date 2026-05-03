@@ -8,6 +8,7 @@ import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
+import { pool } from "./db";
 // Task #299 + #300 — Static import so all seven pathway graphs are
 // registered at module evaluation, BEFORE any route or scheduler can
 // invoke evaluateUser(). With an async import inside the listen
@@ -75,6 +76,32 @@ app.use((req, res, next) => {
 });
 
 (async () => {
+  // Cloud Run health checks (task #439). Mounted BEFORE registerRoutes so
+  // they keep responding even while the heavy boot path (migrations,
+  // seed, scheduler bootstrap) is still running. Both endpoints do a
+  // bounded DB ping with a 1.5s deadline — fast enough that liveness
+  // probes don't stall behind a slow query, but real enough to catch
+  // a Cloud SQL outage. /readyz is a documented alias for /healthz so
+  // existing infra (k8s-style probes, smoke tests) keeps working.
+  const dbHealthCheck = async (res: Response) => {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        pool.query("SELECT 1"),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("db ping timeout")), 1500);
+        }),
+      ]);
+      if (timer) clearTimeout(timer);
+      res.status(200).json({ ok: true });
+    } catch (e) {
+      if (timer) clearTimeout(timer);
+      res.status(503).json({ ok: false, error: (e as Error).message });
+    }
+  };
+  app.get("/healthz", (_req, res) => { void dbHealthCheck(res); });
+  app.get("/readyz", (_req, res) => { void dbHealthCheck(res); });
+
   await registerRoutes(httpServer, app);
 
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
@@ -142,4 +169,32 @@ app.use((req, res, next) => {
       import("./commitment-contract-service").then(m => m.startCommitmentSettlementScheduler()).catch(e => log(`commitment-settlement bootstrap failed: ${e.message}`));
     },
   );
+
+  // Graceful shutdown for Cloud Run (task #439). Cloud Run sends SIGTERM
+  // before stopping a revision and gives the container ~10s to exit before
+  // SIGKILL. We stop accepting new connections, drain the pg pool, and
+  // exit so in-flight requests finish cleanly without leaking sockets to
+  // Cloud SQL.
+  let shuttingDown = false;
+  const shutdown = (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    log(`received ${signal} — shutting down gracefully`);
+    const forceExitTimer = setTimeout(() => {
+      log("graceful shutdown timed out after 9s — forcing exit");
+      process.exit(1);
+    }, 9000);
+    forceExitTimer.unref();
+    httpServer.close(async () => {
+      try {
+        await pool.end();
+      } catch (e) {
+        log(`pool.end() failed during shutdown: ${(e as Error).message}`);
+      }
+      clearTimeout(forceExitTimer);
+      process.exit(0);
+    });
+  };
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT", () => shutdown("SIGINT"));
 })();

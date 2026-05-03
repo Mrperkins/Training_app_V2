@@ -10693,7 +10693,19 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         filename: safeFileName,
         type: opts.type,
       });
-      const dataUrl = `data:${sniffedMime};base64,${opts.file.buffer.toString("base64")}`;
+      // Task #439 — route the upload through the object-storage abstraction
+      // so the prod swap to GCS is a single env flag (OBJECT_STORAGE_DRIVER=gcs).
+      // Default driver is "data-url" which preserves the existing base64
+      // behavior bit-for-bit. The read endpoint at GET /api/lab-reports/:id
+      // calls resolveReadUrl() to mint a signed URL when the persisted
+      // value is a gs:// path, so the browser fetches the same shape regardless.
+      const { putObject, generateObjectKey } = await import("./object-storage");
+      const objectKey = generateObjectKey(`lab-reports/${opts.ownerUserId}`, safeFileName);
+      const stored = await putObject({
+        key: objectKey,
+        body: opts.file.buffer,
+        contentType: sniffedMime,
+      });
       const created = await storage.createLabReport({
         userId: opts.ownerUserId,
         uploadedByCoachUserId: opts.uploadedByCoachUserId,
@@ -10702,7 +10714,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         testDate: result.parsed.values.testDate ?? null,
         fileName: safeFileName,
         fileMimeType: sniffedMime,
-        fileDataUrl: dataUrl,
+        fileDataUrl: stored.url,
         rawText: result.rawText || null,
         // The parser union (Dexa|Rmr|Vo2max|BloodPanel) is narrower than the
         // storage column's `LabParsedValues` index-signature shape; cast at
@@ -11120,7 +11132,12 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
       const report = await storage.getLabReport(id);
       if (!report || report.userId !== userId) return res.status(404).json({ message: "Not found" });
-      res.json(report);
+      // Task #439 — if the file landed in GCS, mint a short-lived signed
+      // URL so the browser can fetch the bytes. data: URIs and local
+      // /uploads paths pass through unchanged.
+      const { resolveReadUrl } = await import("./object-storage");
+      const fileDataUrl = await resolveReadUrl(report.fileDataUrl);
+      res.json({ ...report, fileDataUrl });
     });
 
     app.delete("/api/lab-reports/:id", isAuthenticated, async (req, res) => {
@@ -11213,7 +11230,10 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
       const report = await storage.getLabReport(id);
       if (!report || report.userId !== clientId) return res.status(404).json({ message: "Not found" });
-      res.json(report);
+      // Task #439 — mint a signed URL for gs:// rows; pass through data: / /uploads/.
+      const { resolveReadUrl } = await import("./object-storage");
+      const fileDataUrl = await resolveReadUrl(report.fileDataUrl);
+      res.json({ ...report, fileDataUrl });
     });
 
     app.delete("/api/coach/clients/:clientId/lab-reports/:id", isAuthenticated, async (req, res) => {
