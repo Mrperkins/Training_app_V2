@@ -952,6 +952,16 @@ export default function RecoveryHub() {
             </div>
           </button>
 
+          {/* Task #402 — Athlete-facing pain log. Lists every active pain
+              report (created within its windowDays) with severity badge,
+              outcome chip, the muscle groups currently affected, and a
+              one-tap "Mark resolved" action that clears the modification.
+              This is the athlete's review surface — they can audit what
+              the engine is currently doing to their plan and revert it
+              when they feel better. Hidden when there are no active
+              reports so it never adds noise to a healthy day. */}
+          <PainLogSection />
+
           {/* Task #377 — Saved routines, surfaced above Today's auto-generated
               plan. One-tap to expand and run; trash icon removes the saved
               bundle. Each modality renders as a normal ExerciseCard so the
@@ -1580,3 +1590,136 @@ export default function RecoveryHub() {
     </div>
   );
 }
+
+// ── Athlete Pain Log (Task #402) ──────────────────────────────────────────
+// Lightweight inline section so the athlete can review what the engine is
+// currently doing to their plan. Each row shows location, severity, the
+// outcome, the affected muscle groups, days remaining in the window, and
+// a "Mark resolved" mutation that PATCHes /api/pain-reports/:id/resolve.
+// Resolving sweeps any auto-applied exercise swaps via cleanupExpiredPainSwaps
+// the next time getActivePainModifications runs, so the athlete sees their
+// original program restored on the next workout load.
+type ActivePainReport = {
+  id: number;
+  bodyLocation: string;
+  severity: number;
+  outcome: "train_around" | "reduce_load" | "rest" | "see_professional";
+  modificationsApplied: {
+    avoidMuscleGroups: string[];
+    reduceLoadMuscleGroups: string[];
+    loadReductionPct: number;
+    windowDays: number;
+    reasoning: string;
+    redFlags: string[];
+  };
+  createdAt: string;
+};
+
+const PAIN_OUTCOME_META: Record<ActivePainReport["outcome"], { label: string; color: string }> = {
+  train_around:    { label: "Train around",     color: C.amber   },
+  reduce_load:     { label: "Reduce load",      color: C.amber   },
+  rest:            { label: "Rest",             color: C.crimson },
+  see_professional:{ label: "See professional", color: C.crimson },
+};
+
+function PainLogSection() {
+  const { toast } = useToast();
+  const reports = useQuery<ActivePainReport[]>({ queryKey: ["/api/pain-reports/active"] });
+  const resolve = useMutation({
+    mutationFn: async (id: number) => {
+      await apiRequest("PATCH", `/api/pain-reports/${id}/resolve`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/pain-reports/active"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/pain-reports"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/pain-modifications/active"] });
+      toast({ title: "Pain report resolved", description: "Your modifications have been cleared." });
+    },
+    onError: () => toast({ title: "Couldn't resolve", description: "Try again in a moment.", variant: "destructive" }),
+  });
+
+  const rows = reports.data ?? [];
+  if (rows.length === 0) return null;
+
+  return (
+    <div style={{ marginBottom: 22 }} data-testid="section-pain-log">
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
+        <div style={{ width: 4, height: 18, borderRadius: 2, background: C.crimson }} />
+        <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 18, letterSpacing: .5, color: C.t1 }}>
+          ACTIVE PAIN MODIFICATIONS
+        </div>
+        <div style={{
+          background: tint(C.crimson, 10),
+          border: `1px solid ${tint(C.crimson, 22)}`,
+          borderRadius: 20, padding: "2px 8px",
+          fontSize: 8, fontWeight: 700, color: C.crimson, letterSpacing: .8,
+        }}>{rows.length} active</div>
+      </div>
+      {rows.map(r => {
+        const meta = PAIN_OUTCOME_META[r.outcome];
+        const created = new Date(r.createdAt).getTime();
+        const expiresAt = created + (r.modificationsApplied.windowDays ?? 7) * 86400000;
+        const daysLeft = Math.max(0, Math.ceil((expiresAt - Date.now()) / 86400000));
+        const groups = Array.from(new Set([
+          ...(r.modificationsApplied.avoidMuscleGroups ?? []),
+          ...(r.modificationsApplied.reduceLoadMuscleGroups ?? []),
+        ]));
+        return (
+          <div
+            key={r.id}
+            data-testid={`card-pain-report-${r.id}`}
+            style={{
+              background: C.ink2,
+              border: `1px solid ${C.seam}`,
+              borderLeft: `3px solid ${meta.color}`,
+              borderRadius: 12, padding: 14, marginBottom: 10,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 6 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 16, color: C.t1, textTransform: "capitalize" }}
+                  data-testid={`text-pain-location-${r.id}`}>
+                  {r.bodyLocation.replace(/_/g, " ")}
+                </span>
+                <span style={{
+                  padding: "2px 8px", fontSize: 10, fontWeight: 700, letterSpacing: 0.8, textTransform: "uppercase",
+                  background: tint(meta.color, 12), color: meta.color,
+                  border: `1px solid ${tint(meta.color, 26)}`, borderRadius: 4,
+                }} data-testid={`badge-pain-outcome-${r.id}`}>{meta.label}</span>
+                <span style={{
+                  padding: "2px 8px", fontSize: 10, fontWeight: 700, color: C.t2,
+                  border: `1px solid ${C.seam}`, borderRadius: 4,
+                }} data-testid={`badge-pain-severity-${r.id}`}>{r.severity}/10</span>
+              </div>
+              <button
+                type="button"
+                disabled={resolve.isPending}
+                onClick={() => resolve.mutate(r.id)}
+                data-testid={`button-resolve-pain-${r.id}`}
+                style={{
+                  padding: "6px 10px", borderRadius: 8, cursor: "pointer",
+                  background: "transparent", border: `1px solid ${C.seam}`,
+                  color: C.t2, fontSize: 11, fontWeight: 600, letterSpacing: 0.6, textTransform: "uppercase",
+                }}
+              >Mark resolved</button>
+            </div>
+            {groups.length > 0 && (
+              <div style={{ fontSize: 12, color: C.t3, marginBottom: 4 }}
+                data-testid={`text-pain-groups-${r.id}`}>
+                Affecting: {groups.join(", ")}
+                {r.modificationsApplied.loadReductionPct > 0 && r.outcome === "reduce_load" && (
+                  <> · −{r.modificationsApplied.loadReductionPct}% load</>
+                )}
+              </div>
+            )}
+            <div style={{ fontSize: 11, color: C.t4 }}
+              data-testid={`text-pain-window-${r.id}`}>
+              {daysLeft > 0 ? `${daysLeft} day${daysLeft === 1 ? "" : "s"} remaining` : "Window ends today"}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+

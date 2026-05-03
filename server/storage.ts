@@ -1,6 +1,6 @@
 import { randomBytes } from "crypto";
 import { db } from "./db";
-import { eq, and, desc, inArray, notInArray, isNotNull, isNull, sql, or, gte, lte } from "drizzle-orm";
+import { eq, and, desc, inArray, notInArray, isNotNull, isNull, sql, or, gte, lte, like } from "drizzle-orm";
 import {
   exercises, programs, programWorkouts, programExercises,
   userPrograms, workoutLogs, setLogs, bodyComposition, dailyCheckIns,
@@ -4694,6 +4694,41 @@ export class DatabaseStorage implements IStorage {
     return row;
   }
 
+  // Drop any exercise_swaps that were inserted by the pain-triage engine
+  // whose linked pain_report has been resolved or whose windowDays have
+  // elapsed. Reasons are tagged "pain_<outcome>_report_<id>" by
+  // applyPainModificationsToActiveSession so we can match + look up the
+  // source report. Called eagerly from the active-modifications endpoint
+  // and any time a new report is filed so swaps never outlive their
+  // window. Returns the number of swaps removed.
+  async cleanupExpiredPainSwaps(userId: string): Promise<number> {
+    const candidates = await db.select().from(exerciseSwaps).where(and(
+      eq(exerciseSwaps.userId, userId),
+      like(exerciseSwaps.reason, "pain_%_report_%"),
+    ));
+    let deleted = 0;
+    const now = Date.now();
+    for (const swap of candidates) {
+      const m = swap.reason?.match(/_report_(\d+)$/);
+      if (!m) continue;
+      const report = await this.getPainReport(Number(m[1]));
+      if (!report) {
+        // Source report gone — orphan swap, drop it.
+        await db.delete(exerciseSwaps).where(eq(exerciseSwaps.id, swap.id));
+        deleted++;
+        continue;
+      }
+      const windowMs = (report.modificationsApplied.windowDays ?? 7) * 86400000;
+      const created = report.createdAt ? new Date(report.createdAt).getTime() : now;
+      const expired = !!report.resolvedAt || (created + windowMs <= now);
+      if (expired) {
+        await db.delete(exerciseSwaps).where(eq(exerciseSwaps.id, swap.id));
+        deleted++;
+      }
+    }
+    return deleted;
+  }
+
   // Aggregated, actionable view of every active pain report. The active
   // workout screen consumes this to (a) show a banner on affected exercises,
   // (b) auto-reduce target load on `reduceLoadMuscleGroups`, and (c) hide
@@ -4706,6 +4741,8 @@ export class DatabaseStorage implements IStorage {
     requiresProfessional:   boolean;
     sources: Array<{ id: number; outcome: PainOutcome; location: string; severity: number; createdAt: Date | null; windowDays: number }>;
   }> {
+    // Sweep first so the aggregation reflects the post-window state.
+    await this.cleanupExpiredPainSwaps(userId);
     const active = await this.getActivePainReports(userId);
     const avoid = new Set<string>();
     const reduce = new Set<string>();

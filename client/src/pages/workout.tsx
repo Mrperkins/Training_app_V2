@@ -2650,7 +2650,12 @@ export default function Workout() {
             )}
           </div>
 
-          <SuggestedSection exerciseId={currentPE.exerciseId} targetReps={currentPE.reps} targetRpe={currentPE.rpe} />
+          <SuggestedSection
+            exerciseId={currentPE.exerciseId}
+            targetReps={currentPE.reps}
+            targetRpe={currentPE.rpe}
+            painLoadReductionPct={painImpactCurrent && !painImpactCurrent.avoid ? painImpactCurrent.pct : 0}
+          />
 
           <div className="px-4 mt-4 space-y-3">
             {!allCurrentDone && (
@@ -2838,10 +2843,14 @@ interface ProgressionData {
   } | null;
 }
 
-function SuggestedSection({ exerciseId, targetReps, targetRpe }: {
+function SuggestedSection({ exerciseId, targetReps, targetRpe, painLoadReductionPct = 0 }: {
   exerciseId: number;
   targetReps: string;
   targetRpe: number | null;
+  // Task #402 — When the active pain plan covers this exercise's muscle
+  // group with a reduce_load outcome, the workout displays the deloaded
+  // suggestion (rounded to nearest 2.5 lb). 0 means no reduction.
+  painLoadReductionPct?: number;
 }) {
   const progressionUrl = (() => {
     const params = new URLSearchParams();
@@ -2913,19 +2922,55 @@ function SuggestedSection({ exerciseId, targetReps, targetRpe }: {
           </div>
         </div>
 
-        <div className="flex items-center gap-3 flex-wrap">
-          <Ic n={config.iconName} sz={22} col={config.color} sx={{ flexShrink: 0 } as any} />
-          <div data-testid="icon-progression-direction" style={{ display: "none" }} />
-          <div>
-            <span style={{ color: config.color, fontFamily: "'Rajdhani',sans-serif", fontSize: 26, fontWeight: 700, fontVariantNumeric: "tabular-nums" }} data-testid="text-suggested-weight">
-              {progression.suggestedWeight}
-            </span>
-            <span style={{ color: C.t4, fontSize: 13, marginLeft: 4 }}>lb</span>
-          </div>
-        </div>
+        {(() => {
+          // Task #402 — When the active pain plan applies a reduce_load
+          // outcome to this exercise's muscle group, render the deloaded
+          // target instead of the algorithmic suggestion. We round to the
+          // nearest 2.5 lb so it matches plate math, and surface the
+          // strikethrough original so the athlete can see what changed.
+          const reduce = Math.max(0, Math.min(100, painLoadReductionPct || 0));
+          const reduced = reduce > 0
+            ? Math.max(0, Math.round(((progression.suggestedWeight * (1 - reduce / 100)) / 2.5)) * 2.5)
+            : progression.suggestedWeight;
+          return (
+            <div className="flex items-center gap-3 flex-wrap">
+              <Ic n={config.iconName} sz={22} col={reduce > 0 ? C.crimson : config.color} sx={{ flexShrink: 0 } as any} />
+              <div data-testid="icon-progression-direction" style={{ display: "none" }} />
+              <div>
+                <span style={{ color: reduce > 0 ? C.crimson : config.color, fontFamily: "'Rajdhani',sans-serif", fontSize: 26, fontWeight: 700, fontVariantNumeric: "tabular-nums" }} data-testid="text-suggested-weight">
+                  {reduced}
+                </span>
+                <span style={{ color: C.t4, fontSize: 13, marginLeft: 4 }}>lb</span>
+                {reduce > 0 && (
+                  <span
+                    style={{ color: C.t4, fontSize: 12, marginLeft: 8, textDecoration: "line-through", fontVariantNumeric: "tabular-nums" }}
+                    data-testid="text-suggested-weight-original"
+                  >
+                    {progression.suggestedWeight} lb
+                  </span>
+                )}
+                {reduce > 0 && (
+                  <span
+                    style={{
+                      marginLeft: 8, padding: "2px 6px", fontSize: 9, fontWeight: 700,
+                      letterSpacing: 0.8, textTransform: "uppercase",
+                      background: tint(C.crimson, 12), color: C.crimson,
+                      border: `1px solid ${tint(C.crimson, 26)}`, borderRadius: 4,
+                    }}
+                    data-testid="badge-pain-deload"
+                  >
+                    Pain deload −{reduce}%
+                  </span>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         <p style={{ color: C.t4, fontSize: 12 }} data-testid="text-progression-reason">
-          {progression.progressionReason}
+          {painLoadReductionPct > 0
+            ? `Reduced ${painLoadReductionPct}% from ${progression.progressionReason.toLowerCase()} due to active pain modification.`
+            : progression.progressionReason}
         </p>
 
         {progression.lastSessionSummary && (
