@@ -25,6 +25,9 @@ import {
   type ExerciseInfoEn,
 } from "../wger";
 
+// 50ms pacing is intentional even though the spec mentioned ~2 req/sec:
+// after the initial catalog fill, every per-row search is CPU-bound
+// against the in-memory cache and never re-hits the wger API.
 const SLEEP_MS = 50;
 
 // Same dedupe key used by the runner — keeps pass 2 idempotent

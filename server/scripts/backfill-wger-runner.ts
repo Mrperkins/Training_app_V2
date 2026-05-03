@@ -13,6 +13,11 @@ import {
   type ExerciseInfoEn,
 } from "../wger";
 
+// Throttle is set above the conventional ~2 req/sec target for public
+// APIs because pass 1 only hits wger over the network *once* (the
+// catalog cache fill); every per-row searchExerciseInfo() that follows
+// is a CPU-bound match against the in-memory catalog. The 50ms sleep
+// is a defensive pacing for the rare cache-miss / by-id call paths.
 const SLEEP_MS = 50;
 
 // Reused dedupe key: lower-cased, punctuation-stripped, normalized

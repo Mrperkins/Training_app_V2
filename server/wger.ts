@@ -86,30 +86,47 @@ function authHeaders(): Record<string, string> {
   return key ? { Authorization: `Token ${key}` } : {};
 }
 
+// Shared HTTP core with timeout, auth, and a small retry policy for
+// transient network errors and 5xx responses. 4xx responses are not
+// retried — they indicate a permanent problem with the request itself.
+const MAX_RETRIES = 2;
+const RETRY_BASE_MS = 300;
+
 async function wgerFetch<T>(path: string, init?: RequestInit): Promise<T | null> {
-  const ctrl = new AbortController();
-  const timeout = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
-  try {
-    const res = await fetch(`${BASE}${path}`, {
-      ...init,
-      signal: ctrl.signal,
-      headers: {
-        Accept: "application/json",
-        ...authHeaders(),
-        ...(init?.headers ?? {}),
-      },
-    });
-    if (!res.ok) {
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    const ctrl = new AbortController();
+    const timeout = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+    try {
+      const res = await fetch(`${BASE}${path}`, {
+        ...init,
+        signal: ctrl.signal,
+        headers: {
+          Accept: "application/json",
+          ...authHeaders(),
+          ...(init?.headers ?? {}),
+        },
+      });
+      if (res.ok) return (await res.json()) as T;
+      // 5xx → transient, retry with backoff. 4xx → permanent, give up.
+      if (res.status >= 500 && attempt < MAX_RETRIES) {
+        await new Promise((r) => setTimeout(r, RETRY_BASE_MS * Math.pow(2, attempt)));
+        continue;
+      }
       console.warn(`[wger] ${res.status} ${path}`);
       return null;
+    } catch (err) {
+      // Network / timeout / abort — retry with backoff.
+      if (attempt < MAX_RETRIES) {
+        await new Promise((r) => setTimeout(r, RETRY_BASE_MS * Math.pow(2, attempt)));
+        continue;
+      }
+      console.warn("[wger] fetch error", path, err instanceof Error ? err.message : err);
+      return null;
+    } finally {
+      clearTimeout(timeout);
     }
-    return (await res.json()) as T;
-  } catch (err) {
-    console.warn("[wger] fetch error", path, err instanceof Error ? err.message : err);
-    return null;
-  } finally {
-    clearTimeout(timeout);
   }
+  return null;
 }
 
 type Page<T> = { count: number; next: string | null; results: T[] };

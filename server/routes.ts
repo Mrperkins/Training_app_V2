@@ -2295,7 +2295,14 @@ export async function registerRoutes(
           if ((!exercise.secondaryMovers || exercise.secondaryMovers.length === 0) && cand.secondaryMuscles.length > 0) {
             patch.secondaryMovers = cand.secondaryMuscles;
           }
-          await storage.linkWgerExercise(id, cand.wgerId, patch);
+          // Linking can fail with a unique-violation if another row was
+          // already linked to this wger id (rare race). Don't fail the
+          // request — keep mediaUrl so we can still serve the image.
+          try {
+            await storage.linkWgerExercise(id, cand.wgerId, patch);
+          } catch (linkErr) {
+            console.warn("[wger] link collision", id, cand.wgerId, linkErr instanceof Error ? linkErr.message : linkErr);
+          }
         }
       }
 
