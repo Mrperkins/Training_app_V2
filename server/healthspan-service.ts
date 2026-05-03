@@ -60,6 +60,11 @@ export interface TrajectoryCard {
   // band overlay on the trajectory chart so the athlete can see "where
   // I've been" vs "where I am right now".
   bands: WindowBand[];
+  // Task #415 — DEXA-only extras: T-score (vs young-adult) + Z-score
+  // (vs age-matched) attached to the BMD card so the dashboard can
+  // surface the clinical osteoporosis cutoff (T ≤ -2.5) alongside
+  // the raw g/cm² value. Only set on the bmd card; null elsewhere.
+  dexaScores?: { tScore: number | null; zScore: number | null } | null;
 }
 
 // Composite derived card not tied to a single biomarker — e.g. ApoB:hs-CRP
@@ -484,6 +489,25 @@ export async function buildHealthspanDashboard(userId: string): Promise<Healthsp
       summary: "",
       bands: bandsFor(series),
     };
+    // Task #415 — Attach the most-recent DEXA T/Z to the BMD card so
+    // the dashboard surfaces the clinical osteoporosis criterion. We
+    // pull the latest body_composition row with a non-null BMD value
+    // so the T/Z line up with the latest g/cm² reading on the card.
+    if (key === "bmd" && latest) {
+      try {
+        const allBc = await storage.getBodyCompositions(userId);
+        const withBmd = allBc.filter(b => (b as { boneDensityGCm2: number | null }).boneDensityGCm2 != null);
+        const newest = withBmd[0]; // ordered by recordedAt DESC
+        if (newest) {
+          card.dexaScores = {
+            tScore: (newest as { bmdTScore: number | null }).bmdTScore ?? null,
+            zScore: (newest as { bmdZScore: number | null }).bmdZScore ?? null,
+          };
+        }
+      } catch (e) {
+        console.error("[healthspan] dexa T/Z lookup failed:", (e as Error).message);
+      }
+    }
     card.summary = summarize(card);
 
     if (latest) cards.push(card);

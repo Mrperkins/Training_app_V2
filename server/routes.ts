@@ -9897,6 +9897,11 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       leanMassLb: z.number().min(0).max(500).nullable().optional(),
       visceralFatRating: z.number().min(0).max(50).nullable().optional(),
       boneDensityGCm2: z.number().min(0).max(3).nullable().optional(),
+      // Task #415 — DEXA T-score (vs young-adult mean) and Z-score (vs
+      // age-matched mean). T ≤ -2.5 = osteoporosis; Z ≤ -2.0 = unexpected
+      // loss for age. Bounded to the clinically reportable range.
+      tScore: z.number().min(-6).max(6).nullable().optional(),
+      zScore: z.number().min(-6).max(6).nullable().optional(),
       notes: z.string().max(2000).nullable().optional(),
     });
     const rmrConfirmSchema = z.object({
@@ -10009,6 +10014,8 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
           leanMassLb: v.leanMassLb ?? null,
           visceralFatRating: v.visceralFatRating ?? null,
           boneDensityGCm2: v.boneDensityGCm2 ?? null,
+          bmdTScore: v.tScore ?? null,
+          bmdZScore: v.zScore ?? null,
           source: "dexa",
           notes: v.notes ?? null,
         });

@@ -43,6 +43,7 @@ interface TrajectoryCard {
   status: Status;
   summary: string;
   bands: WindowBand[];
+  dexaScores?: { tScore: number | null; zScore: number | null } | null;
 }
 interface DerivedCard {
   key: string; label: string; value: number | null; unit: string;
@@ -243,6 +244,34 @@ function CardTile({ card }: { card: TrajectoryCard }) {
         </div>
       </div>
       <div style={{ fontSize: 11, color: C.t2, marginBottom: 8 }}>{card.summary}</div>
+      {card.key === "bmd" && card.dexaScores && (card.dexaScores.tScore != null || card.dexaScores.zScore != null) && (
+        <div data-testid={`dexa-scores-${card.key}`} style={{
+          fontSize: 11, color: C.t2, marginBottom: 8,
+          padding: "4px 8px", background: tint(C.t3, 8),
+          borderLeft: `2px solid ${
+            card.dexaScores.tScore != null && card.dexaScores.tScore <= -2.5 ? C.crimson
+            : card.dexaScores.tScore != null && card.dexaScores.tScore <= -1.0 ? C.amber
+            : C.emerald
+          }`,
+        }}>
+          DEXA{" "}
+          {card.dexaScores.tScore != null && (
+            <span data-testid={`text-tscore-${card.key}`}>
+              T-score <strong style={{ color: C.t1 }}>{card.dexaScores.tScore.toFixed(1)}</strong>
+              {card.dexaScores.tScore <= -2.5 ? " (osteoporosis)"
+                : card.dexaScores.tScore <= -1.0 ? " (osteopenia)"
+                : " (normal)"}
+            </span>
+          )}
+          {card.dexaScores.tScore != null && card.dexaScores.zScore != null && " · "}
+          {card.dexaScores.zScore != null && (
+            <span data-testid={`text-zscore-${card.key}`}>
+              Z-score <strong style={{ color: C.t1 }}>{card.dexaScores.zScore.toFixed(1)}</strong>
+              {card.dexaScores.zScore <= -2.0 ? " (unexpected for age)" : " (in range for age)"}
+            </span>
+          )}
+        </div>
+      )}
       {card.series.length >= 2 ? (
         <TrajectoryChart card={card} />
       ) : (
