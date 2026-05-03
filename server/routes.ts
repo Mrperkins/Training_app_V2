@@ -1263,6 +1263,47 @@ export async function registerRoutes(
     throw e;
   }
 
+  // Task #405 — Goal milestone tracker. Two new tables, no extension of
+  // existing ones. The unique (goal_id, idx) constraint prevents
+  // duplicate milestone rows when an idempotent regenerate runs.
+  try {
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS goals (
+        id SERIAL PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        type TEXT NOT NULL,
+        title TEXT NOT NULL,
+        metric_key TEXT NOT NULL,
+        exercise_id INTEGER,
+        direction TEXT NOT NULL,
+        start_value REAL NOT NULL,
+        target_value REAL NOT NULL,
+        start_date TEXT NOT NULL,
+        target_date TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'active',
+        created_at TIMESTAMP DEFAULT NOW(),
+        completed_at TIMESTAMP
+      )
+    `);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS goals_user_idx ON goals (user_id, status)`);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS goal_milestones (
+        id SERIAL PRIMARY KEY,
+        goal_id INTEGER NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+        idx INTEGER NOT NULL,
+        label TEXT NOT NULL,
+        target_value REAL NOT NULL,
+        target_date TEXT NOT NULL,
+        hit_at TIMESTAMP,
+        CONSTRAINT goal_milestone_unique_idx UNIQUE (goal_id, idx)
+      )
+    `);
+    console.log("[migration] task #405: goals + goal_milestones ensured");
+  } catch (e: unknown) {
+    console.error("[migration] task #405 goals FAILED:", e instanceof Error ? e.message : e);
+    throw e;
+  }
+
   // Task #415 — Healthspan onboarding KPI columns. Must run before the
   // dev-seed block below (which issues a getUserProfile, projecting these
   // columns) so the Drizzle select doesn't fail on missing columns.
@@ -12435,6 +12476,89 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         updatedAt: top.insightUpdatedAt,
       },
     });
+  });
+
+  // ── Task #405 — Goal milestone tracker ────────────────────────────────
+  // GET returns every goal for the user with computed progress + milestones.
+  // Order: active first (closest-to-completion ranked highest), completed/abandoned last.
+  app.get("/api/goals", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const { evaluateAndEmitForUser } = await import("./goal-tracker");
+      const progress = await evaluateAndEmitForUser(userId);
+      progress.sort((a, b) => {
+        const sa = a.goal.status === "active" ? 0 : 1;
+        const sb = b.goal.status === "active" ? 0 : 1;
+        if (sa !== sb) return sa - sb;
+        return b.percent - a.percent;
+      });
+      res.json(progress);
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to load goals" });
+    }
+  });
+
+  // Closest-to-completion active goal — surfaced on the home dashboard.
+  app.get("/api/goals/closest", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const { evaluateAndEmitForUser } = await import("./goal-tracker");
+      const progress = await evaluateAndEmitForUser(userId);
+      const active = progress.filter(p => p.goal.status === "active");
+      if (active.length === 0) return res.json(null);
+      active.sort((a, b) => b.percent - a.percent);
+      res.json(active[0]);
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to load closest goal" });
+    }
+  });
+
+  app.post("/api/goals", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const { insertGoalSchema } = await import("@shared/schema");
+      const parsed = insertGoalSchema.safeParse({ ...req.body, userId });
+      if (!parsed.success) return res.status(400).json({ message: "Invalid goal", errors: parsed.error.flatten() });
+      // Direction sanity — block goals where startValue already equals target.
+      if (parsed.data.startValue === parsed.data.targetValue) {
+        return res.status(400).json({ message: "Start and target values can't match" });
+      }
+      const { createGoalWithMilestones, evaluateAndEmitForUser } = await import("./goal-tracker");
+      const created = await createGoalWithMilestones(parsed.data);
+      // Re-evaluate so any milestones the athlete is already past get
+      // stamped immediately (e.g. they're already 30% of the way there).
+      await evaluateAndEmitForUser(userId);
+      res.status(201).json(created);
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to create goal" });
+    }
+  });
+
+  app.delete("/api/goals/:id", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const id = parseInt(req.params.id, 10);
+      if (!Number.isFinite(id)) return res.status(400).json({ message: "Bad id" });
+      const { deleteGoal } = await import("./goal-tracker");
+      await deleteGoal(id, userId);
+      res.json({ ok: true });
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to delete goal" });
+    }
+  });
+
+  // Coach read-only goals panel for one of their athletes.
+  app.get("/api/coach/clients/:clientId/goals", isAuthenticated, async (req, res) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const coachId = await authorizeCoachForClient(req, res, clientId);
+      if (!coachId) return;
+      const { readProgressForUser } = await import("./goal-tracker");
+      const progress = await readProgressForUser(clientId);
+      res.json(progress);
+    } catch (e: any) {
+      res.status(500).json({ message: e?.message || "Failed to load client goals" });
+    }
   });
 
   app.get("/api/personal-records", isAuthenticated, async (req, res) => {

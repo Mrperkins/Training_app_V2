@@ -119,6 +119,72 @@ function TopInsightCard() {
   );
 }
 
+// Task #405 — Closest-to-completion goal surfaced on the home dashboard.
+// Self-hides when the athlete has no active goals so first-run users see
+// nothing extra. Tapping opens /goals.
+function ClosestGoalCard() {
+  const { data } = useQuery<{
+    goal: { id: number; title: string; metricKey: string; targetValue: number; status: string };
+    currentValue: number | null;
+    percent: number;
+    daysRemaining: number;
+    nextMilestoneIdx: number | null;
+    milestones: Array<{ id: number; idx: number; label: string; hitAt: string | null }>;
+  } | null>({
+    queryKey: ["/api/goals/closest"],
+    refetchOnWindowFocus: false,
+  });
+  if (!data || !data.goal) return null;
+  const pctInt = Math.round(data.percent * 100);
+  const accent = pctInt >= 75 ? V.volt : "#0A84FF";
+  const next = data.milestones.find(m => !m.hitAt);
+  return (
+    <Link
+      href="/goals"
+      data-testid="card-closest-goal"
+      style={{
+        display: "block",
+        margin: "12px 16px 0",
+        padding: "12px 14px",
+        background: "linear-gradient(135deg, #131316 0%, #0a0a0c 100%)",
+        border: `1px solid ${accent}44`,
+        borderLeft: `3px solid ${accent}`,
+        color: V.white,
+        textDecoration: "none",
+        borderRadius: 8,
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <div style={{
+          width: 32, height: 32, borderRadius: "50%",
+          background: `${accent}22`, flexShrink: 0,
+          display: "flex", alignItems: "center", justifyContent: "center",
+          fontSize: 11, fontWeight: 800, color: accent,
+        }}>{pctInt}%</div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase", color: accent }}>
+            Closest goal
+          </div>
+          <div data-testid="text-closest-goal-title" style={{ fontSize: 13, fontWeight: 700, marginTop: 2, lineHeight: 1.3 }}>
+            {data.goal.title}
+          </div>
+          {next && (
+            <div style={{ fontSize: 11, marginTop: 2, color: "rgba(255,255,255,.7)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              Next: {next.label}
+            </div>
+          )}
+        </div>
+        <span style={{ fontSize: 11, fontWeight: 700, color: accent, letterSpacing: 1, textTransform: "uppercase" }}>
+          Open →
+        </span>
+      </div>
+      <div style={{ marginTop: 8, height: 6, background: "#1a1a1a", borderRadius: 3, overflow: "hidden" }}>
+        <div style={{ width: `${pctInt}%`, height: "100%", background: accent, transition: "width .3s" }} />
+      </div>
+    </Link>
+  );
+}
+
 function ProposedUpdatesBanner() {
   const { data } = useQuery<{ id: number }[]>({
     queryKey: ["/api/proposals"],
@@ -965,6 +1031,7 @@ export default function Dashboard() {
             chrome to first-run dashboards. */}
         <SleepLastNightWidget />
         <ProposedUpdatesBanner />
+        <ClosestGoalCard />
         {showMedicalBanner && (
           <Link
             href="/assessments"

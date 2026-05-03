@@ -1742,6 +1742,8 @@ export default function CoachClientDetail() {
 
       <ClientNsvStrip clientId={clientId} />
 
+      <ClientGoalsPanel clientId={clientId} />
+
       <div className="w-full" data-testid="tabs-client-detail">
       <div className="grid grid-cols-3 gap-1.5 mb-3">
         {(["plan","biometrics","auto-progression"] as const).map(t => {
@@ -3883,6 +3885,84 @@ interface ClientNsv {
   description: string | null;
   shared: boolean;
   createdAt: string;
+}
+
+// Task #405 — Read-only goals panel on the coach client detail page.
+// Coaches see every active goal their athlete has set, with computed
+// progress + milestone hits. No edit affordances — coaches can use this
+// to coach the conversation but the athlete owns the goal lifecycle.
+type CoachGoalProgress = {
+  goal: { id: number; title: string; metricKey: string; targetValue: number; startValue: number; targetDate: string; status: string };
+  currentValue: number | null;
+  percent: number;
+  daysRemaining: number;
+  milestones: Array<{ id: number; idx: number; label: string; hitAt: string | null }>;
+};
+function ClientGoalsPanel({ clientId }: { clientId: string }) {
+  const { data, isLoading } = useQuery<CoachGoalProgress[]>({
+    queryKey: ["/api/coach/clients", clientId, "goals"],
+    queryFn: async () => {
+      const res = await fetch(`/api/coach/clients/${clientId}/goals`, { credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+  });
+  if (isLoading) return null;
+  const active = (data ?? []).filter(p => p.goal.status === "active");
+  if (active.length === 0) return null;
+  return (
+    <div data-testid="panel-client-goals" style={{ marginTop: 12 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
+        <Trophy className="h-3.5 w-3.5" style={{ color: C.volt }} />
+        <h3 style={{ fontSize: 11, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase", color: C.t3, margin: 0 }}>
+          Goals
+        </h3>
+        <span style={{ fontSize: 10, color: C.t4 }}>(read-only)</span>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        {active.map(p => {
+          const pctInt = Math.round(p.percent * 100);
+          const accent = pctInt >= 75 ? C.emerald : C.volt;
+          const next = p.milestones.find(m => !m.hitAt);
+          const hits = p.milestones.filter(m => !!m.hitAt).length;
+          return (
+            <div
+              key={p.goal.id}
+              data-testid={`coach-goal-${p.goal.id}`}
+              style={{
+                background: C.ink2,
+                border: `1px solid ${C.seam}`,
+                borderLeft: `3px solid ${accent}`,
+                borderRadius: 8,
+                padding: "10px 12px",
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: C.t1 }}>{p.goal.title}</div>
+                  <div style={{ fontSize: 10.5, color: C.t4, marginTop: 2 }}>
+                    {p.currentValue != null ? Math.round(p.currentValue * 10) / 10 : "—"}
+                    {" → "}{p.goal.targetValue}
+                    {" · "}{p.daysRemaining}d left
+                    {" · "}{hits}/{p.milestones.length} milestones
+                  </div>
+                </div>
+                <div style={{ fontSize: 14, fontWeight: 800, color: accent, fontFamily: "'Rajdhani',sans-serif" }}>{pctInt}%</div>
+              </div>
+              <div style={{ marginTop: 6, height: 4, background: C.ink, borderRadius: 2, overflow: "hidden" }}>
+                <div style={{ width: `${pctInt}%`, height: "100%", background: accent }} />
+              </div>
+              {next && (
+                <div style={{ fontSize: 10.5, color: C.t4, marginTop: 6 }}>
+                  Next: {next.label}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 function ClientNsvStrip({ clientId }: { clientId: string }) {

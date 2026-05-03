@@ -1828,7 +1828,7 @@ export type InsertClientNotification = z.infer<typeof insertClientNotificationSc
 // (userId, created_at DESC) index is created in the migration to keep
 // per-user list reads fast.
 export const AI_NOTIFICATION_CATEGORIES = [
-  "training", "recovery", "nutrition", "supplements", "pr", "risk",
+  "training", "recovery", "nutrition", "supplements", "pr", "risk", "goal",
 ] as const;
 export type AiNotificationCategory = typeof AI_NOTIFICATION_CATEGORIES[number];
 export const AI_NOTIFICATION_SEVERITIES = ["info", "low", "medium", "high"] as const;
@@ -2012,6 +2012,68 @@ export type SupplementCatalog = typeof supplementCatalog.$inferSelect;
 export type InsertSupplementCatalog = z.infer<typeof insertSupplementCatalogSchema>;
 export type SupplementIntakeLog = typeof supplementIntakeLogs.$inferSelect;
 export type InsertSupplementIntakeLog = z.infer<typeof insertSupplementIntakeLogSchema>;
+
+// Task #405 — Goal milestone tracker. An athlete may have multiple
+// concurrent goals (distinct from the single onboarding `goalType` on
+// userProfiles). Each goal computes its current value automatically
+// from existing records — strength via PR/e1RM from set_logs, body
+// composition via the latest body_composition row, cardio via the
+// latest vo2_test_results row — so the athlete never updates manually.
+// Milestones are auto-generated on create (3–5 evenly spaced between
+// startValue↔targetValue + startDate↔targetDate) and stamped with
+// `hitAt` the first time the computed current value crosses them.
+export const goals = pgTable("goals", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  // High-level grouping for the UI/celebration card. One of:
+  //   "strength" | "bodycomp" | "cardio"
+  type: text("type").notNull(),
+  // Free-form athlete-facing title, e.g. "Bench 1.5× BW" or "Lose 6 kg".
+  title: text("title").notNull(),
+  // Resolved-by-server metric key. Each key maps to a specific data
+  // source in server/goal-tracker.ts:
+  //   • "exercise_e1rm"        → max e1RM across set_logs (needs exerciseId)
+  //   • "exercise_top_weight"  → heaviest single set    (needs exerciseId)
+  //   • "body_weight_lb"       → latest body_composition.weight
+  //   • "body_fat_percent"     → latest body_composition.bodyFatPercent
+  //   • "lean_mass_lb"         → latest body_composition.leanMassLb
+  //   • "vo2_max"              → latest vo2_test_results.estimatedVo2
+  metricKey: text("metric_key").notNull(),
+  exerciseId: integer("exercise_id"),
+  // Direction the metric must move to "improve". "up" for strength /
+  // VO2 / lean mass; "down" for body weight / body fat.
+  direction: text("direction").notNull(), // "up" | "down"
+  startValue: real("start_value").notNull(),
+  targetValue: real("target_value").notNull(),
+  startDate: text("start_date").notNull(),   // YYYY-MM-DD
+  targetDate: text("target_date").notNull(), // YYYY-MM-DD
+  status: text("status").notNull().default("active"), // active | completed | abandoned
+  createdAt: timestamp("created_at").defaultNow(),
+  completedAt: timestamp("completed_at"),
+});
+
+export const goalMilestones = pgTable("goal_milestones", {
+  id: serial("id").primaryKey(),
+  goalId: integer("goal_id").notNull().references(() => goals.id, { onDelete: "cascade" }),
+  idx: integer("idx").notNull(), // 1..N within the goal
+  label: text("label").notNull(),
+  targetValue: real("target_value").notNull(),
+  targetDate: text("target_date").notNull(), // YYYY-MM-DD
+  hitAt: timestamp("hit_at"),
+}, (t) => [
+  unique("goal_milestone_unique_idx").on(t.goalId, t.idx),
+]);
+
+export const insertGoalSchema = createInsertSchema(goals).omit({
+  id: true, createdAt: true, completedAt: true, status: true,
+});
+export const insertGoalMilestoneSchema = createInsertSchema(goalMilestones).omit({
+  id: true, hitAt: true,
+});
+export type Goal = typeof goals.$inferSelect;
+export type InsertGoal = z.infer<typeof insertGoalSchema>;
+export type GoalMilestone = typeof goalMilestones.$inferSelect;
+export type InsertGoalMilestone = z.infer<typeof insertGoalMilestoneSchema>;
 
 export const messageThreads = pgTable("message_threads", {
   id: serial("id").primaryKey(),
