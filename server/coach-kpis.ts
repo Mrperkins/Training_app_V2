@@ -1,3 +1,9 @@
+/**
+ * server/coach-kpis.ts
+ *
+ * Aggregates coach KPIs (revenue, retention, adherence) for the coach dashboard cards.
+ */
+
 import { storage } from "./storage";
 import { COACH_TIERS, LEGACY_COACH_TIERS, COACH_ACTIVE_CLIENT_WINDOW_DAYS } from "@shared/schema";
 
@@ -48,7 +54,6 @@ const LTV_CAP_MONTHS = 36;
 // Sparkline depth — 6 trailing 30-day windows = ~6 months of history.
 const CHURN_SPARKLINE_PERIODS = 6;
 const CHURN_SPARKLINE_WINDOW_DAYS = 30;
-
 export interface CoachKpis {
   activeClients: number;
   activeCap: number;
@@ -135,7 +140,6 @@ function churnRatioForWindow(
   }).length;
   return lost / tenured.length;
 }
-
 export async function computeCoachKpis(coachUserId: string): Promise<CoachKpis> {
   const now = Date.now();
   const profile = await storage.getCoachProfile(coachUserId);

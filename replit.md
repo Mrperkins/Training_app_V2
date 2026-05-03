@@ -365,6 +365,36 @@ A comprehensive fitness tracking app with evidence-based Powerbuilding and Funda
 - Fixed a pre-existing Rules-of-Hooks violation in `customize-plan.tsx`
   (`useQuery` inside `.map(uniqueDays)`) by switching to `useQueries`.
 
+## Audit Notes (Task #438, May 2026)
+- Full pre-launch audit complete; see `AUDIT_REPORT.md` for the full
+  severity-grouped writeup. `npm run check` is green (0 errors, down
+  from 392).
+- `tsconfig.json` now sets `"target": "es2020"` (only allowed config
+  edit; killed 17 iterator errors).
+- Express `req.params.X` are typed `string | string[]`; the convention
+  in this codebase is now to wrap with `String(...)` at the access site.
+  A Python regex pass enforced this across `server/routes.ts` and the
+  integrations routers.
+- Stripe SDK has drifted away from `current_period_end` and
+  `subscriptionItems.createUsageRecord`; we keep the runtime calls and
+  cast through `any` at the boundary in `server/stripe-service.ts`.
+- Web Bluetooth types are shimmed in `client/src/lib/vbt-bluetooth.ts`.
+- Doc-comment pass: every file under `server/`, `shared/`, and
+  `client/src/pages/` now has a top-of-file responsibility header
+  (124 added, 53 already present). Generator at
+  `.local/add_headers.mjs` is idempotent. A bulk per-export JSDoc
+  pass was attempted and reverted (templated one-liners are slop);
+  see AUDIT_REPORT.md "Per-export JSDoc" for the rationale and
+  follow-up.
+- Real runtime bugs caught and fixed during the audit:
+  - readiness route crashed on freeform logs (null `programWorkoutId`)
+  - healthspan service called wrong storage method name
+  - cycle-phase comparison used `"ovulation"` not `"ovulatory"`
+  - workout finish button passed the click event into the `early` flag
+  - PATCH discount-codes lost validation (ZodEffects has no `.partial()`)
+  - `PATHWAY_TO_GOAL`, `CATEGORY_LABELS`, `C.ink1` placeholders rendered
+    `undefined` in production styles/labels.
+
 ## User Preferences
 - Dark-themed, premium aesthetic for gym use
 - Large touch targets for mobile gym use

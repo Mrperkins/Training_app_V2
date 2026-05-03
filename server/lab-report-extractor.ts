@@ -1,3 +1,9 @@
+/**
+ * server/lab-report-extractor.ts
+ *
+ * Parses uploaded lab PDFs/images into structured biomarker values. Per-lab-type parsers all return a `LabParsedValues` union.
+ */
+
 import Anthropic from "@anthropic-ai/sdk";
 import type { LabReportType } from "@shared/schema";
 
@@ -46,14 +52,12 @@ export interface DexaParsed {
   zScore: number | null;
   notes: string | null;
 }
-
 export interface RmrParsed {
   testDate: string | null;
   measuredRmrKcal: number | null;   // kcal/day
   rerRq: number | null;             // respiratory exchange ratio if reported
   notes: string | null;
 }
-
 export interface Vo2maxParsed {
   testDate: string | null;
   vo2maxMlKgMin: number | null;
@@ -66,7 +70,6 @@ export interface Vo2maxParsed {
   vt2Watts: number | null;
   notes: string | null;
 }
-
 export interface BloodPanelParsed {
   testDate: string | null;
   sex: "male" | "female" | null;
@@ -84,13 +87,11 @@ export interface BloodPanelParsed {
   lpAMgDl: number | null;
   notes: string | null;
 }
-
 export type LabParsed =
   | { type: "dexa"; values: DexaParsed }
   | { type: "rmr"; values: RmrParsed }
   | { type: "vo2max"; values: Vo2maxParsed }
   | { type: "blood_panel"; values: BloodPanelParsed };
-
 export interface ExtractionResult {
   parsed: LabParsed;
   rawText: string;
@@ -99,7 +100,6 @@ export interface ExtractionResult {
 
 const PDF_MIMES = new Set(["application/pdf"]);
 const IMG_MIMES = new Set(["image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"]);
-
 export function isSupportedLabMime(mime: string, filename: string): boolean {
   const lower = (filename || "").toLowerCase();
   if (PDF_MIMES.has(mime) || lower.endsWith(".pdf")) return true;

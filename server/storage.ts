@@ -1,3 +1,9 @@
+/**
+ * server/storage.ts
+ *
+ * Single source of truth for database access. Implements the `IStorage` interface with Drizzle queries; every route + service goes through it so schema changes have one chokepoint.
+ */
+
 import { randomBytes } from "crypto";
 import { db } from "./db";
 import { eq, and, desc, asc, inArray, notInArray, isNotNull, isNull, sql, or, gte, lte, like } from "drizzle-orm";
@@ -140,7 +146,6 @@ function currentMonthCycleStart(d: Date = new Date()): string {
   const m = String(d.getUTCMonth() + 1).padStart(2, "0");
   return `${y}-${m}-01`;
 }
-
 export interface IStorage {
   getExercises(): Promise<Exercise[]>;
   getExercise(id: number): Promise<Exercise | undefined>;
@@ -998,7 +1003,6 @@ function deriveAssessmentDerived(
   }
   return { tags, hasDisqualifier };
 }
-
 export class DatabaseStorage implements IStorage {
   async getExercises(): Promise<Exercise[]> {
     return db.select().from(exercises);
@@ -2112,7 +2116,10 @@ export class DatabaseStorage implements IStorage {
         eq(exerciseSwaps.userId, data.userId)
       )
     );
-    const [created] = await db.insert(exerciseSwaps).values(data).returning();
+    // Cast: Drizzle's generated insert type widens jsonb-with-$type to
+    // include `Json` (string-formed) which doesn't unify with the typed
+    // shape. The runtime value is always the typed object.
+    const [created] = await db.insert(exerciseSwaps).values(data as any).returning();
     return created;
   }
 
@@ -3209,7 +3216,10 @@ export class DatabaseStorage implements IStorage {
     // would permanently suppress repeats of the same condition (e.g. a
     // protein deficit that returns weeks later), which the spec forbids.
     try {
-      const [created] = await db.insert(aiNotifications).values(data).returning();
+      // Cast: insert schema's category/severity widen to `string` via
+      // drizzle-zod even though the column is $type<>-narrowed. Runtime
+      // values are validated by the AI notifications generator.
+      const [created] = await db.insert(aiNotifications).values(data as any).returning();
       return created ?? null;
     } catch (err) {
       console.error("[ai-notifications] insert failed:", (err as Error).message);
@@ -4027,7 +4037,7 @@ export class DatabaseStorage implements IStorage {
       WHERE id = ${id} AND status = 'scheduled'
       RETURNING *
     `);
-    const rows = ((r as { rows?: unknown[] }).rows ?? (r as unknown[])) as ClientImportRow[];
+    const rows = ((r as { rows?: unknown[] }).rows ?? (r as unknown as unknown[])) as ClientImportRow[];
     return rows[0];
   }
   async claimDueImportRows(now: Date, limit = 25): Promise<ClientImportRow[]> {
@@ -4264,7 +4274,7 @@ export class DatabaseStorage implements IStorage {
         AND wl.completed_at IS NOT NULL
         AND wl.completed_at > NOW() - (${sinceDays}::int * INTERVAL '1 day')
     `);
-    const list = ((rows as { rows?: unknown[] }).rows ?? (rows as unknown[])) as Array<{
+    const list = ((rows as { rows?: unknown[] }).rows ?? (rows as unknown as unknown[])) as Array<{
       client_user_id: string;
       completed_at: string | null;
     }>;
@@ -4303,7 +4313,7 @@ export class DatabaseStorage implements IStorage {
       WHERE cc.coach_user_id = ${coachUserId}
       GROUP BY cc.client_user_id
     `);
-    const list = ((rows as { rows?: unknown[] }).rows ?? (rows as unknown[])) as Array<{
+    const list = ((rows as { rows?: unknown[] }).rows ?? (rows as unknown as unknown[])) as Array<{
       client_user_id: string;
       last_ts: string | null;
     }>;
@@ -5021,12 +5031,15 @@ export class DatabaseStorage implements IStorage {
     // ON CONFLICT (contextKey, trigger, sequence) → update text/channel/etc.
     // We re-seed at boot so coach edits via cueOverrides aren't clobbered.
     for (const e of entries) {
-      await db.insert(cueLibraryEntries).values(e)
+      // Cast: drizzle-zod widens $type<>-narrowed columns (channel) to
+      // string in the inferred Insert type. Library entries are seeded
+      // from a curated source, so the runtime values are always valid.
+      await db.insert(cueLibraryEntries).values(e as any)
         .onConflictDoUpdate({
           target: [cueLibraryEntries.contextKey, cueLibraryEntries.trigger, cueLibraryEntries.sequence],
           set: {
             text: e.text,
-            channel: e.channel,
+            channel: e.channel as any,
             enabled: e.enabled ?? true,
             cueKey: e.cueKey ?? null,
             notes: e.notes ?? null,
@@ -5083,7 +5096,7 @@ export class DatabaseStorage implements IStorage {
     const sequence = data.sequence ?? 0;
     return db.transaction(async (tx) => {
       const existing = await tx.select().from(cueOverrides).where(and(
-        eq(cueOverrides.ownerType, data.ownerType),
+        eq(cueOverrides.ownerType, data.ownerType as any),
         eq(cueOverrides.ownerUserId, data.ownerUserId),
         data.clientUserId == null
           ? isNull(cueOverrides.clientUserId)
@@ -5095,7 +5108,7 @@ export class DatabaseStorage implements IStorage {
       if (existing[0]) {
         const [row] = await tx.update(cueOverrides).set({
           text: data.text ?? null,
-          channel: data.channel ?? null,
+          channel: (data.channel ?? null) as any,
           enabled: data.enabled ?? true,
           parentEntryId: data.parentEntryId ?? null,
           cueKey: data.cueKey ?? null,
@@ -5106,7 +5119,7 @@ export class DatabaseStorage implements IStorage {
       const [row] = await tx.insert(cueOverrides).values({
         ...data,
         sequence,
-      }).returning();
+      } as any).returning();
       return row;
     });
   }
@@ -5390,5 +5403,4 @@ export class DatabaseStorage implements IStorage {
       .where(eq(ttsAudioCache.hash, hash));
   }
 }
-
 export const storage = new DatabaseStorage();

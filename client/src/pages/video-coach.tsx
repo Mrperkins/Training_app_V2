@@ -1,3 +1,11 @@
+/**
+ * client/src/pages/video-coach.tsx
+ *
+ * Page: Video Coach. Top-level route component rendered by the wouter
+ * registry in client/src/App.tsx. See AUDIT_REPORT.md for the
+ * pre-launch audit notes covering every page in this directory.
+ */
+
 import { useState, useRef, useCallback, useEffect, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
@@ -1515,7 +1523,7 @@ export default function VideoCoach() {
             latestVelocityRef.current = { velocityMps: rep.meanConcentricVelocityMps, t: now };
           }
           if (rep && currentGuidedStep && currentGuidedStep.programExercise.progressionMode === "vbt") {
-            const weightLb = parseFloat(String(currentGuidedStep.programExercise.weight ?? "0"));
+            const weightLb = parseFloat(String((currentGuidedStep.programExercise as any).weight ?? "0"));
             if (Number.isFinite(weightLb) && weightLb > 0) {
               fetch("/api/workout/vbt/sample", {
                 method: "POST",

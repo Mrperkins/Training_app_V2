@@ -1,3 +1,11 @@
+/**
+ * client/src/pages/customize-plan.tsx
+ *
+ * Page: Customize Plan. Top-level route component rendered by the wouter
+ * registry in client/src/App.tsx. See AUDIT_REPORT.md for the
+ * pre-launch audit notes covering every page in this directory.
+ */
+
 import { useQuery, useMutation, useQueries } from "@tanstack/react-query";
 import { useState, useMemo, useEffect } from "react";
 import { Card, CardContent } from "@/components/ui/card";

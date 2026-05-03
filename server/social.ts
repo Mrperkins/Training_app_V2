@@ -1,3 +1,9 @@
+/**
+ * server/social.ts
+ *
+ * Social graph + activity feed (challenges, friends, leaderboards).
+ */
+
 import type { Express, Request, Response } from "express";
 import crypto from "crypto";
 import { z } from "zod";

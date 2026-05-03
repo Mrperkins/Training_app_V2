@@ -1,3 +1,9 @@
+/**
+ * server/progression-engine.ts
+ *
+ * Set-progression engine. Reads completed sets and proposes next-session weight/rep targets per exercise (linear / APRE / VBT modes).
+ */
+
 import { storage } from "./storage";
 import { db } from "./db";
 import { programExercises } from "@shared/schema";
@@ -165,7 +171,6 @@ function decide(
 
   return null;
 }
-
 export async function evaluateClient(coachUserId: string, clientUserId: string): Promise<number> {
   const activeProgram = await storage.getActiveUserProgram(clientUserId);
   if (!activeProgram) return 0;
@@ -390,7 +395,6 @@ export async function evaluateClient(coachUserId: string, clientUserId: string):
   }
   return emitted;
 }
-
 export async function scanRoster(coachUserId: string): Promise<number> {
   const clients = await storage.getCoachClients(coachUserId);
   let emitted = 0;
@@ -542,7 +546,6 @@ async function scanDeloadsForClient(coachUserId: string, clientUserId: string): 
 
   return true;
 }
-
 export async function scanDeloadsForCoach(coachUserId: string): Promise<number> {
   const clients = await storage.getCoachClients(coachUserId);
   let emitted = 0;
@@ -556,7 +559,6 @@ export async function scanDeloadsForCoach(coachUserId: string): Promise<number> 
   }
   return emitted;
 }
-
 export async function scanAllCoaches(): Promise<void> {
   const { db } = await import("./db");
   const { coachProfiles } = await import("@shared/schema");
@@ -578,7 +580,6 @@ export async function scanAllCoaches(): Promise<void> {
 }
 
 let intervalHandle: NodeJS.Timeout | null = null;
-
 export function startProgressionEngineScheduler(intervalMs: number = 60 * 60 * 1000): void {
   if (process.env.NODE_ENV === "test") return;
   if (intervalHandle) return;

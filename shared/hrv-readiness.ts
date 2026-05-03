@@ -31,16 +31,13 @@ export interface HrvSample {
   /** Heart rate variability (RMSSD) in milliseconds. */
   hrvMs: number;
 }
-
 export interface WorkloadSample {
   /** YYYY-MM-DD */
   date: string;
   /** sum(sets * reps) for the day. Reps-in-reserve is not factored in. */
   load: number;
 }
-
 export type ReadinessVerdict = "green" | "caution" | "stop" | "unknown";
-
 export interface ReadinessResult {
   verdict: ReadinessVerdict;
   // ── lnRMSSD branch ──
@@ -80,7 +77,6 @@ function sampleStdDev(xs: number[]): number {
   const v = xs.reduce((s, x) => s + (x - m) * (x - m), 0) / (xs.length - 1);
   return Math.sqrt(v);
 }
-
 export interface ReadinessInput {
   /** All HRV samples we have for the athlete (we filter to a 30-day window). */
   hrvSamples: HrvSample[];

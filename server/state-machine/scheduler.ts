@@ -65,7 +65,6 @@ async function sweep(): Promise<void> {
     );
   }
 }
-
 export function startScheduler(): void {
   // Skip in test mode to avoid ghost timers stalling Vitest's exit. Same
   // pattern used elsewhere in the codebase (see server/index.ts boot).
@@ -79,7 +78,6 @@ export function startScheduler(): void {
   setImmediate(sweep);
   timer = setInterval(sweep, SWEEP_INTERVAL_MS);
 }
-
 export function stopScheduler(): void {
   if (timer) {
     clearInterval(timer);

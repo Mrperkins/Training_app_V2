@@ -1,3 +1,11 @@
+/**
+ * client/src/pages/login-choice.tsx
+ *
+ * Page: Login Choice. Top-level route component rendered by the wouter
+ * registry in client/src/App.tsx. See AUDIT_REPORT.md for the
+ * pre-launch audit notes covering every page in this directory.
+ */
+
 import { useState } from "react";
 import { Dumbbell, Briefcase, Eye, EyeOff, Loader2 } from "lucide-react";
 import { C, Ic, tint } from "@/lib/volt";

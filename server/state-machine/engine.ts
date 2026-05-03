@@ -45,7 +45,6 @@ import {
 } from "./registry";
 import { getTrigger, type TriggerContext } from "./triggers";
 import { getGate, type GateContext } from "./gates";
-
 export interface EvaluateResult {
   userId: string;
   experienceTier: ExperienceTier | null;
@@ -200,7 +199,6 @@ async function writeTransition(
 // DB advisory lock keyed on userId, but that's deliberately out of scope
 // for Task #299 per the task brief.
 const userEvaluationQueue = new Map<string, Promise<unknown>>();
-
 export async function evaluateUser(
   userId: string,
   opts: { now?: Date } = {},

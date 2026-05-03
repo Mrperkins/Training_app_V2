@@ -1,3 +1,11 @@
+/**
+ * client/src/pages/revenue.tsx
+ *
+ * Page: Revenue. Top-level route component rendered by the wouter
+ * registry in client/src/App.tsx. See AUDIT_REPORT.md for the
+ * pre-launch audit notes covering every page in this directory.
+ */
+
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Skeleton } from "@/components/ui/skeleton";

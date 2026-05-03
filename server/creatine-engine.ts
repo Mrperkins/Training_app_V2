@@ -1,3 +1,9 @@
+/**
+ * server/creatine-engine.ts
+ *
+ * Creatine loading-phase scheduler. Computes daily dosage and current phase from start date + bodyweight per shared/creatine-phase rules.
+ */
+
 function clamp(x: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, x));
 }
@@ -27,7 +33,6 @@ function applyMissedDayDecay(sNow: number, decayFactor: number = 0.97): number {
   const s = clamp(sNow, 0, 100);
   return clamp(s * decayFactor, 0, 100);
 }
-
 export interface SaturationPoint {
   day: number;
   date: string;
@@ -35,7 +40,6 @@ export interface SaturationPoint {
   muscle: number;
   brain: number;
 }
-
 export interface SimulationOpts {
   muscleBaseK?: number;
   brainBaseK?: number;
@@ -47,7 +51,6 @@ export interface SimulationOpts {
   initialMuscle?: number;
   initialBrain?: number;
 }
-
 export function simulateCreatineSaturation(
   dailyDoses: { date: string; doseG: number }[],
   opts: SimulationOpts = {}
@@ -93,7 +96,6 @@ export function simulateCreatineSaturation(
 
   return out;
 }
-
 export function makeLoadingPlan(opts: {
   loadingDays?: number;
   loadingDoseG?: number;
@@ -124,7 +126,6 @@ export function makeLoadingPlan(opts: {
 
   return plan;
 }
-
 export function buildDailyDosesFromLogs(
   logs: { logDate: string; doseG: number }[],
   daysBack: number = 90
@@ -148,7 +149,6 @@ export function buildDailyDosesFromLogs(
 
   return result;
 }
-
 export function getCreatineStatus(musclePct: number): { label: string; color: string; description: string } {
   if (musclePct >= 90) return { label: "Fully Saturated", color: "text-green-500", description: "Muscle creatine stores are maximally loaded. Maintain with 3-5g daily." };
   if (musclePct >= 70) return { label: "Well Loaded", color: "text-emerald-500", description: "Approaching full saturation. Continue your current dose." };

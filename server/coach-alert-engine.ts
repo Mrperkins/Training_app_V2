@@ -1,3 +1,9 @@
+/**
+ * server/coach-alert-engine.ts
+ *
+ * Background coach-alert scanner. Every 15 minutes, walks each coach's roster and emits alert rows for clients who breached configured thresholds.
+ */
+
 import { storage } from "./storage";
 import { log } from "./index";
 import type { InsertCoachAlert } from "@shared/schema";
@@ -529,7 +535,6 @@ async function emitIfNew(coachUserId: string, clientUserId: string, rule: RuleRe
   await storage.createCoachAlert({ ...rule, coachUserId, clientUserId });
   return true;
 }
-
 export async function scanCoachRoster(coachUserId: string): Promise<{ scanned: number; emitted: number }> {
   const clients = await storage.getCoachClients(coachUserId);
   let emitted = 0;
@@ -559,7 +564,6 @@ export async function scanCoachRoster(coachUserId: string): Promise<{ scanned: n
   }
   return { scanned: clients.length, emitted };
 }
-
 export async function scanAllCoaches(): Promise<void> {
   const { db } = await import("./db");
   const { coachProfiles } = await import("@shared/schema");
@@ -577,7 +581,6 @@ export async function scanAllCoaches(): Promise<void> {
 }
 
 let intervalHandle: NodeJS.Timeout | null = null;
-
 export function startAlertEngineScheduler(intervalMs: number = 15 * 60 * 1000): void {
   if (intervalHandle) return;
   if (process.env.NODE_ENV === "test") return;

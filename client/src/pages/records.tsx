@@ -1,3 +1,11 @@
+/**
+ * client/src/pages/records.tsx
+ *
+ * Page: Records. Top-level route component rendered by the wouter
+ * registry in client/src/App.tsx. See AUDIT_REPORT.md for the
+ * pre-launch audit notes covering every page in this directory.
+ */
+
 import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";

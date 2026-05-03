@@ -1,3 +1,11 @@
+/**
+ * client/src/pages/workout.tsx
+ *
+ * Page: Workout. Top-level route component rendered by the wouter
+ * registry in client/src/App.tsx. See AUDIT_REPORT.md for the
+ * pre-launch audit notes covering every page in this directory.
+ */
+
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
@@ -2918,7 +2926,7 @@ export default function Workout() {
                     </div>
                     <span style={{ flex: 1, color: C.t1, fontSize: 13, fontWeight: 700 }}>Set {si + 1}</span>
                     <span style={{ color: C.emerald, fontFamily: "'Rajdhani',sans-serif", fontSize: 15, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
-                      {(weightUnit === "kg" ? ((setEntry.weight || 0) / 2.20462262185).toFixed(1) : (setEntry.weight || 0))} {weightUnit} x {setEntry.reps}
+                      {(weightUnit === "kg" ? ((Number(setEntry.weight) || 0) / 2.20462262185).toFixed(1) : (Number(setEntry.weight) || 0))} {weightUnit} x {setEntry.reps}
                     </span>
                     <Button
                       variant="ghost"
@@ -3209,7 +3217,7 @@ export default function Workout() {
                 <Button
                   className="w-full"
                   size="lg"
-                  onClick={handleFinish}
+                  onClick={() => handleFinish()}
                   disabled={finishWorkoutMutation.isPending || !workoutLogId}
                   data-testid="button-finish-workout"
                 >
@@ -4658,11 +4666,11 @@ function ComprehensiveWorkoutSummary(props: {
   const [isListening, setIsListening] = useState(false);
   const recognitionRef = useRef<any>(null);
 
-  const hasSpeech = typeof window !== "undefined" && !!(window.SpeechRecognition || (window as any).webkitSpeechRecognition);
+  const hasSpeech = typeof window !== "undefined" && !!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
 
   const toggleVoice = () => {
     if (!hasSpeech) return;
-    const SR = window.SpeechRecognition || (window as any).webkitSpeechRecognition;
+    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (isListening) {
       recognitionRef.current?.stop();
       setIsListening(false);

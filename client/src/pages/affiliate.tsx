@@ -1,3 +1,11 @@
+/**
+ * client/src/pages/affiliate.tsx
+ *
+ * Page: Affiliate. Top-level route component rendered by the wouter
+ * registry in client/src/App.tsx. See AUDIT_REPORT.md for the
+ * pre-launch audit notes covering every page in this directory.
+ */
+
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useMemo, useState, useEffect, useCallback, useRef, type CSSProperties } from "react";
 import { Link } from "wouter";
@@ -357,7 +365,7 @@ export default function AffiliatePage() {
             data-testid="button-retry-enrollment"
             disabled={dashQuery.isFetching}
             style={{
-              marginTop: 16, padding: "10px 20px", background: C.volt, color: C.ink1,
+              marginTop: 16, padding: "10px 20px", background: C.volt, color: C.ink,
               border: "none", borderRadius: 8, fontSize: 14, fontWeight: 700,
               fontFamily: "'Rajdhani',sans-serif", letterSpacing: 1,
               cursor: dashQuery.isFetching ? "wait" : "pointer", opacity: dashQuery.isFetching ? 0.6 : 1,
@@ -2070,7 +2078,7 @@ function SubAffiliatesTab({
               onClick={copyInvite}
               data-testid="button-copy-sub-invite"
               style={{
-                padding: "6px 12px", background: C.volt, color: C.ink1,
+                padding: "6px 12px", background: C.volt, color: C.ink,
                 border: "none", borderRadius: 6, fontSize: 12, fontWeight: 700,
                 fontFamily: "'Rajdhani',sans-serif", letterSpacing: 1, cursor: "pointer",
               }}

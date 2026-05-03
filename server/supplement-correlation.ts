@@ -1,3 +1,9 @@
+/**
+ * server/supplement-correlation.ts
+ *
+ * Computes correlations between supplement intake adherence and outcome metrics (sleep, recovery, performance).
+ */
+
 import { storage } from "./storage";
 import { db } from "./db";
 import { userSupplements } from "@shared/schema";
@@ -114,7 +120,6 @@ async function buildDailyMetrics(userId: string): Promise<DailyMetric[]> {
   }
   return Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
 }
-
 export async function computeSupplementCorrelation(userId: string, supplementId: number): Promise<string | null> {
   const supplement = await storage.getUserSupplement(supplementId);
   if (!supplement || supplement.userId !== userId) return null;
@@ -166,7 +171,6 @@ export async function computeSupplementCorrelation(userId: string, supplementId:
   const sign = best.lift >= 0 ? "+" : "";
   return `${sign}${Math.round(best.lift)}% ${best.label} on days you take this`;
 }
-
 export async function refreshAllSupplementCorrelations(): Promise<{ updated: number; scanned: number }> {
   const all = await db.select().from(userSupplements).where(eq(userSupplements.isActive, true));
   let updated = 0;

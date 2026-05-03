@@ -26,9 +26,7 @@ export const LOADING_DAYS = 7;
 export const LOADING_DOSE_G = 20;        // upper end of 20–25 g/day band
 export const MAINTENANCE_DOSE_G = 5;     // standard 3–5 g/day band
 const LOADING_THRESHOLD_G = 15;          // any log ≥ this counts as "loading"
-
 export type CreatinePhase = "not_started" | "loading" | "maintenance";
-
 export interface CreatinePhaseLog {
   /** YYYY-MM-DD (server stores logDate as text in UTC). */
   logDate: string;
@@ -52,7 +50,6 @@ export interface CreatineProtocolConfig {
   /** Daily dose during maintenance (g/day; clinical band 3–5). */
   maintenanceDoseG: number;
 }
-
 export interface CreatinePhaseResult {
   phase: CreatinePhase;
   /** YYYY-MM-DD when the current phase began (null when not_started). */
@@ -100,7 +97,6 @@ function addDays(dateStr: string, days: number): string {
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 }
-
 export function classifyCreatinePhase(
   logs: CreatinePhaseLog[],
   todayDate: string,

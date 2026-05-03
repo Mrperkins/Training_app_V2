@@ -1,3 +1,11 @@
+/**
+ * client/src/pages/analytics.tsx
+ *
+ * Page: Analytics. Top-level route component rendered by the wouter
+ * registry in client/src/App.tsx. See AUDIT_REPORT.md for the
+ * pre-launch audit notes covering every page in this directory.
+ */
+
 import {
   useState,
   useRef,
@@ -780,8 +788,11 @@ export default function Analytics() {
   const { weightUnit } = useUnits();
   const wConv = (lb: number) => (weightUnit === "kg" ? lbToKg(lb) : lb);
   const wUnitSuffix = ` ${weightUnit}`;
-  const convertSeriesData = (data: Array<number | null>) =>
-    data.map((v) => (v == null ? v : wConv(v)));
+  // Cast: chart series accept a numeric array. We coerce nulls to NaN so
+  // the chart's own gap-detection logic (which checks `Number.isFinite`)
+  // continues to skip missing days without a type widening across callers.
+  const convertSeriesData = (data: Array<number | null>): number[] =>
+    data.map((v) => (v == null ? NaN : wConv(v)));
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const toggle = (id: string) => setOpen((p) => ({ ...p, [id]: !p[id] }));
   const isOpen = (id: string) => !!open[id];

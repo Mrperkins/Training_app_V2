@@ -107,13 +107,11 @@ export async function computeEnergyAvailabilityForUser(
  * Returns null when the cap doesn't apply.
  */
 export const RECOMP_LOW_EA_VOLUME_CAP_PCT = 25;
-
 export interface RecompVolumeCap {
   pct: number;
   reason: string;
   appliesUntilEaRecovers: true;
 }
-
 export function recompVolumeCapForLowEa(
   pathway: string | null | undefined,
   eaTier: string,

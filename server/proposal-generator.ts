@@ -32,7 +32,6 @@ function nz(n: number | null | undefined): number | null {
 function nextChangeId(prefix: string, i: number): string {
   return `${prefix}_${i}_${Math.random().toString(36).slice(2, 8)}`;
 }
-
 export type ProposalTrigger = {
   type: "lab_confirmed" | "body_comp_saved" | "profile_edited" | "questionnaire_submitted" | "coach_override";
   ref?: string | null;
@@ -323,7 +322,6 @@ async function buildWorkoutChanges(userId: string): Promise<ProposalChange[]> {
     apply: { kind: "noop_informational" },
   }];
 }
-
 export async function generateProposalForTrigger(opts: {
   userId: string;
   trigger: ProposalTrigger;

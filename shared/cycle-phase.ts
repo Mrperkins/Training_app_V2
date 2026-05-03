@@ -16,7 +16,6 @@
 //   menstrual 1-5, follicular 6-12, ovulatory 13-15, luteal 16-28.
 
 export type CyclePhase = "menstrual" | "follicular" | "ovulatory" | "luteal" | "unknown";
-
 export interface CyclePhaseInput {
   /** Most recent period start, YYYY-MM-DD. Required to compute a phase. */
   periodStartDate: string | null;
@@ -25,7 +24,6 @@ export interface CyclePhaseInput {
   /** "Today" anchor as a Date (defaults to the system clock at call time). */
   today?: Date;
 }
-
 export interface CyclePhaseResult {
   phase: CyclePhase;
   /** 1-indexed day of the *current* cycle (1..cycleLengthDays) or null. */

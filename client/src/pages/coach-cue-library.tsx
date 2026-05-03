@@ -1,3 +1,11 @@
+/**
+ * client/src/pages/coach-cue-library.tsx
+ *
+ * Page: Coach Cue Library. Top-level route component rendered by the wouter
+ * registry in client/src/App.tsx. See AUDIT_REPORT.md for the
+ * pre-launch audit notes covering every page in this directory.
+ */
+
 import { useState, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation, useParams } from "wouter";

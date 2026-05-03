@@ -1,3 +1,9 @@
+/**
+ * server/session-reminder-scheduler.ts
+ *
+ * Background scheduler that emits session-reminder notifications on the cadence defined in the user's reminder settings (24h/60m intervals).
+ */
+
 import { log } from "./index";
 import { storage } from "./storage";
 import { authStorage } from "./replit_integrations/auth/storage";
@@ -179,7 +185,6 @@ async function dispatchReminder(
   );
   return true;
 }
-
 export async function runSessionReminderSweep(now: Date = new Date()): Promise<number> {
   if (INTERVALS_MIN.length === 0) return 0;
   const maxIntervalMin = Math.max(...INTERVALS_MIN);
@@ -245,7 +250,6 @@ export function startSessionReminderScheduler(intervalMs: number = TICK_MS): voi
     );
   }, intervalMs);
 }
-
 export function stopSessionReminderScheduler(): void {
   if (intervalHandle) {
     clearInterval(intervalHandle);

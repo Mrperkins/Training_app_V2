@@ -13,9 +13,7 @@ export type SupplementKey =
   | "citrulline"
   | "protein"
   | "omega_3";
-
 export type DosingPhase = "loading" | "maintenance" | "single";
-
 export interface DosingInput {
   // Canonical supplement type. If null/unknown the engine returns null and
   // the row is treated as a free-form supplement (legacy behaviour).
@@ -44,7 +42,6 @@ export interface DosingInput {
   // but still surfaces the formula and evidence note.
   overrideDailyDoseG?: number | null;
 }
-
 export interface DoseTiming {
   // Short label e.g. "Morning", "Pre-training", "Split AM/PM"
   label: string;
@@ -53,7 +50,6 @@ export interface DoseTiming {
   // Free-form context: "30–45 min before training"
   note?: string;
 }
-
 export interface DosingResult {
   supplementKey: SupplementKey;
   displayName: string;
@@ -86,7 +82,6 @@ const SUPPLEMENT_LABEL: Record<SupplementKey, string> = {
   protein: "Protein (per meal)",
   omega_3: "Omega-3 (EPA+DHA)",
 };
-
 export const SUPPLEMENT_CATALOG: { key: SupplementKey; label: string; defaultName: string; defaultSchedule: string; defaultTiming: string; }[] = [
   {
     key: "creatine",
@@ -134,7 +129,6 @@ export const SUPPLEMENT_CATALOG: { key: SupplementKey; label: string; defaultNam
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 const round0 = (n: number) => Math.round(n);
-
 export function lbToKg(lb: number): number {
   return lb * 0.453592;
 }

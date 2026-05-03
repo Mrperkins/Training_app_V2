@@ -65,7 +65,6 @@ function equipmentFromWger(equipment: string[]): string {
   if (e.some((s) => s.includes("bench"))) return "bench";
   return e[0];
 }
-
 export type BackfillSummary = {
   exercisesBefore: number;
   exercisesAfter: number;

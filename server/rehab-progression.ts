@@ -1,3 +1,10 @@
+/**
+ * server/rehab-progression.ts
+ *
+ * Rehab Progression module. See AUDIT_REPORT.md for the pre-launch audit
+ * notes that cover this file.
+ */
+
 import type { RehabPainCheckin, AclTestResult } from "@shared/schema";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -29,7 +36,6 @@ export type RehabDecision = "advance" | "hold" | "regress";
 // explicit numeric in-session level exists, that number is authoritative
 // and the bool no longer escalates.
 export type RehabTrafficLight = "green" | "yellow" | "red";
-
 export interface TrafficLightDecision {
   tier: RehabTrafficLight;
   loadChangePct: number;
@@ -38,7 +44,6 @@ export interface TrafficLightDecision {
   // than lay-off — matches the spec's "active recovery" wording.
   activeRecoveryDays: number;
 }
-
 export interface NextSessionDecision {
   decision: RehabDecision;
   // Percentage to apply to the next session's working loads. Positive for
@@ -181,7 +186,6 @@ export function decideNextSession(
 
 export const ACL_LSI_THRESHOLD = 90;   // %
 export const ACL_HQ_THRESHOLD = 60;    // %
-
 export interface AclGateMetric {
   value: number | null;       // most recent recorded value
   threshold: number;          // pass cut-off
@@ -190,7 +194,6 @@ export interface AclGateMetric {
   unit: "%";
   label: string;
 }
-
 export interface AclGateStatus {
   // Athlete may not be on ACL protocol — pathway routes still fan in to
   // this fn so the UI can render the "not flagged" state cleanly.
@@ -322,7 +325,6 @@ export interface DraPhaseDefinition {
   // give phase-appropriate context.
   promotionCriteria: { key: "noDoming" | "controlledIap" | "noSymptomRegression"; label: string }[];
 }
-
 export const DRA_PHASES: DraPhaseDefinition[] = [
   {
     phase: 1,
@@ -407,13 +409,11 @@ export const DRA_PHASES: DraPhaseDefinition[] = [
     ],
   },
 ];
-
 export function getDraPhase(phase: number | null | undefined): DraPhaseDefinition | null {
   if (!phase) return null;
   const def = DRA_PHASES.find(p => p.phase === phase);
   return def ?? null;
 }
-
 export interface DraPromotionEvaluation {
   eligible: boolean;
   // Names of the criteria not yet confirmed. Empty when eligible.
@@ -475,7 +475,6 @@ function keywordMatches(keyword: string, lowerHaystack: string): boolean {
   );
   return re.test(lowerHaystack);
 }
-
 export interface AclMovementProbe {
   name?: string | null;
   muscleGroup?: string | null;

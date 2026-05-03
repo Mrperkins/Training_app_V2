@@ -1,7 +1,12 @@
+/**
+ * server/replit_integrations/auth/storage.ts
+ *
+ * Replit AI Integrations: session-store adapter on top of the Postgres session table.
+ */
+
 import { users, type User, type PublicUser, type UpsertUser } from "@shared/models/auth";
 import { db } from "../../db";
 import { eq } from "drizzle-orm";
-
 export function toPublicUser(user: User): PublicUser {
   const { passwordHash: _omit, ...rest } = user;
   return rest;
@@ -41,5 +46,4 @@ class AuthStorage implements IAuthStorage {
     return user;
   }
 }
-
 export const authStorage = new AuthStorage();

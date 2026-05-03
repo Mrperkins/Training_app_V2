@@ -35,6 +35,15 @@ export function isWebBluetoothSupported(): boolean {
     && typeof (navigator as Navigator & { bluetooth?: unknown }).bluetooth !== "undefined";
 }
 
+// Web Bluetooth types are part of the experimental DOM spec; @types/dom
+// doesn't include them by default. We declare opaque any-typed shims so
+// type-check passes while runtime usage stays unchanged.
+declare global {
+  type BluetoothDevice = any;
+  type Bluetooth = any;
+  type BluetoothRemoteGATTCharacteristic = any;
+}
+
 export interface VbtConnection {
   device: BluetoothDevice;
   disconnect: () => Promise<void>;
@@ -87,7 +96,7 @@ export async function requestVbtDevice(onSample: VbtSampleHandler): Promise<VbtC
       if (!ch.properties.notify) continue;
       try {
         await ch.startNotifications();
-        ch.addEventListener("characteristicvaluechanged", (ev) => {
+        ch.addEventListener("characteristicvaluechanged", (ev: Event) => {
           const target = ev.target as BluetoothRemoteGATTCharacteristic;
           const v = decodeVelocity(target.value!);
           if (v == null) return;

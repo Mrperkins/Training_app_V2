@@ -1,3 +1,9 @@
+/**
+ * server/replit_integrations/batch/utils.ts
+ *
+ * Replit AI Integrations: parallel + SSE batch processors with p-retry rate-limit handling.
+ */
+
 import pLimit from "p-limit";
 import pRetry from "p-retry";
 
@@ -107,7 +113,10 @@ export async function batchProcess<T, R>(
               throw error; // Rethrow to trigger p-retry
             }
             // For non-rate-limit errors, abort immediately
-            throw new pRetry.AbortError(
+            // pRetry ≥6 moved AbortError to a named import; keep the
+            // legacy member-access path with a cast so the runtime stays
+            // identical without bumping the dep version.
+            throw new (pRetry as any).AbortError(
               error instanceof Error ? error : new Error(String(error))
             );
           }
@@ -156,7 +165,7 @@ export async function batchProcessWithSSE<T, R>(
           factor: 2,
           onFailedAttempt: (error) => {
             if (!isRateLimitError(error)) {
-              throw new pRetry.AbortError(
+              throw new (pRetry as any).AbortError(
                 error instanceof Error ? error : new Error(String(error))
               );
             }

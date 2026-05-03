@@ -10,9 +10,7 @@
 // table without touching the qualification engine.
 
 import type { PathwayKey } from "./pathways";
-
 export type GhostModeStatus = "unstructured_high_output";
-
 export interface GhostModeThresholds {
   // Minimum minutes spent at HR Zone 2+ (≈ moderate-intensity) for the
   // day to count. Mapped from Garmin "moderateIntensityDuration" +
@@ -46,14 +44,12 @@ const PATHWAY_THRESHOLDS: Partial<Record<PathwayKey, GhostModeThresholds>> = {
   rehab: CONSERVATIVE_THRESHOLDS,
   postpartum: CONSERVATIVE_THRESHOLDS,
 };
-
 export function thresholdsForPathway(
   pathway: PathwayKey | string | null | undefined,
 ): GhostModeThresholds {
   if (!pathway) return DEFAULT_THRESHOLDS;
   return PATHWAY_THRESHOLDS[pathway as PathwayKey] ?? DEFAULT_THRESHOLDS;
 }
-
 export interface WearableActivitySummary {
   // Minutes at moderate-intensity or higher (Zone 2+).
   zone2PlusMinutes: number | null;
@@ -70,7 +66,6 @@ export interface WearableActivitySummary {
   // missing.
   sessionDurationMinutes: number | null;
 }
-
 export const EMPTY_ACTIVITY_SUMMARY: WearableActivitySummary = {
   zone2PlusMinutes: null,
   activeKcal: null,
@@ -163,14 +158,12 @@ function boolField(r: Record<string, unknown>, keys: string[]): boolean {
   for (const k of keys) if (r[k] === true) return true;
   return false;
 }
-
 export interface QualificationResult {
   qualifies: boolean;
   reason: string;
   thresholds: GhostModeThresholds;
   summary: WearableActivitySummary;
 }
-
 export function evaluateQualification(
   summary: WearableActivitySummary,
   pathway: PathwayKey | string | null | undefined,

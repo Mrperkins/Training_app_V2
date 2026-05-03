@@ -1,4 +1,11 @@
 /**
+ * shared/muscle-groups.ts
+ *
+ * Muscle Groups module. See AUDIT_REPORT.md for the pre-launch audit
+ * notes that cover this file.
+ */
+
+/**
  * Canonical list of muscle groups used by the exercise catalog.
  *
  * This is the single source of truth for:
@@ -25,7 +32,6 @@ export interface MuscleGroupMeta {
 }
 
 const IMAGE_BASE = "/muscle-groups";
-
 export const MUSCLE_GROUPS = {
   chest:      { displayName: "Chest",      imageUrl: `${IMAGE_BASE}/chest.webp` },
   back:       { displayName: "Back",       imageUrl: `${IMAGE_BASE}/back.webp` },
@@ -42,9 +48,7 @@ export const MUSCLE_GROUPS = {
   forearms:   { displayName: "Forearms",   imageUrl: `${IMAGE_BASE}/default.webp` },
   full_body:  { displayName: "Full Body",  imageUrl: `${IMAGE_BASE}/default.webp` },
 } as const satisfies Record<string, MuscleGroupMeta>;
-
 export type MuscleGroupKey = keyof typeof MUSCLE_GROUPS;
-
 export const MUSCLE_GROUP_KEYS = Object.keys(MUSCLE_GROUPS) as MuscleGroupKey[];
 
 const DEFAULT_IMAGE_URL = MUSCLE_GROUPS.full_body.imageUrl;

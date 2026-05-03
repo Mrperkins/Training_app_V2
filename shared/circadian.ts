@@ -15,7 +15,6 @@ export type ShiftType =
   | "24h_oncall"
   | "48h_oncall"
   | "irregular";
-
 export const SHIFT_TYPE_LABELS: Record<ShiftType, string> = {
   rotating_nights: "Rotating nights",
   fixed_nights: "Fixed nights",
@@ -30,12 +29,10 @@ function shiftLabel(t: string | null | undefined): string {
   if (!t) return "shift";
   return (SHIFT_TYPE_LABELS as Record<string, string>)[t] ?? t.replace(/_/g, " ");
 }
-
 export interface DefaultShiftSchedule {
   type: ShiftType;
   pattern?: string; // freeform e.g. "4 on / 4 off"
 }
-
 export interface CircadianInputs {
   // Profile state. Persisted columns are wide string types (drizzle text() /
   // jsonb) so we accept the loose shape and narrow internally — callers don't
@@ -53,9 +50,7 @@ export interface CircadianInputs {
   sleepHours?: number | null;
   now?: Date;
 }
-
 export type CircadianSeverity = "none" | "mild" | "severe";
-
 export interface CircadianDisruption {
   disrupted: boolean;
   severity: CircadianSeverity;
@@ -78,7 +73,6 @@ function asDate(v: Date | string | null | undefined): Date | null {
   const d = v instanceof Date ? v : new Date(v);
   return Number.isFinite(d.getTime()) ? d : null;
 }
-
 export function detectCircadianDisruption(input: CircadianInputs): CircadianDisruption {
   const now = input.now ?? new Date();
   const reasons: string[] = [];
@@ -190,7 +184,6 @@ export const HEAVY_AXIAL_KEYWORDS = [
   "clean", "snatch", "thruster",
   "good morning",
 ];
-
 export function isHeavyAxialExercise(name: string | null | undefined): boolean {
   if (!name) return false;
   const lower = name.toLowerCase();
@@ -217,7 +210,6 @@ export interface CircadianSwap {
   applied: boolean;
   reason: string;
 }
-
 export interface ShiftMealSlot {
   key: "pre" | "mid1" | "mid2" | "post";
   label: string;
@@ -228,14 +220,12 @@ export interface ShiftMealSlot {
   fatG: number;
   cue: string;
 }
-
 export interface ShiftMealPlan {
   shiftStartIso: string;
   shiftEndIso: string;
   slots: ShiftMealSlot[];
   totals: { kcal: number; proteinG: number; carbsG: number; fatG: number };
 }
-
 export function computeShiftMealPlan(opts: {
   shiftStart: Date | string;
   shiftEnd: Date | string;

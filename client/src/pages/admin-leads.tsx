@@ -1,3 +1,11 @@
+/**
+ * client/src/pages/admin-leads.tsx
+ *
+ * Page: Admin Leads. Top-level route component rendered by the wouter
+ * registry in client/src/App.tsx. See AUDIT_REPORT.md for the
+ * pre-launch audit notes covering every page in this directory.
+ */
+
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Download, Mail } from "lucide-react";

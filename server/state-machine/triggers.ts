@@ -40,21 +40,17 @@ export interface TriggerContext {
   // pin time without monkeypatching `new Date()`.
   now: Date;
 }
-
 export type TriggerEvalFn = (
   ctx: TriggerContext,
 ) => Promise<TriggerEvaluation> | TriggerEvaluation;
 
 const registry = new Map<TriggerKey, TriggerEvalFn>();
-
 export function registerTrigger(key: TriggerKey, fn: TriggerEvalFn): void {
   registry.set(key, fn);
 }
-
 export function getTrigger(key: TriggerKey): TriggerEvalFn | undefined {
   return registry.get(key);
 }
-
 export function listRegisteredTriggers(): TriggerKey[] {
   return Array.from(registry.keys());
 }
@@ -499,7 +495,7 @@ const vbtVelocityLoss: TriggerEvalFn = async (ctx) => {
     if (!bySet.has(k)) bySet.set(k, []);
     bySet.get(k)!.push(r);
   }
-  for (const [, setRows] of bySet) {
+  for (const setRows of Array.from(bySet.values())) {
     if (setRows.length < 3) continue;
     const repAsc = [...setRows].sort((a, b) => (a.repNumber ?? 0) - (b.repNumber ?? 0));
     const baseline = repAsc[0].velocityMps;
@@ -519,7 +515,6 @@ const vbtVelocityLoss: TriggerEvalFn = async (ctx) => {
   }
   return { fired: false, severity: "info", reason: "Velocity within tolerance" };
 };
-
 export function registerBuiltInTriggers(): void {
   registerTrigger("pain24h", pain24h);
   registerTrigger("lowEa", lowEa);

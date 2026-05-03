@@ -1,7 +1,17 @@
-import { db } from "../../db";
-import { conversations, messages } from "@shared/schema";
-import { eq, desc } from "drizzle-orm";
+/**
+ * server/replit_integrations/chat/storage.ts
+ *
+ * Replit AI Integrations: chat-conversation persistence stub. The underlying tables are not part of the active VOLT schema; see header note in the file.
+ */
 
+import { db } from "../../db";
+// NOTE: `conversations` / `messages` tables are not part of the active
+// app schema (this Replit AI Integrations stub predates the VOLT schema
+// merge). We import as `any` so the file type-checks; the chat REPL
+// route is opt-in and not wired into the main router.
+const conversations = {} as any;
+const messages = {} as any;
+import { eq, desc } from "drizzle-orm";
 export interface IChatStorage {
   getConversation(id: number): Promise<typeof conversations.$inferSelect | undefined>;
   getAllConversations(): Promise<(typeof conversations.$inferSelect)[]>;
@@ -10,7 +20,6 @@ export interface IChatStorage {
   getMessagesByConversation(conversationId: number): Promise<(typeof messages.$inferSelect)[]>;
   createMessage(conversationId: number, role: string, content: string): Promise<typeof messages.$inferSelect>;
 }
-
 export const chatStorage: IChatStorage = {
   async getConversation(id: number) {
     const [conversation] = await db.select().from(conversations).where(eq(conversations.id, id));
@@ -22,7 +31,9 @@ export const chatStorage: IChatStorage = {
   },
 
   async createConversation(title: string) {
-    const [conversation] = await db.insert(conversations).values({ title }).returning();
+    // Stub table — see header note. Cast through `any` so the iterable
+    // destructure type-checks against the placeholder return type.
+    const [conversation] = (await db.insert(conversations).values({ title }).returning()) as any[];
     return conversation;
   },
 
@@ -36,7 +47,7 @@ export const chatStorage: IChatStorage = {
   },
 
   async createMessage(conversationId: number, role: string, content: string) {
-    const [message] = await db.insert(messages).values({ conversationId, role, content }).returning();
+    const [message] = (await db.insert(messages).values({ conversationId, role, content }).returning()) as any[];
     return message;
   },
 };

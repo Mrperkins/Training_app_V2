@@ -1,3 +1,11 @@
+/**
+ * client/src/pages/pricing.tsx
+ *
+ * Page: Pricing. Top-level route component rendered by the wouter
+ * registry in client/src/App.tsx. See AUDIT_REPORT.md for the
+ * pre-launch audit notes covering every page in this directory.
+ */
+
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Dumbbell, Check, Zap, Video, Brain, Crown, ArrowLeft, Shield, Sparkles, Loader2 } from "lucide-react";

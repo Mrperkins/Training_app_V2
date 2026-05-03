@@ -12,7 +12,6 @@
 
 import type { GateEvaluation, GateKey } from "@shared/state-machine";
 import type { UserProfile } from "@shared/schema";
-
 export interface GateContext {
   userId: string;
   profile: UserProfile | null;
@@ -24,25 +23,20 @@ export interface GateContext {
    */
   targetSubProgramKey?: string;
 }
-
 export type GateEvalFn = (
   ctx: GateContext,
 ) => Promise<GateEvaluation> | GateEvaluation;
 
 const registry = new Map<GateKey, GateEvalFn>();
-
 export function registerGate(key: GateKey, fn: GateEvalFn): void {
   registry.set(key, fn);
 }
-
 export function getGate(key: GateKey): GateEvalFn | undefined {
   return registry.get(key);
 }
-
 export function listRegisteredGates(): GateKey[] {
   return Array.from(registry.keys());
 }
-
 export function _resetGateRegistryForTests(): void {
   registry.clear();
   registerBuiltInGates();
@@ -213,7 +207,6 @@ const tierAllowed: GateEvalFn = async (ctx) => {
     reason: `Tier ${tier} not in required {${required.join(",")}}`,
   };
 };
-
 export function registerBuiltInGates(): void {
   registerGate("parqCleared", parqCleared);
   registerGate("aclLsi90", aclLsi90);

@@ -17,7 +17,6 @@
 // server/state-machine/pathways/index.ts catches drift at boot.
 
 import type { PathwayKey } from "./pathways";
-
 export interface SubProgramMetadata {
   key: string;
   pathway: PathwayKey;
@@ -44,7 +43,6 @@ export interface SubProgramMetadata {
 }
 
 const m = (entry: SubProgramMetadata): [string, SubProgramMetadata] => [entry.key, entry];
-
 export const SUB_PROGRAM_METADATA: Record<string, SubProgramMetadata> = Object.fromEntries([
   // ── Fat Loss ────────────────────────────────────────────────────────
   m({
@@ -353,12 +351,10 @@ export const SUB_PROGRAM_METADATA: Record<string, SubProgramMetadata> = Object.f
     tags: [],
   }),
 ]);
-
 export function getSubProgramMetadata(key: string | null | undefined): SubProgramMetadata | null {
   if (!key) return null;
   return SUB_PROGRAM_METADATA[key] ?? null;
 }
-
 export function listSubProgramsForPathway(pathway: PathwayKey): SubProgramMetadata[] {
   return Object.values(SUB_PROGRAM_METADATA).filter((s) => s.pathway === pathway);
 }

@@ -101,7 +101,6 @@ export interface SubProgramDefinition {
   // most urgent transitions first (e.g. pain24h before mesocycleComplete).
   transitions?: TriggerKey[];
 }
-
 export interface PathwayGraph {
   pathway: string;
   // The sub-program the engine seeds an athlete onto when first joining

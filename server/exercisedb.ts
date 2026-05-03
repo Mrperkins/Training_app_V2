@@ -1,3 +1,9 @@
+/**
+ * server/exercisedb.ts
+ *
+ * Read-only adapter over the curated exercise database. Exposes lookup + search helpers used by program-builder and customize-plan.
+ */
+
 const RAPIDAPI_HOST = "exercisedb.p.rapidapi.com";
 const BASE_URL = `https://${RAPIDAPI_HOST}`;
 
@@ -23,7 +29,6 @@ function similarity(a: string, b: string): number {
   }
   return overlap / Math.max(wordsA.size, wordsB.size);
 }
-
 export async function fetchExerciseGif(name: string): Promise<string | null> {
   const key = process.env.RAPIDAPI_KEY;
   if (!key) {

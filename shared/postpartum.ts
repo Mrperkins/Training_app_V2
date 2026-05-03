@@ -15,7 +15,6 @@ export const LACTATION_KCAL_BANDS = {
 // rounding without dragging in date-fns.
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const AVG_DAYS_PER_MONTH = 30.4375;
-
 export function weeksPostpartum(startDate: string | null | undefined, today: Date = new Date()): number | null {
   if (!startDate) return null;
   const start = new Date(`${startDate}T00:00:00`);
@@ -24,7 +23,6 @@ export function weeksPostpartum(startDate: string | null | undefined, today: Dat
   if (days < 0) return null;
   return Math.floor(days / 7);
 }
-
 export function monthsPostpartum(startDate: string | null | undefined, today: Date = new Date()): number | null {
   if (!startDate) return null;
   const start = new Date(`${startDate}T00:00:00`);
@@ -34,7 +32,6 @@ export function monthsPostpartum(startDate: string | null | undefined, today: Da
   // Floor to whole months so a 5.9-month-PP mom still gets the +500 band.
   return Math.floor(days / AVG_DAYS_PER_MONTH);
 }
-
 export interface LactationAdjustment {
   kcalAdd: number;
   proteinPerKg: number;
@@ -97,14 +94,12 @@ export const DEEP_TRA_DRILLS = [
   "Glute bridge — feet flat, 3×10",
   "Bird dog — quadruped, 3×6/side",
 ] as const;
-
 export interface CoreBlockLockState {
   weeksPostpartum: number | null;
   locked: boolean;            // true during weeks 0-6
   allowedDrills: string[];
   explainer: string;
 }
-
 export function coreBlockLockState(weeksPp: number | null): CoreBlockLockState {
   if (weeksPp == null) {
     return {
@@ -158,7 +153,6 @@ const REGRESSION_RULES: RegressionRule[] = [
   { match: /bench press|push[-\s]?up/i, regressionName: "Incline Push-Up", rationale: "Elevate the hands to an incline push-up — reduces the load on the anterior chain and gives the TrA more time to brace." },
   { match: /\brow\b/i,        regressionName: "Chest-Supported DB Row",    rationale: "Chest-supported row removes the anti-extension demand on the trunk." },
 ];
-
 export function domingRegressionFor(exerciseName: string): { regressionName: string; rationale: string } | null {
   const name = exerciseName.trim();
   if (!name) return null;

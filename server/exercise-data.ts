@@ -1,3 +1,9 @@
+/**
+ * server/exercise-data.ts
+ *
+ * Static catalog of exercises with metadata (muscle groups, equipment, cues). Read by the seed script and at runtime for swap recommendations.
+ */
+
 export const EXERCISE_DESCRIPTIONS: Record<string, { description: string; instructions: string }> = {
   "Back Squat": {
     description: "A foundational compound lift targeting the quads, glutes, and core. The king of lower body exercises for building overall leg strength and mass.",

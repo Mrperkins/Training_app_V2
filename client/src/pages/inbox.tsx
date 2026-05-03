@@ -1,3 +1,11 @@
+/**
+ * client/src/pages/inbox.tsx
+ *
+ * Page: Inbox. Top-level route component rendered by the wouter
+ * registry in client/src/App.tsx. See AUDIT_REPORT.md for the
+ * pre-launch audit notes covering every page in this directory.
+ */
+
 import { useMemo, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -28,6 +36,7 @@ const CATEGORY_LABELS: Record<AiNotificationCategory, string> = {
   supplements: "Supplements",
   pr: "Records",
   risk: "Risk",
+  goal: "Goals",
 };
 
 const SEVERITY_COLOR: Record<AiNotificationSeverity, string> = {

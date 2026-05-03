@@ -99,7 +99,6 @@ export function rpeToLoad(oneRepMaxLb: number, rpe: number, reps: number): numbe
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type DoubleProgressionAction = "add_weight" | "add_reps" | "maintain";
-
 export interface DoubleProgressionResult {
   action: DoubleProgressionAction;
   proposedWeight: number;
@@ -167,7 +166,6 @@ export function doubleProgressionDecision(
 
 export type MesocycleGoal = "lose_fat" | "gain_muscle" | "strength" | "recomp" | "maintain" | "endurance";
 export type BlockType = "Accumulation" | "Intensification" | "Realization" | "Transition";
-
 export interface LPBlock {
   blockType: BlockType;
   targetSets: number;
@@ -252,7 +250,6 @@ export interface TDEEParams {
   // can show "calories driven by your measured RMR".
   measuredRmrKcal?: number | null;
 }
-
 export interface TDEEResult {
   bmr: number;
   tdee: number;
@@ -270,7 +267,6 @@ const ACTIVITY_MULTIPLIERS: Record<string, number> = {
 };
 
 const KCAL_PER_MIN_RESISTANCE = 6;
-
 export function calculateTDEE(params: TDEEParams): TDEEResult {
   const { weightKg, heightCm, age, sex, activityLevel, sessionDurationMin = 60, measuredRmrKcal } = params;
   const mifflin =
@@ -330,7 +326,6 @@ const PROTEIN_MULTIPLIERS: Record<string, number> = {
 };
 
 const FAT_FLOOR_G_PER_KG = 0.8;
-
 export function macroPartitioning(
   calories: number,
   weightKg: number,
@@ -407,7 +402,6 @@ export const FAT_LOSS_WEEKLY_TRAINING_MIX = {
   rationale:
     "Resistance training drives the muscle-retention signal that protects lean mass during a calorie deficit. Cap cardio at ~2 sessions/wk so total recovery debt stays manageable.",
 } as const;
-
 export interface FatLossTargetParams {
   weightLb: number;
   heightInches: number;
@@ -421,7 +415,6 @@ export interface FatLossTargetParams {
    *  true metabolic rate. */
   measuredRmrKcal?: number | null;
 }
-
 export interface FatLossTargetResult {
   bmr: number;
   tdee: number;
@@ -444,7 +437,6 @@ export interface FatLossTargetResult {
 
 const FAT_LOSS_CALORIE_FLOOR = 1200;
 const KCAL_PER_LB_FAT = 3500;
-
 export function computeFatLossTarget(params: FatLossTargetParams): FatLossTargetResult {
   const { weightLb, heightInches, age, sex, activityLevel, deficitKcal, measuredRmrKcal } = params;
   const weightKg = weightLb * 0.453592;
@@ -500,7 +492,6 @@ export function computeFatLossTarget(params: FatLossTargetParams): FatLossTarget
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type ACWRRiskZone = "green" | "yellow" | "red" | "undertrained";
-
 export interface ACWRResult {
   acwr: number;
   acuteLoad: number;
@@ -579,7 +570,6 @@ export function cumulativeFatigueIndex(
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type PainAction = "halt_session" | "warmup_first" | "monitor" | "no_pain";
-
 export interface PainDecision {
   action: PainAction;
   severity: "high" | "medium" | "low" | "none";
@@ -656,7 +646,6 @@ export interface SwapCandidate {
   requiredEquipment?: string[] | null;
   contraindicatedFor?: string[] | null;     // PathwayKey[] — null = unreviewed
 }
-
 export interface ScoredSwap {
   exerciseId: number;
   name: string;
@@ -766,7 +755,6 @@ const LOAD_EQUIV_FACTORS: Record<string, number> = {
   bodyweight: 0.65,
   other: 0.85,
 };
-
 export interface EquipmentSwapInput {
   target: SwapCandidate;
   candidates: SwapCandidate[];
@@ -1067,7 +1055,6 @@ export interface TempoInput {
   reps: number;
   actualDurationSec?: number;
 }
-
 export interface TUTResult {
   targetTUTSec: number;
   actualTUTSec: number | null;
@@ -1127,7 +1114,6 @@ export interface MilestoneEvent {
 }
 
 const STREAK_MILESTONES = [3, 7, 14, 21, 31, 50, 75, 100, 150, 200];
-
 export interface GoalMilestoneInput {
   currentStreakDays: number;
   totalCompletedSessions: number;
@@ -1242,12 +1228,10 @@ export interface DeloadWeekSnapshot {
   weekKey: string;
   avgReps: number;
 }
-
 export interface DeloadInput {
   weeklySnapshots: DeloadWeekSnapshot[];
   recentSoreness: number[];
 }
-
 export interface DeloadResult {
   shouldDeload: boolean;
   reason: string;
@@ -1308,13 +1292,11 @@ export function deloadTrigger(input: DeloadInput): DeloadResult {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type DUPIntent = "Hypertrophy" | "Strength" | "Power";
-
 export interface DUPInput {
   daysPerWeek: number;
   trainingAgeWeeks: number;
   weekdayIndex: number;
 }
-
 export interface DUPResult {
   intent: DUPIntent;
   repRange: string;
@@ -1359,14 +1341,12 @@ export function dupScheduler(input: DUPInput): DUPResult {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type VolumeLandmarkZone = "below_mev" | "mev" | "mav" | "approaching_mrv" | "mrv_exceeded";
-
 export interface VolumeLandmarkInput {
   muscleGroup: string;
   weeklySetCount: number;
   sorenessLevel: number;
   performanceStagnant: boolean;
 }
-
 export interface VolumeLandmarkResult {
   zone: VolumeLandmarkZone;
   mev: number;
@@ -1433,18 +1413,15 @@ export function volumeLandmarkTracker(input: VolumeLandmarkInput): VolumeLandmar
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type CalorieAdjustAction = "none" | "recalibrate" | "refeed" | "diet_break";
-
 export interface WeightEntry {
   date: string;
   weightLb: number;
 }
-
 export interface AdaptiveCalorieInput {
   weightEntries: WeightEntry[];
   currentCalories: number;
   weeksInDeficit: number;
 }
-
 export interface AdaptiveCalorieResult {
   action: CalorieAdjustAction;
   adjustedCalories: number;
@@ -1518,7 +1495,6 @@ export interface CarbCycleDay {
   carbsG: number;
   fatG: number;
 }
-
 export interface CarbCyclingInput {
   trainingDayPattern: boolean[];
   proteinG: number;
@@ -1581,9 +1557,7 @@ export interface RecompTargetInput {
   /** Task #276 — coach-entered FFM/LBM. Required when useLbmAnchor is true. */
   fatFreeMassLb?: number | null;
 }
-
 export type RecompProteinAnchor = "bodyweight" | "lbm";
-
 export interface RecompTargetResult {
   baseCalories: number;          // weekly-average target (TDEE − deficit)
   proteinG: number;              // grams/day (constant across the week)
@@ -1607,7 +1581,6 @@ const RECOMP_PROTEIN_BW_PER_LB = 1.5;
 const RECOMP_PROTEIN_LBM_PER_LB = 1.0;
 const RECOMP_PROTEIN_LBM_BW_CAP = 1.4;
 const RECOMP_FAT_FLOOR_PER_LB = 0.4;
-
 export function recompTargets(input: RecompTargetInput): RecompTargetResult {
   const { tdee, weightLb, trainingDayPattern } = input;
   const deficitPct = input.weeklyDeficitPct ?? 0.10;
@@ -1710,18 +1683,15 @@ export function recompTargets(input: RecompTargetInput): RecompTargetResult {
 // reliable signal; otherwise tier = "insufficient_data".
 
 export type EATier = "optimal" | "reduced" | "low_clinical" | "insufficient_data";
-
 export interface DailyEnergyInput {
   date: string;             // YYYY-MM-DD
   intakeKcal: number;       // sum of nutrition_logs.calories that day
   exerciseKcal: number;     // estimated exercise expenditure that day
 }
-
 export interface EnergyAvailabilityInput {
   days: DailyEnergyInput[]; // last 7 days (caller may pass fewer)
   fatFreeMassLb: number;    // coach-entered FFM in lb
 }
-
 export interface EnergyAvailabilityResult {
   ea: number | null;             // kcal / kg FFM / day, rounded to 1 dp
   tier: EATier;
@@ -1731,7 +1701,6 @@ export interface EnergyAvailabilityResult {
   avgExerciseKcal: number;
   recommendation: string;
 }
-
 export function energyAvailability(input: EnergyAvailabilityInput): EnergyAvailabilityResult {
   const ffmKg = input.fatFreeMassLb > 0 ? input.fatFreeMassLb * 0.453592 : 0;
 
@@ -1799,7 +1768,6 @@ export function energyAvailability(input: EnergyAvailabilityInput): EnergyAvaila
 // calorie) side.
 
 export type LactationStage = "exclusive" | "partial" | "weaning";
-
 export interface PostpartumNutritionInput {
   weightKg: number;
   heightCm: number;
@@ -1820,7 +1788,6 @@ export interface PostpartumNutritionInput {
   // recomp athlete who's already eating high protein doesn't get stepped down.
   baselineProteinG?: number | null;
 }
-
 export interface PostpartumNutritionResult {
   bmr: number;
   floorCalories: number;     // never recommend dieting below this
@@ -1843,7 +1810,6 @@ const LEGACY_STAGE_TO_MONTHS: Record<LactationStage, number | null> = {
   partial:   9,
   weaning:   null, // null + isBreastfeeding undefined-or-true triggers `none` band
 };
-
 export function postpartumNutrition(input: PostpartumNutritionInput): PostpartumNutritionResult {
   const { weightKg, heightCm, age, lactationStage, baselineProteinG } = input;
   // Mifflin-St Jeor for female (postpartum mode is female-specific).
@@ -1904,12 +1870,10 @@ export function postpartumNutrition(input: PostpartumNutritionInput): Postpartum
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type RecoveryPriority = "low" | "medium" | "high";
-
 export interface SleepDebtInput {
   sleepHoursLast7: number[];
   targetSleepHours?: number;
 }
-
 export interface SleepDebtResult {
   sleepDebtHours: number;
   intensityScaleFactor: number;
@@ -1961,7 +1925,6 @@ export interface MusclePatternSets {
   legs: number;
   core: number;
 }
-
 export interface MuscleBalanceResult {
   pushPullRatio: number;
   isBalanced: boolean;
@@ -2003,7 +1966,6 @@ export function muscleBalanceAnalyzer(input: MusclePatternSets): MuscleBalanceRe
 
   return { pushPullRatio: ratio, isBalanced, dominantPattern, correctionSuggestion };
 }
-
 export function inferPattern(muscleGroup: string): keyof MusclePatternSets {
   const mg = muscleGroup.toLowerCase();
   if (["chest", "shoulders", "triceps"].includes(mg)) return "push";
@@ -2023,7 +1985,6 @@ export interface LiftProgression {
   muscleGroup: string;
   weeklyGainPct: number;
 }
-
 export interface WeakPointResult {
   laggingLifts: Array<{ exerciseName: string; muscleGroup: string; weeklyGainPct: number; recommendation: string }>;
   avgGainPct: number;
@@ -2056,14 +2017,12 @@ export function weakPointIdentifier(liftProgressions: LiftProgression[]): WeakPo
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type InjuryRiskLevel = "low" | "moderate" | "high" | "critical";
-
 export interface InjuryRiskInput {
   acwr: number;
   sleepDebtHours: number;
   hrvZScore: number | null;
   consecutiveTrainingDays: number;
 }
-
 export interface InjuryRiskResult {
   score: number;
   riskLevel: InjuryRiskLevel;
@@ -2135,7 +2094,6 @@ export function injuryRiskStratifier(input: InjuryRiskInput): InjuryRiskResult {
 
 export type ApreProtocol = "apre-3" | "apre-6" | "apre-10";
 export type ApreAdjustmentBucket = "decrease_lg" | "decrease_sm" | "same" | "increase_sm" | "increase_lg";
-
 export interface ApreAdjustmentRow {
   /** Inclusive lower bound of reps that fall into this bucket. */
   minReps: number;
@@ -2184,7 +2142,6 @@ function pickApreRow(protocol: ApreProtocol, reps: number): ApreAdjustmentRow {
   }
   return chosen;
 }
-
 export interface ApreAdjustmentResult {
   protocol: ApreProtocol;
   anchorReps: number;
@@ -2260,7 +2217,6 @@ export interface VbtSample {
   weightLb: number;
   velocityMps: number;
 }
-
 export interface LoadVelocityProfileResult {
   slope: number;          // m/s per lb (negative)
   intercept: number;      // m/s at 0 lb
@@ -2344,9 +2300,7 @@ export function vbtLoadVelocityProfile(
     reasoning,
   };
 }
-
 export type VbtFatigueLevel = "ok" | "watch" | "stop";
-
 export interface VbtVelocityDropResult {
   currentMeanMps: number;
   baselineMeanMps: number;
@@ -2432,7 +2386,6 @@ export function vbtFreshE1Rm(
       : `LVP is ${ageDays ?? "unknown"}d old — outside the ${maxAgeDays}-day freshness window. Falling back to rep-extrapolated 1RM.`,
   };
 }
-
 export function vbtVelocityDropCheck(
   currentMps: number,
   baselineMps: number,

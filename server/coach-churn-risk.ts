@@ -1,3 +1,9 @@
+/**
+ * server/coach-churn-risk.ts
+ *
+ * Daily churn-risk scorer for a coach's client roster. Combines adherence, mood, and missed-session signals into a 0–1 risk score.
+ */
+
 import { storage } from "./storage";
 import { log } from "./index";
 import type {
@@ -29,11 +35,9 @@ const MIN_TENURE_DAYS = 28; // need ≥ 2 complete windows of history to score
 // Severity thresholds on the proportional drop (recent vs historical median).
 const SEVERE_DROP = -0.6;
 const MODERATE_DROP = -0.3;
-
 export type SignalKey = ChurnSignalKey;
 export type SignalSeverity = ChurnSignalSeverity;
 export type { ChurnSignal };
-
 export interface ChurnRiskResult {
   riskLevel: ChurnRiskLevel;
   score: number;

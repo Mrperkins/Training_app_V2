@@ -1,3 +1,9 @@
+/**
+ * server/program-document-extractor.ts
+ *
+ * Parses uploaded coach program documents (PDF / DOCX / images) and returns a structured set/rep/exercise outline for the import pipeline.
+ */
+
 import Anthropic from "@anthropic-ai/sdk";
 import mammoth from "mammoth";
 
@@ -15,7 +21,6 @@ async function pdfParse(buf: Buffer): Promise<{ text: string }> {
 }
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-
 export interface ExtractedExercise {
   name: string;
   muscleGroup: string;
@@ -26,13 +31,11 @@ export interface ExtractedExercise {
   restTime: string;
   notes: string;
 }
-
 export interface ExtractedWorkout {
   dayNumber: number;
   dayLabel: string;
   exercises: ExtractedExercise[];
 }
-
 export interface ExtractedProgram {
   name: string;
   description: string;
@@ -41,7 +44,6 @@ export interface ExtractedProgram {
   type: string;
   workouts: ExtractedWorkout[];
 }
-
 export async function extractTextFromBuffer(
   buf: Buffer,
   mimeType: string,
@@ -98,7 +100,6 @@ Rules:
 - If the document has multiple weeks with the same template, return the day templates once (we replicate weekly).
 - If a field is unknown, use a sensible default (sets: 3, reps: "8-10", rpe: null, restTime: "", notes: "", muscleGroup: "full_body", equipment: "Barbell").
 `;
-
 export async function extractProgramFromText(text: string): Promise<ExtractedProgram> {
   const trimmed = text.trim();
   if (!trimmed) throw new Error("Document was empty or could not be read.");

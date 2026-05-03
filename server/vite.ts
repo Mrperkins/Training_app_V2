@@ -1,3 +1,9 @@
+/**
+ * server/vite.ts
+ *
+ * Dev-mode Vite middleware integration. Boots Vite in middleware mode and proxies HMR/asset requests through Express. Do NOT modify without reading the fullstack-js skill.
+ */
+
 import { type Express } from "express";
 import { createServer as createViteServer, createLogger } from "vite";
 import { type Server } from "http";
@@ -7,7 +13,6 @@ import path from "path";
 import { nanoid } from "nanoid";
 
 const viteLogger = createLogger();
-
 export async function setupVite(server: Server, app: Express) {
   const serverOptions = {
     middlewareMode: true,

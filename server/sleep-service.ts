@@ -13,7 +13,6 @@ import { sleepLogs, biometrics, userSupplements, userProfiles } from "@shared/sc
 import type { SleepLog, SleepStages, SleepHygieneChecklist, SupplementTimingRule } from "@shared/schema";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-
 export const HYGIENE_ITEMS: { id: string; label: string; weight: number }[] = [
   { id: "cool_room",      label: "Room cool (≤ 19 °C / 66 °F)",   weight: 12 },
   { id: "dark_room",      label: "Room fully dark (no LEDs)",     weight: 12 },
@@ -26,7 +25,6 @@ export const HYGIENE_ITEMS: { id: string; label: string; weight: number }[] = [
 ];
 
 const TOTAL_HYGIENE_WEIGHT = HYGIENE_ITEMS.reduce((s, h) => s + h.weight, 0);
-
 export function computeHygieneScore(hygiene: SleepHygieneChecklist | null | undefined): number {
   if (!hygiene) return 0;
   let earned = 0;
@@ -230,7 +228,6 @@ function offsetTime(hhmm: string, offsetMin: number): string {
   const p = parseHHMM(hhmm) ?? { h: 22, m: 30 };
   return formatHHMM(p.h * 60 + p.m + offsetMin);
 }
-
 export async function buildTonightsPlan(userId: string): Promise<TonightsPlan> {
   const profile = await storage.getUserProfile(userId);
   // Anchor bedtime: use athlete's typical sleep window if we can derive one,
@@ -309,7 +306,6 @@ export interface SleepReadinessDelta {
   delta: number | null;
   message: string;
 }
-
 export async function getSleepReadinessDelta(userId: string): Promise<SleepReadinessDelta> {
   const trend = await getSleepTrend(userId, 30);
   const today = trend[trend.length - 1] ?? null;

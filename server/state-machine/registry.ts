@@ -15,7 +15,6 @@
 import type { PathwayGraph, SubProgramDefinition } from "@shared/state-machine";
 
 const graphs = new Map<string, PathwayGraph>();
-
 export const DEFAULT_PATHWAY_KEY = "_default";
 export const DEFAULT_SUB_PROGRAM_KEY = "base";
 
@@ -55,7 +54,6 @@ const defaultGraph: PathwayGraph = {
 };
 
 graphs.set(DEFAULT_PATHWAY_KEY, defaultGraph);
-
 export function registerPathwayGraph(graph: PathwayGraph): void {
   graphs.set(graph.pathway, graph);
 }
@@ -67,7 +65,6 @@ export function getPathwayGraph(pathway: string | null | undefined): PathwayGrap
   if (!pathway) return graphs.get(DEFAULT_PATHWAY_KEY)!;
   return graphs.get(pathway) ?? graphs.get(DEFAULT_PATHWAY_KEY)!;
 }
-
 export function findSubProgram(
   pathway: string | null | undefined,
   key: string | null | undefined,
@@ -92,11 +89,9 @@ export function findPredecessor(
   if (idx <= 0) return currentKey;
   return graph.subPrograms[idx - 1].key;
 }
-
 export function listRegisteredPathways(): string[] {
   return Array.from(graphs.keys());
 }
-
 export function _resetGraphRegistryForTests(): void {
   graphs.clear();
   graphs.set(DEFAULT_PATHWAY_KEY, defaultGraph);

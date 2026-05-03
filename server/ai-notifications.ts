@@ -1,4 +1,11 @@
 /**
+ * server/ai-notifications.ts
+ *
+ * Ai Notifications module. See AUDIT_REPORT.md for the pre-launch audit
+ * notes that cover this file.
+ */
+
+/**
  * Task #396 — AI Notifications Inbox generation pipeline
  * ─────────────────────────────────────────────────────
  * Fans out to existing engines (readiness, progression, nutrition,
@@ -206,15 +213,18 @@ async function generatePr(userId: string): Promise<InsightCandidate | null> {
     if (!best || !bestExId) return null;
     const ex = await storage.getExercise(bestExId);
     if (!ex) return null;
+    // Capture into local for TS narrowing — control-flow analysis loses
+    // the non-null guarantee through the Map.forEach callback boundary.
+    const b: { weight: number; reps: number } = best;
     return {
       category: "pr",
       severity: "low",
       headline: `Strong session on ${ex.name}`,
-      body: `You hit ${best.weight} lb × ${best.reps} reps. PR opportunity next time you train this lift.`,
+      body: `You hit ${b.weight} lb × ${b.reps} reps. PR opportunity next time you train this lift.`,
       sourceSignal: "Last completed workout top set",
-      signalHash: `pr-opportunity:${bestExId}:${best.weight}x${best.reps}`,
+      signalHash: `pr-opportunity:${bestExId}:${b.weight}x${b.reps}`,
       deepLink: "/records",
-      payload: { exerciseId: bestExId, weight: best.weight, reps: best.reps, workoutLogId: last.id },
+      payload: { exerciseId: bestExId, weight: b.weight, reps: b.reps, workoutLogId: last.id },
     };
   } catch {
     return null;

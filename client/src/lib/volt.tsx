@@ -84,9 +84,9 @@ export const Ic = ({
 
 // ── Primitives ────────────────────────────────────────────────────────
 export const Label = ({
-  children, color = C.t4, style,
-}: { children: ReactNode; color?: string; style?: CSSProperties }) => (
-  <div style={{
+  children, color = C.t4, style, className,
+}: { children: ReactNode; color?: string; style?: CSSProperties; className?: string }) => (
+  <div className={className} style={{
     color, fontSize: 9, fontWeight: 600, letterSpacing: 2.5,
     textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
     lineHeight: 1, ...style,

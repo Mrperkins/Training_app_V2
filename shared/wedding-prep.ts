@@ -31,7 +31,6 @@ export type WeddingBlock =
   | "Intensification"
   | "Realization"
   | "Transition";
-
 export interface WeddingPrepBlockResult {
   /** Block label surfaced to the athlete UI. */
   block: WeddingBlock;
@@ -56,7 +55,6 @@ export interface WeddingPrepBlockResult {
   /** Athlete-facing one-liner: what changes when the next block flips. */
   nextWeekChange: string;
 }
-
 export interface WeddingPrepInputs {
   /** Event date in YYYY-MM-DD (treated as a calendar day, not a wall-clock). */
   eventDateISO: string;
@@ -100,7 +98,6 @@ export function parseEventDate(iso: string | null | undefined): Date | null {
   ) return null;
   return dt;
 }
-
 export function computeWeddingPrepBlock(
   inputs: WeddingPrepInputs,
 ): WeddingPrepBlockResult | null {

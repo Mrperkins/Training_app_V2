@@ -55,15 +55,12 @@ const LOCATION_LABELS: Record<PainBodyLocation, string> = {
   knee_left: "left knee", knee_right: "right knee",
   ankle_foot_left: "left ankle/foot", ankle_foot_right: "right ankle/foot",
 };
-
 export function muscleGroupsForLocation(loc: PainBodyLocation): string[] {
   return LOCATION_TO_MUSCLE_GROUPS[loc] ?? [];
 }
-
 export function labelForLocation(loc: PainBodyLocation): string {
   return LOCATION_LABELS[loc] ?? loc;
 }
-
 export type TriageInput = Pick<
   InsertPainReport,
   "location" | "severity" | "painType" | "aggravators" | "onset"
@@ -90,7 +87,6 @@ function detectRedFlags(input: TriageInput): string[] {
     flags.push("Bowel/bladder or saddle-area symptoms — seek immediate care (cauda equina screen).");
   return flags;
 }
-
 export function triagePainReport(input: TriageInput): PainModificationPlan {
   const redFlags = detectRedFlags(input);
   const muscleGroups = muscleGroupsForLocation(input.location);
@@ -181,7 +177,6 @@ export function shouldHandoffToRehab(plan: PainModificationPlan): boolean {
 // rest continue. Reasons are tagged "pain_<outcome>_report_<id>" so
 // the user can revert via the existing exercise-swap reset flow.
 import { storage } from "./storage";
-
 export async function applyPainModificationsToActiveSession(args: {
   userId: string;
   painReportId: number;

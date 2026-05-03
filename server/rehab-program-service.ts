@@ -1,3 +1,9 @@
+/**
+ * server/rehab-program-service.ts
+ *
+ * Generates and adjusts rehab programs based on pain reports + DRA flags + clearance status.
+ */
+
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import type { ExtractedProgram } from "./program-document-extractor";
@@ -28,7 +34,6 @@ export const REGIONS = [
   "other",
 ] as const;
 export type RehabRegion = typeof REGIONS[number];
-
 export const REHAB_INTAKE_SCHEMA = z.object({
   primaryRegion: z.enum(REGIONS),
   painRegions: z.array(z.object({
@@ -80,9 +85,7 @@ export const REHAB_INTAKE_SCHEMA = z.object({
   underCareOfClinician: z.boolean(),
   clinicianNote: z.string().max(500).default(""),
 });
-
 export type RehabIntake = z.infer<typeof REHAB_INTAKE_SCHEMA>;
-
 export interface RehabIntakeReview {
   intake: RehabIntake;
   /** 0-100 pseudo-disability index (Modified ODI scaled). */
@@ -120,7 +123,6 @@ const RED_FLAG_LABELS: Record<keyof RehabIntake["redFlags"], string> = {
   recentTrauma: "Recent significant trauma or fall",
   feverWithBackPain: "Fever or chills with back pain",
 };
-
 export function reviewIntake(intake: RehabIntake): RehabIntakeReview {
   const odiSum = intake.odi.painIntensity + intake.odi.personalCare + intake.odi.lifting + intake.odi.walking + intake.odi.sleeping;
   const odiScore = Math.round((odiSum / 25) * 100);
@@ -197,7 +199,6 @@ type Program = {
 };
 
 The total program is 4 weeks. Provide ONE day-template per training day (the system replicates weekly with progressive intent described in the day notes).`;
-
 export async function generateRehabProgram(
   review: RehabIntakeReview,
 ): Promise<ExtractedProgram> {
@@ -287,7 +288,6 @@ const PAIN_LOCATION_TO_REHAB_REGION: Record<string, RehabRegion> = {
   ankle_foot_left:    "ankle_left",
   ankle_foot_right:   "ankle_right",
 };
-
 export type PainHandoffPayload = {
   userId: string;
   painReportId: number;
@@ -297,7 +297,6 @@ export type PainHandoffPayload = {
   redFlags: string[];
   reasoning: string[];
 };
-
 export async function notifyRehabHandoffFromPain(payload: PainHandoffPayload): Promise<{
   region: RehabRegion;
   provisionalTier: RehabIntakeReview["tier"];

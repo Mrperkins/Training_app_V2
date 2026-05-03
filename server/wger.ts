@@ -23,36 +23,30 @@ export type WgerTranslation = {
   description: string; // HTML
   language: number;
 };
-
 export type WgerImage = {
   id: number;
   image: string;        // absolute URL
   is_main: boolean;
 };
-
 export type WgerVideo = {
   id: number;
   video: string;        // absolute URL
   is_main: boolean;
 };
-
 export type WgerMuscle = {
   id: number;
   name: string;
   name_en?: string;
   is_front?: boolean;
 };
-
 export type WgerEquipment = {
   id: number;
   name: string;
 };
-
 export type WgerCategory = {
   id: number;
   name: string;
 };
-
 export type ExerciseInfo = {
   id: number;
   uuid: string;
@@ -180,7 +174,6 @@ function stripHtml(html: string): string {
     .replace(/\s+/g, " ")
     .trim();
 }
-
 export function pickEnglish(info: ExerciseInfo): ExerciseInfoEn | null {
   // English-only by design — return null when wger has no English
   // translation so non-English text never leaks into the local catalog.
@@ -212,12 +205,10 @@ export async function getExerciseInfo(wgerId: number): Promise<ExerciseInfoEn | 
   if (!info) return null;
   return pickEnglish(info);
 }
-
 export type SearchHints = {
   equipment?: string;       // free-text from our `exercises.equipment` column
   muscleGroup?: string;     // free-text from our `exercises.muscle_group` column
 };
-
 export type Match = {
   candidate: ExerciseInfoEn;
   score: number;            // 0..1 composite
@@ -257,7 +248,7 @@ function nameSimilarity(a: string, b: string): number {
   const tb = tokens(b);
   if (ta.size === 0 || tb.size === 0) return 0;
   let overlap = 0;
-  for (const w of ta) if (tb.has(w)) overlap++;
+  for (const w of Array.from(ta)) if (tb.has(w)) overlap++;
   // Jaccard with a small bonus when one fully contains the other.
   const jaccard = overlap / (ta.size + tb.size - overlap);
   const containment =
@@ -300,7 +291,6 @@ function muscleMatches(group: string | undefined, candidate: ExerciseInfoEn): bo
   const all = [...candidate.primaryMuscles, ...candidate.secondaryMuscles, candidate.category ?? ""].map((s) => s.toLowerCase());
   return aliases.some((a) => all.some((m) => m.includes(a)));
 }
-
 export async function searchExerciseInfo(
   name: string,
   hints: SearchHints = {},
@@ -330,7 +320,6 @@ export async function searchExerciseInfo(
 // composite ≥ 0.40 once equipment/muscle bonuses are folded in. Override
 // per-call if a script needs a stricter / looser cutoff.
 export const DEFAULT_MATCH_THRESHOLD = 0.5;
-
 export function bestMatch(
   matches: Match[],
   threshold = DEFAULT_MATCH_THRESHOLD,
@@ -339,12 +328,10 @@ export function bestMatch(
   if (!top || top.score < threshold) return null;
   return top;
 }
-
 export async function listAllExerciseInfo(): Promise<ExerciseInfoEn[]> {
   const catalog = await loadCatalog();
   return catalog.map(pickEnglish).filter((x): x is ExerciseInfoEn => x !== null);
 }
-
 export function clearCatalogCache(): void {
   catalogCache = null;
 }

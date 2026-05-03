@@ -1,10 +1,15 @@
+/**
+ * shared/schema.ts
+ *
+ * Drizzle schema — single source of truth for all database tables, enums, and inferred insert/select types. Every server + shared module imports from here.
+ */
+
 import { sql, relations } from "drizzle-orm";
 import { pgTable, text, varchar, integer, real, serial, jsonb, boolean, timestamp, unique, uniqueIndex, index } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
 export * from "./models/auth";
-
 export const exercises = pgTable("exercises", {
   id: serial("id").primaryKey(),
   name: text("name").notNull(),
@@ -50,7 +55,6 @@ export const exercises = pgTable("exercises", {
     .on(t.wgerExerciseId)
     .where(sql`${t.wgerExerciseId} IS NOT NULL`),
 ]);
-
 export const programs = pgTable("programs", {
   id: serial("id").primaryKey(),
   name: text("name").notNull(),
@@ -65,7 +69,6 @@ export const programs = pgTable("programs", {
   // the catalog is meaningfully tagged out of the box.
   pathway: text("pathway"),
 });
-
 export const programWorkouts = pgTable("program_workouts", {
   id: serial("id").primaryKey(),
   programId: integer("program_id").notNull().references(() => programs.id),
@@ -73,7 +76,6 @@ export const programWorkouts = pgTable("program_workouts", {
   dayNumber: integer("day_number").notNull(),
   dayLabel: text("day_label").notNull(),
 });
-
 export const programExercises = pgTable("program_exercises", {
   id: serial("id").primaryKey(),
   programWorkoutId: integer("program_workout_id").notNull().references(() => programWorkouts.id),
@@ -109,7 +111,6 @@ export const programExercises = pgTable("program_exercises", {
   // velocity_samples table.
   vbtTargetVelocityMps: real("vbt_target_velocity_mps"),
 });
-
 export const userPrograms = pgTable("user_programs", {
   id: serial("id").primaryKey(),
   userId: text("user_id"),
@@ -135,7 +136,6 @@ export const userPrograms = pgTable("user_programs", {
   coachOverrideSubProgramKey: text("coach_override_sub_program_key"),
   coachBlockedTransitions: boolean("coach_blocked_transitions").notNull().default(false),
 });
-
 export const workoutLogs = pgTable("workout_logs", {
   id: serial("id").primaryKey(),
   userId: text("user_id"),
@@ -173,7 +173,6 @@ export const workoutLogs = pgTable("workout_logs", {
   isFinished: boolean("is_finished").default(false),
   currentExerciseIndex: integer("current_exercise_index").default(0),
 });
-
 export const setLogs = pgTable("set_logs", {
   id: serial("id").primaryKey(),
   workoutLogId: integer("workout_log_id").notNull().references(() => workoutLogs.id),
@@ -185,7 +184,6 @@ export const setLogs = pgTable("set_logs", {
   rpe: real("rpe"),
   completed: boolean("completed").notNull().default(false),
 });
-
 export const bodyComposition = pgTable("body_composition", {
   id: serial("id").primaryKey(),
   userId: text("user_id"),
@@ -220,7 +218,6 @@ export const bodyComposition = pgTable("body_composition", {
   bmdZScore: real("bmd_z_score"),
   source: text("source"),
 });
-
 export const dailyCheckIns = pgTable("daily_check_ins", {
   id: serial("id").primaryKey(),
   userId: text("user_id"),
@@ -243,7 +240,6 @@ export const dailyCheckIns = pgTable("daily_check_ins", {
   crossedTimezones: boolean("crossed_timezones"),
   circadianSeverity: text("circadian_severity"), // none | mild | severe
 });
-
 export const cardioProfiles = pgTable("cardio_profiles", {
   id: serial("id").primaryKey(),
   userId: text("user_id"),
@@ -258,7 +254,6 @@ export const cardioProfiles = pgTable("cardio_profiles", {
   sex: text("sex"),
   weightLb: real("weight_lb"),
 });
-
 export const vo2TestResults = pgTable("vo2_test_results", {
   id: serial("id").primaryKey(),
   userId: text("user_id"),
@@ -279,7 +274,6 @@ export const vo2TestResults = pgTable("vo2_test_results", {
   vt2PaceSecPerMile: integer("vt2_pace_sec_per_mile"),
   vt2Watts: integer("vt2_watts"),
 });
-
 export const cardioPlans = pgTable("cardio_plans", {
   id: serial("id").primaryKey(),
   userId: text("user_id"),
@@ -289,7 +283,6 @@ export const cardioPlans = pgTable("cardio_plans", {
   createdAt: timestamp("created_at").defaultNow(),
   isActive: boolean("is_active").notNull().default(true),
 });
-
 export const insertExerciseSchema = createInsertSchema(exercises).omit({ id: true });
 export const insertProgramSchema = createInsertSchema(programs).omit({ id: true });
 export const insertProgramWorkoutSchema = createInsertSchema(programWorkouts).omit({ id: true });
@@ -320,13 +313,11 @@ export const subProgramTransitions = pgTable("sub_program_transitions", {
   blockedReason: text("blocked_reason"),
   evaluatedAt: timestamp("evaluated_at").defaultNow(),
 });
-
 export const insertSubProgramTransitionSchema = createInsertSchema(subProgramTransitions)
   .omit({ id: true, evaluatedAt: true });
 export const insertSetLogSchema = createInsertSchema(setLogs).omit({ id: true });
 export const insertBodyCompositionSchema = createInsertSchema(bodyComposition).omit({ id: true, recordedAt: true });
 export const insertDailyCheckInSchema = createInsertSchema(dailyCheckIns).omit({ id: true, recordedAt: true });
-
 export type Exercise = typeof exercises.$inferSelect;
 export type InsertExercise = z.infer<typeof insertExerciseSchema>;
 export type Program = typeof programs.$inferSelect;
@@ -354,7 +345,6 @@ export interface EquipmentEnvironment {
   name: string;          // user label, e.g. "Home gym", "Hotel"
   equipment: string[];   // canonical equipment tokens (lowercase)
 }
-
 export const userProfiles = pgTable("user_profiles", {
   id: serial("id").primaryKey(),
   userId: text("user_id"),
@@ -640,7 +630,6 @@ export const userProfiles = pgTable("user_profiles", {
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
-
 export const insertUserProfileSchema = createInsertSchema(userProfiles)
   .omit({ id: true, createdAt: true, updatedAt: true })
   .extend({
@@ -658,7 +647,6 @@ export const NOTIFICATION_PREF_KEYS = [
   "notifSupplements", "notifPrs", "notifCoachMessages",
 ] as const;
 export type NotificationPrefKey = typeof NOTIFICATION_PREF_KEYS[number];
-
 export const userPreferencesSchema = z.object({
   unitWeight: z.enum(["lb", "kg"]),
   unitDistance: z.enum(["mi", "km"]),
@@ -678,7 +666,6 @@ export const userPreferencesSchema = z.object({
 export type UserPreferences = z.infer<typeof userPreferencesSchema>;
 export const updateUserPreferencesSchema = userPreferencesSchema.partial();
 export type UpdateUserPreferences = z.infer<typeof updateUserPreferencesSchema>;
-
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   unitWeight: "lb",
   unitDistance: "mi",
@@ -715,10 +702,8 @@ export const MENSTRUAL_SYMPTOMS = [
   "breast_tenderness", "back_pain", "acne", "low_motivation",
 ] as const;
 export type MenstrualSymptom = typeof MENSTRUAL_SYMPTOMS[number];
-
 export const MENSTRUAL_FLOW_LEVELS = ["none", "spotting", "light", "medium", "heavy"] as const;
 export type MenstrualFlowLevel = typeof MENSTRUAL_FLOW_LEVELS[number];
-
 export const menstrualCycleLogs = pgTable("menstrual_cycle_logs", {
   id: serial("id").primaryKey(),
   userId: text("user_id").notNull(),
@@ -739,13 +724,11 @@ export const menstrualCycleLogs = pgTable("menstrual_cycle_logs", {
 }, (t) => [
   unique("menstrual_cycle_log_user_date_unique").on(t.userId, t.logDate),
 ]);
-
 export const insertMenstrualCycleLogSchema = createInsertSchema(menstrualCycleLogs).omit({
   id: true, createdAt: true, updatedAt: true,
 });
 export type MenstrualCycleLog = typeof menstrualCycleLogs.$inferSelect;
 export type InsertMenstrualCycleLog = z.infer<typeof insertMenstrualCycleLogSchema>;
-
 export const creatineLogs = pgTable("creatine_logs", {
   id: serial("id").primaryKey(),
   userId: text("user_id"),
@@ -754,7 +737,6 @@ export const creatineLogs = pgTable("creatine_logs", {
   notes: text("notes"),
   createdAt: timestamp("created_at").defaultNow(),
 });
-
 export const insertCreatineLogSchema = createInsertSchema(creatineLogs).omit({ id: true, createdAt: true });
 export type CreatineLog = typeof creatineLogs.$inferSelect;
 export type InsertCreatineLog = z.infer<typeof insertCreatineLogSchema>;
@@ -773,7 +755,6 @@ export const creatineProtocols = pgTable("creatine_protocols", {
   maintenanceDoseG: real("maintenance_dose_g").notNull().default(5),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
-
 export const insertCreatineProtocolSchema = createInsertSchema(creatineProtocols)
   .omit({ updatedAt: true })
   .extend({
@@ -799,7 +780,6 @@ export const insertCreatineProtocolSchema = createInsertSchema(creatineProtocols
   });
 export type CreatineProtocol = typeof creatineProtocols.$inferSelect;
 export type InsertCreatineProtocol = z.infer<typeof insertCreatineProtocolSchema>;
-
 export const videoCoachUsage = pgTable("video_coach_usage", {
   id: serial("id").primaryKey(),
   userId: text("user_id").notNull(),
@@ -809,7 +789,6 @@ export const videoCoachUsage = pgTable("video_coach_usage", {
 }, (t) => ({
   userDateUnique: unique("video_coach_usage_user_date_unique").on(t.userId, t.usageDate),
 }));
-
 export type VideoCoachUsage = typeof videoCoachUsage.$inferSelect;
 
 // Daily AI form-check caps per athlete tier. Aligned with the new pricing
@@ -830,7 +809,6 @@ export const VIDEO_COACH_OVERAGE_CENTS = 30;
 // cost on the coach AI usage dashboard so coaches can spot abuse before the
 // month-end bill lands. Adjust as model pricing shifts.
 export const VIDEO_COACH_COST_PER_CHECK_CENTS = 4;
-
 export const progressPhotos = pgTable("progress_photos", {
   id: serial("id").primaryKey(),
   userId: text("user_id"),
@@ -842,7 +820,6 @@ export const progressPhotos = pgTable("progress_photos", {
   aiAnalysis: text("ai_analysis"),
   aiRegionHighlights: jsonb("ai_region_highlights"),
 });
-
 export const recompSnapshots = pgTable("recomp_snapshots", {
   id: serial("id").primaryKey(),
   userId: text("user_id"),
@@ -852,15 +829,12 @@ export const recompSnapshots = pgTable("recomp_snapshots", {
   waterPercent: real("water_percent"),
   recordedAt: timestamp("recorded_at").defaultNow(),
 });
-
 export const insertProgressPhotoSchema = createInsertSchema(progressPhotos).omit({ id: true, recordedAt: true });
 export const insertRecompSnapshotSchema = createInsertSchema(recompSnapshots).omit({ id: true, recordedAt: true });
-
 export type ProgressPhoto = typeof progressPhotos.$inferSelect;
 export type InsertProgressPhoto = z.infer<typeof insertProgressPhotoSchema>;
 export type RecompSnapshot = typeof recompSnapshots.$inferSelect;
 export type InsertRecompSnapshot = z.infer<typeof insertRecompSnapshotSchema>;
-
 export const nutritionLogs = pgTable("nutrition_logs", {
   id: serial("id").primaryKey(),
   userId: text("user_id"),
@@ -875,7 +849,6 @@ export const nutritionLogs = pgTable("nutrition_logs", {
   source: text("source").notNull().default("manual"),
   createdAt: timestamp("created_at").defaultNow(),
 });
-
 export const insertNutritionLogSchema = createInsertSchema(nutritionLogs).omit({ id: true, createdAt: true });
 export type NutritionLog = typeof nutritionLogs.$inferSelect;
 export type InsertNutritionLog = z.infer<typeof insertNutritionLogSchema>;
@@ -932,11 +905,9 @@ export const dietitianMessages = pgTable("dietitian_messages", {
   proposedShop: jsonb("proposed_shop"),
   createdAt: timestamp("created_at").defaultNow(),
 });
-
 export const insertMealPlanSchema = createInsertSchema(mealPlans).omit({ id: true, updatedAt: true });
 export const insertShoppingListSchema = createInsertSchema(shoppingLists).omit({ id: true, updatedAt: true });
 export const insertDietitianMessageSchema = createInsertSchema(dietitianMessages).omit({ id: true, createdAt: true });
-
 export type MealPlan = typeof mealPlans.$inferSelect;
 export type InsertMealPlan = z.infer<typeof insertMealPlanSchema>;
 export type ShoppingList = typeof shoppingLists.$inferSelect;
@@ -954,7 +925,6 @@ export type PlanDay = {
 };
 export type ShopItem = { name: string; qty?: string };
 export type ShopCategories = Record<string, ShopItem[]>;
-
 export const exerciseSwaps = pgTable("exercise_swaps", {
   id: serial("id").primaryKey(),
   userId: text("user_id").notNull(),
@@ -977,7 +947,6 @@ export const exerciseSwaps = pgTable("exercise_swaps", {
   } | null>(),
   createdAt: timestamp("created_at").defaultNow(),
 });
-
 export const insertExerciseSwapSchema = createInsertSchema(exerciseSwaps).omit({ id: true, createdAt: true });
 export type ExerciseSwap = typeof exerciseSwaps.$inferSelect;
 export type InsertExerciseSwap = z.infer<typeof insertExerciseSwapSchema>;
@@ -1003,7 +972,6 @@ export const trainingRescheduleOverrides = pgTable("training_reschedule_override
   uniqDate: uniqueIndex("training_reschedule_overrides_user_program_date_uniq")
     .on(t.userProgramId, t.dateKey),
 }));
-
 export const insertTrainingRescheduleOverrideSchema = createInsertSchema(trainingRescheduleOverrides)
   .omit({ id: true, createdAt: true });
 export type TrainingRescheduleOverride = typeof trainingRescheduleOverrides.$inferSelect;
@@ -1031,23 +999,19 @@ export const dayResolutions = pgTable("day_resolutions", {
 }, (t) => ({
   uniqUserDate: uniqueIndex("day_resolutions_user_date_uniq").on(t.userId, t.resolutionDate),
 }));
-
 export const insertDayResolutionSchema = createInsertSchema(dayResolutions)
   .omit({ id: true, createdAt: true });
 export type DayResolution = typeof dayResolutions.$inferSelect;
 export type InsertDayResolution = z.infer<typeof insertDayResolutionSchema>;
-
 export const insertCardioProfileSchema = createInsertSchema(cardioProfiles).omit({ id: true });
 export const insertVo2TestResultSchema = createInsertSchema(vo2TestResults).omit({ id: true, recordedAt: true });
 export const insertCardioPlanSchema = createInsertSchema(cardioPlans).omit({ id: true, createdAt: true });
-
 export type CardioProfile = typeof cardioProfiles.$inferSelect;
 export type InsertCardioProfile = z.infer<typeof insertCardioProfileSchema>;
 export type Vo2TestResult = typeof vo2TestResults.$inferSelect;
 export type InsertVo2TestResult = z.infer<typeof insertVo2TestResultSchema>;
 export type CardioPlan = typeof cardioPlans.$inferSelect;
 export type InsertCardioPlan = z.infer<typeof insertCardioPlanSchema>;
-
 export const coachProfiles = pgTable("coach_profiles", {
   id: serial("id").primaryKey(),
   coachUserId: text("coach_user_id").notNull().unique(),
@@ -1120,7 +1084,6 @@ export const coachProfiles = pgTable("coach_profiles", {
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
-
 export const coachClients = pgTable("coach_clients", {
   id: serial("id").primaryKey(),
   coachUserId: text("coach_user_id").notNull(),
@@ -1131,7 +1094,6 @@ export const coachClients = pgTable("coach_clients", {
 }, (t) => [
   unique("coach_client_unique").on(t.coachUserId, t.clientUserId),
 ]);
-
 export const clientInvites = pgTable("client_invites", {
   id: serial("id").primaryKey(),
   coachUserId: text("coach_user_id").notNull(),
@@ -1141,7 +1103,6 @@ export const clientInvites = pgTable("client_invites", {
   usedByUserId: text("used_by_user_id"),
   createdAt: timestamp("created_at").defaultNow(),
 });
-
 export const coachAiReports = pgTable("coach_ai_reports", {
   id: serial("id").primaryKey(),
   coachUserId: text("coach_user_id").notNull(),
@@ -1151,7 +1112,6 @@ export const coachAiReports = pgTable("coach_ai_reports", {
   shareToken: text("share_token").default(sql`gen_random_uuid()`),
   generatedAt: timestamp("generated_at").defaultNow(),
 });
-
 export const coachAssignments = pgTable("coach_assignments", {
   id: serial("id").primaryKey(),
   coachUserId: text("coach_user_id").notNull(),
@@ -1163,12 +1123,10 @@ export const coachAssignments = pgTable("coach_assignments", {
   seenByClient: boolean("seen_by_client").notNull().default(false),
   assignedAt: timestamp("assigned_at").defaultNow(),
 });
-
 export const insertCoachProfileSchema = createInsertSchema(coachProfiles).omit({ id: true, createdAt: true, updatedAt: true });
 export const insertCoachClientSchema = createInsertSchema(coachClients).omit({ id: true, joinedAt: true });
 export const insertClientInviteSchema = createInsertSchema(clientInvites).omit({ id: true, createdAt: true });
 export const insertCoachAssignmentSchema = createInsertSchema(coachAssignments).omit({ id: true, assignedAt: true });
-
 export type CoachProfile = typeof coachProfiles.$inferSelect;
 export type InsertCoachProfile = z.infer<typeof insertCoachProfileSchema>;
 export type CoachClient = typeof coachClients.$inferSelect;
@@ -1177,7 +1135,6 @@ export type ClientInvite = typeof clientInvites.$inferSelect;
 export type InsertClientInvite = z.infer<typeof insertClientInviteSchema>;
 export type CoachAssignment = typeof coachAssignments.$inferSelect;
 export type InsertCoachAssignment = z.infer<typeof insertCoachAssignmentSchema>;
-
 export const insertCoachAiReportSchema = createInsertSchema(coachAiReports).omit({ id: true, generatedAt: true, shareToken: true });
 export type CoachAiReport = typeof coachAiReports.$inferSelect;
 export type InsertCoachAiReport = z.infer<typeof insertCoachAiReportSchema>;
@@ -1204,7 +1161,6 @@ export const coachRates = pgTable("coach_rates", {
   isActive: boolean("is_active").notNull().default(true),
   createdAt: timestamp("created_at").defaultNow(),
 });
-
 export const coachPromos = pgTable("coach_promos", {
   id: serial("id").primaryKey(),
   coachUserId: text("coach_user_id").notNull(),
@@ -1217,7 +1173,6 @@ export const coachPromos = pgTable("coach_promos", {
   isActive: boolean("is_active").notNull().default(true),
   createdAt: timestamp("created_at").defaultNow(),
 });
-
 export const coachDiscountCodes = pgTable("coach_discount_codes", {
   id: serial("id").primaryKey(),
   coachUserId: text("coach_user_id").notNull(),
@@ -1234,7 +1189,6 @@ export const coachDiscountCodes = pgTable("coach_discount_codes", {
 }, (t) => [
   unique("coach_discount_code_unique").on(t.coachUserId, t.code),
 ]);
-
 export const coachAccolades = pgTable("coach_accolades", {
   id: serial("id").primaryKey(),
   coachUserId: text("coach_user_id").notNull(),
@@ -1246,7 +1200,6 @@ export const coachAccolades = pgTable("coach_accolades", {
   sortOrder: integer("sort_order").notNull().default(0),
   createdAt: timestamp("created_at").defaultNow(),
 });
-
 export const coachCertifications = pgTable("coach_certifications", {
   id: serial("id").primaryKey(),
   coachUserId: text("coach_user_id").notNull(),
@@ -1258,13 +1211,11 @@ export const coachCertifications = pgTable("coach_certifications", {
   sortOrder: integer("sort_order").notNull().default(0),
   createdAt: timestamp("created_at").defaultNow(),
 });
-
 export const insertCoachRateSchema = createInsertSchema(coachRates).omit({ id: true, createdAt: true });
 export const insertCoachPromoSchema = createInsertSchema(coachPromos).omit({ id: true, createdAt: true });
 export const insertCoachDiscountCodeSchema = createInsertSchema(coachDiscountCodes).omit({ id: true, createdAt: true, redemptionCount: true });
 export const insertCoachAccoladeSchema = createInsertSchema(coachAccolades).omit({ id: true, createdAt: true });
 export const insertCoachCertificationSchema = createInsertSchema(coachCertifications).omit({ id: true, createdAt: true });
-
 export type CoachRate = typeof coachRates.$inferSelect;
 export type InsertCoachRate = z.infer<typeof insertCoachRateSchema>;
 export type CoachPromo = typeof coachPromos.$inferSelect;
@@ -1275,7 +1226,6 @@ export type CoachAccolade = typeof coachAccolades.$inferSelect;
 export type InsertCoachAccolade = z.infer<typeof insertCoachAccoladeSchema>;
 export type CoachCertification = typeof coachCertifications.$inferSelect;
 export type InsertCoachCertification = z.infer<typeof insertCoachCertificationSchema>;
-
 export const coachPayments = pgTable("coach_payments", {
   id: serial("id").primaryKey(),
   coachUserId: text("coach_user_id").notNull(),
@@ -1285,11 +1235,9 @@ export const coachPayments = pgTable("coach_payments", {
   note: text("note"),
   paidAt: timestamp("paid_at").defaultNow(),
 });
-
 export const insertCoachPaymentSchema = createInsertSchema(coachPayments).omit({ id: true, paidAt: true });
 export type CoachPayment = typeof coachPayments.$inferSelect;
 export type InsertCoachPayment = z.infer<typeof insertCoachPaymentSchema>;
-
 export const coachAlerts = pgTable("coach_alerts", {
   id: serial("id").primaryKey(),
   coachUserId: text("coach_user_id").notNull(),
@@ -1307,7 +1255,6 @@ export const coachAlerts = pgTable("coach_alerts", {
   seenAt: timestamp("seen_at"),
   createdAt: timestamp("created_at").defaultNow(),
 });
-
 export const insertCoachAlertSchema = createInsertSchema(coachAlerts).omit({ id: true, createdAt: true, seenAt: true, resolvedAt: true });
 export type CoachAlert = typeof coachAlerts.$inferSelect;
 export type InsertCoachAlert = z.infer<typeof insertCoachAlertSchema>;
@@ -1326,13 +1273,10 @@ export type InsertCoachAlert = z.infer<typeof insertCoachAlertSchema>;
 // drill-down expands each entry into a human-readable bullet.
 export const CHURN_RISK_LEVELS = ["low", "medium", "high"] as const;
 export type ChurnRiskLevel = typeof CHURN_RISK_LEVELS[number];
-
 export const CHURN_SIGNAL_KEYS = ["workouts", "meals", "wearables", "checkins"] as const;
 export type ChurnSignalKey = typeof CHURN_SIGNAL_KEYS[number];
-
 export const CHURN_SIGNAL_SEVERITIES = ["none", "moderate", "severe"] as const;
 export type ChurnSignalSeverity = typeof CHURN_SIGNAL_SEVERITIES[number];
-
 export const churnSignalSchema = z.object({
   key: z.enum(CHURN_SIGNAL_KEYS),
   label: z.string(),
@@ -1343,7 +1287,6 @@ export const churnSignalSchema = z.object({
   detail: z.string(),
 });
 export type ChurnSignal = z.infer<typeof churnSignalSchema>;
-
 export const churnRiskSnapshots = pgTable("churn_risk_snapshots", {
   id: serial("id").primaryKey(),
   coachUserId: text("coach_user_id").notNull(),
@@ -1360,7 +1303,6 @@ export const churnRiskSnapshots = pgTable("churn_risk_snapshots", {
 }, (t) => [
   unique("churn_risk_unique_per_relationship").on(t.coachUserId, t.clientUserId),
 ]);
-
 export const insertChurnRiskSnapshotSchema = createInsertSchema(churnRiskSnapshots, {
   riskLevel: z.enum(CHURN_RISK_LEVELS),
   signals: z.array(churnSignalSchema),
@@ -1396,7 +1338,6 @@ export const energyAvailabilitySnapshots = pgTable("energy_availability_snapshot
 }, (t) => [
   unique("energy_availability_unique_per_day").on(t.userId, t.snapshotDate),
 ]);
-
 export const insertEnergyAvailabilitySnapshotSchema = createInsertSchema(energyAvailabilitySnapshots).omit({
   id: true,
   computedAt: true,
@@ -1420,7 +1361,6 @@ export type InsertEnergyAvailabilitySnapshot = z.infer<typeof insertEnergyAvaila
 // where it would otherwise gate flagging.
 export const BIOMARKER_TIERS = ["green", "yellow", "orange", "red", "hard_stop"] as const;
 export type BiomarkerTier = typeof BIOMARKER_TIERS[number];
-
 export const biomarkerPanels = pgTable("biomarker_panels", {
   id: serial("id").primaryKey(),
   clientUserId: text("client_user_id").notNull(),
@@ -1449,7 +1389,6 @@ export const biomarkerPanels = pgTable("biomarker_panels", {
   notes: text("notes"),
   createdAt: timestamp("created_at").defaultNow(),
 });
-
 export const insertBiomarkerPanelSchema = createInsertSchema(biomarkerPanels).omit({
   id: true, createdAt: true,
 });
@@ -1481,7 +1420,6 @@ export const HEALTHSPAN_BIOMARKER_KEYS = [
   "hemoglobin",        // g/dL
 ] as const;
 export type HealthspanBiomarkerKey = typeof HEALTHSPAN_BIOMARKER_KEYS[number];
-
 export const biomarkerHistory = pgTable("biomarker_history", {
   id: serial("id").primaryKey(),
   userId: text("user_id").notNull(),
@@ -1506,7 +1444,6 @@ export const biomarkerHistory = pgTable("biomarker_history", {
   uniqueIndex("biomarker_history_user_key_date_idx").on(t.userId, t.key, t.observedDate),
   index("biomarker_history_user_key_idx").on(t.userId, t.key),
 ]);
-
 export const insertBiomarkerHistorySchema = createInsertSchema(biomarkerHistory).omit({
   id: true, createdAt: true,
 });
@@ -1559,7 +1496,6 @@ export interface LabChangeSummaryItem {
 export interface LabChangeSummary {
   items: LabChangeSummaryItem[];
 }
-
 export const labReports = pgTable("lab_reports", {
   id: serial("id").primaryKey(),
   // Athlete the report belongs to. Coaches uploading on behalf of a
@@ -1594,7 +1530,6 @@ export const labReports = pgTable("lab_reports", {
   createdAt: timestamp("created_at").defaultNow(),
   confirmedAt: timestamp("confirmed_at"),
 });
-
 export const insertLabReportSchema = createInsertSchema(labReports).omit({
   id: true, createdAt: true, confirmedAt: true,
 });
@@ -1636,7 +1571,6 @@ export const rehabPainCheckins = pgTable("rehab_pain_checkins", {
   // One pain check-in per workout — re-submission overwrites via UPSERT path.
   unique("rehab_pain_checkin_workout_unique").on(t.userId, t.workoutLogId),
 ]);
-
 export const insertRehabPainCheckinSchema = createInsertSchema(rehabPainCheckins)
   .omit({ id: true, recordedAt: true })
   .extend({
@@ -1671,7 +1605,6 @@ export const aclTestResults = pgTable("acl_test_results", {
   notes: text("notes"),
   recordedAt: timestamp("recorded_at").defaultNow(),
 });
-
 export const insertAclTestResultSchema = createInsertSchema(aclTestResults)
   .omit({ id: true, recordedAt: true })
   .extend({
@@ -1750,7 +1683,6 @@ export const insertDomingFlagSchema = createInsertSchema(domingFlags)
   });
 export type DomingFlag = typeof domingFlags.$inferSelect;
 export type InsertDomingFlag = z.infer<typeof insertDomingFlagSchema>;
-
 export const coachBriefings = pgTable("coach_briefings", {
   id: serial("id").primaryKey(),
   coachUserId: text("coach_user_id").notNull(),
@@ -1761,11 +1693,9 @@ export const coachBriefings = pgTable("coach_briefings", {
 }, (t) => [
   unique("coach_briefing_unique").on(t.coachUserId, t.briefingDate),
 ]);
-
 export const insertCoachBriefingSchema = createInsertSchema(coachBriefings).omit({ id: true, generatedAt: true });
 export type CoachBriefing = typeof coachBriefings.$inferSelect;
 export type InsertCoachBriefing = z.infer<typeof insertCoachBriefingSchema>;
-
 export const progressionSuggestions = pgTable("progression_suggestions", {
   id: serial("id").primaryKey(),
   coachUserId: text("coach_user_id").notNull(),
@@ -1794,13 +1724,11 @@ export const progressionSuggestions = pgTable("progression_suggestions", {
     .on(t.coachUserId, t.clientUserId, t.exerciseId, t.programExerciseId)
     .where(sql`${t.status} = 'pending'`),
 ]);
-
 export const insertProgressionSuggestionSchema = createInsertSchema(progressionSuggestions).omit({
   id: true, createdAt: true, approvedAt: true, appliedAt: true, dismissedAt: true,
 });
 export type ProgressionSuggestion = typeof progressionSuggestions.$inferSelect;
 export type InsertProgressionSuggestion = z.infer<typeof insertProgressionSuggestionSchema>;
-
 export const clientProgramTargets = pgTable("client_program_targets", {
   id: serial("id").primaryKey(),
   clientUserId: text("client_user_id").notNull(),
@@ -1814,7 +1742,6 @@ export const clientProgramTargets = pgTable("client_program_targets", {
 }, (t) => [
   unique("client_program_target_unique").on(t.clientUserId, t.programExerciseId),
 ]);
-
 export const insertClientProgramTargetSchema = createInsertSchema(clientProgramTargets).omit({
   id: true, updatedAt: true,
 });
@@ -1867,7 +1794,6 @@ export const loadVelocityProfiles = pgTable("load_velocity_profiles", {
 export const insertLoadVelocityProfileSchema = createInsertSchema(loadVelocityProfiles).omit({ id: true, lastComputedAt: true });
 export type LoadVelocityProfile = typeof loadVelocityProfiles.$inferSelect;
 export type InsertLoadVelocityProfile = z.infer<typeof insertLoadVelocityProfileSchema>;
-
 export const clientNotifications = pgTable("client_notifications", {
   id: serial("id").primaryKey(),
   userId: text("user_id").notNull(),
@@ -1878,7 +1804,6 @@ export const clientNotifications = pgTable("client_notifications", {
   readAt: timestamp("read_at"),
   createdAt: timestamp("created_at").defaultNow(),
 });
-
 export const insertClientNotificationSchema = createInsertSchema(clientNotifications).omit({
   id: true, createdAt: true, readAt: true,
 });
@@ -1913,7 +1838,6 @@ export type AiNotificationSeverity = typeof AI_NOTIFICATION_SEVERITIES[number];
 export type AiNotificationPayload = Record<string, unknown>;
 /** Snoozed-until ISO timestamps keyed by category. */
 export type InboxSnoozedCategories = Partial<Record<AiNotificationCategory, string>>;
-
 export const aiNotifications = pgTable("ai_notifications", {
   id: serial("id").primaryKey(),
   userId: text("user_id").notNull(),
@@ -1934,7 +1858,6 @@ export const insertAiNotificationSchema = createInsertSchema(aiNotifications).om
 });
 export type AiNotification = typeof aiNotifications.$inferSelect;
 export type InsertAiNotification = z.infer<typeof insertAiNotificationSchema>;
-
 export const nonScaleVictories = pgTable("non_scale_victories", {
   id: serial("id").primaryKey(),
   userId: text("user_id").notNull(),
@@ -1948,11 +1871,9 @@ export const nonScaleVictories = pgTable("non_scale_victories", {
 }, (t) => [
   unique("nsv_user_dedupe_unique").on(t.userId, t.dedupeKey),
 ]);
-
 export const insertNonScaleVictorySchema = createInsertSchema(nonScaleVictories).omit({ id: true, createdAt: true });
 export type NonScaleVictory = typeof nonScaleVictories.$inferSelect;
 export type InsertNonScaleVictory = z.infer<typeof insertNonScaleVictorySchema>;
-
 export const microSessions = pgTable("micro_sessions", {
   id: serial("id").primaryKey(),
   userId: text("user_id").notNull(),
@@ -1965,7 +1886,6 @@ export const microSessions = pgTable("micro_sessions", {
   completedAt: timestamp("completed_at"),
   createdAt: timestamp("created_at").defaultNow(),
 });
-
 export const insertMicroSessionSchema = createInsertSchema(microSessions).omit({ id: true, createdAt: true, completedAt: true, workoutLogId: true });
 export type MicroSession = typeof microSessions.$inferSelect;
 export type InsertMicroSession = z.infer<typeof insertMicroSessionSchema>;
@@ -1987,7 +1907,6 @@ export interface SupplementTimingRule {
   clockTime?: string; // "HH:MM"
   mealAnchor?: "breakfast" | "lunch" | "dinner";
 }
-
 export const userSupplements = pgTable("user_supplements", {
   id: serial("id").primaryKey(),
   userId: text("user_id").notNull(),
@@ -2017,7 +1936,6 @@ export const userSupplements = pgTable("user_supplements", {
   timingRule: jsonb("timing_rule").$type<SupplementTimingRule>(),
   createdAt: timestamp("created_at").defaultNow(),
 });
-
 export const supplementLogs = pgTable("supplement_logs", {
   id: serial("id").primaryKey(),
   userSupplementId: integer("user_supplement_id").notNull().references(() => userSupplements.id, { onDelete: "cascade" }),
@@ -2069,7 +1987,6 @@ export const supplementIntakeLogs = pgTable("supplement_intake_logs", {
 }, (t) => [
   unique("supplement_intake_unique").on(t.userSupplementId, t.scheduledFor, t.scheduledAt),
 ]);
-
 export const insertUserSupplementSchema = createInsertSchema(userSupplements).omit({
   id: true, createdAt: true, insightText: true, insightUpdatedAt: true,
   overrideSetBy: true, overrideSetAt: true,
@@ -2126,7 +2043,6 @@ export const goals = pgTable("goals", {
   createdAt: timestamp("created_at").defaultNow(),
   completedAt: timestamp("completed_at"),
 });
-
 export const goalMilestones = pgTable("goal_milestones", {
   id: serial("id").primaryKey(),
   goalId: integer("goal_id").notNull().references(() => goals.id, { onDelete: "cascade" }),
@@ -2138,7 +2054,6 @@ export const goalMilestones = pgTable("goal_milestones", {
 }, (t) => [
   unique("goal_milestone_unique_idx").on(t.goalId, t.idx),
 ]);
-
 export const insertGoalSchema = createInsertSchema(goals).omit({
   id: true, createdAt: true, completedAt: true, status: true,
 });
@@ -2149,7 +2064,6 @@ export type Goal = typeof goals.$inferSelect;
 export type InsertGoal = z.infer<typeof insertGoalSchema>;
 export type GoalMilestone = typeof goalMilestones.$inferSelect;
 export type InsertGoalMilestone = z.infer<typeof insertGoalMilestoneSchema>;
-
 export const messageThreads = pgTable("message_threads", {
   id: serial("id").primaryKey(),
   coachUserId: text("coach_user_id").notNull(),
@@ -2163,7 +2077,6 @@ export const messageThreads = pgTable("message_threads", {
   lastMessageAt: timestamp("last_message_at").defaultNow(),
   createdAt: timestamp("created_at").defaultNow(),
 });
-
 export const clientMessages = pgTable("client_messages", {
   id: serial("id").primaryKey(),
   threadId: integer("thread_id").notNull().references(() => messageThreads.id, { onDelete: "cascade" }),
@@ -2172,7 +2085,6 @@ export const clientMessages = pgTable("client_messages", {
   isAiDraft: boolean("is_ai_draft").notNull().default(false),
   createdAt: timestamp("created_at").defaultNow(),
 });
-
 export const insertMessageThreadSchema = createInsertSchema(messageThreads).omit({
   id: true, createdAt: true, lastMessageAt: true,
 });
@@ -2183,7 +2095,6 @@ export type MessageThread = typeof messageThreads.$inferSelect;
 export type InsertMessageThread = z.infer<typeof insertMessageThreadSchema>;
 export type ClientMessage = typeof clientMessages.$inferSelect;
 export type InsertClientMessage = z.infer<typeof insertClientMessageSchema>;
-
 export const broadcasts = pgTable("broadcasts", {
   id: serial("id").primaryKey(),
   coachUserId: text("coach_user_id").notNull(),
@@ -2193,7 +2104,6 @@ export const broadcasts = pgTable("broadcasts", {
   recipientCount: integer("recipient_count").notNull(),
   sentAt: timestamp("sent_at").defaultNow(),
 });
-
 export const broadcastDeliveries = pgTable("broadcast_deliveries", {
   id: serial("id").primaryKey(),
   broadcastId: integer("broadcast_id").notNull().references(() => broadcasts.id, { onDelete: "cascade" }),
@@ -2204,7 +2114,6 @@ export const broadcastDeliveries = pgTable("broadcast_deliveries", {
 }, (t) => [
   unique("broadcast_delivery_unique").on(t.broadcastId, t.clientUserId),
 ]);
-
 export const insertBroadcastSchema = createInsertSchema(broadcasts).omit({
   id: true, sentAt: true,
 });
@@ -2247,7 +2156,6 @@ export const clinicalAssessments = pgTable("clinical_assessments", {
 }, (t) => [
   unique("clinical_assessment_user_type_unique").on(t.userId, t.assessmentType),
 ]);
-
 export const insertClinicalAssessmentSchema = createInsertSchema(clinicalAssessments).omit({
   id: true, completedAt: true, updatedAt: true,
 });
@@ -2292,13 +2200,10 @@ export const CLIENT_IMPORT_STATUS = [
   "completed",     // all rows processed
 ] as const;
 export type ClientImportStatus = typeof CLIENT_IMPORT_STATUS[number];
-
 export const CLIENT_IMPORT_SOURCE = ["csv", "xlsx", "google_sheet"] as const;
 export type ClientImportSource = typeof CLIENT_IMPORT_SOURCE[number];
-
 export const CLIENT_IMPORT_GROUPS = ["A", "B", "C"] as const;
 export type ClientImportGroup = typeof CLIENT_IMPORT_GROUPS[number];
-
 export const CLIENT_IMPORT_ROW_STATUS = [
   "pending",       // not yet sent
   "scheduled",     // queued for staggered send
@@ -2323,7 +2228,6 @@ export const CLIENT_IMPORT_FIELDS = [
   "historicalProgram",
 ] as const;
 export type ClientImportField = typeof CLIENT_IMPORT_FIELDS[number];
-
 export const clientImports = pgTable("client_imports", {
   id: serial("id").primaryKey(),
   coachUserId: text("coach_user_id").notNull(),
@@ -2344,7 +2248,6 @@ export const clientImports = pgTable("client_imports", {
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
-
 export const clientImportRows = pgTable("client_import_rows", {
   id: serial("id").primaryKey(),
   importId: integer("import_id").notNull(),
@@ -2387,7 +2290,6 @@ export const magicLinkTokens = pgTable("magic_link_tokens", {
   usedByUserId: text("used_by_user_id"),
   createdAt: timestamp("created_at").defaultNow(),
 });
-
 export const insertClientImportSchema = createInsertSchema(clientImports).omit({
   id: true, createdAt: true, updatedAt: true,
 });
@@ -2403,10 +2305,8 @@ export type ClientImportRow = typeof clientImportRows.$inferSelect;
 export type InsertClientImportRow = z.infer<typeof insertClientImportRowSchema>;
 export type MagicLinkToken = typeof magicLinkTokens.$inferSelect;
 export type InsertMagicLinkToken = z.infer<typeof insertMagicLinkTokenSchema>;
-
 export const VIDEO_AUDIT_STATUS = ["pending", "analyzing", "ready", "sent", "failed"] as const;
 export type VideoAuditStatus = typeof VIDEO_AUDIT_STATUS[number];
-
 export const videoAudits = pgTable("video_audits", {
   id: serial("id").primaryKey(),
   athleteUserId: text("athlete_user_id").notNull(),
@@ -2428,13 +2328,11 @@ export const videoAudits = pgTable("video_audits", {
   sentAt: timestamp("sent_at"),
   athleteSeenAt: timestamp("athlete_seen_at"),
 });
-
 export const insertVideoAuditSchema = createInsertSchema(videoAudits).omit({
   id: true, createdAt: true, readyAt: true, sentAt: true, athleteSeenAt: true,
 });
 export type VideoAudit = typeof videoAudits.$inferSelect;
 export type InsertVideoAudit = z.infer<typeof insertVideoAuditSchema>;
-
 export const ASSESSMENT_TYPES = [
   "nasm_opt",
   "fms",
@@ -2449,7 +2347,6 @@ export type BroadcastDelivery = typeof broadcastDeliveries.$inferSelect;
 // ── Wearables & biometrics ────────────────────────────────────────────────────
 export const WEARABLE_PROVIDERS = ["garmin", "whoop", "healthkit", "manual"] as const;
 export type WearableProvider = typeof WEARABLE_PROVIDERS[number];
-
 export const wearableConnections = pgTable("wearable_connections", {
   id: serial("id").primaryKey(),
   userId: text("user_id").notNull(),
@@ -2478,7 +2375,6 @@ export const wearableConnections = pgTable("wearable_connections", {
 }, (t) => [
   unique("wearable_user_provider").on(t.userId, t.provider),
 ]);
-
 export const insertWearableConnectionSchema = createInsertSchema(wearableConnections).omit({ id: true, createdAt: true });
 export type WearableConnection = typeof wearableConnections.$inferSelect;
 export type InsertWearableConnection = z.infer<typeof insertWearableConnectionSchema>;
@@ -2488,7 +2384,6 @@ export type InsertWearableConnection = z.infer<typeof insertWearableConnectionSc
 // when a conflict is first detected and editable from /connections after.
 export const WEARABLE_METRICS = ["steps", "heart_rate", "sleep"] as const;
 export type WearableMetric = typeof WEARABLE_METRICS[number];
-
 export const wearableMetricPreferences = pgTable("wearable_metric_preferences", {
   id: serial("id").primaryKey(),
   userId: text("user_id").notNull(),
@@ -2498,11 +2393,9 @@ export const wearableMetricPreferences = pgTable("wearable_metric_preferences", 
 }, (t) => [
   unique("wearable_metric_pref_user_metric").on(t.userId, t.metric),
 ]);
-
 export const insertWearableMetricPreferenceSchema = createInsertSchema(wearableMetricPreferences).omit({ id: true, updatedAt: true });
 export type WearableMetricPreference = typeof wearableMetricPreferences.$inferSelect;
 export type InsertWearableMetricPreference = z.infer<typeof insertWearableMetricPreferenceSchema>;
-
 export const biometrics = pgTable("biometrics", {
   id: serial("id").primaryKey(),
   userId: text("user_id").notNull(),
@@ -2517,7 +2410,6 @@ export const biometrics = pgTable("biometrics", {
 }, (t) => [
   unique("biometrics_user_date_source").on(t.userId, t.recordedDate, t.source),
 ]);
-
 export const insertBiometricSchema = createInsertSchema(biometrics).omit({ id: true, syncedAt: true });
 export type Biometric = typeof biometrics.$inferSelect;
 export type InsertBiometric = z.infer<typeof insertBiometricSchema>;
@@ -2535,9 +2427,7 @@ export type SleepStages = {
   lightMin?: number;
   awakeMin?: number;
 };
-
 export type SleepHygieneChecklist = Record<string, boolean>;
-
 export const sleepLogs = pgTable("sleep_logs", {
   id: serial("id").primaryKey(),
   userId: text("user_id").notNull(),
@@ -2558,7 +2448,6 @@ export const sleepLogs = pgTable("sleep_logs", {
 }, (t) => [
   unique("sleep_logs_user_date").on(t.userId, t.date),
 ]);
-
 export const insertSleepLogSchema = createInsertSchema(sleepLogs).omit({
   id: true, createdAt: true, updatedAt: true,
 });
@@ -2575,7 +2464,6 @@ export const billingDunningEvents = pgTable("billing_dunning_events", {
 }, (t) => [
   unique("dunning_coach_invoice_day").on(t.coachUserId, t.stripeInvoiceId, t.dayOffset),
 ]);
-
 export const insertBillingDunningEventSchema = createInsertSchema(billingDunningEvents).omit({ id: true, notifiedAt: true });
 export type BillingDunningEvent = typeof billingDunningEvents.$inferSelect;
 export type InsertBillingDunningEvent = z.infer<typeof insertBillingDunningEventSchema>;
@@ -2589,7 +2477,6 @@ export const stripeProcessedEvents = pgTable("stripe_processed_events", {
   type: text("type").notNull(),
   processedAt: timestamp("processed_at").defaultNow().notNull(),
 });
-
 export const insertStripeProcessedEventSchema = createInsertSchema(stripeProcessedEvents).omit({ processedAt: true });
 export type StripeProcessedEvent = typeof stripeProcessedEvents.$inferSelect;
 export type InsertStripeProcessedEvent = z.infer<typeof insertStripeProcessedEventSchema>;
@@ -2724,7 +2611,6 @@ export const AFFILIATE_PAYOUT_MIN_CENTS = 2500;      // $25 minimum payout
 // (see server/affiliate-service.ts → encryptTaxId).
 export const AFFILIATE_TAX_FORM_TYPES = ["w9", "w8ben"] as const;
 export type AffiliateTaxFormType = typeof AFFILIATE_TAX_FORM_TYPES[number];
-
 export const affiliates = pgTable("affiliates", {
   id: serial("id").primaryKey(),
   userId: text("user_id").notNull().unique(),
@@ -2764,7 +2650,6 @@ export const affiliates = pgTable("affiliates", {
 export const insertAffiliateSchema = createInsertSchema(affiliates).omit({ id: true, createdAt: true, updatedAt: true });
 export type Affiliate = typeof affiliates.$inferSelect;
 export type InsertAffiliate = z.infer<typeof insertAffiliateSchema>;
-
 export const referralClicks = pgTable("referral_clicks", {
   id: serial("id").primaryKey(),
   code: text("code").notNull(),
@@ -2845,7 +2730,6 @@ export const commissionEvents = pgTable("commission_events", {
 export const insertCommissionEventSchema = createInsertSchema(commissionEvents).omit({ id: true, createdAt: true });
 export type CommissionEvent = typeof commissionEvents.$inferSelect;
 export type InsertCommissionEvent = z.infer<typeof insertCommissionEventSchema>;
-
 export const affiliatePayouts = pgTable("affiliate_payouts", {
   id: serial("id").primaryKey(),
   affiliateId: integer("affiliate_id").notNull(),
@@ -2888,7 +2772,6 @@ export const savedCoaches = pgTable("saved_coaches", {
 }, (t) => [
   unique("saved_coach_unique").on(t.athleteUserId, t.coachUserId),
 ]);
-
 export const insertSavedCoachSchema = createInsertSchema(savedCoaches).omit({ id: true, savedAt: true });
 export type SavedCoach = typeof savedCoaches.$inferSelect;
 export type InsertSavedCoach = z.infer<typeof insertSavedCoachSchema>;
@@ -2935,7 +2818,6 @@ export const coachSessions = pgTable("coach_sessions", {
   proposedNote: text("proposed_note"),
   createdAt: timestamp("created_at").defaultNow(),
 });
-
 export const insertCoachSessionSchema = createInsertSchema(coachSessions).omit({ id: true, createdAt: true });
 export type CoachSession = typeof coachSessions.$inferSelect;
 export type InsertCoachSession = z.infer<typeof insertCoachSessionSchema>;
@@ -2949,7 +2831,6 @@ export const coachAvailability = pgTable("coach_availability", {
   startHour: integer("start_hour").notNull(),  // 0-23
   endHour: integer("end_hour").notNull(),      // 1-24 (exclusive)
 });
-
 export const insertCoachAvailabilitySchema = createInsertSchema(coachAvailability).omit({ id: true });
 export type CoachAvailability = typeof coachAvailability.$inferSelect;
 export type InsertCoachAvailability = z.infer<typeof insertCoachAvailabilitySchema>;
@@ -3021,10 +2902,8 @@ export const CUE_TRIGGERS = [
   "motivational", "intro", "outro",
 ] as const;
 export type CueTrigger = typeof CUE_TRIGGERS[number] | `compensation:${string}` | `step:${number}`;
-
 export const CUE_CHANNELS = ["browser", "ai"] as const;
 export type CueChannel = typeof CUE_CHANNELS[number];
-
 export const cueLibraryEntries = pgTable("cue_library_entries", {
   id: serial("id").primaryKey(),
   contextKey: text("context_key").notNull(), // e.g. "exercise:squat" | "assessment:nasm_opt"
@@ -3043,7 +2922,6 @@ export const cueLibraryEntries = pgTable("cue_library_entries", {
 }, (t) => ({
   ctxIdx: uniqueIndex("cue_library_entries_ctx_seq_uidx").on(t.contextKey, t.trigger, t.sequence),
 }));
-
 export const insertCueLibraryEntrySchema = createInsertSchema(cueLibraryEntries).omit({
   id: true, createdAt: true, updatedAt: true,
 });
@@ -3064,7 +2942,6 @@ export type InsertCueLibraryEntry = z.infer<typeof insertCueLibraryEntrySchema>;
 // = null` are coach/user-authored additions.
 export const CUE_OVERRIDE_OWNERS = ["user", "coach"] as const;
 export type CueOverrideOwner = typeof CUE_OVERRIDE_OWNERS[number];
-
 export const cueOverrides = pgTable("cue_overrides", {
   id: serial("id").primaryKey(),
   ownerType: text("owner_type").$type<CueOverrideOwner>().notNull(),
@@ -3098,7 +2975,6 @@ export const cueOverrides = pgTable("cue_overrides", {
     .on(t.ownerType, t.ownerUserId, t.clientUserId, t.contextKey, t.trigger, t.sequence)
     .where(sql`${t.clientUserId} IS NOT NULL`),
 }));
-
 export const insertCueOverrideSchema = createInsertSchema(cueOverrides).omit({
   id: true, createdAt: true, updatedAt: true,
 });
@@ -3245,7 +3121,6 @@ export type ProposalChange = {
     | { kind: "add_recovery_routine"; name: string; modalityIds: string[] }
     | { kind: "noop_informational" };
 };
-
 export const planProposals = pgTable("plan_proposals", {
   id: serial("id").primaryKey(),
   userId: text("user_id").notNull(),
@@ -3280,7 +3155,6 @@ export const insertPlanProposalSchema = createInsertSchema(planProposals).omit({
 });
 export type PlanProposal = typeof planProposals.$inferSelect;
 export type InsertPlanProposal = z.infer<typeof insertPlanProposalSchema>;
-
 export const recoveryRoutines = pgTable("recovery_routines", {
   id: serial("id").primaryKey(),
   userId: text("user_id").notNull(),
@@ -3312,16 +3186,12 @@ export const PAIN_BODY_LOCATIONS = [
   "ankle_foot_left", "ankle_foot_right",
 ] as const;
 export type PainBodyLocation = typeof PAIN_BODY_LOCATIONS[number];
-
 export const PAIN_TYPES = ["sharp", "dull_ache", "burning", "joint", "muscle", "tingling_numb"] as const;
 export type PainType = typeof PAIN_TYPES[number];
-
 export const PAIN_ONSETS = ["today", "this_week", "this_month", "longer"] as const;
 export type PainOnset = typeof PAIN_ONSETS[number];
-
 export const PAIN_OUTCOMES = ["train_around", "reduce_load", "rest", "see_professional"] as const;
 export type PainOutcome = typeof PAIN_OUTCOMES[number];
-
 export type PainModificationPlan = {
   outcome: PainOutcome;
   windowDays: number;
@@ -3336,7 +3206,6 @@ export type PainModificationPlan = {
   reasoning: string[];
   redFlags: string[];
 };
-
 export const painReports = pgTable("pain_reports", {
   id: serial("id").primaryKey(),
   userId: text("user_id").notNull(),
@@ -3351,7 +3220,6 @@ export const painReports = pgTable("pain_reports", {
   resolvedAt: timestamp("resolved_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
-
 export const insertPainReportSchema = createInsertSchema(painReports, {
   location: z.enum(PAIN_BODY_LOCATIONS),
   severity: z.number().int().min(1).max(10),
@@ -3400,7 +3268,6 @@ export type InsertExerciseAlternative = z.infer<typeof insertExerciseAlternative
 
 export const SOCIAL_FRIENDSHIP_STATUSES = ["pending", "accepted", "blocked"] as const;
 export type SocialFriendshipStatus = typeof SOCIAL_FRIENDSHIP_STATUSES[number];
-
 export const friendships = pgTable("friendships", {
   id: serial("id").primaryKey(),
   // requester is the user who sent the request; addressee is the recipient.
@@ -3412,7 +3279,6 @@ export const friendships = pgTable("friendships", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
   respondedAt: timestamp("responded_at"),
 }, (t) => [unique("friendships_pair_unique").on(t.requesterUserId, t.addresseeUserId)]);
-
 export const friendInvites = pgTable("friend_invites", {
   id: serial("id").primaryKey(),
   token: text("token").notNull().unique(),
@@ -3423,21 +3289,18 @@ export const friendInvites = pgTable("friend_invites", {
   acceptedByUserId: text("accepted_by_user_id"),
   acceptedAt: timestamp("accepted_at"),
 });
-
 export const friendGroups = pgTable("friend_groups", {
   id: serial("id").primaryKey(),
   name: text("name").notNull(),
   ownerUserId: text("owner_user_id").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
-
 export const groupMemberships = pgTable("group_memberships", {
   id: serial("id").primaryKey(),
   groupId: integer("group_id").notNull().references(() => friendGroups.id, { onDelete: "cascade" }),
   userId: text("user_id").notNull(),
   joinedAt: timestamp("joined_at").defaultNow().notNull(),
 }, (t) => [unique("group_memberships_unique").on(t.groupId, t.userId)]);
-
 export const SOCIAL_CHALLENGE_TYPES = ["streak", "volume", "sessions", "recovery"] as const;
 export type SocialChallengeType = typeof SOCIAL_CHALLENGE_TYPES[number];
 
@@ -3454,7 +3317,6 @@ export const socialChallenges = pgTable("social_challenges", {
   endsAt: timestamp("ends_at").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
-
 export const socialChallengeProgress = pgTable("social_challenge_progress", {
   id: serial("id").primaryKey(),
   challengeId: integer("challenge_id").notNull().references(() => socialChallenges.id, { onDelete: "cascade" }),
@@ -3462,13 +3324,11 @@ export const socialChallengeProgress = pgTable("social_challenge_progress", {
   value: real("value").notNull().default(0),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (t) => [unique("social_challenge_progress_unique").on(t.challengeId, t.userId)]);
-
 export const SOCIAL_FEED_EVENT_TYPES = [
   "workout_completed", "personal_record", "streak_milestone",
   "challenge_started", "challenge_won", "shared_summary", "weekly_rollup",
 ] as const;
 export type SocialFeedEventType = typeof SOCIAL_FEED_EVENT_TYPES[number];
-
 export const feedEvents = pgTable("feed_events", {
   id: serial("id").primaryKey(),
   userId: text("user_id").notNull(),
@@ -3478,7 +3338,6 @@ export const feedEvents = pgTable("feed_events", {
   payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
-
 export const feedReactions = pgTable("feed_reactions", {
   id: serial("id").primaryKey(),
   eventId: integer("event_id").notNull().references(() => feedEvents.id, { onDelete: "cascade" }),
@@ -3486,7 +3345,6 @@ export const feedReactions = pgTable("feed_reactions", {
   kind: text("kind").notNull().default("clap"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (t) => [unique("feed_reactions_unique").on(t.eventId, t.userId, t.kind)]);
-
 export const insertFriendshipSchema = createInsertSchema(friendships).omit({
   id: true, createdAt: true, respondedAt: true,
 });
@@ -3497,7 +3355,6 @@ export const insertFriendGroupSchema = createInsertSchema(friendGroups).omit({ i
 export const insertGroupMembershipSchema = createInsertSchema(groupMemberships).omit({ id: true, joinedAt: true });
 export const insertSocialChallengeSchema = createInsertSchema(socialChallenges).omit({ id: true, createdAt: true });
 export const insertFeedEventSchema = createInsertSchema(feedEvents).omit({ id: true, createdAt: true });
-
 export type Friendship = typeof friendships.$inferSelect;
 export type InsertFriendship = z.infer<typeof insertFriendshipSchema>;
 export type FriendInvite = typeof friendInvites.$inferSelect;
@@ -3588,7 +3445,6 @@ export const commitmentContractSettlements = pgTable("commitment_contract_settle
     .on(t.contractId)
     .where(sql`${t.kind} <> 'error'`),
 ]);
-
 export const insertCommitmentContractSchema = createInsertSchema(commitmentContracts).omit({
   id: true,
   createdAt: true,
@@ -3603,7 +3459,6 @@ export const insertCommitmentContractSettlementSchema = createInsertSchema(commi
   id: true,
   createdAt: true,
 });
-
 export type CommitmentContract = typeof commitmentContracts.$inferSelect;
 export type InsertCommitmentContract = z.infer<typeof insertCommitmentContractSchema>;
 export type CommitmentContractSettlement = typeof commitmentContractSettlements.$inferSelect;

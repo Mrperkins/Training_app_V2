@@ -1,3 +1,9 @@
+/**
+ * server/wearables-service.ts
+ *
+ * Wearable-integration adapter (Whoop / Oura / Apple Health). Periodic poller normalizes incoming data into the wearable_metrics table.
+ */
+
 import { storage } from "./storage";
 import { log } from "./index";
 import type { WearableProvider, InsertBiometric, WearableConnection } from "@shared/schema";
@@ -6,7 +12,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 // Refresh tokens this many ms before they actually expire so a sync that
 // straddles the boundary doesn't hit a mid-flight 401.
 const REFRESH_LEEWAY_MS = 60 * 1000;
-
 export interface ProviderConfig {
   id: WearableProvider;
   label: string;
@@ -17,7 +22,6 @@ export interface ProviderConfig {
 function envFlag(name: string): boolean {
   return !!process.env[name];
 }
-
 export const WEARABLE_PROVIDER_CONFIGS: Record<WearableProvider, ProviderConfig> = {
   garmin: {
     id: "garmin",
@@ -176,7 +180,6 @@ async function ensureFreshToken(conn: WearableConnection): Promise<WearableConne
   });
   return updated;
 }
-
 export function getProviderStatus() {
   return Object.values(WEARABLE_PROVIDER_CONFIGS).map(p => ({
     id: p.id,

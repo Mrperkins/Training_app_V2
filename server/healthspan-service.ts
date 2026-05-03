@@ -13,9 +13,7 @@
 import { storage } from "./storage";
 import type { BiomarkerPanel } from "@shared/schema";
 import { HEALTHSPAN_BIOMARKER_KEYS, type HealthspanBiomarkerKey } from "@shared/schema";
-
 export type Direction = "higher_better" | "lower_better" | "stable";
-
 export interface BiomarkerTarget {
   optimal: number;       // the longevity-optimal value (treat as the "100% line")
   warn: number;          // outside this band → warn chip
@@ -23,7 +21,6 @@ export interface BiomarkerTarget {
   direction: Direction;
   rationale: string;     // one-sentence explanation surfaced in the UI tooltip
 }
-
 export interface TrajectoryPoint {
   date: string;          // YYYY-MM-DD
   value: number;
@@ -44,7 +41,6 @@ export interface WindowBand {
   mean: number;
   count: number;
 }
-
 export interface TrajectoryCard {
   key: HealthspanBiomarkerKey;
   label: string;
@@ -112,7 +108,6 @@ export interface ProgrammingChange {
   // athlete's plan. Surfaced verbatim in the UI.
   programmingImpact: string;
 }
-
 export interface HealthspanDashboard {
   cards: TrajectoryCard[];
   derived: DerivedCard[];
@@ -671,7 +666,6 @@ function buildProgrammingChanges(rows: Array<{ key: string; value: number; unit:
   // Most recent first.
   return out.sort((a, b) => b.observedDate.localeCompare(a.observedDate));
 }
-
 export async function buildHealthspanDashboard(userId: string): Promise<HealthspanDashboard> {
   const profile = await storage.getUserProfile(userId);
   const age = profile?.age ?? null;
@@ -746,8 +740,8 @@ export async function buildHealthspanDashboard(userId: string): Promise<Healthsp
     // so the T/Z line up with the latest g/cm² reading on the card.
     if (key === "bmd" && latest) {
       try {
-        const allBc = await storage.getBodyCompositions(userId);
-        const withBmd = allBc.filter(b => (b as { boneDensityGCm2: number | null }).boneDensityGCm2 != null);
+        const allBc = await storage.getBodyCompositionEntries(userId);
+        const withBmd = allBc.filter((b: any) => (b as { boneDensityGCm2: number | null }).boneDensityGCm2 != null);
         const newest = withBmd[0]; // ordered by recordedAt DESC
         if (newest) {
           card.dexaScores = {
@@ -881,7 +875,6 @@ export interface HealthspanProgrammingBias {
     rationale: string;
   };
 }
-
 export function getHealthspanProgrammingBias(): HealthspanProgrammingBias {
   return {
     pathway: "healthspan",
@@ -909,7 +902,6 @@ export function getHealthspanProgrammingBias(): HealthspanProgrammingBias {
 const BAND_BREACH_KEYS: HealthspanBiomarkerKey[] = [
   "apoB", "hsCRP", "bmd", "ldl", "triglycerides", "lpA",
 ];
-
 export async function detectHealthspanDrift(userId: string): Promise<DriftFinding[]> {
   const findings: DriftFinding[] = [];
   const sinceDate = new Date(Date.now() - 90 * 24 * 3600 * 1000).toISOString().slice(0, 10);

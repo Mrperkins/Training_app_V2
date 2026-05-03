@@ -47,7 +47,6 @@ function pickBestBiometricForDate(rows: Biometric[]): Biometric | null {
   });
   return hasActivity ?? rows[0];
 }
-
 export interface EvaluateResult {
   evaluatedDays: number;
   resolutionsCreated: number;

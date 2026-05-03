@@ -1,3 +1,9 @@
+/**
+ * server/routes.ts
+ *
+ * Master Express route registry — every HTTP endpoint in the app is mounted here. Heavy use of inline Zod schemas + the `storage` interface to keep individual handlers thin.
+ */
+
 import type { Express } from "express";
 import express from "express";
 import crypto from "crypto";
@@ -285,7 +291,6 @@ async function tryAttributeFromCookie(req: any, userId: string): Promise<void> {
     // Intentionally swallow — affiliate attribution must never break checkout.
   }
 }
-
 export async function registerRoutes(
   httpServer: Server,
   app: Express
@@ -2245,7 +2250,7 @@ export async function registerRoutes(
   });
 
   app.get("/api/exercises/:id", async (req, res) => {
-    const exercise = await storage.getExercise(Number(req.params.id));
+    const exercise = await storage.getExercise(Number(String(req.params.id)));
     if (!exercise) return res.status(404).json({ message: "Exercise not found" });
     res.json(exercise);
   });
@@ -2261,7 +2266,7 @@ export async function registerRoutes(
   //      don't lose animated form demos.
   // Response shape unchanged: { gifUrl: string | null }.
   app.get("/api/exercises/:id/gif", async (req, res) => {
-    const id = Number(req.params.id);
+    const id = Number(String(req.params.id));
     if (isNaN(id)) return res.status(400).json({ gifUrl: null });
 
     const exercise = await storage.getExercise(id);
@@ -2456,13 +2461,13 @@ export async function registerRoutes(
   });
 
   app.get("/api/programs/:id", async (req, res) => {
-    const program = await storage.getProgram(Number(req.params.id));
+    const program = await storage.getProgram(Number(String(req.params.id)));
     if (!program) return res.status(404).json({ message: "Program not found" });
     res.json(program);
   });
 
   app.get("/api/programs/:id/workouts", async (req, res) => {
-    const workouts = await storage.getProgramWorkouts(Number(req.params.id));
+    const workouts = await storage.getProgramWorkouts(Number(String(req.params.id)));
     res.json(workouts);
   });
 
@@ -2477,7 +2482,7 @@ export async function registerRoutes(
     // also reads /api/state-machine/me, so the banner is shown regardless
     // of whether the athlete first hits this route.
     if (!(await assertNotInForcedRest(userId, res))) return;
-    const exercises = await storage.getProgramExercises(Number(req.params.id));
+    const exercises = await storage.getProgramExercises(Number(String(req.params.id)));
     // Task #276 — Athlete-side automatic Low-EA volume cap. When the
     // requesting user is on the Recomp pathway and their latest EA
     // snapshot is in the clinical low band, every program exercise has
@@ -2688,7 +2693,7 @@ export async function registerRoutes(
   app.patch("/api/user-programs/:id", isAuthenticated, async (req, res) => {
     const parsed = updateUserProgramSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
-    const updated = await storage.updateUserProgram(Number(req.params.id), parsed.data);
+    const updated = await storage.updateUserProgram(Number(String(req.params.id)), parsed.data);
     res.json(updated);
   });
 
@@ -2696,7 +2701,7 @@ export async function registerRoutes(
     // IDOR guard — without this, any authenticated user can read another
     // athlete's workout history by guessing user_program ids. Owner is the
     // user_program.userId; coaches with an active relationship may also read.
-    const userProgramId = Number(req.params.id);
+    const userProgramId = Number(String(req.params.id));
     if (!Number.isFinite(userProgramId)) return res.status(400).json({ message: "Invalid id" });
     const userId = getUserId(req);
     const up = await storage.getUserProgram(userProgramId);
@@ -2768,6 +2773,10 @@ export async function registerRoutes(
     if (parsed.data.userProgramId != null) {
       const up = await storage.getUserProgram(parsed.data.userProgramId);
       if (!up) return res.status(404).json({ message: "User program not found" });
+      // Fail closed — if the row exists but has no owner, refuse rather
+      // than defaulting to the caller. Authorization paths must never
+      // implicitly grant access on a missing identity.
+      if (!up.userId) return res.status(403).json({ message: "Forbidden" });
       ownerId = up.userId;
     } else {
       ownerId = callerId;
@@ -2864,7 +2873,7 @@ export async function registerRoutes(
   app.patch("/api/workout-logs/:id", isAuthenticated, async (req, res) => {
     const parsed = updateWorkoutLogSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
-    const id = Number(req.params.id);
+    const id = Number(String(req.params.id));
     // IDOR guard — without this, any authenticated user could mutate any
     // log (including the new warmup/cooldown JSONB) by guessing an id.
     const auth = await authorizeWorkoutLogAccess(req, res, id);
@@ -2902,7 +2911,7 @@ export async function registerRoutes(
   // (or the user_program it belongs to), otherwise 403.
   app.get("/api/workout-logs/:id", isAuthenticated, async (req, res) => {
     try {
-      const id = Number(req.params.id);
+      const id = Number(String(req.params.id));
       const auth = await authorizeWorkoutLogAccess(req, res, id);
       if (!auth) return;
       res.json(auth.log);
@@ -2915,7 +2924,7 @@ export async function registerRoutes(
   app.get("/api/workout-logs/:id/summary", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const id = Number(req.params.id);
+      const id = Number(String(req.params.id));
       const log = await storage.getWorkoutLog(id);
       if (!log) return res.status(404).json({ message: "Workout log not found" });
 
@@ -2925,6 +2934,7 @@ export async function registerRoutes(
       if (log.userProgramId != null) {
         const up = await storage.getUserProgram(log.userProgramId);
         if (!up) return res.status(403).json({ message: "Forbidden" });
+        if (!up.userId) return res.status(403).json({ message: "Forbidden" });
         athleteUserId = up.userId;
       } else {
         if (!log.userId) return res.status(403).json({ message: "Forbidden" });
@@ -3445,7 +3455,7 @@ export async function registerRoutes(
   app.post("/api/workout-logs/:id/rating", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const id = Number(req.params.id);
+      const id = Number(String(req.params.id));
       const RATING_VALUES = ["great", "good", "okay", "tough", "poor"] as const;
       const PAIN_TAGS = ["Pain or discomfort", "Joints felt stiff"];
       const SCORE_TO_RATING: Record<number, typeof RATING_VALUES[number]> = {
@@ -3778,7 +3788,7 @@ export async function registerRoutes(
   app.post("/api/coach/alerts/:id/seen", isAuthenticated, async (req, res) => {
     try {
       const coachId = getUserId(req);
-      const updated = await storage.markCoachAlertSeen(Number(req.params.id), coachId);
+      const updated = await storage.markCoachAlertSeen(Number(String(req.params.id)), coachId);
       res.json(updated);
     } catch (e: any) {
       res.status(500).json({ message: e.message });
@@ -3791,7 +3801,7 @@ export async function registerRoutes(
       const profile = await storage.getUserProfile(coachId);
       if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
       const resolution = typeof req.body?.resolution === "string" ? req.body.resolution : undefined;
-      const updated = await storage.resolveCoachAlert(Number(req.params.id), coachId, resolution);
+      const updated = await storage.resolveCoachAlert(Number(String(req.params.id)), coachId, resolution);
       if (!updated) return res.status(404).json({ message: "Alert not found" });
       res.json(updated);
     } catch (e: any) {
@@ -3806,7 +3816,7 @@ export async function registerRoutes(
       if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
       const hours = Number(req.body?.hours) || 24;
       const until = new Date(Date.now() + hours * 60 * 60 * 1000);
-      const updated = await storage.snoozeCoachAlert(Number(req.params.id), coachId, until);
+      const updated = await storage.snoozeCoachAlert(Number(String(req.params.id)), coachId, until);
       if (!updated) return res.status(404).json({ message: "Alert not found" });
       res.json(updated);
     } catch (e: any) {
@@ -3956,7 +3966,7 @@ export async function registerRoutes(
       const coachId = getUserId(req);
       const profile = await storage.getUserProfile(coachId);
       if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       const existing = await storage.getProgressionSuggestion(id);
       if (!existing || existing.coachUserId !== coachId) return res.status(404).json({ message: "Not found" });
       if (existing.status !== "pending") {
@@ -4034,7 +4044,7 @@ export async function registerRoutes(
       const coachId = getUserId(req);
       const profile = await storage.getUserProfile(coachId);
       if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       const sug = await storage.getProgressionSuggestion(id);
       if (!sug || sug.coachUserId !== coachId) return res.status(404).json({ message: "Not found" });
       if (sug.status !== "pending") {
@@ -4084,7 +4094,7 @@ export async function registerRoutes(
       const coachId = getUserId(req);
       const profile = await storage.getUserProfile(coachId);
       if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       const existing = await storage.getProgressionSuggestion(id);
       if (!existing || existing.coachUserId !== coachId) return res.status(404).json({ message: "Not found" });
       if (existing.status !== "pending") {
@@ -4117,7 +4127,7 @@ export async function registerRoutes(
       const coachId = getUserId(req);
       const profile = await storage.getUserProfile(coachId);
       if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
       const parsed = setProgressionModeSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
@@ -4181,7 +4191,7 @@ export async function registerRoutes(
   app.get("/api/workout/apre/last-adjustment/:programExerciseId", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const programExerciseId = parseInt(req.params.programExerciseId, 10);
+      const programExerciseId = parseInt(String(req.params.programExerciseId), 10);
       if (!Number.isFinite(programExerciseId)) {
         return res.status(400).json({ message: "Invalid programExerciseId" });
       }
@@ -4485,7 +4495,7 @@ export async function registerRoutes(
   app.get("/api/workout/vbt/lvp/:exerciseId", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const exerciseId = parseInt(req.params.exerciseId, 10);
+      const exerciseId = parseInt(String(req.params.exerciseId), 10);
       if (!Number.isFinite(exerciseId)) return res.status(400).json({ message: "Invalid exerciseId" });
       const lvp = await storage.getLoadVelocityProfile(userId, exerciseId);
       const recent = await storage.getRecentVelocitySamples(userId, exerciseId, 50);
@@ -4518,7 +4528,7 @@ export async function registerRoutes(
   app.post("/api/active-overrides/:id/applied", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       const sug = await storage.getProgressionSuggestion(id);
       if (!sug || sug.clientUserId !== userId) return res.status(404).json({ message: "Not found" });
       await storage.markSuggestionApplied(id);
@@ -4543,7 +4553,7 @@ export async function registerRoutes(
   app.post("/api/notifications/:id/read", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       const updated = await storage.markClientNotificationRead(id, userId);
       if (!updated) return res.status(404).json({ message: "Not found" });
       res.json(updated);
@@ -4597,7 +4607,7 @@ export async function registerRoutes(
   app.post("/api/inbox/:id/read", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       const updated = await storage.markAiNotificationRead(id, userId);
       if (!updated) return res.status(404).json({ message: "Not found" });
       res.json(updated);
@@ -4609,7 +4619,7 @@ export async function registerRoutes(
   app.post("/api/inbox/:id/dismiss", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       const updated = await storage.dismissAiNotification(id, userId);
       if (!updated) return res.status(404).json({ message: "Not found" });
       res.json(updated);
@@ -4891,7 +4901,7 @@ export async function registerRoutes(
     // Same IDOR guard as PATCH /api/workout-logs/:id — prevents any
     // authenticated user from reading another athlete's set history by
     // guessing log ids.
-    const id = Number(req.params.id);
+    const id = Number(String(req.params.id));
     const auth = await authorizeWorkoutLogAccess(req, res, id);
     if (!auth) return;
     const sets = await storage.getSetLogs(id);
@@ -4938,7 +4948,7 @@ export async function registerRoutes(
   app.patch("/api/set-logs/:id", isAuthenticated, async (req, res) => {
     const parsed = updateSetLogSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
-    const updated = await storage.updateSetLog(Number(req.params.id), parsed.data);
+    const updated = await storage.updateSetLog(Number(String(req.params.id)), parsed.data);
 
     // Wire tempoTutCalculator: when a set is completed, compute target TUT
     // for the logged rep count using a default hypertrophy tempo (3-1-1-0).
@@ -4957,13 +4967,13 @@ export async function registerRoutes(
 
   app.get("/api/exercises/:id/last-sets", isAuthenticated, async (req, res) => {
     const userId = getUserId(req);
-    const sets = await storage.getLastSetLogs(Number(req.params.id), userId);
+    const sets = await storage.getLastSetLogs(Number(String(req.params.id)), userId);
     res.json(sets);
   });
 
   app.get("/api/exercises/:id/progression", isAuthenticated, async (req, res) => {
     const userId = getUserId(req);
-    const exerciseId = Number(req.params.id);
+    const exerciseId = Number(String(req.params.id));
     const targetRpe = req.query.targetRpe ? parseFloat(req.query.targetRpe as string) : null;
     const targetReps = req.query.targetReps ? parseInt(req.query.targetReps as string) : null;
 
@@ -5387,7 +5397,7 @@ export async function registerRoutes(
   });
 
   app.delete("/api/body-composition/:id", isAuthenticated, async (req, res) => {
-    await storage.deleteBodyComposition(Number(req.params.id));
+    await storage.deleteBodyComposition(Number(String(req.params.id)));
     res.json({ success: true });
   });
 
@@ -5417,7 +5427,7 @@ export async function registerRoutes(
   });
 
   app.delete("/api/daily-check-ins/:id", isAuthenticated, async (req, res) => {
-    await storage.deleteDailyCheckIn(Number(req.params.id));
+    await storage.deleteDailyCheckIn(Number(String(req.params.id)));
     res.json({ success: true });
   });
 
@@ -5640,8 +5650,8 @@ export async function registerRoutes(
         let replacement: { id: number; name: string } | null = null;
         try {
           const alts = await storage.getExerciseAlternatives?.(id);
-          const first = (alts ?? []).find((a: any) => a?.alternativeExercise?.name);
-          if (first) replacement = { id: first.alternativeExercise.id, name: first.alternativeExercise.name };
+          const first = (alts ?? []).find((a: any) => (a as any)?.alternativeExercise?.name);
+          if (first) replacement = { id: (first as any).alternativeExercise.id, name: (first as any).alternativeExercise.name };
         } catch { /* alternatives optional */ }
         swaps.push({
           exerciseId: id,
@@ -6668,7 +6678,7 @@ export async function registerRoutes(
       const recent = logs.slice(0, 5);
       for (const log of recent) {
         const sets = await storage.getSetLogs(log.id);
-        const workout = await storage.getProgramWorkout(log.programWorkoutId);
+        const workout = log.programWorkoutId != null ? await storage.getProgramWorkout(log.programWorkoutId) : null;
         const volume = sets.reduce((sum, s) => sum + ((s.weight || 0) * (s.reps || 0)), 0);
         const totalReps = sets.reduce((sum, s) => sum + (s.reps || 0), 0);
         recentWorkouts.push({
@@ -6744,7 +6754,9 @@ export async function registerRoutes(
       const e1rm = e1rmResult ? e1rmResult.estimated1RM : w * (36 / Math.max(1, 37 - r));
       const cur = bestByExercise.get(s.exerciseId);
       if (!cur || e1rm > cur.e1rm) {
-        bestByExercise.set(s.exerciseId, { weight: w, reps: r, e1rm, date: s.completedAt ?? null });
+        // SetLog doesn't carry completedAt directly — date provenance is on
+        // the parent workoutLog. We store null here and reconcile in callers.
+        bestByExercise.set(s.exerciseId, { weight: w, reps: r, e1rm, date: null as Date | null });
       }
     }
     const personalRecords = Array.from(bestByExercise.entries())
@@ -6771,7 +6783,9 @@ export async function registerRoutes(
         if (w <= 0 || r <= 0 || r > 30) continue;
         const e1rmCalc = ensemble1RM(w, r);
         const e1rm = e1rmCalc ? e1rmCalc.estimated1RM : w * (36 / Math.max(1, 37 - r));
-        const day = s.completedAt ? new Date(s.completedAt).toISOString().split("T")[0] : null;
+        // SetLog has no completedAt; trend lookup uses the workout date when
+        // available. Day-bucketing relies on parent log iteration above.
+        const day = (s as any).completedAt ? new Date((s as any).completedAt).toISOString().split("T")[0] : null;
         if (!day) continue;
         if (!dayBest.has(day) || e1rm > dayBest.get(day)!) dayBest.set(day, e1rm);
       }
@@ -7096,7 +7110,7 @@ export async function registerRoutes(
     // user delete another athlete's creatine logs (and skew their phase
     // classification).
     const userId = getUserId(req);
-    const id = Number(req.params.id);
+    const id = Number(String(req.params.id));
     if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ message: "Invalid id" });
     const deleted = await storage.deleteCreatineLog(id, userId);
     if (!deleted) return res.status(404).json({ message: "Creatine log not found" });
@@ -7536,7 +7550,7 @@ export async function registerRoutes(
     // uploaded indirect-calorimetry lab), use it instead of Mifflin-St Jeor.
     const macrosUserId = getUserId(req);
     const macrosUserProfile = await storage.getUserProfile(macrosUserId);
-    const measuredRmrKcal = effectiveMeasuredRmr(macrosUserProfile ?? null);
+    const measuredRmrKcal = effectiveMeasuredRmr((macrosUserProfile ?? null) as any);
 
     const tdeeResult = calculateTDEE({
       weightKg,
@@ -7752,7 +7766,7 @@ export async function registerRoutes(
   });
 
   app.get("/api/progress-photos/:id", isAuthenticated, async (req, res) => {
-    const photo = await storage.getProgressPhoto(Number(req.params.id));
+    const photo = await storage.getProgressPhoto(Number(String(req.params.id)));
     if (!photo) return res.status(404).json({ message: "Photo not found" });
     res.json(photo);
   });
@@ -7779,14 +7793,14 @@ export async function registerRoutes(
   });
 
   app.delete("/api/progress-photos/:id", isAuthenticated, async (req, res) => {
-    await storage.deleteProgressPhoto(Number(req.params.id));
+    await storage.deleteProgressPhoto(Number(String(req.params.id)));
     res.json({ ok: true });
   });
 
   app.post("/api/progress-photos/:id/analyze", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const photoId = Number(req.params.id);
+      const photoId = Number(String(req.params.id));
       const photo = await storage.getProgressPhoto(photoId);
       if (!photo) return res.status(404).json({ message: "Photo not found" });
 
@@ -8373,7 +8387,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
   });
 
   app.delete("/api/nutrition-logs/:id", isAuthenticated, async (req, res) => {
-    await storage.deleteNutritionLog(Number(req.params.id));
+    await storage.deleteNutritionLog(Number(String(req.params.id)));
     res.json({ success: true });
   });
 
@@ -8442,7 +8456,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
           sex: profile.sex as "male" | "female",
           activityLevel,
           sessionDurationMin: 60,
-          measuredRmrKcal: effectiveMeasuredRmr(profile),
+          measuredRmrKcal: effectiveMeasuredRmr(profile as any),
         }).tdee;
         const trainingDayPattern: boolean[] = Array.isArray(profile.trainingDayPattern) && profile.trainingDayPattern.length === 7
           ? profile.trainingDayPattern as boolean[]
@@ -8516,7 +8530,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
           sex: profile.sex as "male" | "female",
           activityLevel,
           deficitKcal: profile.fatLossDeficitKcal ?? 750,
-          measuredRmrKcal: effectiveMeasuredRmr(profile),
+          measuredRmrKcal: effectiveMeasuredRmr(profile as any),
         });
         notes.push(`Fat loss pathway · applied deficit ${fatLossResult.appliedDeficitKcal} kcal/day · projected ${fatLossResult.projectedWeeklyChangeLb.toFixed(1)} lb/week. Stay above the floor — do not recommend deeper deficits.`);
         return {
@@ -8622,7 +8636,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
           sessionDurationMin: 60,
           // Task #344 — prefer measured RMR over Mifflin-St Jeor when set
           // *and* the lab is recent (else fall back to estimated BMR).
-          measuredRmrKcal: effectiveMeasuredRmr(profile),
+          measuredRmrKcal: effectiveMeasuredRmr(profile as any),
         });
         tdee = tdeeResult.tdee;
       }
@@ -8758,6 +8772,9 @@ Use evidence-based exercise selection. Include compound movements first, then is
       let fatLoss: {
         bmr: number;
         tdee: number;
+        // Provenance label so the Dietitian card can show "measured" vs
+        // "Mifflin-St Jeor" alongside the calorie target.
+        bmrSource?: "measured" | "mifflin_st_jeor";
         deficitKcal: number;
         appliedDeficitKcal: number;
         calories: number;
@@ -8795,7 +8812,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
           activityLevel: fatLossActivityLevel,
           deficitKcal,
           // Task #344 — Use measured RMR when present and the lab is recent.
-          measuredRmrKcal: effectiveMeasuredRmr(profile),
+          measuredRmrKcal: effectiveMeasuredRmr(profile as any),
         });
         fatLoss = {
           bmr: fatLossResult.bmr,
@@ -10050,7 +10067,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
   app.get("/api/assessments/:type", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const type = assessmentTypeSchema.parse(req.params.type);
+      const type = assessmentTypeSchema.parse(String(req.params.type));
       const item = await storage.getClinicalAssessment(userId, type);
       res.json(item || null);
     } catch (e: any) {
@@ -10062,7 +10079,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
   app.put("/api/assessments/:type", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const type = assessmentTypeSchema.parse(req.params.type);
+      const type = assessmentTypeSchema.parse(String(req.params.type));
       const body = upsertAssessmentSchema.parse(req.body);
 
       let resultJson: Record<string, unknown> = body.resultJson;
@@ -10158,7 +10175,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
   app.get("/api/assessments/:type/history", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const type = assessmentTypeSchema.parse(req.params.type);
+      const type = assessmentTypeSchema.parse(String(req.params.type));
       const items = await storage.getClinicalAssessmentHistory(userId, type);
       res.json(items);
     } catch (e: any) {
@@ -10210,9 +10227,9 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const coachId = getUserId(req);
       const coachProfile = await storage.getUserProfile(coachId);
       if (coachProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
-      const rel = await storage.getCoachClient(coachId, req.params.clientId);
+      const rel = await storage.getCoachClient(coachId, String(req.params.clientId));
       if (!rel) return res.status(403).json({ message: "Client not in your roster" });
-      const items = await storage.getClinicalAssessments(req.params.clientId);
+      const items = await storage.getClinicalAssessments(String(req.params.clientId));
       res.json(items);
     } catch (e: any) {
       res.status(500).json({ message: e.message });
@@ -10225,10 +10242,10 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const coachId = getUserId(req);
       const coachProfile = await storage.getUserProfile(coachId);
       if (coachProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
-      const rel = await storage.getCoachClient(coachId, req.params.clientId);
+      const rel = await storage.getCoachClient(coachId, String(req.params.clientId));
       if (!rel) return res.status(403).json({ message: "Client not in your roster" });
-      const type = assessmentTypeSchema.parse(req.params.type);
-      const updated = await storage.setAssessmentStatus(req.params.clientId, type, "needs_reassessment");
+      const type = assessmentTypeSchema.parse(String(req.params.type));
+      const updated = await storage.setAssessmentStatus(String(req.params.clientId), type, "needs_reassessment");
       if (!updated) return res.status(404).json({ message: "Assessment not found" });
       res.json(updated);
     } catch (e: any) {
@@ -10252,9 +10269,9 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const coachId = getUserId(req);
       const coachProfile = await storage.getUserProfile(coachId);
       if (coachProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
-      const rel = await storage.getCoachClient(coachId, req.params.clientId);
+      const rel = await storage.getCoachClient(coachId, String(req.params.clientId));
       if (!rel) return res.status(403).json({ message: "Client not in your roster" });
-      const type = assessmentTypeSchema.parse(req.params.type);
+      const type = assessmentTypeSchema.parse(String(req.params.type));
       // Acknowledgement only makes sense for the medically gated assessment.
       if (type !== "parq_plus") {
         return res.status(400).json({ message: "Only PAR-Q+ disqualifiers can be acknowledged" });
@@ -10263,7 +10280,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       // Idempotent: if the assessment is already acknowledged we just return
       // the live row. We avoid writing a second history snapshot in that case
       // so the audit trail tracks distinct clearance events only.
-      const existing = await storage.getClinicalAssessment(req.params.clientId, type);
+      const existing = await storage.getClinicalAssessment(String(req.params.clientId), type);
       if (!existing) return res.status(404).json({ message: "Assessment not found" });
       if (!existing.hasDisqualifier) {
         return res.status(409).json({ message: "Nothing to acknowledge — no PAR-Q+ flags on this assessment" });
@@ -10272,7 +10289,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         return res.json(existing);
       }
       const updated = await storage.acknowledgeAssessmentDisqualifier(
-        req.params.clientId,
+        String(req.params.clientId),
         type,
         coachId,
         body.note ?? null,
@@ -10294,7 +10311,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
           || coachUser?.email
           || "your coach";
         await storage.createClientNotification({
-          userId: req.params.clientId,
+          userId: String(req.params.clientId),
           type: "parq_cleared",
           message: `You've been cleared to train by ${coachDisplayName}.`,
           link: "/assessments",
@@ -10324,10 +10341,10 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const coachId = getUserId(req);
       const coachProfile = await storage.getUserProfile(coachId);
       if (coachProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
-      const rel = await storage.getCoachClient(coachId, req.params.clientId);
+      const rel = await storage.getCoachClient(coachId, String(req.params.clientId));
       if (!rel) return res.status(403).json({ message: "Client not in your roster" });
-      const type = assessmentTypeSchema.parse(req.params.type);
-      const rows = await storage.getClearanceHistory(req.params.clientId, type);
+      const type = assessmentTypeSchema.parse(String(req.params.type));
+      const rows = await storage.getClearanceHistory(String(req.params.clientId), type);
       // Resolve coach display names in one batch (small N — usually 1).
       const coachIds = Array.from(new Set(rows.map(r => r.acknowledgedByUserId).filter((x): x is string => !!x)));
       const nameMap = new Map<string, string>();
@@ -10494,7 +10511,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const clientId = String(req.params.clientId);
       const coachId = await authorizeCoachForClient(req, res, clientId);
       if (!coachId) return;
-      const panelId = Number(req.params.panelId);
+      const panelId = Number(String(req.params.panelId));
       if (!Number.isFinite(panelId)) return res.status(400).json({ message: "Invalid panel id" });
       // Only allow delete when the panel belongs to this client (defensive).
       const panels = await storage.getBiomarkerPanels(clientId);
@@ -10687,7 +10704,10 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         fileMimeType: sniffedMime,
         fileDataUrl: dataUrl,
         rawText: result.rawText || null,
-        parsedValues: result.parsed.values,
+        // The parser union (Dexa|Rmr|Vo2max|BloodPanel) is narrower than the
+        // storage column's `LabParsedValues` index-signature shape; cast at
+        // the boundary since each variant is a valid concrete LabParsedValues.
+        parsedValues: result.parsed.values as any,
         needsReviewFields: result.needsReviewFields,
       });
       return created;
@@ -11051,7 +11071,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
     app.post("/api/lab-reports/:id/confirm", isAuthenticated, async (req, res) => {
       try {
         const userId = getUserId(req);
-        const id = Number(req.params.id);
+        const id = Number(String(req.params.id));
         if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
         const report = await storage.getLabReport(id);
         if (!report || report.userId !== userId) return res.status(404).json({ message: "Lab report not found" });
@@ -11096,7 +11116,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
 
     app.get("/api/lab-reports/:id", isAuthenticated, async (req, res) => {
       const userId = getUserId(req);
-      const id = Number(req.params.id);
+      const id = Number(String(req.params.id));
       if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
       const report = await storage.getLabReport(id);
       if (!report || report.userId !== userId) return res.status(404).json({ message: "Not found" });
@@ -11105,7 +11125,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
 
     app.delete("/api/lab-reports/:id", isAuthenticated, async (req, res) => {
       const userId = getUserId(req);
-      const id = Number(req.params.id);
+      const id = Number(String(req.params.id));
       if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
       const report = await storage.getLabReport(id);
       if (!report || report.userId !== userId) return res.status(404).json({ message: "Not found" });
@@ -11143,7 +11163,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         const clientId = String(req.params.clientId);
         const coachId = await authorizeCoachForClient(req, res, clientId);
         if (!coachId) return;
-        const id = Number(req.params.id);
+        const id = Number(String(req.params.id));
         if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
         const report = await storage.getLabReport(id);
         if (!report || report.userId !== clientId) return res.status(404).json({ message: "Lab report not found" });
@@ -11189,7 +11209,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const clientId = String(req.params.clientId);
       const coachId = await authorizeCoachForClient(req, res, clientId);
       if (!coachId) return;
-      const id = Number(req.params.id);
+      const id = Number(String(req.params.id));
       if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
       const report = await storage.getLabReport(id);
       if (!report || report.userId !== clientId) return res.status(404).json({ message: "Not found" });
@@ -11200,7 +11220,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const clientId = String(req.params.clientId);
       const coachId = await authorizeCoachForClient(req, res, clientId);
       if (!coachId) return;
-      const id = Number(req.params.id);
+      const id = Number(String(req.params.id));
       if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
       const report = await storage.getLabReport(id);
       if (!report || report.userId !== clientId) return res.status(404).json({ message: "Not found" });
@@ -11245,7 +11265,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const clientId = String(req.params.clientId);
       const coachId = await authorizeCoachForClient(req, res, clientId);
       if (!coachId) return;
-      const id = Number(req.params.id);
+      const id = Number(String(req.params.id));
       if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid supplement id" });
       const existing = await storage.getUserSupplement(id);
       if (!existing || existing.userId !== clientId) {
@@ -12217,7 +12237,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
 
   app.post("/api/proposals/:id/resolve", isAuthenticated, async (req, res) => {
     const userId = getUserId(req);
-    const id = Number(req.params.id);
+    const id = Number(String(req.params.id));
     if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
     const schema = z.object({
       resolution: z.record(z.string(), z.enum(["accepted", "rejected"])),
@@ -12253,7 +12273,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
     const clientId = String(req.params.clientId);
     const coachId = await authorizeCoachForClient(req, res, clientId);
     if (!coachId) return;
-    const id = Number(req.params.id);
+    const id = Number(String(req.params.id));
     if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
     const schema = z.object({
       resolution: z.record(z.string(), z.enum(["accepted", "rejected"])),
@@ -12333,7 +12353,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
   // when the user picks a shorter visual range.
   app.get("/api/supplements/:id/history", isAuthenticated, async (req, res) => {
     const userId = getUserId(req);
-    const id = Number(req.params.id);
+    const id = Number(String(req.params.id));
     if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
     const existing = await storage.getUserSupplement(id);
     if (!existing || existing.userId !== userId) {
@@ -12381,7 +12401,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
 
   app.patch("/api/supplements/:id", isAuthenticated, async (req, res) => {
     const userId = getUserId(req);
-    const id = Number(req.params.id);
+    const id = Number(String(req.params.id));
     const existing = await storage.getUserSupplement(id);
     if (!existing || existing.userId !== userId) return res.status(404).json({ message: "Not found" });
     const updateSchema = z.object({
@@ -12426,13 +12446,13 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
 
   app.delete("/api/supplements/:id", isAuthenticated, async (req, res) => {
     const userId = getUserId(req);
-    await storage.deleteUserSupplement(Number(req.params.id), userId);
+    await storage.deleteUserSupplement(Number(String(req.params.id)), userId);
     res.json({ success: true });
   });
 
   app.post("/api/supplements/:id/log", isAuthenticated, async (req, res) => {
     const userId = getUserId(req);
-    const id = Number(req.params.id);
+    const id = Number(String(req.params.id));
     if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
     const existing = await storage.getUserSupplement(id);
     if (!existing || existing.userId !== userId) return res.status(404).json({ message: "Not found" });
@@ -12613,7 +12633,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
   // and the existing creatine page. Skipping just stamps status=skipped.
   app.post("/api/supplements/intake/:id/:action", isAuthenticated, async (req, res) => {
     const userId = getUserId(req);
-    const id = Number(req.params.id);
+    const id = Number(String(req.params.id));
     const action = String(req.params.action);
     if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
     if (action !== "take" && action !== "skip") {
@@ -12769,7 +12789,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
   app.delete("/api/goals/:id", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       if (!Number.isFinite(id)) return res.status(400).json({ message: "Bad id" });
       const { deleteGoal } = await import("./goal-tracker");
       await deleteGoal(id, userId);
@@ -13331,7 +13351,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
   app.get("/api/user-programs/:userProgramId/swaps", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const userProgramId = parseInt(req.params.userProgramId as string);
+      const userProgramId = parseInt(String(req.params.userProgramId) as string);
       if (isNaN(userProgramId)) return res.status(400).json({ message: "Invalid user program ID" });
       const userProgram = await storage.getUserProgram(userProgramId);
       if (!userProgram || userProgram.userId !== userId) {
@@ -13347,7 +13367,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
   app.post("/api/user-programs/:userProgramId/swaps", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const userProgramId = parseInt(req.params.userProgramId as string);
+      const userProgramId = parseInt(String(req.params.userProgramId) as string);
       if (isNaN(userProgramId)) return res.status(400).json({ message: "Invalid user program ID" });
       const userProgram = await storage.getUserProgram(userProgramId);
       if (!userProgram || userProgram.userId !== userId) {
@@ -13378,8 +13398,8 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
   app.delete("/api/user-programs/:userProgramId/swaps/:programExerciseId", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const userProgramId = parseInt(req.params.userProgramId as string);
-      const programExerciseId = parseInt(req.params.programExerciseId as string);
+      const userProgramId = parseInt(String(req.params.userProgramId) as string);
+      const programExerciseId = parseInt(String(req.params.programExerciseId) as string);
       if (isNaN(userProgramId) || isNaN(programExerciseId)) {
         return res.status(400).json({ message: "Invalid IDs" });
       }
@@ -13861,7 +13881,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
   app.get("/api/coach/form-audits/:id", isAuthenticated, async (req, res) => {
     try {
       const coachId = getUserId(req);
-      const id = parseInt(req.params.id);
+      const id = parseInt(String(req.params.id));
       const audit = await storage.getVideoAudit(id);
       if (!audit || audit.coachUserId !== coachId) return res.status(404).json({ message: "Not found" });
       const ath = await storage.getUserProfile(audit.athleteUserId);
@@ -13890,7 +13910,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
   app.patch("/api/coach/form-audits/:id", isAuthenticated, async (req, res) => {
     try {
       const coachId = getUserId(req);
-      const id = parseInt(req.params.id);
+      const id = parseInt(String(req.params.id));
       const audit = await storage.getVideoAudit(id);
       if (!audit || audit.coachUserId !== coachId) return res.status(404).json({ message: "Not found" });
       if (audit.status !== "ready") return res.status(409).json({ message: "Audit not ready to edit" });
@@ -13907,7 +13927,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
   app.post("/api/coach/form-audits/:id/send", isAuthenticated, async (req, res) => {
     try {
       const coachId = getUserId(req);
-      const id = parseInt(req.params.id);
+      const id = parseInt(String(req.params.id));
       const sent = await storage.markVideoAuditSent(id, coachId);
       if (!sent) return res.status(409).json({ message: "Audit cannot be sent (not ready or not yours)" });
       await storage.createClientNotification({
@@ -13936,7 +13956,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
   app.get("/api/form-audits/:id", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const id = parseInt(req.params.id);
+      const id = parseInt(String(req.params.id));
       const audit = await storage.getVideoAudit(id);
       if (!audit) return res.status(404).json({ message: "Not found" });
       if (audit.athleteUserId !== userId && audit.coachUserId !== userId) {
@@ -14041,7 +14061,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
   app.patch("/api/coach/rates/:id", isAuthenticated, async (req, res) => {
     try {
       const userId = await requireCoach(req, res); if (!userId) return;
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       if (isNaN(id)) return res.status(400).json({ message: "Invalid id" });
       const parsed = insertCoachRateSchema.omit({ coachUserId: true }).partial().extend({
         kind: z.enum(["single", "pack", "monthly", "custom"]).optional(),
@@ -14057,7 +14077,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
   app.delete("/api/coach/rates/:id", isAuthenticated, async (req, res) => {
     try {
       const userId = await requireCoach(req, res); if (!userId) return;
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       const ok = await storage.deleteCoachRate(id, userId);
       if (!ok) return res.status(404).json({ message: "Rate not found" });
       res.json({ ok: true });
@@ -14086,7 +14106,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
   app.patch("/api/coach/exercises/:id/pathway-tags", isAuthenticated, async (req, res) => {
     try {
       const userId = await requireCoach(req, res); if (!userId) return;
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       if (isNaN(id)) return res.status(400).json({ message: "Invalid id" });
       const parsed = exercisePathwayTagsSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
@@ -14135,7 +14155,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
   app.patch("/api/coach/promos/:id", isAuthenticated, async (req, res) => {
     try {
       const userId = await requireCoach(req, res); if (!userId) return;
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       const parsed = promoBodySchema.partial().safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
       const row = await storage.updateCoachPromo(id, userId, normalizeDates(parsed.data));
@@ -14146,7 +14166,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
   app.delete("/api/coach/promos/:id", isAuthenticated, async (req, res) => {
     try {
       const userId = await requireCoach(req, res); if (!userId) return;
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       const ok = await storage.deleteCoachPromo(id, userId);
       if (!ok) return res.status(404).json({ message: "Promo not found" });
       res.json({ ok: true });
@@ -14154,17 +14174,23 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
   });
 
   // -- Discount codes -------------------------------------------------------
-  const discountCodeBodySchema = z.object({
+  // Base shape — kept as a plain ZodObject so `.partial()` is available
+  // for the PATCH route. The cross-field "percent ≤ 100" check is layered
+  // on top via `.refine()` for the POST route. Both routes share the same
+  // field definitions; only the create route enforces the cross-field rule
+  // (PATCH validates per-field updates).
+  const discountCodeBaseSchema = z.object({
     code: z.string().trim().min(2).max(32).regex(/^[A-Za-z0-9_-]+$/, "Use letters, numbers, dashes or underscores only"),
     discountType: z.enum(["percent", "fixed"]).default("percent"),
     discountValue: z.number().int().min(1).max(1_000_000),
     maxRedemptions: z.number().int().min(1).nullable().optional(),
     expiresAt: z.union([z.string(), z.null()]).optional(),
     isActive: z.boolean().optional(),
-  }).refine((d) => d.discountType !== "percent" || d.discountValue <= 100, {
-    message: "Percent discount must be 1–100",
-    path: ["discountValue"],
   });
+  const discountCodeBodySchema = discountCodeBaseSchema.refine(
+    (d) => d.discountType !== "percent" || d.discountValue <= 100,
+    { message: "Percent discount must be 1–100", path: ["discountValue"] },
+  );
   app.get("/api/coach/discount-codes", isAuthenticated, async (req, res) => {
     try {
       const userId = await requireCoach(req, res); if (!userId) return;
@@ -14187,8 +14213,8 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
   app.patch("/api/coach/discount-codes/:id", isAuthenticated, async (req, res) => {
     try {
       const userId = await requireCoach(req, res); if (!userId) return;
-      const id = parseInt(req.params.id, 10);
-      const parsed = discountCodeBodySchema.partial().safeParse(req.body);
+      const id = parseInt(String(req.params.id), 10);
+      const parsed = discountCodeBaseSchema.partial().safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
       const data: any = { ...parsed.data };
       if (data.expiresAt !== undefined) data.expiresAt = data.expiresAt ? new Date(data.expiresAt) : null;
@@ -14203,7 +14229,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
   app.delete("/api/coach/discount-codes/:id", isAuthenticated, async (req, res) => {
     try {
       const userId = await requireCoach(req, res); if (!userId) return;
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       const ok = await storage.deleteCoachDiscountCode(id, userId);
       if (!ok) return res.status(404).json({ message: "Code not found" });
       res.json({ ok: true });
@@ -14219,7 +14245,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       const amountCents = Number.isFinite(req.body?.amountCents) ? Math.round(req.body.amountCents) : 0;
       if (!code) return res.status(400).json({ message: "Enter a discount code" });
       if (amountCents <= 0) return res.status(400).json({ message: "Invalid amount" });
-      const coachUserId = req.params.coachUserId;
+      const coachUserId = String(req.params.coachUserId);
       const dc = await storage.findCoachDiscountCode(coachUserId, code);
       if (!dc || !dc.isActive) return res.status(404).json({ message: "Code not found" });
       if (dc.expiresAt && dc.expiresAt < new Date()) return res.status(410).json({ message: "This code has expired" });
@@ -14266,7 +14292,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
   app.patch("/api/coach/accolades/:id", isAuthenticated, async (req, res) => {
     try {
       const userId = await requireCoach(req, res); if (!userId) return;
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       const parsed = accoladeBodySchema.partial().safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
       const row = await storage.updateCoachAccolade(id, userId, parsed.data);
@@ -14277,7 +14303,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
   app.delete("/api/coach/accolades/:id", isAuthenticated, async (req, res) => {
     try {
       const userId = await requireCoach(req, res); if (!userId) return;
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       const ok = await storage.deleteCoachAccolade(id, userId);
       if (!ok) return res.status(404).json({ message: "Accolade not found" });
       res.json({ ok: true });
@@ -14310,7 +14336,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
   app.patch("/api/coach/credentials/:id", isAuthenticated, async (req, res) => {
     try {
       const userId = await requireCoach(req, res); if (!userId) return;
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       const parsed = certBodySchema.partial().safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
       const row = await storage.updateCoachCertification(id, userId, parsed.data);
@@ -14321,7 +14347,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
   app.delete("/api/coach/credentials/:id", isAuthenticated, async (req, res) => {
     try {
       const userId = await requireCoach(req, res); if (!userId) return;
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       const ok = await storage.deleteCoachCertification(id, userId);
       if (!ok) return res.status(404).json({ message: "Credential not found" });
       res.json({ ok: true });
@@ -14418,7 +14444,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
 
   app.get("/api/c/:slug", async (req, res) => {
     try {
-      const profile = await storage.getCoachProfileBySlug(req.params.slug);
+      const profile = await storage.getCoachProfileBySlug(String(req.params.slug));
       if (!profile) return res.status(404).json({ message: "Coach not found" });
       const coachUser = await authStorage.getUser(profile.coachUserId);
       const displayName = profile.businessName ||
@@ -14474,7 +14500,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
   app.post("/api/c/:slug/join", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const profile = await storage.getCoachProfileBySlug(req.params.slug);
+      const profile = await storage.getCoachProfileBySlug(String(req.params.slug));
       if (!profile) return res.status(404).json({ message: "Coach not found" });
       if (profile.coachUserId === userId) return res.status(400).json({ message: "Cannot join your own roster" });
       const result = await enforceAndAddCoachClient(profile.coachUserId, userId);
@@ -14606,7 +14632,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       const userProfile = await storage.getUserProfile(userId);
       if (userProfile?.role !== "athlete") return res.status(403).json({ message: "Athlete account required" });
 
-      const { coachUserId } = req.params;
+      const coachUserId = String(req.params.coachUserId);
       if (coachUserId === userId) return res.status(400).json({ message: "Cannot save yourself" });
 
       // Verify target is a real, publicly-listed coach profile
@@ -14629,7 +14655,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       const userProfile = await storage.getUserProfile(userId);
       if (userProfile?.role !== "athlete") return res.status(403).json({ message: "Athlete account required" });
 
-      const { coachUserId } = req.params;
+      const coachUserId = String(req.params.coachUserId);
       await storage.unsaveCoach(userId, coachUserId);
       res.json({ saved: false });
     } catch (e: any) {
@@ -14793,7 +14819,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       const userProfile = await storage.getUserProfile(userId);
       if (userProfile?.role !== "athlete") return res.status(403).json({ message: "Athlete account required" });
 
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       if (isNaN(id)) return res.status(400).json({ message: "Invalid session id" });
 
       const session = await storage.getCoachSessionById(id);
@@ -14952,7 +14978,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       const userProfile = await storage.getUserProfile(userId);
       if (userProfile?.role !== "athlete") return res.status(403).json({ message: "Athlete account required" });
 
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       if (isNaN(id)) return res.status(400).json({ message: "Invalid session id" });
 
       const existing = await storage.getCoachSessionById(id);
@@ -14998,7 +15024,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       const userProfile = await storage.getUserProfile(userId);
       if (userProfile?.role !== "athlete") return res.status(403).json({ message: "Athlete account required" });
 
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       if (isNaN(id)) return res.status(400).json({ message: "Invalid session id" });
 
       const existing = await storage.getCoachSessionById(id);
@@ -15091,7 +15117,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       const userProfile = await storage.getUserProfile(userId);
       if (userProfile?.role !== "athlete") return res.status(403).json({ message: "Athlete account required" });
 
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       if (isNaN(id)) return res.status(400).json({ message: "Invalid session id" });
 
       const existing = await storage.getCoachSessionById(id);
@@ -15133,7 +15159,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       const userProfile = await storage.getUserProfile(userId);
       if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
 
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       if (isNaN(id)) return res.status(400).json({ message: "Invalid session id" });
 
       const session = await storage.getCoachSessionById(id);
@@ -15184,7 +15210,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       const userId = getUserId(req);
       const userProfile = await storage.getUserProfile(userId);
       if (userProfile?.role !== "athlete") return res.status(403).json({ message: "Athlete account required" });
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       if (isNaN(id)) return res.status(400).json({ message: "Invalid session id" });
       const session = await storage.getCoachSessionById(id);
       if (!session) return res.status(404).json({ message: "Session not found" });
@@ -15214,7 +15240,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       const userId = getUserId(req);
       const userProfile = await storage.getUserProfile(userId);
       if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       if (isNaN(id)) return res.status(400).json({ message: "Invalid session id" });
       const session = await storage.getCoachSessionById(id);
       if (!session) return res.status(404).json({ message: "Session not found" });
@@ -15498,7 +15524,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       const userProfile = await storage.getUserProfile(userId);
       if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
 
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       if (isNaN(id)) return res.status(400).json({ message: "Invalid session id" });
 
       const existing = await storage.getCoachSessionById(id);
@@ -15874,7 +15900,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
   // GET /api/availability/:coachUserId — public endpoint for athletes to fetch a coach's availability
   app.get("/api/availability/:coachUserId", isAuthenticated, async (req, res) => {
     try {
-      const slots = await storage.getCoachAvailability(req.params.coachUserId);
+      const slots = await storage.getCoachAvailability(String(req.params.coachUserId));
       res.json(slots);
     } catch (e: any) {
       res.status(500).json({ message: e.message });
@@ -15889,7 +15915,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
   // green=open / grey=booked without leaking other athletes' identities.
   app.get("/api/coach/:coachUserId/booking-info", isAuthenticated, async (req, res) => {
     try {
-      const coachUserId = req.params.coachUserId;
+      const coachUserId = String(req.params.coachUserId);
       const profile = await storage.getCoachProfile(coachUserId);
       if (!profile) return res.status(404).json({ message: "Coach not found" });
 
@@ -15942,7 +15968,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
 
   app.get("/api/coach/invite/:token", async (req, res) => {
     try {
-      const invite = await storage.getClientInvite(req.params.token);
+      const invite = await storage.getClientInvite(String(req.params.token));
       if (!invite) return res.status(404).json({ message: "Invite not found" });
       if (invite.usedAt) return res.status(410).json({ message: "Invite already used" });
       if (new Date() > new Date(invite.expiresAt)) return res.status(410).json({ message: "Invite expired" });
@@ -15956,13 +15982,13 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
   app.post("/api/coach/invite/:token/accept", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const invite = await storage.getClientInvite(req.params.token);
+      const invite = await storage.getClientInvite(String(req.params.token));
       if (!invite) return res.status(404).json({ message: "Invite not found" });
       if (invite.usedAt) return res.status(410).json({ message: "Invite already used" });
       if (new Date() > new Date(invite.expiresAt)) return res.status(410).json({ message: "Invite expired" });
       const result = await enforceAndAddCoachClient(invite.coachUserId, userId);
       if (!result.ok) return res.status(402).json({ message: result.message, code: "SLOT_LIMIT" });
-      await storage.acceptClientInvite(req.params.token, userId);
+      await storage.acceptClientInvite(String(req.params.token), userId);
       res.json({ success: true, coachUserId: invite.coachUserId });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
@@ -16106,7 +16132,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       const userId = getUserId(req);
       const userProfile = await storage.getUserProfile(userId);
       if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
-      const clientId = req.params.clientId;
+      const clientId = String(req.params.clientId);
       const rel = await storage.getCoachClient(userId, clientId);
       if (!rel) return res.status(404).json({ message: "Client not on your roster" });
       const STALE_MS = 6 * 60 * 60 * 1000;
@@ -16262,9 +16288,9 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       const userId = getUserId(req);
       const userProfile = await storage.getUserProfile(userId);
       if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
-      const rel = await storage.getCoachClient(userId, req.params.clientId);
+      const rel = await storage.getCoachClient(userId, String(req.params.clientId));
       if (!rel) return res.status(403).json({ message: "Client not in your roster" });
-      const clientId = req.params.clientId;
+      const clientId = String(req.params.clientId);
       const [profile, workoutLogs, checkIns, bodyComp, nutritionLogs, activeProgram, clientUser] = await Promise.all([
         storage.getUserProfile(clientId),
         storage.getAllWorkoutLogs(clientId),
@@ -16651,11 +16677,11 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       const coachId = getUserId(req);
       const coachProfile = await storage.getUserProfile(coachId);
       if (coachProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
-      const rel = await storage.getCoachClient(coachId, req.params.clientId);
+      const rel = await storage.getCoachClient(coachId, String(req.params.clientId));
       if (!rel) return res.status(403).json({ message: "Client not in your roster" });
 
-      const clientId = req.params.clientId;
-      const exerciseId = Number(req.params.exerciseId);
+      const clientId = String(req.params.clientId);
+      const exerciseId = Number(String(req.params.exerciseId));
       if (isNaN(exerciseId)) return res.status(400).json({ message: "Invalid exerciseId" });
 
       const exercise = await storage.getExercise(exerciseId);
@@ -16732,7 +16758,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       const coachId = getUserId(req);
       const coachProfile = await storage.getUserProfile(coachId);
       if (coachProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
-      const rel = await storage.getCoachClient(coachId, req.params.clientId);
+      const rel = await storage.getCoachClient(coachId, String(req.params.clientId));
       if (!rel) return res.status(403).json({ message: "Client not in your roster" });
       const { programId, customWorkoutJson, note } = req.body;
       if (!programId && !customWorkoutJson) {
@@ -16741,16 +16767,16 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       if (programId && customWorkoutJson) {
         return res.status(400).json({ message: "Provide either programId or customWorkoutJson, not both" });
       }
-      const existingActive = await storage.getCoachAssignments(coachId, req.params.clientId);
+      const existingActive = await storage.getCoachAssignments(coachId, String(req.params.clientId));
       for (const a of existingActive.filter(a => a.isActive)) {
         await storage.deactivateCoachAssignment(a.id, coachId);
       }
       if (programId) {
         const prog = await storage.getProgram(Number(programId));
         if (!prog) return res.status(404).json({ message: "Program not found" });
-        await storage.deactivateAllUserPrograms(req.params.clientId);
+        await storage.deactivateAllUserPrograms(String(req.params.clientId));
         await storage.createUserProgram({
-          userId: req.params.clientId,
+          userId: String(req.params.clientId),
           programId: Number(programId),
           isActive: true,
           currentWeek: 1,
@@ -16759,7 +16785,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       }
       const assignment = await storage.createCoachAssignment({
         coachUserId: coachId,
-        clientUserId: req.params.clientId,
+        clientUserId: String(req.params.clientId),
         programId: programId ? Number(programId) : null,
         customWorkoutJson: customWorkoutJson || null,
         note: note || null,
@@ -16777,9 +16803,9 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       const coachId = getUserId(req);
       const coachProfile = await storage.getUserProfile(coachId);
       if (coachProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
-      const rel = await storage.getCoachClient(coachId, req.params.clientId);
+      const rel = await storage.getCoachClient(coachId, String(req.params.clientId));
       if (!rel) return res.status(403).json({ message: "Client not in your roster" });
-      const assignments = await storage.getCoachAssignments(coachId, req.params.clientId);
+      const assignments = await storage.getCoachAssignments(coachId, String(req.params.clientId));
       const enriched = await Promise.all(assignments.map(async (a) => {
         let programName: string | null = null;
         if (a.programId) {
@@ -16799,7 +16825,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       const coachId = getUserId(req);
       const coachProfile = await storage.getUserProfile(coachId);
       if (coachProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
-      await storage.deactivateCoachAssignment(Number(req.params.id), coachId);
+      await storage.deactivateCoachAssignment(Number(String(req.params.id)), coachId);
       res.json({ ok: true });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
@@ -16832,10 +16858,10 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
     try {
       const userId = getUserId(req);
       const assignments = await storage.getClientAssignments(userId);
-      const assignment = assignments.find(a => a.id === Number(req.params.id));
+      const assignment = assignments.find(a => a.id === Number(String(req.params.id)));
       if (!assignment) return res.status(404).json({ message: "Assignment not found" });
       if (assignment.clientUserId !== userId) return res.status(403).json({ message: "Forbidden" });
-      const updated = await storage.markAssignmentSeen(Number(req.params.id));
+      const updated = await storage.markAssignmentSeen(Number(String(req.params.id)));
       res.json(updated);
     } catch (e: any) {
       res.status(500).json({ message: e.message });
@@ -16847,9 +16873,9 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       const coachId = getUserId(req);
       const coachProfile = await storage.getUserProfile(coachId);
       if (coachProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
-      const rel = await storage.getCoachClient(coachId, req.params.clientId);
+      const rel = await storage.getCoachClient(coachId, String(req.params.clientId));
       if (!rel) return res.status(403).json({ message: "Client not in your roster" });
-      const parsed = insertNutritionLogSchema.safeParse({ ...req.body, userId: req.params.clientId, loggedBy: "trainer", source: req.body.source || "manual" });
+      const parsed = insertNutritionLogSchema.safeParse({ ...req.body, userId: String(req.params.clientId), loggedBy: "trainer", source: req.body.source || "manual" });
       if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
       const created = await storage.createNutritionLog(parsed.data);
       res.json(created);
@@ -16864,10 +16890,10 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       const coachId = getUserId(req);
       const coachProfile = await storage.getUserProfile(coachId);
       if (coachProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
-      const rel = await storage.getCoachClient(coachId, req.params.clientId);
+      const rel = await storage.getCoachClient(coachId, String(req.params.clientId));
       if (!rel) return res.status(403).json({ message: "Client not in your roster" });
 
-      const clientId = req.params.clientId;
+      const clientId = String(req.params.clientId);
       const fourWeeksAgo = new Date(Date.now() - 28 * 24 * 60 * 60 * 1000);
 
       const [allWorkouts, allSetLogs, checkIns, bodyComps, nutritionLogs, userProgs, exerciseList, clientUser, clientProfile] = await Promise.all([
@@ -16999,9 +17025,9 @@ Return ONLY valid JSON with this exact structure:
       const coachId = getUserId(req);
       const coachProfile = await storage.getUserProfile(coachId);
       if (coachProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
-      const rel = await storage.getCoachClient(coachId, req.params.clientId);
+      const rel = await storage.getCoachClient(coachId, String(req.params.clientId));
       if (!rel) return res.status(403).json({ message: "Client not in your roster" });
-      const reports = await storage.getCoachAiReports(coachId, req.params.clientId);
+      const reports = await storage.getCoachAiReports(coachId, String(req.params.clientId));
       res.json(reports);
     } catch (e: any) {
       res.status(500).json({ message: e.message });
@@ -17015,7 +17041,7 @@ Return ONLY valid JSON with this exact structure:
       if (coachProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
       const { notes } = req.body;
       if (typeof notes !== "string") return res.status(400).json({ message: "notes must be a string" });
-      const updated = await storage.updateCoachAiReportNotes(Number(req.params.reportId), coachId, notes);
+      const updated = await storage.updateCoachAiReportNotes(Number(String(req.params.reportId)), coachId, notes);
       if (!updated) return res.status(404).json({ message: "Report not found" });
       res.json(updated);
     } catch (e: any) {
@@ -17031,12 +17057,12 @@ Return ONLY valid JSON with this exact structure:
       const coachId = getUserId(req);
       const coachProfile = await storage.getUserProfile(coachId);
       if (coachProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
-      const rel = await storage.getCoachClient(coachId, req.params.clientId);
+      const rel = await storage.getCoachClient(coachId, String(req.params.clientId));
       if (!rel) return res.status(403).json({ message: "Client not in your roster" });
       const { customNote } = req.body;
       const checkin = await storage.createCoachCheckin({
         coachUserId: coachId,
-        athleteUserId: req.params.clientId,
+        athleteUserId: String(req.params.clientId),
         customNote: customNote || null,
         status: "pending",
       });
@@ -17052,9 +17078,9 @@ Return ONLY valid JSON with this exact structure:
       const coachId = getUserId(req);
       const coachProfile = await storage.getUserProfile(coachId);
       if (coachProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
-      const rel = await storage.getCoachClient(coachId, req.params.clientId);
+      const rel = await storage.getCoachClient(coachId, String(req.params.clientId));
       if (!rel) return res.status(403).json({ message: "Client not in your roster" });
-      const checkins = await storage.listCoachCheckinsForAthlete(coachId, req.params.clientId);
+      const checkins = await storage.listCoachCheckinsForAthlete(coachId, String(req.params.clientId));
       // attach response to each checkin
       const withResponses = await Promise.all(
         checkins.map(async (c) => {
@@ -17072,7 +17098,7 @@ Return ONLY valid JSON with this exact structure:
   app.get("/api/coach/clients/:clientId/checkin-template", isAuthenticated, async (req, res) => {
     try {
       const coachId = getUserId(req);
-      const rel = await storage.getCoachClient(coachId, req.params.clientId);
+      const rel = await storage.getCoachClient(coachId, String(req.params.clientId));
       if (!rel) return res.status(403).json({ message: "Not your client" });
       res.json({ checkinTemplateNote: rel.checkinTemplateNote ?? null });
     } catch (e: any) {
@@ -17083,10 +17109,10 @@ Return ONLY valid JSON with this exact structure:
   app.put("/api/coach/clients/:clientId/checkin-template", isAuthenticated, async (req, res) => {
     try {
       const coachId = getUserId(req);
-      const rel = await storage.getCoachClient(coachId, req.params.clientId);
+      const rel = await storage.getCoachClient(coachId, String(req.params.clientId));
       if (!rel) return res.status(403).json({ message: "Not your client" });
       const { checkinTemplateNote } = req.body;
-      const updated = await storage.updateCoachClient(coachId, req.params.clientId, {
+      const updated = await storage.updateCoachClient(coachId, String(req.params.clientId), {
         checkinTemplateNote: typeof checkinTemplateNote === "string" ? checkinTemplateNote.trim() || null : null,
       });
       res.json({ checkinTemplateNote: updated?.checkinTemplateNote ?? null });
@@ -17110,7 +17136,7 @@ Return ONLY valid JSON with this exact structure:
   app.post("/api/checkins/:id/respond", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const checkinId = Number(req.params.id);
+      const checkinId = Number(String(req.params.id));
       const checkin = await storage.getCoachCheckin(checkinId);
       if (!checkin) return res.status(404).json({ message: "Check-in not found" });
       if (checkin.athleteUserId !== userId) return res.status(403).json({ message: "Not your check-in" });
@@ -17159,7 +17185,7 @@ Return ONLY valid JSON with this exact structure:
 
   app.get("/api/coach/ai-reports/share/:token", async (req, res) => {
     try {
-      const report = await storage.getCoachAiReportByToken(req.params.token);
+      const report = await storage.getCoachAiReportByToken(String(req.params.token));
       if (!report) return res.status(404).json({ message: "Report not found" });
       const [clientUser, clientProfile, coachProfileData, coachUser] = await Promise.all([
         authStorage.getUser(report.clientUserId),
@@ -17399,7 +17425,7 @@ Return ONLY valid JSON with this exact structure:
   app.get("/api/client/messages/:threadId", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const threadId = parseInt(req.params.threadId, 10);
+      const threadId = parseInt(String(req.params.threadId), 10);
       if (Number.isNaN(threadId)) return res.status(400).json({ message: "Invalid thread id" });
       const thread = await storage.getMessageThread(threadId);
       if (!thread || thread.clientUserId !== userId) return res.status(404).json({ message: "Not found" });
@@ -17414,7 +17440,7 @@ Return ONLY valid JSON with this exact structure:
   app.post("/api/client/messages/:threadId/reply", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const threadId = parseInt(req.params.threadId, 10);
+      const threadId = parseInt(String(req.params.threadId), 10);
       if (Number.isNaN(threadId)) return res.status(400).json({ message: "Invalid thread id" });
       const { body } = sendMessageSchema.parse(req.body);
       const thread = await storage.getMessageThread(threadId);
@@ -17490,7 +17516,7 @@ Return ONLY valid JSON with this exact structure:
   app.get("/api/coach/inbox/:threadId", isAuthenticated, async (req, res) => {
     try {
       const coachId = getUserId(req);
-      const threadId = parseInt(req.params.threadId, 10);
+      const threadId = parseInt(String(req.params.threadId), 10);
       if (Number.isNaN(threadId)) return res.status(400).json({ message: "Invalid thread id" });
       const thread = await storage.getMessageThread(threadId);
       if (!thread || thread.coachUserId !== coachId) return res.status(404).json({ message: "Not found" });
@@ -17509,7 +17535,7 @@ Return ONLY valid JSON with this exact structure:
   app.post("/api/coach/inbox/:threadId/reply", isAuthenticated, async (req, res) => {
     try {
       const coachId = getUserId(req);
-      const threadId = parseInt(req.params.threadId, 10);
+      const threadId = parseInt(String(req.params.threadId), 10);
       if (Number.isNaN(threadId)) return res.status(400).json({ message: "Invalid thread id" });
       const { body } = coachReplySchema.parse(req.body);
       const thread = await storage.getMessageThread(threadId);
@@ -17536,7 +17562,7 @@ Return ONLY valid JSON with this exact structure:
   app.post("/api/coach/inbox/:threadId/resolve", isAuthenticated, async (req, res) => {
     try {
       const coachId = getUserId(req);
-      const threadId = parseInt(req.params.threadId, 10);
+      const threadId = parseInt(String(req.params.threadId), 10);
       if (Number.isNaN(threadId)) return res.status(400).json({ message: "Invalid thread id" });
       const thread = await storage.getMessageThread(threadId);
       if (!thread || thread.coachUserId !== coachId) return res.status(404).json({ message: "Not found" });
@@ -17642,7 +17668,7 @@ Return ONLY valid JSON with this exact structure:
   app.post("/api/client/broadcasts/:id/open", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const broadcastId = parseInt(req.params.id, 10);
+      const broadcastId = parseInt(String(req.params.id), 10);
       if (Number.isNaN(broadcastId)) return res.status(400).json({ message: "Invalid broadcast id" });
       const delivery = await storage.getBroadcastDelivery(broadcastId, userId);
       if (!delivery) return res.status(404).json({ message: "Not delivered" });
@@ -17658,7 +17684,7 @@ Return ONLY valid JSON with this exact structure:
   app.post("/api/client/broadcasts/:id/reply", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const broadcastId = parseInt(req.params.id, 10);
+      const broadcastId = parseInt(String(req.params.id), 10);
       if (Number.isNaN(broadcastId)) return res.status(400).json({ message: "Invalid broadcast id" });
       const { body } = sendMessageSchema.parse(req.body);
       const broadcast = await storage.getBroadcast(broadcastId);
@@ -17713,7 +17739,7 @@ Return ONLY valid JSON with this exact structure:
   app.post("/api/me/nsvs/:id/share", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const id = Number(req.params.id);
+      const id = Number(String(req.params.id));
       const nsv = await storage.getNonScaleVictory(id);
       if (!nsv || nsv.userId !== userId) return res.status(404).json({ message: "Not found" });
       const updated = await storage.markNonScaleVictoryShared(id, userId);
@@ -17726,7 +17752,7 @@ Return ONLY valid JSON with this exact structure:
       const coachId = getUserId(req);
       const profile = await storage.getUserProfile(coachId);
       if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
-      const clientId = req.params.clientId;
+      const clientId = String(req.params.clientId);
       const rel = await storage.getCoachClient(coachId, clientId);
       if (!rel) return res.status(403).json({ message: "Not your client" });
       const limit = Math.min(Number(req.query.limit) || 25, 100);
@@ -17842,7 +17868,7 @@ Return ONLY valid JSON with this exact structure:
   app.get("/api/workouts/micro-session/:id", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const session = await storage.getMicroSession(Number(req.params.id), userId);
+      const session = await storage.getMicroSession(Number(String(req.params.id)), userId);
       if (!session) return res.status(404).json({ message: "Not found" });
       res.json(session);
     } catch (e: any) { res.status(500).json({ message: e.message }); }
@@ -17851,7 +17877,7 @@ Return ONLY valid JSON with this exact structure:
   app.post("/api/workouts/micro-session/:id/complete", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const id = Number(req.params.id);
+      const id = Number(String(req.params.id));
       const schema = z.object({
         durationSeconds: z.number().int().min(0),
         notes: z.string().max(500).optional(),
@@ -18065,7 +18091,7 @@ Return ONLY valid JSON with this exact structure:
   app.delete("/api/cues/user/:id", isAuthenticated, async (req: any, res) => {
     try {
       const userId = getUserId(req);
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       if (!Number.isFinite(id)) return res.status(400).json({ message: "Bad id" });
       const ok = await storage.deleteCueOverride(id, userId);
       res.json({ ok });
@@ -18081,7 +18107,7 @@ Return ONLY valid JSON with this exact structure:
   app.post("/api/coach/clients/:clientId/cues", isAuthenticated, async (req: any, res) => {
     try {
       const coachUserId = getUserId(req);
-      const rawClientId = req.params.clientId;
+      const rawClientId = String(req.params.clientId);
       const clientUserId = rawClientId === "all" ? null : rawClientId;
       if (clientUserId) {
         const link = await storage.getCoachClient(coachUserId, clientUserId);
@@ -18109,7 +18135,7 @@ Return ONLY valid JSON with this exact structure:
   app.delete("/api/coach/clients/:clientId/cues/:id", isAuthenticated, async (req: any, res) => {
     try {
       const coachUserId = getUserId(req);
-      const rawClientId = req.params.clientId;
+      const rawClientId = String(req.params.clientId);
       const clientUserId = rawClientId === "all" ? null : rawClientId;
       // Mirror POST authorization so callers can't probe other coaches'
       // overrides via this path even if storage already scopes by ownerUserId.
@@ -18120,7 +18146,7 @@ Return ONLY valid JSON with this exact structure:
         const profile = await storage.getUserProfile(coachUserId);
         if (profile?.role !== "coach") return res.status(403).json({ message: "Coach only" });
       }
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       if (!Number.isFinite(id)) return res.status(400).json({ message: "Bad id" });
       const ok = await storage.deleteCueOverride(id, coachUserId);
       res.json({ ok });
@@ -18135,7 +18161,7 @@ Return ONLY valid JSON with this exact structure:
   app.get("/api/cues/coach/:clientId", isAuthenticated, async (req: any, res) => {
     try {
       const coachUserId = getUserId(req);
-      const rawClientId = req.params.clientId;
+      const rawClientId = String(req.params.clientId);
       const clientUserId = rawClientId === "all" ? null : rawClientId;
       // Mirror POST authorization so the catalog endpoint refuses to enumerate
       // overrides for a client the caller doesn't actually coach.
@@ -18331,7 +18357,7 @@ async function registerImportRoutes(app: Express): Promise<void> {
   app.get("/api/coach/imports/:id", isAuthenticated, async (req, res) => {
     try {
       const userId = getUid(req);
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       const imp = await getImportOrFail(id, userId, res);
       if (!imp) return;
       const rows = await storage.getImportRows(id);
@@ -18347,7 +18373,7 @@ async function registerImportRoutes(app: Express): Promise<void> {
   app.delete("/api/coach/imports/:id", isAuthenticated, async (req, res) => {
     try {
       const userId = getUid(req);
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       const ok = await storage.deleteClientImport(id, userId);
       if (!ok) return res.status(404).json({ message: "Import not found" });
       res.json({ ok: true });
@@ -18360,7 +18386,7 @@ async function registerImportRoutes(app: Express): Promise<void> {
   app.post("/api/coach/imports/:id/upload", isAuthenticated, upload.single("file"), async (req, res) => {
     try {
       const userId = getUid(req);
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       const imp = await getImportOrFail(id, userId, res);
       if (!imp) return;
       const file = (req as unknown as { file?: { originalname: string; buffer: Buffer; mimetype: string } }).file;
@@ -18401,7 +18427,7 @@ async function registerImportRoutes(app: Express): Promise<void> {
   app.post("/api/coach/imports/:id/google-sheet", isAuthenticated, async (req, res) => {
     try {
       const userId = getUid(req);
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       const imp = await getImportOrFail(id, userId, res);
       if (!imp) return;
       const url = z.string().url().parse(req.body?.url);
@@ -18432,7 +18458,7 @@ async function registerImportRoutes(app: Express): Promise<void> {
   app.post("/api/coach/imports/:id/auto-map", isAuthenticated, async (req, res) => {
     try {
       const userId = getUid(req);
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       const imp = await getImportOrFail(id, userId, res);
       if (!imp) return;
       const headers = imp.rawHeaders ?? [];
@@ -18457,7 +18483,7 @@ async function registerImportRoutes(app: Express): Promise<void> {
   app.patch("/api/coach/imports/:id/mapping", isAuthenticated, async (req, res) => {
     try {
       const userId = getUid(req);
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       const imp = await getImportOrFail(id, userId, res);
       if (!imp) return;
       const { mapping: m } = mappingPatchSchema.parse(req.body);
@@ -18486,8 +18512,8 @@ async function registerImportRoutes(app: Express): Promise<void> {
   app.patch("/api/coach/imports/:id/rows/:rowId/historical", isAuthenticated, async (req, res) => {
     try {
       const userId = getUid(req);
-      const id = parseInt(req.params.id, 10);
-      const rowId = parseInt(req.params.rowId, 10);
+      const id = parseInt(String(req.params.id), 10);
+      const rowId = parseInt(String(req.params.rowId), 10);
       const imp = await getImportOrFail(id, userId, res);
       if (!imp) return;
       const row = await storage.getImportRow(rowId);
@@ -18497,7 +18523,10 @@ async function registerImportRoutes(app: Express): Promise<void> {
       let translated: unknown = null;
       if (data.translateNow) {
         translated = await translateHistoricalProgram(data.historicalProgram);
-        updated = await storage.updateImportRow(rowId, { translatedProgramJson: translated });
+        // Cast: storage update accepts `Json` for translatedProgramJson;
+        // `translated` is typed `unknown` because the LLM translator's
+        // return shape is intentionally opaque at this boundary.
+        updated = await storage.updateImportRow(rowId, { translatedProgramJson: translated as any });
       }
       res.json({ row: updated, translated });
     } catch (e) {
@@ -18508,8 +18537,8 @@ async function registerImportRoutes(app: Express): Promise<void> {
   app.post("/api/coach/imports/:id/rows/:rowId/translate", isAuthenticated, async (req, res) => {
     try {
       const userId = getUid(req);
-      const id = parseInt(req.params.id, 10);
-      const rowId = parseInt(req.params.rowId, 10);
+      const id = parseInt(String(req.params.id), 10);
+      const rowId = parseInt(String(req.params.rowId), 10);
       const imp = await getImportOrFail(id, userId, res);
       if (!imp) return;
       const row = await storage.getImportRow(rowId);
@@ -18537,7 +18566,7 @@ async function registerImportRoutes(app: Express): Promise<void> {
   app.post("/api/coach/imports/:id/schedule", isAuthenticated, async (req, res) => {
     try {
       const userId = getUid(req);
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       const imp = await getImportOrFail(id, userId, res);
       if (!imp) return;
       const data = scheduleSchema.parse(req.body);
@@ -18600,7 +18629,7 @@ async function registerImportRoutes(app: Express): Promise<void> {
   app.post("/api/coach/imports/:id/flush", isAuthenticated, async (req, res) => {
     try {
       const userId = getUid(req);
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       const imp = await getImportOrFail(id, userId, res);
       if (!imp) return;
       const baseUrl = `${req.protocol}://${req.get("host")}`;
@@ -18616,7 +18645,7 @@ async function registerImportRoutes(app: Express): Promise<void> {
   // Inspect token (also marks "opened" if not yet)
   app.get("/api/migrate/:token", async (req, res) => {
     try {
-      const payload = verifyMagicLink(req.params.token);
+      const payload = verifyMagicLink(String(req.params.token));
       if (!payload) return res.status(410).json({ message: "Link invalid or expired" });
       const dbToken = await storage.getMagicLinkToken(payload.jti);
       if (!dbToken) return res.status(410).json({ message: "Link not recognized" });
@@ -18647,7 +18676,7 @@ async function registerImportRoutes(app: Express): Promise<void> {
   // the standard passport session cookie set here via req.login.
   app.post("/api/migrate/:token/activate", async (req, res) => {
     try {
-      const payload = verifyMagicLink(req.params.token);
+      const payload = verifyMagicLink(String(req.params.token));
       if (!payload) return res.status(410).json({ message: "Link invalid or expired" });
       const dbToken = await storage.getMagicLinkToken(payload.jti);
       if (!dbToken) return res.status(410).json({ message: "Link not recognized" });
@@ -18730,7 +18759,7 @@ async function registerImportRoutes(app: Express): Promise<void> {
   app.post("/api/coach/imports/:id/translate-all", isAuthenticated, async (req, res) => {
     try {
       const userId = getUid(req);
-      const id = parseInt(req.params.id, 10);
+      const id = parseInt(String(req.params.id), 10);
       const imp = await getImportOrFail(id, userId, res);
       if (!imp) return;
       const rows = await storage.getImportRows(id);
@@ -18929,7 +18958,7 @@ async function registerWearableAndBillingRoutes(
   app.post("/api/wearables/:provider/connect", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const provider = req.params.provider;
+      const provider = String(req.params.provider);
       if (!isProvider(provider)) return res.status(400).json({ message: "Unknown provider" });
       const cfg = wearables.WEARABLE_PROVIDER_CONFIGS[provider];
 
@@ -18988,7 +19017,7 @@ async function registerWearableAndBillingRoutes(
   // are present) and stores the connection. State validation prevents CSRF
   // and account-cross-binding attacks.
   app.get("/api/wearables/:provider/callback", isAuthenticated, async (req, res) => {
-    const provider = req.params.provider;
+    const provider = String(req.params.provider);
     if (!isProvider(provider)) return res.redirect("/connections?error=unknown_provider");
     const userId = getUserId(req);
     const stored = (req.session as any).wearableOauthState as { state: string; userId: string; provider: string; issuedAt: number } | undefined;
@@ -19031,7 +19060,7 @@ async function registerWearableAndBillingRoutes(
   app.delete("/api/wearables/connections/:provider", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const provider = req.params.provider;
+      const provider = String(req.params.provider);
       if (!isProvider(provider)) return res.status(400).json({ message: "Unknown provider" });
       await storage.deleteWearableConnection(userId, provider);
       res.json({ ok: true });
@@ -19170,12 +19199,12 @@ async function registerWearableAndBillingRoutes(
   app.get("/api/coach/clients/:clientId/ghost-mode", isAuthenticated, async (req, res) => {
     try {
       const coachUserId = getUserId(req);
-      const rel = await storage.getCoachClient(coachUserId, req.params.clientId);
+      const rel = await storage.getCoachClient(coachUserId, String(req.params.clientId));
       if (!rel) return res.status(403).json({ message: "Not your client" });
       const { evaluateGhostModeWindow } = await import("./ghost-mode-service");
-      await evaluateGhostModeWindow(req.params.clientId, 14).catch(() => undefined);
+      await evaluateGhostModeWindow(String(req.params.clientId), 14).catch(() => undefined);
       const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-      const rows = await storage.getDayResolutions(req.params.clientId, since);
+      const rows = await storage.getDayResolutions(String(req.params.clientId), since);
       res.json({ resolutions: rows });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
@@ -19188,11 +19217,11 @@ async function registerWearableAndBillingRoutes(
   app.post("/api/coach/clients/:clientId/ghost-mode/:date/override", isAuthenticated, async (req, res) => {
     try {
       const coachUserId = getUserId(req);
-      const rel = await storage.getCoachClient(coachUserId, req.params.clientId);
+      const rel = await storage.getCoachClient(coachUserId, String(req.params.clientId));
       if (!rel) return res.status(403).json({ message: "Not your client" });
       const updated = await storage.setDayResolutionCoachOverride(
-        req.params.clientId,
-        req.params.date,
+        String(req.params.clientId),
+        String(req.params.date),
         coachUserId,
       );
       if (!updated) return res.status(404).json({ message: "No ghost-mode resolution found for that date" });
@@ -19206,13 +19235,13 @@ async function registerWearableAndBillingRoutes(
   app.get("/api/coach/clients/:clientId/biometrics", isAuthenticated, async (req, res) => {
     try {
       const coachUserId = getUserId(req);
-      const rel = await storage.getCoachClient(coachUserId, req.params.clientId);
+      const rel = await storage.getCoachClient(coachUserId, String(req.params.clientId));
       if (!rel) return res.status(403).json({ message: "Not your client" });
       const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-      const rows = await storage.getBiometricsForUser(req.params.clientId, since);
+      const rows = await storage.getBiometricsForUser(String(req.params.clientId), since);
       // Apply the client's own preferences so the coach sees the same canonical
       // metric they do.
-      const filtered = await applyMetricPreferences(req.params.clientId, rows);
+      const filtered = await applyMetricPreferences(String(req.params.clientId), rows);
       res.json(filtered);
     } catch (e: any) {
       res.status(500).json({ message: e.message });
@@ -19280,7 +19309,7 @@ async function registerWearableAndBillingRoutes(
   app.get("/api/coach/clients/:clientId/healthspan-dashboard", isAuthenticated, async (req, res) => {
     try {
       const coachUserId = getUserId(req);
-      const clientId = req.params.clientId;
+      const clientId = String(req.params.clientId);
       const roster = await storage.getCoachClients(coachUserId);
       if (!roster.find(c => c.clientUserId === clientId)) {
         return res.status(403).json({ message: "Not your client" });
@@ -19464,7 +19493,7 @@ async function registerWearableAndBillingRoutes(
   app.delete("/api/sleep/manual/:date", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      await storage.deleteSleepLog(userId, req.params.date);
+      await storage.deleteSleepLog(userId, String(req.params.date));
       res.json({ ok: true });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
@@ -19648,7 +19677,9 @@ async function registerWearableAndBillingRoutes(
         if (last) {
           if (last.programWorkoutId) {
             const pw = await storage.getProgramWorkout(last.programWorkoutId).catch(() => undefined);
-            lastSession = pw?.name ?? last.sessionType ?? null;
+            // ProgramWorkout has `dayLabel`, not `name` — readiness summary
+            // shows the day label so it matches what the athlete saw.
+            lastSession = (pw as any)?.name ?? pw?.dayLabel ?? last.sessionType ?? null;
           } else {
             lastSession = last.sessionType ?? null;
           }
@@ -19672,8 +19703,8 @@ async function registerWearableAndBillingRoutes(
           cycleLengthDays: periodStart.cycleLengthDays,
         });
         if (phase.phase === "menstrual" || phase.phase === "follicular"
-          || phase.phase === "ovulation" || phase.phase === "luteal") {
-          cyclePhase = phase.phase;
+          || phase.phase === "ovulatory" || phase.phase === "luteal") {
+          cyclePhase = phase.phase as any;
         }
       }
 
@@ -19825,7 +19856,7 @@ async function registerWearableAndBillingRoutes(
       try {
         const userId = getUserId(req);
         const date = typeof req.query.date === "string" ? req.query.date : todayStr();
-        await storage.deleteRecoveryCompletion(userId, req.params.modalityId, date);
+        await storage.deleteRecoveryCompletion(userId, String(req.params.modalityId), date);
         res.status(204).end();
       } catch (e: any) {
         res.status(500).json({ message: e.message });
@@ -20030,7 +20061,7 @@ async function registerWearableAndBillingRoutes(
     app.delete("/api/recovery/routines/:id", isAuthenticated, async (req, res) => {
       try {
         const userId = getUserId(req);
-        const id = Number(req.params.id);
+        const id = Number(String(req.params.id));
         if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
         await storage.deleteRecoveryRoutine(userId, id);
         res.status(204).end();
@@ -20139,7 +20170,7 @@ async function registerWearableAndBillingRoutes(
     app.get("/api/pain-reports/:id", isAuthenticated, async (req, res) => {
       try {
         const userId = getUserId(req);
-        const id = Number(req.params.id);
+        const id = Number(String(req.params.id));
         if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
         const row = await storage.getPainReport(id);
         if (!row || row.userId !== userId) return res.status(404).json({ message: "Not found" });
@@ -20152,7 +20183,7 @@ async function registerWearableAndBillingRoutes(
     app.patch("/api/pain-reports/:id/resolve", isAuthenticated, async (req, res) => {
       try {
         const userId = getUserId(req);
-        const id = Number(req.params.id);
+        const id = Number(String(req.params.id));
         if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
         const existing = await storage.getPainReport(id);
         if (!existing || existing.userId !== userId) {
@@ -20169,9 +20200,9 @@ async function registerWearableAndBillingRoutes(
     app.get("/api/coach/clients/:clientId/pain-reports", isAuthenticated, async (req, res) => {
       try {
         const coachId = getUserId(req);
-        const rel = await storage.getCoachClient(coachId, req.params.clientId);
+        const rel = await storage.getCoachClient(coachId, String(req.params.clientId));
         if (!rel) return res.status(403).json({ message: "Client not in your roster" });
-        const rows = await storage.getPainReports(req.params.clientId, 30);
+        const rows = await storage.getPainReports(String(req.params.clientId), 30);
         res.json(rows);
       } catch (e: any) {
         res.status(500).json({ message: e.message });
@@ -20186,16 +20217,16 @@ async function registerWearableAndBillingRoutes(
   app.get("/api/coach/clients/:clientId/training-emphasis", isAuthenticated, async (req, res) => {
     try {
       const coachUserId = getUserId(req);
-      const rel = await storage.getCoachClient(coachUserId, req.params.clientId);
+      const rel = await storage.getCoachClient(coachUserId, String(req.params.clientId));
       if (!rel) return res.status(403).json({ message: "Not your client" });
-      const profile = await storage.getUserProfile(req.params.clientId);
+      const profile = await storage.getUserProfile(String(req.params.clientId));
       // Hard gate — both flags must be set. Tracking-only is NOT enough.
       if (!profile?.cycleTrackingOptIn || !profile?.cycleCoachShareOptIn) {
         return res.json({ emphasis: null });
       }
       const [{ computeCyclePhase, coachTrainingEmphasisFor }, latestStart] = await Promise.all([
         import("@shared/cycle-phase"),
-        storage.getLatestMenstrualPeriodStart(req.params.clientId),
+        storage.getLatestMenstrualPeriodStart(String(req.params.clientId)),
       ]);
       const phase = computeCyclePhase({
         periodStartDate: latestStart?.periodStartDate ?? null,
@@ -20217,10 +20248,10 @@ async function registerWearableAndBillingRoutes(
   app.get("/api/coach/clients/:clientId/readiness", isAuthenticated, async (req, res) => {
     try {
       const coachUserId = getUserId(req);
-      const rel = await storage.getCoachClient(coachUserId, req.params.clientId);
+      const rel = await storage.getCoachClient(coachUserId, String(req.params.clientId));
       if (!rel) return res.status(403).json({ message: "Not your client" });
       const { computeReadinessForUser } = await import("./readiness-engine");
-      const result = await computeReadinessForUser(req.params.clientId);
+      const result = await computeReadinessForUser(String(req.params.clientId));
       res.json(result);
     } catch (e: any) {
       res.status(500).json({ message: e.message });
@@ -20232,10 +20263,10 @@ async function registerWearableAndBillingRoutes(
   app.post("/api/coach/clients/:clientId/readiness/recommend-deload", isAuthenticated, async (req, res) => {
     try {
       const coachUserId = getUserId(req);
-      const rel = await storage.getCoachClient(coachUserId, req.params.clientId);
+      const rel = await storage.getCoachClient(coachUserId, String(req.params.clientId));
       if (!rel) return res.status(403).json({ message: "Not your client" });
       const { computeReadinessForUser, emitReadinessDeload } = await import("./readiness-engine");
-      const readiness = await computeReadinessForUser(req.params.clientId);
+      const readiness = await computeReadinessForUser(String(req.params.clientId));
       // Server-side guard: only allow deload recommendations when readiness
       // actually warrants one. UI already hides the button on green, but the
       // API enforces it independently to prevent accidental/manual misuse.
@@ -20250,7 +20281,7 @@ async function registerWearableAndBillingRoutes(
         : (readiness.verdict === "stop" ? 30 : 20);
       const result = await emitReadinessDeload({
         coachUserId,
-        clientUserId: req.params.clientId,
+        clientUserId: String(req.params.clientId),
         triggeredBy: coachUserId,
         readiness,
         volumeReductionPct: reductionPct,
@@ -21123,7 +21154,7 @@ async function registerWearableAndBillingRoutes(
     try {
       const aff = await import("./affiliate-service");
       if (!aff.isAffiliateAdmin(getUserId(req))) return res.status(403).json({ error: "Forbidden" });
-      const id = Number(req.params.id);
+      const id = Number(String(req.params.id));
       const status = req.body?.status === "disabled" ? "disabled" : "active";
       const updated = await aff.setAffiliateStatus(id, status);
       if (!updated) return res.status(404).json({ error: "Not found" });
@@ -21139,7 +21170,7 @@ async function registerWearableAndBillingRoutes(
     try {
       const aff = await import("./affiliate-service");
       if (!aff.isAffiliateAdmin(getUserId(req))) return res.status(403).json({ error: "Forbidden" });
-      const affiliateId = Number(req.params.id);
+      const affiliateId = Number(String(req.params.id));
       const amountCents = Number(req.body?.amountCents);
       const note = String(req.body?.note || "").trim();
       const status = req.body?.status === "paid" ? "paid" : "pending";

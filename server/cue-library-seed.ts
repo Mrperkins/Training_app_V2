@@ -6,7 +6,19 @@
 
 import type { InsertCueLibraryEntry } from "@shared/schema";
 
-type SeedCue = Omit<InsertCueLibraryEntry, "sequence"> & { sequence?: number };
+// Loosened from `Omit<InsertCueLibraryEntry, "sequence">` because the
+// zod-generated insert type narrows `channel` to the CueChannel union;
+// inline literals here aren't auto-narrowed by TS, and casting every
+// row would be noise. Runtime values are validated by upsert callers.
+type SeedCue = {
+  trigger: string;
+  text: string;
+  channel?: string;
+  sequence?: number;
+  enabled?: boolean;
+  cueKey?: string | null;
+  notes?: string | null;
+};
 
 // ---------- Helpers ----------------------------------------------------------------------------
 

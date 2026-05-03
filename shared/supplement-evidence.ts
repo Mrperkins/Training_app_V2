@@ -12,7 +12,6 @@
 // list verbatim; they are not parsed.
 
 import type { SupplementTimingRule } from "./schema";
-
 export interface SupplementEvidence {
   key: string;                       // unique catalog key (e.g. "creatine")
   name: string;                      // display name
@@ -31,7 +30,6 @@ export interface SupplementEvidence {
   // the new catalog so coaches keep their override + loading workflows.
   defaultSupplementKey?: string;
 }
-
 export type SupplementCategory =
   | "performance"
   | "recovery"
@@ -48,7 +46,6 @@ const C: Record<SupplementCategory, SupplementCategory> = {
   vitamin: "vitamin", mineral: "mineral", protein: "protein",
   nootropic: "nootropic", joint: "joint", general: "general",
 };
-
 export const SUPPLEMENT_EVIDENCE: SupplementEvidence[] = [
   {
     key: "creatine",
@@ -486,7 +483,6 @@ export const SUPPLEMENT_EVIDENCE: SupplementEvidence[] = [
     defaultFrequencyPerDay: 1,
   },
 ];
-
 export function findEvidence(key: string): SupplementEvidence | undefined {
   return SUPPLEMENT_EVIDENCE.find((e) => e.key === key);
 }

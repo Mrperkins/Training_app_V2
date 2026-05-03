@@ -1,3 +1,9 @@
+/**
+ * server/replit_integrations/auth/routes.ts
+ *
+ * Replit AI Integrations: OAuth callback routes (Replit OIDC + Google).
+ */
+
 import type { Express } from "express";
 import passport from "passport";
 import { authStorage, toPublicUser } from "./storage";
@@ -113,7 +119,7 @@ export function registerAuthRoutes(app: Express): void {
       if (intent === "coach" || intent === "athlete") {
         (req.session as any).loginIntent = intent;
       }
-      passport.authenticate("google", { scope: ["profile", "email"], state: true })(req, res, next);
+      passport.authenticate("google", { scope: ["profile", "email"], state: true } as any)(req, res, next);
     });
 
     // Google OAuth callback

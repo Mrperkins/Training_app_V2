@@ -9,14 +9,12 @@ export type CommitmentCharityKey =
   | "msf"
   | "charity_water"
   | "wounded_warrior";
-
 export interface CommitmentCharity {
   key: CommitmentCharityKey;
   name: string;
   blurb: string;
   url: string;
 }
-
 export const COMMITMENT_CHARITIES: CommitmentCharity[] = [
   {
     key: "aha",
@@ -43,11 +41,9 @@ export const COMMITMENT_CHARITIES: CommitmentCharity[] = [
     url: "https://www.woundedwarriorproject.org/",
   },
 ];
-
 export function isCommitmentCharityKey(v: unknown): v is CommitmentCharityKey {
   return typeof v === "string" && COMMITMENT_CHARITIES.some(c => c.key === v);
 }
-
 export function getCommitmentCharity(key: string): CommitmentCharity | undefined {
   return COMMITMENT_CHARITIES.find(c => c.key === key);
 }

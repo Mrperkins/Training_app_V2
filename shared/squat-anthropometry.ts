@@ -28,7 +28,6 @@ export interface SquatFrameSample {
   // numbers = knees travelling further over toes.
   tibia?: number | null;
 }
-
 export interface RepBreakdown {
   rep: number;
   // Index range (in `frames`) the rep spans.
@@ -44,15 +43,12 @@ export interface RepBreakdown {
   // peakTrunk / peakTibia. Null when peakTibia rounds to 0.
   trunkTibiaRatio: number | null;
 }
-
 export interface AnthropometrySnapshot {
   femurLengthIn: number | null | undefined;
   torsoLengthIn: number | null | undefined;
   tibiaLengthIn?: number | null | undefined;
 }
-
 export type LeverageBucket = "long_femur" | "balanced" | "short_femur" | "unknown";
-
 export interface SquatAnthropometryAnalysis {
   reps: RepBreakdown[];
   // Summary across all detected reps.
@@ -99,7 +95,6 @@ export function computeFemurTorsoRatio(profile: AnthropometrySnapshot): number |
   if (f == null || t == null || f <= 0 || t <= 0) return null;
   return +(f / t).toFixed(2);
 }
-
 export function bucketForFemurTorso(ratio: number | null): LeverageBucket {
   if (ratio == null) return "unknown";
   if (ratio >= 1.10) return "long_femur";

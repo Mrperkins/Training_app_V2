@@ -87,7 +87,6 @@ async function sendSettlementReceipt(args: {
     log(`commitment: receipt threw ${e.message}`, "commitment");
   }
 }
-
 export interface ContractAdherence {
   workoutsCompleted: number;
   workoutsExpected: number;
@@ -384,7 +383,6 @@ export async function settleCommitmentContract(contractId: number): Promise<{
   }).catch(e => log(`commitment: receipt failed contract=${contract.id} ${e.message}`, "commitment"));
   return { settled: true, status: "failed" };
 }
-
 export async function runCommitmentSettlementSweep(now: Date = new Date()): Promise<{ scanned: number; settled: number }> {
   const due = await storage.getCommitmentContractsDueForSettlement(now);
   let settled = 0;

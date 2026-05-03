@@ -22,7 +22,6 @@ import {
 } from "@shared/schema";
 import { ensemble1RM } from "./algorithms";
 import { emitInsight } from "./ai-notifications";
-
 export type GoalProgress = {
   goal: Goal;
   milestones: GoalMilestone[];
@@ -69,7 +68,6 @@ export function generateMilestones(
   }
   return out;
 }
-
 export function unitForMetric(metricKey: string): string {
   switch (metricKey) {
     case "exercise_e1rm":
@@ -146,7 +144,6 @@ async function evalVo2Max(userId: string): Promise<number | null> {
   const v = rows[0]?.vo2;
   return v != null && Number.isFinite(v) ? Math.round(v * 10) / 10 : null;
 }
-
 export async function computeCurrentValue(goal: Goal): Promise<number | null> {
   switch (goal.metricKey) {
     case "exercise_e1rm":
@@ -184,7 +181,6 @@ function isMilestoneHit(currentValue: number, milestoneTarget: number, direction
 export async function listGoals(userId: string): Promise<Goal[]> {
   return db.select().from(goalsTable).where(eq(goalsTable.userId, userId)).orderBy(sql`${goalsTable.createdAt} desc`);
 }
-
 export async function listMilestonesForGoals(goalIds: number[]): Promise<Map<number, GoalMilestone[]>> {
   if (goalIds.length === 0) return new Map();
   const rows = await db.select().from(goalMilestonesTable)
@@ -197,12 +193,10 @@ export async function listMilestonesForGoals(goalIds: number[]): Promise<Map<num
   }
   return m;
 }
-
 export async function getGoal(id: number, userId: string): Promise<Goal | undefined> {
   const [g] = await db.select().from(goalsTable).where(and(eq(goalsTable.id, id), eq(goalsTable.userId, userId)));
   return g;
 }
-
 export async function createGoalWithMilestones(insert: InsertGoal): Promise<Goal> {
   const [created] = await db.insert(goalsTable).values(insert).returning();
   const ms = generateMilestones(
@@ -216,7 +210,6 @@ export async function createGoalWithMilestones(insert: InsertGoal): Promise<Goal
   })));
   return created;
 }
-
 export async function deleteGoal(id: number, userId: string): Promise<void> {
   await db.delete(goalsTable).where(and(eq(goalsTable.id, id), eq(goalsTable.userId, userId)));
 }

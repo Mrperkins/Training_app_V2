@@ -1,3 +1,11 @@
+/**
+ * client/src/pages/profile.tsx
+ *
+ * Page: Profile. Top-level route component rendered by the wouter
+ * registry in client/src/App.tsx. See AUDIT_REPORT.md for the
+ * pre-launch audit notes covering every page in this directory.
+ */
+
 import { useState, useMemo, useEffect, type ReactNode } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -237,7 +245,9 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
     recomp: "recomp",
     rehab: "maintain",
     wedding: "lose_fat",
+    intrapartum: "maintain",
     postpartum: "recomp",
+    healthspan: "maintain",
   };
 
   const canAdvanceStep = (s: number) => {
@@ -2666,7 +2676,7 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
                     classifier owns the value and the dashboard shows it
                     too. Tier always exists post-backfill, but we still
                     guard against it being null on a brand-new profile. */}
-                {profile.experienceTier && (
+                {(profile as any).experienceTier && (
                   <div
                     style={{
                       background: tint(C.ink, 55),
@@ -2678,7 +2688,7 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
                     data-testid="badge-experience-tier"
                   >
                     <span style={{ fontSize: 10, fontWeight: 700, color: C.volt, letterSpacing: 0.5, textTransform: "uppercase" }}>
-                      {profile.experienceTier}
+                      {(profile as any).experienceTier}
                     </span>
                   </div>
                 )}

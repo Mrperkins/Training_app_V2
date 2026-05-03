@@ -1,3 +1,9 @@
+/**
+ * server/import-service.ts
+ *
+ * Coach onboarding: imports historical client programs from CSV/PDF, normalizes them, and stages translated rows for review.
+ */
+
 import * as XLSX from "xlsx";
 import Papa from "papaparse";
 import jwt from "jsonwebtoken";
@@ -17,12 +23,10 @@ const JWT_SECRET: string = (() => {
   return crypto.randomBytes(48).toString("hex");
 })();
 const MAGIC_LINK_TTL_MS = 72 * 60 * 60 * 1000; // 72h
-
 export interface ParsedSheet {
   headers: string[];
   rows: Record<string, string>[];
 }
-
 export function parseCsv(buf: Buffer): ParsedSheet {
   const text = buf.toString("utf-8");
   const result = Papa.parse<Record<string, string>>(text, {
@@ -38,7 +42,6 @@ export function parseCsv(buf: Buffer): ParsedSheet {
   });
   return { headers, rows };
 }
-
 export function parseXlsx(buf: Buffer): ParsedSheet {
   const wb = XLSX.read(buf, { type: "buffer" });
   const sheetName = wb.SheetNames[0];
@@ -69,7 +72,6 @@ export function googleSheetCsvUrl(url: string): string | null {
   const gid = gidMatch ? gidMatch[1] : "0";
   return `https://docs.google.com/spreadsheets/d/${id}/export?format=csv&gid=${gid}`;
 }
-
 export async function fetchGoogleSheet(url: string): Promise<ParsedSheet> {
   const csvUrl = googleSheetCsvUrl(url);
   if (!csvUrl) throw new Error("Invalid Google Sheet URL");
@@ -78,7 +80,6 @@ export async function fetchGoogleSheet(url: string): Promise<ParsedSheet> {
   const text = await r.text();
   return parseCsv(Buffer.from(text, "utf-8"));
 }
-
 export interface FieldMapping {
   sourceColumn: string | null;
   confidence: number; // 0..1
@@ -119,7 +120,6 @@ export function heuristicMap(headers: string[]): ImportMapping {
   }
   return map;
 }
-
 export async function aiMapColumns(
   headers: string[],
   sampleRows: Record<string, string>[],
@@ -167,7 +167,6 @@ Use null sourceColumn and confidence 0 for fields you cannot map. Confidence is 
     return heuristicMap(headers);
   }
 }
-
 export interface TranslatedExercise {
   name: string;
   sets: number;
@@ -184,7 +183,6 @@ export interface TranslatedProgram {
   notes: string;
   days: TranslatedDay[];
 }
-
 export async function translateHistoricalProgram(text: string): Promise<TranslatedProgram | null> {
   if (!text || !text.trim()) return null;
   if (!process.env.ANTHROPIC_API_KEY) return null;
@@ -209,14 +207,12 @@ Input:
     return null;
   }
 }
-
 export interface MagicLinkPayload {
   jti: string;
   importRowId: number;
   coachUserId: string;
   exp: number;
 }
-
 export function issueMagicLink(importRowId: number, coachUserId: string, baseUrl: string): { token: string; jti: string; expiresAt: Date; url: string } {
   const jti = crypto.randomBytes(16).toString("hex");
   const expiresAt = new Date(Date.now() + MAGIC_LINK_TTL_MS);
@@ -227,7 +223,6 @@ export function issueMagicLink(importRowId: number, coachUserId: string, baseUrl
   );
   return { token, jti, expiresAt, url: `${baseUrl.replace(/\/$/, "")}/m/${token}` };
 }
-
 export function verifyMagicLink(token: string): MagicLinkPayload | null {
   try {
     const decoded = jwt.verify(token, JWT_SECRET) as MagicLinkPayload;
@@ -258,7 +253,6 @@ async function getTwilioClient(): Promise<unknown | null> {
   twilioClientCache = factory(sid, tok);
   return twilioClientCache;
 }
-
 export async function sendSms(to: string, body: string): Promise<SendResult> {
   const from = process.env.TWILIO_FROM;
   const client = await getTwilioClient();
@@ -274,17 +268,14 @@ export async function sendSms(to: string, body: string): Promise<SendResult> {
     return { ok: false, preview: false, error: e instanceof Error ? e.message : String(e) };
   }
 }
-
 export function renderSmsTemplate(template: string, vars: { firstName: string; brandName: string; url: string }): string {
   return template
     .replace(/\{firstName\}/g, vars.firstName || "there")
     .replace(/\{brandName\}/g, vars.brandName || "your coach")
     .replace(/\{url\}/g, vars.url);
 }
-
 export const DEFAULT_SMS_TEMPLATE =
   "Hi {firstName}! {brandName} has moved your training to VOLT. Tap to activate (link expires in 72h): {url}";
-
 export function normalizePhone(input: string): string | null {
   if (!input) return null;
   const digits = input.replace(/[^\d+]/g, "");

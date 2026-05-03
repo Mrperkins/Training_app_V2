@@ -1,3 +1,9 @@
+/**
+ * server/seed-dev-clients.ts
+ *
+ * Seeds a fixed set of dev coach + client accounts so the local UI always has roster data to render.
+ */
+
 import type { IStorage } from "./storage";
 import type { IAuthStorage } from "./replit_integrations/auth/storage";
 import { db } from "./db";
@@ -145,11 +151,12 @@ export async function seedDummyClients(
     // 3. Coach-client link (idempotent)
     const existingRel = await storage.getCoachClient(coachUserId, userId);
     if (!existingRel) {
+      // Note: `joinedAt` is set by the storage layer (defaultNow) — the
+      // insert schema omits it, so we can't backdate from here.
       await storage.addCoachClient({
         coachUserId,
         clientUserId: userId,
         notes: pick(CLIENT_NOTES),
-        joinedAt: daysAgo(randInt(7, 200)),
       });
     }
 
@@ -286,7 +293,6 @@ export async function seedDummyClients(
 
   console.log(`[dev] Seeded 60 dummy clients for coach ${coachUserId}`);
 }
-
 export async function seedDevPayments(coachUserId: string) {
   assertDevOnly("seedDevPayments");
   const clientLinks = await db.select().from(coachPayments)

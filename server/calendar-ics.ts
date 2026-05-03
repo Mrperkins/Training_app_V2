@@ -1,3 +1,9 @@
+/**
+ * server/calendar-ics.ts
+ *
+ * ICS-feed generator. Renders the user's training schedule as an iCalendar feed served at /api/calendar/:token.
+ */
+
 import type { CoachSession } from "@shared/schema";
 
 const TYPE_LABELS: Record<string, string> = {
@@ -58,7 +64,6 @@ function foldLine(line: string): string {
 function joinLines(lines: string[]): string {
   return lines.map(foldLine).join("\r\n");
 }
-
 export interface SessionEventOpts {
   session: CoachSession;
   // Counterpart name shown in the SUMMARY (e.g. coach name when the
@@ -132,13 +137,11 @@ export function buildSessionVEvent(opts: SessionEventOpts): string | null {
 
   return joinLines(lines);
 }
-
 export interface CalendarOpts {
   events: string[]; // pre-built VEVENT blocks
   method?: "PUBLISH" | "REQUEST" | "CANCEL";
   calendarName?: string;
 }
-
 export function wrapCalendar(opts: CalendarOpts): string {
   const { events, method = "PUBLISH", calendarName = "VOLT Coaching Sessions" } =
     opts;

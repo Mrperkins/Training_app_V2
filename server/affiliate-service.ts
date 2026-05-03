@@ -1,3 +1,9 @@
+/**
+ * server/affiliate-service.ts
+ *
+ * Affiliate program logic: enrollment, attribution, payout computation, and the daily Stripe Connect transfer scheduler.
+ */
+
 import { storage } from "./storage";
 import { db } from "./db";
 import { log } from "./index";
@@ -151,7 +157,6 @@ function getTaxKey(): Buffer | null {
   // restarts. Never used when the env var is set.
   return crypto.createHash("sha256").update("volt-dev-affiliate-tax-key").digest();
 }
-
 export function encryptTaxId(plaintext: string): string | null {
   const key = getTaxKey();
   if (!key) return null;
@@ -195,7 +200,6 @@ interface TaxSubmission {
 export type TaxSubmissionResult =
   | { ok: true; affiliate: Affiliate }
   | { ok: false; reason: string };
-
 export async function submitAffiliateTaxInfo(userId: string, sub: TaxSubmission): Promise<TaxSubmissionResult> {
   const a = await storage.getAffiliateByUserId(userId);
   if (!a) return { ok: false, reason: "Affiliate not enrolled" };
@@ -252,7 +256,6 @@ export async function submitAffiliateTaxInfo(userId: string, sub: TaxSubmission)
   }).where(eq(affiliates.id, a.id)).returning();
   return { ok: true, affiliate: updated };
 }
-
 export interface AffiliateTaxStatus {
   cleared: boolean;
   certified: boolean;
@@ -264,7 +267,6 @@ export interface AffiliateTaxStatus {
   clearedAt: string | null;
   certifiedAt: string | null;
 }
-
 export function getAffiliateTaxStatus(a: Affiliate): AffiliateTaxStatus {
   return {
     cleared: !!a.taxClearedAt && !!a.taxCertifiedAt,
@@ -463,7 +465,6 @@ export async function recordReferralClick(opts: {
   });
   return { affiliate: affiliate || null };
 }
-
 export async function setPendingAttribution(sessionId: string, code: string): Promise<void> {
   const affiliate = await storage.getAffiliateByCode(code);
   if (!affiliate || affiliate.status !== "active") return;
@@ -955,7 +956,6 @@ export async function createConnectOnboardingLink(opts: {
     return { url: null, configured: false, message: e.message };
   }
 }
-
 export async function syncConnectStatus(affiliateId: number): Promise<void> {
   const stripe = await getStripe();
   if (!stripe) return;
@@ -983,7 +983,6 @@ export interface PayoutSweepResult {
   // ops team can see exactly *why* an eligible-looking row didn't pay.
   skippedReasons: { affiliateId: number; code: string; reason: string }[];
 }
-
 export async function runMonthlyPayouts(): Promise<PayoutSweepResult> {
   const stripe = await getStripe();
   if (!stripe) return { processed: 0, transferredCents: 0, skipped: 0, errors: 0, skippedReasons: [] };
@@ -1371,17 +1370,14 @@ export type AffiliateActivityEntry =
   | { type: "first_paid"; ts: string; subId: string | null }
   | { type: "commission"; id: number; ts: string; kind: string; amountCents: number; status: string; note: string | null }
   | { type: "payout"; id: number; ts: string; amountCents: number; status: string };
-
 export interface AffiliateActivityResult {
   entries: AffiliateActivityEntry[];
   capped: boolean;  // true when any per-table query hit its limit (caller may keep cursor unchanged)
 }
-
 export async function getAffiliateActivity(affiliateId: number, limit: number = 50, since?: Date): Promise<AffiliateActivityEntry[]> {
   const r = await getAffiliateActivityWithMeta(affiliateId, limit, since);
   return r.entries;
 }
-
 export async function getAffiliateActivityWithMeta(affiliateId: number, limit: number = 50, since?: Date): Promise<AffiliateActivityResult> {
   const cap = Math.max(1, Math.min(200, limit));
   // first_paid is queried on first_paid_at (not attributed_at) so a row signed up
@@ -1915,7 +1911,6 @@ export async function listAffiliateCommissions(affiliateId: number, filter: Comm
     total: Number(totalRow[0]?.c ?? 0),
   };
 }
-
 export function commissionsToCsv(rows: CommissionEventWithCustomer[]): string {
   const header = "id,kind,status,amount_cents,basis_cents,rate_pct,month_index,source_invoice_id,referred_customer,payable_at,paid_at,created_at,note\n";
   const csv = rows.map(r => [
@@ -1935,7 +1930,6 @@ export function commissionsToCsv(rows: CommissionEventWithCustomer[]): string {
   ].map(v => String(v).replace(/[",\n]/g, " ")).join(",")).join("\n");
   return header + csv;
 }
-
 export async function getAdminInsights(windowDays: number = 30): Promise<AdminInsights> {
   const since = new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000);
 

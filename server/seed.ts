@@ -1,3 +1,9 @@
+/**
+ * server/seed.ts
+ *
+ * Seeds the dev database with reference data (exercises, supplements, cue library) on boot.
+ */
+
 import type { IStorage } from "./storage";
 import { EXERCISE_DESCRIPTIONS } from "./exercise-data";
 import { db } from "./db";
@@ -383,7 +389,6 @@ async function createWorkoutDay(
 function e(name: string, sets: number, reps: string, rpe: number, restTime: string): WorkoutExerciseDef {
   return { name, sets, reps, rpe, restTime };
 }
-
 export async function seedDatabase(storage: IStorage) {
   const existingPrograms = await storage.getPrograms();
   if (existingPrograms.length > 0) {

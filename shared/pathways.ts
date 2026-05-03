@@ -1,3 +1,9 @@
+/**
+ * shared/pathways.ts
+ *
+ * Pathway registry — single source of truth for PathwayKey, definitions, and pathway → goal mapping.
+ */
+
 export type PathwayKey =
   | "fatLoss"
   | "hypertrophy"
@@ -7,7 +13,6 @@ export type PathwayKey =
   | "intrapartum"
   | "postpartum"
   | "healthspan";
-
 export interface PathwayDefinition {
   key: PathwayKey;
   label: string;
@@ -20,7 +25,6 @@ export interface PathwayDefinition {
   contraindications: string[];
   redFlags: string[];
 }
-
 export const PATHWAYS: Record<PathwayKey, PathwayDefinition> = {
   fatLoss: {
     key: "fatLoss",
@@ -135,7 +139,6 @@ export const PATHWAYS: Record<PathwayKey, PathwayDefinition> = {
     redFlags: ["chest pain", "fainting", "new shortness of breath"],
   },
 };
-
 export const PATHWAY_KEYS: PathwayKey[] = [
   "fatLoss",
   "hypertrophy",
@@ -146,23 +149,19 @@ export const PATHWAY_KEYS: PathwayKey[] = [
   "postpartum",
   "healthspan",
 ];
-
 export const CLINICAL_PATHWAY_KEYS: PathwayKey[] = PATHWAY_KEYS.filter(
   k => PATHWAYS[k].clinical && PATHWAYS[k].contraindications.length > 0,
 );
-
 export type AdaptedSessionType =
   | "proceed"
   | "reduce_volume"
   | "lighter"
   | "mobility"
   | "rest";
-
 export interface AdaptationResult {
   adaptedSessionType: AdaptedSessionType;
   adaptationReason: string;
 }
-
 export interface CheckInInputs {
   pathway: PathwayKey | null | undefined;
   sleepHours: number | null;
@@ -298,7 +297,6 @@ export function computeAdaptation(inputs: CheckInInputs): AdaptationResult {
     adaptationReason: "All recovery markers in range — proceed with today's scheduled session as planned.",
   };
 }
-
 export const ADAPTED_SESSION_LABELS: Record<AdaptedSessionType, string> = {
   proceed: "On Plan",
   reduce_volume: "Volume Reduced",
@@ -409,7 +407,6 @@ export function pathwayMatchesText(
   }
   return false;
 }
-
 export interface ExerciseLike {
   name?: string | null;
   muscleGroup?: string | null;

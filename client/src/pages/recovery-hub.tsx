@@ -1,3 +1,11 @@
+/**
+ * client/src/pages/recovery-hub.tsx
+ *
+ * Page: Recovery Hub. Top-level route component rendered by the wouter
+ * registry in client/src/App.tsx. See AUDIT_REPORT.md for the
+ * pre-launch audit notes covering every page in this directory.
+ */
+
 // Task #371 — Recovery Hub.
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";

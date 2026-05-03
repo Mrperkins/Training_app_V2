@@ -1,7 +1,12 @@
+/**
+ * server/static.ts
+ *
+ * Production static-asset middleware. Mounted in place of the Vite dev middleware when `NODE_ENV=production`.
+ */
+
 import express, { type Express } from "express";
 import fs from "fs";
 import path from "path";
-
 export function serveStatic(app: Express) {
   const distPath = path.resolve(__dirname, "public");
   if (!fs.existsSync(distPath)) {

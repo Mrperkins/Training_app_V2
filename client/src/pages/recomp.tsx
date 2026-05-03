@@ -1,3 +1,11 @@
+/**
+ * client/src/pages/recomp.tsx
+ *
+ * Page: Recomp. Top-level route component rendered by the wouter
+ * registry in client/src/App.tsx. See AUDIT_REPORT.md for the
+ * pre-launch audit notes covering every page in this directory.
+ */
+
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useState, useRef, useCallback } from "react";
 import { Card, CardContent } from "@/components/ui/card";

@@ -1,3 +1,9 @@
+/**
+ * server/coach-briefing-service.ts
+ *
+ * Generates the daily coach-facing client briefing (training, recovery, nutrition, risk highlights). Consumed by the coach dashboard.
+ */
+
 import { storage } from "./storage";
 import { openai } from "./replit_integrations/image/client";
 import type { CoachBriefing } from "@shared/schema";
@@ -56,7 +62,6 @@ async function generateBriefingText(roster: any[]): Promise<string> {
     return `Briefing temporarily unavailable. Roster snapshot: ${roster.length} active client${roster.length === 1 ? "" : "s"}, ${roster.filter(c => c.painLocation).length} flagged with pain reports.`;
   }
 }
-
 export async function getOrGenerateBriefing(coachUserId: string, force = false): Promise<CoachBriefing> {
   const date = todayKey();
   if (!force) {

@@ -1,3 +1,9 @@
+/**
+ * server/cardio-engine.ts
+ *
+ * Cardio prescription engine. Computes Zone-2 / VO2max / interval targets from current HR + history.
+ */
+
 function clamp(x: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, x));
 }
@@ -27,7 +33,6 @@ function kgFromLb(lb: number): number {
 const MPH_TO_M_MIN = 26.8224;       // 1 mph = 26.8224 m/min
 const WALK_MAX_MPH = 3.7;           // ACSM walking equation upper bound
 const RUN_MIN_MPH = 5.0;            // Below this we prefer the walking eq
-
 export function vo2WalkingMlKgMin({
   speedMph, gradePct,
 }: { speedMph: number; gradePct: number }): number {
@@ -35,7 +40,6 @@ export function vo2WalkingMlKgMin({
   const g = gradePct / 100;
   return 0.1 * s + 1.8 * s * g + 3.5;
 }
-
 export function vo2RunningMlKgMin({
   speedMph, gradePct,
 }: { speedMph: number; gradePct: number }): number {
@@ -81,7 +85,6 @@ export function speedFromTargetVo2Walk({
   const sMmin = Math.max(0, (targetVo2 - 3.5) / denom);
   return clamp(sMmin / MPH_TO_M_MIN, 1.5, WALK_MAX_MPH);
 }
-
 export function speedFromTargetVo2Run({
   targetVo2, gradePct,
 }: { targetVo2: number; gradePct: number }): number {
@@ -116,7 +119,6 @@ export const MICT_MIN_PER_WEEK_FLOOR = 150;
 export const MICT_MIN_PER_WEEK_CEIL = 300;
 // Diabetic gap-of-concern. Glycemic control benefits decay past 48h.
 export const DIABETIC_MAX_GAP_HOURS = 48;
-
 export interface SafetyGuardrails {
   hrCapBpm: number | null;
   hrFloorBpm: number | null;
@@ -124,7 +126,6 @@ export interface SafetyGuardrails {
   vo2CapMlKgMin: number | null; // absolute cap (computed from currentVo2)
   reasons: string[];            // human-readable conditions that triggered the cap
 }
-
 export function safetyGuardrails({
   hasHypertension = false,
   hasType2Diabetes = false,
@@ -175,7 +176,6 @@ export interface PrescriptionInput {
   // Outside Z2 the engine respects the requested duration as-is.
   pathway?: string | null;
 }
-
 export interface PrescriptionResult {
   modalityId: string;
   modalityDisplay: string;
@@ -202,7 +202,6 @@ function defaultGradeForIntensity(pct: number): number {
   if (pct <= 0.80) return 2.0;
   return 2.5;
 }
-
 export function prescribeCardio(input: PrescriptionInput): PrescriptionResult {
   const {
     modalityId, targetVo2Pct, currentVo2,
@@ -346,7 +345,6 @@ function totalMinutesForSession(session: any): number {
     : 0;
   return warm + cool + steady + intervals;
 }
-
 export function summarizeWeeklyAerobic({
   plan, hasType2Diabetes = false,
 }: { plan: any; hasType2Diabetes?: boolean }): AerobicWeekTotal[] {
@@ -631,15 +629,12 @@ const TESTS: Record<string, TestDef> = {
     instructions: "Step up/down for 3 minutes at a steady cadence (standard step height). Measure HR immediately after per protocol and enter BPM.",
   },
 };
-
 export function listModalities() {
   return MODALITIES.map(m => ({ id: m.id, displayName: m.displayName, metricHints: m.metricHints }));
 }
-
 export function getModality(id: string): Modality {
   return MODALITIES.find(m => m.id === id) || MODALITIES.find(m => m.id === "outdoorWalkRun")!;
 }
-
 export function pickModality(equipmentIds: string[] = []): string {
   const priority = [
     "bike", "assaultBike", "treadmill", "rower", "stairStepper", "elliptical", "outdoorWalkRun", "walkingPad", "stairs",
@@ -649,7 +644,6 @@ export function pickModality(equipmentIds: string[] = []): string {
   }
   return "outdoorWalkRun";
 }
-
 export function listTests() {
   return Object.values(TESTS).map(t => ({
     id: t.id,
@@ -659,7 +653,6 @@ export function listTests() {
     recommendedRetestWeeks: t.recommendedRetestWeeks,
   }));
 }
-
 export function runTest(testId: string, payload: Record<string, unknown>) {
   const test = TESTS[testId];
   if (!test) throw new Error(`Unknown test: ${testId}`);
@@ -672,7 +665,6 @@ export function runTest(testId: string, payload: Record<string, unknown>) {
     instructions: test.instructions,
   };
 }
-
 export function buildZones({
   hrMax, hrRest, vt1Hr, vt2Hr,
 }: {
@@ -792,7 +784,6 @@ interface GenerateProgramParams {
   vt1Hr?: number | null;
   vt2Hr?: number | null;
 }
-
 export function generateVo2Program({
   currentVo2,
   goalVo2,

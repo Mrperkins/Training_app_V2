@@ -6,7 +6,6 @@
 // prompts and plan generation stay aligned with the client UI.
 
 export type ToolCategory = "SMR" | "Mobility" | "Thermal" | "Compression" | "Other";
-
 export interface RecoveryTool {
   id: string;
   cat: ToolCategory;
@@ -14,7 +13,6 @@ export interface RecoveryTool {
   /** SVG path data for the inline icon. */
   icon: string;
 }
-
 export interface RecoveryModality {
   id: string;
   name: string;
@@ -31,7 +29,6 @@ export interface RecoveryModality {
   evidence?: string;
   warning?: string;
 }
-
 export type ModalityCategory =
   | "foam_rolling"
   | "stretching"
@@ -65,7 +62,6 @@ export const ALL_TOOLS: RecoveryTool[] = [
   { id: "pull_up_bar",    cat: "Other",      label: "Pull-Up Bar",            icon: "M3 6h18" },
   { id: "nothing",        cat: "Other",      label: "No Equipment",           icon: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM8 12h8" },
 ];
-
 export const TOOL_BY_ID: Record<string, RecoveryTool> = Object.fromEntries(
   ALL_TOOLS.map(t => [t.id, t]),
 );
@@ -224,7 +220,6 @@ export const MODALITIES: Record<ModalityCategory, RecoveryModality[]> = {
       tool: null, difficulty: 2 },
   ],
 };
-
 export const MODALITY_BY_ID: Record<string, RecoveryModality> = Object.fromEntries(
   (Object.values(MODALITIES) as RecoveryModality[][])
     .flat()
@@ -233,7 +228,6 @@ export const MODALITY_BY_ID: Record<string, RecoveryModality> = Object.fromEntri
 
 // ── Readiness bands ─────────────────────────────────────────────────────
 export type ReadinessLevel = "high" | "medium" | "low";
-
 export interface ReadinessRec {
   label: string;
   /** Semantic token ("emerald" | "amber" | "crimson") that the client maps
@@ -241,13 +235,11 @@ export interface ReadinessRec {
   tone: "emerald" | "amber" | "crimson";
   desc: string;
 }
-
 export const READINESS_RECS: Record<ReadinessLevel, ReadinessRec> = {
   high:   { label: "Active Recovery",   tone: "emerald", desc: "Low intensity movement to flush metabolites and maintain mobility." },
   medium: { label: "Targeted Recovery", tone: "amber",   desc: "Address primary soreness and restrict intensity." },
   low:    { label: "Passive Recovery",  tone: "crimson", desc: "Prioritize rest, breathwork, and nervous system restoration." },
 };
-
 export function getReadinessLevel(score: number | null | undefined): ReadinessLevel {
   if (score == null) return "medium";
   if (score >= 70) return "high";
@@ -279,7 +271,6 @@ export interface PlanSection {
 function pick(cat: ModalityCategory, id: string): RecoveryModality | undefined {
   return MODALITIES[cat].find(m => m.id === id);
 }
-
 export interface PlanInput {
   toolIds: string[];
   readinessLevel: ReadinessLevel;
@@ -303,7 +294,6 @@ function filterByTools(
     .filter((e): e is RecoveryModality => !!e)
     .filter(e => e.tool === null || ownsTool(e.tool));
 }
-
 export function generateTodaysPlan(input: PlanInput): PlanSection[] {
   const { toolIds, readinessLevel, passiveOnly, cyclePhase } = input;
   // "nothing" sentinel and empty list both mean bodyweight only.
@@ -492,7 +482,6 @@ export interface CoachAthleteContext {
   /** Resolved cycle phase, or null when the athlete hasn't opted in. */
   cyclePhase?: "menstrual" | "follicular" | "ovulation" | "luteal" | null;
 }
-
 export function buildCoachSystemPrompt(ctx: CoachAthleteContext): string {
   const toolNames = ctx.toolIds
     .map(id => TOOL_BY_ID[id]?.label || id)

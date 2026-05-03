@@ -1,3 +1,9 @@
+/**
+ * server/replit_integrations/auth/replitAuth.ts
+ *
+ * Replit AI Integrations: passport strategy for `Login with Replit` OIDC.
+ */
+
 import * as client from "openid-client";
 import { Strategy, type VerifyFunction } from "openid-client/passport";
 import { Strategy as LocalStrategy } from "passport-local";
@@ -26,7 +32,6 @@ export function assertDevOnly(label: string): void {
     );
   }
 }
-
 export const DEV_USER = {
   id: DEV_USER_ID,
   email: "coach@volt.test",
@@ -46,7 +51,6 @@ const getOidcConfig = memoize(
   },
   { maxAge: 3600 * 1000 }
 );
-
 export function getSession() {
   const sessionTtl = 7 * 24 * 60 * 60 * 1000;
   const pgStore = connectPg(session);
@@ -88,7 +92,6 @@ async function upsertUser(claims: any) {
     profileImageUrl: claims["profile_image_url"],
   });
 }
-
 export async function setupAuth(app: Express) {
   app.set("trust proxy", 1);
   app.use(getSession());
@@ -232,7 +235,6 @@ export async function setupAuth(app: Express) {
     });
   });
 }
-
 export const isAuthenticated: RequestHandler = async (req, res, next) => {
   if (IS_DEV) {
     assertDevOnly("auth bypass middleware");

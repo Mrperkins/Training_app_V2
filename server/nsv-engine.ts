@@ -1,3 +1,9 @@
+/**
+ * server/nsv-engine.ts
+ *
+ * Non-Scale Victory engine. Detects qualitative wins (sleep, mood, adherence, PRs) and surfaces them on the dashboard so progress isn't only weight-based.
+ */
+
 import { storage } from "./storage";
 import type { WorkoutLog, SetLog, BodyComposition, DailyCheckIn } from "@shared/schema";
 import { goalMilestoneEngine } from "./algorithms";

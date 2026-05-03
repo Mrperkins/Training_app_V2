@@ -1,3 +1,9 @@
+/**
+ * server/index.ts
+ *
+ * HTTP server entrypoint. Wires Express, registers all route modules, runs idempotent migrations, seeds the dev user, and starts background schedulers (readiness, wearables, alerts, billing dunning, etc).
+ */
+
 import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
@@ -31,7 +37,6 @@ app.use(
 );
 
 app.use(express.urlencoded({ extended: false }));
-
 export function log(message: string, source = "express") {
   const formattedTime = new Date().toLocaleTimeString("en-US", {
     hour: "numeric",

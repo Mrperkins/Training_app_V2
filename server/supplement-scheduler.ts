@@ -57,7 +57,6 @@ function ruleSummary(rule: SupplementTimingRule): string {
     case "withMeal": return `with ${rule.mealAnchor ?? "meal"}`;
   }
 }
-
 export interface SchedulerAnchors {
   workoutAt: Date | null;   // start of athlete's planned workout for this day, or null on rest days
   bedtime: Date;            // bedtime for this day (defaults to 22:30 UTC)

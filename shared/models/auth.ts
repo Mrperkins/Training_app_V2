@@ -1,3 +1,9 @@
+/**
+ * shared/models/auth.ts
+ *
+ * Shared auth types (session shape, role enum) used on both client and server.
+ */
+
 import { sql } from "drizzle-orm";
 import { index, jsonb, pgTable, timestamp, varchar } from "drizzle-orm/pg-core";
 
@@ -25,8 +31,6 @@ export const users = pgTable("users", {
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
-
 export type UpsertUser = typeof users.$inferInsert;
 export type User = typeof users.$inferSelect;
-
 export type PublicUser = Omit<User, "passwordHash">;

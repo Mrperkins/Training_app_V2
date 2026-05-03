@@ -1,3 +1,9 @@
+/**
+ * server/stripe-service.ts
+ *
+ * Stripe webhook handler + subscription state machine. Wraps Stripe SDK calls in a transaction so a flaky email provider can never roll back a billing state change.
+ */
+
 import { storage } from "./storage";
 import { db } from "./db";
 import { log } from "./index";
@@ -40,11 +46,9 @@ async function getStripe(): Promise<Stripe | null> {
     return null;
   }
 }
-
 export function isStripeConfigured(): boolean {
   return !!process.env.STRIPE_SECRET_KEY;
 }
-
 export function tierById(tierId: string) {
   return COACH_TIERS.find(t => t.id === tierId);
 }
@@ -81,7 +85,6 @@ export function coachTierFromPriceId(priceId: string): { tier: CoachTierId; inte
 export function priceIdFor(tier: CoachTierId): string | undefined {
   return coachPriceIdFor(tier, "month");
 }
-
 export interface CheckoutResult {
   configured: boolean;
   url?: string;
@@ -90,7 +93,6 @@ export interface CheckoutResult {
   /** "not_configured" = Stripe key/price missing; "stripe_error" = Stripe API failure */
   reason?: "not_configured" | "stripe_error";
 }
-
 export async function createCheckoutSession(
   coachUserId: string,
   tierId: CoachTierId,
@@ -195,7 +197,11 @@ export async function recordCoachAiOverage(
         const sub = await stripe.subscriptions.retrieve(profile.stripeSubscriptionId);
         const meteredItem = sub.items.data.find((it) => it.price?.id === meteredPriceId);
         if (meteredItem) {
-          await stripe.subscriptionItems.createUsageRecord(meteredItem.id, {
+          // SDK ≥18 moved usage records under the v1/billing namespace; the
+          // legacy method is still present at runtime but no longer typed,
+          // so cast to access it. Wrapped in try/catch above so a future
+          // SDK that genuinely removes it falls back to invoice items.
+          await (stripe.subscriptionItems as any).createUsageRecord(meteredItem.id, {
             quantity: 1,
             timestamp: Math.floor(Date.now() / 1000),
             action: "increment",
@@ -223,7 +229,6 @@ export async function recordCoachAiOverage(
   });
   return { amountCents: tier.overageCents, method: "invoice_item" };
 }
-
 export async function createBillingPortalSession(coachUserId: string, origin: string): Promise<CheckoutResult> {
   const stripe = await getStripe();
   if (!stripe) return { configured: false, message: "Stripe not configured" };
@@ -380,7 +385,9 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
   // Side-effects to fire after the tx commits successfully. Populated inside
   // the tx by branches that need to notify the coach. Kept outside the tx so
   // a flaky email provider can never roll back a billing state change.
-  let postCommit: (() => Promise<void>) | null = null;
+  // Typed loosely to allow assignment from various branch closures inside
+  // the tx without TS narrowing it to `never` after `null` initialization.
+  let postCommit: (() => Promise<void>) | null = null as any;
   const postCommitExtra: Array<() => Promise<void>> = [];
   let claimed = false;
 
@@ -439,7 +446,7 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
               subscriptionStatus: effectiveStatus,
               subscriptionTier: athleteTier || undefined,
               billingInterval,
-              currentPeriodEnd: sub.current_period_end ? new Date(sub.current_period_end * 1000) : null,
+              currentPeriodEnd: (sub as any).current_period_end ? new Date((sub as any).current_period_end * 1000) : null,
               subscriptionPausedUntil: isPaused ? resumesAt : null,
             });
             break;
@@ -466,8 +473,8 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
             billingInterval,
             // Persist renewal anchor so the billing dashboard's "Renews" card
             // stays in sync after upgrades / downgrades / interval swaps.
-            currentPeriodEnd: sub.current_period_end
-              ? new Date(sub.current_period_end * 1000)
+            currentPeriodEnd: (sub as any).current_period_end
+              ? new Date((sub as any).current_period_end * 1000)
               : null,
             // For new-tier coaches we mirror the active-client cap into the
             // legacy `client_slot_limit` column for back-compat display. The
@@ -657,7 +664,7 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
           break;
         }
         case "invoice.payment_failed": {
-          const inv = event.data.object;
+          const inv = event.data.object as any;
           const sub = inv.subscription;
           if (!sub) return;
           // Athlete invoices: surface past_due locally. We don't run dunning
@@ -671,7 +678,7 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
             break;
           }
           const coachUserId = inv.subscription_details?.metadata?.coachUserId
-            || (await lookupCoachIdByCustomerTx(tx, inv.customer));
+            || (typeof inv.customer === "string" ? await lookupCoachIdByCustomerTx(tx, inv.customer) : null);
           if (!coachUserId) return;
           await updateCoachBillingTx(tx, coachUserId, { billingStatus: "past_due" });
           // D0 dunning record + Command Center alert so the coach sees the
@@ -694,7 +701,7 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
           break;
         }
         case "invoice.payment_succeeded": {
-          const inv = event.data.object;
+          const inv = event.data.object as any;
           // Athlete first: clears `past_due` once Stripe collects.
           const athleteUserId = inv.subscription_details?.metadata?.athleteUserId
             || (typeof inv.customer === "string" ? await lookupAthleteIdByCustomerTx(tx, inv.customer) : null);
@@ -748,7 +755,7 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
             break;
           }
           const coachUserId = inv.subscription_details?.metadata?.coachUserId
-            || (await lookupCoachIdByCustomerTx(tx, inv.customer));
+            || (typeof inv.customer === "string" ? await lookupCoachIdByCustomerTx(tx, inv.customer) : null);
           if (!coachUserId) return;
           await updateCoachBillingTx(tx, coachUserId, { billingStatus: "active" });
           // Coach recurring commission (if this coach was referred). Coaches
@@ -994,11 +1001,9 @@ export function athleteTierFromPriceId(priceId: string): { tier: AthleteTierId; 
   }
   return null;
 }
-
 export function athleteLifetimePriceId(): string | undefined {
   return process.env.STRIPE_PRICE_ATHLETE_LIFETIME;
 }
-
 export function athleteTierById(id: string) {
   return ATHLETE_TIERS.find(t => t.id === id);
 }
@@ -1272,7 +1277,6 @@ export async function expireCommitmentCheckout(sessionId: string | null): Promis
     log(`stripe: expire commitment session ${sessionId} failed: ${e.message}`, "stripe");
   }
 }
-
 export async function createAthleteBillingPortalSession(userId: string, origin: string): Promise<CheckoutResult> {
   const stripe = await getStripe();
   if (!stripe) return { configured: false, message: "Stripe not configured" };
@@ -1315,7 +1319,6 @@ export async function pauseAthleteSubscription(userId: string, months: 1 | 2 | 3
   });
   return { ok: true, pausedUntil };
 }
-
 export async function resumeAthleteSubscription(userId: string): Promise<{ ok: boolean; message?: string }> {
   const stripe = await getStripe();
   const profile = await storage.getUserProfile(userId);
@@ -1465,7 +1468,6 @@ async function lookupAthleteIdByCustomerTx(tx: Tx, customerId: string): Promise<
   const [row] = await tx.select().from(userProfiles).where(eq(userProfiles.stripeCustomerId, customerId)).limit(1);
   return row?.userId || null;
 }
-
 export async function verifyWebhookSignature(rawBody: Buffer, signature: string): Promise<any | null> {
   const stripe = await getStripe();
   const secret = process.env.STRIPE_WEBHOOK_SECRET;

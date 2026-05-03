@@ -1,3 +1,11 @@
+/**
+ * client/src/pages/coach-ai-report.tsx
+ *
+ * Page: Coach Ai Report. Top-level route component rendered by the wouter
+ * registry in client/src/App.tsx. See AUDIT_REPORT.md for the
+ * pre-launch audit notes covering every page in this directory.
+ */
+
 import { useQuery } from "@tanstack/react-query";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useParams } from "wouter";

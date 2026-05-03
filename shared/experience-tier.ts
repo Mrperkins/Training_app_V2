@@ -13,7 +13,6 @@
 // athlete actually uses the app.
 
 import type { ExperienceTier } from "./state-machine";
-
 export interface ClassifierInput {
   // Self-reported training-age in years (decimal allowed). Null/undefined
   // means "not yet captured" — we treat as 0.
@@ -26,7 +25,6 @@ export interface ClassifierInput {
   // with 200 workouts in 18 months.
   weeksTrained: number;
 }
-
 export interface ClassifierResult {
   tier: ExperienceTier;
   reason: string;
@@ -44,7 +42,6 @@ const NOVICE_MAX_YEARS = 1;
 const ADVANCED_MIN_YEARS = 3;
 const INTERMEDIATE_MIN_WORKOUTS = 40;
 const ADVANCED_MIN_WORKOUTS = 200;
-
 export function classifyExperience(input: ClassifierInput): ClassifierResult {
   const years = Math.max(0, input.yearsTraining ?? 0);
   const workouts = Math.max(0, input.totalWorkouts | 0);

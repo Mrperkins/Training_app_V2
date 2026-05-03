@@ -12,9 +12,7 @@
 // thresholds — the system never auto-modifies the program; the coach decides.
 
 import type { BiomarkerPanel, BiomarkerTier } from "@shared/schema";
-
 export type MicronutrientStatus = "optimal" | "watch" | "low" | "deficient" | "high" | "unknown";
-
 export interface MicronutrientFlag {
   /** Display label, e.g. "Ferritin". */
   label: string;
@@ -28,7 +26,6 @@ export interface MicronutrientFlag {
   /** Coach-facing note explaining the flag and a suggested action. */
   note: string;
 }
-
 export interface BiomarkerTriageResult {
   /** Free T:C ratio (free testosterone ng/dL ÷ cortisol µg/dL). */
   tcRatio: number | null;
