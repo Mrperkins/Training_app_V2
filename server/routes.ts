@@ -1638,6 +1638,73 @@ export async function registerRoutes(
     throw e;
   }
 
+  // Task #415 — Backfill biomarker_history from pre-existing reports
+  // (biomarker_panels, vo2_test_results, body_composition with BMD,
+  // lab_reports with parsed RMR). MUST run after biomarker_panels lipid
+  // columns and biomarker_history table + unique index are ensured.
+  // Idempotent via ON CONFLICT (user_id, key, observed_date) DO NOTHING
+  // — re-runs on every boot are safe no-ops once rows are populated.
+  try {
+    await db.execute(sql`
+      INSERT INTO biomarker_history (user_id, key, value, unit, observed_date, source, biomarker_panel_id, lab_report_id)
+      SELECT bp.client_user_id, k.key, k.value, k.unit, bp.lab_date, 'biomarker_panel', bp.id, NULL
+      FROM biomarker_panels bp
+      CROSS JOIN LATERAL (VALUES
+        ('apoB',             bp.apo_b_mg_dl,             'mg/dL'),
+        ('ldl',              bp.ldl_mg_dl,               'mg/dL'),
+        ('hdl',              bp.hdl_mg_dl,               'mg/dL'),
+        ('triglycerides',    bp.triglycerides_mg_dl,     'mg/dL'),
+        ('lpA',              bp.lp_a_mg_dl,              'mg/dL'),
+        ('hsCRP',            bp.hs_crp_mg_l,             'mg/L'),
+        ('ferritin',         bp.ferritin_ng_ml,          'ng/mL'),
+        ('vitaminD',         bp.vitamin_d_ng_ml,         'ng/mL'),
+        ('freeTestosterone', bp.free_testosterone_ng_dl, 'ng/dL'),
+        ('cortisol',         bp.cortisol_ug_dl,          'µg/dL'),
+        ('hemoglobin',       bp.hemoglobin_g_dl,         'g/dL')
+      ) AS k(key, value, unit)
+      WHERE k.value IS NOT NULL AND bp.lab_date IS NOT NULL
+      ON CONFLICT (user_id, key, observed_date) DO NOTHING
+    `);
+    await db.execute(sql`
+      INSERT INTO biomarker_history (user_id, key, value, unit, observed_date, source, biomarker_panel_id, lab_report_id)
+      SELECT v.user_id, 'vo2max', v.estimated_vo2, 'ml/kg/min',
+             to_char(COALESCE(v.recorded_at, NOW()), 'YYYY-MM-DD'),
+             COALESCE(v.source, 'field_test'), NULL, NULL
+      FROM vo2_test_results v
+      WHERE v.user_id IS NOT NULL AND v.estimated_vo2 IS NOT NULL
+      ON CONFLICT (user_id, key, observed_date) DO NOTHING
+    `);
+    await db.execute(sql`
+      INSERT INTO biomarker_history (user_id, key, value, unit, observed_date, source, biomarker_panel_id, lab_report_id)
+      SELECT bc.user_id, 'bmd', bc.bone_density_g_cm2, 'g/cm²',
+             to_char(COALESCE(bc.recorded_at, NOW()), 'YYYY-MM-DD'),
+             COALESCE(bc.source, 'dexa'), NULL, NULL
+      FROM body_composition bc
+      WHERE bc.user_id IS NOT NULL AND bc.bone_density_g_cm2 IS NOT NULL
+      ON CONFLICT (user_id, key, observed_date) DO NOTHING
+    `);
+    // RMR lives inside lab_reports.parsed_values JSONB. Pull only
+    // confirmed reports of type=rmr where measuredRmrKcal is set.
+    await db.execute(sql`
+      INSERT INTO biomarker_history (user_id, key, value, unit, observed_date, source, biomarker_panel_id, lab_report_id)
+      SELECT lr.user_id, 'rmr',
+             (lr.parsed_values->>'measuredRmrKcal')::real,
+             'kcal/day',
+             COALESCE(lr.test_date, to_char(COALESCE(lr.confirmed_at, lr.created_at, NOW()), 'YYYY-MM-DD')),
+             'rmr', NULL, lr.id
+      FROM lab_reports lr
+      WHERE lr.type = 'rmr'
+        AND lr.status = 'confirmed'
+        AND lr.parsed_values ? 'measuredRmrKcal'
+        AND (lr.parsed_values->>'measuredRmrKcal') ~ '^[0-9]+(\.[0-9]+)?$'
+      ON CONFLICT (user_id, key, observed_date) DO NOTHING
+    `);
+    console.log("[migration] task #415: biomarker_history backfill applied");
+  } catch (e: unknown) {
+    console.error("[migration] task #415 biomarker_history backfill FAILED:", e instanceof Error ? e.message : e);
+    throw e;
+  }
+
   // Audio cue library tables — idempotent ensure-or-create. System rows
   // are seeded write-once; user/coach overrides are append-only.
   try {
@@ -7225,6 +7292,23 @@ ${pathwayDef.description} Ideal for: ${pathwayDef.idealFor}
 You MUST honor these guardrails: never program movements that could trigger any of the contraindications or red flags listed above. ${pathwayDef.clinical ? "This is a CLINICAL pathway — start conservative, prefer regressions, and progress only when symptoms are absent." : "Prefer regressions when in doubt."}`
         : "";
 
+      // Task #415 — Healthspan programming bias. Inject the cardio/
+      // resistance bias contract into the prompt so the AI builder
+      // produces VO2-interval + Z2 weeks and prioritizes bone-loading
+      // compounds while excluding the loaded-spinal-flexion list.
+      let healthspanBiasBlock = "";
+      if (pathwayKey === "healthspan") {
+        const { getHealthspanProgrammingBias } = await import("./healthspan-service");
+        const bias = getHealthspanProgrammingBias();
+        healthspanBiasBlock = `
+
+HEALTHSPAN PROGRAMMING BIAS (mandatory for longevity pathway):
+- Cardio week MUST include exactly ${bias.cardioWeek.zone2SessionsPerWeek}× Zone-2 sessions @ ${bias.cardioWeek.zone2MinutesPerSession} min minimum each, plus ${bias.cardioWeek.vo2IntervalsPerWeek}× VO2 interval session using protocol: ${bias.cardioWeek.vo2IntervalProtocol}.
+- Resistance program MUST include at least ${bias.resistanceBias.minHeavyLowerBodySessionsPerWeek}× heavy lower-body sessions per week prioritizing these bone-loading lifts: ${bias.resistanceBias.preferredLifts.join(", ")}.
+- Resistance program MUST NEVER include any of: ${bias.resistanceBias.avoidLifts.join(", ")} (loaded spinal flexion is contraindicated for at-risk lumbar discs).
+- Rationale: ${bias.cardioWeek.rationale} ${bias.resistanceBias.rationale}`;
+      }
+
       const prompt = `You are an expert strength and conditioning coach. Based on the following client profile, create a complete training program.
 
 CLIENT PROFILE:
@@ -7239,7 +7323,7 @@ ${quiz.cardioDaysPerWeek ? `- Cardio Days/Week: ${quiz.cardioDaysPerWeek}` : ""}
 ${quiz.currentLifts ? `- Current Lifts (lbs): Bench ${quiz.currentLifts.benchPress || "unknown"}, Squat ${quiz.currentLifts.squat || "unknown"}, Deadlift ${quiz.currentLifts.deadlift || "unknown"}, OHP ${quiz.currentLifts.ohp || "unknown"}` : ""}
 ${quiz.currentVo2max ? `- Current VO2max: ${quiz.currentVo2max}` : ""}
 ${quiz.weakPoints?.length ? `- Weak Points: ${quiz.weakPoints.join(", ")}` : ""}
-${quiz.injuries ? `- Injuries/Limitations: ${quiz.injuries}` : ""}${pathwayBlock}${assessmentBlock}
+${quiz.injuries ? `- Injuries/Limitations: ${quiz.injuries}` : ""}${pathwayBlock}${healthspanBiasBlock}${assessmentBlock}
 
 Generate a ${quiz.daysPerWeek}-day program for 8 weeks. For each training day, specify exercises with sets, reps, and RPE.
 

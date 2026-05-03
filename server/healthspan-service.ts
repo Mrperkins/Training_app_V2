@@ -309,26 +309,36 @@ function buildDerivedCards(
   const hsCRP = cards.find(c => c.key === "hsCRP");
   const vo2 = cards.find(c => c.key === "vo2max");
 
-  // ApoB × hs-CRP composite — both axes of cardiovascular risk in one card.
-  // Multiplied (not divided) because both contribute additively to the risk
-  // surface; we compare against the optimal-product (60 × 0.5 = 30).
-  if (apoB?.latest && hsCRP?.latest) {
-    const product = apoB.latest.value * hsCRP.latest.value;
-    const optimalProduct = 60 * 0.5;
+  // ApoB / hs-CRP ratio — the spec composite. A high ratio means
+  // atherogenic load is the dominant risk axis; a low ratio means
+  // vascular inflammation is dominant. Optimal floor ≈ 60/0.5 = 120
+  // (i.e. ApoB at the optimal target divided by hs-CRP at the optimal
+  // target). Lower ratios (driven by elevated hs-CRP) flag inflammation
+  // as the bigger lever; very high ratios (very low hs-CRP) are neutral
+  // but mean lipid management is the dominant lever. We surface the
+  // ratio as the headline value and keep both component readings on the
+  // card so the coach can interpret which axis is moving.
+  if (apoB?.latest && hsCRP?.latest && hsCRP.latest.value > 0) {
+    const ratio = apoB.latest.value / hsCRP.latest.value;
+    // Risk classification keys off the underlying components, not the
+    // ratio alone — a "low" ratio caused by very-high hs-CRP is bad.
+    const apoBHigh = apoB.latest.value > 80;     // > warn target
+    const hsCrpHigh = hsCRP.latest.value > 1.0;  // > warn target
     let status: DerivedCard["status"] = "optimal";
-    if (product > optimalProduct * 4) status = "off";
-    else if (product > optimalProduct * 2) status = "warn";
+    if (apoBHigh && hsCrpHigh) status = "off";
+    else if (apoBHigh || hsCrpHigh) status = "warn";
     derived.push({
-      key: "apoB_hsCRP_index",
-      label: "ApoB × hs-CRP Index",
-      value: Math.round(product * 10) / 10,
-      unit: "mg/dL · mg/L",
+      key: "apoB_hsCRP_ratio",
+      label: "ApoB / hs-CRP Ratio",
+      value: Math.round(ratio * 10) / 10,
+      unit: "(mg/dL) / (mg/L)",
       status,
       summary:
-        status === "optimal" ? "Both atherogenic and inflammatory load are low."
-        : status === "warn"  ? "One axis is elevated — review lipids and inflammation drivers."
-        : "Both atherogenic and inflammatory load are elevated — high CVD risk multiplier.",
-      rationale: "ApoB × hs-CRP captures the combined cholesterol-particle load and vascular inflammation. Optimal target ≈ 30 (ApoB ≤ 60 × hs-CRP ≤ 0.5).",
+        status === "optimal" ? "Both atherogenic load and vascular inflammation are low."
+        : status === "off"   ? "Both atherogenic load and vascular inflammation are elevated — compounded CVD risk."
+        : apoBHigh           ? "ApoB-particle load is the dominant axis — prioritize lipid management."
+                             : "Vascular inflammation is the dominant axis — investigate inflammation drivers.",
+      rationale: "ApoB / hs-CRP separates which axis of cardiovascular risk dominates. A ratio interpreted alongside the underlying ApoB ≤ 60 mg/dL and hs-CRP ≤ 0.5 mg/L targets tells the coach where to push.",
       components: [
         { key: "apoB",  value: apoB.latest.value,  date: apoB.latest.date },
         { key: "hsCRP", value: hsCRP.latest.value, date: hsCRP.latest.date },
