@@ -1049,6 +1049,26 @@ export default function VideoCoach() {
       setShowResults(true);
       queryClient.invalidateQueries({ queryKey: ["/api/video-coach/usage"] });
       if (data.tips && data.tips[0]) {
+        // Task #421 — Fan the AI form tip into the tactical bus too so
+        // hands-free listeners hear it (severity "warn" — preempts rep
+        // counts and velocity callouts but not "stop"-level safety
+        // cues like doming). The legacy speak() path below still runs
+        // for the on-screen voice queue.
+        const lowConfidence = typeof data.score === "number" && data.score < 5;
+        const worstFault = data.tips[0]
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .slice(0, 40);
+        emitTacticalEvent({
+          kind: "form-fault",
+          fault: worstFault || "form",
+          message: data.tips[0],
+          severity: lowConfidence ? "stop" : "warn",
+          occurredAt: performance.now(),
+        });
+        setFaultsRef.current.push(worstFault || "form");
+      }
+      if (data.tips && data.tips[0]) {
         // Speak the top AI tip once via the legacy voice queue (carve-out:
         // existing speak() path is preserved). When the resolved cue
         // library has a curated form-reminder line for this exercise

@@ -206,7 +206,7 @@ if (typeof window !== "undefined" && "speechSynthesis" in window) {
   };
 }
 
-function pickBrowserVoice(prefName: string): SpeechSynthesisVoice | null {
+export function pickBrowserVoice(prefName: string): SpeechSynthesisVoice | null {
   const voices = getBrowserVoices();
   if (voices.length === 0) return null;
   // First try exact name match (lets users align with their AI voice).

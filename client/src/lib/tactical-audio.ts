@@ -20,6 +20,7 @@
 
 import { useEffect, useRef } from "react";
 import type { CueEngine } from "./cue-engine";
+import { pickBrowserVoice } from "./cue-engine";
 import type { CueVoicePrefs } from "@shared/schema";
 
 // ---------- Event types ---------------------------------------------------
@@ -136,6 +137,12 @@ export class TacticalCueScheduler {
     }
     if (this.current && full.priority > this.current.priority) {
       this.telemetry.preempted += 1;
+      // True preemption — cancel any in-flight browser-TTS utterance so
+      // the higher-priority safety cue speaks immediately rather than
+      // waiting for the current cue to finish.
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        try { window.speechSynthesis.cancel(); } catch { /* ignore */ }
+      }
       this.currentAbort?.();
       // Push the new item to the front; current speaker will resolve and
       // drainNext picks it up.
@@ -190,6 +197,9 @@ export class TacticalCueScheduler {
 
   clear(): void {
     this.queue = [];
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      try { window.speechSynthesis.cancel(); } catch { /* ignore */ }
+    }
     this.currentAbort?.();
     this.current = null;
     this.currentAbort = null;
@@ -385,6 +395,16 @@ async function speakInline(engine: CueEngine, text: string): Promise<void> {
     u.rate = prefs ? Math.max(0.5, Math.min(1.5, prefs.speed)) : 1.0;
     u.pitch = 1.0;
     u.volume = 1.0;
+    // Reuse the user's selected voice from prefs (same voice the cue
+    // engine uses for browser-channel cues). Falls back to the system
+    // default English voice when no match is available.
+    if (prefs?.voice) {
+      const matched = pickBrowserVoice(prefs.voice);
+      if (matched) {
+        u.voice = matched;
+        u.lang = matched.lang;
+      }
+    }
     const done = () => resolve();
     u.onend = done;
     u.onerror = done;
