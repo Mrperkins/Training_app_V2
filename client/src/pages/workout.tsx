@@ -554,6 +554,20 @@ function GuidedSummaryView({ workoutLogId, latestInsight, setLocation, toast }: 
               <Ic n="menu" sz={16} sx={{ marginRight: 8 }} />
               Share Summary
             </Button>
+            <Button
+              variant="outline"
+              onClick={async () => {
+                try {
+                  await apiRequest("POST", "/api/social/feed/share-workout", { workoutLogId });
+                  toast({ title: "Shared with friends" });
+                } catch (e: any) {
+                  toast({ title: "Share failed", description: e?.message ?? "", variant: "destructive" });
+                }
+              }}
+              data-testid="button-share-to-friends"
+            >
+              Share to Friends
+            </Button>
             <Button variant="outline" onClick={() => setLocation("/")} data-testid="button-done-workout">
               Done
             </Button>

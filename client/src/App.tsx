@@ -114,6 +114,44 @@ function HomeRouter() {
   return <Dashboard />;
 }
 
+function FriendsInviteAccept({ params }: { params: { token: string } }) {
+  const [, setLocation] = useLocation();
+  const [status, setStatus] = useState<"pending" | "ok" | "error">("pending");
+  const [message, setMessage] = useState<string>("");
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch(`/api/social/invites/${params.token}/accept`, { method: "POST", credentials: "include" });
+        if (!res.ok) {
+          const j = await res.json().catch(() => ({}));
+          setMessage(j?.message || "Invite invalid or expired");
+          setStatus("error");
+          return;
+        }
+        const j = await res.json();
+        setMessage(`You're now friends with ${j.inviter?.name ?? "your inviter"}.`);
+        setStatus("ok");
+      } catch (e: any) {
+        setMessage(e?.message || "Something went wrong");
+        setStatus("error");
+      }
+    })();
+  }, [params.token]);
+  return (
+    <div className="min-h-screen flex items-center justify-center p-6" style={{ background: C.ink }}>
+      <div className="max-w-sm text-center" data-testid="page-friends-invite">
+        <h1 className="text-xl font-bold mb-2 text-white">Friend invite</h1>
+        <p className="text-sm text-white/70 mb-4" data-testid="text-invite-status">
+          {status === "pending" ? "Accepting…" : message}
+        </p>
+        <button className="text-sm underline text-white/80" onClick={() => setLocation("/challenges")} data-testid="button-go-friends">
+          Go to Friends
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function Router() {
   return (
     <Switch>
@@ -203,6 +241,7 @@ function Router() {
       <Route path="/sessions" component={SessionsPage} />
       <Route path="/schedule" component={AthleteSchedulePage} />
       <Route path="/c/:slug" component={CoachLanding} />
+      <Route path="/friends/invite/:token" component={FriendsInviteAccept} />
       <Route component={NotFound} />
     </Switch>
   );

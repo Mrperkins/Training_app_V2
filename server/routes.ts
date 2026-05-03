@@ -7,6 +7,7 @@ import { seedDatabase } from "./seed";
 import { seedDummyClients, seedDevPayments } from "./seed-dev-clients";
 import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertCreatineProtocolSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, insertCoachRateSchema, insertTrainingRescheduleOverrideSchema, type ProgressionSuggestion, type InsertUserProfile, type UserSupplement, type InsertUserSupplement, userProfiles, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS, MEASURED_RMR_FRESHNESS_DAYS, AI_NOTIFICATION_CATEGORIES, type AiNotificationCategory, type InboxSnoozedCategories } from "@shared/schema";
 import { fireAndForgetGenerate as fireInboxGenerate } from "./ai-notifications";
+import { ensureSocialSchema, emitWorkoutCompletedFeedEvent, registerSocialRoutes } from "./social";
 import { buildTriageResult, ALERTABLE_TIERS, tierToAlertSeverity } from "./biomarker-triage";
 import { openai } from "./replit_integrations/image/client";
 import Anthropic from "@anthropic-ai/sdk";
@@ -289,6 +290,7 @@ export async function registerRoutes(
   await setupAuth(app);
   registerAuthRoutes(app);
   await seedDatabase(storage);
+  await ensureSocialSchema();
 
   // Idempotent schema migration: add password_hash column to users table.
   // Required by the email/password auth system added in task #118. The column
@@ -1969,6 +1971,9 @@ export async function registerRoutes(
     return req.user.claims.sub;
   }
 
+  // Task #399 — Friends, streaks, leaderboards, feed.
+  registerSocialRoutes(app, isAuthenticated, getUserId);
+
 
   app.get("/api/app-info", async (_req, res) => {
     const exercises = await storage.getExercises();
@@ -2616,6 +2621,7 @@ export async function registerRoutes(
     // finished. Fire-and-forget so the response is never blocked.
     if (parsed.data.isFinished && updated?.userId) {
       fireInboxGenerate(updated.userId, "workout");
+      emitWorkoutCompletedFeedEvent(updated.userId, id).catch(() => {});
     }
     res.json(updated);
   });

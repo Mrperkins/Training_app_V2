@@ -3244,3 +3244,126 @@ export const insertExerciseAlternativeSchema = createInsertSchema(exerciseAltern
 export type ExerciseAlternative = typeof exerciseAlternatives.$inferSelect;
 export type InsertExerciseAlternative = z.infer<typeof insertExerciseAlternativeSchema>;
 
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Task #399 — Friends, Streaks & Weekly Leaderboards (social retention layer)
+// ──────────────────────────────────────────────────────────────────────────────
+// Lightweight social graph. Intentionally narrow: friend pairs, optional
+// invite tokens, named friend groups, weekly leaderboards, group-scoped
+// streak / volume / sessions challenges, an activity feed and reactions.
+// No public discovery, no DMs (use messages.tsx), no coach visibility.
+
+export const SOCIAL_FRIENDSHIP_STATUSES = ["pending", "accepted", "blocked"] as const;
+export type SocialFriendshipStatus = typeof SOCIAL_FRIENDSHIP_STATUSES[number];
+
+export const friendships = pgTable("friendships", {
+  id: serial("id").primaryKey(),
+  // requester is the user who sent the request; addressee is the recipient.
+  // The (requester, addressee) ordering matters: a single accepted row covers
+  // both directions. Reads must check both sides.
+  requesterUserId: text("requester_user_id").notNull(),
+  addresseeUserId: text("addressee_user_id").notNull(),
+  status: text("status").$type<SocialFriendshipStatus>().notNull().default("pending"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  respondedAt: timestamp("responded_at"),
+}, (t) => [unique("friendships_pair_unique").on(t.requesterUserId, t.addresseeUserId)]);
+
+export const friendInvites = pgTable("friend_invites", {
+  id: serial("id").primaryKey(),
+  token: text("token").notNull().unique(),
+  inviterUserId: text("inviter_user_id").notNull(),
+  email: text("email"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  acceptedByUserId: text("accepted_by_user_id"),
+  acceptedAt: timestamp("accepted_at"),
+});
+
+export const friendGroups = pgTable("friend_groups", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  ownerUserId: text("owner_user_id").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const groupMemberships = pgTable("group_memberships", {
+  id: serial("id").primaryKey(),
+  groupId: integer("group_id").notNull().references(() => friendGroups.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull(),
+  joinedAt: timestamp("joined_at").defaultNow().notNull(),
+}, (t) => [unique("group_memberships_unique").on(t.groupId, t.userId)]);
+
+export const SOCIAL_CHALLENGE_TYPES = ["streak", "volume", "sessions", "recovery"] as const;
+export type SocialChallengeType = typeof SOCIAL_CHALLENGE_TYPES[number];
+
+// Group-scoped challenges. groupId can be null for "friends-wide" leaderboard
+// rollups, but streak competitions always require a group.
+export const socialChallenges = pgTable("social_challenges", {
+  id: serial("id").primaryKey(),
+  groupId: integer("group_id").references(() => friendGroups.id, { onDelete: "cascade" }),
+  createdByUserId: text("created_by_user_id").notNull(),
+  name: text("name").notNull(),
+  type: text("type").$type<SocialChallengeType>().notNull(),
+  target: real("target").notNull(),
+  startsAt: timestamp("starts_at").notNull(),
+  endsAt: timestamp("ends_at").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const socialChallengeProgress = pgTable("social_challenge_progress", {
+  id: serial("id").primaryKey(),
+  challengeId: integer("challenge_id").notNull().references(() => socialChallenges.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull(),
+  value: real("value").notNull().default(0),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [unique("social_challenge_progress_unique").on(t.challengeId, t.userId)]);
+
+export const SOCIAL_FEED_EVENT_TYPES = [
+  "workout_completed", "personal_record", "streak_milestone",
+  "challenge_started", "challenge_won", "shared_summary", "weekly_rollup",
+] as const;
+export type SocialFeedEventType = typeof SOCIAL_FEED_EVENT_TYPES[number];
+
+export const feedEvents = pgTable("feed_events", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  type: text("type").$type<SocialFeedEventType>().notNull(),
+  // Free-form payload — keep it small (volume, top-set, exercise name, PR
+  // delta, streak length, challenge id). Renderer is type-aware.
+  payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const feedReactions = pgTable("feed_reactions", {
+  id: serial("id").primaryKey(),
+  eventId: integer("event_id").notNull().references(() => feedEvents.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull(),
+  kind: text("kind").notNull().default("clap"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [unique("feed_reactions_unique").on(t.eventId, t.userId, t.kind)]);
+
+export const insertFriendshipSchema = createInsertSchema(friendships).omit({
+  id: true, createdAt: true, respondedAt: true,
+});
+export const insertFriendInviteSchema = createInsertSchema(friendInvites).omit({
+  id: true, createdAt: true, acceptedAt: true, acceptedByUserId: true,
+});
+export const insertFriendGroupSchema = createInsertSchema(friendGroups).omit({ id: true, createdAt: true });
+export const insertGroupMembershipSchema = createInsertSchema(groupMemberships).omit({ id: true, joinedAt: true });
+export const insertSocialChallengeSchema = createInsertSchema(socialChallenges).omit({ id: true, createdAt: true });
+export const insertFeedEventSchema = createInsertSchema(feedEvents).omit({ id: true, createdAt: true });
+
+export type Friendship = typeof friendships.$inferSelect;
+export type InsertFriendship = z.infer<typeof insertFriendshipSchema>;
+export type FriendInvite = typeof friendInvites.$inferSelect;
+export type InsertFriendInvite = z.infer<typeof insertFriendInviteSchema>;
+export type FriendGroup = typeof friendGroups.$inferSelect;
+export type InsertFriendGroup = z.infer<typeof insertFriendGroupSchema>;
+export type GroupMembership = typeof groupMemberships.$inferSelect;
+export type InsertGroupMembership = z.infer<typeof insertGroupMembershipSchema>;
+export type SocialChallenge = typeof socialChallenges.$inferSelect;
+export type InsertSocialChallenge = z.infer<typeof insertSocialChallengeSchema>;
+export type SocialChallengeProgress = typeof socialChallengeProgress.$inferSelect;
+export type FeedEvent = typeof feedEvents.$inferSelect;
+export type InsertFeedEvent = z.infer<typeof insertFeedEventSchema>;
+export type FeedReaction = typeof feedReactions.$inferSelect;
