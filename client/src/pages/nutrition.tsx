@@ -2295,10 +2295,11 @@ function MealPlanWizard({
   }, [step]);
 
   const canNext = () => (step === 0 ? !!goal : true);
-  // Progress excludes any steps we skipped at the front (when the
-  // athlete's goal came from the profile we drop step 0 from the
-  // visible flow, so the bar ends at 100% on the meal-structure step).
-  const progress = ((step - startStep) / (5 - startStep)) * 100;
+  // Progress excludes any steps we skipped at the front. Steps 0..4
+  // are the input screens (5 is the generate/result screen, where the
+  // bar is hidden), so the bar fills to 100% on the last input step
+  // regardless of whether step 0 was skipped.
+  const progress = ((step - startStep) / (4 - startStep)) * 100;
   const titles = [
     { t: "WHAT'S YOUR GOAL?",          s: "This shapes every meal we build for you." },
     { t: "HOW DO YOU EAT?",            s: "We'll match your preferences, not fight them." },
