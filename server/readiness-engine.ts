@@ -44,18 +44,48 @@ export async function computeReadinessForUser(userId: string, today: Date = new 
     seen.add(row.recordedDate);
     hrvSamples.push({ date: row.recordedDate, hrvMs: row.hrvMs });
   }
-  // Task #398 — Sleep Optimization Hub. Manual + wearable sleep_logs carry
-  // their own HRV reading (pulled from the same morning's biometrics when
-  // wearable, or self-reported manually). Use them as a fallback for any
-  // date the biometrics table didn't cover so the Sleep Hub's sleep score
-  // can directly improve the readiness verdict for athletes without a
-  // recovery-grade wearable.
+  // Task #398 — Sleep Optimization Hub. The readiness model is HRV-driven,
+  // but the spec requires the sleep SCORE itself to feed readiness so that
+  // manual sleep logs (duration + hygiene + self-rated quality, often with
+  // no HRV reading at all) can still nudge the verdict for athletes who
+  // don't own a recovery-grade wearable.
+  //
+  // Approach: every sleep_log row is mapped to a same-day HRV sample.
+  // - If the row carries a real hrvMs reading, use it verbatim (and let it
+  //   take precedence over the biometrics row for that date — sleep_logs
+  //   are the canonical per-night surface for this user).
+  // - Otherwise, derive a sleep-score-anchored HRV proxy: anchor to the
+  //   user's biometrics-only HRV mean (or 50 ms when none exists yet) and
+  //   shift it by (score − 70) × 0.4 ms — a 30-pt sleep delta moves HRV
+  //   ~12 ms, comparable to a healthy day-over-day swing. The proxy is
+  //   gated to scores ≥ 30 (real signal) and bounded to [25, 120] ms so
+  //   one bad night can't crash the baseline. This keeps the verdict
+  //   honest while letting the Sleep Hub directly influence readiness.
   const sleepLogs = await storage.getSleepLogsSince(userId, hrvSince);
+  const realHrvValues = hrvSamples.map(s => s.hrvMs);
+  const hrvAnchor = realHrvValues.length
+    ? realHrvValues.reduce((a, b) => a + b, 0) / realHrvValues.length
+    : 50;
   for (const log of sleepLogs) {
-    if (!log.hrvMs || !log.date) continue;
-    if (seen.has(log.date)) continue;
+    if (!log.date) continue;
+    // sleep_logs always win for their date — they're the canonical surface
+    // and a manual edit is the user's most recent statement of truth. We
+    // remove any biometrics-derived sample we already pushed for the date
+    // before adding the log-derived one.
+    if (log.hrvMs) {
+      if (seen.has(log.date)) {
+        const idx = hrvSamples.findIndex(s => s.date === log.date);
+        if (idx >= 0) hrvSamples.splice(idx, 1);
+      }
+      hrvSamples.push({ date: log.date, hrvMs: log.hrvMs });
+      seen.add(log.date);
+      continue;
+    }
+    if (log.score == null || log.score < 30) continue;
+    if (seen.has(log.date)) continue; // don't override a real HRV reading
+    const proxy = Math.max(25, Math.min(120, hrvAnchor + (log.score - 70) * 0.4));
+    hrvSamples.push({ date: log.date, hrvMs: proxy });
     seen.add(log.date);
-    hrvSamples.push({ date: log.date, hrvMs: log.hrvMs });
   }
 
   // Trailing 35 days of completed workout logs → daily sum(sets * reps).
