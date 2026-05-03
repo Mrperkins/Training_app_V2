@@ -2232,12 +2232,49 @@ export async function registerRoutes(
     // gated by isAuthenticated so we always have a user context to
     // evaluate against.
     const cap = await getActiveLowEaCapForUser(userId);
-    if (cap) {
-      const capped = exercises.map((e) => ({ ...e, sets: applyLowEaCapToSets(e.sets ?? 0, cap) }));
-      res.json(capped);
-      return;
+    let working = cap
+      ? exercises.map((e) => ({ ...e, sets: applyLowEaCapToSets(e.sets ?? 0, cap) }))
+      : exercises;
+
+    // Task #414 — Heavy-axial auto-swap. When circadian load warrants
+    // (severe, OR mild + extended wakefulness) we substitute axial lifts
+    // in-place using exercise_alternatives first, falling back to a
+    // circadianSwap metadata flag so the UI can render the reason. This
+    // stacks ON TOP of any clinical pathway gating already enforced
+    // upstream (rehab/postpartum) — those run before this endpoint.
+    try {
+      const status = await computeShiftDisruptionForUser(userId);
+      const sev = status.disruption?.severity ?? "none";
+      const trigger = sev === "severe" || (sev === "mild" && (status.disruption?.hoursAwake ?? 0) >= 18);
+      if (trigger) {
+        const { isHeavyAxialExercise } = await import("@shared/circadian");
+        const swapped = await Promise.all(working.map(async (e: any) => {
+          const ex = e?.exercise ?? null;
+          if (!ex || !isHeavyAxialExercise(ex.name)) return e;
+          let replacement: { id: number; name: string } | null = null;
+          try {
+            const alts = await (storage as any).getExerciseAlternatives?.(ex.id);
+            const first = (alts ?? []).find((a: any) => a?.alternativeExercise?.name);
+            if (first) replacement = { id: first.alternativeExercise.id, name: first.alternativeExercise.name };
+          } catch { /* alternatives optional */ }
+          return {
+            ...e,
+            circadianSwap: {
+              originalExerciseId: ex.id,
+              originalName: ex.name,
+              replaceWith: replacement,
+              severity: sev,
+              reason: `Heavy axial lift downgraded due to circadian load (${sev}).`,
+            },
+          };
+        }));
+        working = swapped;
+      }
+    } catch (swapErr) {
+      console.error("[program-exercises/circadian-swap] failed:", swapErr);
     }
-    res.json(exercises);
+
+    res.json(working);
   });
 
   app.get("/api/active-program", isAuthenticated, async (req, res) => {
@@ -5174,7 +5211,10 @@ export async function registerRoutes(
     if (parsed.data.on) {
       const profile = await storage.getUserProfile(userId);
       const fallbackType = (profile as any)?.defaultShiftSchedule?.type ?? null;
-      const shiftType = parsed.data.shiftType ?? fallbackType;
+      // Fall back to "irregular" so the disruption detector still engages
+      // even when an athlete hasn't saved a default schedule. Without a
+      // shiftType the detector ignores the onShift flag entirely.
+      const shiftType = parsed.data.shiftType ?? fallbackType ?? "irregular";
       // Infer end time from shift type when caller didn't provide one — the
       // dashboard quick-toggle posts only { on } so we need a sane default
       // for the meal-timing planner to fire.

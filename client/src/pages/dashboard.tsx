@@ -375,7 +375,7 @@ function ShiftStatusCard() {
   }>({ queryKey: ["/api/shift/status"] });
   const [sleepStart, setSleepStart] = useState("");
   const [sleepEnd, setSleepEnd] = useState("");
-  const onShift = !!q.data?.currentShiftType;
+  const onShift = !!q.data?.currentShiftType || !!q.data?.currentShiftStartedAt;
   const sev = q.data?.disruption?.severity ?? "none";
   const accent = sev === "severe" ? "#ef4444" : sev === "mild" ? "#f59e0b" : "#a3e635";
   const toggle = useMutation({
@@ -406,7 +406,6 @@ function ShiftStatusCard() {
     },
   });
   if (!q.data) return null;
-  if (!q.data.defaultShiftSchedule && !onShift && sev === "none") return null;
   return (
     <div
       data-testid="card-shift-status"
