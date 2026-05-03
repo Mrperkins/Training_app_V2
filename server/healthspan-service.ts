@@ -628,10 +628,53 @@ export function getHealthspanProgrammingBias(): HealthspanProgrammingBias {
   };
 }
 
+// Out-of-band check — fires whenever a biomarker is currently outside
+// its longevity target band, regardless of whether it has trended.
+// Catches the "stable but bad" case the trend-only rules miss.
+const BAND_BREACH_KEYS: HealthspanBiomarkerKey[] = [
+  "apoB", "hsCRP", "bmd", "ldl", "triglycerides", "lpA",
+];
+
 export async function detectHealthspanDrift(userId: string): Promise<DriftFinding[]> {
   const findings: DriftFinding[] = [];
   const sinceDate = new Date(Date.now() - 90 * 24 * 3600 * 1000).toISOString().slice(0, 10);
+
+  // Pass 1 — out-of-band breaches against STATIC_TARGETS. We only
+  // consider keys whose targets are non-personalized constants; VO2max
+  // (age/sex personalized) and the user-overridable targets are handled
+  // by the dashboard classifier, not the alert engine.
+  const reportedSeen = new Set<HealthspanBiomarkerKey>();
+  for (const key of BAND_BREACH_KEYS) {
+    const target = STATIC_TARGETS[key];
+    if (!target) continue;
+    const all = await storage.getBiomarkerHistory(userId, key);
+    if (all.length === 0) continue;
+    const latest = all[all.length - 1];
+    const status = classify(latest.value, target);
+    if (status !== "off" && status !== "warn") continue;
+    reportedSeen.add(key);
+    const dir = target.direction;
+    const breach = dir === "higher_better"
+      ? `${latest.value} ${target.unit} is below the ${target.optimal} ${target.unit} target`
+      : dir === "lower_better"
+        ? `${latest.value} ${target.unit} exceeds the ${target.optimal} ${target.unit} target`
+        : `${latest.value} ${target.unit} is outside the ${target.optimal} ${target.unit} target band`;
+    findings.push({
+      key, label: KEY_LABEL[key],
+      oldValue: target.optimal, oldDate: latest.observedDate,
+      newValue: latest.value,   newDate: latest.observedDate,
+      pctChange: 0,
+      severity: status === "off" ? "alert" : "warning",
+      message: `${KEY_LABEL[key]} out of target band — ${breach}. ${target.rationale}`,
+    });
+  }
+
+  // Pass 2 — adverse 90-day trend (still relevant for in-band but
+  // moving-the-wrong-way readings, plus VO2 which is personalized).
+  // Skip keys already reported as band breaches to avoid duplicate
+  // alerts on the same biomarker.
   for (const rule of DRIFT_RULES) {
+    if (reportedSeen.has(rule.key)) continue;
     // Compare latest in window vs the most recent value BEFORE the window —
     // 90d trend, not strictly within-window first/last (which would miss
     // the case where the only in-window reading is just one point).
