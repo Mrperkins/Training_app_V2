@@ -480,20 +480,22 @@ async function ruleShiftAdaptation(clientUserId: string): Promise<RuleResult | n
   const isToday = latest?.recordedAt
     && new Date(latest.recordedAt).toDateString() === new Date().toDateString();
   const disruption = detectCircadianDisruption({
-    defaultShiftSchedule: (profile as any)?.defaultShiftSchedule ?? null,
-    currentShiftType: (profile as any)?.currentShiftType ?? null,
-    currentShiftStartedAt: (profile as any)?.currentShiftStartedAt ?? null,
-    currentShiftEndsAt: (profile as any)?.currentShiftEndsAt ?? null,
-    lastLongHaulTravelAt: (profile as any)?.lastLongHaulTravelAt ?? null,
-    onShift: isToday ? (latest as any)?.onShift ?? null : null,
-    shiftSleepStart: isToday ? (latest as any)?.shiftSleepStart ?? null : null,
-    shiftSleepEnd: isToday ? (latest as any)?.shiftSleepEnd ?? null : null,
-    crossedTimezones: isToday ? (latest as any)?.crossedTimezones ?? null : null,
+    defaultShiftSchedule: profile?.defaultShiftSchedule ?? null,
+    currentShiftType: profile?.currentShiftType ?? null,
+    currentShiftStartedAt: profile?.currentShiftStartedAt ?? null,
+    currentShiftEndsAt: profile?.currentShiftEndsAt ?? null,
+    lastLongHaulTravelAt: profile?.lastLongHaulTravelAt ?? null,
+    // Fall back to the profile-level toggle so a coach still sees disruption
+    // when the athlete flipped On Shift but hasn't completed a check-in yet.
+    onShift: (isToday ? latest?.onShift ?? null : null) ?? !!profile?.currentShiftStartedAt,
+    shiftSleepStart: isToday ? latest?.shiftSleepStart ?? null : null,
+    shiftSleepEnd: isToday ? latest?.shiftSleepEnd ?? null : null,
+    crossedTimezones: isToday ? latest?.crossedTimezones ?? null : null,
     sleepHours: isToday ? latest?.sleepHours ?? null : null,
   });
   if (disruption.severity === "none") return null;
-  const shiftType = (profile as any)?.currentShiftType ?? null;
-  const label = shiftType ? (SHIFT_TYPE_LABELS as any)[shiftType] ?? shiftType : null;
+  const shiftType = profile?.currentShiftType ?? null;
+  const label = shiftType ? SHIFT_TYPE_LABELS[shiftType as keyof typeof SHIFT_TYPE_LABELS] ?? shiftType : null;
   return {
     type: "shift_disruption",
     severity: disruption.severity === "severe" ? "high" : "medium",

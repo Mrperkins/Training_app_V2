@@ -5219,7 +5219,7 @@ export async function registerRoutes(
     const next = parsed.data.type
       ? { type: parsed.data.type, pattern: parsed.data.pattern ?? null }
       : null;
-    await db.execute(sql`UPDATE user_profiles SET default_shift_schedule = ${next as any}::jsonb WHERE user_id = ${userId}`);
+    await db.execute(sql`UPDATE user_profiles SET default_shift_schedule = ${JSON.stringify(next)}::jsonb WHERE user_id = ${userId}`);
     const profile = await storage.getUserProfile(userId);
     res.json({ defaultShiftSchedule: profile?.defaultShiftSchedule ?? null });
   });
@@ -15852,7 +15852,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         const currentType = profile?.currentShiftType ?? null;
         shiftStatus = {
           currentShiftType: currentType,
-          currentShiftLabel: currentType ? (SHIFT_TYPE_LABELS as any)[currentType] ?? currentType : null,
+          currentShiftLabel: currentType ? SHIFT_TYPE_LABELS[currentType as keyof typeof SHIFT_TYPE_LABELS] ?? currentType : null,
           currentShiftStartedAt: profile?.currentShiftStartedAt ?? null,
           currentShiftEndsAt: profile?.currentShiftEndsAt ?? null,
           lastLongHaulTravelAt: profile?.lastLongHaulTravelAt ?? null,
