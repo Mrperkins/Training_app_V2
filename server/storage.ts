@@ -116,6 +116,10 @@ import {
   type RecoveryChatMessage, type InsertRecoveryChatMessage,
   recoveryRoutines,
   type RecoveryRoutine, type InsertRecoveryRoutine,
+  painReports, exerciseAlternatives,
+  type PainReport, type InsertPainReport,
+  type ExerciseAlternative, type InsertExerciseAlternative,
+  type PainModificationPlan, type PainOutcome,
   MEASURED_RMR_FRESHNESS_DAYS,
 } from "@shared/schema";
 
@@ -4666,6 +4670,65 @@ export class DatabaseStorage implements IStorage {
       .set({ ...data, userId, updatedAt: sql`now()` })
       .where(eq(cueVoicePrefs.userId, userId))
       .returning();
+    return row;
+  }
+
+  // ── Task #402 — Pain reports & alternatives ────────────────────────────
+  async createPainReport(
+    data: InsertPainReport & { outcome: PainOutcome; modificationsApplied: PainModificationPlan },
+  ): Promise<PainReport> {
+    const [row] = await db.insert(painReports).values(data as any).returning();
+    return row;
+  }
+
+  async getPainReports(userId: string, limit: number = 50): Promise<PainReport[]> {
+    return db.select().from(painReports)
+      .where(eq(painReports.userId, userId))
+      .orderBy(desc(painReports.createdAt))
+      .limit(limit);
+  }
+
+  async getPainReport(id: number): Promise<PainReport | undefined> {
+    const [row] = await db.select().from(painReports).where(eq(painReports.id, id)).limit(1);
+    return row;
+  }
+
+  async getRecentPainReports(userId: string, sinceDate: Date): Promise<PainReport[]> {
+    return db.select().from(painReports)
+      .where(and(eq(painReports.userId, userId), gte(painReports.createdAt, sinceDate)))
+      .orderBy(desc(painReports.createdAt));
+  }
+
+  async getActivePainReports(userId: string): Promise<PainReport[]> {
+    // A report is "active" while: not resolved AND createdAt + windowDays > now.
+    // We over-fetch the unresolved set and filter in JS so the windowDays
+    // (carried inside `modificationsApplied`) doesn't need to be denormalised.
+    const rows = await db.select().from(painReports)
+      .where(and(eq(painReports.userId, userId), isNull(painReports.resolvedAt)))
+      .orderBy(desc(painReports.createdAt));
+    const now = Date.now();
+    return rows.filter(r => {
+      const created = r.createdAt ? new Date(r.createdAt).getTime() : 0;
+      const windowMs = (r.modificationsApplied?.windowDays ?? 7) * 24 * 60 * 60 * 1000;
+      return created + windowMs > now;
+    });
+  }
+
+  async resolvePainReport(id: number): Promise<PainReport | undefined> {
+    const [row] = await db.update(painReports)
+      .set({ resolvedAt: sql`now()` })
+      .where(eq(painReports.id, id))
+      .returning();
+    return row;
+  }
+
+  async getExerciseAlternatives(exerciseId: number): Promise<ExerciseAlternative[]> {
+    return db.select().from(exerciseAlternatives)
+      .where(eq(exerciseAlternatives.exerciseId, exerciseId));
+  }
+
+  async createExerciseAlternative(data: InsertExerciseAlternative): Promise<ExerciseAlternative> {
+    const [row] = await db.insert(exerciseAlternatives).values(data).returning();
     return row;
   }
 

@@ -921,6 +921,37 @@ export default function RecoveryHub() {
       {/* TODAY */}
       {tab === "today" && (
         <div style={{ padding: "20px 20px 0" }} data-testid="panel-today-plan">
+          {/* Task #402 — Quick entry into the structured pain report flow.
+              Always visible at the top of Today so an athlete who arrived
+              at the hub because something hurts has a one-tap path. */}
+          <button
+            type="button"
+            data-testid="button-report-pain-recovery"
+            onClick={() => navigate("/pain-report")}
+            style={{
+              width: "100%", marginBottom: 18, padding: "12px 14px",
+              background: tint(C.crimson, 6),
+              border: `1px solid ${tint(C.crimson, 22)}`,
+              borderLeft: `3px solid ${C.crimson}`,
+              borderRadius: 12, cursor: "pointer", textAlign: "left",
+              display: "flex", alignItems: "center", gap: 12,
+            }}
+          >
+            <AlertTriangle size={18} color={C.crimson} />
+            <div style={{ flex: 1 }}>
+              <div style={{
+                fontSize: 11, fontWeight: 700, color: C.crimson,
+                letterSpacing: 1.2, textTransform: "uppercase",
+              }}>Something hurt today?</div>
+              <div style={{ fontSize: 12, color: C.t2, marginTop: 2 }}>
+                Report pain — we'll route you to the right next step.
+              </div>
+            </div>
+            <div style={{ fontSize: 11, fontWeight: 700, color: C.crimson, letterSpacing: 0.8, textTransform: "uppercase" }}>
+              Open
+            </div>
+          </button>
+
           {/* Task #377 — Saved routines, surfaced above Today's auto-generated
               plan. One-tap to expand and run; trash icon removes the saved
               bundle. Each modality renders as a normal ExerciseCard so the

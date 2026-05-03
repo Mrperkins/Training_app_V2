@@ -2833,4 +2833,98 @@ export const insertRecoveryRoutineSchema = createInsertSchema(recoveryRoutines).
 export type RecoveryRoutine = typeof recoveryRoutines.$inferSelect;
 export type InsertRecoveryRoutine = z.infer<typeof insertRecoveryRoutineSchema>;
 
+// ──────────────────────────────────────────────────────────────────────────────
+// Task #402 — Structured pain decision flow
+// ──────────────────────────────────────────────────────────────────────────────
+// Athlete-reported pain incident captured outside the daily check-in. Drives
+// the pain-triage engine (server/pain-triage.ts) which routes the athlete to
+// one of four outcomes and writes a `modificationsApplied` plan that the
+// active-workout screen consumes for the next `windowDays`.
+export const PAIN_BODY_LOCATIONS = [
+  "neck", "upper_back", "lower_back",
+  "shoulder_left", "shoulder_right",
+  "chest", "abdomen",
+  "elbow_left", "elbow_right",
+  "wrist_hand_left", "wrist_hand_right",
+  "hip_left", "hip_right",
+  "knee_left", "knee_right",
+  "ankle_foot_left", "ankle_foot_right",
+] as const;
+export type PainBodyLocation = typeof PAIN_BODY_LOCATIONS[number];
+
+export const PAIN_TYPES = ["sharp", "dull_ache", "burning", "joint", "muscle", "tingling_numb"] as const;
+export type PainType = typeof PAIN_TYPES[number];
+
+export const PAIN_ONSETS = ["today", "this_week", "this_month", "longer"] as const;
+export type PainOnset = typeof PAIN_ONSETS[number];
+
+export const PAIN_OUTCOMES = ["train_around", "reduce_load", "rest", "see_professional"] as const;
+export type PainOutcome = typeof PAIN_OUTCOMES[number];
+
+export type PainModificationPlan = {
+  outcome: PainOutcome;
+  windowDays: number;
+  // Muscle groups to swap entirely from today's session + 7-day window.
+  avoidMuscleGroups: string[];
+  // Muscle groups to keep but reduce load by `loadReductionPct` percent.
+  reduceLoadMuscleGroups: string[];
+  loadReductionPct: number;
+  // Suggested replacement modalities when outcome = rest (e.g. ["mobility","cardio_zone2"]).
+  alternativeModalities: string[];
+  // Plain-language reasoning shown to the athlete on the outcome screen.
+  reasoning: string[];
+  redFlags: string[];
+};
+
+export const painReports = pgTable("pain_reports", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  location: text("location").$type<PainBodyLocation>().notNull(),
+  severity: integer("severity").notNull(), // 1..10
+  painType: text("pain_type").$type<PainType>(),
+  aggravators: text("aggravators").array().notNull().default(sql`'{}'::text[]`),
+  onset: text("onset").$type<PainOnset>(),
+  notes: text("notes"),
+  outcome: text("outcome").$type<PainOutcome>().notNull(),
+  modificationsApplied: jsonb("modifications_applied").$type<PainModificationPlan>().notNull(),
+  resolvedAt: timestamp("resolved_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertPainReportSchema = createInsertSchema(painReports, {
+  location: z.enum(PAIN_BODY_LOCATIONS),
+  severity: z.number().int().min(1).max(10),
+  painType: z.enum(PAIN_TYPES).optional().nullable(),
+  aggravators: z.array(z.string()).default([]),
+  onset: z.enum(PAIN_ONSETS).optional().nullable(),
+  notes: z.string().max(2000).optional().nullable(),
+}).omit({
+  id: true, createdAt: true, resolvedAt: true,
+  // outcome + modificationsApplied are computed server-side by the triage engine.
+  outcome: true, modificationsApplied: true,
+});
+export type PainReport = typeof painReports.$inferSelect;
+export type InsertPainReport = z.infer<typeof insertPainReportSchema>;
+
+// Curated swap suggestions used when an exercise's muscleGroup overlaps a
+// painful area. Optional — the triage engine falls back to muscle-group
+// matching when no curated alternatives exist.
+export const exerciseAlternatives = pgTable("exercise_alternatives", {
+  id: serial("id").primaryKey(),
+  exerciseId: integer("exercise_id").notNull().references(() => exercises.id),
+  alternativeExerciseId: integer("alternative_exercise_id").notNull().references(() => exercises.id),
+  // Why this alternative is safer (e.g. "low_back_friendly", "shoulder_friendly").
+  reason: text("reason").notNull(),
+  // Body locations this alternative is appropriate for. Nullable means
+  // "any" — useful as a generic "easier variant" mapping.
+  forLocations: text("for_locations").array(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  unique("exercise_alternatives_unique").on(t.exerciseId, t.alternativeExerciseId, t.reason),
+]);
+export const insertExerciseAlternativeSchema = createInsertSchema(exerciseAlternatives).omit({
+  id: true, createdAt: true,
+});
+export type ExerciseAlternative = typeof exerciseAlternatives.$inferSelect;
+export type InsertExerciseAlternative = z.infer<typeof insertExerciseAlternativeSchema>;
 

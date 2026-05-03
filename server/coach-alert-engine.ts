@@ -116,6 +116,57 @@ async function rulePainReported(clientUserId: string): Promise<RuleResult | null
   };
 }
 
+// Task #402 — Severe pain reported via the structured pain decision flow.
+// Fires once per open alert when an athlete files a report at severity ≥7
+// in the last 3 days. Uses the dedicated pain_reports table rather than the
+// daily check-in's painLocation field (which the older `rulePainReported`
+// already covers), so coaches see a separate alert when the engine routed
+// the athlete to "rest" or "see professional".
+async function rulePainSevere(clientUserId: string): Promise<RuleResult | null> {
+  const since = new Date(Date.now() - 3 * DAY_MS);
+  const reports = await storage.getRecentPainReports(clientUserId, since);
+  const severe = reports.find(r => r.severity >= 7);
+  if (!severe) return null;
+  const isPro = severe.outcome === "see_professional";
+  return {
+    type: "pain_severe",
+    severity: isPro ? "high" : "high",
+    message: `Severe pain reported (${severe.severity}/10, ${(severe.location || "").replace(/_/g, " ")}) → ${severe.outcome.replace(/_/g, " ")}`,
+    suggestedAction: isPro
+      ? "Confirm the athlete is seeing a clinician and pause loaded work"
+      : "Plan a recovery week and adjust upcoming sessions",
+    payload: {
+      painReportId: severe.id, severity: severe.severity,
+      location: severe.location, outcome: severe.outcome,
+      redFlags: severe.modificationsApplied?.redFlags ?? [],
+    },
+    resolved: false,
+  };
+}
+
+// Task #402 — Recurrent pain. ≥3 distinct pain reports in 14 days suggests a
+// pattern the coach should address (programming, technique, recovery).
+async function rulePainRecurrent(clientUserId: string): Promise<RuleResult | null> {
+  const since = new Date(Date.now() - 14 * DAY_MS);
+  const reports = await storage.getRecentPainReports(clientUserId, since);
+  if (reports.length < 3) return null;
+  const locations = Array.from(new Set(reports.map(r => r.location)));
+  const maxSeverity = Math.max(...reports.map(r => r.severity));
+  return {
+    type: "pain_recurrent",
+    severity: maxSeverity >= 6 ? "high" : "medium",
+    message: `${reports.length} pain reports in 14 days (${locations.map(l => l.replace(/_/g, " ")).join(", ")})`,
+    suggestedAction: "Review programming for overload patterns and consider a deload week",
+    payload: {
+      reportCount: reports.length,
+      locations,
+      maxSeverity,
+      reportIds: reports.map(r => r.id),
+    },
+    resolved: false,
+  };
+}
+
 async function ruleNutritionGap(clientUserId: string): Promise<RuleResult | null> {
   const profile = await storage.getUserProfile(clientUserId);
   const target = profile?.recommendedProteinG;
@@ -411,6 +462,8 @@ export async function scanCoachRoster(coachUserId: string): Promise<{ scanned: n
       rulePoorRecovery(cid),
       ruleHrvDrop(cid),
       rulePainReported(cid),
+      rulePainSevere(cid),
+      rulePainRecurrent(cid),
       ruleNutritionGap(cid),
       ruleBilling(coachUserId, cid),
       rulePersonalRecord(cid),

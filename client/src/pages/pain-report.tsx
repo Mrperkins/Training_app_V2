@@ -1,0 +1,447 @@
+// Task #402 — Athlete pain report flow.
+//
+// Single-page wizard: pick location → rate severity → describe (type, onset,
+// aggravators, notes) → submit. Server runs the triage engine and returns a
+// PainReport with `outcome` + `modificationsApplied`. Outcome screen surfaces
+// the engine's reasoning and the concrete modifications, with a "Print
+// summary" affordance for the see_professional case so the athlete can hand
+// the page to a clinician.
+
+import { useEffect, useMemo, useState } from "react";
+import { useLocation } from "wouter";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, Printer, Check, AlertTriangle, Activity, Pause, Stethoscope } from "lucide-react";
+import { apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+import { C, tint } from "@/lib/volt";
+import {
+  PAIN_BODY_LOCATIONS, PAIN_TYPES, PAIN_ONSETS,
+  type PainReport, type PainBodyLocation, type PainType, type PainOnset, type PainOutcome,
+} from "@shared/schema";
+
+const LOCATION_LABELS: Record<PainBodyLocation, string> = {
+  neck: "Neck", upper_back: "Upper back", lower_back: "Lower back",
+  shoulder_left: "L. shoulder", shoulder_right: "R. shoulder",
+  chest: "Chest", abdomen: "Abdomen",
+  elbow_left: "L. elbow", elbow_right: "R. elbow",
+  wrist_hand_left: "L. wrist/hand", wrist_hand_right: "R. wrist/hand",
+  hip_left: "L. hip", hip_right: "R. hip",
+  knee_left: "L. knee", knee_right: "R. knee",
+  ankle_foot_left: "L. ankle/foot", ankle_foot_right: "R. ankle/foot",
+};
+
+const TYPE_LABELS: Record<PainType, string> = {
+  sharp: "Sharp", dull_ache: "Dull ache", burning: "Burning",
+  joint: "Joint", muscle: "Muscle", tingling_numb: "Tingling/numb",
+};
+
+const ONSET_LABELS: Record<PainOnset, string> = {
+  today: "Today", this_week: "This week", this_month: "This month", longer: "Longer",
+};
+
+const AGGRAVATORS = [
+  "Lifting", "Twisting", "Sitting", "Walking", "Running",
+  "Pressing overhead", "Squatting", "Pushing", "Pulling",
+  "At night", "Weakness", "After sleep",
+];
+
+const OUTCOME_VISUALS: Record<PainOutcome, { color: string; icon: any; title: string }> = {
+  train_around:    { color: C.emerald, icon: Activity,    title: "Train around it" },
+  reduce_load:     { color: C.amber,   icon: Activity,    title: "Reduce load" },
+  rest:            { color: C.orange,  icon: Pause,       title: "Rest the area" },
+  see_professional:{ color: C.crimson, icon: Stethoscope, title: "See a professional" },
+};
+
+type Step = "location" | "severity" | "describe" | "outcome";
+
+export default function PainReportPage() {
+  const [, setLocation] = useLocation();
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+
+  // Allow deep-link back to a saved outcome via ?id=N.
+  const params = new URLSearchParams(window.location.search);
+  const existingId = Number(params.get("id"));
+  const hasExisting = Number.isFinite(existingId) && existingId > 0;
+
+  const existingQuery = useQuery<PainReport>({
+    queryKey: ["/api/pain-reports", existingId],
+    enabled: hasExisting,
+  });
+
+  const [step, setStep] = useState<Step>(hasExisting ? "outcome" : "location");
+  const [loc, setLoc] = useState<PainBodyLocation | null>(null);
+  const [severity, setSeverity] = useState<number>(4);
+  const [painType, setPainType] = useState<PainType | null>(null);
+  const [onset, setOnset] = useState<PainOnset | null>(null);
+  const [aggravators, setAggravators] = useState<string[]>([]);
+  const [notes, setNotes] = useState("");
+  const [result, setResult] = useState<PainReport | null>(null);
+
+  useEffect(() => {
+    if (existingQuery.data) setResult(existingQuery.data);
+  }, [existingQuery.data]);
+
+  const submit = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/pain-reports", {
+        location: loc, severity,
+        painType: painType ?? undefined,
+        onset: onset ?? undefined,
+        aggravators,
+        notes: notes.trim() || undefined,
+      });
+      return (await res.json()) as PainReport;
+    },
+    onSuccess: (row) => {
+      setResult(row);
+      setStep("outcome");
+      queryClient.invalidateQueries({ queryKey: ["/api/pain-reports"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/pain-reports/active"] });
+    },
+    onError: (e: any) => {
+      toast({ title: "Couldn't save report", description: e?.message || "Try again.", variant: "destructive" });
+    },
+  });
+
+  const canSubmit = !!loc && severity >= 1 && severity <= 10;
+
+  const wrap = {
+    minHeight: "100vh", background: C.void, color: C.t1,
+    padding: "16px 16px 80px", maxWidth: 560, margin: "0 auto",
+  } as const;
+  const titleStyle = {
+    fontFamily: "'Bebas Neue','Anton',sans-serif",
+    fontSize: 36, lineHeight: 0.9, letterSpacing: 1.2,
+    textTransform: "uppercase" as const,
+  };
+  const labelStyle = {
+    fontSize: 11, fontWeight: 700, color: C.t4,
+    letterSpacing: 1.4, textTransform: "uppercase" as const, marginBottom: 8,
+  };
+  const card = {
+    background: tint(C.ink, 60), border: `1px solid ${C.seam}`,
+    borderRadius: 14, padding: "16px",
+  } as const;
+
+  return (
+    <div style={wrap} data-testid="page-pain-report">
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 16 }}>
+        <button
+          onClick={() => (step === "outcome" ? setLocation("/") : window.history.back())}
+          data-testid="button-back-pain"
+          style={{ background: "none", border: "none", cursor: "pointer", padding: 4 }}
+        >
+          <ArrowLeft size={20} color={C.t3} />
+        </button>
+        <div style={{ ...titleStyle, fontSize: 20, color: C.t2 }}>Pain report</div>
+      </div>
+
+      {step !== "outcome" && (
+        <div style={{ marginBottom: 18 }}>
+          <div style={titleStyle}>
+            <span style={{ color: C.volt }}>Tell us</span> what hurts
+          </div>
+          <div style={{ fontSize: 13, color: C.t3, marginTop: 6 }}>
+            We'll route you to the right action — train around it, reduce load, rest, or see a pro.
+          </div>
+        </div>
+      )}
+
+      {/* STEP 1 — Location */}
+      {step === "location" && (
+        <div style={card} data-testid="card-step-location">
+          <div style={labelStyle}>Where is the pain?</div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 8 }}>
+            {PAIN_BODY_LOCATIONS.map(l => (
+              <button
+                key={l}
+                type="button"
+                data-testid={`button-loc-${l}`}
+                onClick={() => { setLoc(l); setStep("severity"); }}
+                style={{
+                  padding: "12px 10px", borderRadius: 10,
+                  background: loc === l ? tint(C.volt, 14) : tint(C.t4, 6),
+                  color: loc === l ? C.volt : C.t1,
+                  border: `1px solid ${loc === l ? C.volt : C.seam}`,
+                  fontSize: 13, fontWeight: 600, cursor: "pointer",
+                  textAlign: "left",
+                }}
+              >{LOCATION_LABELS[l]}</button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* STEP 2 — Severity */}
+      {step === "severity" && loc && (
+        <div style={card} data-testid="card-step-severity">
+          <div style={labelStyle}>How severe in the {LOCATION_LABELS[loc].toLowerCase()}?</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 14 }}>
+            {Array.from({ length: 10 }, (_, i) => i + 1).map(n => (
+              <button
+                key={n}
+                type="button"
+                data-testid={`button-sev-${n}`}
+                onClick={() => setSeverity(n)}
+                style={{
+                  width: 38, height: 38, borderRadius: 8, fontSize: 14, fontWeight: 700,
+                  background: severity === n ? C.volt : "transparent",
+                  color: severity === n ? "#000" : C.t1,
+                  border: `1px solid ${severity === n ? C.volt : C.seam}`,
+                  cursor: "pointer",
+                }}
+              >{n}</button>
+            ))}
+          </div>
+          <div style={{ fontSize: 12, color: C.t3, marginBottom: 14 }}>
+            1 = barely notice it · 5 = makes me change technique · 10 = can't move that area.
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button
+              type="button"
+              data-testid="button-severity-back"
+              onClick={() => setStep("location")}
+              style={btnGhost()}
+            >Back</button>
+            <button
+              type="button"
+              data-testid="button-severity-next"
+              onClick={() => setStep("describe")}
+              style={btnPrimary()}
+            >Continue</button>
+          </div>
+        </div>
+      )}
+
+      {/* STEP 3 — Describe */}
+      {step === "describe" && loc && (
+        <div style={card} data-testid="card-step-describe">
+          <div style={labelStyle}>Type of pain</div>
+          <ChipRow
+            options={PAIN_TYPES.map(t => ({ id: t, label: TYPE_LABELS[t] }))}
+            selected={painType ? [painType] : []}
+            onToggle={(id) => setPainType(painType === id ? null : (id as PainType))}
+            testidPrefix="chip-type"
+          />
+
+          <div style={{ ...labelStyle, marginTop: 16 }}>When did it start?</div>
+          <ChipRow
+            options={PAIN_ONSETS.map(o => ({ id: o, label: ONSET_LABELS[o] }))}
+            selected={onset ? [onset] : []}
+            onToggle={(id) => setOnset(onset === id ? null : (id as PainOnset))}
+            testidPrefix="chip-onset"
+          />
+
+          <div style={{ ...labelStyle, marginTop: 16 }}>What makes it worse? (multi-select)</div>
+          <ChipRow
+            options={AGGRAVATORS.map(a => ({ id: a, label: a }))}
+            selected={aggravators}
+            onToggle={(id) => setAggravators(s =>
+              s.includes(id) ? s.filter(x => x !== id) : [...s, id]
+            )}
+            testidPrefix="chip-agg"
+          />
+
+          <div style={{ ...labelStyle, marginTop: 16 }}>Notes (optional)</div>
+          <textarea
+            data-testid="input-notes"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            rows={3}
+            maxLength={2000}
+            style={{
+              width: "100%", padding: 10, borderRadius: 10,
+              background: tint(C.t4, 6), color: C.t1,
+              border: `1px solid ${C.seam}`, fontSize: 13, resize: "vertical",
+            }}
+          />
+
+          <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
+            <button type="button" data-testid="button-describe-back" onClick={() => setStep("severity")} style={btnGhost()}>Back</button>
+            <button
+              type="button"
+              data-testid="button-submit-pain-report"
+              onClick={() => submit.mutate()}
+              disabled={!canSubmit || submit.isPending}
+              style={{ ...btnPrimary(), opacity: !canSubmit || submit.isPending ? 0.6 : 1 }}
+            >
+              {submit.isPending ? "Triaging…" : "Get my plan"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* STEP 4 — Outcome */}
+      {step === "outcome" && result && (
+        <OutcomeScreen
+          report={result}
+          onDone={() => setLocation("/")}
+        />
+      )}
+    </div>
+  );
+}
+
+function ChipRow({
+  options, selected, onToggle, testidPrefix,
+}: {
+  options: { id: string; label: string }[];
+  selected: string[];
+  onToggle: (id: string) => void;
+  testidPrefix: string;
+}) {
+  return (
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+      {options.map(o => {
+        const active = selected.includes(o.id);
+        return (
+          <button
+            key={o.id}
+            type="button"
+            data-testid={`${testidPrefix}-${o.id}`}
+            onClick={() => onToggle(o.id)}
+            style={{
+              padding: "7px 11px", borderRadius: 999, fontSize: 12, fontWeight: 600,
+              background: active ? tint(C.volt, 14) : "transparent",
+              color: active ? C.volt : C.t2,
+              border: `1px solid ${active ? C.volt : C.seam}`,
+              cursor: "pointer",
+            }}
+          >{o.label}</button>
+        );
+      })}
+    </div>
+  );
+}
+
+function OutcomeScreen({ report, onDone }: { report: PainReport; onDone: () => void }) {
+  const plan = report.modificationsApplied;
+  const visuals = OUTCOME_VISUALS[report.outcome];
+  const Icon = visuals.icon;
+
+  const labelStyle = {
+    fontSize: 11, fontWeight: 700, color: C.t4,
+    letterSpacing: 1.4, textTransform: "uppercase" as const, marginBottom: 8,
+  };
+
+  return (
+    <div data-testid="screen-pain-outcome" id="pain-outcome-printable">
+      <div
+        style={{
+          background: tint(visuals.color, 8),
+          border: `1px solid ${tint(visuals.color, 30)}`,
+          borderLeft: `4px solid ${visuals.color}`,
+          borderRadius: 14, padding: "18px 16px",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <Icon size={22} color={visuals.color} />
+          <div
+            style={{
+              fontFamily: "'Bebas Neue','Anton',sans-serif",
+              fontSize: 30, color: visuals.color, letterSpacing: 1.2,
+              textTransform: "uppercase",
+            }}
+            data-testid="text-pain-outcome"
+          >{visuals.title}</div>
+        </div>
+        <div style={{ fontSize: 13, color: C.t2, marginTop: 8, lineHeight: 1.5 }}>
+          For your <b>{(report.location || "").replace(/_/g, " ")}</b> at <b>{report.severity}/10</b>.
+        </div>
+      </div>
+
+      {plan.redFlags?.length > 0 && (
+        <div
+          data-testid="card-pain-redflags"
+          style={{
+            marginTop: 14,
+            background: tint(C.crimson, 6), border: `1px solid ${tint(C.crimson, 25)}`,
+            borderLeft: `3px solid ${C.crimson}`, borderRadius: 12, padding: "12px 14px",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+            <AlertTriangle size={14} color={C.crimson} />
+            <div style={{ fontSize: 11, fontWeight: 700, color: C.crimson, textTransform: "uppercase", letterSpacing: 1.2 }}>
+              Why we recommend a clinician
+            </div>
+          </div>
+          <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, color: C.t1, lineHeight: 1.55 }}>
+            {plan.redFlags.map((f, i) => <li key={i} data-testid={`text-redflag-${i}`}>{f}</li>)}
+          </ul>
+        </div>
+      )}
+
+      <div style={{ marginTop: 16, padding: 14, background: tint(C.ink, 60), border: `1px solid ${C.seam}`, borderRadius: 12 }}>
+        <div style={labelStyle}>Reasoning</div>
+        <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, color: C.t1, lineHeight: 1.6 }}>
+          {plan.reasoning.map((r, i) => <li key={i} data-testid={`text-pain-reason-${i}`}>{r}</li>)}
+        </ul>
+      </div>
+
+      <div style={{ marginTop: 14, padding: 14, background: tint(C.ink, 60), border: `1px solid ${C.seam}`, borderRadius: 12 }}>
+        <div style={labelStyle}>Modifications applied — next {plan.windowDays} days</div>
+        {plan.avoidMuscleGroups.length > 0 && (
+          <Row label="Avoid loaded work on" value={plan.avoidMuscleGroups.join(", ")} testid="text-pain-avoid" />
+        )}
+        {plan.reduceLoadMuscleGroups.length > 0 && (
+          <Row
+            label={`Cut working weight ${plan.loadReductionPct}% on`}
+            value={plan.reduceLoadMuscleGroups.join(", ")}
+            testid="text-pain-reduce"
+          />
+        )}
+        {plan.alternativeModalities.length > 0 && (
+          <Row label="Replace with" value={plan.alternativeModalities.join(", ").replace(/_/g, " ")} testid="text-pain-modalities" />
+        )}
+        {plan.avoidMuscleGroups.length === 0 && plan.reduceLoadMuscleGroups.length === 0 && (
+          <div style={{ fontSize: 13, color: C.t3 }}>No exercise restrictions.</div>
+        )}
+      </div>
+
+      <div style={{ display: "flex", gap: 8, marginTop: 18, flexWrap: "wrap" }}>
+        <button
+          type="button"
+          data-testid="button-print-summary"
+          onClick={() => window.print()}
+          style={btnGhost()}
+        >
+          <Printer size={14} style={{ marginRight: 6, display: "inline" }} /> Print summary
+        </button>
+        <button
+          type="button"
+          data-testid="button-pain-done"
+          onClick={onDone}
+          style={btnPrimary()}
+        >
+          <Check size={14} style={{ marginRight: 6, display: "inline" }} /> Done
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Row({ label, value, testid }: { label: string; value: string; testid: string }) {
+  return (
+    <div style={{ display: "flex", gap: 8, fontSize: 13, marginTop: 6 }}>
+      <span style={{ color: C.t4, minWidth: 130 }}>{label}:</span>
+      <span style={{ color: C.t1, flex: 1 }} data-testid={testid}>{value}</span>
+    </div>
+  );
+}
+
+function btnPrimary() {
+  return {
+    flex: 1, padding: "11px 14px", borderRadius: 10,
+    background: C.volt, color: "#000", border: "none",
+    fontWeight: 700, fontSize: 13, letterSpacing: 0.6,
+    textTransform: "uppercase" as const, cursor: "pointer",
+  };
+}
+function btnGhost() {
+  return {
+    flex: 1, padding: "11px 14px", borderRadius: 10,
+    background: "transparent", color: C.t2, border: `1px solid ${C.seam}`,
+    fontWeight: 600, fontSize: 13, cursor: "pointer",
+  };
+}

@@ -51,6 +51,7 @@ import CoachFormAudits from "@/pages/coach-form-audits";
 import CoachFeedback from "@/pages/coach-feedback";
 import ImportProgram from "@/pages/import-program";
 import RehabIntake from "@/pages/rehab-intake";
+import PainReport from "@/pages/pain-report";
 import Privacy from "@/pages/privacy";
 import Terms from "@/pages/terms";
 import Pricing from "@/pages/pricing";
@@ -96,6 +97,7 @@ function Router() {
       <Route path="/programs" component={Programs} />
       <Route path="/import-program" component={ImportProgram} />
       <Route path="/rehab-intake" component={RehabIntake} />
+      <Route path="/pain-report" component={PainReport} />
       <Route path="/pricing" component={Pricing} />
       <Route path="/privacy" component={Privacy} />
       <Route path="/terms" component={Terms} />

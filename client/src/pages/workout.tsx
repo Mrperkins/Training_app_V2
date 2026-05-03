@@ -2235,6 +2235,18 @@ export default function Workout() {
                   />
                 )}
                 <ExerciseGuideDialog exercise={currentExercise} />
+                {/* Task #402 — Mid-session pain report shortcut. Opens
+                    the structured triage flow so the athlete doesn't
+                    have to leave their session blind. */}
+                <Button
+                  variant="outline" size="sm"
+                  className="hover-elevate active-elevate-2"
+                  onClick={() => setLocation("/pain-report")}
+                  data-testid="button-report-pain-mid-set"
+                  title="Report pain"
+                >
+                  <Ic n="alert-triangle" sz={14} />
+                </Button>
               </div>
             </div>
 
@@ -3694,6 +3706,24 @@ function PostWorkoutRating({
               How was that session?
             </p>
             <p style={{ color: C.t4, fontSize: 12, marginTop: 4 }}>Your honest feedback trains VOLT to optimize your next workout.</p>
+            {/* Task #402 — Pain shortcut from the post-workout rating screen.
+                If anything hurt during/after, route the athlete into the
+                structured triage flow rather than burying it in tags. */}
+            <button
+              type="button"
+              data-testid="button-rating-report-pain"
+              onClick={() => (window.location.href = "/pain-report")}
+              style={{
+                marginTop: 8,
+                background: "transparent", border: `1px solid ${tint(C.crimson, 30)}`,
+                color: C.crimson, borderRadius: 8, padding: "6px 12px",
+                fontSize: 11, fontWeight: 700, letterSpacing: 0.6,
+                textTransform: "uppercase", cursor: "pointer",
+                display: "inline-flex", alignItems: "center", gap: 6,
+              }}
+            >
+              <Ic n="alert-triangle" sz={12} col={C.crimson} /> Report pain
+            </button>
           </div>
 
           <div className="space-y-2">

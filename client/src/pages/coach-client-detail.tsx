@@ -1650,6 +1650,7 @@ export default function CoachClientDetail() {
         <ClientAnthropometryCard clientId={clientId} />
         <ClientHealthFlagsCard clientId={clientId} />
         <ClientAssessmentsSection clientId={clientId} />
+        <ClientPainLogSection clientId={clientId} />
       {/* Task #273 — Churn-risk drill-down panel. Renders the latest snapshot
           (recomputed inline if older than 6h server-side) with the four
           behavioural signals broken out so the coach can see exactly which
@@ -5118,6 +5119,110 @@ function ClientReadinessCard({ clientId }: { clientId: string }) {
             {recommendDeloadMutation.isPending ? <Dots /> : <AlertTriangle className="h-3.5 w-3.5" />}
             Recommend deload (route to approvals)
           </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// Task #402 — Read-only pain log for the coach. Surfaces the athlete's
+// 30 most recent pain reports with severity, location, outcome, and any
+// red flags from the triage engine. Coach can see at a glance whether
+// the athlete should be on a deload or under clinical care.
+type CoachPainReport = {
+  id: number;
+  location: string;
+  severity: number;
+  painType: string | null;
+  onset: string | null;
+  outcome: "train_around" | "reduce_load" | "rest" | "see_professional";
+  notes: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+  modificationsApplied: {
+    windowDays: number;
+    avoidMuscleGroups: string[];
+    reduceLoadMuscleGroups: string[];
+    loadReductionPct: number;
+    reasoning: string[];
+    redFlags: string[];
+  };
+};
+
+const PAIN_OUTCOME_TONE: Record<CoachPainReport["outcome"], string> = {
+  train_around: C.emerald,
+  reduce_load:  C.amber,
+  rest:         C.orange,
+  see_professional: C.crimson,
+};
+
+function ClientPainLogSection({ clientId }: { clientId: string }) {
+  const { data } = useQuery<CoachPainReport[]>({
+    queryKey: ["/api/coach/clients", clientId, "pain-reports"],
+    queryFn: async () => {
+      const res = await fetch(`/api/coach/clients/${clientId}/pain-reports`, { credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+  });
+
+  return (
+    <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }} data-testid="card-client-pain-log">
+      <div className="p-3.5 space-y-2">
+        <div className="flex items-center justify-between">
+          <p className="text-xs font-bold uppercase tracking-wider">Pain log</p>
+          <ShieldAlert className="h-4 w-4 text-[var(--t4)]" />
+        </div>
+
+        {(!data || data.length === 0) && (
+          <p className="text-[10px] text-[var(--t4)]" data-testid="text-pain-log-empty">
+            No pain reports filed.
+          </p>
+        )}
+
+        {data && data.length > 0 && (
+          <div className="space-y-2">
+            {data.slice(0, 8).map(r => {
+              const tone = PAIN_OUTCOME_TONE[r.outcome];
+              const dt = new Date(r.createdAt);
+              return (
+                <div
+                  key={r.id}
+                  data-testid={`row-pain-report-${r.id}`}
+                  style={{
+                    background: tint(tone, 5),
+                    borderLeft: `2px solid ${tone}`,
+                    padding: "8px 10px",
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[12px] font-semibold" style={{ color: C.t1 }}>
+                      <span data-testid={`text-pain-loc-${r.id}`}>{r.location.replace(/_/g, " ")}</span>
+                      <span style={{ color: C.t4, fontWeight: 500 }}> · </span>
+                      <span style={{ color: tone }} data-testid={`text-pain-sev-${r.id}`}>{r.severity}/10</span>
+                    </div>
+                    <Pill color={tone}>{r.outcome.replace(/_/g, " ").toUpperCase()}</Pill>
+                  </div>
+                  <div className="text-[10px] text-[var(--t4)] mt-1">
+                    {dt.toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                    {r.painType ? ` · ${r.painType.replace(/_/g, " ")}` : ""}
+                    {r.modificationsApplied?.windowDays ? ` · ${r.modificationsApplied.windowDays}d window` : ""}
+                    {r.resolvedAt ? " · resolved" : ""}
+                  </div>
+                  {r.modificationsApplied?.redFlags?.length > 0 && (
+                    <div
+                      className="mt-1 text-[10px] flex items-start gap-1"
+                      style={{ color: C.crimson }}
+                      data-testid={`text-pain-redflags-${r.id}`}
+                    >
+                      <AlertTriangle className="h-3 w-3 mt-0.5 flex-shrink-0" />
+                      <span>{r.modificationsApplied.redFlags.join(" · ")}</span>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         )}
       </div>
     </div>

@@ -1098,6 +1098,46 @@ export async function registerRoutes(
     throw e;
   }
 
+  // Task #402 — pain reports + exercise alternatives.
+  try {
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS pain_reports (
+        id serial PRIMARY KEY,
+        user_id text NOT NULL,
+        location text NOT NULL,
+        severity integer NOT NULL,
+        pain_type text,
+        aggravators text[] NOT NULL DEFAULT '{}'::text[],
+        onset text,
+        notes text,
+        outcome text NOT NULL,
+        modifications_applied jsonb NOT NULL,
+        resolved_at timestamp,
+        created_at timestamp NOT NULL DEFAULT now()
+      )
+    `);
+    await db.execute(sql`
+      CREATE INDEX IF NOT EXISTS pain_reports_user_created_idx
+        ON pain_reports (user_id, created_at DESC)
+    `);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS exercise_alternatives (
+        id serial PRIMARY KEY,
+        exercise_id integer NOT NULL REFERENCES exercises(id),
+        alternative_exercise_id integer NOT NULL REFERENCES exercises(id),
+        reason text NOT NULL,
+        for_locations text[],
+        created_at timestamp NOT NULL DEFAULT now(),
+        CONSTRAINT exercise_alternatives_unique UNIQUE (exercise_id, alternative_exercise_id, reason)
+      )
+    `);
+    console.log("[migration] task #402: pain reports + exercise alternatives ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] task #402 pain decision flow FAILED:", msg);
+    throw e;
+  }
+
   if (process.env.NODE_ENV === "development") {
     assertDevOnly("dev-test-user seed block");
     await authStorage.upsertUser({ id: DEV_USER_ID, email: DEV_USER.email, firstName: DEV_USER.firstName, lastName: DEV_USER.lastName, profileImageUrl: null });
@@ -17789,6 +17829,122 @@ async function registerWearableAndBillingRoutes(
         if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
         await storage.deleteRecoveryRoutine(userId, id);
         res.status(204).end();
+      } catch (e: any) {
+        res.status(500).json({ message: e.message });
+      }
+    });
+  }
+
+  // ── Task #402 — Pain reports (athlete) ────────────────────────────────────
+  {
+    const { insertPainReportSchema } = await import("@shared/schema");
+    const { triagePainReport, shouldHandoffToRehab } = await import("./pain-triage");
+
+    app.post("/api/pain-reports", isAuthenticated, async (req, res) => {
+      try {
+        const userId = getUserId(req);
+        const parsed = insertPainReportSchema.safeParse({ ...req.body, userId });
+        if (!parsed.success) {
+          return res.status(400).json({ message: "Invalid payload", errors: parsed.error.errors });
+        }
+        const plan = triagePainReport({
+          location: parsed.data.location,
+          severity: parsed.data.severity,
+          painType: parsed.data.painType ?? null,
+          aggravators: parsed.data.aggravators ?? [],
+          onset: parsed.data.onset ?? null,
+        });
+        const row = await storage.createPainReport({
+          ...parsed.data,
+          outcome: plan.outcome,
+          modificationsApplied: plan,
+        });
+        // Rehab handoff (T8): when the engine routes to rest or
+        // see_professional, log a marker so coach surfaces and any
+        // future rehab-program-service trigger can pick it up. Kept
+        // best-effort — never blocks the athlete's outcome screen.
+        if (shouldHandoffToRehab(plan)) {
+          try {
+            await storage.createClientNotification({
+              userId,
+              type: "pain_handoff",
+              message: plan.outcome === "see_professional"
+                ? "We recommend seeing a clinician for the area you reported."
+                : (plan.reasoning[0] ?? "Recovery week prescribed."),
+              link: `/pain-report?id=${row.id}`,
+              payload: {
+                painReportId: row.id,
+                outcome: plan.outcome,
+                redFlags: plan.redFlags,
+              },
+            });
+          } catch (err) {
+            console.warn("[pain-triage] handoff notification failed:", (err as Error).message);
+          }
+        }
+        res.status(201).json(row);
+      } catch (e: any) {
+        res.status(500).json({ message: e.message });
+      }
+    });
+
+    app.get("/api/pain-reports", isAuthenticated, async (req, res) => {
+      try {
+        const userId = getUserId(req);
+        const rows = await storage.getPainReports(userId, 50);
+        res.json(rows);
+      } catch (e: any) {
+        res.status(500).json({ message: e.message });
+      }
+    });
+
+    app.get("/api/pain-reports/active", isAuthenticated, async (req, res) => {
+      try {
+        const userId = getUserId(req);
+        const rows = await storage.getActivePainReports(userId);
+        res.json(rows);
+      } catch (e: any) {
+        res.status(500).json({ message: e.message });
+      }
+    });
+
+    app.get("/api/pain-reports/:id", isAuthenticated, async (req, res) => {
+      try {
+        const userId = getUserId(req);
+        const id = Number(req.params.id);
+        if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
+        const row = await storage.getPainReport(id);
+        if (!row || row.userId !== userId) return res.status(404).json({ message: "Not found" });
+        res.json(row);
+      } catch (e: any) {
+        res.status(500).json({ message: e.message });
+      }
+    });
+
+    app.patch("/api/pain-reports/:id/resolve", isAuthenticated, async (req, res) => {
+      try {
+        const userId = getUserId(req);
+        const id = Number(req.params.id);
+        if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
+        const existing = await storage.getPainReport(id);
+        if (!existing || existing.userId !== userId) {
+          return res.status(404).json({ message: "Not found" });
+        }
+        const updated = await storage.resolvePainReport(id);
+        res.json(updated);
+      } catch (e: any) {
+        res.status(500).json({ message: e.message });
+      }
+    });
+
+    // Coach: read-only pain log for a client.
+    app.get("/api/coach/clients/:clientId/pain-reports", isAuthenticated, async (req, res) => {
+      try {
+        const coachId = getUserId(req);
+        const rel = await storage.getCoachClient(coachId, req.params.clientId);
+        if (!rel) return res.status(403).json({ message: "Client not in your roster" });
+        const rows = await storage.getPainReports(req.params.clientId, 30);
+        res.json(rows);
       } catch (e: any) {
         res.status(500).json({ message: e.message });
       }

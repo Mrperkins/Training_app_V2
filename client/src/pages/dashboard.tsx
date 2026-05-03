@@ -1238,6 +1238,29 @@ export default function Dashboard() {
 
           return (
             <>
+              {/* Task #402 — Always-on "Report pain" entry from the morning
+                  area. Sits above the rehab-only 24-h check-in card so any
+                  athlete (rehab or not) can enter the structured flow. */}
+              <button
+                type="button"
+                data-testid="button-report-pain-dashboard"
+                onClick={() => navigate("/pain-report")}
+                style={{
+                  ...cardBase,
+                  borderLeft: `2px solid ${V.red ?? "#ef4444"}`,
+                  cursor: "pointer", textAlign: "left",
+                  display: "flex", alignItems: "center", gap: 10,
+                }}
+              >
+                <div style={{ flex: 1 }}>
+                  <div style={{ ...labelStyle, color: V.red ?? "#ef4444" }}>Report pain</div>
+                  <div style={{ color: V.white, fontSize: 13, marginTop: 4 }}>
+                    Train around it, reduce load, rest, or see a pro — get a plan in 30 seconds.
+                  </div>
+                </div>
+                <span style={{ fontSize: 11, color: V.muted, letterSpacing: 1, textTransform: "uppercase" }}>Open ›</span>
+              </button>
+
               {/* 24-hour pain prompt — only when a recent rehab session is
                   18-48h old and the athlete hasn't logged a score yet. */}
               {isRehab && decision?.pendingPrompt && (
