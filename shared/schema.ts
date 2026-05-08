@@ -216,6 +216,12 @@ export const bodyComposition = pgTable("body_composition", {
   // unexpected loss for age. Both stored alongside the raw g/cm².
   bmdTScore: real("bmd_t_score"),
   bmdZScore: real("bmd_z_score"),
+  // Task #454 — Blood pressure (mmHg) captured by smart cuffs that write
+  // through Withings (or any future BP-capable provider). Optional;
+  // populated alongside weight on a body-comp row when the provider
+  // reports a BP measurement for the same day.
+  systolicBp: integer("systolic_bp"),
+  diastolicBp: integer("diastolic_bp"),
   source: text("source"),
 });
 export const dailyCheckIns = pgTable("daily_check_ins", {
@@ -2414,6 +2420,9 @@ export const biometrics = pgTable("biometrics", {
   bpDiastolic: integer("bp_diastolic"),
   weightLb: real("weight_lb"),
   bodyFatPercent: real("body_fat_percent"),
+  // Daily step count, populated by Fitbit (and any future step-source
+  // provider). Optional; falls back to null when the provider doesn't
+  // report steps.
   steps: integer("steps"),
   raw: jsonb("raw"),
   syncedAt: timestamp("synced_at").defaultNow(),

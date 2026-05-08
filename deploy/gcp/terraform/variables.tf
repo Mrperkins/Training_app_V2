@@ -100,9 +100,15 @@ variable "secret_names" {
     "TWILIO_ACCOUNT_SID",
     "TWILIO_AUTH_TOKEN",
     "WHOOP_CLIENT_ID",
+    "WHOOP_CLIENT_SECRET",
     "GARMIN_CLIENT_ID",
+    "GARMIN_CLIENT_SECRET",
     "OURA_CLIENT_ID",
     "OURA_CLIENT_SECRET",
+    # Task #454 — Withings, Strava, Fitbit. Each provider's OAuth is
+    # only marked "configured" by server/wearables-service.ts when both
+    # the ID and the SECRET are present in the running container, so
+    # creating one without the other silently disables the integration.
     "WITHINGS_CLIENT_ID",
     "WITHINGS_CLIENT_SECRET",
     "STRAVA_CLIENT_ID",

@@ -1732,6 +1732,26 @@ export async function registerRoutes(
     throw e;
   }
 
+  // ── Task #454: Withings / Strava / Fitbit provider columns ───────────────
+  // Adds columns the new providers write into so the body-comp page picks
+  // up Withings BP, and biometrics gets Fitbit step counts. Idempotent —
+  // safe to re-run on every boot.
+  try {
+    await db.execute(sql`
+      ALTER TABLE biometrics
+        ADD COLUMN IF NOT EXISTS steps INTEGER
+    `);
+    await db.execute(sql`
+      ALTER TABLE body_composition
+        ADD COLUMN IF NOT EXISTS systolic_bp INTEGER,
+        ADD COLUMN IF NOT EXISTS diastolic_bp INTEGER
+    `);
+    console.log("[migration] task #454: biometrics.steps + body_composition BP columns ensured");
+  } catch (e: unknown) {
+    console.error("[migration] task #454 wearable columns FAILED:", e instanceof Error ? e.message : e);
+    throw e;
+  }
+
   // workout_logs: warmup/cooldown checklist persistence — added so the
   // athlete's checked items survive a refresh / re-open of the workout
   // screen instead of resetting to all-unchecked local state.

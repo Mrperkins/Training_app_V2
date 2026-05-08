@@ -173,6 +173,27 @@ function extractStagesFromRaw(raw: unknown): SleepStages | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
 
+  // Fitbit /1.2/sleep — we stash `summary.stages` (already in minutes) on
+  // `raw.sleepStages` from server/wearables-service.ts. Keys: deep / light
+  // / rem / wake. Map directly without unit conversion.
+  const fitbitStages = r.sleepStages as Record<string, unknown> | undefined;
+  if (fitbitStages && typeof fitbitStages === "object") {
+    const min = (k: string): number | undefined => {
+      const v = fitbitStages[k];
+      return typeof v === "number" ? Math.round(v) : undefined;
+    };
+    const out: SleepStages = {};
+    const deep = min("deep");
+    const light = min("light");
+    const rem = min("rem");
+    const wake = min("wake");
+    if (deep != null) out.deepMin = deep;
+    if (light != null) out.lightMin = light;
+    if (rem != null) out.remMin = rem;
+    if (wake != null) out.awakeMin = wake;
+    if (Object.keys(out).length) return out;
+  }
+
   // Oura v2 sleep shape (raw.sleep.{deep,rem,light,awake}_*_duration in
   // seconds). Checked first because the Oura payload also has a top-level
   // shape that the WHOOP branch below would silently no-op on.

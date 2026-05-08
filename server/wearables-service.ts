@@ -8,7 +8,25 @@ import { storage } from "./storage";
 import { log } from "./index";
 import { db } from "./db";
 import { sql } from "drizzle-orm";
-import type { WearableProvider, InsertBiometric, WearableConnection } from "@shared/schema";
+import type { WearableProvider, InsertBiometric, InsertBodyComposition, WearableConnection } from "@shared/schema";
+
+/**
+ * One day's normalized payload from a remote provider. Most providers only
+ * fill `biometrics`. Withings adds `bodyComposition` rows (weight + BP +
+ * lean/fat mass for the body-comp page) and Strava adds `workouts`
+ * (one row per activity that lands in the activity feed via workout_logs).
+ */
+export interface ProviderPayload {
+  biometrics: Array<Partial<InsertBiometric>>;
+  bodyComposition?: Array<Partial<InsertBodyComposition> & { recordedAt: Date; externalId?: string }>;
+  workouts?: Array<{
+    externalId: string;          // provider activity id, used for dedup
+    completedAt: Date;
+    duration: number | null;     // minutes
+    notes: string;               // human-readable summary
+    sessionType?: string;
+  }>;
+}
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // Refresh tokens this many ms before they actually expire so a sync that
@@ -87,9 +105,9 @@ export const WEARABLE_PROVIDER_CONFIGS: Record<WearableProvider, ProviderConfig>
     authorizeUrl: (state, redirectUri) => {
       const id = process.env.WITHINGS_CLIENT_ID;
       if (!id) return null;
-      // user.metrics covers weight + body composition + BP; user.sleepevents
-      // covers sleep summaries. ECG / temperature / activity workouts are
-      // intentionally out of scope (see task spec).
+      // user.metrics covers weight + body-composition + BP measurements;
+      // user.sleepevents covers nightly total sleep time. ECG / temperature /
+      // activity workouts are intentionally out of scope (per task #454).
       const params = new URLSearchParams({
         response_type: "code",
         client_id: id,
@@ -224,7 +242,6 @@ async function postTokenRequest(
     }
     body.delete("client_secret");
   }
-
   const resp = await fetch(PROVIDER_TOKEN_URL[provider], {
     method: "POST",
     headers,
@@ -392,9 +409,9 @@ export async function syncConnectionData(userId: string, provider: WearableProvi
   const since = new Date(Date.now() - DAY_MS);
   const fetcher = pickFetcher(provider);
 
-  let samples: Array<Partial<InsertBiometric>>;
+  let payload: ProviderPayload;
   try {
-    samples = await fetcher(active.accessToken!, since, userId);
+    payload = await fetcher(active.accessToken!, since);
   } catch (e) {
     const status = (e as Error & { status?: number }).status;
     if (status === 401 && active.refreshToken) {
@@ -418,7 +435,7 @@ export async function syncConnectionData(userId: string, provider: WearableProvi
           lastSyncAt: active.lastSyncAt,
           lastError: active.lastError,
         });
-        samples = await fetcher(active.accessToken!, since, userId);
+        payload = await fetcher(active.accessToken!, since);
       } catch (retryErr) {
         const err = (retryErr as Error).message;
         log(`wearables: live fetch retry failed (${provider}): ${err}`, "wearables");
@@ -433,38 +450,7 @@ export async function syncConnectionData(userId: string, provider: WearableProvi
     }
   }
 
-  // Merge per-date samples (e.g. WHOOP returns separate recovery + sleep
-  // records) so we end up with one row per (date, source) and don't clobber
-  // fields written from a different endpoint in the same window.
-  const byDate = new Map<string, Partial<InsertBiometric>>();
-  for (const s of samples) {
-    if (!s.recordedDate) continue;
-    const prev = byDate.get(s.recordedDate) || {};
-    byDate.set(s.recordedDate, mergeSample(prev, s));
-  }
-
-  const sleepDates: string[] = [];
-  for (const [date, s] of Array.from(byDate.entries())) {
-    await storage.upsertBiometric({
-      userId,
-      source: provider,
-      recordedDate: date,
-      hrvMs: s.hrvMs ?? null,
-      restingHrBpm: s.restingHrBpm ?? null,
-      sleepHours: s.sleepHours ?? null,
-      recoveryScore: s.recoveryScore ?? null,
-      bpSystolic: s.bpSystolic ?? null,
-      bpDiastolic: s.bpDiastolic ?? null,
-      weightLb: s.weightLb ?? null,
-      bodyFatPercent: s.bodyFatPercent ?? null,
-      steps: s.steps ?? null,
-      raw: (s.raw as Record<string, unknown>) ?? null,
-    });
-    if (s.sleepHours != null) sleepDates.push(date);
-  }
-  // Task #398 — refresh derived sleep_logs rows for any dates that came back
-  // with sleep data so the Sleep Hub reflects last night without delay.
-  await syncSleepLogsForDates(userId, sleepDates);
+  const written = await writeProviderPayload(userId, provider, payload);
 
   const now = new Date();
   await storage.upsertWearableConnection({
@@ -483,6 +469,124 @@ export async function syncConnectionData(userId: string, provider: WearableProvi
     backfillRequestedAt: active.backfillRequestedAt ?? null,
     backfillCompletedAt: active.backfillCompletedAt ?? null,
   });
+  return written;
+}
+
+/**
+ * Persist a normalized provider payload — biometrics (one row per
+ * date, upserted), body-comp rows (deduped by source + recorded date)
+ * and freeform workout logs (deduped by [provider:externalId] tag in
+ * notes). Returns the count of new biometrics rows written so the
+ * caller can report sync size.
+ */
+async function writeProviderPayload(
+  userId: string,
+  provider: WearableProvider,
+  payload: ProviderPayload,
+): Promise<number> {
+  // Merge per-date biometric samples (e.g. WHOOP returns separate recovery
+  // + sleep records, Fitbit returns separate steps/HRV/sleep) so we end up
+  // with one row per (date, source) and don't clobber fields written from
+  // a different endpoint in the same window.
+  const byDate = new Map<string, Partial<InsertBiometric>>();
+  for (const s of payload.biometrics ?? []) {
+    if (!s.recordedDate) continue;
+    const prev = byDate.get(s.recordedDate) || {};
+    byDate.set(s.recordedDate, mergeSample(prev, s));
+  }
+  const sleepDates: string[] = [];
+  for (const [date, s] of Array.from(byDate.entries())) {
+    await storage.upsertBiometric({
+      userId,
+      source: provider,
+      recordedDate: date,
+      hrvMs: s.hrvMs ?? null,
+      restingHrBpm: s.restingHrBpm ?? null,
+      sleepHours: s.sleepHours ?? null,
+      recoveryScore: s.recoveryScore ?? null,
+      steps: s.steps ?? null,
+      raw: (s.raw as Record<string, unknown>) ?? null,
+    });
+    if (s.sleepHours != null) sleepDates.push(date);
+  }
+  await syncSleepLogsForDates(userId, sleepDates);
+
+  // Body composition — Withings writes weight (lb) / body-fat / lean /
+  // fat mass and BP into this table so the body-comp page picks them up
+  // alongside DEXA scans. We bypass the InsertBodyComposition zod schema
+  // (which omits recordedAt) and insert directly so the row carries the
+  // measurement's actual timestamp, not now(). Dedup by the exact
+  // (source, recordedAt-millisecond) so a same-day BP reading and scale
+  // step are kept as separate rows (Withings emits one measuregrp per
+  // device event, each with its own unix timestamp).
+  if (payload.bodyComposition && payload.bodyComposition.length > 0) {
+    const { db } = await import("./db");
+    const { bodyComposition } = await import("@shared/schema");
+    const existing = await storage.getBodyCompositionEntries(userId);
+    const seen = new Set(
+      existing
+        .filter(e => e.source === provider && e.recordedAt)
+        .map(e => `${provider}:${new Date(e.recordedAt!).getTime()}`),
+    );
+    for (const bc of payload.bodyComposition) {
+      const key = `${provider}:${bc.recordedAt.getTime()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      await db.insert(bodyComposition).values({
+        userId,
+        recordedAt: bc.recordedAt,
+        // body_composition.weight is stored in pounds; Withings is the
+        // first source to populate fatMassLb/leanMassLb in this column
+        // family alongside the existing DEXA writer.
+        weight: (bc as { weight?: number | null }).weight ?? null,
+        bodyFatPercent: bc.bodyFatPercent ?? null,
+        fatMassLb: bc.fatMassLb ?? null,
+        leanMassLb: bc.leanMassLb ?? null,
+        systolicBp: bc.systolicBp ?? null,
+        diastolicBp: bc.diastolicBp ?? null,
+        source: provider,
+      });
+    }
+  }
+
+  // Workouts — Strava activities land in workout_logs as freeform
+  // sessions (userProgramId NULL) so the activity feed picks them up.
+  // Dedup by a `[strava:<activity_id>]` tag stamped into notes. Direct
+  // db.insert keeps the activity's actual completedAt instead of now().
+  if (payload.workouts && payload.workouts.length > 0) {
+    const { db } = await import("./db");
+    const { workoutLogs } = await import("@shared/schema");
+    const { eq, and, isNull, gte } = await import("drizzle-orm");
+    const cutoff = new Date(Date.now() - 30 * DAY_MS);
+    const recent = await db
+      .select({ notes: workoutLogs.notes })
+      .from(workoutLogs)
+      .where(and(eq(workoutLogs.userId, userId), isNull(workoutLogs.userProgramId), gte(workoutLogs.completedAt, cutoff)));
+    const tagPrefix = `[${provider}:`;
+    const seen = new Set<string>();
+    for (const r of recent) {
+      if (!r.notes) continue;
+      const idx = r.notes.indexOf("]");
+      if (r.notes.startsWith(tagPrefix) && idx > 0) {
+        seen.add(r.notes.slice(tagPrefix.length, idx));
+      }
+    }
+    for (const w of payload.workouts) {
+      if (seen.has(w.externalId)) continue;
+      seen.add(w.externalId);
+      await db.insert(workoutLogs).values({
+        userId,
+        userProgramId: null,
+        programWorkoutId: null,
+        completedAt: w.completedAt,
+        duration: w.duration,
+        notes: `${tagPrefix}${w.externalId}] ${w.notes}`,
+        sessionType: w.sessionType ?? "cardio",
+        isFinished: true,
+      });
+    }
+  }
+
   return byDate.size;
 }
 
@@ -527,30 +631,8 @@ export async function backfillConnectionWindow(
   let active = conn;
   try {
     active = await ensureFreshToken(conn);
-    const samples = await fetcher(active.accessToken!, since, userId);
-    const byDate = new Map<string, Partial<InsertBiometric>>();
-    for (const s of samples) {
-      if (!s.recordedDate) continue;
-      const prev = byDate.get(s.recordedDate) || {};
-      byDate.set(s.recordedDate, mergeSample(prev, s));
-    }
-    for (const [date, s] of Array.from(byDate.entries())) {
-      await storage.upsertBiometric({
-        userId,
-        source: provider,
-        recordedDate: date,
-        hrvMs: s.hrvMs ?? null,
-        restingHrBpm: s.restingHrBpm ?? null,
-        sleepHours: s.sleepHours ?? null,
-        recoveryScore: s.recoveryScore ?? null,
-        bpSystolic: s.bpSystolic ?? null,
-        bpDiastolic: s.bpDiastolic ?? null,
-        weightLb: s.weightLb ?? null,
-        bodyFatPercent: s.bodyFatPercent ?? null,
-        steps: s.steps ?? null,
-        raw: (s.raw as Record<string, unknown>) ?? null,
-      });
-    }
+    const payload = await fetcher(active.accessToken!, since);
+    const written = await writeProviderPayload(userId, provider, payload);
     const now = new Date();
     await storage.upsertWearableConnection({
       ...active,
@@ -560,8 +642,8 @@ export async function backfillConnectionWindow(
       backfillStatus: "complete",
       backfillCompletedAt: now,
     });
-    log(`wearables: backfilled ${byDate.size} day(s) for ${provider}/${userId}`, "wearables");
-    return byDate.size;
+    log(`wearables: backfilled ${written} day(s) for ${provider}/${userId}`, "wearables");
+    return written;
   } catch (e) {
     const err = (e as Error).message;
     log(`wearables: backfill failed (${provider}/${userId}): ${err}`, "wearables");
@@ -782,16 +864,25 @@ export async function revokeOuraToken(accessToken: string): Promise<void> {
   }
 }
 
-type WindowFetcher = (token: string, since: Date, userId: string) => Promise<Array<Partial<InsertBiometric>>>;
+type WindowFetcher = (token: string, since: Date) => Promise<ProviderPayload>;
 function pickFetcher(provider: OAuthProvider): WindowFetcher {
   switch (provider) {
-    case "whoop": return fetchWhoopWindow;
-    case "oura": return fetchOuraWindow;
-    case "garmin": return fetchGarminWindow;
+    case "whoop": return wrap(fetchWhoopWindow);
+    case "oura": return wrap(fetchOuraWindow);
+    case "garmin": return wrap(fetchGarminWindow);
     case "withings": return fetchWithingsWindow;
     case "strava": return fetchStravaWindow;
     case "fitbit": return fetchFitbitWindow;
   }
+}
+
+// Adapter for the legacy biometrics-only fetchers (whoop / oura / garmin)
+// so the new provider payload pipeline can drive every provider through
+// the same writer below.
+function wrap(
+  fn: (token: string, since: Date) => Promise<Array<Partial<InsertBiometric>>>,
+): WindowFetcher {
+  return async (token, since) => ({ biometrics: await fn(token, since) });
 }
 
 /**
@@ -818,6 +909,228 @@ async function fetchGarminWindow(token: string, since: Date): Promise<Array<Part
   }));
 }
 
+/**
+ * Withings — pulls weight / body-fat / lean / fat mass / BP measurements
+ * (Measure v2) into body_composition rows, and nightly total sleep into
+ * biometrics. Withings publishes everything in metric; we normalize to
+ * the units VOLT stores (lb, %, mmHg, hours).
+ *
+ * Measure types:
+ *   1 = weight (kg), 5 = fat-free mass (kg), 6 = fat ratio (%),
+ *   8 = fat mass (kg), 9 = diastolic (mmHg), 10 = systolic (mmHg).
+ * Each measure has a `value` integer and a `unit` exponent — the real
+ * value is `value * 10^unit` (Withings' fixed-point representation).
+ */
+async function fetchWithingsWindow(token: string, since: Date): Promise<ProviderPayload> {
+  const startSec = Math.floor(since.getTime() / 1000);
+  const out: ProviderPayload = { biometrics: [], bodyComposition: [] };
+
+  // Body measurements
+  try {
+    const measUrl = `https://wbsapi.withings.net/measure?action=getmeas&meastypes=1,5,6,8,9,10&startdate=${startSec}&category=1`;
+    const measResp = await authedJson(measUrl, token) as {
+      status?: number;
+      body?: { measuregrps?: Array<{ date: number; measures: Array<{ value: number; type: number; unit: number }> }> };
+    };
+    if (measResp.status !== 0) throw new Error(`withings measure status=${measResp.status}`);
+    for (const grp of measResp.body?.measuregrps ?? []) {
+      const recordedAt = new Date(grp.date * 1000);
+      const v = (type: number): number | null => {
+        const m = grp.measures.find(x => x.type === type);
+        return m ? m.value * Math.pow(10, m.unit) : null;
+      };
+      const weightKg = v(1);
+      const fatPct = v(6);
+      const fatMassKg = v(8);
+      const leanMassKg = v(5);
+      const diastolic = v(9);
+      const systolic = v(10);
+      // Skip empty groups (shouldn't happen, but guard against API drift).
+      if (weightKg == null && fatPct == null && diastolic == null && systolic == null && fatMassKg == null && leanMassKg == null) continue;
+      out.bodyComposition!.push({
+        recordedAt,
+        // body_composition.weight is stored in pounds.
+        weight: weightKg != null ? weightKg * 2.20462 : null,
+        bodyFatPercent: fatPct,
+        fatMassLb: fatMassKg != null ? fatMassKg * 2.20462 : null,
+        leanMassLb: leanMassKg != null ? leanMassKg * 2.20462 : null,
+        systolicBp: systolic != null ? Math.round(systolic) : null,
+        diastolicBp: diastolic != null ? Math.round(diastolic) : null,
+      });
+    }
+  } catch (e) {
+    const status = (e as Error & { status?: number }).status;
+    if (status === 401) throw e;
+    log(`wearables: withings measure failed: ${(e as Error).message}`, "wearables");
+  }
+
+  // Sleep summary
+  try {
+    const startYmd = since.toISOString().slice(0, 10);
+    const endYmd = new Date().toISOString().slice(0, 10);
+    const sleepUrl = `https://wbsapi.withings.net/v2/sleep?action=getsummary&startdateymd=${startYmd}&enddateymd=${endYmd}&data_fields=total_sleep_time`;
+    const sleepResp = await authedJson(sleepUrl, token) as {
+      status?: number;
+      body?: { series?: Array<{ date: string; data?: { total_sleep_time?: number } }> };
+    };
+    if (sleepResp.status === 0) {
+      for (const s of sleepResp.body?.series ?? []) {
+        const tst = s.data?.total_sleep_time;
+        if (!s.date || !tst) continue;
+        out.biometrics.push({
+          recordedDate: s.date,
+          sleepHours: tst / 3600,
+          raw: { withingsSleep: s } as Record<string, unknown>,
+        });
+      }
+    }
+  } catch (e) {
+    const status = (e as Error & { status?: number }).status;
+    if (status === 401) throw e;
+    log(`wearables: withings sleep failed: ${(e as Error).message}`, "wearables");
+  }
+
+  return out;
+}
+
+/**
+ * Strava — pulls the athlete's recent activities and emits one workout
+ * per activity. Distance is converted to miles, moving time to minutes.
+ * Avg HR is folded into the human-readable notes line so the activity
+ * feed surfaces it without needing a new column.
+ */
+async function fetchStravaWindow(token: string, _since: Date): Promise<ProviderPayload> {
+  const after = Math.floor(_since.getTime() / 1000);
+  const url = `https://www.strava.com/api/v3/athlete/activities?after=${after}&per_page=30`;
+  const acts = await authedJson(url, token) as Array<{
+    id: number;
+    name?: string;
+    type?: string;        // legacy
+    sport_type?: string;  // canonical (Run, Ride, Swim, ...)
+    start_date?: string;
+    moving_time?: number; // seconds
+    distance?: number;    // meters
+    average_heartrate?: number;
+    max_heartrate?: number;
+    total_elevation_gain?: number;
+    // Strava's "Relative Effort" — their TRIMP/TSS-equivalent. Only
+    // populated when the athlete recorded HR. We prefer this over our
+    // own approximation when present.
+    suffer_score?: number;
+  }>;
+  const workouts: NonNullable<ProviderPayload["workouts"]> = [];
+  for (const a of acts ?? []) {
+    if (!a.id || !a.start_date) continue;
+    const completedAt = new Date(a.start_date);
+    const minutes = a.moving_time ? Math.round(a.moving_time / 60) : null;
+    const sport = (a.sport_type || a.type || "Workout").toString();
+
+    // TSS-equivalent. Two paths:
+    //  1) Strava already computed Relative Effort (`suffer_score`) — use it.
+    //  2) We have avg HR + duration — compute an hrTSS approximation
+    //     using a Banister-style intensity factor relative to a default
+    //     max HR of 190 (we don't have the user's true max from this
+    //     endpoint). Formula: tss ≈ (duration_hr * (avgHR/maxHR)^2 * 100).
+    //     This collapses to ~the published hrTSS scale and is good
+    //     enough for trend-line ranking in the activity feed.
+    let tss: number | null = null;
+    let tssSource: "strava_relative_effort" | "approx_hr" | null = null;
+    if (typeof a.suffer_score === "number" && a.suffer_score > 0) {
+      tss = Math.round(a.suffer_score);
+      tssSource = "strava_relative_effort";
+    } else if (a.average_heartrate && a.moving_time) {
+      const maxHr = a.max_heartrate && a.max_heartrate > a.average_heartrate ? a.max_heartrate : 190;
+      const intensity = Math.min(1, a.average_heartrate / maxHr);
+      tss = Math.round((a.moving_time / 3600) * intensity * intensity * 100);
+      tssSource = "approx_hr";
+    }
+
+    const parts: string[] = [a.name || sport];
+    if (minutes != null) parts.push(`${minutes} min`);
+    if (a.distance && a.distance > 0) parts.push(`${(a.distance / 1609.344).toFixed(2)} mi`);
+    if (a.average_heartrate) parts.push(`avg HR ${Math.round(a.average_heartrate)}`);
+    if (tss != null) {
+      parts.push(tssSource === "strava_relative_effort" ? `TSS ${tss}` : `TSS ~${tss}`);
+    }
+    workouts.push({
+      externalId: String(a.id),
+      completedAt,
+      duration: minutes,
+      notes: `Strava: ${parts.join(" · ")}`,
+      sessionType: "cardio",
+    });
+  }
+  return { biometrics: [], workouts };
+}
+
+/**
+ * Fitbit — pulls per-day steps + RHR (activities/date), nightly sleep
+ * total + stage breakdown, and HRV (RMSSD). Each metric is a separate
+ * endpoint that takes a single YYYY-MM-DD; we iterate from `since` to
+ * today (capped at 7 to avoid blowing the rate limit during backfill).
+ */
+async function fetchFitbitWindow(token: string, since: Date): Promise<ProviderPayload> {
+  const out: ProviderPayload = { biometrics: [] };
+  const dates: string[] = [];
+  const start = new Date(since);
+  start.setUTCHours(0, 0, 0, 0);
+  const end = new Date();
+  end.setUTCHours(0, 0, 0, 0);
+  for (let d = new Date(start); d.getTime() <= end.getTime() && dates.length < 7; d = new Date(d.getTime() + DAY_MS)) {
+    dates.push(d.toISOString().slice(0, 10));
+  }
+
+  for (const date of dates) {
+    const sample: Partial<InsertBiometric> = { recordedDate: date };
+    const raw: Record<string, unknown> = {};
+
+    try {
+      const act = await authedJson(`https://api.fitbit.com/1/user/-/activities/date/${date}.json`, token) as {
+        summary?: { steps?: number; restingHeartRate?: number };
+      };
+      if (act.summary?.steps != null) sample.steps = act.summary.steps;
+      if (act.summary?.restingHeartRate != null) sample.restingHrBpm = act.summary.restingHeartRate;
+      if (act.summary) raw.activity = act.summary;
+    } catch (e) {
+      const status = (e as Error & { status?: number }).status;
+      if (status === 401) throw e;
+      // 429 or scope-missing — skip this metric for this date.
+    }
+
+    try {
+      const sleep = await authedJson(`https://api.fitbit.com/1.2/user/-/sleep/date/${date}.json`, token) as {
+        sleep?: Array<{ duration?: number; levels?: { summary?: { deep?: { minutes?: number }; light?: { minutes?: number }; rem?: { minutes?: number }; wake?: { minutes?: number } } } }>;
+        summary?: { totalMinutesAsleep?: number; stages?: { deep?: number; light?: number; rem?: number; wake?: number } };
+      };
+      const minutes = sleep.summary?.totalMinutesAsleep;
+      if (minutes != null && minutes > 0) sample.sleepHours = minutes / 60;
+      if (sleep.summary?.stages) raw.sleepStages = sleep.summary.stages;
+    } catch (e) {
+      const status = (e as Error & { status?: number }).status;
+      if (status === 401) throw e;
+    }
+
+    try {
+      const hrv = await authedJson(`https://api.fitbit.com/1/user/-/hrv/date/${date}.json`, token) as {
+        hrv?: Array<{ value?: { dailyRmssd?: number } }>;
+      };
+      const rmssd = hrv.hrv?.[0]?.value?.dailyRmssd;
+      if (rmssd != null) sample.hrvMs = rmssd;
+    } catch (e) {
+      const status = (e as Error & { status?: number }).status;
+      if (status === 401) throw e;
+      // HRV requires Charge 5+ / Sense / Versa 3+; older devices 404 here.
+    }
+
+    if (sample.steps != null || sample.restingHrBpm != null || sample.sleepHours != null || sample.hrvMs != null) {
+      sample.raw = raw;
+      out.biometrics.push(sample);
+    }
+  }
+
+  return out;
+}
+
 // Task #398 — After biometrics land for the user, refresh sleep_logs rows
 // for any dates whose biometrics carry sleep data so the Sleep Hub shows
 // last-night metrics without waiting for an external trigger. Failures
@@ -833,303 +1146,6 @@ async function syncSleepLogsForDates(userId: string, dates: string[]): Promise<v
   } catch (e) {
     log(`wearables: sleep-service import failed: ${(e as Error).message}`, "wearables");
   }
-}
-
-/**
- * Withings Measure + Sleep API. Pulls weight + body composition + BP from
- * the measure endpoint and total sleep duration from the v2 sleep summary.
- * Body-comp readings are *also* written to body_composition (the page
- * reads from there); BP + sleep land on biometrics.
- */
-async function fetchWithingsWindow(
-  token: string,
-  since: Date,
-  userId: string,
-): Promise<Array<Partial<InsertBiometric>>> {
-  const startUnix = Math.floor(since.getTime() / 1000);
-  const endUnix = Math.floor(Date.now() / 1000);
-  const out: Array<Partial<InsertBiometric>> = [];
-
-  // Withings measure types we care about (see Withings dev docs):
-  //   1=weight kg, 4=height m, 5=fat-free mass kg, 6=fat-ratio %,
-  //   8=fat-mass-weight kg, 9=diastolic mmHg, 10=systolic mmHg.
-  const meastypes = "1,5,6,8,9,10";
-  let measureBody: any = null;
-  try {
-    const resp = await fetch(
-      `https://wbsapi.withings.net/measure?action=getmeas&meastypes=${meastypes}&category=1&startdate=${startUnix}&enddate=${endUnix}`,
-      { headers: { Authorization: `Bearer ${token}` } },
-    );
-    if (!resp.ok) {
-      const e = new Error(`withings measure ${resp.status}`) as Error & { status?: number };
-      e.status = resp.status;
-      throw e;
-    }
-    const j = await resp.json() as { status?: number; body?: any };
-    if (j.status === 0) measureBody = j.body;
-  } catch (e) {
-    if ((e as Error & { status?: number }).status === 401) throw e;
-    log(`wearables: withings measure failed: ${(e as Error).message}`, "wearables");
-  }
-
-  // Per-day aggregation: keep the most recent reading on each calendar
-  // day so the dashboard reflects "this morning's weigh-in" rather than
-  // an averaged blob.
-  const dayBuckets = new Map<string, {
-    weightKg?: number; fatFreeKg?: number; fatRatio?: number; fatMassKg?: number;
-    sysMmHg?: number; diaMmHg?: number; ts: number;
-  }>();
-  for (const grp of measureBody?.measuregrps ?? []) {
-    const ts = Number(grp.date) * 1000;
-    if (!Number.isFinite(ts)) continue;
-    const date = new Date(ts).toISOString().slice(0, 10);
-    const bucket = dayBuckets.get(date) ?? { ts: 0 };
-    if (ts < bucket.ts) continue; // keep the latest reading of the day
-    bucket.ts = ts;
-    for (const m of grp.measures ?? []) {
-      const value = Number(m.value) * Math.pow(10, Number(m.unit ?? 0));
-      switch (Number(m.type)) {
-        case 1: bucket.weightKg = value; break;
-        case 5: bucket.fatFreeKg = value; break;
-        case 6: bucket.fatRatio = value; break;
-        case 8: bucket.fatMassKg = value; break;
-        case 9: bucket.diaMmHg = value; break;
-        case 10: bucket.sysMmHg = value; break;
-      }
-    }
-    dayBuckets.set(date, bucket);
-  }
-
-  const KG_TO_LB = 2.20462;
-  for (const [date, b] of Array.from(dayBuckets.entries())) {
-    const weightLb = b.weightKg != null ? b.weightKg * KG_TO_LB : undefined;
-    const fatMassLb = b.fatMassKg != null ? b.fatMassKg * KG_TO_LB : undefined;
-    const leanMassLb = b.fatFreeKg != null ? b.fatFreeKg * KG_TO_LB : undefined;
-    out.push({
-      recordedDate: date,
-      weightLb: weightLb ?? null,
-      bodyFatPercent: b.fatRatio ?? null,
-      bpSystolic: b.sysMmHg ? Math.round(b.sysMmHg) : null,
-      bpDiastolic: b.diaMmHg ? Math.round(b.diaMmHg) : null,
-      raw: { withings_measure: b } as Record<string, unknown>,
-    });
-
-    // Side-effect: mirror the body-comp reading into body_composition so
-    // the body-composition page picks it up. Skip when nothing body-comp
-    // was captured (BP-only readings shouldn't create empty rows).
-    if (weightLb != null || fatMassLb != null || leanMassLb != null || b.fatRatio != null) {
-      try {
-        // Dedupe by (user, source, calendar day) — sync windows overlap
-        // (live: 24h, backfill: 7d) so without this guard each sync would
-        // append a fresh body_composition row for the same morning weigh-in.
-        // Stamp recorded_at with the actual measurement timestamp so
-        // backfilled history doesn't all collapse to "now".
-        const measuredAt = new Date(b.ts);
-        const dupCheck = await db.execute(sql`
-          SELECT 1 FROM body_composition
-          WHERE user_id = ${userId}
-            AND source = 'withings'
-            AND date(recorded_at) = ${date}
-          LIMIT 1
-        `);
-        if ((dupCheck as any).rows?.length || (dupCheck as any).length) {
-          // already imported this day's reading — skip
-        } else {
-          await db.execute(sql`
-            INSERT INTO body_composition
-              (user_id, recorded_at, weight, body_fat_percent, fat_mass_lb, lean_mass_lb, source)
-            VALUES (
-              ${userId}, ${measuredAt.toISOString()},
-              ${weightLb ?? null}, ${b.fatRatio ?? null},
-              ${fatMassLb ?? null}, ${leanMassLb ?? null}, 'withings'
-            )
-          `);
-        }
-      } catch (err) {
-        log(`wearables: withings body_composition write failed ${userId}/${date}: ${(err as Error).message}`, "wearables");
-      }
-    }
-  }
-
-  // Sleep summary v2 — total sleep duration in seconds per night.
-  try {
-    const startymd = since.toISOString().slice(0, 10);
-    const endymd = new Date().toISOString().slice(0, 10);
-    const resp = await fetch(
-      `https://wbsapi.withings.net/v2/sleep?action=getsummary&startdateymd=${startymd}&enddateymd=${endymd}&data_fields=total_sleep_time,hr_average`,
-      { headers: { Authorization: `Bearer ${token}` } },
-    );
-    if (resp.ok) {
-      const j = await resp.json() as { status?: number; body?: any };
-      for (const series of j.body?.series ?? []) {
-        const date = String(series.date || "").slice(0, 10);
-        if (!date) continue;
-        const totalSec = Number(series.data?.total_sleep_time);
-        const hrAvg = Number(series.data?.hr_average);
-        out.push({
-          recordedDate: date,
-          sleepHours: Number.isFinite(totalSec) ? totalSec / 3600 : null,
-          restingHrBpm: Number.isFinite(hrAvg) ? Math.round(hrAvg) : null,
-          raw: { withings_sleep: series } as Record<string, unknown>,
-        });
-      }
-    }
-  } catch (e) {
-    log(`wearables: withings sleep failed: ${(e as Error).message}`, "wearables");
-  }
-
-  return out;
-}
-
-/**
- * Strava activities — pulls the trailing window of athlete activities and
- * mirrors each into workout_logs so the activity feed picks them up. The
- * fetcher returns no biometric samples (Strava doesn't ship daily HRV /
- * RHR / sleep); workout-log writes happen as a side-effect.
- */
-async function fetchStravaWindow(
-  token: string,
-  since: Date,
-  userId: string,
-): Promise<Array<Partial<InsertBiometric>>> {
-  const after = Math.floor(since.getTime() / 1000);
-  const list = await authedJson(
-    `https://www.strava.com/api/v3/athlete/activities?after=${after}&per_page=50`,
-    token,
-  ) as Array<{
-    id?: number;
-    name?: string;
-    type?: string;
-    sport_type?: string;
-    start_date?: string;
-    elapsed_time?: number;
-    moving_time?: number;
-    distance?: number;
-    average_heartrate?: number;
-    max_heartrate?: number;
-    suffer_score?: number;
-  }>;
-
-  for (const a of list ?? []) {
-    if (!a.id || !a.start_date) continue;
-    const durationMin = Math.max(0, Math.round((a.moving_time ?? a.elapsed_time ?? 0) / 60));
-    const km = a.distance ? a.distance / 1000 : null;
-    const sport = a.sport_type || a.type || "Activity";
-    // Marker token in notes serves as a stable dedupe key — sync runs
-    // overlap (live: 24h, backfill: 7d) and Strava activity IDs never
-    // change, so a notes-LIKE check is enough to keep imports idempotent
-    // without adding a new column.
-    const stravaTag = `[strava:${a.id}]`;
-    const noteParts = [
-      `Imported from Strava: ${sport}`,
-      a.name ? `"${a.name}"` : null,
-      km != null ? `${km.toFixed(2)} km` : null,
-      a.average_heartrate ? `avg HR ${Math.round(a.average_heartrate)} bpm` : null,
-      a.suffer_score != null ? `TSS ≈ ${Math.round(a.suffer_score)}` : null,
-      stravaTag,
-    ].filter(Boolean).join(" · ");
-
-    try {
-      const existing = await db.execute(sql`
-        SELECT 1 FROM workout_logs
-        WHERE user_id = ${userId}
-          AND session_type = 'imported_strava'
-          AND notes LIKE ${'%' + stravaTag + '%'}
-        LIMIT 1
-      `);
-      if ((existing as any).rows?.length || (existing as any).length) continue;
-
-      await storage.createWorkoutLog({
-        userId,
-        userProgramId: null,
-        programWorkoutId: null,
-        completedAt: new Date(a.start_date),
-        duration: durationMin,
-        notes: noteParts,
-        sessionType: "imported_strava",
-        adaptedSessionType: `strava_${sport.toLowerCase()}`,
-        startedAt: new Date(a.start_date),
-        isFinished: true,
-      } as any);
-    } catch (err) {
-      log(`wearables: strava workout_log write failed ${userId}/${a.id}: ${(err as Error).message}`, "wearables");
-    }
-  }
-
-  return [];
-}
-
-/**
- * Fitbit Web API — daily summaries for steps, RHR, HRV, and sleep. One
- * request per metric per day; we walk the day window since `since` so
- * backfill covers a full week without hammering the API on the live path.
- */
-async function fetchFitbitWindow(
-  token: string,
-  since: Date,
-  _userId: string,
-): Promise<Array<Partial<InsertBiometric>>> {
-  const out: Array<Partial<InsertBiometric>> = [];
-  const today = new Date(); today.setUTCHours(0, 0, 0, 0);
-  const start = new Date(since); start.setUTCHours(0, 0, 0, 0);
-  const days: string[] = [];
-  for (let d = new Date(start); d <= today; d.setUTCDate(d.getUTCDate() + 1)) {
-    days.push(d.toISOString().slice(0, 10));
-  }
-  // Cap the per-call walk so a misconfigured `since` can't fan out into
-  // hundreds of requests on the live sync path.
-  const window = days.slice(-8);
-
-  for (const date of window) {
-    const sample: Partial<InsertBiometric> = { recordedDate: date };
-    try {
-      const summary = await authedJson(
-        `https://api.fitbit.com/1/user/-/activities/date/${date}.json`,
-        token,
-      ) as { summary?: { steps?: number; restingHeartRate?: number } };
-      if (summary.summary?.steps != null) sample.steps = summary.summary.steps;
-      if (summary.summary?.restingHeartRate != null) {
-        sample.restingHrBpm = summary.summary.restingHeartRate;
-      }
-      sample.raw = { ...(sample.raw || {}), fitbit_activity: summary } as Record<string, unknown>;
-    } catch (e) {
-      if ((e as Error & { status?: number }).status === 401) throw e;
-    }
-
-    try {
-      const sleep = await authedJson(
-        `https://api.fitbit.com/1.2/user/-/sleep/date/${date}.json`,
-        token,
-      ) as { summary?: { totalMinutesAsleep?: number; stages?: { deep?: number; light?: number; rem?: number; wake?: number } } };
-      if (sleep.summary?.totalMinutesAsleep != null) {
-        sample.sleepHours = sleep.summary.totalMinutesAsleep / 60;
-      }
-      sample.raw = { ...(sample.raw || {}), fitbit_sleep: sleep } as Record<string, unknown>;
-    } catch (e) {
-      if ((e as Error & { status?: number }).status === 401) throw e;
-    }
-
-    try {
-      const hrv = await authedJson(
-        `https://api.fitbit.com/1/user/-/hrv/date/${date}.json`,
-        token,
-      ) as { hrv?: Array<{ value?: { dailyRmssd?: number } }> };
-      const rmssd = hrv.hrv?.[0]?.value?.dailyRmssd;
-      if (rmssd != null) sample.hrvMs = rmssd;
-      sample.raw = { ...(sample.raw || {}), fitbit_hrv: hrv } as Record<string, unknown>;
-    } catch (e) {
-      // 404 = HRV not available for this date (expected on older devices /
-      // un-synced days). Silent skip; only re-throw on auth failure.
-      if ((e as Error & { status?: number }).status === 401) throw e;
-    }
-
-    if (sample.steps != null || sample.restingHrBpm != null
-        || sample.sleepHours != null || sample.hrvMs != null) {
-      out.push(sample);
-    }
-  }
-
-  return out;
 }
 
 async function writeDemoBiometric(userId: string, source: WearableProvider): Promise<void> {
