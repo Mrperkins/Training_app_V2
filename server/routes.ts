@@ -1714,6 +1714,18 @@ export async function registerRoutes(
       CREATE UNIQUE INDEX IF NOT EXISTS wearable_metric_pref_user_metric
         ON wearable_metric_preferences (user_id, metric)
     `);
+    // Task #454 — extended biometric columns for Withings (BP, weight,
+    // body-fat %) and Fitbit (steps). New providers (withings/strava/
+    // fitbit) write to source via the existing source TEXT column —
+    // no enum migration required.
+    await db.execute(sql`
+      ALTER TABLE biometrics
+        ADD COLUMN IF NOT EXISTS bp_systolic INTEGER,
+        ADD COLUMN IF NOT EXISTS bp_diastolic INTEGER,
+        ADD COLUMN IF NOT EXISTS weight_lb REAL,
+        ADD COLUMN IF NOT EXISTS body_fat_percent REAL,
+        ADD COLUMN IF NOT EXISTS steps INTEGER
+    `);
     console.log("[migration] wearable sync visibility columns + metric prefs table ensured");
   } catch (e: unknown) {
     console.error("[migration] wearable sync visibility FAILED:", e instanceof Error ? e.message : e);
@@ -18930,7 +18942,7 @@ async function registerWearableAndBillingRoutes(
   // server/index.ts to sidestep a circular import with this module.
   const log = (msg: string, source = "wearables-billing") => console.log(`[${source}] ${msg}`);
 
-  const isProvider = (p: string): p is "garmin" | "whoop" | "oura" | "healthkit" | "manual" =>
+  const isProvider = (p: string): p is "garmin" | "whoop" | "oura" | "withings" | "strava" | "fitbit" | "healthkit" | "manual" =>
     (WEARABLE_PROVIDERS as readonly string[]).includes(p);
   const isMetric = (m: string): m is "steps" | "heart_rate" | "sleep" =>
     (WEARABLE_METRICS as readonly string[]).includes(m);
@@ -18966,7 +18978,7 @@ async function registerWearableAndBillingRoutes(
   // logged but never propagated — the connect call itself must return
   // promptly so the user isn't stuck on a spinner waiting for a slow
   // provider API.
-  function startBackfill(userId: string, provider: "garmin" | "whoop" | "oura" | "healthkit" | "manual") {
+  function startBackfill(userId: string, provider: "garmin" | "whoop" | "oura" | "withings" | "strava" | "fitbit" | "healthkit" | "manual") {
     void wearables.backfillConnectionWindow(userId, provider).catch((e: Error) =>
       log(`backfill spawn failed (${provider}): ${e.message}`, "wearables"),
     );
@@ -20468,7 +20480,9 @@ async function registerWearableAndBillingRoutes(
         reason: "error" | "stale";
       };
       const PROVIDER_LABEL: Record<string, string> = {
-        garmin: "Garmin", whoop: "WHOOP", oura: "Oura", healthkit: "Apple Health", manual: "Manual entry",
+        garmin: "Garmin", whoop: "WHOOP", oura: "Oura",
+        withings: "Withings", strava: "Strava", fitbit: "Fitbit",
+        healthkit: "Apple Health", manual: "Manual entry",
       };
       const failing: FailingClient[] = [];
       // Build a quick lookup so we can fall back to the coach-clients

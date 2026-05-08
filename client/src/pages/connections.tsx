@@ -25,10 +25,10 @@ import { useToast } from "@/hooks/use-toast";
 import {
   Activity, Watch, Smartphone, RefreshCw, Plug, PlugZap,
   AlertTriangle, Hourglass, Settings2, CircleDot, Apple,
-  CheckCircle2, Heart, Moon, Zap,
+  CheckCircle2, Heart, Moon, Zap, Scale, Bike, Footprints,
 } from "lucide-react";
 
-type ProviderId = "garmin" | "whoop" | "oura" | "healthkit" | "manual";
+type ProviderId = "garmin" | "whoop" | "oura" | "withings" | "strava" | "fitbit" | "healthkit" | "manual";
 type Metric = "steps" | "heart_rate" | "sleep";
 
 interface ProviderRow {
@@ -53,6 +53,9 @@ const ICON: Record<ProviderId, any> = {
   garmin: Watch,
   whoop: Activity,
   oura: CircleDot,
+  withings: Scale,
+  strava: Bike,
+  fitbit: Footprints,
   healthkit: Smartphone,
   manual: Plug,
 };

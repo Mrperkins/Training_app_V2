@@ -2345,7 +2345,7 @@ export type AssessmentType = typeof ASSESSMENT_TYPES[number];
 export type BroadcastDelivery = typeof broadcastDeliveries.$inferSelect;
 
 // ── Wearables & biometrics ────────────────────────────────────────────────────
-export const WEARABLE_PROVIDERS = ["garmin", "whoop", "oura", "healthkit", "manual"] as const;
+export const WEARABLE_PROVIDERS = ["garmin", "whoop", "oura", "withings", "strava", "fitbit", "healthkit", "manual"] as const;
 export type WearableProvider = typeof WEARABLE_PROVIDERS[number];
 export const wearableConnections = pgTable("wearable_connections", {
   id: serial("id").primaryKey(),
@@ -2405,6 +2405,16 @@ export const biometrics = pgTable("biometrics", {
   restingHrBpm: integer("resting_hr_bpm"),
   sleepHours: real("sleep_hours"),
   recoveryScore: integer("recovery_score"), // 0-100
+  // Task #454 — Withings + Fitbit additions. Withings populates BP +
+  // weight + body-fat %; Fitbit populates steps. Body-comp rows for
+  // Withings still land in body_composition (the page reads from there);
+  // these columns let downstream surfaces (dashboard summary, recovery
+  // engine) read the latest reading without joining a second table.
+  bpSystolic: integer("bp_systolic"),
+  bpDiastolic: integer("bp_diastolic"),
+  weightLb: real("weight_lb"),
+  bodyFatPercent: real("body_fat_percent"),
+  steps: integer("steps"),
   raw: jsonb("raw"),
   syncedAt: timestamp("synced_at").defaultNow(),
 }, (t) => [
