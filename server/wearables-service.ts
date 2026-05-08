@@ -641,29 +641,44 @@ export async function backfillConnectionWindow(
   // one write every 1.5 s and only when the percentage actually moves.
   let lastPctWritten = -1;
   let lastWriteAt = 0;
-  const writeProgress = async (pct: number) => {
+  // Track in-flight progress writes so the final "complete" upsert
+  // can await them before flipping the row, preventing a stale
+  // "running:NN" write from clobbering the terminal status. Also gate
+  // any new writes once we've started finalizing.
+  let pendingWrite: Promise<unknown> = Promise.resolve();
+  let finalizing = false;
+  const writeProgress = (pct: number): void => {
+    if (finalizing) return;
     const clamped = Math.max(0, Math.min(99, Math.round(pct)));
     const now = Date.now();
     if (clamped === lastPctWritten) return;
     if (now - lastWriteAt < 1500 && clamped < 99) return;
     lastPctWritten = clamped;
     lastWriteAt = now;
-    try {
-      // Encode as "running:NN" so the existing column stays a single
-      // text field. The frontend treats `startsWith("running")` as
-      // in-flight and parses the suffix for the percent.
-      await storage.upsertWearableConnection({
-        ...active,
-        backfillStatus: `running:${clamped}`,
+    // Encode as "running:NN" so the existing column stays a single
+    // text field. The frontend treats `startsWith("running")` as
+    // in-flight and parses the suffix for the percent. Chain on the
+    // previous write so we serialize updates per backfill.
+    pendingWrite = pendingWrite
+      .then(() => {
+        if (finalizing) return;
+        return storage.upsertWearableConnection({
+          ...active,
+          backfillStatus: `running:${clamped}`,
+        });
+      })
+      .catch((e: Error) => {
+        log(`wearables: backfill progress write failed: ${e.message}`, "wearables");
       });
-    } catch (e) {
-      log(`wearables: backfill progress write failed: ${(e as Error).message}`, "wearables");
-    }
   };
   try {
     active = await ensureFreshToken(conn);
-    const payload = await fetcher(active.accessToken!, since, (pct) => { void writeProgress(pct); });
+    const payload = await fetcher(active.accessToken!, since, writeProgress);
     const written = await writeProviderPayload(userId, provider, payload);
+    // Stop accepting progress writes and drain any in-flight ones so
+    // the terminal "complete" upsert below is the last write to win.
+    finalizing = true;
+    await pendingWrite.catch(() => {});
     const now = new Date();
     await storage.upsertWearableConnection({
       ...active,
@@ -678,6 +693,10 @@ export async function backfillConnectionWindow(
   } catch (e) {
     const err = (e as Error).message;
     log(`wearables: backfill failed (${provider}/${userId}): ${err}`, "wearables");
+    // Drain any in-flight progress writes (mirrors the success path)
+    // so a late "running:NN" can't overwrite the "failed" status below.
+    finalizing = true;
+    await pendingWrite.catch(() => {});
     await storage.upsertWearableConnection({
       ...active,
       lastSyncAt: new Date(),
@@ -1171,8 +1190,9 @@ async function fetchFitbitWindow(token: string, since: Date, onProgress?: Progre
   // Per-date accumulator so steps / RHR / sleep / HRV from the four
   // separate range endpoints below merge into one biometric row per
   // calendar day before we hand off to writeProviderPayload.
-  const byDate = new Map<string, Partial<InsertBiometric> & { raw: Record<string, unknown> }>();
-  const touch = (date: string) => {
+  type FitbitRow = Partial<InsertBiometric> & { raw: Record<string, unknown> };
+  const byDate = new Map<string, FitbitRow>();
+  const touch = (date: string): FitbitRow => {
     let row = byDate.get(date);
     if (!row) { row = { recordedDate: date, raw: {} }; byDate.set(date, row); }
     return row;
@@ -1189,7 +1209,7 @@ async function fetchFitbitWindow(token: string, since: Date, onProgress?: Progre
       if (!Number.isFinite(v) || v <= 0) continue;
       const row = touch(s.dateTime);
       row.steps = v;
-      (row.raw as any).steps = v;
+      row.raw.steps = v;
     }
   } catch (e) {
     const status = (e as Error & { status?: number }).status;
@@ -1208,7 +1228,7 @@ async function fetchFitbitWindow(token: string, since: Date, onProgress?: Progre
       if (rhr == null) continue;
       const row = touch(h.dateTime);
       row.restingHrBpm = rhr;
-      (row.raw as any).restingHr = rhr;
+      row.raw.restingHr = rhr;
     }
   } catch (e) {
     const status = (e as Error & { status?: number }).status;
@@ -1231,7 +1251,7 @@ async function fetchFitbitWindow(token: string, since: Date, onProgress?: Progre
       // them so the daily total reflects total sleep, matching the
       // single-day fetcher's previous behavior.
       row.sleepHours = (row.sleepHours ?? 0) + s.minutesAsleep / 60;
-      if (s.levels?.summary) (row.raw as any).sleepStages = s.levels.summary;
+      if (s.levels?.summary) row.raw.sleepStages = s.levels.summary;
     }
   } catch (e) {
     const status = (e as Error & { status?: number }).status;
@@ -1261,7 +1281,7 @@ async function fetchFitbitWindow(token: string, since: Date, onProgress?: Progre
         if (!h.dateTime || rmssd == null) continue;
         const row = touch(h.dateTime);
         row.hrvMs = rmssd;
-        (row.raw as any).hrv = rmssd;
+        row.raw.hrv = rmssd;
       }
     } catch (e) {
       const status = (e as Error & { status?: number }).status;
