@@ -590,7 +590,62 @@ async function fetchOuraWindow(token: string, since: Date): Promise<Array<Partia
     }
   }
 
+  // Daily activity — no direct biometric column maps to step counts /
+  // calories, but stashing the raw payload lets downstream surfaces
+  // (and future schema additions) read activity score / steps without
+  // a second API round-trip. Merge by date so it lands on the same row
+  // as that day's sleep + readiness sample.
+  try {
+    const activity = await authedJson(
+      `https://api.ouraring.com/v2/usercollection/daily_activity?start_date=${startDate}&end_date=${endDate}`,
+      token,
+    ) as { data?: Array<{ day?: string }> };
+    for (const a of activity.data ?? []) {
+      if (!a.day) continue;
+      out.push({
+        recordedDate: a.day,
+        raw: { activity: a } as Record<string, unknown>,
+      });
+    }
+  } catch (e) {
+    const status = (e as Error & { status?: number }).status;
+    if (status === 403) {
+      log(`wearables: oura activity scope missing — skipping activity`, "wearables");
+    } else {
+      throw e;
+    }
+  }
+
   return out;
+}
+
+/**
+ * Best-effort Oura OAuth token revocation. Per Oura docs the revoke
+ * endpoint accepts the access token via form body with client
+ * credentials. Failures are logged but never thrown — the local
+ * connection delete must still succeed so the user isn't stuck with
+ * a stale row when Oura is down.
+ */
+export async function revokeOuraToken(accessToken: string): Promise<void> {
+  const creds = providerCreds("oura");
+  if (!creds || !accessToken) return;
+  try {
+    const body = new URLSearchParams({
+      token: accessToken,
+      client_id: creds.id,
+      client_secret: creds.secret,
+    });
+    const resp = await fetch("https://api.ouraring.com/oauth/revoke", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body,
+    });
+    if (!resp.ok) {
+      log(`wearables: oura revoke ${resp.status} ${resp.statusText}`, "wearables");
+    }
+  } catch (e) {
+    log(`wearables: oura revoke failed: ${(e as Error).message}`, "wearables");
+  }
 }
 
 type WindowFetcher = (token: string, since: Date) => Promise<Array<Partial<InsertBiometric>>>;

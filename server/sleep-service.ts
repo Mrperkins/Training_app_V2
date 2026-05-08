@@ -172,6 +172,28 @@ export async function syncSleepFromBiometrics(userId: string, date: string): Pro
 function extractStagesFromRaw(raw: unknown): SleepStages | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
+
+  // Oura v2 sleep shape (raw.sleep.{deep,rem,light,awake}_*_duration in
+  // seconds). Checked first because the Oura payload also has a top-level
+  // shape that the WHOOP branch below would silently no-op on.
+  const ouraSleep = r.sleep as Record<string, unknown> | undefined;
+  if (ouraSleep && typeof ouraSleep === "object") {
+    const sec = (k: string): number | undefined => {
+      const v = ouraSleep[k];
+      return typeof v === "number" ? Math.round(v / 60) : undefined;
+    };
+    const out: SleepStages = {};
+    const deep = sec("deep_sleep_duration");
+    const rem = sec("rem_sleep_duration");
+    const light = sec("light_sleep_duration");
+    const awake = sec("awake_time");
+    if (deep != null) out.deepMin = deep;
+    if (rem != null) out.remMin = rem;
+    if (light != null) out.lightMin = light;
+    if (awake != null) out.awakeMin = awake;
+    if (Object.keys(out).length) return out;
+  }
+
   // Whoop sleep_summary shape (from /v1/cycle/.../sleep).
   const score = (r.score ?? r.sleep ?? r) as Record<string, unknown> | undefined;
   const stages = (score?.stage_summary ?? r.stages ?? r.stage_summary) as Record<string, unknown> | undefined;

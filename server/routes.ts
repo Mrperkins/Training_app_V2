@@ -19082,6 +19082,14 @@ async function registerWearableAndBillingRoutes(
       const userId = getUserId(req);
       const provider = String(req.params.provider);
       if (!isProvider(provider)) return res.status(400).json({ message: "Unknown provider" });
+      // Best-effort remote revoke before local delete. Oura supports a
+      // dedicated revoke endpoint; Garmin/WHOOP token cleanup happens
+      // server-side when the connection record is gone, so no remote
+      // call is required for those.
+      if (provider === "oura") {
+        const conn = await storage.getWearableConnection(userId, provider);
+        if (conn?.accessToken) await wearables.revokeOuraToken(conn.accessToken);
+      }
       await storage.deleteWearableConnection(userId, provider);
       res.json({ ok: true });
     } catch (e: any) {
