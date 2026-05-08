@@ -600,10 +600,16 @@ async function writeProviderPayload(
 export async function backfillConnectionWindow(
   userId: string,
   provider: WearableProvider,
-  windowDays: number = 7,
+  windowDays?: number,
 ): Promise<number> {
   const conn = await storage.getWearableConnection(userId, provider);
   if (!conn) return 0;
+  // Pick the per-provider default when the caller doesn't override.
+  // Withings/Strava/Fitbit get the extended 90-day window from task #457;
+  // legacy Garmin/Whoop/Oura keep the trailing-week behavior.
+  const effectiveWindow = windowDays ?? (
+    isOAuthProvider(provider) ? DEFAULT_BACKFILL_DAYS[provider] : 7
+  );
   if (!isOAuthProvider(provider)) {
     // HealthKit / manual don't pull from a remote API — mark complete so the
     // banner clears immediately and let real samples flow in via push.
@@ -626,12 +632,37 @@ export async function backfillConnectionWindow(
     return 0;
   }
 
-  const since = new Date(Date.now() - windowDays * DAY_MS);
+  const since = new Date(Date.now() - effectiveWindow * DAY_MS);
   const fetcher = pickFetcher(provider);
   let active = conn;
+  // Throttled progress writer — the connections page polls every few
+  // seconds, so writing the row on every onProgress tick (which can fire
+  // many times per fetcher) would just spam the DB. Coalesce to at most
+  // one write every 1.5 s and only when the percentage actually moves.
+  let lastPctWritten = -1;
+  let lastWriteAt = 0;
+  const writeProgress = async (pct: number) => {
+    const clamped = Math.max(0, Math.min(99, Math.round(pct)));
+    const now = Date.now();
+    if (clamped === lastPctWritten) return;
+    if (now - lastWriteAt < 1500 && clamped < 99) return;
+    lastPctWritten = clamped;
+    lastWriteAt = now;
+    try {
+      // Encode as "running:NN" so the existing column stays a single
+      // text field. The frontend treats `startsWith("running")` as
+      // in-flight and parses the suffix for the percent.
+      await storage.upsertWearableConnection({
+        ...active,
+        backfillStatus: `running:${clamped}`,
+      });
+    } catch (e) {
+      log(`wearables: backfill progress write failed: ${(e as Error).message}`, "wearables");
+    }
+  };
   try {
     active = await ensureFreshToken(conn);
-    const payload = await fetcher(active.accessToken!, since);
+    const payload = await fetcher(active.accessToken!, since, (pct) => { void writeProgress(pct); });
     const written = await writeProviderPayload(userId, provider, payload);
     const now = new Date();
     await storage.upsertWearableConnection({
@@ -642,7 +673,7 @@ export async function backfillConnectionWindow(
       backfillStatus: "complete",
       backfillCompletedAt: now,
     });
-    log(`wearables: backfilled ${written} day(s) for ${provider}/${userId}`, "wearables");
+    log(`wearables: backfilled ${written} day(s) for ${provider}/${userId} (${effectiveWindow}d window)`, "wearables");
     return written;
   } catch (e) {
     const err = (e as Error).message;
@@ -678,13 +709,27 @@ function mergeSample(
 }
 
 async function authedJson(url: string, token: string): Promise<any> {
-  const resp = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
-  if (!resp.ok) {
+  // Retry-aware fetch — on a 429 we honor the provider's `Retry-After`
+  // header (or fall back to exponential backoff) up to 3 times so a
+  // 90-day backfill can ride out a brief rate-limit hiccup without
+  // failing the whole window. Other errors bubble immediately.
+  const MAX_ATTEMPTS = 3;
+  for (let attempt = 1; ; attempt++) {
+    const resp = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    if (resp.ok) return resp.json();
+    if (resp.status === 429 && attempt < MAX_ATTEMPTS) {
+      const retryAfter = Number(resp.headers.get("retry-after") || "0");
+      const waitMs = retryAfter > 0
+        ? Math.min(retryAfter * 1000, 60_000)
+        : Math.min(1000 * Math.pow(2, attempt), 30_000);
+      log(`wearables: 429 from ${new URL(url).host} — retry in ${Math.round(waitMs / 1000)}s (attempt ${attempt}/${MAX_ATTEMPTS - 1})`, "wearables");
+      await new Promise(r => setTimeout(r, waitMs));
+      continue;
+    }
     const err = new Error(`${resp.status} ${resp.statusText}`) as Error & { status?: number };
     err.status = resp.status;
     throw err;
   }
-  return resp.json();
 }
 
 /**
@@ -864,7 +909,13 @@ export async function revokeOuraToken(accessToken: string): Promise<void> {
   }
 }
 
-type WindowFetcher = (token: string, since: Date) => Promise<ProviderPayload>;
+// Optional progress callback — called by long-running fetchers (Fitbit
+// per-batch, Strava per-page) as 0..100 so the backfill driver can
+// surface a "Day X of Y" hint on the connections page. Short fetchers
+// (Garmin/Whoop/Oura/Withings) ignore it; the driver synthesizes a
+// 0% → 100% transition around them so the UI still ticks forward.
+type ProgressCallback = (pct: number) => void;
+type WindowFetcher = (token: string, since: Date, onProgress?: ProgressCallback) => Promise<ProviderPayload>;
 function pickFetcher(provider: OAuthProvider): WindowFetcher {
   switch (provider) {
     case "whoop": return wrap(fetchWhoopWindow);
@@ -875,6 +926,22 @@ function pickFetcher(provider: OAuthProvider): WindowFetcher {
     case "fitbit": return fetchFitbitWindow;
   }
 }
+
+// Per-provider default backfill window. The legacy providers only
+// publish their core daily summaries reliably for the trailing week, so
+// we keep them at 7 days. Withings (weight history), Strava (ride/run
+// history) and Fitbit (sleep + activity history) all expose much
+// deeper history and are the whole point of task #457 — extend their
+// first-connect pull to 90 days. Honored by `backfillConnectionWindow`
+// when no explicit windowDays is passed.
+const DEFAULT_BACKFILL_DAYS: Record<OAuthProvider, number> = {
+  garmin: 7,
+  whoop: 7,
+  oura: 7,
+  withings: 90,
+  strava: 90,
+  fitbit: 90,
+};
 
 // Adapter for the legacy biometrics-only fetchers (whoop / oura / garmin)
 // so the new provider payload pipeline can drive every provider through
@@ -921,9 +988,10 @@ async function fetchGarminWindow(token: string, since: Date): Promise<Array<Part
  * Each measure has a `value` integer and a `unit` exponent — the real
  * value is `value * 10^unit` (Withings' fixed-point representation).
  */
-async function fetchWithingsWindow(token: string, since: Date): Promise<ProviderPayload> {
+async function fetchWithingsWindow(token: string, since: Date, onProgress?: ProgressCallback): Promise<ProviderPayload> {
   const startSec = Math.floor(since.getTime() / 1000);
   const out: ProviderPayload = { biometrics: [], bodyComposition: [] };
+  onProgress?.(5);
 
   // Body measurements
   try {
@@ -963,6 +1031,7 @@ async function fetchWithingsWindow(token: string, since: Date): Promise<Provider
     if (status === 401) throw e;
     log(`wearables: withings measure failed: ${(e as Error).message}`, "wearables");
   }
+  onProgress?.(50);
 
   // Sleep summary
   try {
@@ -989,6 +1058,7 @@ async function fetchWithingsWindow(token: string, since: Date): Promise<Provider
     if (status === 401) throw e;
     log(`wearables: withings sleep failed: ${(e as Error).message}`, "wearables");
   }
+  onProgress?.(100);
 
   return out;
 }
@@ -999,10 +1069,16 @@ async function fetchWithingsWindow(token: string, since: Date): Promise<Provider
  * Avg HR is folded into the human-readable notes line so the activity
  * feed surfaces it without needing a new column.
  */
-async function fetchStravaWindow(token: string, _since: Date): Promise<ProviderPayload> {
+async function fetchStravaWindow(token: string, _since: Date, onProgress?: ProgressCallback): Promise<ProviderPayload> {
   const after = Math.floor(_since.getTime() / 1000);
-  const url = `https://www.strava.com/api/v3/athlete/activities?after=${after}&per_page=30`;
-  const acts = await authedJson(url, token) as Array<{
+  // Paginate the activities endpoint — Strava caps `per_page` at 200, and
+  // an active cyclist can easily log 90+ activities in a 90-day window.
+  // Without this loop the backfill would silently truncate after the
+  // first page. Hard-cap the total page count so a misconfigured
+  // `since` can't fan out into hundreds of requests.
+  const PER_PAGE = 200;
+  const MAX_PAGES = 5; // 1000 activities is more than any 90-day window
+  type StravaActivity = {
     id: number;
     name?: string;
     type?: string;        // legacy
@@ -1017,7 +1093,19 @@ async function fetchStravaWindow(token: string, _since: Date): Promise<ProviderP
     // populated when the athlete recorded HR. We prefer this over our
     // own approximation when present.
     suffer_score?: number;
-  }>;
+  };
+  const acts: StravaActivity[] = [];
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const url = `https://www.strava.com/api/v3/athlete/activities?after=${after}&per_page=${PER_PAGE}&page=${page}`;
+    const batch = await authedJson(url, token) as StravaActivity[];
+    if (!batch || batch.length === 0) break;
+    acts.push(...batch);
+    // Coarse progress: assume ~1-2 pages typical, scale to 80% by the
+    // last realistic page, leaving the final 20% for the per-activity
+    // workout-write loop in writeProviderPayload.
+    onProgress?.(Math.min(80, Math.round((page / MAX_PAGES) * 80)));
+    if (batch.length < PER_PAGE) break;
+  }
   const workouts: NonNullable<ProviderPayload["workouts"]> = [];
   for (const a of acts ?? []) {
     if (!a.id || !a.start_date) continue;
@@ -1060,6 +1148,7 @@ async function fetchStravaWindow(token: string, _since: Date): Promise<ProviderP
       sessionType: "cardio",
     });
   }
+  onProgress?.(100);
   return { biometrics: [], workouts };
 }
 
@@ -1069,65 +1158,125 @@ async function fetchStravaWindow(token: string, _since: Date): Promise<ProviderP
  * endpoint that takes a single YYYY-MM-DD; we iterate from `since` to
  * today (capped at 7 to avoid blowing the rate limit during backfill).
  */
-async function fetchFitbitWindow(token: string, since: Date): Promise<ProviderPayload> {
+async function fetchFitbitWindow(token: string, since: Date, onProgress?: ProgressCallback): Promise<ProviderPayload> {
   const out: ProviderPayload = { biometrics: [] };
-  const dates: string[] = [];
   const start = new Date(since);
   start.setUTCHours(0, 0, 0, 0);
   const end = new Date();
   end.setUTCHours(0, 0, 0, 0);
-  for (let d = new Date(start); d.getTime() <= end.getTime() && dates.length < 7; d = new Date(d.getTime() + DAY_MS)) {
-    dates.push(d.toISOString().slice(0, 10));
+  if (start.getTime() > end.getTime()) return out;
+  const startYmd = start.toISOString().slice(0, 10);
+  const endYmd = end.toISOString().slice(0, 10);
+
+  // Per-date accumulator so steps / RHR / sleep / HRV from the four
+  // separate range endpoints below merge into one biometric row per
+  // calendar day before we hand off to writeProviderPayload.
+  const byDate = new Map<string, Partial<InsertBiometric> & { raw: Record<string, unknown> }>();
+  const touch = (date: string) => {
+    let row = byDate.get(date);
+    if (!row) { row = { recordedDate: date, raw: {} }; byDate.set(date, row); }
+    return row;
+  };
+
+  // 1) Steps — single time-series request returns the whole window.
+  // Fitbit doesn't cap activities/steps range length so 90 days is one call.
+  try {
+    const steps = await authedJson(`https://api.fitbit.com/1/user/-/activities/steps/date/${startYmd}/${endYmd}.json`, token) as {
+      "activities-steps"?: Array<{ dateTime: string; value: string }>;
+    };
+    for (const s of steps["activities-steps"] ?? []) {
+      const v = Number(s.value);
+      if (!Number.isFinite(v) || v <= 0) continue;
+      const row = touch(s.dateTime);
+      row.steps = v;
+      (row.raw as any).steps = v;
+    }
+  } catch (e) {
+    const status = (e as Error & { status?: number }).status;
+    if (status === 401) throw e;
+    log(`wearables: fitbit steps failed: ${(e as Error).message}`, "wearables");
+  }
+  onProgress?.(20);
+
+  // 2) Resting HR — same shape as steps.
+  try {
+    const heart = await authedJson(`https://api.fitbit.com/1/user/-/activities/heart/date/${startYmd}/${endYmd}.json`, token) as {
+      "activities-heart"?: Array<{ dateTime: string; value?: { restingHeartRate?: number } }>;
+    };
+    for (const h of heart["activities-heart"] ?? []) {
+      const rhr = h.value?.restingHeartRate;
+      if (rhr == null) continue;
+      const row = touch(h.dateTime);
+      row.restingHrBpm = rhr;
+      (row.raw as any).restingHr = rhr;
+    }
+  } catch (e) {
+    const status = (e as Error & { status?: number }).status;
+    if (status === 401) throw e;
+    log(`wearables: fitbit heart failed: ${(e as Error).message}`, "wearables");
+  }
+  onProgress?.(45);
+
+  // 3) Sleep — range endpoint returns one entry per night with a stage
+  // breakdown. Use minutesAsleep (excludes wake/restless time) so the
+  // hours number matches what the Fitbit app surfaces.
+  try {
+    const sleep = await authedJson(`https://api.fitbit.com/1.2/user/-/sleep/date/${startYmd}/${endYmd}.json`, token) as {
+      sleep?: Array<{ dateOfSleep?: string; minutesAsleep?: number; levels?: { summary?: Record<string, { minutes?: number }> } }>;
+    };
+    for (const s of sleep.sleep ?? []) {
+      if (!s.dateOfSleep || !s.minutesAsleep || s.minutesAsleep <= 0) continue;
+      const row = touch(s.dateOfSleep);
+      // Multiple sleep entries per night are possible (e.g. naps). Sum
+      // them so the daily total reflects total sleep, matching the
+      // single-day fetcher's previous behavior.
+      row.sleepHours = (row.sleepHours ?? 0) + s.minutesAsleep / 60;
+      if (s.levels?.summary) (row.raw as any).sleepStages = s.levels.summary;
+    }
+  } catch (e) {
+    const status = (e as Error & { status?: number }).status;
+    if (status === 401) throw e;
+    log(`wearables: fitbit sleep failed: ${(e as Error).message}`, "wearables");
+  }
+  onProgress?.(70);
+
+  // 4) HRV — Fitbit caps the HRV range endpoint at 30 days per request,
+  // so we walk the window in 30-day chunks. Older devices (pre Charge 5)
+  // return 404; treat that as no-data, not an error.
+  const HRV_CHUNK_MS = 30 * DAY_MS;
+  const totalSpanMs = end.getTime() - start.getTime();
+  let chunkIdx = 0;
+  const totalChunks = Math.max(1, Math.ceil(totalSpanMs / HRV_CHUNK_MS));
+  for (let chunkStart = start.getTime(); chunkStart <= end.getTime(); chunkStart += HRV_CHUNK_MS) {
+    chunkIdx++;
+    const chunkEnd = Math.min(chunkStart + HRV_CHUNK_MS - DAY_MS, end.getTime());
+    const a = new Date(chunkStart).toISOString().slice(0, 10);
+    const b = new Date(chunkEnd).toISOString().slice(0, 10);
+    try {
+      const hrv = await authedJson(`https://api.fitbit.com/1/user/-/hrv/date/${a}/${b}.json`, token) as {
+        hrv?: Array<{ dateTime?: string; value?: { dailyRmssd?: number } }>;
+      };
+      for (const h of hrv.hrv ?? []) {
+        const rmssd = h.value?.dailyRmssd;
+        if (!h.dateTime || rmssd == null) continue;
+        const row = touch(h.dateTime);
+        row.hrvMs = rmssd;
+        (row.raw as any).hrv = rmssd;
+      }
+    } catch (e) {
+      const status = (e as Error & { status?: number }).status;
+      if (status === 401) throw e;
+      // 404 = device doesn't report HRV; 429 already retried inside authedJson.
+    }
+    onProgress?.(70 + Math.round((chunkIdx / totalChunks) * 30));
   }
 
-  for (const date of dates) {
-    const sample: Partial<InsertBiometric> = { recordedDate: date };
-    const raw: Record<string, unknown> = {};
-
-    try {
-      const act = await authedJson(`https://api.fitbit.com/1/user/-/activities/date/${date}.json`, token) as {
-        summary?: { steps?: number; restingHeartRate?: number };
-      };
-      if (act.summary?.steps != null) sample.steps = act.summary.steps;
-      if (act.summary?.restingHeartRate != null) sample.restingHrBpm = act.summary.restingHeartRate;
-      if (act.summary) raw.activity = act.summary;
-    } catch (e) {
-      const status = (e as Error & { status?: number }).status;
-      if (status === 401) throw e;
-      // 429 or scope-missing — skip this metric for this date.
-    }
-
-    try {
-      const sleep = await authedJson(`https://api.fitbit.com/1.2/user/-/sleep/date/${date}.json`, token) as {
-        sleep?: Array<{ duration?: number; levels?: { summary?: { deep?: { minutes?: number }; light?: { minutes?: number }; rem?: { minutes?: number }; wake?: { minutes?: number } } } }>;
-        summary?: { totalMinutesAsleep?: number; stages?: { deep?: number; light?: number; rem?: number; wake?: number } };
-      };
-      const minutes = sleep.summary?.totalMinutesAsleep;
-      if (minutes != null && minutes > 0) sample.sleepHours = minutes / 60;
-      if (sleep.summary?.stages) raw.sleepStages = sleep.summary.stages;
-    } catch (e) {
-      const status = (e as Error & { status?: number }).status;
-      if (status === 401) throw e;
-    }
-
-    try {
-      const hrv = await authedJson(`https://api.fitbit.com/1/user/-/hrv/date/${date}.json`, token) as {
-        hrv?: Array<{ value?: { dailyRmssd?: number } }>;
-      };
-      const rmssd = hrv.hrv?.[0]?.value?.dailyRmssd;
-      if (rmssd != null) sample.hrvMs = rmssd;
-    } catch (e) {
-      const status = (e as Error & { status?: number }).status;
-      if (status === 401) throw e;
-      // HRV requires Charge 5+ / Sense / Versa 3+; older devices 404 here.
-    }
-
-    if (sample.steps != null || sample.restingHrBpm != null || sample.sleepHours != null || sample.hrvMs != null) {
-      sample.raw = raw;
-      out.biometrics.push(sample);
+  for (const row of Array.from(byDate.values())) {
+    if (row.steps != null || row.restingHrBpm != null || row.sleepHours != null || row.hrvMs != null) {
+      out.biometrics.push(row);
     }
   }
-
+  onProgress?.(100);
   return out;
 }
 

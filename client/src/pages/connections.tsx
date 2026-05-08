@@ -42,7 +42,25 @@ interface ProviderRow {
   lastSuccessfulSyncAt: string | null;
   lastError: string | null;
   deviceLabel: string | null;
-  backfillStatus: "running" | "complete" | "failed" | null;
+  // Backend writes either "complete" / "failed" / null, or "running"
+  // optionally suffixed with ":NN" where NN is the 0-99 percent done
+  // for the in-flight 90-day backfill. Treat any "running" prefix as
+  // in-flight; parse the suffix for the progress badge.
+  backfillStatus: string | null;
+}
+
+function parseBackfillProgress(status: string | null | undefined): number | null {
+  if (!status) return null;
+  const m = /^running(?::(\d{1,3}))?$/.exec(status);
+  if (!m) return null;
+  if (!m[1]) return null;
+  const pct = Number(m[1]);
+  if (!Number.isFinite(pct)) return null;
+  return Math.max(0, Math.min(99, Math.round(pct)));
+}
+
+function isBackfillRunning(status: string | null | undefined): boolean {
+  return !!status && status.startsWith("running");
 }
 
 interface ConflictSample { provider: string; recordedDate: string; value: number }
@@ -222,7 +240,7 @@ export default function ConnectionsPage() {
     onError: (e: any) => toast({ title: "Couldn't save", description: e.message, variant: "destructive" }),
   });
 
-  const activeBackfills = (data?.providers ?? []).filter(p => p.backfillStatus === "running");
+  const activeBackfills = (data?.providers ?? []).filter(p => isBackfillRunning(p.backfillStatus));
   const failedBackfills = (data?.providers ?? []).filter(p => p.backfillStatus === "failed");
   const firstConflict = conflicts[0];
 
@@ -245,9 +263,13 @@ export default function ConnectionsPage() {
           <CardContent className="p-3 flex items-center gap-3">
             <Hourglass className="h-4 w-4 text-blue-400 animate-pulse" />
             <div className="flex-1 text-sm">
-              <span className="font-semibold">Backfilling last 7 days</span>{" "}
+              <span className="font-semibold">Backfilling history</span>{" "}
               <span className="text-muted-foreground">
-                from {activeBackfills.map(p => p.deviceLabel || p.label).join(", ")}.
+                from {activeBackfills.map(p => {
+                  const pct = parseBackfillProgress(p.backfillStatus);
+                  const name = p.deviceLabel || p.label;
+                  return pct != null ? `${name} (${pct}%)` : name;
+                }).join(", ")}.
                 Charts will fill in shortly.
               </span>
             </div>
@@ -262,7 +284,7 @@ export default function ConnectionsPage() {
             <div className="flex-1 text-sm">
               <span className="font-semibold">Backfill incomplete</span>{" "}
               <span className="text-muted-foreground">
-                We couldn't pull all 7 days from {failedBackfills.map(p => p.deviceLabel || p.label).join(", ")}.
+                We couldn't pull the full history from {failedBackfills.map(p => p.deviceLabel || p.label).join(", ")}.
                 New data will still flow in normally.
               </span>
             </div>
@@ -468,11 +490,15 @@ export default function ConnectionsPage() {
                           <AlertTriangle className="h-3 w-3 mr-1" /> Sync failing
                         </Badge>
                       )}
-                      {p.backfillStatus === "running" && (
-                        <Badge variant="outline" className="text-[10px] h-5 border-blue-500/40 text-blue-300" data-testid={`badge-${p.id}-backfill`}>
-                          <Hourglass className="h-3 w-3 mr-1 animate-pulse" /> Backfilling
-                        </Badge>
-                      )}
+                      {isBackfillRunning(p.backfillStatus) && (() => {
+                        const pct = parseBackfillProgress(p.backfillStatus);
+                        return (
+                          <Badge variant="outline" className="text-[10px] h-5 border-blue-500/40 text-blue-300" data-testid={`badge-${p.id}-backfill`}>
+                            <Hourglass className="h-3 w-3 mr-1 animate-pulse" />
+                            {pct != null ? `Backfilling ${pct}%` : "Backfilling"}
+                          </Badge>
+                        );
+                      })()}
                     </div>
                     <p className="text-xs text-muted-foreground mt-0.5" data-testid={`text-${p.id}-sync-meta`}>
                       {p.connected
