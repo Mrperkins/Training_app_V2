@@ -21,10 +21,10 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import {
   Activity, Watch, Smartphone, RefreshCw, Plug, PlugZap,
-  AlertTriangle, Hourglass, Settings2,
+  AlertTriangle, Hourglass, Settings2, CircleDot,
 } from "lucide-react";
 
-type ProviderId = "garmin" | "whoop" | "healthkit" | "manual";
+type ProviderId = "garmin" | "whoop" | "oura" | "healthkit" | "manual";
 type Metric = "steps" | "heart_rate" | "sleep";
 
 interface ProviderRow {
@@ -48,6 +48,7 @@ interface MetricPreference { id: number; userId: string; metric: Metric; provide
 const ICON: Record<ProviderId, any> = {
   garmin: Watch,
   whoop: Activity,
+  oura: CircleDot,
   healthkit: Smartphone,
   manual: Plug,
 };

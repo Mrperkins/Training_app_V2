@@ -18930,7 +18930,7 @@ async function registerWearableAndBillingRoutes(
   // server/index.ts to sidestep a circular import with this module.
   const log = (msg: string, source = "wearables-billing") => console.log(`[${source}] ${msg}`);
 
-  const isProvider = (p: string): p is "garmin" | "whoop" | "healthkit" | "manual" =>
+  const isProvider = (p: string): p is "garmin" | "whoop" | "oura" | "healthkit" | "manual" =>
     (WEARABLE_PROVIDERS as readonly string[]).includes(p);
   const isMetric = (m: string): m is "steps" | "heart_rate" | "sleep" =>
     (WEARABLE_METRICS as readonly string[]).includes(m);
@@ -18966,7 +18966,7 @@ async function registerWearableAndBillingRoutes(
   // logged but never propagated — the connect call itself must return
   // promptly so the user isn't stuck on a spinner waiting for a slow
   // provider API.
-  function startBackfill(userId: string, provider: "garmin" | "whoop" | "healthkit" | "manual") {
+  function startBackfill(userId: string, provider: "garmin" | "whoop" | "oura" | "healthkit" | "manual") {
     void wearables.backfillConnectionWindow(userId, provider).catch((e: Error) =>
       log(`backfill spawn failed (${provider}): ${e.message}`, "wearables"),
     );
@@ -20460,7 +20460,7 @@ async function registerWearableAndBillingRoutes(
         reason: "error" | "stale";
       };
       const PROVIDER_LABEL: Record<string, string> = {
-        garmin: "Garmin", whoop: "WHOOP", healthkit: "Apple Health", manual: "Manual entry",
+        garmin: "Garmin", whoop: "WHOOP", oura: "Oura", healthkit: "Apple Health", manual: "Manual entry",
       };
       const failing: FailingClient[] = [];
       // Build a quick lookup so we can fall back to the coach-clients

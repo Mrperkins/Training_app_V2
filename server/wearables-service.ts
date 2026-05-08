@@ -1,7 +1,7 @@
 /**
  * server/wearables-service.ts
  *
- * Wearable-integration adapter (Whoop / Oura / Apple Health). Periodic poller normalizes incoming data into the wearable_metrics table.
+ * Wearable-integration adapter (Garmin / Whoop / Oura / Apple Health). Periodic poller normalizes incoming data into the wearable_metrics table.
  */
 
 import { storage } from "./storage";
@@ -57,6 +57,27 @@ export const WEARABLE_PROVIDER_CONFIGS: Record<WearableProvider, ProviderConfig>
       return `https://api.prod.whoop.com/oauth/oauth2/auth?${params.toString()}`;
     },
   },
+  oura: {
+    id: "oura",
+    label: "Oura",
+    configured: envFlag("OURA_CLIENT_ID") && envFlag("OURA_CLIENT_SECRET"),
+    authorizeUrl: (state, redirectUri) => {
+      const id = process.env.OURA_CLIENT_ID;
+      if (!id) return null;
+      // Oura v2 scopes — `personal` for profile, `daily` covers
+      // daily_sleep / daily_readiness / daily_activity, `heartrate` for
+      // RHR. Anything else (workout, tag, session, spo2Daily,
+      // ringConfiguration) is out of scope for this integration.
+      const params = new URLSearchParams({
+        response_type: "code",
+        client_id: id,
+        redirect_uri: redirectUri,
+        scope: "personal daily heartrate",
+        state,
+      });
+      return `https://cloud.ouraring.com/oauth/authorize?${params.toString()}`;
+    },
+  },
   healthkit: {
     id: "healthkit",
     label: "Apple Health",
@@ -71,10 +92,23 @@ export const WEARABLE_PROVIDER_CONFIGS: Record<WearableProvider, ProviderConfig>
   },
 };
 
-const PROVIDER_TOKEN_URL: Record<"garmin" | "whoop", string> = {
+type OAuthProvider = "garmin" | "whoop" | "oura";
+
+const PROVIDER_TOKEN_URL: Record<OAuthProvider, string> = {
   garmin: "https://diauth.garmin.com/di-oauth2-service/oauth/token",
   whoop: "https://api.prod.whoop.com/oauth/oauth2/token",
+  oura: "https://api.ouraring.com/oauth/token",
 };
+
+const PROVIDER_CRED_ENV: Record<OAuthProvider, { id: string; secret: string }> = {
+  garmin: { id: "GARMIN_CLIENT_ID", secret: "GARMIN_CLIENT_SECRET" },
+  whoop: { id: "WHOOP_CLIENT_ID", secret: "WHOOP_CLIENT_SECRET" },
+  oura: { id: "OURA_CLIENT_ID", secret: "OURA_CLIENT_SECRET" },
+};
+
+function isOAuthProvider(p: WearableProvider): p is OAuthProvider {
+  return p === "garmin" || p === "whoop" || p === "oura";
+}
 
 interface TokenResponse {
   accessToken?: string;
@@ -82,15 +116,16 @@ interface TokenResponse {
   expiresAt?: Date | null;
 }
 
-function providerCreds(provider: "garmin" | "whoop"): { id: string; secret: string } | null {
-  const id = process.env[provider === "garmin" ? "GARMIN_CLIENT_ID" : "WHOOP_CLIENT_ID"];
-  const secret = process.env[provider === "garmin" ? "GARMIN_CLIENT_SECRET" : "WHOOP_CLIENT_SECRET"];
+function providerCreds(provider: OAuthProvider): { id: string; secret: string } | null {
+  const env = PROVIDER_CRED_ENV[provider];
+  const id = process.env[env.id];
+  const secret = process.env[env.secret];
   if (!id || !secret) return null;
   return { id, secret };
 }
 
 async function postTokenRequest(
-  provider: "garmin" | "whoop",
+  provider: OAuthProvider,
   body: URLSearchParams,
 ): Promise<TokenResponse> {
   const resp = await fetch(PROVIDER_TOKEN_URL[provider], {
@@ -118,7 +153,7 @@ export async function exchangeOAuthCode(
   code: string,
   redirectUri: string,
 ): Promise<TokenResponse> {
-  if (provider !== "garmin" && provider !== "whoop") return {};
+  if (!isOAuthProvider(provider)) return {};
   const creds = providerCreds(provider);
   if (!creds) return {};
   const body = new URLSearchParams({
@@ -135,7 +170,7 @@ export async function exchangeOAuthCode(
  * Use a stored refresh token to mint a fresh access token. Throws on failure.
  */
 async function refreshAccessToken(
-  provider: "garmin" | "whoop",
+  provider: OAuthProvider,
   refreshToken: string,
 ): Promise<TokenResponse> {
   const creds = providerCreds(provider);
@@ -155,12 +190,12 @@ async function refreshAccessToken(
  * Returns the connection with up-to-date credentials.
  */
 async function ensureFreshToken(conn: WearableConnection): Promise<WearableConnection> {
-  if (conn.provider !== "garmin" && conn.provider !== "whoop") return conn;
+  if (!isOAuthProvider(conn.provider as WearableProvider)) return conn;
   if (!conn.accessToken) return conn;
   const exp = conn.expiresAt ? new Date(conn.expiresAt).getTime() : null;
   if (exp && exp - Date.now() > REFRESH_LEEWAY_MS) return conn;
   if (!conn.refreshToken) return conn; // can't refresh; let the call fail and surface error
-  const fresh = await refreshAccessToken(conn.provider as "garmin" | "whoop", conn.refreshToken);
+  const fresh = await refreshAccessToken(conn.provider as OAuthProvider, conn.refreshToken);
   const updated: WearableConnection = {
     ...conn,
     accessToken: fresh.accessToken ?? conn.accessToken,
@@ -185,7 +220,7 @@ export function getProviderStatus() {
     id: p.id,
     label: p.label,
     configured: p.configured,
-    requiresOAuth: p.id === "garmin" || p.id === "whoop",
+    requiresOAuth: isOAuthProvider(p.id),
   }));
 }
 
@@ -199,7 +234,7 @@ export function getProviderStatus() {
 export async function syncConnectionData(userId: string, provider: WearableProvider): Promise<number> {
   const conn = await storage.getWearableConnection(userId, provider);
   if (!conn || conn.status !== "connected") return 0;
-  if (provider !== "garmin" && provider !== "whoop") return 0;
+  if (!isOAuthProvider(provider)) return 0;
 
   const cfg = WEARABLE_PROVIDER_CONFIGS[provider];
   if (!cfg.configured) {
@@ -236,7 +271,7 @@ export async function syncConnectionData(userId: string, provider: WearableProvi
   }
 
   const since = new Date(Date.now() - DAY_MS);
-  const fetcher = provider === "whoop" ? fetchWhoopWindow : fetchGarminWindow;
+  const fetcher = pickFetcher(provider);
 
   let samples: Array<Partial<InsertBiometric>>;
   try {
@@ -341,7 +376,7 @@ export async function backfillConnectionWindow(
 ): Promise<number> {
   const conn = await storage.getWearableConnection(userId, provider);
   if (!conn) return 0;
-  if (provider !== "garmin" && provider !== "whoop") {
+  if (!isOAuthProvider(provider)) {
     // HealthKit / manual don't pull from a remote API — mark complete so the
     // banner clears immediately and let real samples flow in via push.
     await storage.upsertWearableConnection({
@@ -364,7 +399,7 @@ export async function backfillConnectionWindow(
   }
 
   const since = new Date(Date.now() - windowDays * DAY_MS);
-  const fetcher = provider === "whoop" ? fetchWhoopWindow : fetchGarminWindow;
+  const fetcher = pickFetcher(provider);
   let active = conn;
   try {
     active = await ensureFreshToken(conn);
@@ -489,6 +524,82 @@ async function fetchWhoopWindow(token: string, since: Date): Promise<Array<Parti
   }
 
   return out;
+}
+
+/**
+ * Oura v2 — daily_sleep + sleep + daily_readiness for the requested window.
+ *  • sleep      → average_hrv (ms), lowest_heart_rate, total_sleep_duration
+ *  • readiness  → 0–100 score (mapped onto recoveryScore for parity with WHOOP)
+ * Other Oura fields (temperature_deviation, daily_activity contributors,
+ * tags, workouts) are intentionally out of scope for this task — they
+ * don't map cleanly onto the existing biometric columns.
+ */
+async function fetchOuraWindow(token: string, since: Date): Promise<Array<Partial<InsertBiometric>>> {
+  const startDate = since.toISOString().slice(0, 10);
+  const endDate = new Date().toISOString().slice(0, 10);
+  const out: Array<Partial<InsertBiometric>> = [];
+
+  // Sleep collection — one row per sleep period; `day` is the calendar
+  // date the sleep is attributed to (typically the morning the user woke).
+  try {
+    const sleep = await authedJson(
+      `https://api.ouraring.com/v2/usercollection/sleep?start_date=${startDate}&end_date=${endDate}`,
+      token,
+    ) as { data?: Array<{ day?: string; total_sleep_duration?: number; average_hrv?: number; lowest_heart_rate?: number; average_heart_rate?: number }> };
+    for (const s of sleep.data ?? []) {
+      if (!s.day) continue;
+      out.push({
+        recordedDate: s.day,
+        hrvMs: s.average_hrv ?? null,
+        restingHrBpm: s.lowest_heart_rate ?? s.average_heart_rate ?? null,
+        sleepHours: s.total_sleep_duration != null ? s.total_sleep_duration / 3600 : null,
+        raw: { sleep: s } as Record<string, unknown>,
+      });
+    }
+  } catch (e) {
+    const status = (e as Error & { status?: number }).status;
+    // 403 = the user didn't grant `daily` scope on connect. Skip rather
+    // than fail the whole sync — readiness may still be available below.
+    if (status === 403) {
+      log(`wearables: oura sleep scope missing — skipping sleep`, "wearables");
+    } else {
+      throw e;
+    }
+  }
+
+  // Daily readiness — Oura's analogue to WHOOP recovery_score (0–100).
+  try {
+    const readiness = await authedJson(
+      `https://api.ouraring.com/v2/usercollection/daily_readiness?start_date=${startDate}&end_date=${endDate}`,
+      token,
+    ) as { data?: Array<{ day?: string; score?: number }> };
+    for (const r of readiness.data ?? []) {
+      if (!r.day) continue;
+      out.push({
+        recordedDate: r.day,
+        recoveryScore: r.score ?? null,
+        raw: { readiness: r } as Record<string, unknown>,
+      });
+    }
+  } catch (e) {
+    const status = (e as Error & { status?: number }).status;
+    if (status === 403) {
+      log(`wearables: oura readiness scope missing — skipping readiness`, "wearables");
+    } else {
+      throw e;
+    }
+  }
+
+  return out;
+}
+
+type WindowFetcher = (token: string, since: Date) => Promise<Array<Partial<InsertBiometric>>>;
+function pickFetcher(provider: OAuthProvider): WindowFetcher {
+  switch (provider) {
+    case "whoop": return fetchWhoopWindow;
+    case "oura": return fetchOuraWindow;
+    case "garmin": return fetchGarminWindow;
+  }
 }
 
 /**

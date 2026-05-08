@@ -101,6 +101,8 @@ variable "secret_names" {
     "TWILIO_AUTH_TOKEN",
     "WHOOP_CLIENT_ID",
     "GARMIN_CLIENT_ID",
+    "OURA_CLIENT_ID",
+    "OURA_CLIENT_SECRET",
     "RAPIDAPI_KEY",
     "WGER_API_KEY",
   ]

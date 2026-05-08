@@ -2345,7 +2345,7 @@ export type AssessmentType = typeof ASSESSMENT_TYPES[number];
 export type BroadcastDelivery = typeof broadcastDeliveries.$inferSelect;
 
 // ── Wearables & biometrics ────────────────────────────────────────────────────
-export const WEARABLE_PROVIDERS = ["garmin", "whoop", "healthkit", "manual"] as const;
+export const WEARABLE_PROVIDERS = ["garmin", "whoop", "oura", "healthkit", "manual"] as const;
 export type WearableProvider = typeof WEARABLE_PROVIDERS[number];
 export const wearableConnections = pgTable("wearable_connections", {
   id: serial("id").primaryKey(),

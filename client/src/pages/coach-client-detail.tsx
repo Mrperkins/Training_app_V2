@@ -4582,7 +4582,7 @@ function ClientBiometricsCard({ clientId }: { clientId: string }) {
 
   // Per-provider sync status: latest sample timestamp per source so the coach
   // can spot a Garmin device that hasn't reported in days.
-  const providers = ["garmin", "whoop", "healthkit", "manual"] as const;
+  const providers = ["garmin", "whoop", "oura", "healthkit", "manual"] as const;
   const lastBySource = new Map<string, BiometricRow>();
   for (const r of rows) {
     if (!lastBySource.has(r.source)) lastBySource.set(r.source, r);
