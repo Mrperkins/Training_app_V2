@@ -206,6 +206,11 @@ interface TokenResponse {
   accessToken?: string;
   refreshToken?: string;
   expiresAt?: Date | null;
+  // Provider-side user identifier surfaced from the token response.
+  // Withings = `userid`, Strava = `athlete.id`, Fitbit = `user_id`. Stored
+  // on the connection so webhook callbacks can locate the local user
+  // (Strava `owner_id`, Fitbit `ownerId`, Withings `userid` body field).
+  externalUserId?: string | null;
 }
 
 function providerCreds(provider: OAuthProvider): { id: string; secret: string } | null {
@@ -263,15 +268,30 @@ async function postTokenRequest(
       accessToken: j.access_token,
       refreshToken: j.refresh_token,
       expiresAt: j.expires_in ? new Date(Date.now() + j.expires_in * 1000) : null,
+      externalUserId: j.userid != null ? String(j.userid) : null,
     };
   }
   // Strava returns absolute `expires_at` (unix seconds) instead of
-  // expires_in; honor either.
-  if (provider === "strava" && typeof raw.expires_at === "number") {
+  // expires_in; honor either. Code-exchange responses also embed an
+  // `athlete` object whose `id` is the value Strava sends in webhook
+  // `owner_id`.
+  if (provider === "strava") {
+    const expiresAt = typeof raw.expires_at === "number"
+      ? new Date(raw.expires_at * 1000)
+      : (raw.expires_in ? new Date(Date.now() + raw.expires_in * 1000) : null);
     return {
       accessToken: raw.access_token,
       refreshToken: raw.refresh_token,
-      expiresAt: new Date(raw.expires_at * 1000),
+      expiresAt,
+      externalUserId: raw.athlete?.id != null ? String(raw.athlete.id) : null,
+    };
+  }
+  if (provider === "fitbit") {
+    return {
+      accessToken: raw.access_token,
+      refreshToken: raw.refresh_token,
+      expiresAt: raw.expires_in ? new Date(Date.now() + raw.expires_in * 1000) : null,
+      externalUserId: raw.user_id != null ? String(raw.user_id) : null,
     };
   }
   return {

@@ -18967,6 +18967,64 @@ async function registerWearableAndBillingRoutes(
   const isMetric = (m: string): m is "steps" | "heart_rate" | "sleep" =>
     (WEARABLE_METRICS as readonly string[]).includes(m);
 
+  // ── Public webhook callbacks (Withings / Strava / Fitbit) ─────────────────
+  // Task #456 — these routes are unauthenticated by design: providers POST
+  // here from their own infrastructure with no end-user session. Per-
+  // provider verification handles the auth layer (Withings nonce in URL,
+  // Strava verify_token at subscribe time, Fitbit subscriber-id header).
+  // Webhook handlers respond within milliseconds and dispatch the actual
+  // sync work to the background so we never miss a provider's tight
+  // delivery timeout (Strava 2s, Fitbit 3s, Withings 10s).
+  const webhooks = await import("./wearables-webhooks");
+
+  // Withings — also accepts HEAD because the Notify API does a HEAD probe
+  // when the subscription is first registered to confirm reachability.
+  app.head("/api/wearables/webhooks/withings/:nonce", (_req, res) => res.sendStatus(200));
+  app.post("/api/wearables/webhooks/withings/:nonce", async (req, res) => {
+    try {
+      // Withings posts application/x-www-form-urlencoded; the global
+      // urlencoded parser in server/index.ts has already populated req.body.
+      const result = await webhooks.handleWithingsWebhook(String(req.params.nonce), req.body || {});
+      res.status(result.status).send(result.body || "ok");
+    } catch (e: any) {
+      log(`withings webhook error: ${e.message}`, "wearables");
+      res.status(200).send("ok"); // never let a 500 trigger Withings retry storms
+    }
+  });
+
+  // Strava — GET = subscribe verify handshake, POST = activity event.
+  app.get("/api/wearables/webhooks/strava", (req, res) => {
+    const result = webhooks.handleStravaVerify(req.query as Record<string, any>);
+    res.status(result.status).json(result.body);
+  });
+  app.post("/api/wearables/webhooks/strava", async (req, res) => {
+    try {
+      const result = await webhooks.handleStravaWebhook(req.body || {});
+      res.sendStatus(result.status);
+    } catch (e: any) {
+      log(`strava webhook error: ${e.message}`, "wearables");
+      res.sendStatus(200);
+    }
+  });
+
+  // Fitbit — GET = verification handshake, POST = subscription event.
+  app.get("/api/wearables/webhooks/fitbit", (req, res) => {
+    const result = webhooks.handleFitbitVerify(req.query as Record<string, any>);
+    res.sendStatus(result.status);
+  });
+  app.post("/api/wearables/webhooks/fitbit", async (req, res) => {
+    try {
+      const result = await webhooks.handleFitbitWebhook(
+        req.headers as Record<string, any>,
+        req.body || [],
+      );
+      res.sendStatus(result.status);
+    } catch (e: any) {
+      log(`fitbit webhook error: ${e.message}`, "wearables");
+      res.sendStatus(204);
+    }
+  });
+
   // ── Athlete: list providers + their connection state ──────────────────────
   // Returns sync visibility data (lastSuccessfulSyncAt, deviceLabel,
   // backfillStatus) so the connections page can surface failing-sync chips
@@ -19086,7 +19144,7 @@ async function registerWearableAndBillingRoutes(
 
     const code = String(req.query.code || "");
     const cfg = wearables.WEARABLE_PROVIDER_CONFIGS[provider];
-    let connectionUpdate: { accessToken?: string; refreshToken?: string; expiresAt?: Date | null } = {};
+    let connectionUpdate: { accessToken?: string; refreshToken?: string; expiresAt?: Date | null; externalUserId?: string | null } = {};
     if (code && cfg.configured) {
       try {
         connectionUpdate = await wearables.exchangeOAuthCode(provider, code, `${req.protocol}://${req.get("host")}/api/wearables/${provider}/callback`);
@@ -19103,7 +19161,7 @@ async function registerWearableAndBillingRoutes(
     // as already backfilling instead of kicking off a duplicate run.
     const wasFreshlyMarkedForBackfill =
       existingConn?.backfillStatus?.startsWith("running") || !existingConn;
-    await storage.upsertWearableConnection({
+    const savedConn = await storage.upsertWearableConnection({
       userId, provider, status: "connected", lastSyncAt: new Date(),
       ...connectionUpdate,
       ...(wasFreshlyMarkedForBackfill
@@ -19111,6 +19169,15 @@ async function registerWearableAndBillingRoutes(
         : {}),
     });
     if (wasFreshlyMarkedForBackfill) startBackfill(userId, provider);
+    // Task #456 — register webhook subscriptions for Withings/Strava/Fitbit
+    // so future provider events arrive in seconds instead of waiting for
+    // the 6-hourly poller. Best-effort and runs in the background; the
+    // helper logs and swallows failures so a webhook misconfiguration
+    // never blocks the user's connect redirect.
+    if (provider === "withings" || provider === "strava" || provider === "fitbit") {
+      const origin = `${req.protocol}://${req.get("host")}`;
+      void import("./wearables-webhooks").then(m => m.subscribeProviderWebhook(provider, savedConn, origin));
+    }
     res.redirect("/connections?connected=" + provider);
   });
 
@@ -19126,6 +19193,19 @@ async function registerWearableAndBillingRoutes(
       if (provider === "oura") {
         const conn = await storage.getWearableConnection(userId, provider);
         if (conn?.accessToken) await wearables.revokeOuraToken(conn.accessToken);
+      }
+      // Task #456 — deregister webhook subscriptions before deleting the
+      // local row so the provider stops calling us about a user we no
+      // longer track. Must run BEFORE the delete because the unsubscribe
+      // call needs the access token. Best-effort: swallow failures so a
+      // provider outage can't strand the user with a stale connection.
+      if (provider === "withings" || provider === "strava" || provider === "fitbit") {
+        const conn = await storage.getWearableConnection(userId, provider);
+        if (conn) {
+          const origin = `${req.protocol}://${req.get("host")}`;
+          const { unsubscribeProviderWebhook } = await import("./wearables-webhooks");
+          await unsubscribeProviderWebhook(provider, conn, origin);
+        }
       }
       await storage.deleteWearableConnection(userId, provider);
       res.json({ ok: true });

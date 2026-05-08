@@ -693,6 +693,11 @@ export interface IStorage {
   // Wearables & biometrics
   listWearableConnections(userId: string): Promise<WearableConnection[]>;
   getWearableConnection(userId: string, provider: string): Promise<WearableConnection | undefined>;
+  // Webhook routing — providers identify the user by their own external id
+  // (Withings `userid`, Strava `owner_id`, Fitbit `ownerId`). This lets the
+  // public webhook routes locate the local user without leaking a userId
+  // into the callback URL.
+  getWearableConnectionByExternal(provider: string, externalUserId: string): Promise<WearableConnection | undefined>;
   upsertWearableConnection(data: InsertWearableConnection): Promise<WearableConnection>;
   deleteWearableConnection(userId: string, provider: string): Promise<void>;
 
@@ -4082,6 +4087,13 @@ export class DatabaseStorage implements IStorage {
   async getWearableConnection(userId: string, provider: string): Promise<WearableConnection | undefined> {
     const [row] = await db.select().from(wearableConnections)
       .where(and(eq(wearableConnections.userId, userId), eq(wearableConnections.provider, provider)))
+      .limit(1);
+    return row;
+  }
+
+  async getWearableConnectionByExternal(provider: string, externalUserId: string): Promise<WearableConnection | undefined> {
+    const [row] = await db.select().from(wearableConnections)
+      .where(and(eq(wearableConnections.provider, provider), eq(wearableConnections.externalUserId, externalUserId)))
       .limit(1);
     return row;
   }
