@@ -18994,7 +18994,9 @@ async function registerWearableAndBillingRoutes(
     }
   });
 
-  // Helper: kicks off the 7-day backfill in the background. Errors are
+  // Helper: kicks off the per-provider backfill in the background
+  // (7 days for Garmin/Whoop/Oura; 90 days for Withings/Strava/Fitbit
+  // per task #457). Errors are
   // logged but never propagated — the connect call itself must return
   // promptly so the user isn't stuck on a spinner waiting for a slow
   // provider API.
@@ -19016,7 +19018,7 @@ async function registerWearableAndBillingRoutes(
 
       // First-time connect detection: if there's no prior connection row,
       // mark backfillStatus="running" so the dashboard banner appears
-      // immediately while the 7-day pull happens in the background.
+      // immediately while the historical pull happens in the background.
       const existing = await storage.getWearableConnection(userId, provider);
       const isFirstConnect = !existing;
       const backfillFields = isFirstConnect
@@ -19096,8 +19098,11 @@ async function registerWearableAndBillingRoutes(
     // stub with backfillStatus="running" already; we keep that flag so the
     // banner stays up until the backfill itself completes.
     const existingConn = await storage.getWearableConnection(userId, provider);
+    // Match any in-flight running encoding ("running" or "running:NN")
+    // so a callback re-entry mid-progress still treats the connection
+    // as already backfilling instead of kicking off a duplicate run.
     const wasFreshlyMarkedForBackfill =
-      existingConn?.backfillStatus === "running" || !existingConn;
+      existingConn?.backfillStatus?.startsWith("running") || !existingConn;
     await storage.upsertWearableConnection({
       userId, provider, status: "connected", lastSyncAt: new Date(),
       ...connectionUpdate,

@@ -191,7 +191,7 @@ export default function ConnectionsPage() {
       toast({
         title: result?.configured === false ? "Connected (demo mode)" : "Connected",
         description: result?.backfillStarted
-          ? "Pulling your last 7 days of biometrics in the background…"
+          ? "Pulling your biometric history in the background…"
           : (result?.message || "Wearable connection established."),
       });
       queryClient.invalidateQueries({ queryKey: ["/api/wearables/connections"] });
