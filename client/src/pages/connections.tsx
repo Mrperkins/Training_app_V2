@@ -6,7 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -17,11 +17,15 @@ import {
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
+import {
+  Accordion, AccordionContent, AccordionItem, AccordionTrigger,
+} from "@/components/ui/accordion";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import {
   Activity, Watch, Smartphone, RefreshCw, Plug, PlugZap,
-  AlertTriangle, Hourglass, Settings2, CircleDot,
+  AlertTriangle, Hourglass, Settings2, CircleDot, Apple,
+  CheckCircle2, Heart, Moon, Zap,
 } from "lucide-react";
 
 type ProviderId = "garmin" | "whoop" | "oura" | "healthkit" | "manual";
@@ -59,6 +63,72 @@ const METRIC_LABEL: Record<Metric, string> = {
   sleep: "Sleep duration",
 };
 
+// ── Apple Health onboarding (Task #455) ────────────────────────────────────
+// Compatible-devices FAQ — these are the most common consumer devices our
+// users ask "how do I connect my X?" about. None of them have a public API
+// we can integrate against directly; all of them write into Apple Health,
+// so the answer is always "install the device's own app + Apple Health =
+// done, VOLT picks it up via the bridge". Keep this list short and
+// scannable; if it grows past ~12, switch to a search box.
+const APPLE_HEALTH_FAQ: Array<{ device: string; note: string }> = [
+  { device: "Apple Watch", note: "Workouts, heart rate, ECG, and sleep stages flow in automatically." },
+  { device: "Renpho / Wyze / Eufy / Tanita scales", note: "Weigh in on the scale — the vendor app writes weight + body-fat % to Apple Health." },
+  { device: "Eight Sleep Pod / Hatch Restore", note: "Sleep duration and HRV from the mattress / clock app." },
+  { device: "FreeStyle Libre (CGM)", note: "Glucose readings via the LibreLink → Apple Health bridge." },
+  { device: "Tonal / Tempo", note: "Strength workouts logged by the unit's companion app." },
+  { device: "Hydrow / Concept2 ErgData", note: "Rowing sessions with distance, pace, and heart rate." },
+  { device: "Peloton (Bike / Tread)", note: "Workout summaries with duration and calories burned." },
+  { device: "Strava / Nike Run Club / MapMyRun", note: "Outdoor runs and rides logged through their iOS app." },
+  { device: "MyFitnessPal / Lose It! / Cronometer", note: "Daily nutrition totals (calories, macros) sync via Apple Health." },
+];
+
+// Three-step onboarding shown to iOS users. The bridge install is the only
+// out-of-app step; the rest happens inside iOS Settings → Health.
+const APPLE_HEALTH_STEPS: Array<{ title: string; body: string }> = [
+  {
+    title: "Install the VOLT Bridge from the App Store",
+    body: "Search “VOLT Bridge” on your iPhone and install it. The Bridge runs in the background and forwards new Apple Health samples to VOLT — you only need to install it once.",
+  },
+  {
+    title: "Grant Apple Health read access",
+    body: "When the Bridge opens, iOS will ask which categories to share. Enable at least Weight, Heart Rate, Resting Heart Rate, Sleep, and Workouts. You can always change this later under Settings → Health → Data Access.",
+  },
+  {
+    title: "Confirm a test sample arrives",
+    body: "Open the Health app and add a sample weight (or wear your watch for a few minutes). Within ~60 seconds it should appear here as “Receiving …”. Tap “Sync now” above if you don’t want to wait.",
+  },
+];
+
+function detectPlatform(): "ios" | "android" | "other" {
+  if (typeof navigator === "undefined") return "other";
+  const ua = navigator.userAgent || "";
+  // iPadOS 13+ reports as Mac; touch + Mac is the canonical fallback.
+  const isIOS = /iPad|iPhone|iPod/.test(ua)
+    || (ua.includes("Mac") && typeof document !== "undefined" && "ontouchend" in document);
+  if (isIOS) return "ios";
+  if (/Android/i.test(ua)) return "android";
+  return "other";
+}
+
+interface BiometricRow {
+  source: string;
+  hrvMs: number | null;
+  restingHrBpm: number | null;
+  sleepHours: number | null;
+  recoveryScore: number | null;
+}
+
+const HEALTHKIT_METRIC_DEFS: Array<{
+  key: keyof BiometricRow;
+  label: string;
+  Icon: typeof Heart;
+}> = [
+  { key: "restingHrBpm", label: "Heart rate", Icon: Heart },
+  { key: "sleepHours", label: "Sleep", Icon: Moon },
+  { key: "hrvMs", label: "HRV", Icon: Activity },
+  { key: "recoveryScore", label: "Recovery", Icon: Zap },
+];
+
 function formatRelative(iso: string | null): string {
   if (!iso) return "never";
   const ms = Date.now() - new Date(iso).getTime();
@@ -75,6 +145,8 @@ export default function ConnectionsPage() {
   const { toast } = useToast();
   const [pickerMetric, setPickerMetric] = useState<Metric | null>(null);
   const [pickerProvider, setPickerProvider] = useState<string>("");
+  const [healthKitOnboardingOpen, setHealthKitOnboardingOpen] = useState(false);
+  const platform = useMemo(detectPlatform, []);
 
   const { data, isLoading } = useQuery<{ providers: ProviderRow[] }>({
     queryKey: ["/api/wearables/connections"],
@@ -84,6 +156,12 @@ export default function ConnectionsPage() {
   });
   const { data: prefsData } = useQuery<{ preferences: MetricPreference[] }>({
     queryKey: ["/api/wearables/metric-preferences"],
+  });
+  // Used only to detect which Apple-Health metric categories are flowing
+  // in. We compute the set client-side from the existing biometrics
+  // history endpoint instead of adding a new API surface.
+  const { data: biometrics } = useQuery<BiometricRow[]>({
+    queryKey: ["/api/biometrics/me"],
   });
 
   const conflicts = conflictsData?.conflicts ?? [];
@@ -236,11 +314,148 @@ export default function ConnectionsPage() {
         </Button>
       </div>
 
+      {(() => {
+        // ── Apple Health hero tile (Task #455) ────────────────────────
+        // Pulled out of the generic provider loop and rendered first so
+        // it isn't buried under WHOOP/Garmin/Oura. The catch-all copy
+        // makes clear that this one tile covers the long tail of
+        // consumer scales, sleep mats, CGMs, and gym equipment that
+        // route through HealthKit.
+        const healthkit = data?.providers.find(p => p.id === "healthkit");
+        if (!healthkit) return null;
+        // Detect which biometric columns currently have any non-null
+        // healthkit-sourced sample in the trailing 30-day window.
+        const flowingMetrics = HEALTHKIT_METRIC_DEFS.filter(({ key }) =>
+          (biometrics ?? []).some(b => b.source === "healthkit" && b[key] != null),
+        );
+        const isAndroid = platform === "android";
+        return (
+          <Card
+            className="border-emerald-500/30 bg-emerald-500/5"
+            data-testid="card-apple-health-hero"
+          >
+            <CardContent className="p-4 space-y-3">
+              <div className="flex items-start gap-4">
+                <div className="h-10 w-10 rounded-lg bg-background flex items-center justify-center shrink-0">
+                  <Apple className="h-5 w-5" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="font-bold" data-testid="text-provider-healthkit">
+                      Apple Health
+                    </h3>
+                    <Badge variant="secondary" className="text-[10px] h-5">
+                      Catch-all for iOS
+                    </Badge>
+                    {healthkit.connected && (
+                      <Badge variant="default" className="text-[10px] h-5" data-testid="badge-healthkit-status">
+                        <PlugZap className="h-3 w-3 mr-1" /> Connected
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Connect any device that writes to Apple Health — scales,
+                    sleep mats, CGMs, connected gym equipment — and VOLT
+                    picks it up automatically. No separate connection
+                    needed.
+                  </p>
+                  <p className="text-[11px] text-muted-foreground mt-1.5" data-testid="text-healthkit-sync-meta">
+                    {healthkit.connected
+                      ? `Last good sync ${formatRelative(healthkit.lastSuccessfulSyncAt)}`
+                      : "Not yet connected"}
+                  </p>
+                </div>
+              </div>
+
+              {/* Metric-type indicators — only render when something is
+                  actually flowing so we don't show a row of empty chips
+                  before the first sample lands. */}
+              {flowingMetrics.length > 0 && (
+                <div className="flex flex-wrap gap-1.5" data-testid="list-healthkit-metrics">
+                  <span className="text-[11px] text-muted-foreground self-center">Receiving:</span>
+                  {flowingMetrics.map(({ key, label, Icon }) => (
+                    <Badge
+                      key={key}
+                      variant="outline"
+                      className="text-[10px] h-5 border-emerald-500/40 text-emerald-300"
+                      data-testid={`badge-healthkit-metric-${key}`}
+                    >
+                      <Icon className="h-3 w-3 mr-1" /> {label}
+                    </Badge>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex items-center gap-2 pt-1">
+                {isAndroid ? (
+                  <Badge
+                    variant="outline"
+                    className="text-[11px]"
+                    data-testid="badge-android-coming-soon"
+                  >
+                    Coming soon: Health Connect for Android
+                  </Badge>
+                ) : (
+                  <>
+                    <Button
+                      size="sm"
+                      onClick={() => setHealthKitOnboardingOpen(true)}
+                      data-testid="button-healthkit-setup"
+                    >
+                      {healthkit.connected ? "Setup guide" : "Set up Apple Health"}
+                    </Button>
+                    {healthkit.connected && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => disconnect.mutate("healthkit")}
+                        disabled={disconnect.isPending}
+                        data-testid="button-disconnect-healthkit"
+                      >
+                        Disconnect
+                      </Button>
+                    )}
+                  </>
+                )}
+              </div>
+
+              {/* Compatible-devices FAQ. Collapsed by default — most
+                  users only open it when their specific device isn't
+                  showing up. */}
+              <Accordion type="single" collapsible data-testid="accordion-healthkit-faq">
+                <AccordionItem value="devices" className="border-b-0">
+                  <AccordionTrigger className="text-xs py-2 hover:no-underline">
+                    Which devices work with Apple Health?
+                  </AccordionTrigger>
+                  <AccordionContent>
+                    <ul className="space-y-2 text-xs">
+                      {APPLE_HEALTH_FAQ.map(item => (
+                        <li
+                          key={item.device}
+                          className="flex gap-2"
+                          data-testid={`text-faq-${item.device.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5 mt-0.5 text-emerald-400 shrink-0" />
+                          <div>
+                            <span className="font-semibold">{item.device}</span>{" "}
+                            <span className="text-muted-foreground">— {item.note}</span>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </AccordionContent>
+                </AccordionItem>
+              </Accordion>
+            </CardContent>
+          </Card>
+        );
+      })()}
+
       {isLoading ? (
         <Card><CardContent className="p-6 text-sm text-muted-foreground">Loading providers…</CardContent></Card>
       ) : (
         <div className="space-y-3">
-          {data?.providers.map(p => {
+          {data?.providers.filter(p => p.id !== "healthkit").map(p => {
             const Icon = ICON[p.id];
             const failing = p.connected && !!p.lastError;
             return (
@@ -355,6 +570,70 @@ export default function ConnectionsPage() {
           </CardContent>
         </Card>
       )}
+
+      <Dialog
+        open={healthKitOnboardingOpen}
+        onOpenChange={setHealthKitOnboardingOpen}
+      >
+        <DialogContent data-testid="dialog-healthkit-onboarding">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Apple className="h-5 w-5" /> Set up Apple Health
+            </DialogTitle>
+            <DialogDescription>
+              Three steps. Once finished, every device that writes to
+              Apple Health will flow into VOLT automatically.
+            </DialogDescription>
+          </DialogHeader>
+          <ol className="space-y-3 py-2">
+            {APPLE_HEALTH_STEPS.map((step, idx) => {
+              const healthkit = data?.providers.find(p => p.id === "healthkit");
+              const done = idx === 2
+                ? !!healthkit?.lastSuccessfulSyncAt
+                : !!healthkit?.connected;
+              return (
+                <li
+                  key={step.title}
+                  className="flex gap-3"
+                  data-testid={`step-healthkit-${idx + 1}`}
+                >
+                  <div className="shrink-0 mt-0.5">
+                    {done ? (
+                      <CheckCircle2 className="h-5 w-5 text-emerald-400" />
+                    ) : (
+                      <div className="h-5 w-5 rounded-full border border-muted-foreground/40 flex items-center justify-center text-[11px] font-bold text-muted-foreground">
+                        {idx + 1}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex-1">
+                    <p className="text-sm font-semibold">{step.title}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">{step.body}</p>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+          <DialogFooter className="flex-col sm:flex-row gap-2">
+            <Button
+              variant="ghost"
+              onClick={() => setHealthKitOnboardingOpen(false)}
+              data-testid="button-healthkit-close"
+            >
+              Close
+            </Button>
+            {!data?.providers.find(p => p.id === "healthkit")?.connected && (
+              <Button
+                onClick={() => connect.mutate("healthkit")}
+                disabled={connect.isPending}
+                data-testid="button-healthkit-mark-connected"
+              >
+                I've installed the Bridge
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={pickerMetric !== null} onOpenChange={(open) => { if (!open) setPickerMetric(null); }}>
         <DialogContent data-testid="dialog-source-picker">
