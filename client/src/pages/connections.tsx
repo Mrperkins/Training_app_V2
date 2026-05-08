@@ -63,13 +63,6 @@ const METRIC_LABEL: Record<Metric, string> = {
   sleep: "Sleep duration",
 };
 
-// ── Apple Health onboarding (Task #455) ────────────────────────────────────
-// Compatible-devices FAQ — these are the most common consumer devices our
-// users ask "how do I connect my X?" about. None of them have a public API
-// we can integrate against directly; all of them write into Apple Health,
-// so the answer is always "install the device's own app + Apple Health =
-// done, VOLT picks it up via the bridge". Keep this list short and
-// scannable; if it grows past ~12, switch to a search box.
 const APPLE_HEALTH_FAQ: Array<{ device: string; note: string }> = [
   { device: "Apple Watch", note: "Workouts, heart rate, ECG, and sleep stages flow in automatically." },
   { device: "Renpho / Wyze / Eufy / Tanita scales", note: "Weigh in on the scale — the vendor app writes weight + body-fat % to Apple Health." },
@@ -82,8 +75,6 @@ const APPLE_HEALTH_FAQ: Array<{ device: string; note: string }> = [
   { device: "MyFitnessPal / Lose It! / Cronometer", note: "Daily nutrition totals (calories, macros) sync via Apple Health." },
 ];
 
-// Three-step onboarding shown to iOS users. The bridge install is the only
-// out-of-app step; the rest happens inside iOS Settings → Health.
 const APPLE_HEALTH_STEPS: Array<{ title: string; body: string }> = [
   {
     title: "Install the VOLT Bridge from the App Store",
@@ -157,9 +148,6 @@ export default function ConnectionsPage() {
   const { data: prefsData } = useQuery<{ preferences: MetricPreference[] }>({
     queryKey: ["/api/wearables/metric-preferences"],
   });
-  // Used only to detect which Apple-Health metric categories are flowing
-  // in. We compute the set client-side from the existing biometrics
-  // history endpoint instead of adding a new API surface.
   const { data: biometrics } = useQuery<BiometricRow[]>({
     queryKey: ["/api/biometrics/me"],
   });
@@ -315,16 +303,8 @@ export default function ConnectionsPage() {
       </div>
 
       {(() => {
-        // ── Apple Health hero tile (Task #455) ────────────────────────
-        // Pulled out of the generic provider loop and rendered first so
-        // it isn't buried under WHOOP/Garmin/Oura. The catch-all copy
-        // makes clear that this one tile covers the long tail of
-        // consumer scales, sleep mats, CGMs, and gym equipment that
-        // route through HealthKit.
         const healthkit = data?.providers.find(p => p.id === "healthkit");
         if (!healthkit) return null;
-        // Detect which biometric columns currently have any non-null
-        // healthkit-sourced sample in the trailing 30-day window.
         const flowingMetrics = HEALTHKIT_METRIC_DEFS.filter(({ key }) =>
           (biometrics ?? []).some(b => b.source === "healthkit" && b[key] != null),
         );
@@ -367,12 +347,14 @@ export default function ConnectionsPage() {
                 </div>
               </div>
 
-              {/* Metric-type indicators — only render when something is
-                  actually flowing so we don't show a row of empty chips
-                  before the first sample lands. */}
               {flowingMetrics.length > 0 && (
                 <div className="flex flex-wrap gap-1.5" data-testid="list-healthkit-metrics">
-                  <span className="text-[11px] text-muted-foreground self-center">Receiving:</span>
+                  <span
+                    className="text-[11px] text-muted-foreground self-center"
+                    data-testid="text-healthkit-metric-count"
+                  >
+                    Receiving {flowingMetrics.length} metric{flowingMetrics.length === 1 ? "" : "s"}:
+                  </span>
                   {flowingMetrics.map(({ key, label, Icon }) => (
                     <Badge
                       key={key}
@@ -419,9 +401,6 @@ export default function ConnectionsPage() {
                 )}
               </div>
 
-              {/* Compatible-devices FAQ. Collapsed by default — most
-                  users only open it when their specific device isn't
-                  showing up. */}
               <Accordion type="single" collapsible data-testid="accordion-healthkit-faq">
                 <AccordionItem value="devices" className="border-b-0">
                   <AccordionTrigger className="text-xs py-2 hover:no-underline">
