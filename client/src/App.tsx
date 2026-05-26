@@ -4,7 +4,7 @@ import { ABOVE_CHAT_PILL_BOTTOM_CSS } from "@/lib/workout-chat-geometry";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { ThemeProvider } from "@/lib/theme";
+import { ThemeProvider, SkinProvider } from "@/lib/theme";
 import { useAuth } from "@/hooks/use-auth";
 import { ErrorBoundary } from "@/components/error-boundary";
 import NotFound from "@/pages/not-found";
@@ -876,11 +876,13 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        <TooltipProvider>
-          <AppLayout />
-          <Toaster />
-          {import.meta.env.DEV && <DevRoleSwitcher />}
-        </TooltipProvider>
+        <SkinProvider>
+          <TooltipProvider>
+            <AppLayout />
+            <Toaster />
+            {import.meta.env.DEV && <DevRoleSwitcher />}
+          </TooltipProvider>
+        </SkinProvider>
       </ThemeProvider>
     </QueryClientProvider>
   );
