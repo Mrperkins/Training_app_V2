@@ -18,6 +18,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { PathwayKey } from "@shared/pathways";
+import { SKINS, type SkinId } from "@/lib/skins";
+import { applySkin } from "@/lib/theme";
 
 // ── Types ─────────────────────────────────────────────────────────────
 export interface VoltOnboardingProfile {
@@ -733,6 +735,8 @@ interface FormState {
   // overriding the static longevity-optimal defaults.
   healthspanTargetVo2max: number;
   healthspanTargetApoB: number;
+  // Skin / appearance preference chosen during onboarding.
+  skinPreference: SkinId;
 }
 
 const DEFAULTS: FormState = {
@@ -774,6 +778,7 @@ const DEFAULTS: FormState = {
   motivation: "",
   coachStyle: "",
   recoveryTools: [],
+  skinPreference: "volt" as SkinId,
 };
 
 function fromExisting(p: VoltOnboardingProfile | null): FormState {
@@ -884,11 +889,11 @@ export default function VoltOnboarding({ existingProfile }: Props) {
 
   const coreSteps = useMemo(() => {
     const base = [
-      "name", "sex", "body", "goal", "experience", "schedule", "equipment", "injuries", "diet",
+      "name", "sex", "body", "goal", "experience", "schedule", "equipment", "injuries", "diet", "skin",
     ] as const;
     if (!pathwayExtraNeeded) return base as readonly string[];
     // Insert the pathway-detail step right after the goal step.
-    return ["name", "sex", "body", "goal", "pathway-detail", "experience", "schedule", "equipment", "injuries", "diet"] as const;
+    return ["name", "sex", "body", "goal", "pathway-detail", "experience", "schedule", "equipment", "injuries", "diet", "skin"] as const;
   }, [pathwayExtraNeeded]);
 
   const totalCore = coreSteps.length;
@@ -913,6 +918,7 @@ export default function VoltOnboarding({ existingProfile }: Props) {
       case "equipment": return form.equipment.length > 0;
       case "injuries": return true; // skippable
       case "diet": return true;     // skippable
+      case "skin": return true;     // always valid — volt is the default
       default: return true;
     }
   };
@@ -1034,12 +1040,17 @@ export default function VoltOnboarding({ existingProfile }: Props) {
       }
 
       const res = await apiRequest("POST", "/api/profile", payload);
-      return res.json();
+      const result = await res.json();
+      // Persist skin choice to preferences so SkinProvider picks it up on next load.
+      await apiRequest("PATCH", "/api/me/preferences", { skinPreference: form.skinPreference });
+      return result;
     },
     onSuccess: () => {
       try { localStorage.removeItem("volt-onboarding-draft"); } catch { /* ignore */ }
       queryClient.invalidateQueries({ queryKey: ["/api/profile"] });
-      toast({ title: "Profile ready", description: "Welcome to VOLT." });
+      queryClient.invalidateQueries({ queryKey: ["/api/me/preferences"] });
+      const skinLabel = SKINS.find(s => s.id === form.skinPreference)?.label ?? "VOLT";
+      toast({ title: "Profile ready", description: `Welcome. Your look: ${skinLabel}.` });
       // Defer navigation slightly so the user sees the final checklist tick
       // turn green before the dashboard mounts.
       setTimeout(() => setLocation("/"), 600);
@@ -1099,7 +1110,7 @@ export default function VoltOnboarding({ existingProfile }: Props) {
   };
 
   const handleCoreSkip = () => {
-    if (currentCoreKey === "injuries" || currentCoreKey === "diet") {
+    if (currentCoreKey === "injuries" || currentCoreKey === "diet" || currentCoreKey === "skin") {
       if (coreStep + 1 < totalCore) setCoreStep(coreStep + 1);
       else { partialSave.mutate(); setPhase("bridge"); }
     }
@@ -1255,7 +1266,7 @@ export default function VoltOnboarding({ existingProfile }: Props) {
         display: "flex", flexDirection: "column", gap: 10,
         borderTop: `1px solid ${D.border}`,
       }}>
-        {isCore && (currentCoreKey === "injuries" || currentCoreKey === "diet") && (
+        {isCore && (currentCoreKey === "injuries" || currentCoreKey === "diet" || currentCoreKey === "skin") && (
           <button
             type="button"
             onClick={handleCoreSkip}
@@ -1520,6 +1531,80 @@ function renderCore({
                 testId={`chip-onboarding-diet-${slug(d)}`}
               />
             ))}
+          </div>
+        </>
+      );
+    case "skin":
+      return (
+        <>
+          <StepHeader
+            eyebrow="Personalize"
+            title="Choose your look"
+            subtitle="Pick the visual style that fits you. You can switch anytime in your profile."
+          />
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+            {SKINS.map(skin => {
+              const active = form.skinPreference === skin.id;
+              return (
+                <button
+                  key={skin.id}
+                  data-testid={`card-onboarding-skin-${skin.id}`}
+                  onClick={() => {
+                    update({ skinPreference: skin.id });
+                    applySkin(skin.id);
+                  }}
+                  style={{
+                    background: skin.preview.surface,
+                    border: `2px solid ${active ? accent : "rgba(255,255,255,0.08)"}`,
+                    borderRadius: 14,
+                    padding: 16,
+                    cursor: "pointer",
+                    textAlign: "left",
+                    transition: "border-color 0.15s",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 10,
+                  }}
+                >
+                  {/* color swatch */}
+                  <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                    <div style={{
+                      width: 28, height: 28, borderRadius: "50%",
+                      background: skin.preview.bg,
+                      border: "2px solid rgba(255,255,255,0.12)",
+                    }} />
+                    <div style={{
+                      width: 28, height: 28, borderRadius: "50%",
+                      background: skin.preview.accent,
+                    }} />
+                  </div>
+                  <div>
+                    <div style={{
+                      color: active ? accent : D.white,
+                      fontSize: 14, fontWeight: 700,
+                      fontFamily: D.sans, letterSpacing: 0.2,
+                    }}>{skin.label}</div>
+                    <div style={{ color: D.soft, fontSize: 11, marginTop: 3, fontFamily: D.sans, lineHeight: 1.4 }}>
+                      {skin.description}
+                    </div>
+                  </div>
+                  {active && (
+                    <div style={{
+                      alignSelf: "flex-start",
+                      background: accent,
+                      color: "#000",
+                      fontSize: 9,
+                      fontWeight: 700,
+                      letterSpacing: 1.2,
+                      textTransform: "uppercase",
+                      padding: "3px 8px",
+                      borderRadius: 20,
+                      fontFamily: D.sans,
+                    }}>Active</div>
+                  )}
+                </button>
+              );
+            })}
           </div>
         </>
       );

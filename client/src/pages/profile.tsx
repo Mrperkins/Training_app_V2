@@ -22,6 +22,8 @@ import { useLocation } from "wouter";
 import { PATHWAYS, PATHWAY_KEYS, type PathwayKey } from "@shared/pathways";
 import { useSubscription, getTierLabel, getTierColor } from "@/hooks/use-subscription";
 import { C, Ic, Label as VLabel, Num, ThinBar, Dots, tint } from "@/lib/volt";
+import { SKINS } from "@/lib/skins";
+import { useSkin } from "@/lib/theme";
 import GoalSliders, { type GoalSlidersValue } from "@/components/onboarding/GoalSliders";
 import VoltOnboarding from "@/components/onboarding/volt-onboarding";
 import { computeProjection, GOAL_SUB_TYPE_META, AGGRESSIVENESS_LABELS, type GoalSubType } from "@/lib/goal-projection";
@@ -3091,6 +3093,9 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
 
         return (
           <>
+            {/* ── Appearance / skin switcher ─────────────────────────── */}
+            <AppearanceSection />
+
             {/* Task #413 — Equipment environments. Saved kits the athlete
                 can pick from in the in-session swap dialog (Home gym,
                 Hotel, etc). */}
@@ -3113,6 +3118,87 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
         );
       })()}
       </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Appearance / skin switcher ────────────────────────────────────────
+function AppearanceSection() {
+  const { skin, setSkin } = useSkin();
+  const { toast } = useToast();
+
+  const handleSelect = (id: typeof SKINS[number]["id"]) => {
+    setSkin(id);
+    const label = SKINS.find(s => s.id === id)?.label ?? id;
+    toast({ title: `Switched to ${label}` });
+  };
+
+  return (
+    <div data-testid="section-appearance">
+      <VLabel style={{ marginBottom: 10 }}>
+        <span data-testid="text-appearance-label">Appearance</span>
+      </VLabel>
+      <div style={{
+        display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10,
+      }}>
+        {SKINS.map(s => {
+          const active = skin === s.id;
+          return (
+            <button
+              key={s.id}
+              data-testid={`card-skin-${s.id}`}
+              onClick={() => handleSelect(s.id)}
+              style={{
+                background: s.preview.surface,
+                border: `2px solid ${active ? C.volt : C.seam}`,
+                borderRadius: 14,
+                padding: 14,
+                cursor: "pointer",
+                textAlign: "left",
+                transition: "border-color 0.15s",
+                display: "flex",
+                flexDirection: "column",
+                gap: 10,
+              }}
+            >
+              {/* color swatch pair */}
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <div style={{
+                  width: 24, height: 24, borderRadius: "50%",
+                  background: s.preview.bg,
+                  border: "2px solid rgba(128,128,128,0.2)",
+                }} />
+                <div style={{
+                  width: 24, height: 24, borderRadius: "50%",
+                  background: s.preview.accent,
+                }} />
+              </div>
+              <div>
+                <div style={{
+                  color: active ? C.volt : C.t1,
+                  fontSize: 13, fontWeight: 700, lineHeight: 1.2,
+                }}>{s.label}</div>
+                <div style={{ color: C.t3, fontSize: 11, marginTop: 3, lineHeight: 1.4 }}>
+                  {s.description}
+                </div>
+              </div>
+              {active && (
+                <div style={{
+                  alignSelf: "flex-start",
+                  background: C.volt,
+                  color: C.ink,
+                  fontSize: 9,
+                  fontWeight: 700,
+                  letterSpacing: 1.2,
+                  textTransform: "uppercase",
+                  padding: "2px 8px",
+                  borderRadius: 20,
+                }}>Active</div>
+              )}
+            </button>
+          );
+        })}
       </div>
     </div>
   );
