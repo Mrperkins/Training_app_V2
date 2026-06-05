@@ -1,4 +1,4 @@
-import { Switch, Route, useLocation, Link, Redirect } from "wouter";
+import { Switch, Route, useLocation, useParams, Link, Redirect } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { ABOVE_CHAT_PILL_BOTTOM_CSS } from "@/lib/workout-chat-geometry";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
@@ -105,7 +105,8 @@ function HomeRouter() {
   return <Dashboard />;
 }
 
-function FriendsInviteAccept({ params }: { params: { token: string } }) {
+function FriendsInviteAccept() {
+  const params = useParams<{ token: string }>();
   const [, setLocation] = useLocation();
   const [status, setStatus] = useState<"pending" | "ok" | "error">("pending");
   const [message, setMessage] = useState<string>("");
