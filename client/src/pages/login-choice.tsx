@@ -319,29 +319,6 @@ function AuthForm({
         Continue with Google
       </a>
 
-      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <div style={{ flex: 1, height: 1, background: C.seam }} />
-        <span style={{ fontSize: 11, color: C.t4, textTransform: "uppercase", letterSpacing: "0.08em" }}>or</span>
-        <div style={{ flex: 1, height: 1, background: C.seam }} />
-      </div>
-
-      <a
-        href="/api/login"
-        data-testid="link-replit-auth"
-        style={{
-          display: "flex", alignItems: "center", justifyContent: "center", gap: 10,
-          padding: "12px 0", borderRadius: 10,
-          border: `1px solid ${C.seam}`, background: C.ink2,
-          color: C.t2, fontSize: 13, fontWeight: 600, textDecoration: "none",
-          transition: "border-color 0.15s",
-        }}
-      >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="12" cy="12" r="10" />
-          <path d="M12 8v4l3 3" />
-        </svg>
-        Continue with Replit
-      </a>
     </form>
   );
 }
