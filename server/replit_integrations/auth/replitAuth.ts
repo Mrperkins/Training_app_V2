@@ -44,24 +44,32 @@ export const DEV_USER = {
 
 const getOidcConfig = memoize(
   async () => {
+    // REPL_ID is Replit-specific; it is not set in GCP Cloud Run production.
+    // This path should only be called when running inside a Replit workspace.
+    if (!process.env.REPL_ID) {
+      throw new Error("REPL_ID is required for Replit OIDC authentication");
+    }
     return await client.discovery(
       new URL(process.env.ISSUER_URL ?? "https://replit.com/oidc"),
-      process.env.REPL_ID!
+      process.env.REPL_ID
     );
   },
   { maxAge: 3600 * 1000 }
 );
 export function getSession() {
+  if (!process.env.SESSION_SECRET) {
+    throw new Error("SESSION_SECRET environment variable is required");
+  }
   const sessionTtl = 7 * 24 * 60 * 60 * 1000;
   const pgStore = connectPg(session);
   const sessionStore = new pgStore({
     conString: process.env.DATABASE_URL,
-    createTableIfMissing: false,
+    createTableIfMissing: true,
     ttl: sessionTtl,
     tableName: "sessions",
   });
   return session({
-    secret: process.env.SESSION_SECRET!,
+    secret: process.env.SESSION_SECRET,
     store: sessionStore,
     resave: false,
     saveUninitialized: false,
@@ -163,6 +171,13 @@ export async function setupAuth(app: Express) {
     return;
   }
 
+  // Replit OIDC is only registered when REPL_ID is present (Replit workspace).
+  // GCP Cloud Run uses Google OAuth + local auth instead.
+  if (!process.env.REPL_ID) {
+    console.log("[auth] REPL_ID not set — Replit OIDC strategy skipped (using Google OAuth + local auth)");
+    return;
+  }
+
   const config = await getOidcConfig();
 
   const verify: VerifyFunction = async (
@@ -228,7 +243,7 @@ export async function setupAuth(app: Express) {
     req.logout(() => {
       res.redirect(
         client.buildEndSessionUrl(config, {
-          client_id: process.env.REPL_ID!,
+          client_id: process.env.REPL_ID ?? "",
           post_logout_redirect_uri: `${req.protocol}://${req.hostname}`,
         }).href
       );

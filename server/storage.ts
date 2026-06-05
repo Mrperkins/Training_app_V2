@@ -200,6 +200,7 @@ export interface IStorage {
 
   getWorkoutLogs(userProgramId: number): Promise<WorkoutLog[]>;
   getAllWorkoutLogs(userId: string): Promise<WorkoutLog[]>;
+  getWorkoutLogsSince(userId: string, sinceDate: Date): Promise<WorkoutLog[]>;
   getWorkoutLog(id: number): Promise<WorkoutLog | undefined>;
   createWorkoutLog(log: InsertWorkoutLog): Promise<WorkoutLog>;
   updateWorkoutLog(id: number, data: Partial<WorkoutLog>): Promise<WorkoutLog>;
@@ -499,6 +500,11 @@ export interface IStorage {
   getLabReport(id: number): Promise<LabReport | undefined>;
   getLabReports(userId: string): Promise<LabReport[]>;
   deleteLabReport(id: number): Promise<void>;
+
+  // Task #402 — Pain reports (interface surface for cross-engine use).
+  getPainReports(userId: string, limit?: number): Promise<PainReport[]>;
+  getRecentPainReports(userId: string, sinceDate: Date): Promise<PainReport[]>;
+  getActivePainReports(userId: string): Promise<PainReport[]>;
 
   // Task #277 — Rehab pathway 24-hour pain rule + ACL Return-to-Sport gate
   upsertRehabPainCheckin(data: InsertRehabPainCheckin): Promise<RehabPainCheckin>;
@@ -1162,6 +1168,16 @@ export class DatabaseStorage implements IStorage {
     const conditions = [eq(workoutLogs.userId, userId)];
     if (userProgramIds.length > 0) conditions.push(inArray(workoutLogs.userProgramId, userProgramIds));
     return db.select().from(workoutLogs).where(or(...conditions)).orderBy(desc(workoutLogs.completedAt));
+  }
+
+  async getWorkoutLogsSince(userId: string, sinceDate: Date): Promise<WorkoutLog[]> {
+    const userProgramsList = await db.select().from(userPrograms).where(eq(userPrograms.userId, userId));
+    const userProgramIds = userProgramsList.map(up => up.id);
+    const ownershipConditions = [eq(workoutLogs.userId, userId)];
+    if (userProgramIds.length > 0) ownershipConditions.push(inArray(workoutLogs.userProgramId, userProgramIds));
+    return db.select().from(workoutLogs)
+      .where(and(or(...ownershipConditions), gte(workoutLogs.completedAt, sinceDate)))
+      .orderBy(desc(workoutLogs.completedAt));
   }
 
   async getWorkoutLog(id: number): Promise<WorkoutLog | undefined> {

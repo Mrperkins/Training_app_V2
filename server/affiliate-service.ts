@@ -152,7 +152,9 @@ const TAX_ENC_ALGO = "aes-256-gcm";
 function getTaxKey(): Buffer | null {
   const raw = process.env.AFFILIATE_TAX_ENCRYPTION_KEY;
   if (raw && raw.length > 0) return crypto.createHash("sha256").update(raw).digest();
-  if (process.env.NODE_ENV === "production") return null;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("AFFILIATE_TAX_ENCRYPTION_KEY is required in production");
+  }
   // Dev/preview fallback. Stable so encrypted rows are decryptable across
   // restarts. Never used when the env var is set.
   return crypto.createHash("sha256").update("volt-dev-affiliate-tax-key").digest();
