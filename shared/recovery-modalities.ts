@@ -280,7 +280,7 @@ export interface PlanInput {
   passiveOnly: boolean;
   /** "luteal" prefers low-impact stretching; "menstrual" / passive-only
    * skips contrast therapy entirely. */
-  cyclePhase?: "menstrual" | "follicular" | "ovulation" | "luteal" | null;
+  cyclePhase?: "menstrual" | "follicular" | "ovulatory" | "ovulation" | "luteal" | null;
 }
 
 /** Strict tool filter — only keeps modalities whose `tool` is null
@@ -480,7 +480,7 @@ export interface CoachAthleteContext {
    * Defaults to "Hypertrophy" to match the spec when unknown. */
   trainingGoal?: string | null;
   /** Resolved cycle phase, or null when the athlete hasn't opted in. */
-  cyclePhase?: "menstrual" | "follicular" | "ovulation" | "luteal" | null;
+  cyclePhase?: "menstrual" | "follicular" | "ovulatory" | "ovulation" | "luteal" | null;
 }
 export function buildCoachSystemPrompt(ctx: CoachAthleteContext): string {
   const toolNames = ctx.toolIds

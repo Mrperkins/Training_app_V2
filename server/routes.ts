@@ -2719,7 +2719,7 @@ export async function registerRoutes(
     // sweep, which leaves a visible gap in coach UI and breaks any gate
     // that consults the active key on first load.
     const { scheduleEvaluation } = await import("./state-machine/scheduler");
-    scheduleEvaluation(userId).catch(err => console.error("[scheduleEval]", err));
+    scheduleEvaluation(userId);
     res.json(created);
   });
 
@@ -2852,7 +2852,7 @@ export async function registerRoutes(
     // route into transitions without waiting for the daily sweep.
     try {
       const { scheduleEvaluation } = await import("./state-machine/scheduler");
-      scheduleEvaluation(ownerId).catch(err => console.error("[state-machine] schedule on workout-log failed:", err));
+      scheduleEvaluation(ownerId);
     } catch (err) { console.error("[state-machine] import on workout-log failed:", err); }
     import("./coaching-memory-service").then(({ refreshCoachingMemory }) =>
       refreshCoachingMemory(ownerId)
@@ -2918,7 +2918,7 @@ export async function registerRoutes(
     // Task #396 — Generate AI inbox insights when a session transitions to
     // finished. Fire-and-forget so the response is never blocked.
     if (parsed.data.isFinished && updated?.userId) {
-      fireInboxGenerate(updated.userId, "workout").catch(err => console.error("[inboxGen workout]", err));
+      fireInboxGenerate(updated.userId, "workout");
       emitWorkoutCompletedFeedEvent(updated.userId, id).catch(() => {});
     }
     res.json(updated);
@@ -3816,7 +3816,7 @@ export async function registerRoutes(
       // unrelated event hook to fire. Fire-and-forget — the response
       // doesn't need to wait for evaluation to complete.
       const { scheduleEvaluation } = await import("./state-machine/scheduler");
-      scheduleEvaluation(clientUserId).catch(err => console.error("[scheduleEval]", err));
+      scheduleEvaluation(clientUserId);
       res.json({ ok: true });
     } catch (e: any) {
       res.status(500).json({ message: e?.message || "Failed to set override" });
@@ -5410,7 +5410,7 @@ export async function registerRoutes(
     // sees the new body-comp row immediately (not a sweep cycle later).
     try {
       const { scheduleEvaluation } = await import("./state-machine/scheduler");
-      scheduleEvaluation(userId).catch(err => console.error("[state-machine] schedule on body-comp failed:", err));
+      scheduleEvaluation(userId);
     } catch (err) { console.error("[state-machine] import on body-comp failed:", err); }
 
     // Task #381 supersedes Task #274's silent auto-recalibration on
@@ -5463,10 +5463,10 @@ export async function registerRoutes(
     // Task #299 — re-evaluate state machine on subjective check-in.
     try {
       const { scheduleEvaluation } = await import("./state-machine/scheduler");
-      scheduleEvaluation(userId).catch(err => console.error("[state-machine] schedule on daily-check-in failed:", err));
+      scheduleEvaluation(userId);
     } catch (err) { console.error("[state-machine] import on daily-check-in failed:", err); }
     // Task #396 — Inbox: re-evaluate recovery/risk after each subjective check-in.
-    fireInboxGenerate(userId, "checkIn").catch(err => console.error("[inboxGen checkIn]", err));
+    fireInboxGenerate(userId, "checkIn");
     import("./achievement-engine").then(({ checkAndGrantAchievements }) =>
       checkAndGrantAchievements(userId, storage)
     ).catch(err => console.error("[achievements] daily-check-in:", err));
@@ -8435,7 +8435,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
     const userId = getUserId(req);
     const created = await storage.createNutritionLog({ ...parsed.data, userId });
-    fireInboxGenerate(userId, "nutrition").catch(err => console.error("[inboxGen nutrition]", err));
+    fireInboxGenerate(userId, "nutrition");
     import("./achievement-engine").then(({ checkAndGrantAchievements }) =>
       checkAndGrantAchievements(userId, storage)
     ).catch(err => console.error("[achievements] nutrition-log:", err));
@@ -11448,7 +11448,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       // ≥6/10. Rehab keeps its existing traffic-light queueing below.
       try {
         const { scheduleEvaluation } = await import("./state-machine/scheduler");
-        scheduleEvaluation(userId).catch(err => console.error("[state-machine] schedule on pain-checkin failed:", err));
+        scheduleEvaluation(userId);
       } catch (err) { console.error("[state-machine] import on pain-checkin failed:", err); }
 
       // Non-rehab pathways stop here — they don't have a traffic-light
@@ -19279,8 +19279,8 @@ async function registerWearableAndBillingRoutes(
       // the nightly sweep.
       if (synced > 0) {
         const { scheduleEvaluation } = await import("./state-machine/scheduler");
-        scheduleEvaluation(userId).catch(err => console.error("[scheduleEval]", err));
-        fireInboxGenerate(userId, "wearableSync").catch(err => console.error("[inboxGen wearableSync]", err));
+        scheduleEvaluation(userId);
+        fireInboxGenerate(userId, "wearableSync");
       }
       res.json({ ok: true, synced });
     } catch (e: any) {
@@ -19304,7 +19304,7 @@ async function registerWearableAndBillingRoutes(
       // immediately so the athlete sees a coach alert / state change
       // within the same session.
       const { scheduleEvaluation } = await import("./state-machine/scheduler");
-      scheduleEvaluation(userId).catch(err => console.error("[scheduleEval]", err));
+      scheduleEvaluation(userId);
       res.json(row);
     } catch (e: any) {
       if (e?.errors) return res.status(400).json({ message: "Invalid input", errors: e.errors });
@@ -21850,7 +21850,7 @@ async function registerWearableAndBillingRoutes(
         expiresAt: z.string().datetime().optional(),
       });
       const data = schema.parse(req.body);
-      const token = randomBytes(16).toString("hex");
+      const token = crypto.randomBytes(16).toString("hex");
       const row = await storage.createProgressShareToken({
         userId,
         token,
@@ -21892,7 +21892,7 @@ async function registerWearableAndBillingRoutes(
       }
       if (vis.showWorkouts) {
         const logs = await storage.getAllWorkoutLogs(tokenRow.userId).catch(() => []);
-        result.recentWorkouts = logs.slice(0, 10).map(l => ({ date: l.completedAt, name: l.programName || "Workout" }));
+        result.recentWorkouts = logs.slice(0, 10).map(l => ({ date: l.completedAt, name: "Workout" }));
       }
       if (vis.showPRs) {
         const allSets = await storage.getAllSetLogs(tokenRow.userId).catch(() => []);
@@ -21959,7 +21959,7 @@ async function registerWearableAndBillingRoutes(
             coachUserId: coachId,
             clientUserId: m.clientUserId,
             programId: data.currentAssignment!.programId,
-            notes: `Group assignment from ${group.name}`,
+            note: `Group assignment from ${group.name}`,
           }).catch(() => {});
         }));
       }
@@ -22139,18 +22139,25 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
       if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
       const { getOrGenerateBriefing } = await import("./coach-briefing-service");
       const briefing = await getOrGenerateBriefing(coachId);
-      if (!briefing?.briefingText) return res.status(404).json({ message: "No briefing available" });
-      const email = profile?.email || (req.user as any)?.email;
+      if (!briefing?.body) return res.status(404).json({ message: "No briefing available" });
+      const coachUser = await authStorage.getUser(coachId);
+      const email = coachUser?.email;
       if (!email) return res.status(400).json({ message: "No email on file for this coach" });
-      const { Resend } = await import("resend");
-      const resend = new Resend(process.env.RESEND_API_KEY);
-      await resend.emails.send({
-        from: "VOLT Coach <noreply@getvolt.app>",
-        to: email,
-        subject: `Your VOLT Morning Briefing — ${new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}`,
-        html: `<pre style="font-family:monospace;white-space:pre-wrap;max-width:600px">${briefing.briefingText}</pre>`,
-      });
-      res.json({ sent: true, to: email });
+      // Resend integration: send via Resend if API key set, otherwise log
+      if (process.env.RESEND_API_KEY) {
+        // @ts-ignore — resend is an optional runtime dependency
+        const { Resend } = await import("resend");
+        const resend = new Resend(process.env.RESEND_API_KEY);
+        await resend.emails.send({
+          from: "VOLT Coach <noreply@getvolt.app>",
+          to: email,
+          subject: `Your VOLT Morning Briefing — ${new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}`,
+          html: `<pre style="font-family:monospace;white-space:pre-wrap;max-width:600px">${briefing.body}</pre>`,
+        });
+      } else {
+        console.log("[briefing-email] RESEND_API_KEY not set, skipping send to", email);
+      }
+      res.json({ sent: !!process.env.RESEND_API_KEY, to: email });
     } catch (e: any) { res.status(500).json({ message: e.message }); }
   });
 

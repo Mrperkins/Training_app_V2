@@ -349,7 +349,7 @@ export async function evaluateClient(coachUserId: string, clientUserId: string):
         decision.proposedSets = modSets;
         decision.reasoning = `[${cm.phaseName} phase — volume modulated] ${decision.reasoning}`;
       }
-      if (cm.loadBias === "hold" && decision.type === "increase") {
+      if (cm.loadBias === "hold" && decision.type === "load_increase") {
         decision.type = "maintain";
         decision.proposedWeight = aggs[0]?.topWeight ?? decision.proposedWeight;
         decision.reasoning = `[${cm.phaseName} phase — load held] ${decision.reasoning}`;

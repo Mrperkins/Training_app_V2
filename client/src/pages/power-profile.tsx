@@ -95,16 +95,16 @@ function fmtVel(v: number) {
 
 // Build chart series: one line per exerciseId, x-axis = date
 function buildChartData(samples: VelocitySample[]) {
-  const byDate: Record<string, Record<string, number>> = {};
+  const byDate: Record<string, Record<string, number | string>> = {};
   const exerciseIds = Array.from(new Set(samples.map((s) => s.exerciseId)));
 
   for (const s of samples) {
     const date = fmtDate(s.recordedAt);
-    if (!byDate[date]) byDate[date] = { date: s.recordedAt };
+    if (!byDate[date]) byDate[date] = { date: String(s.recordedAt) };
     const key = `ex_${s.exerciseId}`;
     const existing = byDate[date][key];
     byDate[date][key] =
-      existing == null ? s.meanPropulsiveVelocityMps : (existing + s.meanPropulsiveVelocityMps) / 2;
+      existing == null ? s.meanPropulsiveVelocityMps : ((existing as number) + s.meanPropulsiveVelocityMps) / 2;
   }
 
   const rows = Object.values(byDate).sort(

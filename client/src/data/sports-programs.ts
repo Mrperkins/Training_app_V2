@@ -9,7 +9,7 @@
  * keep it co-located so coaches/athletes get an instant offline experience.
  */
 
-export type SportLevel = { l: string; v: number };
+export type SportLevel = { l: string; v: number | string };
 
 export type SportTest = {
   id: string;

@@ -1796,6 +1796,20 @@ function MealPlanTab({
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* Barcode Scanner Modal */}
+      {showBarcodeScanner && (
+        <BarcodeScannerModal
+          onFoodSelected={(food) => {
+            if (barcodeMealIndex !== null) {
+              appendItem(barcodeMealIndex, food.name);
+            }
+            setShowBarcodeScanner(false);
+            setBarcodeMealIndex(null);
+          }}
+          onClose={() => { setShowBarcodeScanner(false); setBarcodeMealIndex(null); }}
+        />
+      )}
     </div>
   );
 }
@@ -3705,20 +3719,6 @@ export default function NutritionPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      {/* Barcode Scanner Modal */}
-      {showBarcodeScanner && (
-        <BarcodeScannerModal
-          onFoodSelected={(food) => {
-            if (barcodeMealIndex !== null) {
-              appendItem(barcodeMealIndex, food.name);
-            }
-            setShowBarcodeScanner(false);
-            setBarcodeMealIndex(null);
-          }}
-          onClose={() => { setShowBarcodeScanner(false); setBarcodeMealIndex(null); }}
-        />
-      )}
 
     </div>
   );
