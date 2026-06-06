@@ -10642,11 +10642,50 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         });
       }
 
+      const pathwayChanged = profile.pathway !== body.pathway;
       const updated = await storage.upsertUserProfile({
         ...profile,
         pathway: body.pathway,
+        // Cascade: a forced-deload window earned under the OLD pathway shouldn't
+        // bind the new one — clear it so the new plan starts clean.
+        ...(pathwayChanged ? { forcedDeloadUntil: null } : {}),
       });
-      res.json({ pathway: updated.pathway, reason: body.reason ?? null });
+
+      // Pathway-change cascade (audit interconnection #3). Switching goals must
+      // ripple, not silently leave stale state behind. Each step is best-effort
+      // so a single failure never blocks the pathway switch itself.
+      const cascade: string[] = [];
+      if (pathwayChanged) {
+        cascade.push("forced_deload_cleared");
+        // 1. Refresh shared coaching-memory so every AI surface (dietitian,
+        //    briefing, recovery chat, micro-workout) reflects the new goal and
+        //    can't give advice anchored to the old pathway.
+        try {
+          const { refreshCoachingMemory } = await import("./coaching-memory-service");
+          await refreshCoachingMemory(userId);
+          cascade.push("coaching_memory");
+        } catch (err) { console.warn("[pathway-cascade] memory refresh failed:", (err as Error).message); }
+        // 2. Regenerate today's Daily Synthesis so the dashboard + coach view
+        //    immediately reflect the new pathway's training/nutrition directive.
+        try {
+          const { computeDailySynthesisForUser } = await import("./daily-synthesis-service");
+          await computeDailySynthesisForUser(userId, new Date());
+          cascade.push("daily_synthesis");
+        } catch (err) { console.warn("[pathway-cascade] synthesis regen failed:", (err as Error).message); }
+        // 3. Notify so the change is auditable + the athlete sees nutrition
+        //    targets will have shifted (targets recompute on read from pathway).
+        try {
+          await storage.createClientNotification({
+            userId,
+            type: "pathway_change",
+            message: `Switched to your ${body.pathway} plan — training, nutrition targets, and recovery have been re-tuned.`,
+            link: "/dashboard",
+            payload: { from: profile.pathway ?? null, to: body.pathway },
+          });
+          cascade.push("notification");
+        } catch (err) { console.warn("[pathway-cascade] notify failed:", (err as Error).message); }
+      }
+      res.json({ pathway: updated.pathway, reason: body.reason ?? null, pathwayChanged, cascade });
     } catch (e: any) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid pathway", errors: e.errors });
       res.status(500).json({ message: e.message });

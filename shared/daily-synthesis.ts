@@ -67,6 +67,10 @@ export interface DailySynthesis {
   recovery: {
     modalities: string[];
     note: string;
+    /** Concrete, ordered recovery actions auto-prescribed from the modalities
+     * (audit interconnection #7) — so a "stop"/"rest" verdict produces an actual
+     * session, not just advice to "take it easy". */
+    session: RecoverySessionItem[];
   };
   hydration: {
     note: string;
@@ -75,6 +79,34 @@ export interface DailySynthesis {
   flags: string[];
   /** The signals that drove this synthesis, echoed for transparency/debug. */
   drivers: string[];
+}
+
+export interface RecoverySessionItem {
+  modality: string;
+  label: string;
+  durationMin: number;
+  how: string;
+}
+
+// Modality key → concrete prescribed action. Drives the auto-generated recovery
+// session so a readiness "stop"/"rest" verdict yields a real to-do list.
+const RECOVERY_MODALITY_ACTIONS: Record<string, Omit<RecoverySessionItem, "modality">> = {
+  mobility:        { label: "Mobility flow",        durationMin: 12, how: "Full-body dynamic mobility — hips, t-spine, shoulders. Easy, pain-free range." },
+  breathwork:      { label: "Breathwork",           durationMin: 8,  how: "Box or 4-7-8 nasal breathing to drop into parasympathetic recovery." },
+  zone2_cardio:    { label: "Zone-2 cardio",        durationMin: 25, how: "Easy nasal-breathing pace (you can hold a conversation). Walk, bike, or row." },
+  sleep_hygiene:   { label: "Sleep protocol",       durationMin: 5,  how: "Set tonight up: cool, dark room, screens off 60 min before bed, consistent window." },
+  low_impact:      { label: "Low-impact movement",  durationMin: 15, how: "Gentle walk, swim, or yoga — keep it symptom-soothing." },
+  light_management:{ label: "Light management",     durationMin: 5,  how: "Bright light early, dim/blue-light filter in the evening to re-anchor your clock." },
+  see_clinician:   { label: "See a professional",   durationMin: 0,  how: "Your symptoms warrant a licensed PT/physician — hold loaded training until cleared." },
+};
+
+/** Map a set of modality keys to an ordered, concrete recovery session. */
+export function prescribeRecoverySession(modalities: string[]): RecoverySessionItem[] {
+  const order = ["see_clinician", "mobility", "breathwork", "zone2_cardio", "low_impact", "sleep_hygiene", "light_management"];
+  const seen = new Set(modalities);
+  return order
+    .filter((m) => seen.has(m) && RECOVERY_MODALITY_ACTIONS[m])
+    .map((m) => ({ modality: m, ...RECOVERY_MODALITY_ACTIONS[m] }));
 }
 
 const PRIORITY_RANK: Record<SynthesisPriority, number> = { normal: 0, elevated: 1, high: 2 };
@@ -246,7 +278,7 @@ export function synthesize(signals: DailySynthesisSignals, date: string): DailyS
     priority,
     training: { directive, loadPct, note: trainingNote },
     nutrition: { kcalDelta, note: nutritionNote },
-    recovery: { modalities: [...modalities], note: recoveryNote },
+    recovery: { modalities: [...modalities], note: recoveryNote, session: prescribeRecoverySession([...modalities]) },
     hydration: { note: hydrationNote },
     flags: [...new Set(flags)],
     drivers,

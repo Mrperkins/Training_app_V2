@@ -2,7 +2,7 @@
 // keystone. Verifies the highest-stakes actuating paths.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { synthesize, type DailySynthesisSignals } from "../shared/daily-synthesis.ts";
+import { synthesize, prescribeRecoverySession, type DailySynthesisSignals } from "../shared/daily-synthesis.ts";
 
 const base: DailySynthesisSignals = {
   readinessVerdict: "green",
@@ -67,4 +67,28 @@ test("output always carries a date + headline", () => {
   const r = synthesize(base, "2026-06-06");
   assert.equal(r.date, "2026-06-06");
   assert.ok(r.headline.length > 0);
+});
+
+// ── Auto-prescribed recovery session (interconnection #7) ───────────────────
+test("rest/deload verdict prescribes a concrete recovery session", () => {
+  const r = synthesize({ ...base, readinessVerdict: "stop", forcedDeloadActive: true }, "2026-06-06");
+  assert.ok(r.recovery.session.length > 0, "session generated");
+  // Each item is actionable: label + a 'how'.
+  for (const item of r.recovery.session) {
+    assert.ok(item.label && item.how, "actionable item");
+  }
+  assert.ok(r.recovery.session.some((s) => s.modality === "mobility"));
+});
+
+test("green day yields a light/empty recovery session", () => {
+  const r = synthesize(base, "2026-06-06");
+  // No heavy modalities forced on a normal green day.
+  assert.ok(!r.recovery.session.some((s) => s.modality === "see_clinician"));
+});
+
+test("prescribeRecoverySession: orders clinician-first, dedupes, maps known keys", () => {
+  const out = prescribeRecoverySession(["zone2_cardio", "see_clinician", "mobility", "mobility", "bogus"]);
+  assert.equal(out[0].modality, "see_clinician"); // safety first
+  assert.equal(out.filter((x) => x.modality === "mobility").length, 1); // deduped
+  assert.ok(!out.some((x) => x.modality === "bogus")); // unknown dropped
 });

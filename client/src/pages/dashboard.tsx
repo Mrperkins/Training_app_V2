@@ -138,7 +138,7 @@ type SynthesisResp = {
   priority: "normal" | "elevated" | "high";
   training: { directive: string; loadPct: number; note: string };
   nutrition: { kcalDelta: number; note: string };
-  recovery: { modalities: string[]; note: string };
+  recovery: { modalities: string[]; note: string; session?: Array<{ modality: string; label: string; durationMin: number; how: string }> };
   hydration: { note: string };
   flags: string[];
   drivers: string[];
@@ -237,6 +237,18 @@ function DailySynthesisCard() {
               <span style={{ fontWeight: 800, color: V.white }}>{row.k}: </span>{row.v}
             </div>
           ))}
+          {/* Auto-prescribed recovery session (interconnection #7) — concrete
+              to-dos generated when readiness warrants active recovery. */}
+          {data.recovery.session && data.recovery.session.length > 0 && (
+            <div data-testid="synthesis-recovery-session" style={{ marginTop: 4, paddingTop: 8, borderTop: "1px solid rgba(255,255,255,.12)", display: "grid", gap: 6 }}>
+              <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: 1, textTransform: "uppercase", color: "rgba(255,255,255,.6)" }}>Today's recovery session</div>
+              {data.recovery.session.map((item) => (
+                <div key={item.modality} style={{ fontSize: 12, lineHeight: 1.4, color: "rgba(255,255,255,.82)" }}>
+                  <span style={{ fontWeight: 800, color: V.white }}>{item.label}{item.durationMin > 0 ? ` · ${item.durationMin} min` : ""}: </span>{item.how}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>
