@@ -41,6 +41,8 @@ export interface DailySynthesisSignals {
   daysSinceLastWorkout: number | null;
   /** True when a forced-deload window (from auto-deload) is currently active. */
   forcedDeloadActive: boolean;
+  /** Today's hydration as a fraction of goal (0–1+), or null if none logged. */
+  hydrationPct: number | null;
 }
 
 export type TrainingDirective = "full" | "reduce" | "deload" | "rest";
@@ -208,12 +210,24 @@ export function synthesize(signals: DailySynthesisSignals, date: string): DailyS
     recoveryNote += " Menstrual phase: low-impact movement and warmth can help symptoms.";
   }
 
-  // ── Hydration nudge ─────────────────────────────────────────────────────
+  // ── Hydration nudge (now reads actual logged intake) ────────────────────
   let hydrationNote = "Drink to thirst across the day.";
   if (signals.circadianSeverity === "severe") {
     hydrationNote = "Shift/travel load detected — front-load fluids early and add electrolytes; avoid caffeine within 6 h of your sleep block.";
   } else if (directive === "full" && signals.readinessVerdict === "green") {
     hydrationNote = "Training day — aim for ~35–40 ml/kg bodyweight plus a pinch of salt around your session.";
+  }
+  // If the athlete is actually logging hydration and is well behind pace,
+  // surface it as a flag + concrete nudge (only when meaningfully short, to
+  // avoid false positives early in the day).
+  if (signals.hydrationPct != null && signals.hydrationPct < 0.4) {
+    const remainingPct = Math.round((1 - signals.hydrationPct) * 100);
+    hydrationNote = `You're at ${Math.round(signals.hydrationPct * 100)}% of today's water goal — ~${remainingPct}% to go. Keep a bottle within reach.`;
+    flags.push("Under-hydrated");
+    priority = maxPriority(priority, "elevated");
+    drivers.push("hydration:low");
+  } else if (signals.hydrationPct != null && signals.hydrationPct >= 1) {
+    hydrationNote = "Hydration goal met for today — nice.";
   }
 
   // ── Inactivity nudge ────────────────────────────────────────────────────

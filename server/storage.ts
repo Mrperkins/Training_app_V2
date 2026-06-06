@@ -17,6 +17,7 @@ import {
   hydrationLogs, type HydrationLog, type InsertHydrationLog,
   foodCache, type FoodCache, type InsertFoodCache,
   athleticTests, type AthleticTest, type InsertAthleticTest,
+  externalLoadSessions, type ExternalLoadSession, type InsertExternalLoadSession,
   mealPlans, shoppingLists, dietitianMessages,
   type MealPlan, type InsertMealPlan,
   type ShoppingList, type InsertShoppingList,
@@ -306,6 +307,9 @@ export interface IStorage {
   addAthleticTest(data: InsertAthleticTest): Promise<AthleticTest>;
   getAthleticTests(userId: string, opts?: { testType?: string; limit?: number }): Promise<AthleticTest[]>;
   deleteAthleticTest(userId: string, id: number): Promise<void>;
+  addExternalLoadSession(data: InsertExternalLoadSession): Promise<ExternalLoadSession>;
+  getExternalLoadSessions(userId: string, limit?: number): Promise<ExternalLoadSession[]>;
+  deleteExternalLoadSession(userId: string, id: number): Promise<void>;
   createNutritionLog(data: InsertNutritionLog): Promise<NutritionLog>;
   deleteNutritionLog(id: number): Promise<void>;
   getNutritionLogsBetween(userId: string, startDate: string, endDate: string): Promise<NutritionLog[]>;
@@ -1886,6 +1890,22 @@ export class DatabaseStorage implements IStorage {
 
   async deleteAthleticTest(userId: string, id: number): Promise<void> {
     await db.delete(athleticTests).where(and(eq(athleticTests.id, id), eq(athleticTests.userId, userId)));
+  }
+
+  async addExternalLoadSession(data: InsertExternalLoadSession): Promise<ExternalLoadSession> {
+    const [created] = await db.insert(externalLoadSessions).values(data).returning();
+    return created;
+  }
+
+  async getExternalLoadSessions(userId: string, limit = 60): Promise<ExternalLoadSession[]> {
+    return db.select().from(externalLoadSessions)
+      .where(eq(externalLoadSessions.userId, userId))
+      .orderBy(desc(externalLoadSessions.sessionDate), desc(externalLoadSessions.id))
+      .limit(limit);
+  }
+
+  async deleteExternalLoadSession(userId: string, id: number): Promise<void> {
+    await db.delete(externalLoadSessions).where(and(eq(externalLoadSessions.id, id), eq(externalLoadSessions.userId, userId)));
   }
 
   // ─── Task #361 — Persisted meal plan / shopping list / dietitian chat ───

@@ -24,7 +24,7 @@ import { C, tint, Dots, Label, Num, Rule } from "@/lib/volt";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import {
-  ATHLETIC_TEST_TYPES, ATHLETIC_TESTS, RATING_LABELS,
+  ATHLETIC_TEST_TYPES, ATHLETIC_TESTS, RATING_LABELS, EXTERNAL_LOAD_METRICS,
   type AthleticTestType, type Rating,
 } from "@shared/athletic-testing";
 
@@ -726,6 +726,74 @@ const inputStyle: CSSProperties = {
   background: C.ink, border: `1px solid ${C.seam}`, color: C.t1, fontSize: 13,
 };
 
+// External (GPS) load — log a session's running output and read the
+// acute:chronic workload ratio per metric (same sweet-spot logic as internal
+// strength load). Fills the team-sport external-load gap.
+type ExternalLoadResp = {
+  sessions: Array<{ id: number; sessionDate: string; totalDistanceM: number | null; highSpeedDistanceM: number | null; sprintCount: number | null; topSpeedKmh: number | null; playerLoad: number | null }>;
+  acute: Record<string, number>;
+  acwr: Record<string, number | null>;
+};
+function ExternalLoadSection() {
+  const { toast } = useToast();
+  const { data } = useQuery<ExternalLoadResp>({ queryKey: ["/api/external-load"] });
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState<Record<string, string>>({});
+  const addMut = useMutation({
+    mutationFn: async (payload: any) => apiRequest("POST", "/api/external-load", payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/external-load"] });
+      setForm({}); setOpen(false);
+      toast({ title: "Session logged" });
+    },
+    onError: (e: any) => toast({ title: "Could not save", description: e?.message, variant: "destructive" }),
+  });
+  const submit = () => {
+    const payload: Record<string, number> = {};
+    for (const m of EXTERNAL_LOAD_METRICS) {
+      const v = parseFloat(form[m.key]);
+      if (Number.isFinite(v)) payload[m.key] = v;
+    }
+    if (Object.keys(payload).length === 0) { toast({ title: "Enter at least one metric", variant: "destructive" }); return; }
+    addMut.mutate(payload);
+  };
+  const acwrColor = (r: number | null): string =>
+    r == null ? D.t4 : r > 1.5 ? C.crimson : r >= 0.8 && r <= 1.3 ? C.emerald : C.amber;
+  return (
+    <Card>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <SectionTitle icon={<TrendingUp size={17} />}>External Load (GPS)</SectionTitle>
+        <button onClick={() => setOpen(!open)} data-testid="button-external-load-toggle" style={{ padding: "5px 12px", borderRadius: 8, background: open ? "transparent" : C.volt, color: open ? D.t3 : C.ink, border: open ? `1px solid ${D.border}` : "none", fontSize: 11, fontWeight: 800, cursor: "pointer" }}>{open ? "Cancel" : "Log session"}</button>
+      </div>
+      {open && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 6, marginBottom: 12 }}>
+          {EXTERNAL_LOAD_METRICS.map((m) => (
+            <input key={m.key} type="number" placeholder={`${m.label}${m.unit ? ` (${m.unit})` : ""}`} value={form[m.key] ?? ""} onChange={(e) => setForm({ ...form, [m.key]: e.target.value })} data-testid={`input-extload-${m.key}`} style={{ ...inputStyle, width: 150 }} />
+          ))}
+          <button onClick={submit} disabled={addMut.isPending} data-testid="button-external-load-save" style={{ padding: "8px 16px", borderRadius: 8, background: C.volt, color: C.ink, border: "none", fontSize: 12, fontWeight: 800, cursor: "pointer" }}>Save</button>
+        </div>
+      )}
+      {/* ACWR chips per metric */}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+        {EXTERNAL_LOAD_METRICS.map((m) => {
+          const acute = data?.acute?.[m.key] ?? 0;
+          const r = data?.acwr?.[m.key] ?? null;
+          return (
+            <div key={m.key} data-testid={`chip-extload-${m.key}`} style={{ flex: "1 1 130px", minWidth: 0, border: `1px solid ${D.border}`, borderRadius: 10, padding: "9px 11px", background: D.card2 }}>
+              <div style={{ fontSize: 10, color: D.t4, textTransform: "uppercase", letterSpacing: 0.5 }}>{m.label}</div>
+              <div style={{ fontSize: 15, fontWeight: 800, color: D.t1, marginTop: 2 }}>{Math.round(acute)}<span style={{ fontSize: 9, color: D.t4 }}> {m.unit || ""}/7d</span></div>
+              <div style={{ fontSize: 10, fontWeight: 700, color: acwrColor(r), marginTop: 1 }}>{r == null ? "ACWR —" : `ACWR ${r.toFixed(2)}`}</div>
+            </div>
+          );
+        })}
+      </div>
+      <div style={{ fontSize: 10, color: D.t4, marginTop: 10, lineHeight: 1.4 }}>
+        ACWR sweet spot 0.8–1.3; &gt;1.5 = spike (injury-risk window). Acute = trailing 7 days.
+      </div>
+    </Card>
+  );
+}
+
 export default function PowerProfilePage() {
   const { data, isLoading, isError } = useQuery<PowerProfileResponse>({
     queryKey: ["/api/power-profile"],
@@ -860,6 +928,9 @@ export default function PowerProfilePage() {
 
           {/* Athletic / field-sport testing — always shown */}
           <AthleticTestingSection />
+
+          {/* External (GPS) load — always shown */}
+          <ExternalLoadSection />
 
           {/* RFD explainer — always shown */}
           <RFDExplainerCard />

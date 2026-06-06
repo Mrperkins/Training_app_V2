@@ -1190,6 +1190,30 @@ export async function registerRoutes(
     console.error("[migration] athletic_tests FAILED:", msg);
   }
 
+  // External (GPS / accelerometer) session load for acute:chronic monitoring.
+  try {
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS external_load_sessions (
+        id SERIAL PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        session_date TEXT NOT NULL,
+        duration_min REAL,
+        total_distance_m REAL,
+        high_speed_distance_m REAL,
+        sprint_count INTEGER,
+        top_speed_kmh REAL,
+        player_load REAL,
+        notes TEXT,
+        created_at TIMESTAMP DEFAULT NOW() NOT NULL
+      )
+    `);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS external_load_user_date_idx ON external_load_sessions (user_id, session_date DESC)`);
+    console.log("[migration] external_load_sessions table ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] external_load_sessions FAILED:", msg);
+  }
+
   // Task #281 — Coach gross-margin% column. Must run BEFORE the dev seed
   // reads coach_profiles (line ~738 below) so getCoachProfile()'s SELECT *
   // doesn't 500 with `column "gross_margin_pct" does not exist`. The other
@@ -2625,6 +2649,25 @@ export async function registerRoutes(
     let working = cap
       ? exercises.map((e) => ({ ...e, sets: applyLowEaCapToSets(e.sets ?? 0, cap) }))
       : exercises;
+
+    // Interconnection: the Daily Synthesis "reduce" directive — caution-band
+    // readiness, a reduce_load pain report, or severe circadian load — trims
+    // today's working sets ~15%. This is the enforcement for caution-level
+    // signals that previously produced advice but no actual change. Reads the
+    // warm persisted synthesis row (cheap), and is skipped when a Low-EA cap
+    // already applied so the two don't stack. "deload"/"rest" directives are
+    // already enforced upstream (forced-deload weight cap, pain forced-rest).
+    if (!cap) {
+      try {
+        const todayKey = new Date().toLocaleDateString("en-CA");
+        const synthRow = await storage.getDailySynthesis(userId, todayKey);
+        if (synthRow?.payload?.training?.directive === "reduce") {
+          working = working.map((e) => ({ ...e, sets: Math.max(1, Math.round((e.sets ?? 0) * 0.85)) }));
+        }
+      } catch (err) {
+        console.warn("[synthesis] set-trim skipped:", (err as Error).message);
+      }
+    }
 
     // Task #414 — Heavy-axial auto-swap. When circadian load warrants
     // (severe, OR mild + extended wakefulness) we substitute axial lifts
@@ -8637,6 +8680,38 @@ Use evidence-based exercise selection. Include compound movements first, then is
       const food = await lookupBarcode(String(req.params.code));
       if (!food) return res.status(404).json({ message: "Product not found" });
       res.json(food);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Batch macro resolver for meal-plan items — replaces the client's tiny
+  // static food dictionary with the cached food DB. Returns per-100g macros
+  // keyed by the requested name (null when nothing matched).
+  app.post("/api/foods/macros-batch", isAuthenticated, async (req, res) => {
+    try {
+      const schema = z.object({ names: z.array(z.string().min(1)).max(60) });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      const { searchFoods } = await import("./food-db-service");
+      const unique = [...new Set(parsed.data.names.map((n) => n.trim()).filter(Boolean))];
+      const out: Record<string, { p: number; c: number; f: number; cal: number } | null> = {};
+      await Promise.all(unique.map(async (name) => {
+        try {
+          const [best] = await searchFoods(name, 1);
+          out[name] = best
+            ? {
+                p: Math.round((best.per100g.proteinG ?? 0) * 10) / 10,
+                c: Math.round((best.per100g.carbsG ?? 0) * 10) / 10,
+                f: Math.round((best.per100g.fatG ?? 0) * 10) / 10,
+                cal: Math.round(best.per100g.calories ?? 0),
+              }
+            : null;
+        } catch {
+          out[name] = null;
+        }
+      }));
+      res.json({ macros: out });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }
@@ -22572,6 +22647,78 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
     try {
       const userId = getUserId(req);
       await storage.deleteAthleticTest(userId, Number(String(req.params.id)));
+      res.json({ success: true });
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  // ─── External (GPS) load sessions + acute:chronic ratios ─────────────
+  app.get("/api/external-load", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const sessions = await storage.getExternalLoadSessions(userId, 60);
+      const { EXTERNAL_LOAD_METRICS, externalLoadAcwr } = await import("@shared/athletic-testing");
+      // Bucket each metric into 5 trailing 7-day windows for ACWR.
+      const now = Date.now();
+      const DAY = 24 * 60 * 60 * 1000;
+      const weekIndex = (dateStr: string): number => {
+        const t = new Date(dateStr + "T00:00:00").getTime();
+        const diffDays = Math.floor((now - t) / DAY);
+        return Math.floor(diffDays / 7); // 0 = last 7d, 1 = prior week, …
+      };
+      const acwr: Record<string, number | null> = {};
+      for (const m of EXTERNAL_LOAD_METRICS) {
+        const weekly = [0, 0, 0, 0, 0];
+        for (const s of sessions) {
+          const wi = weekIndex(s.sessionDate);
+          if (wi >= 0 && wi < 5) weekly[wi] += Number((s as any)[m.key] ?? 0);
+        }
+        acwr[m.key] = externalLoadAcwr(weekly);
+      }
+      // 7-day totals (acute) for the headline.
+      const acute: Record<string, number> = {};
+      for (const m of EXTERNAL_LOAD_METRICS) {
+        acute[m.key] = sessions
+          .filter((s) => weekIndex(s.sessionDate) === 0)
+          .reduce((sum, s) => sum + Number((s as any)[m.key] ?? 0), 0);
+      }
+      res.json({ sessions: sessions.slice(0, 15), acute, acwr });
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  app.post("/api/external-load", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const schema = z.object({
+        sessionDate: z.string().optional(),
+        durationMin: z.number().nonnegative().optional().nullable(),
+        totalDistanceM: z.number().nonnegative().optional().nullable(),
+        highSpeedDistanceM: z.number().nonnegative().optional().nullable(),
+        sprintCount: z.number().int().nonnegative().optional().nullable(),
+        topSpeedKmh: z.number().nonnegative().optional().nullable(),
+        playerLoad: z.number().nonnegative().optional().nullable(),
+        notes: z.string().max(300).optional().nullable(),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      const created = await storage.addExternalLoadSession({
+        userId,
+        sessionDate: parsed.data.sessionDate || new Date().toLocaleDateString("en-CA"),
+        durationMin: parsed.data.durationMin ?? null,
+        totalDistanceM: parsed.data.totalDistanceM ?? null,
+        highSpeedDistanceM: parsed.data.highSpeedDistanceM ?? null,
+        sprintCount: parsed.data.sprintCount ?? null,
+        topSpeedKmh: parsed.data.topSpeedKmh ?? null,
+        playerLoad: parsed.data.playerLoad ?? null,
+        notes: parsed.data.notes ?? null,
+      });
+      res.json(created);
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  app.delete("/api/external-load/:id", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      await storage.deleteExternalLoadSession(userId, Number(String(req.params.id)));
       res.json({ success: true });
     } catch (e: any) { res.status(500).json({ message: e.message }); }
   });

@@ -924,6 +924,25 @@ export const insertAthleticTestSchema = createInsertSchema(athleticTests).omit({
 export type AthleticTest = typeof athleticTests.$inferSelect;
 export type InsertAthleticTest = z.infer<typeof insertAthleticTestSchema>;
 
+// External (GPS / accelerometer) session load — team-sport running output for
+// acute:chronic workload monitoring.
+export const externalLoadSessions = pgTable("external_load_sessions", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  sessionDate: text("session_date").notNull(), // YYYY-MM-DD local
+  durationMin: real("duration_min"),
+  totalDistanceM: real("total_distance_m"),
+  highSpeedDistanceM: real("high_speed_distance_m"),
+  sprintCount: integer("sprint_count"),
+  topSpeedKmh: real("top_speed_kmh"),
+  playerLoad: real("player_load"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+export const insertExternalLoadSessionSchema = createInsertSchema(externalLoadSessions).omit({ id: true, createdAt: true });
+export type ExternalLoadSession = typeof externalLoadSessions.$inferSelect;
+export type InsertExternalLoadSession = z.infer<typeof insertExternalLoadSessionSchema>;
+
 // ─── Task #361 — Persisted meal plans, shopping lists, dietitian chat ───
 // One row per athlete. `days` is an opaque jsonb blob carrying the
 // 7-day plan structure produced/edited via the Meal Plan tab.

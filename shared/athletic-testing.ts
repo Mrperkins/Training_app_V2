@@ -106,3 +106,31 @@ export function sayersPeakPowerW(jumpHeightCm: number, bodyMassKg: number): numb
   if (!(jumpHeightCm > 0) || !(bodyMassKg > 0)) return null;
   return Math.round(60.7 * jumpHeightCm + 45.3 * bodyMassKg - 2055);
 }
+
+// ── External (GPS / accelerometer) session load ─────────────────────────────
+// Team-sport external load — per-session totals from a GPS/IMU unit. Unlike the
+// max-test battery these aren't norm-scored; they're tracked for acute:chronic
+// workload monitoring (the same ACWR logic the readiness engine uses for
+// internal strength load).
+export const EXTERNAL_LOAD_METRICS = [
+  { key: "totalDistanceM", label: "Total Distance", unit: "m" },
+  { key: "highSpeedDistanceM", label: "High-Speed Distance", unit: "m" },
+  { key: "sprintCount", label: "Sprints", unit: "" },
+  { key: "topSpeedKmh", label: "Top Speed", unit: "km/h" },
+  { key: "playerLoad", label: "Player Load", unit: "AU" },
+] as const;
+export type ExternalLoadMetricKey = typeof EXTERNAL_LOAD_METRICS[number]["key"];
+
+/** Acute:chronic workload ratio for an external-load metric. Acute = last 7d
+ * total; chronic = mean of the prior 4 weekly totals. Mirrors the internal-load
+ * ACWR so the same "sweet spot" 0.8–1.3 / spike >1.5 reading applies. */
+export function externalLoadAcwr(weeklyTotals: number[]): number | null {
+  // weeklyTotals: index 0 = most recent 7d, 1..4 = prior weeks.
+  if (weeklyTotals.length < 2) return null;
+  const acute = weeklyTotals[0];
+  const chronicWeeks = weeklyTotals.slice(1, 5);
+  if (chronicWeeks.length === 0) return null;
+  const chronic = chronicWeeks.reduce((a, b) => a + b, 0) / chronicWeeks.length;
+  if (chronic <= 0) return null;
+  return Math.round((acute / chronic) * 100) / 100;
+}

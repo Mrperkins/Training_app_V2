@@ -147,6 +147,21 @@ export async function computeDailySynthesisForUser(
     console.error("[synthesis] workout recency failed for", userId, err);
   }
 
+  // ── Hydration vs goal (mirrors the /api/hydration goal heuristic) ─────
+  let hydrationPct: number | null = null;
+  try {
+    const entries = await storage.getHydrationLogsForDate(userId, date);
+    if (entries.length) {
+      const totalMl = entries.reduce((s, e) => s + e.amountMl, 0);
+      const weightLb = profile?.currentWeightLb ?? null;
+      let goalMl = weightLb ? Math.round((weightLb * 0.453592 * 35) / 50) * 50 : 2500;
+      goalMl = Math.max(2000, goalMl);
+      hydrationPct = Math.round((totalMl / goalMl) * 100) / 100;
+    }
+  } catch (err) {
+    console.error("[synthesis] hydration failed for", userId, err);
+  }
+
   const signals: DailySynthesisSignals = {
     readinessVerdict,
     readinessReasons,
@@ -161,6 +176,7 @@ export async function computeDailySynthesisForUser(
     sleepScore,
     daysSinceLastWorkout,
     forcedDeloadActive,
+    hydrationPct,
   };
 
   const result = synthesize(signals, date);

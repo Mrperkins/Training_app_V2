@@ -258,9 +258,12 @@ const FOOD_MACROS: Record<string, { p: number; c: number; f: number; cal: number
   "Tuna":            { p: 24, c: 0, f: 2, cal: 130 },
   "Beef":            { p: 26, c: 0, f: 15, cal: 250 },
 };
-function lookupMacro(name: string) {
+function lookupMacro(name: string, extra?: Record<string, { p: number; c: number; f: number; cal: number }>) {
   const key = Object.keys(FOOD_MACROS).find(k => name.toLowerCase().includes(k.toLowerCase()));
-  return key ? FOOD_MACROS[key] : null;
+  if (key) return FOOD_MACROS[key];
+  // Fall back to the cached food DB results (keyed by the exact item name).
+  if (extra && extra[name]) return extra[name];
+  return null;
 }
 
 function qtyMultiplier(qty: string | undefined): number {
@@ -273,8 +276,8 @@ function qtyMultiplier(qty: string | undefined): number {
   if (/oz\b|ounce/i.test(qty)) return (n * 28.35) / 100;
   return n;
 }
-function scaledMacro(item: { name: string; qty?: string }) {
-  const base = lookupMacro(item.name);
+function scaledMacro(item: { name: string; qty?: string }, extra?: Record<string, { p: number; c: number; f: number; cal: number }>) {
+  const base = lookupMacro(item.name, extra);
   if (!base) return null;
   const k = qtyMultiplier(item.qty);
   return { p: base.p * k, c: base.c * k, f: base.f * k, cal: base.cal * k };
@@ -1272,6 +1275,27 @@ function MealPlanTab({
     setPlan(days && days.length > 0 ? days : makeEmptyPlan());
   }, [serverPlan, isLoading, plan]);
 
+  // Resolve macros for any plan item the tiny static dictionary doesn't know,
+  // using the server-cached food DB (USDA / Open Food Facts). One batched call;
+  // results merge into the per-item + per-day macro math below.
+  const unresolvedNames = [...new Set(
+    (plan ?? []).flatMap(d => d.meals.flatMap(m => m.items.map(i => i.name)))
+      .filter(n => n && !lookupMacro(n)),
+  )].slice(0, 60);
+  const { data: dbMacroResp } = useQuery<{ macros: Record<string, { p: number; c: number; f: number; cal: number } | null> }>({
+    queryKey: ["/api/foods/macros-batch", unresolvedNames.join("|")],
+    queryFn: async () => {
+      if (unresolvedNames.length === 0) return { macros: {} };
+      const res = await apiRequest("POST", "/api/foods/macros-batch", { names: unresolvedNames });
+      return res.json();
+    },
+    enabled: unresolvedNames.length > 0,
+    staleTime: 5 * 60_000,
+  });
+  const dbMacros = Object.fromEntries(
+    Object.entries(dbMacroResp?.macros ?? {}).filter(([, v]) => v != null),
+  ) as Record<string, { p: number; c: number; f: number; cal: number }>;
+
   // Accept proposed plan handed in from the dietitian approval flow. Reject
   // empty/malformed proposals so we never blow up the editor — the user can
   // ask the dietitian again instead.
@@ -1336,7 +1360,7 @@ function MealPlanTab({
   const dayMacros = (() => {
     let p = 0, c = 0, f = 0, cal = 0;
     day.meals.forEach(m => m.items.forEach(item => {
-      const macro = scaledMacro(item);
+      const macro = scaledMacro(item, dbMacros);
       if (macro) { p += macro.p; c += macro.c; f += macro.f; cal += macro.cal; }
     }));
     if (cal === 0 && day.macros) return day.macros;
@@ -1580,7 +1604,7 @@ function MealPlanTab({
           {meal.items.map((item, ii) => {
             const isEditing = editingItem?.mi === mi && editingItem?.ii === ii;
             const isSwapping = swapTarget?.mi === mi && swapTarget?.ii === ii;
-            const macro = scaledMacro(item);
+            const macro = scaledMacro(item, dbMacros);
             return (
               <div key={ii}>
                 <div
@@ -2873,6 +2897,30 @@ function ShiftMealTimingCard() {
   );
 }
 
+// Today's fuel adjustment — surfaces the Daily Synthesis nutrition directive on
+// the nutrition page so the athlete sees, e.g., "+400 kcal — low energy
+// availability" right where they log food. Closes the synthesis→nutrition loop
+// without mutating the macro engine. Self-hides when there's no adjustment.
+function SynthesisFuelBanner() {
+  const { data } = useQuery<{ nutrition: { kcalDelta: number; note: string }; priority: string }>({
+    queryKey: ["/api/daily-synthesis"],
+    refetchOnWindowFocus: false,
+  });
+  if (!data?.nutrition) return null;
+  const delta = data.nutrition.kcalDelta;
+  if (delta === 0) return null;
+  const accent = delta > 0 ? C.amber : C.sapphire;
+  return (
+    <div data-testid="card-synthesis-fuel" style={{ borderRadius: 14, background: C.ink2, border: `1px solid ${C.seamB}`, borderLeft: `3px solid ${accent}`, padding: 13 }}>
+      <div className="flex items-center gap-2">
+        <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase", color: accent }}>Today's fuel</span>
+        <span style={{ fontSize: 13, fontWeight: 800, color: accent }}>{delta > 0 ? `+${delta}` : delta} kcal</span>
+      </div>
+      <p style={{ fontSize: 12, color: C.t2, marginTop: 4, lineHeight: 1.4 }}>{data.nutrition.note}</p>
+    </div>
+  );
+}
+
 // Hydration tracker — ring + quick-add chips. Goal is derived server-side
 // from bodyweight + training-day bump. Optimistic-ish via query invalidation.
 type HydrationResp = {
@@ -3568,6 +3616,8 @@ export default function NutritionPage() {
         <div className="space-y-4 px-4 pt-4">
           {/* Task #414 — Retimed fueling cues when on shift. */}
           <ShiftMealTimingCard />
+          {/* Daily Synthesis fuel adjustment (EA/recovery-driven). */}
+          <SynthesisFuelBanner />
           {/* Hydration tracker — ring + quick-add. */}
           <HydrationCard />
           {/* Food-DB search → log (carries micronutrients). */}
