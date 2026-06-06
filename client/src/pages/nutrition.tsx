@@ -3232,6 +3232,11 @@ export default function NutritionPage() {
   });
   const { data: targets } = useQuery<NutritionTargets>({ queryKey: ["/api/nutrition/targets"] });
   const { data: ea } = useQuery<EAResponse>({ queryKey: ["/api/nutrition/energy-availability"] });
+  // Daily Synthesis nutrition directive — drives the live macro auto-shift below.
+  const { data: synthesis } = useQuery<{ nutrition: { kcalDelta: number; note: string } }>({
+    queryKey: ["/api/daily-synthesis"],
+    refetchOnWindowFocus: false,
+  });
   const { data: weekSummary } = useQuery<WeekSummary>({
     queryKey: ["/api/nutrition/week-summary", selectedDate],
     queryFn: async ({ queryKey }) => {
@@ -3385,6 +3390,29 @@ export default function NutritionPage() {
     targetP = targets.postpartum.proteinG;
     targetC = targets.postpartum.carbsG;
     targetF = targets.postpartum.fatG;
+  }
+
+  // ── Macro auto-shift (closes the synthesis → nutrition loop) ─────────────
+  // The Daily Synthesis emits a kcal delta for today (e.g. +400 on low energy
+  // availability, or a cut on a deload/rest day). We apply it to the live
+  // target the athlete logs against: the delta flows into CARBS (which flex
+  // with training load), protein stays fixed (a floor), fat is unchanged. We
+  // never cut a lactating athlete's calories.
+  let macroShift: { delta: number; note: string } | null = null;
+  {
+    let rawDelta = synthesis?.nutrition?.kcalDelta ?? 0;
+    if (targets?.mode === "postpartum_lactating") rawDelta = Math.max(0, rawDelta);
+    if (rawDelta !== 0) {
+      const carbDeltaG = Math.round(rawDelta / 4); // 4 kcal per g carb
+      const newCarbs = Math.max(0, targetC + carbDeltaG);
+      const appliedCarbDeltaG = newCarbs - targetC;          // honour the 0 floor
+      const appliedKcal = appliedCarbDeltaG * 4;
+      targetC = newCarbs;
+      targetCal = Math.max(1200, targetCal + appliedKcal);
+      if (appliedKcal !== 0) {
+        macroShift = { delta: appliedKcal, note: synthesis?.nutrition?.note ?? "" };
+      }
+    }
   }
 
   // Group logs by meal for the new day-collapsed list. We always render
@@ -3757,6 +3785,16 @@ export default function NutritionPage() {
             >
               REMAINING TODAY
             </div>
+
+            {macroShift && (
+              <div
+                data-testid="note-macro-autoshift"
+                className="mb-3 text-[11px]"
+                style={{ color: macroShift.delta > 0 ? C.amber : C.sapphire, lineHeight: 1.4 }}
+              >
+                ⓘ Target auto-adjusted {macroShift.delta > 0 ? "+" : ""}{macroShift.delta} kcal today (carbs){macroShift.note ? ` — ${macroShift.note}` : ""}
+              </div>
+            )}
 
             {/* Calories remaining bar */}
             <div className="mb-3" data-testid="row-remaining-calories">
