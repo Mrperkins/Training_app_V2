@@ -58,6 +58,21 @@ test("hydration goal met -> no under-hydration flag", () => {
   assert.ok(!r.flags.includes("Under-hydrated"));
 });
 
+test("menstrual phase fires a soft 'reduce' directive (cycle actuation #5)", () => {
+  const r = synthesize({ ...base, cyclePhase: "menstrual" }, "2026-06-06");
+  assert.equal(r.training.directive, "reduce");
+  assert.equal(r.training.loadPct, 85);
+  assert.ok(r.flags.includes("Menstrual phase"));
+  assert.ok(r.drivers.includes("cycle:menstrual"));
+});
+
+test("cycle is the weakest trigger — stronger signals win", () => {
+  // Menstrual + Stop readiness -> Stop wins (not a soft reduce).
+  const r = synthesize({ ...base, cyclePhase: "menstrual", readinessVerdict: "stop" }, "2026-06-06");
+  assert.equal(r.training.directive, "deload");
+  assert.ok(!r.drivers.includes("cycle:menstrual"));
+});
+
 test("low_clinical EA -> positive kcal delta (fuel up)", () => {
   const r = synthesize({ ...base, eaTier: "low_clinical" }, "2026-06-06");
   assert.ok(r.nutrition.kcalDelta > 0, "should add calories for low EA");

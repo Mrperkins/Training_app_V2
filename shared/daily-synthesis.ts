@@ -164,20 +164,36 @@ export function synthesize(signals: DailySynthesisSignals, date: string): DailyS
     if (signals.readinessVerdict === "stop") flags.push("Readiness: Stop");
     if (signals.painOutcome === "rest") flags.push(`Pain ${painLabel("rest")}`);
     drivers.push(signals.painOutcome === "rest" ? "pain:rest" : signals.forcedDeloadActive ? "forcedDeload" : "readiness:stop");
-  } else if (signals.painOutcome === "reduce_load" || signals.readinessVerdict === "caution" || signals.circadianSeverity === "severe") {
+  } else if (
+    signals.painOutcome === "reduce_load" ||
+    signals.readinessVerdict === "caution" ||
+    signals.circadianSeverity === "severe" ||
+    signals.cyclePhase === "menstrual"
+  ) {
     directive = "reduce";
     loadPct = 85;
+    // Cycle is the weakest of these triggers — it only sets "reduce" when no
+    // pain/readiness/circadian signal already did, so it's a soft, athlete-
+    // overridable autoregulation nudge (the athlete opted into cycle tracking).
     const why = signals.painOutcome === "reduce_load"
       ? `pain ${signals.painLocationLabel ? `(${signals.painLocationLabel}) ` : ""}calls for a load cut`
       : signals.readinessVerdict === "caution"
         ? "readiness is in the Caution band"
-        : "severe circadian load (shift/travel) blunts your output";
+        : signals.circadianSeverity === "severe"
+          ? "severe circadian load (shift/travel) blunts your output"
+          : "you're in your menstrual phase, where symptoms can blunt output";
     trainingNote = `Train, but dial it back — ${why}. Aim for ~85% of normal load and stop sets 1–2 reps shy of failure.`;
     priority = maxPriority(priority, "elevated");
     if (signals.readinessVerdict === "caution") flags.push("Readiness: Caution");
     if (signals.circadianSeverity === "severe") flags.push("Severe circadian load");
     if (signals.painOutcome === "reduce_load") flags.push(`Pain: ${painLabel("reduce_load")}`);
-    drivers.push(signals.painOutcome === "reduce_load" ? "pain:reduce_load" : signals.readinessVerdict === "caution" ? "readiness:caution" : "circadian:severe");
+    if (signals.painOutcome === "reduce_load") drivers.push("pain:reduce_load");
+    else if (signals.readinessVerdict === "caution") drivers.push("readiness:caution");
+    else if (signals.circadianSeverity === "severe") drivers.push("circadian:severe");
+    else {
+      flags.push("Menstrual phase");
+      drivers.push("cycle:menstrual");
+    }
   } else {
     drivers.push(signals.readinessVerdict === "green" ? "readiness:green" : "readiness:unknown");
     if (signals.painOutcome === "train_around") {

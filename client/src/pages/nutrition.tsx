@@ -2865,11 +2865,16 @@ function ShiftMealTimingCard() {
       data-testid="card-shift-meal-timing"
       style={{ background: "rgba(245,158,11,.06)", border: "1px solid rgba(245,158,11,.35)", borderLeft: "3px solid #f59e0b", borderRadius: 12, padding: 14 }}
     >
-      <div style={{ fontFamily: "Bebas Neue, sans-serif", fontSize: 16, color: "#f59e0b", letterSpacing: 1.2 }}>
-        Retimed Fueling — On Shift
+      <div className="flex items-center justify-between">
+        <div style={{ fontFamily: "Bebas Neue, sans-serif", fontSize: 16, color: "#f59e0b", letterSpacing: 1.2 }}>
+          Retimed Fueling — On Shift
+        </div>
+        <span data-testid="badge-meal-timing-applied" style={{ fontSize: 9, fontWeight: 800, letterSpacing: 1, textTransform: "uppercase", color: "#f59e0b", background: "rgba(245,158,11,.14)", borderRadius: 6, padding: "3px 7px" }}>
+          Auto-applied
+        </span>
       </div>
       <div style={{ color: "#aaa", fontSize: 11.5, marginBottom: 10 }}>
-        Same daily totals, repositioned around your shift window.
+        Your active schedule today — same daily totals, repositioned around your shift window and kept in sync with your targets.
       </div>
       <div className="space-y-2">
         {slots.map(s => (
