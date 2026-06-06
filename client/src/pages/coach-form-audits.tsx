@@ -738,6 +738,138 @@ function FormAuditDetail({ id }: { id: number }) {
           )}
         </>
       )}
+
+      <VideoComments auditId={id} />
+    </div>
+  );
+}
+
+const CUE_TAGS = ["cue", "praise", "correction", "question"] as const;
+type CueTag = typeof CUE_TAGS[number];
+
+interface VideoComment {
+  id: number;
+  timestampSec: number;
+  comment: string;
+  cueTag: string | null;
+  coachUserId: string;
+}
+
+const cueColors: Record<string, string> = {
+  cue: C.volt,
+  praise: C.emerald,
+  correction: C.crimson,
+  question: C.amber,
+};
+
+function VideoComments({ auditId }: { auditId: number }) {
+  const { toast } = useToast();
+  const [ts, setTs] = useState("");
+  const [comment, setComment] = useState("");
+  const [cueTag, setCueTag] = useState<CueTag>("cue");
+
+  const { data: comments = [] } = useQuery<VideoComment[]>({
+    queryKey: ["/api/coach/form-audits", auditId, "comments"],
+    queryFn: async () => {
+      const r = await fetch(`/api/coach/form-audits/${auditId}/comments`, { credentials: "include" });
+      if (!r.ok) return [];
+      return r.json();
+    },
+  });
+
+  const addMutation = useMutation({
+    mutationFn: async () => {
+      const r = await apiRequest("POST", `/api/coach/form-audits/${auditId}/comments`, {
+        timestampSec: parseFloat(ts) || 0,
+        comment,
+        cueTag,
+      });
+      return r.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/form-audits", auditId, "comments"] });
+      setComment(""); setTs("");
+      toast({ title: "Comment added" });
+    },
+    onError: (e: Error) => toast({ title: e.message, variant: "destructive" }),
+  });
+
+  const cardSx = { background: C.ink2, border: `1px solid ${C.seam}`, borderRadius: 10, padding: "12px 14px", marginTop: 12 };
+
+  return (
+    <div style={{ marginTop: 20 }} data-testid="section-video-comments">
+      <Label color={C.sapphire} style={{ marginBottom: 8 }}>Timestamped Coaching Cues</Label>
+
+      {comments.length === 0 && (
+        <div style={{ color: C.t4, fontSize: 11, marginBottom: 8 }}>No cues yet. Add one below.</div>
+      )}
+
+      {comments.map(c => (
+        <div key={c.id} style={{ ...cardSx, borderLeft: `2px solid ${cueColors[c.cueTag || "cue"] || C.volt}` }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
+            <span style={{ fontSize: 10, fontWeight: 700, color: C.t4 }}>{c.timestampSec.toFixed(1)}s</span>
+            {c.cueTag && (
+              <span style={{
+                fontSize: 9, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.8,
+                color: cueColors[c.cueTag] || C.volt,
+                background: `${cueColors[c.cueTag] || C.volt}18`,
+                padding: "1px 6px", borderRadius: 4,
+              }}>{c.cueTag}</span>
+            )}
+          </div>
+          <p style={{ color: C.t1, fontSize: 12, margin: 0 }}>{c.comment}</p>
+        </div>
+      ))}
+
+      <div style={{ ...cardSx, marginTop: 16 }}>
+        <Label color={C.t4} style={{ marginBottom: 6 }}>Add Cue</Label>
+        <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
+          <input
+            type="number"
+            placeholder="0.0s"
+            value={ts}
+            onChange={e => setTs(e.target.value)}
+            style={{
+              width: 72, padding: "6px 8px", background: C.ink3, border: `1px solid ${C.seam}`,
+              borderRadius: 6, color: C.t1, fontSize: 12,
+            }}
+          />
+          <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+            {CUE_TAGS.map(t => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setCueTag(t)}
+                style={{
+                  padding: "4px 10px", fontSize: 10, fontWeight: 700, cursor: "pointer",
+                  textTransform: "uppercase", letterSpacing: 0.8, border: "1px solid",
+                  borderRadius: 4,
+                  borderColor: cueTag === t ? cueColors[t] : C.seam,
+                  background: cueTag === t ? `${cueColors[t]}18` : "transparent",
+                  color: cueTag === t ? cueColors[t] : C.t3,
+                }}
+              >{t}</button>
+            ))}
+          </div>
+        </div>
+        <Textarea
+          value={comment}
+          onChange={e => setComment(e.target.value)}
+          placeholder="Type coaching cue…"
+          rows={2}
+          className="text-xs resize-none mb-2"
+          style={{ background: C.ink3, borderColor: C.seam, borderRadius: 6 }}
+        />
+        <Button
+          size="sm"
+          onClick={() => { if (comment.trim()) addMutation.mutate(); }}
+          disabled={!comment.trim() || addMutation.isPending}
+          style={{ width: "100%", background: C.volt, color: C.ink, border: "none" }}
+          data-testid="button-add-video-comment"
+        >
+          <Send className="h-3 w-3 mr-1" /> Add Cue
+        </Button>
+      </div>
     </div>
   );
 }

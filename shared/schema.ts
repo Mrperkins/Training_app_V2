@@ -3485,3 +3485,222 @@ export type CommitmentContract = typeof commitmentContracts.$inferSelect;
 export type InsertCommitmentContract = z.infer<typeof insertCommitmentContractSchema>;
 export type CommitmentContractSettlement = typeof commitmentContractSettlements.$inferSelect;
 export type InsertCommitmentContractSettlement = z.infer<typeof insertCommitmentContractSettlementSchema>;
+
+// ─── Feature Pack: AI Coaching Memory ───────────────────────────────────────
+// Persistent key/value context per user so every AI call feels like a trainer
+// who remembers you. Keys are semantic labels (e.g. "injury_history",
+// "primary_goal", "personality") and values are free text or JSON strings.
+export const coachingMemory = pgTable("coaching_memory", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  key: text("key").notNull(),
+  value: text("value").notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("coaching_memory_user_key_idx").on(t.userId, t.key),
+  index("coaching_memory_user_idx").on(t.userId),
+]);
+export const insertCoachingMemorySchema = createInsertSchema(coachingMemory).omit({ id: true, updatedAt: true });
+export type CoachingMemory = typeof coachingMemory.$inferSelect;
+export type InsertCoachingMemory = z.infer<typeof insertCoachingMemorySchema>;
+
+// ─── Feature Pack: Achievement / Badge System ────────────────────────────────
+// Gamification layer. Achievement definitions live in shared/achievements.ts;
+// this table stores which athletes have earned which badges and when.
+export const userAchievements = pgTable("user_achievements", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  // Stable key from the achievement definition catalog (e.g. "first_pr", "streak_30")
+  achievementKey: text("achievement_key").notNull(),
+  earnedAt: timestamp("earned_at").defaultNow().notNull(),
+  // Optional JSON with context (e.g. { lift: "squat", weight: 225 })
+  metadata: jsonb("metadata"),
+}, (t) => [
+  uniqueIndex("user_achievement_unique_idx").on(t.userId, t.achievementKey),
+  index("user_achievement_user_idx").on(t.userId),
+]);
+export const insertUserAchievementSchema = createInsertSchema(userAchievements).omit({ id: true, earnedAt: true });
+export type UserAchievement = typeof userAchievements.$inferSelect;
+export type InsertUserAchievement = z.infer<typeof insertUserAchievementSchema>;
+
+// ─── Feature Pack: Mental Performance Journal ────────────────────────────────
+// 30-second daily mental check-in: confidence, focus, motivation, anxiety.
+// Feeds the AI coach for emotionally intelligent programming responses.
+export const mentalPerformanceLogs = pgTable("mental_performance_logs", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  // All 1–5 scales (1 = very low/high anxiety, 5 = very high/low anxiety)
+  confidence: integer("confidence"),
+  focus: integer("focus"),
+  motivation: integer("motivation"),
+  // Anxiety is inverse: 1 = very anxious, 5 = very calm
+  anxiety: integer("anxiety"),
+  notes: text("notes"),
+  logDate: text("log_date").notNull(), // YYYY-MM-DD
+  recordedAt: timestamp("recorded_at").defaultNow().notNull(),
+}, (t) => [
+  index("mental_log_user_date_idx").on(t.userId, t.logDate),
+]);
+export const insertMentalPerformanceLogSchema = createInsertSchema(mentalPerformanceLogs).omit({ id: true, recordedAt: true });
+export type MentalPerformanceLog = typeof mentalPerformanceLogs.$inferSelect;
+export type InsertMentalPerformanceLog = z.infer<typeof insertMentalPerformanceLogSchema>;
+
+// ─── Feature Pack: Competition Peaking Calculator ────────────────────────────
+// Athlete inputs a competition date + goal; the engine auto-generates a
+// periodization block working backward from peak week.
+export const competitionGoals = pgTable("competition_goals", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  name: text("name").notNull(), // e.g. "USPA Nationals 2026"
+  competitionDate: text("competition_date").notNull(), // YYYY-MM-DD
+  sport: text("sport").notNull().default("powerlifting"), // powerlifting | weightlifting | bodybuilding | crossfit | other
+  targetBodyweightKg: real("target_bodyweight_kg"),
+  targetTotalKg: real("target_total_kg"), // for powerlifting
+  // JSON array of generated periodization phases
+  generatedPlan: jsonb("generated_plan"),
+  status: text("status").notNull().default("active"), // active | completed | cancelled
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  index("competition_goals_user_idx").on(t.userId),
+  index("competition_goals_date_idx").on(t.competitionDate),
+]);
+export const insertCompetitionGoalSchema = createInsertSchema(competitionGoals).omit({ id: true, createdAt: true, updatedAt: true, generatedPlan: true });
+export type CompetitionGoal = typeof competitionGoals.$inferSelect;
+export type InsertCompetitionGoal = z.infer<typeof insertCompetitionGoalSchema>;
+
+// ─── Feature Pack: Athlete Progress Sharing (Read-Only Public Link) ──────────
+// Tokenized public view of an athlete's progress — shareable with family,
+// coaches on other platforms, or sponsors. No auth required to view.
+export const progressShareTokens = pgTable("progress_share_tokens", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  token: text("token").notNull().unique(),
+  label: text("label"), // e.g. "For Coach Mike" or "Family"
+  // JSON settings controlling what's visible (weight, photos, workouts, etc.)
+  visibilitySettings: jsonb("visibility_settings").notNull().default(sql`'{}'`),
+  viewCount: integer("view_count").notNull().default(0),
+  expiresAt: timestamp("expires_at"), // null = never expires
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  index("progress_share_user_idx").on(t.userId),
+  uniqueIndex("progress_share_token_idx").on(t.token),
+]);
+export const insertProgressShareTokenSchema = createInsertSchema(progressShareTokens).omit({ id: true, viewCount: true, createdAt: true, token: true });
+export type ProgressShareToken = typeof progressShareTokens.$inferSelect;
+export type InsertProgressShareToken = z.infer<typeof insertProgressShareTokenSchema>;
+
+// ─── Feature Pack: Coach Groups (One-to-Many Programming) ────────────────────
+// A coach can create a named group (e.g. "Beginner Class", "Monday Warriors")
+// and assign one program to the entire cohort with per-athlete weight overrides.
+export const coachGroups = pgTable("coach_groups", {
+  id: serial("id").primaryKey(),
+  coachUserId: text("coach_user_id").notNull(),
+  name: text("name").notNull(),
+  description: text("description"),
+  // JSON: { programId: number, assignedAt: string }
+  currentAssignment: jsonb("current_assignment"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  index("coach_groups_coach_idx").on(t.coachUserId),
+]);
+export const insertCoachGroupSchema = createInsertSchema(coachGroups).omit({ id: true, createdAt: true });
+export type CoachGroup = typeof coachGroups.$inferSelect;
+export type InsertCoachGroup = z.infer<typeof insertCoachGroupSchema>;
+
+export const coachGroupMembers = pgTable("coach_group_members", {
+  id: serial("id").primaryKey(),
+  groupId: integer("group_id").notNull().references(() => coachGroups.id, { onDelete: "cascade" }),
+  clientUserId: text("client_user_id").notNull(),
+  // Per-athlete volume/weight override percentage (e.g. 80 = 80% of prescribed)
+  loadModifierPct: integer("load_modifier_pct").notNull().default(100),
+  addedAt: timestamp("added_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("coach_group_member_unique_idx").on(t.groupId, t.clientUserId),
+  index("coach_group_member_client_idx").on(t.clientUserId),
+]);
+export const insertCoachGroupMemberSchema = createInsertSchema(coachGroupMembers).omit({ id: true, addedAt: true });
+export type CoachGroupMember = typeof coachGroupMembers.$inferSelect;
+export type InsertCoachGroupMember = z.infer<typeof insertCoachGroupMemberSchema>;
+
+// ─── Feature Pack: Async Video Review with Timestamped Comments ──────────────
+// Coach pins a timestamp on a form-audit video and attaches a text or audio cue.
+// Athlete replays with coach overlays. Extends the existing coachFormAudits table.
+export const videoReviewComments = pgTable("video_review_comments", {
+  id: serial("id").primaryKey(),
+  auditId: integer("audit_id").notNull(), // references coachFormAudits.id
+  coachUserId: text("coach_user_id").notNull(),
+  // Playback position in seconds
+  timestampSec: real("timestamp_sec").notNull(),
+  comment: text("comment"),
+  // GCS/data-url path to recorded audio cue
+  audioUrl: text("audio_url"),
+  // Cue category tag (e.g. "brace", "depth", "bar_path")
+  cueTag: text("cue_tag"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  index("video_review_audit_idx").on(t.auditId),
+  index("video_review_coach_idx").on(t.coachUserId),
+]);
+export const insertVideoReviewCommentSchema = createInsertSchema(videoReviewComments).omit({ id: true, createdAt: true });
+export type VideoReviewComment = typeof videoReviewComments.$inferSelect;
+export type InsertVideoReviewComment = z.infer<typeof insertVideoReviewCommentSchema>;
+
+// ─── Feature Pack: Pelvic Floor Health Module ────────────────────────────────
+// Postpartum + general pelvic floor symptom tracking. Flags unsafe exercises
+// and tracks kegel protocol progress. Integrates with the postpartum pathway.
+export const pelvicFloorLogs = pgTable("pelvic_floor_logs", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  logDate: text("log_date").notNull(), // YYYY-MM-DD
+  // Symptom flags (0 = none, 1–3 = mild/mod/severe)
+  leakageLevel: integer("leakage_level").notNull().default(0),
+  pressureLevel: integer("pressure_level").notNull().default(0),
+  painLevel: integer("pain_level").notNull().default(0),
+  // Kegel protocol completion for the day (sets × reps completed)
+  kegelSetsCompleted: integer("kegel_sets_completed").notNull().default(0),
+  kegelRepsPerSet: integer("kegel_reps_per_set").notNull().default(0),
+  notes: text("notes"),
+  recordedAt: timestamp("recorded_at").defaultNow().notNull(),
+}, (t) => [
+  index("pelvic_floor_user_date_idx").on(t.userId, t.logDate),
+]);
+export const insertPelvicFloorLogSchema = createInsertSchema(pelvicFloorLogs).omit({ id: true, recordedAt: true });
+export type PelvicFloorLog = typeof pelvicFloorLogs.$inferSelect;
+export type InsertPelvicFloorLog = z.infer<typeof insertPelvicFloorLogSchema>;
+
+// ─── Feature Pack: WADA Clean Sport Supplement Risk Flags ────────────────────
+// Maps each user supplement to a WADA risk level assessed at upsert time.
+// "prohibited" = on 2026 Prohibited List; "high_risk" = known contamination
+// risk; "caution" = batch-tested only / buyer beware; "clean" = widely tested.
+export const supplementWadaChecks = pgTable("supplement_wada_checks", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  // Supplement name as entered (free-text match + manual review)
+  supplementName: text("supplement_name").notNull(),
+  // prohibited | high_risk | caution | clean | unknown
+  riskLevel: text("risk_level").notNull().default("unknown"),
+  notes: text("notes"),
+  checkedAt: timestamp("checked_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("wada_check_user_name_idx").on(t.userId, t.supplementName),
+  index("wada_check_user_idx").on(t.userId),
+]);
+export const insertSupplementWadaCheckSchema = createInsertSchema(supplementWadaChecks).omit({ id: true, checkedAt: true });
+export type SupplementWadaCheck = typeof supplementWadaChecks.$inferSelect;
+export type InsertSupplementWadaCheck = z.infer<typeof insertSupplementWadaCheckSchema>;
+
+// ── Web push subscriptions ────────────────────────────────────────────────────
+export const pushSubscriptions = pgTable("push_subscriptions", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  endpoint: text("endpoint").notNull(),
+  p256dh: text("p256dh").notNull(),
+  auth: text("auth").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("push_sub_endpoint_idx").on(t.endpoint),
+  index("push_sub_user_idx").on(t.userId),
+]);
+export type PushSubscription = typeof pushSubscriptions.$inferSelect;
+export type InsertPushSubscription = typeof pushSubscriptions.$inferInsert;

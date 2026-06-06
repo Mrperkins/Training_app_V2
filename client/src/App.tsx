@@ -1,4 +1,4 @@
-import { Switch, Route, useLocation, Link, Redirect } from "wouter";
+import { Switch, Route, useLocation, useParams, Link, Redirect } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { ABOVE_CHAT_PILL_BOTTOM_CSS } from "@/lib/workout-chat-geometry";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
@@ -91,6 +91,14 @@ import CoachMigration from "@/pages/coach-migration";
 import MigrateLanding from "@/pages/migrate-landing";
 import CoachOnboarding from "@/pages/coach-onboarding";
 import CoachSchedulePage from "@/pages/coach-schedule";
+import MentalPerformancePage from "@/pages/mental-performance";
+import CompetitionPeakPage from "@/pages/competition-peak";
+import AchievementsPage from "@/pages/achievements";
+import PelvicFloorPage from "@/pages/pelvic-floor";
+import ProgressSharePage, { ProgressSharePublicView } from "@/pages/progress-share";
+import CoachGroupsPage from "@/pages/coach-groups";
+import PowerProfilePage from "@/pages/power-profile";
+import CleanSportPage from "@/pages/clean-sport";
 import { BrandingProvider } from "@/lib/branding";
 import { useEffect, ElementType, useState } from "react";
 import { CoachSlideMenu } from "@/components/coach-slide-menu";
@@ -105,7 +113,8 @@ function HomeRouter() {
   return <Dashboard />;
 }
 
-function FriendsInviteAccept({ params }: { params: { token: string } }) {
+function FriendsInviteAccept() {
+  const params = useParams<{ token: string }>();
   const [, setLocation] = useLocation();
   const [status, setStatus] = useState<"pending" | "ok" | "error">("pending");
   const [message, setMessage] = useState<string>("");
@@ -235,6 +244,16 @@ function Router() {
       <Route path="/schedule" component={AthleteSchedulePage} />
       <Route path="/c/:slug" component={CoachLanding} />
       <Route path="/friends/invite/:token" component={FriendsInviteAccept} />
+      {/* Feature Pack routes */}
+      <Route path="/mental-performance" component={MentalPerformancePage} />
+      <Route path="/competition-peak" component={CompetitionPeakPage} />
+      <Route path="/achievements" component={AchievementsPage} />
+      <Route path="/pelvic-floor" component={PelvicFloorPage} />
+      <Route path="/progress-share" component={ProgressSharePage} />
+      <Route path="/share/progress/:token" component={ProgressSharePublicView} />
+      <Route path="/coach/groups" component={CoachGroupsPage} />
+      <Route path="/power-profile" component={PowerProfilePage} />
+      <Route path="/clean-sport" component={CleanSportPage} />
       <Route component={NotFound} />
     </Switch>
   );

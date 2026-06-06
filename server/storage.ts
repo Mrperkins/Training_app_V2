@@ -137,6 +137,16 @@ import {
   type ExerciseAlternative, type InsertExerciseAlternative,
   type PainModificationPlan, type PainOutcome,
   MEASURED_RMR_FRESHNESS_DAYS,
+  coachingMemory, type CoachingMemory, type InsertCoachingMemory,
+  userAchievements, type UserAchievement, type InsertUserAchievement,
+  mentalPerformanceLogs, type MentalPerformanceLog, type InsertMentalPerformanceLog,
+  competitionGoals, type CompetitionGoal, type InsertCompetitionGoal,
+  progressShareTokens, type ProgressShareToken, type InsertProgressShareToken,
+  coachGroups, type CoachGroup, type InsertCoachGroup,
+  coachGroupMembers, type CoachGroupMember, type InsertCoachGroupMember,
+  videoReviewComments, type VideoReviewComment, type InsertVideoReviewComment,
+  pelvicFloorLogs, type PelvicFloorLog, type InsertPelvicFloorLog,
+  supplementWadaChecks, type SupplementWadaCheck, type InsertSupplementWadaCheck,
 } from "@shared/schema";
 
 // First-of-month UTC anchor (YYYY-MM-DD) used by coach pooled-AI billing
@@ -910,6 +920,53 @@ export interface IStorage {
   getTtsCache(hash: string): Promise<TtsAudioCache | undefined>;
   putTtsCache(data: InsertTtsAudioCache): Promise<TtsAudioCache>;
   touchTtsCache(hash: string): Promise<void>;
+  // AI Coaching Memory
+  getCoachingMemory(userId: string): Promise<CoachingMemory[]>;
+  upsertCoachingMemory(userId: string, key: string, value: string): Promise<CoachingMemory>;
+  deleteCoachingMemoryKey(userId: string, key: string): Promise<void>;
+  // Achievement / Badge System
+  getUserAchievements(userId: string): Promise<UserAchievement[]>;
+  grantAchievement(data: InsertUserAchievement): Promise<UserAchievement>;
+  hasAchievement(userId: string, achievementKey: string): Promise<boolean>;
+  // Mental Performance Journal
+  createMentalPerformanceLog(data: InsertMentalPerformanceLog): Promise<MentalPerformanceLog>;
+  getMentalPerformanceLogs(userId: string, limit?: number): Promise<MentalPerformanceLog[]>;
+  getLatestMentalPerformanceLog(userId: string): Promise<MentalPerformanceLog | undefined>;
+  // Competition Goals
+  getCompetitionGoals(userId: string): Promise<CompetitionGoal[]>;
+  getCompetitionGoal(id: number, userId: string): Promise<CompetitionGoal | undefined>;
+  createCompetitionGoal(data: InsertCompetitionGoal): Promise<CompetitionGoal>;
+  updateCompetitionGoal(id: number, userId: string, data: Partial<CompetitionGoal>): Promise<CompetitionGoal | undefined>;
+  deleteCompetitionGoal(id: number, userId: string): Promise<boolean>;
+  // Progress Share Tokens
+  getProgressShareTokens(userId: string): Promise<ProgressShareToken[]>;
+  getProgressShareToken(token: string): Promise<ProgressShareToken | undefined>;
+  createProgressShareToken(data: InsertProgressShareToken & { token: string }): Promise<ProgressShareToken>;
+  incrementProgressShareViewCount(token: string): Promise<void>;
+  deleteProgressShareToken(id: number, userId: string): Promise<boolean>;
+  // Coach Groups
+  getCoachGroups(coachUserId: string): Promise<CoachGroup[]>;
+  getCoachGroup(id: number, coachUserId: string): Promise<CoachGroup | undefined>;
+  createCoachGroup(data: InsertCoachGroup): Promise<CoachGroup>;
+  updateCoachGroup(id: number, coachUserId: string, data: Partial<CoachGroup>): Promise<CoachGroup | undefined>;
+  deleteCoachGroup(id: number, coachUserId: string): Promise<boolean>;
+  getCoachGroupMembers(groupId: number): Promise<CoachGroupMember[]>;
+  addCoachGroupMember(data: InsertCoachGroupMember): Promise<CoachGroupMember>;
+  removeCoachGroupMember(groupId: number, clientUserId: string): Promise<boolean>;
+  // Video Review Comments
+  getVideoReviewComments(auditId: number): Promise<VideoReviewComment[]>;
+  createVideoReviewComment(data: InsertVideoReviewComment): Promise<VideoReviewComment>;
+  deleteVideoReviewComment(id: number, coachUserId: string): Promise<boolean>;
+  // Pelvic Floor Logs
+  getPelvicFloorLogs(userId: string, limit?: number): Promise<PelvicFloorLog[]>;
+  getLatestPelvicFloorLog(userId: string): Promise<PelvicFloorLog | undefined>;
+  createPelvicFloorLog(data: InsertPelvicFloorLog): Promise<PelvicFloorLog>;
+  // WADA Supplement Risk Checks
+  getSupplementWadaChecks(userId: string): Promise<SupplementWadaCheck[]>;
+  upsertSupplementWadaCheck(data: InsertSupplementWadaCheck): Promise<SupplementWadaCheck>;
+  // VBT bulk fetches for Power Profile feature
+  getAllVelocitySamplesForUser(userId: string, limit?: number): Promise<VelocitySample[]>;
+  getAllLoadVelocityProfilesForUser(userId: string): Promise<LoadVelocityProfile[]>;
 }
 
 // Canonical, server-side derivation of contraindication tags + PARQ
@@ -5413,6 +5470,170 @@ export class DatabaseStorage implements IStorage {
     await db.update(ttsAudioCache)
       .set({ lastServedAt: sql`now()` })
       .where(eq(ttsAudioCache.hash, hash));
+  }
+
+  // ── AI Coaching Memory ────────────────────────────────────────────────────
+  async getCoachingMemory(userId: string): Promise<CoachingMemory[]> {
+    return db.select().from(coachingMemory).where(eq(coachingMemory.userId, userId));
+  }
+  async upsertCoachingMemory(userId: string, key: string, value: string): Promise<CoachingMemory> {
+    const [row] = await db.insert(coachingMemory)
+      .values({ userId, key, value })
+      .onConflictDoUpdate({ target: [coachingMemory.userId, coachingMemory.key], set: { value, updatedAt: sql`now()` } })
+      .returning();
+    return row;
+  }
+  async deleteCoachingMemoryKey(userId: string, key: string): Promise<void> {
+    await db.delete(coachingMemory).where(and(eq(coachingMemory.userId, userId), eq(coachingMemory.key, key)));
+  }
+
+  // ── Achievement / Badge System ────────────────────────────────────────────
+  async getUserAchievements(userId: string): Promise<UserAchievement[]> {
+    return db.select().from(userAchievements).where(eq(userAchievements.userId, userId)).orderBy(desc(userAchievements.earnedAt));
+  }
+  async grantAchievement(data: InsertUserAchievement): Promise<UserAchievement> {
+    const [row] = await db.insert(userAchievements).values(data).onConflictDoNothing().returning();
+    return row;
+  }
+  async hasAchievement(userId: string, achievementKey: string): Promise<boolean> {
+    const [row] = await db.select({ id: userAchievements.id }).from(userAchievements)
+      .where(and(eq(userAchievements.userId, userId), eq(userAchievements.achievementKey, achievementKey)));
+    return !!row;
+  }
+
+  // ── Mental Performance Journal ────────────────────────────────────────────
+  async createMentalPerformanceLog(data: InsertMentalPerformanceLog): Promise<MentalPerformanceLog> {
+    const [row] = await db.insert(mentalPerformanceLogs).values(data).returning();
+    return row;
+  }
+  async getMentalPerformanceLogs(userId: string, limit = 30): Promise<MentalPerformanceLog[]> {
+    return db.select().from(mentalPerformanceLogs).where(eq(mentalPerformanceLogs.userId, userId))
+      .orderBy(desc(mentalPerformanceLogs.logDate)).limit(limit);
+  }
+  async getLatestMentalPerformanceLog(userId: string): Promise<MentalPerformanceLog | undefined> {
+    const [row] = await db.select().from(mentalPerformanceLogs).where(eq(mentalPerformanceLogs.userId, userId))
+      .orderBy(desc(mentalPerformanceLogs.logDate)).limit(1);
+    return row;
+  }
+
+  // ── Competition Goals ─────────────────────────────────────────────────────
+  async getCompetitionGoals(userId: string): Promise<CompetitionGoal[]> {
+    return db.select().from(competitionGoals).where(eq(competitionGoals.userId, userId)).orderBy(desc(competitionGoals.competitionDate));
+  }
+  async getCompetitionGoal(id: number, userId: string): Promise<CompetitionGoal | undefined> {
+    const [row] = await db.select().from(competitionGoals).where(and(eq(competitionGoals.id, id), eq(competitionGoals.userId, userId)));
+    return row;
+  }
+  async createCompetitionGoal(data: InsertCompetitionGoal): Promise<CompetitionGoal> {
+    const [row] = await db.insert(competitionGoals).values(data).returning();
+    return row;
+  }
+  async updateCompetitionGoal(id: number, userId: string, data: Partial<CompetitionGoal>): Promise<CompetitionGoal | undefined> {
+    const [row] = await db.update(competitionGoals).set({ ...data, updatedAt: new Date() })
+      .where(and(eq(competitionGoals.id, id), eq(competitionGoals.userId, userId))).returning();
+    return row;
+  }
+  async deleteCompetitionGoal(id: number, userId: string): Promise<boolean> {
+    const res = await db.delete(competitionGoals).where(and(eq(competitionGoals.id, id), eq(competitionGoals.userId, userId)));
+    return (res.rowCount ?? 0) > 0;
+  }
+
+  // ── Progress Share Tokens ─────────────────────────────────────────────────
+  async getProgressShareTokens(userId: string): Promise<ProgressShareToken[]> {
+    return db.select().from(progressShareTokens).where(eq(progressShareTokens.userId, userId)).orderBy(desc(progressShareTokens.createdAt));
+  }
+  async getProgressShareToken(token: string): Promise<ProgressShareToken | undefined> {
+    const [row] = await db.select().from(progressShareTokens).where(eq(progressShareTokens.token, token));
+    return row;
+  }
+  async createProgressShareToken(data: InsertProgressShareToken & { token: string }): Promise<ProgressShareToken> {
+    const [row] = await db.insert(progressShareTokens).values(data).returning();
+    return row;
+  }
+  async incrementProgressShareViewCount(token: string): Promise<void> {
+    await db.update(progressShareTokens).set({ viewCount: sql`${progressShareTokens.viewCount} + 1` }).where(eq(progressShareTokens.token, token));
+  }
+  async deleteProgressShareToken(id: number, userId: string): Promise<boolean> {
+    const res = await db.delete(progressShareTokens).where(and(eq(progressShareTokens.id, id), eq(progressShareTokens.userId, userId)));
+    return (res.rowCount ?? 0) > 0;
+  }
+
+  // ── Coach Groups ──────────────────────────────────────────────────────────
+  async getCoachGroups(coachUserId: string): Promise<CoachGroup[]> {
+    return db.select().from(coachGroups).where(eq(coachGroups.coachUserId, coachUserId)).orderBy(asc(coachGroups.name));
+  }
+  async getCoachGroup(id: number, coachUserId: string): Promise<CoachGroup | undefined> {
+    const [row] = await db.select().from(coachGroups).where(and(eq(coachGroups.id, id), eq(coachGroups.coachUserId, coachUserId)));
+    return row;
+  }
+  async createCoachGroup(data: InsertCoachGroup): Promise<CoachGroup> {
+    const [row] = await db.insert(coachGroups).values(data).returning();
+    return row;
+  }
+  async updateCoachGroup(id: number, coachUserId: string, data: Partial<CoachGroup>): Promise<CoachGroup | undefined> {
+    const [row] = await db.update(coachGroups).set(data).where(and(eq(coachGroups.id, id), eq(coachGroups.coachUserId, coachUserId))).returning();
+    return row;
+  }
+  async deleteCoachGroup(id: number, coachUserId: string): Promise<boolean> {
+    const res = await db.delete(coachGroups).where(and(eq(coachGroups.id, id), eq(coachGroups.coachUserId, coachUserId)));
+    return (res.rowCount ?? 0) > 0;
+  }
+  async getCoachGroupMembers(groupId: number): Promise<CoachGroupMember[]> {
+    return db.select().from(coachGroupMembers).where(eq(coachGroupMembers.groupId, groupId));
+  }
+  async addCoachGroupMember(data: InsertCoachGroupMember): Promise<CoachGroupMember> {
+    const [row] = await db.insert(coachGroupMembers).values(data).onConflictDoNothing().returning();
+    return row;
+  }
+  async removeCoachGroupMember(groupId: number, clientUserId: string): Promise<boolean> {
+    const res = await db.delete(coachGroupMembers).where(and(eq(coachGroupMembers.groupId, groupId), eq(coachGroupMembers.clientUserId, clientUserId)));
+    return (res.rowCount ?? 0) > 0;
+  }
+
+  // ── Video Review Comments ─────────────────────────────────────────────────
+  async getVideoReviewComments(auditId: number): Promise<VideoReviewComment[]> {
+    return db.select().from(videoReviewComments).where(eq(videoReviewComments.auditId, auditId)).orderBy(asc(videoReviewComments.timestampSec));
+  }
+  async createVideoReviewComment(data: InsertVideoReviewComment): Promise<VideoReviewComment> {
+    const [row] = await db.insert(videoReviewComments).values(data).returning();
+    return row;
+  }
+  async deleteVideoReviewComment(id: number, coachUserId: string): Promise<boolean> {
+    const res = await db.delete(videoReviewComments).where(and(eq(videoReviewComments.id, id), eq(videoReviewComments.coachUserId, coachUserId)));
+    return (res.rowCount ?? 0) > 0;
+  }
+
+  // ── Pelvic Floor Logs ─────────────────────────────────────────────────────
+  async getPelvicFloorLogs(userId: string, limit = 30): Promise<PelvicFloorLog[]> {
+    return db.select().from(pelvicFloorLogs).where(eq(pelvicFloorLogs.userId, userId)).orderBy(desc(pelvicFloorLogs.logDate)).limit(limit);
+  }
+  async getLatestPelvicFloorLog(userId: string): Promise<PelvicFloorLog | undefined> {
+    const [row] = await db.select().from(pelvicFloorLogs).where(eq(pelvicFloorLogs.userId, userId)).orderBy(desc(pelvicFloorLogs.logDate)).limit(1);
+    return row;
+  }
+  async createPelvicFloorLog(data: InsertPelvicFloorLog): Promise<PelvicFloorLog> {
+    const [row] = await db.insert(pelvicFloorLogs).values(data).returning();
+    return row;
+  }
+
+  // ── VBT Bulk Fetches ──────────────────────────────────────────────────────
+  async getAllVelocitySamplesForUser(userId: string, limit = 500): Promise<VelocitySample[]> {
+    return db.select().from(velocitySamples).where(eq(velocitySamples.userId, userId))
+      .orderBy(desc(velocitySamples.recordedAt)).limit(limit);
+  }
+  async getAllLoadVelocityProfilesForUser(userId: string): Promise<LoadVelocityProfile[]> {
+    return db.select().from(loadVelocityProfiles).where(eq(loadVelocityProfiles.userId, userId));
+  }
+
+  // ── WADA Supplement Risk Checks ───────────────────────────────────────────
+  async getSupplementWadaChecks(userId: string): Promise<SupplementWadaCheck[]> {
+    return db.select().from(supplementWadaChecks).where(eq(supplementWadaChecks.userId, userId));
+  }
+  async upsertSupplementWadaCheck(data: InsertSupplementWadaCheck): Promise<SupplementWadaCheck> {
+    const [row] = await db.insert(supplementWadaChecks).values(data)
+      .onConflictDoUpdate({ target: [supplementWadaChecks.userId, supplementWadaChecks.supplementName], set: { riskLevel: data.riskLevel, notes: data.notes, checkedAt: sql`now()` } })
+      .returning();
+    return row;
   }
 }
 export const storage = new DatabaseStorage();

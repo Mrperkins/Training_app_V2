@@ -2701,9 +2701,143 @@ export default function Dashboard() {
           );
         })()}
 
+        {/* ─── ACHIEVEMENT MILESTONE ─────────────────────────── */}
+        <AchievementDashWidget />
+
+        {/* ─── MENTAL PERFORMANCE TREND ─────────────────────── */}
+        <MentalPerfDashWidget />
+
+        {/* ─── TELEHEALTH REFERRAL ──────────────────────────── */}
+        <TelehealthDashBanner />
+
         {/* spacer so global bottom nav doesn't overlap last card */}
         <div style={{ height: 12 }} />
       </div>
     </>
+  );
+}
+
+function AchievementDashWidget() {
+  const [, nav] = useLocation();
+  const { data } = useQuery<{ id: number; achievementKey: string; earnedAt: string }[]>({
+    queryKey: ["/api/achievements"],
+    staleTime: 60_000,
+  });
+  if (!data || data.length === 0) return null;
+  const thisMonth = data.filter(a => {
+    const d = new Date(a.earnedAt);
+    const now = new Date();
+    return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+  });
+  const latest = data[0];
+  return (
+    <button
+      type="button"
+      onClick={() => nav("/achievements")}
+      data-testid="widget-achievements"
+      style={{
+        display: "flex", alignItems: "center", gap: 14,
+        margin: "12px 20px 0", padding: "14px 18px",
+        background: V.card, border: `1px solid ${V.volt}22`,
+        borderLeft: `3px solid ${V.volt}`,
+        cursor: "pointer", width: "calc(100% - 40px)", textAlign: "left",
+        font: "inherit", color: "inherit",
+      }}
+    >
+      <div style={{
+        width: 40, height: 40, background: `${V.volt}12`, border: `1px solid ${V.volt}30`,
+        display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+        fontSize: 20,
+      }}>🏆</div>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontSize: 10, fontWeight: 700, color: V.volt, textTransform: "uppercase", letterSpacing: 1.2 }}>
+          Achievements · {thisMonth.length} this month
+        </div>
+        <div style={{ fontSize: 13, color: V.white, marginTop: 2, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          {latest.achievementKey.replace(/_/g, " ")}
+        </div>
+      </div>
+      <div style={{ fontSize: 11, color: V.muted }}>View all ›</div>
+    </button>
+  );
+}
+
+function MentalPerfDashWidget() {
+  const [, nav] = useLocation();
+  const { data } = useQuery<{ confidence: number | null; focus: number | null; motivation: number | null; anxiety: number | null; logDate: string }[]>({
+    queryKey: ["/api/mental-performance"],
+    queryFn: async () => {
+      const r = await fetch("/api/mental-performance?limit=7", { credentials: "include" });
+      if (!r.ok) return [];
+      return r.json();
+    },
+    staleTime: 60_000,
+  });
+  if (!data || data.length === 0) return null;
+  const avg = (field: "confidence" | "focus" | "motivation" | "anxiety") => {
+    const vals = data.map(d => d[field]).filter(v => v != null) as number[];
+    return vals.length ? (vals.reduce((s, n) => s + n, 0) / vals.length).toFixed(1) : null;
+  };
+  const metrics = [
+    { label: "Confidence", val: avg("confidence"), color: V.blue },
+    { label: "Focus", val: avg("focus"), color: V.volt },
+    { label: "Motivation", val: avg("motivation"), color: V.orange },
+    { label: "Anxiety", val: avg("anxiety"), color: V.red },
+  ].filter(m => m.val !== null);
+  if (metrics.length === 0) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => nav("/mental-performance")}
+      data-testid="widget-mental-performance"
+      style={{
+        display: "block", margin: "12px 20px 0", padding: "14px 18px", width: "calc(100% - 40px)",
+        background: V.card, border: `1px solid ${V.blue}22`,
+        borderLeft: `3px solid ${V.blue}`,
+        cursor: "pointer", textAlign: "left", font: "inherit", color: "inherit",
+      }}
+    >
+      <div style={{ fontSize: 10, fontWeight: 700, color: V.blue, textTransform: "uppercase", letterSpacing: 1.2, marginBottom: 10 }}>
+        Mental Performance · 7-day avg
+      </div>
+      <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+        {metrics.map(m => (
+          <div key={m.label} style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 60 }}>
+            <div style={{ fontSize: 18, fontWeight: 700, color: m.color, fontFamily: V.display }}>{m.val}</div>
+            <div style={{ fontSize: 9, color: V.muted, textTransform: "uppercase", letterSpacing: 0.8 }}>{m.label}</div>
+          </div>
+        ))}
+      </div>
+    </button>
+  );
+}
+
+function TelehealthDashBanner() {
+  const [, nav] = useLocation();
+  const { data } = useQuery<{ shouldRefer: boolean; reason?: string }>({
+    queryKey: ["/api/telehealth/referral-status"],
+    staleTime: 5 * 60_000,
+  });
+  if (!data?.shouldRefer) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => nav("/pain-report")}
+      data-testid="banner-telehealth-referral-dashboard"
+      style={{
+        display: "flex", alignItems: "center", gap: 12,
+        margin: "12px 20px 0", padding: "12px 14px", width: "calc(100% - 40px)",
+        background: "rgba(245,158,11,.08)", border: "1px solid rgba(245,158,11,.4)",
+        borderLeft: "3px solid #f59e0b",
+        cursor: "pointer", textAlign: "left", font: "inherit", color: "inherit",
+      }}
+    >
+      <span style={{ fontSize: 18, flexShrink: 0 }}>⚕️</span>
+      <div style={{ flex: 1 }}>
+        <div style={{ fontSize: 12, fontWeight: 700, color: "#f59e0b" }}>Talk to a Sports Med Specialist</div>
+        <div style={{ fontSize: 11, color: V.muted, marginTop: 2 }}>{data.reason || "Your recent pain reports may benefit from professional review."}</div>
+      </div>
+      <span style={{ color: V.muted, fontSize: 11 }}>›</span>
+    </button>
   );
 }
