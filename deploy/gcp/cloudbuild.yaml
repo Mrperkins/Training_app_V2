@@ -40,8 +40,24 @@ images:
   - "${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_SERVICE}:${SHORT_SHA}"
 
 steps:
+  # 0. Ensure the Artifact Registry Docker repo exists (idempotent bootstrap)
+  - id: ensure-registry
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        gcloud artifacts repositories describe ${_AR_REPO} \
+          --location=${_REGION} --project=${PROJECT_ID} >/dev/null 2>&1 \
+        || gcloud artifacts repositories create ${_AR_REPO} \
+          --repository-format=docker \
+          --location=${_REGION} \
+          --project=${PROJECT_ID} \
+          --description="VOLT app container images"
+
   # 1. Build
   - id: build
+    waitFor: ["ensure-registry"]
     name: gcr.io/cloud-builders/docker
     args:
       - build
