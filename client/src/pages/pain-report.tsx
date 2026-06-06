@@ -10,7 +10,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Printer, Check, AlertTriangle, Activity, Pause, Stethoscope, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Printer, Check, AlertTriangle, Activity, Pause, Stethoscope, HeartPulse, ArrowRight, type LucideIcon } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { C, tint } from "@/lib/volt";
@@ -18,6 +18,7 @@ import {
   PAIN_BODY_LOCATIONS, PAIN_TYPES, PAIN_ONSETS,
   type PainReport, type PainBodyLocation, type PainType, type PainOnset, type PainOutcome,
 } from "@shared/schema";
+import { regionForLocation } from "@shared/rehab-protocols";
 
 const LOCATION_LABELS: Record<PainBodyLocation, string> = {
   neck: "Neck", upper_back: "Upper back", lower_back: "Lower back",
@@ -357,9 +358,15 @@ function ChipRow({
 }
 
 function OutcomeScreen({ report, onDone }: { report: PainReport; onDone: () => void }) {
+  const [, navigate] = useLocation();
   const plan = report.modificationsApplied;
   const visuals = OUTCOME_VISUALS[report.outcome];
   const Icon = visuals.icon;
+  // Self-serve guided recovery is offered for everything except the red-flag
+  // case (see_professional), where we route to a clinician instead. Available
+  // to every user — no coach relationship required.
+  const offerCoach = report.outcome !== "see_professional"
+    && regionForLocation(report.location) != null;
 
   const labelStyle = {
     fontSize: 11, fontWeight: 700, color: C.t4,
@@ -458,6 +465,40 @@ function OutcomeScreen({ report, onDone }: { report: PainReport; onDone: () => v
           <Check size={14} style={{ marginRight: 6, display: "inline" }} /> Done
         </button>
       </div>
+
+      {offerCoach && (
+        <div
+          data-testid="card-recovery-coach-cta"
+          style={{
+            marginTop: 18, padding: "16px 14px",
+            background: tint(C.volt, 7), border: `1px solid ${tint(C.volt, 28)}`,
+            borderLeft: `3px solid ${C.volt}`, borderRadius: 12,
+            display: "flex", flexDirection: "column", gap: 10,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <HeartPulse size={16} color={C.volt} />
+            <div style={{ fontSize: 13, fontWeight: 700, color: C.volt, letterSpacing: 0.3 }}>
+              Start a guided recovery path
+            </div>
+          </div>
+          <div style={{ fontSize: 12, color: C.t2, lineHeight: 1.55 }}>
+            Your Recovery Coach can guide you through phased corrective work, stretches, and recovery for this area — and add the right drills to your workouts. Educational guidance, not a substitute for a clinician.
+          </div>
+          <button
+            type="button"
+            data-testid="button-outcome-recovery-coach"
+            onClick={() => navigate("/recovery-coach")}
+            style={{
+              display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6,
+              padding: "10px 14px", background: C.volt, color: C.ink, borderRadius: 8, border: "none",
+              fontSize: 12, fontWeight: 800, letterSpacing: 0.5, textTransform: "uppercase", cursor: "pointer",
+            }}
+          >
+            Open Recovery Coach <ArrowRight size={14} />
+          </button>
+        </div>
+      )}
 
       {(report.outcome === "see_professional" || report.outcome === "rest") && (
         <div

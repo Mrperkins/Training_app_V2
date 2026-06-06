@@ -15,6 +15,7 @@ import {
   CHAT_PILL_CLEARANCE_CSS,
 } from "@/lib/workout-chat-geometry";
 import { Card, CardContent } from "@/components/ui/card";
+import RecoveryCoachBlock from "@/components/recovery-coach-block";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -2308,6 +2309,10 @@ export default function Workout() {
           </span>
         </button>
       )}
+
+      {/* Recovery Coach corrective block — injects the active recovery path's
+          current-phase drills into today's session. Self-hides when no path. */}
+      <RecoveryCoachBlock />
 
       {resumeConflict && (
         <div

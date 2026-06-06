@@ -62,7 +62,9 @@ export type RehabPhase = {
   progressionCriteria: string[];
 };
 
-export type RegionKey = "lower_back" | "knee" | "shoulder" | "ankle_foot" | "neck";
+export type RegionKey =
+  | "lower_back" | "knee" | "shoulder" | "ankle_foot" | "neck"
+  | "hip" | "elbow" | "wrist_hand" | "upper_back";
 
 export type RehabProtocol = {
   region: RegionKey;
@@ -79,6 +81,7 @@ export type RehabProtocol = {
 // Which PainBodyLocation values feed each protocol region (top-5 v1 library).
 const LOCATION_TO_REGION: Partial<Record<PainBodyLocation, RegionKey>> = {
   lower_back: "lower_back",
+  upper_back: "upper_back",
   knee_left: "knee",
   knee_right: "knee",
   shoulder_left: "shoulder",
@@ -86,6 +89,12 @@ const LOCATION_TO_REGION: Partial<Record<PainBodyLocation, RegionKey>> = {
   ankle_foot_left: "ankle_foot",
   ankle_foot_right: "ankle_foot",
   neck: "neck",
+  hip_left: "hip",
+  hip_right: "hip",
+  elbow_left: "elbow",
+  elbow_right: "elbow",
+  wrist_hand_left: "wrist_hand",
+  wrist_hand_right: "wrist_hand",
 };
 
 export function regionForLocation(loc: PainBodyLocation): RegionKey | null {
@@ -354,6 +363,210 @@ export const REHAB_PROTOCOLS: Record<RegionKey, RehabProtocol> = {
       },
     ],
   },
+  hip: {
+    region: "hip",
+    title: "Hip Recovery Path",
+    commonPatterns: ["Lateral hip / gluteal tendinopathy", "Hip-flexor or groin strain", "Anterior pinch with deep squatting"],
+    avoidWhileAcute: ["Deep loaded squats into pinch/pain", "Sprinting & explosive hip flexion", "Crossing legs / lying on the painful hip (tendinopathy)"],
+    redFlags: [
+      "Pain after a fall with inability to bear weight (rule out fracture)",
+      "Groin pain with fever, or deep constant pain unrelated to movement",
+    ],
+    phases: [
+      {
+        key: "acute",
+        goal: "Settle irritation and restore pain-free hip motion and glute activation.",
+        durationGuide: "Days 1–5.",
+        exercises: [
+          { name: "Glute isometric (side-lying)", dose: "3 × 5 × 10 s", cue: "Press the top leg into a band, hold mid-range." },
+          { name: "Clamshell (band light)", dose: "3 × 12", cue: "Keep the pelvis still, open from the hip only." },
+          { name: "Supine hip-flexor march", dose: "2 × 10/side", cue: "Slow, controlled, no pinch at the front." },
+        ],
+        stretches: [{ name: "Gentle figure-4 (piriformis)", dose: "3 × 20 s/side", cue: "Mild stretch in the glute, never force." }],
+        recovery: ["Avoid prolonged sitting and crossed-leg positions", "Don't sleep on the painful side (use a pillow)", "Walk within comfort"],
+        progressionCriteria: ["Pain trending under 4/10", "Can stand on the leg without lateral hip pain", "Glute drills pain-free"],
+      },
+      {
+        key: "subacute",
+        goal: "Build glute and hip strength through range with tolerable load.",
+        durationGuide: "2–4 weeks.",
+        exercises: [
+          { name: "Hip thrust (build)", dose: "3 × 10", cue: "Squeeze glutes at top, ribs down, no low-back arch." },
+          { name: "Side-step band walks", dose: "3 × 12/side", cue: "Stay low, tension on the band throughout." },
+          { name: "Step-down (low box)", dose: "3 × 8/side", cue: "Control the pelvis — don't let it drop." },
+        ],
+        stretches: [{ name: "Half-kneeling hip-flexor stretch", dose: "3 × 30 s/side", cue: "Tuck the tailbone, squeeze the back glute." }],
+        recovery: ["Reintroduce zone-2 cycling/walking", "Tendinopathy: load it — don't just rest it (pain ≤3/10 is OK)"],
+        progressionCriteria: ["Single-leg stance strong and level", "Stairs and bridging pain-free", "No next-day flare"],
+      },
+      {
+        key: "return",
+        goal: "Restore strength and reintroduce squatting / impact.",
+        durationGuide: "Until symmetrical strength and tolerance.",
+        exercises: [
+          { name: "Goblet / box squat (build depth)", dose: "3 × 8", cue: "Add range as the pinch clears." },
+          { name: "Bulgarian split squat", dose: "3 × 8/side", cue: "Tall torso, drive through the front heel." },
+          { name: "Single-leg RDL", dose: "3 × 8/side", cue: "Hinge with control, square hips." },
+        ],
+        stretches: [{ name: "Dynamic hip openers pre-session", dose: "1–2 min", cue: "Leg swings, 90/90 transitions." }],
+        recovery: ["Rebuild running/jumping volume ~10%/week", "Keep glute work in warm-ups"],
+        progressionCriteria: ["Strength within ~10% of the other side", "Squats & impact pain-free next day"],
+      },
+    ],
+  },
+  elbow: {
+    region: "elbow",
+    title: "Elbow Recovery Path",
+    commonPatterns: ["Lateral epicondylalgia (tennis elbow)", "Medial epicondylalgia (golfer's elbow)", "Grip/loading overuse"],
+    avoidWhileAcute: ["Heavy gripping & deadlifts to failure", "Painful curls/extensions", "Repetitive wrist loading into pain"],
+    redFlags: [
+      "Numbness/tingling into the hand or fingers (nerve involvement)",
+      "Locking, a hot swollen joint, or pain after a fall onto the arm",
+    ],
+    phases: [
+      {
+        key: "acute",
+        goal: "Calm tendon irritation and keep pain-free elbow/wrist motion.",
+        durationGuide: "Days 1–7.",
+        exercises: [
+          { name: "Wrist extensor isometric", dose: "5 × 30 s", cue: "Hold the wrist back against light resistance, ≤3/10 pain." },
+          { name: "Pain-free grip squeezes", dose: "3 × 10", cue: "Soft ball, comfortable effort only." },
+          { name: "Wrist flexion/extension AROM", dose: "2 × 12", cue: "Gentle, full comfortable range." },
+        ],
+        stretches: [{ name: "Gentle wrist extensor/flexor stretch", dose: "3 × 20 s each", cue: "Mild — at the forearm, not the joint." }],
+        recovery: ["Modify aggravating grip tasks", "A counterforce brace can help during the day", "Relative rest from heavy pulling"],
+        progressionCriteria: ["Grip and daily tasks under 4/10", "Isometrics pain-free", "No resting ache"],
+      },
+      {
+        key: "subacute",
+        goal: "Load the tendon with slow, controlled strengthening.",
+        durationGuide: "3–6 weeks (tendons are slow).",
+        exercises: [
+          { name: "Eccentric wrist extension (light DB)", dose: "3 × 15, 3 s lower", cue: "Lower slowly; assist back up with the other hand." },
+          { name: "Wrist flexion curls (light)", dose: "3 × 15", cue: "Slow control, pain ≤3/10." },
+          { name: "Supination/pronation with a hammer", dose: "3 × 12", cue: "Rotate slowly, short lever first." },
+        ],
+        stretches: [{ name: "Forearm foam-roll/massage", dose: "1–2 min", cue: "Below the painful tendon, not directly on it." }],
+        recovery: ["Tendon loading should settle by next morning", "Build grip work gradually"],
+        progressionCriteria: ["Pain-free daily gripping", "Eccentric load tolerated without next-day flare"],
+      },
+      {
+        key: "return",
+        goal: "Rebuild grip and pulling capacity for full training.",
+        durationGuide: "Until full load tolerance.",
+        exercises: [
+          { name: "Heavy slow resistance wrist curls", dose: "4 × 8, 3 s tempo", cue: "Build load while pain stays ≤3/10." },
+          { name: "Farmer / suitcase carries", dose: "3 × 30 m", cue: "Progress grip load over weeks." },
+          { name: "Rows & deadlifts (rebuild)", dose: "Progressive", cue: "Reintroduce heavy gripping last." },
+        ],
+        stretches: [{ name: "Forearm mobility pre-session", dose: "1 min", cue: "Prep before gripping work." }],
+        recovery: ["Re-enter pulling at ~60% prior loads", "Keep one forearm-strength drill in warm-ups"],
+        progressionCriteria: ["Full grip strength, pain-free", "Heavy pulling without symptom return"],
+      },
+    ],
+  },
+  wrist_hand: {
+    region: "wrist_hand",
+    title: "Wrist & Hand Recovery Path",
+    commonPatterns: ["Wrist tendinopathy / overuse", "Pressing/weight-bearing wrist pain", "Post-sprain stiffness"],
+    avoidWhileAcute: ["Loaded wrist extension (push-ups, front rack) into pain", "Heavy gripping to failure", "End-range weight-bearing on the hand"],
+    redFlags: [
+      "Numbness/tingling in the fingers, especially at night (nerve compression)",
+      "Significant swelling, deformity, or inability to move the wrist after a fall",
+    ],
+    phases: [
+      {
+        key: "acute",
+        goal: "Settle symptoms and restore gentle pain-free wrist motion.",
+        durationGuide: "Days 1–7.",
+        exercises: [
+          { name: "Wrist AROM (all directions)", dose: "2 × 10 each", cue: "Slow circles and glides, pain-free range." },
+          { name: "Wrist extension isometric", dose: "5 × 20 s", cue: "Gentle hold against the other hand, ≤3/10." },
+          { name: "Tendon glides (fingers)", dose: "2 × 8", cue: "Full fist → hook → straight, smooth." },
+        ],
+        stretches: [{ name: "Gentle prayer stretch", dose: "3 × 15 s", cue: "Palms together, lower slowly to mild stretch." }],
+        recovery: ["Modify weight-bearing on the hand", "A wrist support can help during aggravating tasks", "Ice if acutely swollen"],
+        progressionCriteria: ["Daily tasks under 4/10", "Pain-free wrist circles", "Isometrics comfortable"],
+      },
+      {
+        key: "subacute",
+        goal: "Strengthen the wrist and grip through range.",
+        durationGuide: "2–5 weeks.",
+        exercises: [
+          { name: "Wrist curls + extensions (light)", dose: "3 × 15 each", cue: "Slow control, build load weekly." },
+          { name: "Radial/ulnar deviation (light)", dose: "3 × 12", cue: "Small range, controlled." },
+          { name: "Grip strengthening (graded)", dose: "3 × 12", cue: "Putty or soft gripper, comfortable effort." },
+        ],
+        stretches: [{ name: "Forearm stretch flow", dose: "2 × 20 s each", cue: "Flexors and extensors, mild." }],
+        recovery: ["Reintroduce partial weight-bearing on fists/handles first", "Progress load as symptoms allow"],
+        progressionCriteria: ["Pain-free gripping and loading", "Full range restored", "No next-day flare"],
+      },
+      {
+        key: "return",
+        goal: "Restore weight-bearing and loaded pressing.",
+        durationGuide: "Until full tolerance.",
+        exercises: [
+          { name: "Quadruped weight-shift → push-up (build)", dose: "Progress range", cue: "Load the wrist gradually; use fists/handles if needed." },
+          { name: "Loaded carries (graded grip)", dose: "3 × 30 m", cue: "Progress grip demand over weeks." },
+          { name: "Front-rack / pressing (reintroduce)", dose: "Progressive", cue: "Add wrist-loaded positions last." },
+        ],
+        stretches: [{ name: "Wrist mobility pre-session", dose: "1 min", cue: "Prep before weight-bearing." }],
+        recovery: ["Re-enter pressing at reduced loads", "Keep wrist prep in warm-ups"],
+        progressionCriteria: ["Full weight-bearing pain-free", "Loaded pressing without symptoms"],
+      },
+    ],
+  },
+  upper_back: {
+    region: "upper_back",
+    title: "Upper-Back Recovery Path",
+    commonPatterns: ["Thoracic / scapular stiffness", "Postural ache between the shoulder blades", "Tension after desk or pressing volume"],
+    avoidWhileAcute: ["Heavy axial loading into pain", "Sustained slumped posture", "Aggravating overhead volume"],
+    redFlags: [
+      "Burning chest/upper-back pain, or pain with shortness of breath — rule out cardiac/referral",
+      "Pain wrapping around the ribs with numbness, or following trauma",
+    ],
+    phases: [
+      {
+        key: "acute",
+        goal: "Reduce guarding and restore gentle thoracic mobility.",
+        durationGuide: "Days 1–4.",
+        exercises: [
+          { name: "Scapular setting", dose: "3 × 10", cue: "Gently draw shoulder blades down and back." },
+          { name: "Seated thoracic extension (chair)", dose: "2 × 8", cue: "Extend over the chair-back within comfort." },
+          { name: "Band rows (light)", dose: "3 × 12", cue: "Squeeze the mid-back, relaxed neck." },
+        ],
+        stretches: [{ name: "Cat-cow + open-book rotation", dose: "2 × 8 each", cue: "Slow, breathe, comfortable range." }],
+        recovery: ["Frequent posture breaks", "Heat to ease muscle guarding", "Walk and move often"],
+        progressionCriteria: ["Pain trending under 4/10", "Rotation and reaching easier", "No referral into the arm"],
+      },
+      {
+        key: "subacute",
+        goal: "Build scapular and postural endurance.",
+        durationGuide: "1–3 weeks.",
+        exercises: [
+          { name: "Prone Y-T-W raises", dose: "3 × 8 each", cue: "Lead with the thumbs, squeeze the mid-back." },
+          { name: "Band face pulls", dose: "3 × 15", cue: "Pull to the forehead, elbows high." },
+          { name: "Wall slides", dose: "3 × 10", cue: "Ribs down, arms tracking the wall." },
+        ],
+        stretches: [{ name: "Foam-roller thoracic extension", dose: "1–2 min", cue: "Roll the mid-back, support the head." }],
+        recovery: ["Ergonomic desk setup", "Add pulling volume before pressing"],
+        progressionCriteria: ["Can hold tall posture without fatigue ache", "Full pain-free rotation"],
+      },
+      {
+        key: "return",
+        goal: "Reintroduce loaded pulling and pressing.",
+        durationGuide: "Until full training tolerance.",
+        exercises: [
+          { name: "Rows (build load)", dose: "3 × 10", cue: "Strong mid-back squeeze, controlled." },
+          { name: "Carries", dose: "3 × 30 m", cue: "Tall, braced, shoulders packed." },
+          { name: "Pressing/axial work (reintroduce)", dose: "Progressive", cue: "Add load once symptom-free at lighter work." },
+        ],
+        stretches: [{ name: "Daily thoracic mobility flow", dose: "2 min", cue: "Maintain the range you regained." }],
+        recovery: ["Re-enter loading at reduced weights", "Keep scapular drills in warm-ups"],
+        progressionCriteria: ["Pain-free loaded training", "No symptom return with daily posture"],
+      },
+    ],
+  },
 };
 
 export function getProtocol(region: RegionKey): RehabProtocol {
@@ -375,4 +588,8 @@ export const REGION_LABELS: Record<RegionKey, string> = {
   shoulder: "Shoulder",
   ankle_foot: "Ankle / Foot",
   neck: "Neck",
+  hip: "Hip",
+  elbow: "Elbow",
+  wrist_hand: "Wrist / Hand",
+  upper_back: "Upper Back",
 };
