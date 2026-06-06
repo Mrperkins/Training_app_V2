@@ -1119,6 +1119,55 @@ export async function registerRoutes(
     console.error("[migration] daily_synthesis FAILED:", msg);
   }
 
+  // Hydration tracking — raw per-drink rows; daily total + goal derived.
+  try {
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS hydration_logs (
+        id SERIAL PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        log_date TEXT NOT NULL,
+        amount_ml INTEGER NOT NULL,
+        source TEXT NOT NULL DEFAULT 'manual',
+        created_at TIMESTAMP DEFAULT NOW() NOT NULL
+      )
+    `);
+    await db.execute(sql`
+      CREATE INDEX IF NOT EXISTS hydration_logs_user_date_idx
+        ON hydration_logs (user_id, log_date)
+    `);
+    console.log("[migration] hydration_logs table ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] hydration_logs FAILED:", msg);
+  }
+
+  // Food database cache + micronutrient column on nutrition logs.
+  try {
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS food_cache (
+        id SERIAL PRIMARY KEY,
+        source TEXT NOT NULL,
+        external_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        brand TEXT,
+        calories_per_100g REAL,
+        protein_per_100g REAL,
+        carbs_per_100g REAL,
+        fat_per_100g REAL,
+        serving_g REAL,
+        micros_per_100g JSONB,
+        fetched_at TIMESTAMP DEFAULT NOW() NOT NULL,
+        CONSTRAINT food_cache_source_extid_unique UNIQUE (source, external_id)
+      )
+    `);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS food_cache_name_idx ON food_cache (name)`);
+    await db.execute(sql`ALTER TABLE nutrition_logs ADD COLUMN IF NOT EXISTS micros_json JSONB`);
+    console.log("[migration] food_cache + nutrition_logs.micros_json ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] food_cache FAILED:", msg);
+  }
+
   // Task #281 — Coach gross-margin% column. Must run BEFORE the dev seed
   // reads coach_profiles (line ~738 below) so getCoachProfile()'s SELECT *
   // doesn't 500 with `column "gross_margin_pct" does not exist`. The other
@@ -8491,6 +8540,133 @@ Use evidence-based exercise selection. Include compound movements first, then is
   app.delete("/api/nutrition-logs/:id", isAuthenticated, async (req, res) => {
     await storage.deleteNutritionLog(Number(String(req.params.id)));
     res.json({ success: true });
+  });
+
+  // ─── Hydration ───────────────────────────────────────────────────────
+  // Goal is derived (never stored): 35 ml/kg bodyweight baseline, +500 ml on
+  // a day the athlete completed a workout, floored at 2 L. Returns today's
+  // entries + running total + goal so the dashboard ring renders in one call.
+  app.get("/api/hydration", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const date = (req.query.date as string) || new Date().toLocaleDateString("en-CA");
+      const entries = await storage.getHydrationLogsForDate(userId, date);
+      const totalMl = entries.reduce((s, e) => s + e.amountMl, 0);
+      const profile = await storage.getUserProfile(userId);
+      const weightLb = profile?.currentWeightLb ?? null;
+      let goalMl = weightLb ? Math.round((weightLb * 0.453592 * 35) / 50) * 50 : 2500;
+      try {
+        const logs = await storage.getAllWorkoutLogs(userId);
+        const trainedToday = logs.some(l => l.completedAt && l.completedAt.toLocaleDateString("en-CA") === date);
+        if (trainedToday) goalMl += 500;
+      } catch { /* training bump is best-effort */ }
+      goalMl = Math.max(2000, goalMl);
+      res.json({ date, totalMl, goalMl, entries });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/hydration", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const schema = z.object({
+        amountMl: z.number().int().min(1).max(5000),
+        date: z.string().optional(),
+        source: z.string().optional(),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      const date = parsed.data.date || new Date().toLocaleDateString("en-CA");
+      const created = await storage.addHydrationLog({
+        userId, logDate: date, amountMl: parsed.data.amountMl, source: parsed.data.source || "manual",
+      });
+      res.json(created);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.delete("/api/hydration/:id", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      await storage.deleteHydrationLog(userId, Number(String(req.params.id)));
+      res.json({ success: true });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // ─── Food database (cached barcode + text search) ────────────────────
+  app.get("/api/foods/search", isAuthenticated, async (req, res) => {
+    try {
+      const q = String(req.query.q || "");
+      const { searchFoods } = await import("./food-db-service");
+      const results = await searchFoods(q, 15);
+      res.json({ results });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.get("/api/foods/barcode/:code", isAuthenticated, async (req, res) => {
+    try {
+      const { lookupBarcode } = await import("./food-db-service");
+      const food = await lookupBarcode(String(req.params.code));
+      if (!food) return res.status(404).json({ message: "Product not found" });
+      res.json(food);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // ─── Micronutrient roll-up for a day ─────────────────────────────────
+  // Aggregates the `micros_json` carried by foods logged via the food DB,
+  // compares to sex-specific RDAs, and is transparent about coverage (how
+  // many of the day's entries actually carried micronutrient data).
+  app.get("/api/nutrition/micros", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const date = (req.query.date as string) || new Date().toLocaleDateString("en-CA");
+      const [logs, profile] = await Promise.all([
+        storage.getNutritionLogsByDate(date, userId),
+        storage.getUserProfile(userId),
+      ]);
+      const { MICRONUTRIENTS, MICRONUTRIENT_KEYS, rdaFor } = await import("@shared/micronutrients");
+      const totals: Record<string, number> = {};
+      let withData = 0;
+      for (const log of logs) {
+        const micros = (log as any).microsJson as Record<string, number> | null;
+        if (micros && Object.keys(micros).length) {
+          withData++;
+          for (const k of MICRONUTRIENT_KEYS) {
+            const v = micros[k];
+            if (typeof v === "number" && Number.isFinite(v)) totals[k] = (totals[k] ?? 0) + v;
+          }
+        }
+      }
+      const sex = profile?.sex ?? null;
+      const items = MICRONUTRIENT_KEYS.map((k) => {
+        const def = MICRONUTRIENTS[k];
+        const rda = rdaFor(k, sex);
+        const amount = Math.round((totals[k] ?? 0) * 10) / 10;
+        return {
+          key: k,
+          label: def.label,
+          unit: def.unit,
+          amount,
+          rda,
+          pct: rda > 0 ? Math.round((amount / rda) * 100) : 0,
+        };
+      });
+      res.json({
+        date,
+        items,
+        coverage: { loggedEntries: logs.length, withMicroData: withData },
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
   });
 
   // ─── Task #265: Energy Availability + extended nutrition targets ───

@@ -2873,6 +2873,244 @@ function ShiftMealTimingCard() {
   );
 }
 
+// Hydration tracker — ring + quick-add chips. Goal is derived server-side
+// from bodyweight + training-day bump. Optimistic-ish via query invalidation.
+type HydrationResp = {
+  date: string;
+  totalMl: number;
+  goalMl: number;
+  entries: { id: number; amountMl: number; createdAt: string | null }[];
+};
+function HydrationCard() {
+  const { data } = useQuery<HydrationResp>({
+    queryKey: ["/api/hydration"],
+    refetchOnWindowFocus: false,
+  });
+  const addMut = useMutation({
+    mutationFn: async (amountMl: number) => apiRequest("POST", "/api/hydration", { amountMl }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/hydration"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/daily-synthesis"] });
+    },
+  });
+  const undoMut = useMutation({
+    mutationFn: async (id: number) => apiRequest("DELETE", `/api/hydration/${id}`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/hydration"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/daily-synthesis"] });
+    },
+  });
+  const total = data?.totalMl ?? 0;
+  const goal = data?.goalMl ?? 2500;
+  const pct = Math.min(100, Math.round((total / goal) * 100));
+  const lastId = data?.entries?.[0]?.id ?? null;
+  const accent = pct >= 100 ? C.sapphire : C.sapphire;
+  return (
+    <div
+      data-testid="card-hydration"
+      style={{ borderRadius: 14, background: C.ink2, border: `1px solid ${C.seamB}`, borderLeft: `3px solid ${C.sapphire}`, padding: 14 }}
+    >
+      <div className="flex items-center justify-between">
+        <span className="font-bebas text-xl tracking-wide" style={{ color: C.t1, letterSpacing: 1.2 }}>HYDRATION</span>
+        <span style={{ fontSize: 13, fontWeight: 800, color: accent }} data-testid="text-hydration-total">
+          {(total / 1000).toFixed(total % 1000 === 0 ? 0 : 1)}L <span style={{ color: C.t4, fontWeight: 600 }}>/ {(goal / 1000).toFixed(goal % 1000 === 0 ? 0 : 1)}L</span>
+        </span>
+      </div>
+      <div style={{ height: 10, borderRadius: 999, background: tint(C.sapphire, 10), marginTop: 10, overflow: "hidden" }}>
+        <div style={{ height: "100%", width: `${pct}%`, background: C.sapphire, borderRadius: 999, transition: "width .3s" }} data-testid="bar-hydration" />
+      </div>
+      <div className="flex items-center gap-2 mt-3 flex-wrap">
+        {[250, 500, 750].map((ml) => (
+          <button
+            key={ml}
+            onClick={() => addMut.mutate(ml)}
+            disabled={addMut.isPending}
+            data-testid={`button-hydration-add-${ml}`}
+            style={{
+              flex: "1 1 0", minWidth: 0, padding: "8px 6px", borderRadius: 10,
+              background: tint(C.sapphire, 8), border: `1px solid ${tint(C.sapphire, 32)}`,
+              color: C.sapphire, fontSize: 12, fontWeight: 800, cursor: "pointer",
+            }}
+          >
+            +{ml >= 1000 ? `${ml / 1000}L` : `${ml}ml`}
+          </button>
+        ))}
+        {lastId != null && (
+          <button
+            onClick={() => undoMut.mutate(lastId)}
+            disabled={undoMut.isPending}
+            data-testid="button-hydration-undo"
+            style={{
+              padding: "8px 12px", borderRadius: 10, background: "transparent",
+              border: `1px solid ${C.seam}`, color: C.t3, fontSize: 12, fontWeight: 700, cursor: "pointer",
+            }}
+          >
+            Undo
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// Food-database search → log. Uses the server-cached food DB (USDA / Open
+// Food Facts), scales the chosen food to the logged grams, and writes the
+// nutrition log WITH its micronutrient contribution so the micros roll-up has
+// real data. This is the bridge that makes both the cached food DB (2B) and
+// micronutrient tracking (2C) live in the day's log.
+type FoodSearchResult = {
+  source: string; externalId: string; name: string; brand: string | null;
+  per100g: { calories: number | null; proteinG: number | null; carbsG: number | null; fatG: number | null };
+  servingG: number | null;
+  microsPer100g: Record<string, number>;
+};
+function FoodSearchLogCard({ selectedDate, mealType }: { selectedDate: string; mealType: string }) {
+  const [q, setQ] = useState("");
+  const [active, setActive] = useState(false);
+  const [picked, setPicked] = useState<FoodSearchResult | null>(null);
+  const [grams, setGrams] = useState("100");
+  const { toast } = useToast();
+  const { data, isFetching } = useQuery<{ results: FoodSearchResult[] }>({
+    queryKey: ["/api/foods/search", q],
+    queryFn: async () => {
+      const res = await fetch(`/api/foods/search?q=${encodeURIComponent(q)}`, { credentials: "include" });
+      if (!res.ok) return { results: [] };
+      return res.json();
+    },
+    enabled: active && q.trim().length >= 2,
+    staleTime: 60_000,
+  });
+  const logMut = useMutation({
+    mutationFn: async (payload: any) => apiRequest("POST", "/api/nutrition-logs", payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/nutrition-logs", selectedDate] });
+      queryClient.invalidateQueries({ queryKey: ["/api/nutrition/micros", selectedDate] });
+      queryClient.invalidateQueries({ queryKey: ["/api/daily-synthesis"] });
+      setPicked(null); setQ(""); setActive(false);
+      toast({ title: "Food logged" });
+    },
+  });
+  const submit = () => {
+    if (!picked) return;
+    const g = Math.max(1, parseFloat(grams) || 100);
+    const f = g / 100;
+    const micros: Record<string, number> = {};
+    for (const [k, v] of Object.entries(picked.microsPer100g || {})) {
+      if (typeof v === "number") micros[k] = Math.round(v * f * 100) / 100;
+    }
+    logMut.mutate({
+      logDate: selectedDate,
+      foodName: picked.brand ? `${picked.name} (${picked.brand})` : picked.name,
+      calories: Math.round((picked.per100g.calories ?? 0) * f),
+      proteinG: Math.round((picked.per100g.proteinG ?? 0) * f * 10) / 10,
+      carbsG: Math.round((picked.per100g.carbsG ?? 0) * f * 10) / 10,
+      fatG: Math.round((picked.per100g.fatG ?? 0) * f * 10) / 10,
+      mealType,
+      source: "food-db",
+      microsJson: Object.keys(micros).length ? micros : null,
+    });
+  };
+  return (
+    <div data-testid="card-food-search" style={{ borderRadius: 14, background: C.ink2, border: `1px solid ${C.seamB}`, padding: 14 }}>
+      <span className="font-bebas text-xl tracking-wide" style={{ color: C.t1, letterSpacing: 1.2 }}>SEARCH & LOG FOOD</span>
+      <input
+        value={q}
+        onChange={(e) => { setQ(e.target.value); setActive(true); setPicked(null); }}
+        placeholder="Search foods (e.g. greek yogurt)"
+        data-testid="input-food-search"
+        style={{ width: "100%", marginTop: 8, padding: "9px 11px", borderRadius: 10, background: C.ink, border: `1px solid ${C.seam}`, color: C.t1, fontSize: 13 }}
+      />
+      {active && q.trim().length >= 2 && !picked && (
+        <div style={{ marginTop: 8, display: "grid", gap: 6, maxHeight: 220, overflowY: "auto" }}>
+          {isFetching && <div style={{ fontSize: 12, color: C.t4 }}>Searching…</div>}
+          {!isFetching && (data?.results?.length ?? 0) === 0 && <div style={{ fontSize: 12, color: C.t4 }}>No matches.</div>}
+          {data?.results?.map((r) => (
+            <button
+              key={`${r.source}:${r.externalId}`}
+              onClick={() => { setPicked(r); setGrams(r.servingG ? String(r.servingG) : "100"); }}
+              data-testid={`button-food-result-${r.externalId}`}
+              style={{ textAlign: "left", padding: "8px 10px", borderRadius: 9, background: tint(C.volt, 4), border: `1px solid ${C.seam}`, color: C.t1, cursor: "pointer" }}
+            >
+              <div style={{ fontSize: 12, fontWeight: 700 }}>{r.name}{r.brand ? ` · ${r.brand}` : ""}</div>
+              <div style={{ fontSize: 10, color: C.t4, marginTop: 1 }}>{Math.round(r.per100g.calories ?? 0)} kcal / 100g</div>
+            </button>
+          ))}
+        </div>
+      )}
+      {picked && (
+        <div style={{ marginTop: 10 }}>
+          <div style={{ fontSize: 13, fontWeight: 800, color: C.t1 }}>{picked.name}{picked.brand ? ` · ${picked.brand}` : ""}</div>
+          <div className="flex items-center gap-2 mt-2">
+            <input
+              type="number" value={grams} onChange={(e) => setGrams(e.target.value)}
+              data-testid="input-food-grams"
+              style={{ width: 90, padding: "8px 10px", borderRadius: 9, background: C.ink, border: `1px solid ${C.seam}`, color: C.t1, fontSize: 13 }}
+            />
+            <span style={{ fontSize: 12, color: C.t4 }}>grams</span>
+            <button onClick={submit} disabled={logMut.isPending} data-testid="button-food-log" style={{ marginLeft: "auto", padding: "8px 16px", borderRadius: 9, background: C.volt, color: C.ink, fontSize: 12, fontWeight: 800, border: "none", cursor: "pointer" }}>Log</button>
+            <button onClick={() => setPicked(null)} style={{ padding: "8px 12px", borderRadius: 9, background: "transparent", border: `1px solid ${C.seam}`, color: C.t3, fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Back</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Micronutrient roll-up panel — sums micros from foods logged via the food DB
+// and shows % of RDA. Honest about coverage (free-text logs carry no micros).
+type MicrosResp = {
+  date: string;
+  items: { key: string; label: string; unit: string; amount: number; rda: number; pct: number }[];
+  coverage: { loggedEntries: number; withMicroData: number };
+};
+function MicrosPanel({ selectedDate }: { selectedDate: string }) {
+  const { data } = useQuery<MicrosResp>({
+    queryKey: ["/api/nutrition/micros", selectedDate],
+    queryFn: async () => {
+      const res = await fetch(`/api/nutrition/micros?date=${selectedDate}`, { credentials: "include" });
+      if (!res.ok) throw new Error("micros");
+      return res.json();
+    },
+    refetchOnWindowFocus: false,
+  });
+  if (!data) return null;
+  if (data.coverage.withMicroData === 0) {
+    return (
+      <div data-testid="card-micros-empty" style={{ borderRadius: 14, background: C.ink2, border: `1px solid ${C.seamB}`, padding: 14 }}>
+        <span className="font-bebas text-xl tracking-wide" style={{ color: C.t1, letterSpacing: 1.2 }}>MICRONUTRIENTS</span>
+        <p style={{ fontSize: 12, color: C.t4, marginTop: 6, lineHeight: 1.4 }}>
+          Log foods via “Search &amp; Log Food” or the barcode scanner to track micronutrients. Free-text and photo logs don’t carry micronutrient data.
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div data-testid="card-micros" style={{ borderRadius: 14, background: C.ink2, border: `1px solid ${C.seamB}`, padding: 14 }}>
+      <div className="flex items-center justify-between">
+        <span className="font-bebas text-xl tracking-wide" style={{ color: C.t1, letterSpacing: 1.2 }}>MICRONUTRIENTS</span>
+        <span style={{ fontSize: 10, color: C.t4 }}>{data.coverage.withMicroData}/{data.coverage.loggedEntries} logs counted</span>
+      </div>
+      <div style={{ marginTop: 10, display: "grid", gap: 8 }}>
+        {data.items.map((it) => {
+          const pct = Math.min(100, it.pct);
+          const col = it.pct >= 100 ? C.emerald : it.pct >= 50 ? C.amber : C.crimson;
+          return (
+            <div key={it.key} data-testid={`row-micro-${it.key}`}>
+              <div className="flex items-center justify-between" style={{ fontSize: 11, marginBottom: 3 }}>
+                <span style={{ color: C.t2, fontWeight: 600 }}>{it.label}</span>
+                <span style={{ color: C.t3 }}>{it.amount}{it.unit} <span style={{ color: C.t4 }}>/ {it.rda}{it.unit} · {it.pct}%</span></span>
+              </div>
+              <div style={{ height: 6, borderRadius: 999, background: tint(col, 12), overflow: "hidden" }}>
+                <div style={{ height: "100%", width: `${pct}%`, background: col, borderRadius: 999 }} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 // ─── MAIN PAGE ──────────────────────────────────────────────
 export default function NutritionPage() {
   const { toast } = useToast();
@@ -3330,6 +3568,12 @@ export default function NutritionPage() {
         <div className="space-y-4 px-4 pt-4">
           {/* Task #414 — Retimed fueling cues when on shift. */}
           <ShiftMealTimingCard />
+          {/* Hydration tracker — ring + quick-add. */}
+          <HydrationCard />
+          {/* Food-DB search → log (carries micronutrients). */}
+          <FoodSearchLogCard selectedDate={selectedDate} mealType={mealType} />
+          {/* Micronutrient roll-up vs RDA. */}
+          <MicrosPanel selectedDate={selectedDate} />
           {/* This week chart */}
           <WeekChart summary={weekSummary} calGoal={targetCal} selectedDate={selectedDate} />
 

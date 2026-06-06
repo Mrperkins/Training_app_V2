@@ -18,6 +18,8 @@ interface FoodData {
   carbs: number;
   fat: number;
   servingSize: string;
+  /** Per-100g micronutrients (keyed by MicronutrientKey), when available. */
+  micros?: Record<string, number>;
 }
 
 export interface BarcodeScannerModalProps {
@@ -27,48 +29,28 @@ export interface BarcodeScannerModalProps {
 
 type ScanState = "idle" | "scanning" | "found" | "error";
 
-interface OpenFoodFactsProduct {
-  product_name?: string;
-  nutriments?: {
-    "energy-kcal_100g"?: number;
-    energy_100g?: number;
-    proteins_100g?: number;
-    carbohydrates_100g?: number;
-    fat_100g?: number;
-  };
-  serving_size?: string;
-  quantity?: string;
-}
-
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 const isBarcodeDetectorSupported = (): boolean =>
   typeof window !== "undefined" && "BarcodeDetector" in window;
 
 async function fetchFoodByBarcode(barcode: string): Promise<FoodData> {
-  const url = `https://world.openfoodfacts.org/api/v2/product/${barcode}`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Open Food Facts returned ${res.status}`);
-  const data = await res.json();
-
-  if (data.status === 0 || !data.product) {
-    throw new Error("Product not found in Open Food Facts database.");
-  }
-
-  const p: OpenFoodFactsProduct = data.product;
-  const n = p.nutriments ?? {};
-
-  const kcal =
-    n["energy-kcal_100g"] ??
-    (n.energy_100g != null ? Math.round(n.energy_100g / 4.184) : 0);
-
+  // Server-cached lookup (Open Food Facts behind the scenes) — gives caching,
+  // a fallback path, and normalized per-100g macros + micronutrients without
+  // the client touching an external API directly.
+  const res = await fetch(`/api/foods/barcode/${encodeURIComponent(barcode)}`, { credentials: "include" });
+  if (res.status === 404) throw new Error("Product not found in the food database.");
+  if (!res.ok) throw new Error(`Food lookup returned ${res.status}`);
+  const food = await res.json();
+  const p = food.per100g ?? {};
   return {
-    name: p.product_name?.trim() || "Unknown Product",
-    calories: Math.round(kcal),
-    protein: Math.round((n.proteins_100g ?? 0) * 10) / 10,
-    carbs: Math.round((n.carbohydrates_100g ?? 0) * 10) / 10,
-    fat: Math.round((n.fat_100g ?? 0) * 10) / 10,
-    servingSize: p.serving_size ?? p.quantity ?? "100g",
+    name: (food.name as string)?.trim() || "Unknown Product",
+    calories: Math.round(p.calories ?? 0),
+    protein: Math.round((p.proteinG ?? 0) * 10) / 10,
+    carbs: Math.round((p.carbsG ?? 0) * 10) / 10,
+    fat: Math.round((p.fatG ?? 0) * 10) / 10,
+    servingSize: food.servingG ? `${food.servingG}g` : "100g",
+    micros: food.microsPer100g ?? undefined,
   };
 }
 

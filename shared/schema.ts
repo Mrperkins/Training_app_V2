@@ -856,11 +856,55 @@ export const nutritionLogs = pgTable("nutrition_logs", {
   mealType: text("meal_type"),
   loggedBy: text("logged_by").notNull().default("athlete"),
   source: text("source").notNull().default("manual"),
+  // Micronutrient contribution of THIS logged entry (already scaled to the
+  // logged quantity), keyed by MicronutrientKey. Null for free-text logs that
+  // weren't matched to the food database — the micros roll-up only counts rows
+  // that carry data, and is transparent about coverage.
+  microsJson: jsonb("micros_json").$type<Record<string, number>>(),
   createdAt: timestamp("created_at").defaultNow(),
 });
 export const insertNutritionLogSchema = createInsertSchema(nutritionLogs).omit({ id: true, createdAt: true });
 export type NutritionLog = typeof nutritionLogs.$inferSelect;
 export type InsertNutritionLog = z.infer<typeof insertNutritionLogSchema>;
+
+// Server-side food database cache. Barcode + search lookups (Open Food Facts /
+// USDA FoodData Central) are cached here so the client never hits an external
+// API directly, we get a fallback when the upstream is down, and meal-plan
+// macro lookups stop relying on a tiny static dictionary. Macros are stored
+// per-100g (the canonical normalize) so any serving size can be derived.
+export const foodCache = pgTable("food_cache", {
+  id: serial("id").primaryKey(),
+  source: text("source").notNull(),            // 'off' (barcode) | 'usda' (search)
+  externalId: text("external_id").notNull(),   // barcode digits or FDC id
+  name: text("name").notNull(),
+  brand: text("brand"),
+  caloriesPer100g: real("calories_per_100g"),
+  proteinPer100g: real("protein_per_100g"),
+  carbsPer100g: real("carbs_per_100g"),
+  fatPer100g: real("fat_per_100g"),
+  servingG: real("serving_g"),
+  microsPer100g: jsonb("micros_per_100g").$type<Record<string, number>>(),
+  fetchedAt: timestamp("fetched_at").defaultNow().notNull(),
+}, (t) => [
+  unique("food_cache_source_extid_unique").on(t.source, t.externalId),
+]);
+export const insertFoodCacheSchema = createInsertSchema(foodCache).omit({ id: true, fetchedAt: true });
+export type FoodCache = typeof foodCache.$inferSelect;
+export type InsertFoodCache = z.infer<typeof insertFoodCacheSchema>;
+
+// Hydration tracking — one row per logged drink. Daily total + goal are derived
+// (goal from bodyweight + training-day bump), so we only persist raw entries.
+export const hydrationLogs = pgTable("hydration_logs", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  logDate: text("log_date").notNull(), // YYYY-MM-DD local
+  amountMl: integer("amount_ml").notNull(),
+  source: text("source").notNull().default("manual"), // manual | quick_add
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+export const insertHydrationLogSchema = createInsertSchema(hydrationLogs).omit({ id: true, createdAt: true });
+export type HydrationLog = typeof hydrationLogs.$inferSelect;
+export type InsertHydrationLog = z.infer<typeof insertHydrationLogSchema>;
 
 // ─── Task #361 — Persisted meal plans, shopping lists, dietitian chat ───
 // One row per athlete. `days` is an opaque jsonb blob carrying the

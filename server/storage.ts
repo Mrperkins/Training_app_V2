@@ -6,7 +6,7 @@
 
 import { randomBytes } from "crypto";
 import { db } from "./db";
-import { eq, and, desc, asc, inArray, notInArray, isNotNull, isNull, sql, or, gte, lte, like } from "drizzle-orm";
+import { eq, and, desc, asc, inArray, notInArray, isNotNull, isNull, sql, or, gte, lte, like, ilike } from "drizzle-orm";
 import {
   exercises, programs, programWorkouts, programExercises,
   userPrograms, workoutLogs, setLogs, bodyComposition, dailyCheckIns,
@@ -14,6 +14,8 @@ import {
   labReports,
   type LabReport, type InsertLabReport,
   progressPhotos, recompSnapshots, nutritionLogs, exerciseSwaps, trainingRescheduleOverrides, dayResolutions,
+  hydrationLogs, type HydrationLog, type InsertHydrationLog,
+  foodCache, type FoodCache, type InsertFoodCache,
   mealPlans, shoppingLists, dietitianMessages,
   type MealPlan, type InsertMealPlan,
   type ShoppingList, type InsertShoppingList,
@@ -294,6 +296,12 @@ export interface IStorage {
 
   getNutritionLogsByDate(logDate: string, userId: string): Promise<NutritionLog[]>;
   getAllNutritionLogs(userId: string): Promise<NutritionLog[]>;
+  getHydrationLogsForDate(userId: string, logDate: string): Promise<HydrationLog[]>;
+  addHydrationLog(data: InsertHydrationLog): Promise<HydrationLog>;
+  deleteHydrationLog(userId: string, id: number): Promise<void>;
+  getCachedFood(source: string, externalId: string): Promise<FoodCache | undefined>;
+  searchCachedFoods(query: string, limit?: number): Promise<FoodCache[]>;
+  upsertFoodCache(data: InsertFoodCache): Promise<FoodCache>;
   createNutritionLog(data: InsertNutritionLog): Promise<NutritionLog>;
   deleteNutritionLog(id: number): Promise<void>;
   getNutritionLogsBetween(userId: string, startDate: string, endDate: string): Promise<NutritionLog[]>;
@@ -1806,6 +1814,57 @@ export class DatabaseStorage implements IStorage {
         lte(nutritionLogs.logDate, endDate),
       ),
     );
+  }
+
+  // ─── Hydration ────────────────────────────────────────────────────────
+  async getHydrationLogsForDate(userId: string, logDate: string): Promise<HydrationLog[]> {
+    return db.select().from(hydrationLogs)
+      .where(and(eq(hydrationLogs.userId, userId), eq(hydrationLogs.logDate, logDate)))
+      .orderBy(desc(hydrationLogs.createdAt));
+  }
+
+  async addHydrationLog(data: InsertHydrationLog): Promise<HydrationLog> {
+    const [created] = await db.insert(hydrationLogs).values(data).returning();
+    return created;
+  }
+
+  async deleteHydrationLog(userId: string, id: number): Promise<void> {
+    await db.delete(hydrationLogs).where(and(eq(hydrationLogs.id, id), eq(hydrationLogs.userId, userId)));
+  }
+
+  // ─── Food database cache ────────────────────────────────────────────────
+  async getCachedFood(source: string, externalId: string): Promise<FoodCache | undefined> {
+    const [row] = await db.select().from(foodCache)
+      .where(and(eq(foodCache.source, source), eq(foodCache.externalId, externalId)))
+      .limit(1);
+    return row;
+  }
+
+  async searchCachedFoods(query: string, limit = 15): Promise<FoodCache[]> {
+    return db.select().from(foodCache)
+      .where(ilike(foodCache.name, `%${query}%`))
+      .orderBy(desc(foodCache.fetchedAt))
+      .limit(limit);
+  }
+
+  async upsertFoodCache(data: InsertFoodCache): Promise<FoodCache> {
+    const [row] = await db.insert(foodCache).values(data)
+      .onConflictDoUpdate({
+        target: [foodCache.source, foodCache.externalId],
+        set: {
+          name: data.name,
+          brand: data.brand ?? null,
+          caloriesPer100g: data.caloriesPer100g ?? null,
+          proteinPer100g: data.proteinPer100g ?? null,
+          carbsPer100g: data.carbsPer100g ?? null,
+          fatPer100g: data.fatPer100g ?? null,
+          servingG: data.servingG ?? null,
+          microsPer100g: data.microsPer100g ?? null,
+          fetchedAt: new Date(),
+        },
+      })
+      .returning();
+    return row;
   }
 
   // ─── Task #361 — Persisted meal plan / shopping list / dietitian chat ───
