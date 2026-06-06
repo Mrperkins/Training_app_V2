@@ -569,6 +569,34 @@ export const REHAB_PROTOCOLS: Record<RegionKey, RehabProtocol> = {
   },
 };
 
+// Region → exercise muscle groups it loads. Mirrors the pain-triage
+// location→muscle-group map so the rehab phase load-cap targets the same
+// patterns the protocol is rehabilitating. Lowercased to match exercise rows.
+export const REGION_MUSCLE_GROUPS: Record<RegionKey, string[]> = {
+  lower_back:  ["back", "core", "glutes", "hamstrings"],
+  knee:        ["quads", "hamstrings", "calves"],
+  shoulder:    ["shoulders", "chest", "triceps"],
+  ankle_foot:  ["calves"],
+  neck:        ["neck", "traps"],
+  hip:         ["glutes", "hamstrings", "quads"],
+  elbow:       ["biceps", "triceps", "forearms"],
+  wrist_hand:  ["forearms"],
+  upper_back:  ["back", "traps"],
+};
+
+export function regionAffectsMuscleGroup(region: RegionKey, muscleGroup: string | null | undefined): boolean {
+  if (!muscleGroup) return false;
+  return REGION_MUSCLE_GROUPS[region].includes(muscleGroup.toLowerCase());
+}
+
+/** Phase-driven working-load cap on the affected region. Acute work is the
+ * most protected; the return phase is unrestricted (that's when you re-load). */
+export function rehabPhaseLoadCap(phase: RehabPhaseKey): number {
+  if (phase === "acute") return 0.5;
+  if (phase === "subacute") return 0.7;
+  return 1.0; // return-to-train: no cap
+}
+
 export function getProtocol(region: RegionKey): RehabProtocol {
   return REHAB_PROTOCOLS[region];
 }

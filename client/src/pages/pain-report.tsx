@@ -19,6 +19,7 @@ import {
   type PainReport, type PainBodyLocation, type PainType, type PainOnset, type PainOutcome,
 } from "@shared/schema";
 import { regionForLocation } from "@shared/rehab-protocols";
+import { referralResourcesFor } from "@shared/referral-resources";
 
 const LOCATION_LABELS: Record<PainBodyLocation, string> = {
   neck: "Neck", upper_back: "Upper back", lower_back: "Lower back",
@@ -522,29 +523,30 @@ function OutcomeScreen({ report, onDone }: { report: PainReport; onDone: () => v
             </div>
           </div>
           <div style={{ fontSize: 12, color: C.t2, lineHeight: 1.55 }}>
-            Your symptoms may need professional evaluation. A sports medicine doctor can diagnose the root cause, rule out structural injury, and build a return-to-training plan so you recover faster and safer.
+            Your symptoms may need professional evaluation. A licensed PT or sports-medicine physician can diagnose the root cause, rule out structural injury, and build a return-to-training plan so you recover faster and safer.
           </div>
-          <a
-            href="https://www.google.com/search?q=sports+medicine+doctor+near+me"
-            target="_blank"
-            rel="noopener noreferrer"
-            data-testid="link-find-sports-medicine"
-            style={{
-              display: "inline-block",
-              padding: "10px 14px",
-              background: C.sapphire,
-              color: "#fff",
-              borderRadius: 8,
-              fontSize: 12,
-              fontWeight: 700,
-              letterSpacing: 0.5,
-              textTransform: "uppercase",
-              textDecoration: "none",
-              textAlign: "center",
-            }}
-          >
-            Find a Sports Medicine Doctor
-          </a>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {referralResourcesFor(report.outcome === "see_professional" ? "red_flag" : "standard").map((r) => (
+              <a
+                key={r.id}
+                href={r.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid={`link-referral-${r.id}`}
+                style={{
+                  display: "block", padding: "10px 12px", borderRadius: 8,
+                  background: r.type === "urgent" ? tint(C.crimson, 10) : tint(C.sapphire, 10),
+                  border: `1px solid ${r.type === "urgent" ? tint(C.crimson, 30) : tint(C.sapphire, 25)}`,
+                  textDecoration: "none",
+                }}
+              >
+                <div style={{ fontSize: 12.5, fontWeight: 700, color: r.type === "urgent" ? C.crimson : C.sapphire }}>
+                  {r.label} →
+                </div>
+                <div style={{ fontSize: 11, color: C.t3, marginTop: 2, lineHeight: 1.4 }}>{r.description}</div>
+              </a>
+            ))}
+          </div>
         </div>
       )}
     </div>

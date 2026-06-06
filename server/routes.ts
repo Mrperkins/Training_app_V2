@@ -5486,8 +5486,37 @@ export async function registerRoutes(
       capPct: number;
       reason: string;
     } | null = null;
-    if (forcedDeloadActiveUntil) {
-      const cap = 0.7;
+
+    // Rehab phase load-cap (Recovery Coach / PT). When an active recovery path
+    // is in its acute/subacute phase AND this exercise loads the affected
+    // region, cap the working load on that pattern so the athlete can keep
+    // training elsewhere without re-aggravating the injury.
+    let rehabCapBlock: { active: boolean; capPct: number; region: string; phase: string; reason: string } | null = null;
+    try {
+      const activeRehab = await storage.getActiveRehabProtocol(userId);
+      if (activeRehab) {
+        const { regionAffectsMuscleGroup, rehabPhaseLoadCap, REGION_LABELS } = await import("@shared/rehab-protocols");
+        const region = activeRehab.region as any;
+        const phase = activeRehab.phase as any;
+        const rehabCap = rehabPhaseLoadCap(phase);
+        if (rehabCap < 1 && regionAffectsMuscleGroup(region, exercise.muscleGroup)) {
+          rehabCapBlock = {
+            active: true, capPct: rehabCap, region, phase,
+            reason: `${REGION_LABELS[region as keyof typeof REGION_LABELS] ?? region} recovery (${phase}) — load on this pattern is capped while you rehab. Build it back in the return-to-train phase.`,
+          };
+        }
+      }
+    } catch (rehabErr) {
+      console.warn("[progression/rehab-cap] lookup failed:", (rehabErr as Error).message);
+    }
+
+    // Apply the single most-restrictive cap (forced-deload ∧ rehab phase) once,
+    // so the two never silently multiply.
+    const caps: number[] = [];
+    if (forcedDeloadActiveUntil) caps.push(0.7);
+    if (rehabCapBlock) caps.push(rehabCapBlock.capPct);
+    if (caps.length > 0) {
+      const cap = Math.min(...caps);
       if (typeof suggestedWeight === "number" && suggestedWeight > 0) {
         suggestedWeight = roundWeight(suggestedWeight * cap);
       }
@@ -5495,12 +5524,14 @@ export async function registerRoutes(
         rpeBasedSuggestedWeight = roundWeight(rpeBasedSuggestedWeight * cap);
       }
       suggestedAction = "deload";
-      forcedDeloadBlock = {
-        active: true,
-        until: forcedDeloadActiveUntil.toISOString(),
-        capPct: cap,
-        reason: "Recovery is trending low while training load is spiking — prescribed loads are auto-capped while you recover.",
-      };
+      if (forcedDeloadActiveUntil) {
+        forcedDeloadBlock = {
+          active: true,
+          until: forcedDeloadActiveUntil.toISOString(),
+          capPct: 0.7,
+          reason: "Recovery is trending low while training load is spiking — prescribed loads are auto-capped while you recover.",
+        };
+      }
     }
 
     res.json({
@@ -5517,6 +5548,7 @@ export async function registerRoutes(
       rpeBasedSuggestedWeight,
       vbt: vbtBlock,
       forcedDeload: forcedDeloadBlock,
+      rehabCap: rehabCapBlock,
       cycleLoadAdjustment,
       weddingPrepBlock: weddingPrepBlockOut,
     });
@@ -22574,13 +22606,28 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
     try {
       const userId = getUserId(req);
       const activePainReports = await storage.getActivePainReports(userId);
+      const redFlag = activePainReports.some(r => (r as any).outcome === "see_professional");
       const seriousReports = activePainReports.filter(r => (r as any).outcome === "see_professional" || (r as any).outcome === "rest");
+      const { referralResourcesFor } = await import("@shared/referral-resources");
+      const resources = referralResourcesFor(redFlag ? "red_flag" : "standard");
+      // Optional configured telehealth partner (env) — prepended when present.
+      const partner = process.env.TELEHEALTH_PARTNER_URL
+        ? [{
+            id: "partner",
+            label: process.env.TELEHEALTH_PARTNER_NAME || "Telehealth visit",
+            description: "Book a virtual visit with a licensed clinician through our partner.",
+            url: process.env.TELEHEALTH_PARTNER_URL,
+            type: "telehealth" as const,
+          }]
+        : [];
       res.json({
         shouldRefer: seriousReports.length > 0,
+        redFlag,
         reportCount: seriousReports.length,
         message: seriousReports.length > 0
-          ? "Based on your pain reports, we recommend speaking with a sports medicine professional."
+          ? "Based on your pain reports, we recommend speaking with a licensed professional."
           : null,
+        resources: [...partner, ...resources],
       });
     } catch (e: any) { res.status(500).json({ message: e.message }); }
   });
