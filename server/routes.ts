@@ -1214,6 +1214,29 @@ export async function registerRoutes(
     console.error("[migration] external_load_sessions FAILED:", msg);
   }
 
+  // PT Coach — user's active guided recovery protocol.
+  try {
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS user_rehab_protocols (
+        id SERIAL PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        region TEXT NOT NULL,
+        phase TEXT NOT NULL DEFAULT 'acute',
+        status TEXT NOT NULL DEFAULT 'active',
+        pain_report_id INTEGER,
+        started_at TIMESTAMP DEFAULT NOW() NOT NULL,
+        last_advanced_at TIMESTAMP DEFAULT NOW() NOT NULL,
+        completed_at TIMESTAMP,
+        notes TEXT
+      )
+    `);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS user_rehab_protocols_user_status_idx ON user_rehab_protocols (user_id, status)`);
+    console.log("[migration] user_rehab_protocols table ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] user_rehab_protocols FAILED:", msg);
+  }
+
   // Task #281 — Coach gross-margin% column. Must run BEFORE the dev seed
   // reads coach_profiles (line ~738 below) so getCoachProfile()'s SELECT *
   // doesn't 500 with `column "gross_margin_pct" does not exist`. The other
@@ -22720,6 +22743,99 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
       const userId = getUserId(req);
       await storage.deleteExternalLoadSession(userId, Number(String(req.params.id)));
       res.json({ success: true });
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  // ─── PT Coach: guided recovery protocols ─────────────────────────────
+  // Educational, non-licensed coaching layered on the pain-triage engine.
+  // The full protocol library lives in shared/rehab-protocols.ts; these
+  // routes manage the user's active path (start / advance / complete) and
+  // can suggest a region from their most recent active pain report.
+
+  // Catalog + (optional) suggestion for the most recent active pain report.
+  app.get("/api/rehab/protocols", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const lib = await import("@shared/rehab-protocols");
+      const active = await storage.getActiveRehabProtocol(userId);
+      // Suggest a region from the latest active pain report (top-5 mapping).
+      let suggestion: { region: string; label: string; painReportId: number; severity: number } | null = null;
+      try {
+        const reports = await storage.getActivePainReports?.(userId);
+        const latest = Array.isArray(reports) && reports.length ? reports[0] : null;
+        if (latest) {
+          const region = lib.regionForLocation(latest.location);
+          if (region) suggestion = { region, label: lib.REGION_LABELS[region], painReportId: latest.id, severity: latest.severity };
+        }
+      } catch { /* suggestion is best-effort */ }
+      res.json({
+        disclaimer: lib.SAFETY_DISCLAIMER,
+        universalRedFlags: lib.UNIVERSAL_RED_FLAGS,
+        regions: Object.values(lib.REHAB_PROTOCOLS).map((p) => ({
+          region: p.region, title: p.title, label: lib.REGION_LABELS[p.region],
+          commonPatterns: p.commonPatterns,
+        })),
+        protocols: lib.REHAB_PROTOCOLS,
+        phaseLabels: lib.REHAB_PHASE_LABELS,
+        active: active ?? null,
+        suggestion,
+      });
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  app.get("/api/rehab/protocols/active", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const active = await storage.getActiveRehabProtocol(userId);
+      res.json({ active: active ?? null });
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  app.post("/api/rehab/protocols/start", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const lib = await import("@shared/rehab-protocols");
+      const region = String(req.body?.region ?? "");
+      if (!(region in lib.REHAB_PROTOCOLS)) return res.status(400).json({ message: "Unknown region" });
+      const painReportId = Number.isFinite(Number(req.body?.painReportId)) ? Number(req.body.painReportId) : null;
+      const created = await storage.startRehabProtocol({
+        userId, region, phase: "acute", status: "active", painReportId,
+      } as any);
+      res.json({ active: created });
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  app.post("/api/rehab/protocols/advance", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const lib = await import("@shared/rehab-protocols");
+      const active = await storage.getActiveRehabProtocol(userId);
+      if (!active) return res.status(404).json({ message: "No active protocol" });
+      const next = lib.nextPhase(active.phase as any);
+      if (!next) {
+        // Already at the final phase — graduating completes the protocol.
+        const done = await storage.updateRehabProtocol(userId, active.id, {
+          status: "completed", completedAt: new Date(),
+        });
+        return res.json({ active: null, completed: done });
+      }
+      const updated = await storage.updateRehabProtocol(userId, active.id, {
+        phase: next, lastAdvancedAt: new Date(),
+      });
+      res.json({ active: updated });
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  app.post("/api/rehab/protocols/complete", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const active = await storage.getActiveRehabProtocol(userId);
+      if (!active) return res.status(404).json({ message: "No active protocol" });
+      const status = req.body?.abandon ? "abandoned" : "completed";
+      const done = await storage.updateRehabProtocol(userId, active.id, {
+        status, completedAt: new Date(),
+      });
+      res.json({ completed: done });
     } catch (e: any) { res.status(500).json({ message: e.message }); }
   });
 

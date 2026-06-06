@@ -18,6 +18,7 @@ import {
   foodCache, type FoodCache, type InsertFoodCache,
   athleticTests, type AthleticTest, type InsertAthleticTest,
   externalLoadSessions, type ExternalLoadSession, type InsertExternalLoadSession,
+  userRehabProtocols, type UserRehabProtocol, type InsertUserRehabProtocol,
   mealPlans, shoppingLists, dietitianMessages,
   type MealPlan, type InsertMealPlan,
   type ShoppingList, type InsertShoppingList,
@@ -310,6 +311,10 @@ export interface IStorage {
   addExternalLoadSession(data: InsertExternalLoadSession): Promise<ExternalLoadSession>;
   getExternalLoadSessions(userId: string, limit?: number): Promise<ExternalLoadSession[]>;
   deleteExternalLoadSession(userId: string, id: number): Promise<void>;
+  startRehabProtocol(data: InsertUserRehabProtocol): Promise<UserRehabProtocol>;
+  getActiveRehabProtocol(userId: string): Promise<UserRehabProtocol | undefined>;
+  getRehabProtocolHistory(userId: string, limit?: number): Promise<UserRehabProtocol[]>;
+  updateRehabProtocol(userId: string, id: number, patch: Partial<UserRehabProtocol>): Promise<UserRehabProtocol | undefined>;
   createNutritionLog(data: InsertNutritionLog): Promise<NutritionLog>;
   deleteNutritionLog(id: number): Promise<void>;
   getNutritionLogsBetween(userId: string, startDate: string, endDate: string): Promise<NutritionLog[]>;
@@ -1906,6 +1911,36 @@ export class DatabaseStorage implements IStorage {
 
   async deleteExternalLoadSession(userId: string, id: number): Promise<void> {
     await db.delete(externalLoadSessions).where(and(eq(externalLoadSessions.id, id), eq(externalLoadSessions.userId, userId)));
+  }
+
+  async startRehabProtocol(data: InsertUserRehabProtocol): Promise<UserRehabProtocol> {
+    // Only one active protocol at a time — retire any existing active row.
+    await db.update(userRehabProtocols)
+      .set({ status: "abandoned", completedAt: new Date() })
+      .where(and(eq(userRehabProtocols.userId, data.userId), eq(userRehabProtocols.status, "active")));
+    const [created] = await db.insert(userRehabProtocols).values(data).returning();
+    return created;
+  }
+
+  async getActiveRehabProtocol(userId: string): Promise<UserRehabProtocol | undefined> {
+    const [row] = await db.select().from(userRehabProtocols)
+      .where(and(eq(userRehabProtocols.userId, userId), eq(userRehabProtocols.status, "active")))
+      .orderBy(desc(userRehabProtocols.startedAt)).limit(1);
+    return row;
+  }
+
+  async getRehabProtocolHistory(userId: string, limit = 20): Promise<UserRehabProtocol[]> {
+    return db.select().from(userRehabProtocols)
+      .where(eq(userRehabProtocols.userId, userId))
+      .orderBy(desc(userRehabProtocols.startedAt)).limit(limit);
+  }
+
+  async updateRehabProtocol(userId: string, id: number, patch: Partial<UserRehabProtocol>): Promise<UserRehabProtocol | undefined> {
+    const [row] = await db.update(userRehabProtocols)
+      .set(patch)
+      .where(and(eq(userRehabProtocols.id, id), eq(userRehabProtocols.userId, userId)))
+      .returning();
+    return row;
   }
 
   // ─── Task #361 — Persisted meal plan / shopping list / dietitian chat ───

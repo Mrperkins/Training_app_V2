@@ -943,6 +943,27 @@ export const insertExternalLoadSessionSchema = createInsertSchema(externalLoadSe
 export type ExternalLoadSession = typeof externalLoadSessions.$inferSelect;
 export type InsertExternalLoadSession = z.infer<typeof insertExternalLoadSessionSchema>;
 
+// PT Coach — a user's active guided recovery protocol (region + phase).
+// region/phase strings are validated against shared/rehab-protocols.ts at the
+// route layer. One active row per user is the norm; history is kept by status.
+export const userRehabProtocols = pgTable("user_rehab_protocols", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  region: text("region").notNull(), // RegionKey
+  phase: text("phase").notNull().default("acute"), // RehabPhaseKey
+  status: text("status").notNull().default("active"), // active | completed | abandoned
+  painReportId: integer("pain_report_id"), // optional link to the triggering report
+  startedAt: timestamp("started_at").defaultNow().notNull(),
+  lastAdvancedAt: timestamp("last_advanced_at").defaultNow().notNull(),
+  completedAt: timestamp("completed_at"),
+  notes: text("notes"),
+});
+export const insertUserRehabProtocolSchema = createInsertSchema(userRehabProtocols).omit({
+  id: true, startedAt: true, lastAdvancedAt: true, completedAt: true,
+});
+export type UserRehabProtocol = typeof userRehabProtocols.$inferSelect;
+export type InsertUserRehabProtocol = z.infer<typeof insertUserRehabProtocolSchema>;
+
 // ─── Task #361 — Persisted meal plans, shopping lists, dietitian chat ───
 // One row per athlete. `days` is an opaque jsonb blob carrying the
 // 7-day plan structure produced/edited via the Meal Plan tab.

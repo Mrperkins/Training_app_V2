@@ -960,6 +960,36 @@ export default function RecoveryHub() {
             </div>
           </button>
 
+          {/* PT Coach — guided recovery paths (corrective work, stretches,
+              recovery protocols) for an ongoing ache or injury. */}
+          <button
+            type="button"
+            data-testid="button-recovery-coach"
+            onClick={() => navigate("/recovery-coach")}
+            style={{
+              width: "100%", marginBottom: 18, padding: "12px 14px",
+              background: tint(C.volt, 6),
+              border: `1px solid ${tint(C.volt, 22)}`,
+              borderLeft: `3px solid ${C.volt}`,
+              borderRadius: 12, cursor: "pointer", textAlign: "left",
+              display: "flex", alignItems: "center", gap: 12,
+            }}
+          >
+            <HeartPulse size={18} color={C.volt} />
+            <div style={{ flex: 1 }}>
+              <div style={{
+                fontSize: 11, fontWeight: 700, color: C.volt,
+                letterSpacing: 1.2, textTransform: "uppercase",
+              }}>Recovery Coach</div>
+              <div style={{ fontSize: 12, color: C.t2, marginTop: 2 }}>
+                Guided PT-style paths — corrective work, stretches &amp; recovery protocols.
+              </div>
+            </div>
+            <div style={{ fontSize: 11, fontWeight: 700, color: C.volt, letterSpacing: 0.8, textTransform: "uppercase" }}>
+              Open
+            </div>
+          </button>
+
           {/* Task #402 — Athlete-facing pain log. Lists every active pain
               report (created within its windowDays) with severity badge,
               outcome chip, the muscle groups currently affected, and a
