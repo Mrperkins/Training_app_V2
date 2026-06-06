@@ -3425,6 +3425,18 @@ export class DatabaseStorage implements IStorage {
 
   async createClientNotification(data: InsertClientNotification): Promise<ClientNotification> {
     const [created] = await db.insert(clientNotifications).values(data).returning();
+    // Fire-and-forget browser push so a created notification actually reaches
+    // the athlete's device. No-ops when VAPID isn't configured (dev/degraded).
+    if (created.userId) {
+      import("./web-push-service")
+        .then(({ sendPushToUser }) => sendPushToUser(created.userId!, {
+          title: "VOLT",
+          body: created.message,
+          url: created.link ?? "/",
+          tag: created.type ?? undefined,
+        }))
+        .catch(() => { /* push is best-effort */ });
+    }
     return created;
   }
 

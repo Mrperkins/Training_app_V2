@@ -102,6 +102,10 @@ app.use((req, res, next) => {
   app.get("/healthz", (_req, res) => { void dbHealthCheck(res); });
   app.get("/readyz", (_req, res) => { void dbHealthCheck(res); });
 
+  // Surface which integrations are configured vs degraded at boot (warns in prod).
+  const { logEnvStatus } = await import("./env-check");
+  logEnvStatus();
+
   await registerRoutes(httpServer, app);
 
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {

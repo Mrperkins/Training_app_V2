@@ -23001,6 +23001,14 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
   });
 
   // ── Web Push Subscription endpoints ────────────────────────────────────────
+  // Public VAPID key the client needs to create a PushSubscription. Returns
+  // configured:false when push isn't set up so the client can hide the prompt.
+  app.get("/api/push/vapid-public-key", isAuthenticated, async (_req, res) => {
+    const { getVapidPublicKey } = await import("./web-push-service");
+    const key = getVapidPublicKey();
+    res.json({ configured: !!key, publicKey: key });
+  });
+
   app.post("/api/push/subscribe", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
