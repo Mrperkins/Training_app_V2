@@ -11,6 +11,11 @@ export const ATHLETIC_TEST_TYPES = [
   "sprint_40yd",
   "agility_505",
   "agility_ttest",
+  "agility_proagility",
+  "agility_illinois",
+  "wingate_peak",
+  "wingate_mean",
+  "wingate_fatigue",
 ] as const;
 export type AthleticTestType = typeof ATHLETIC_TEST_TYPES[number];
 
@@ -30,6 +35,11 @@ export const ATHLETIC_TESTS: Record<AthleticTestType, AthleticTestDef> = {
   sprint_40yd:   { type: "sprint_40yd",   label: "40 yd Dash",    unit: "s", higherIsBetter: false, blurb: "Classic speed test over 40 yards." },
   agility_505:   { type: "agility_505",   label: "5-0-5 Agility", unit: "s", higherIsBetter: false, blurb: "180° change-of-direction speed." },
   agility_ttest: { type: "agility_ttest", label: "T-Test Agility",unit: "s", higherIsBetter: false, blurb: "Multidirectional agility (forward/lateral/back)." },
+  agility_proagility: { type: "agility_proagility", label: "5-10-5 Pro Agility", unit: "s", higherIsBetter: false, blurb: "Short-shuttle lateral agility (the NFL combine 20-yard shuttle)." },
+  agility_illinois:   { type: "agility_illinois",   label: "Illinois Agility",   unit: "s", higherIsBetter: false, blurb: "Longer agility course with weaving — speed + change of direction." },
+  wingate_peak:    { type: "wingate_peak",    label: "Wingate Peak Power", unit: "W/kg", higherIsBetter: true,  blurb: "Highest 5-s anaerobic power output, relative to bodyweight." },
+  wingate_mean:    { type: "wingate_mean",    label: "Wingate Mean Power", unit: "W/kg", higherIsBetter: true,  blurb: "Average power across the 30-s all-out test — anaerobic capacity." },
+  wingate_fatigue: { type: "wingate_fatigue", label: "Wingate Fatigue Index", unit: "%", higherIsBetter: false, blurb: "Power drop-off across the test — lower is better (more sustained)." },
 };
 
 export type Rating = "poor" | "below_average" | "average" | "good" | "excellent" | "elite";
@@ -75,6 +85,26 @@ const BANDS: Record<AthleticTestType, SexBands> = {
     male:   [{ t: 9.5, rating: "elite" }, { t: 10.0, rating: "excellent" }, { t: 10.5, rating: "good" }, { t: 11.5, rating: "average" }, { t: 12.5, rating: "below_average" }],
     female: [{ t: 10.5, rating: "elite" }, { t: 11.0, rating: "excellent" }, { t: 11.5, rating: "good" }, { t: 12.5, rating: "average" }, { t: 13.5, rating: "below_average" }],
   },
+  agility_proagility: {
+    male:   [{ t: 4.2, rating: "elite" }, { t: 4.4, rating: "excellent" }, { t: 4.6, rating: "good" }, { t: 4.9, rating: "average" }, { t: 5.2, rating: "below_average" }],
+    female: [{ t: 4.7, rating: "elite" }, { t: 4.9, rating: "excellent" }, { t: 5.1, rating: "good" }, { t: 5.5, rating: "average" }, { t: 5.9, rating: "below_average" }],
+  },
+  agility_illinois: {
+    male:   [{ t: 15.2, rating: "elite" }, { t: 16.1, rating: "excellent" }, { t: 16.9, rating: "good" }, { t: 18.0, rating: "average" }, { t: 19.3, rating: "below_average" }],
+    female: [{ t: 17.0, rating: "elite" }, { t: 17.9, rating: "excellent" }, { t: 18.8, rating: "good" }, { t: 20.0, rating: "average" }, { t: 21.5, rating: "below_average" }],
+  },
+  wingate_peak: {
+    male:   [{ t: 11.5, rating: "elite" }, { t: 10.5, rating: "excellent" }, { t: 9.5, rating: "good" }, { t: 8.0, rating: "average" }, { t: 6.5, rating: "below_average" }],
+    female: [{ t: 9.5, rating: "elite" }, { t: 8.7, rating: "excellent" }, { t: 7.8, rating: "good" }, { t: 6.5, rating: "average" }, { t: 5.3, rating: "below_average" }],
+  },
+  wingate_mean: {
+    male:   [{ t: 8.5, rating: "elite" }, { t: 7.8, rating: "excellent" }, { t: 7.0, rating: "good" }, { t: 6.0, rating: "average" }, { t: 5.0, rating: "below_average" }],
+    female: [{ t: 7.0, rating: "elite" }, { t: 6.4, rating: "excellent" }, { t: 5.7, rating: "good" }, { t: 4.8, rating: "average" }, { t: 4.0, rating: "below_average" }],
+  },
+  wingate_fatigue: {
+    male:   [{ t: 25, rating: "elite" }, { t: 32, rating: "excellent" }, { t: 40, rating: "good" }, { t: 48, rating: "average" }, { t: 55, rating: "below_average" }],
+    female: [{ t: 27, rating: "elite" }, { t: 34, rating: "excellent" }, { t: 42, rating: "good" }, { t: 50, rating: "average" }, { t: 57, rating: "below_average" }],
+  },
 };
 
 export interface TestScore {
@@ -83,16 +113,86 @@ export interface TestScore {
   percentile: number;
 }
 
-/** Score a raw test value against sex-specific norms. */
-export function scoreAthleticTest(type: AthleticTestType, sex: string | null | undefined, value: number): TestScore {
+// ── Age grading ─────────────────────────────────────────────────────────────
+// Power/speed/agility peak in the early-mid 20s and decline with age. We grade
+// the norm thresholds by an age factor (fraction of peak retained) so a 50-year-
+// old isn't measured against a 22-year-old's bar. Reference decline curve from
+// masters-athletics power/sprint literature (coaching approximation).
+export function ageGradeFactor(age: number | null | undefined): number {
+  if (age == null || !isFinite(age) || age <= 25) return 1.0;
+  if (age <= 29) return 0.99;
+  if (age <= 34) return 0.97;
+  if (age <= 39) return 0.94;
+  if (age <= 44) return 0.90;
+  if (age <= 49) return 0.86;
+  if (age <= 54) return 0.81;
+  if (age <= 59) return 0.76;
+  return 0.70;
+}
+
+export interface AthleteContext {
+  sex?: string | null;
+  age?: number | null;
+}
+
+/** Score a raw test value against sex- AND age-graded norms. */
+export function scoreAthleticTestGraded(type: AthleticTestType, ctx: AthleteContext, value: number): TestScore {
   const def = ATHLETIC_TESTS[type];
-  const bands = BANDS[type][sex === "male" ? "male" : "female"];
+  const bands = BANDS[type][ctx.sex === "male" ? "male" : "female"];
+  const f = ageGradeFactor(ctx.age);
   let rating: Rating = "poor";
   for (const b of bands) {
-    const meets = def.higherIsBetter ? value >= b.t : value <= b.t;
+    // Age-adjust the bar: higher-is-better tests get an easier (lower) threshold
+    // when older; lower-is-better tests (sprints/agility/fatigue) allow a higher
+    // (slower) threshold.
+    const t = def.higherIsBetter ? b.t * f : b.t / f;
+    const meets = def.higherIsBetter ? value >= t : value <= t;
     if (meets) { rating = b.rating; break; }
   }
   return { rating, ratingLabel: RATING_LABELS[rating], percentile: RATING_PCT[rating] };
+}
+
+/** Score a raw test value against sex-specific norms (no age grading). */
+export function scoreAthleticTest(type: AthleticTestType, sex: string | null | undefined, value: number): TestScore {
+  return scoreAthleticTestGraded(type, { sex }, value);
+}
+
+// ── Sport reference profiles ─────────────────────────────────────────────────
+// Which athletic qualities matter most for a given sport. Used to (a) recommend
+// which tests to prioritise and (b) weight a sport-specific composite score, so
+// the same battery reads differently for a sprinter vs a soccer player. This is
+// the "by sport" layer — an emphasis model, not fabricated per-sport percentiles.
+export const SPORT_KEYS = [
+  "general", "sprint_track", "soccer", "basketball", "american_football",
+  "rugby", "tennis", "hockey", "combat", "court_volley",
+] as const;
+export type SportKey = typeof SPORT_KEYS[number];
+
+export interface SportProfile {
+  key: SportKey;
+  label: string;
+  /** Tests most predictive of performance in this sport (weighted highest). */
+  primary: AthleticTestType[];
+  /** Supporting qualities. */
+  secondary: AthleticTestType[];
+  emphasis: string;
+}
+
+export const SPORT_PROFILES: Record<SportKey, SportProfile> = {
+  general:           { key: "general",           label: "General Athlete",   primary: ["vertical_jump", "sprint_40yd"], secondary: ["broad_jump", "agility_ttest"], emphasis: "Balanced power, speed, and agility." },
+  sprint_track:      { key: "sprint_track",      label: "Sprint / Track",    primary: ["sprint_10m", "sprint_40yd", "rsi"], secondary: ["vertical_jump", "broad_jump"], emphasis: "Acceleration, top speed, and reactive strength." },
+  soccer:            { key: "soccer",            label: "Soccer",            primary: ["sprint_10m", "agility_505", "wingate_mean"], secondary: ["vertical_jump", "rsi"], emphasis: "Repeated sprints, change of direction, anaerobic capacity." },
+  basketball:        { key: "basketball",        label: "Basketball",        primary: ["vertical_jump", "agility_proagility", "rsi"], secondary: ["sprint_10m", "broad_jump"], emphasis: "Vertical pop, reactive strength, and lateral quickness." },
+  american_football: { key: "american_football", label: "American Football", primary: ["sprint_40yd", "agility_proagility", "broad_jump"], secondary: ["vertical_jump", "wingate_peak"], emphasis: "Short-area explosiveness, speed, and change of direction." },
+  rugby:             { key: "rugby",             label: "Rugby",             primary: ["sprint_40yd", "wingate_peak", "broad_jump"], secondary: ["agility_505", "vertical_jump"], emphasis: "Power, collision speed, and repeated-effort capacity." },
+  tennis:            { key: "tennis",            label: "Tennis",            primary: ["agility_505", "agility_proagility", "sprint_10m"], secondary: ["rsi", "wingate_mean"], emphasis: "Multidirectional agility and repeated short efforts." },
+  hockey:            { key: "hockey",            label: "Hockey",            primary: ["wingate_peak", "wingate_mean", "sprint_10m"], secondary: ["broad_jump", "agility_505"], emphasis: "Anaerobic power and acceleration." },
+  combat:            { key: "combat",            label: "Combat Sports",     primary: ["wingate_peak", "wingate_fatigue", "rsi"], secondary: ["broad_jump", "agility_ttest"], emphasis: "Explosive power with high anaerobic fatigue resistance." },
+  court_volley:      { key: "court_volley",      label: "Volleyball",        primary: ["vertical_jump", "rsi", "agility_proagility"], secondary: ["broad_jump", "sprint_10m"], emphasis: "Maximal and reactive jump ability with court quickness." },
+};
+
+export function sportProfile(sport: SportKey | string | null | undefined): SportProfile {
+  return (sport && (sport in SPORT_PROFILES)) ? SPORT_PROFILES[sport as SportKey] : SPORT_PROFILES.general;
 }
 
 /** RSI from a drop jump: jump height (cm) ÷ ground-contact time (ms). → m/s. */

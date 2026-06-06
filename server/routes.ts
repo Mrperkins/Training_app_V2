@@ -22489,30 +22489,47 @@ async function registerWearableAndBillingRoutes(
         notes: z.string().max(500).optional(),
       });
       const data = schema.parse(req.body);
-      // AI-assisted risk assessment using the WADA 2026 Prohibited List knowledge
-      const anthropicClient = new Anthropic();
-      const assessment = await anthropicClient.messages.create({
-        model: "claude-haiku-4-5-20251001",
-        max_tokens: 200,
-        messages: [{
-          role: "user",
-          content: `Assess WADA risk for supplement: "${data.supplementName}".
+      // Deterministic screen FIRST — a curated offline lookup of known prohibited
+      // substances + aliases. Reliable, instant, no model dependency. Only fall
+      // back to the LLM when the screen isn't definitive (unknown name).
+      const { checkWadaSubstance } = await import("@shared/wada-prohibited");
+      const screen = checkWadaSubstance(data.supplementName);
+      let riskLevel: typeof data.riskLevel = data.riskLevel;
+      let notes = data.notes;
+      let source = "deterministic";
+      if (screen.definitive) {
+        riskLevel = screen.risk as typeof data.riskLevel;
+        notes = screen.notes;
+      } else {
+        // Seed from the screen (e.g. high_risk ingredient / clean cert), then let
+        // the LLM refine for unrecognised names.
+        if (screen.risk !== "unknown") { riskLevel = screen.risk as typeof data.riskLevel; notes = screen.notes; }
+        const anthropicClient = new Anthropic();
+        const assessment = await anthropicClient.messages.create({
+          model: "claude-haiku-4-5-20251001",
+          max_tokens: 200,
+          messages: [{
+            role: "user",
+            content: `Assess WADA risk for supplement: "${data.supplementName}".
 Return JSON only: { "riskLevel": "prohibited|high_risk|caution|clean|unknown", "notes": "brief reason" }
 Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroids, SARMs, EPO, growth hormone, stimulants in competition. High risk = common contamination. Caution = limited testing. Clean = widely certified (e.g. NSF, Informed Sport).`,
-        }],
-      }).catch(() => null);
-      let riskLevel = data.riskLevel;
-      let notes = data.notes;
-      if (assessment) {
-        try {
-          const text = assessment.content[0].type === "text" ? assessment.content[0].text : "";
-          const parsed = JSON.parse(text.match(/\{[\s\S]*\}/)?.[0] || "{}");
-          if (parsed.riskLevel) riskLevel = parsed.riskLevel;
-          if (parsed.notes) notes = parsed.notes;
-        } catch { /* keep user-provided values */ }
+          }],
+        }).catch(() => null);
+        if (assessment) {
+          try {
+            const text = assessment.content[0].type === "text" ? assessment.content[0].text : "";
+            const parsed = JSON.parse(text.match(/\{[\s\S]*\}/)?.[0] || "{}");
+            if (parsed.riskLevel) riskLevel = parsed.riskLevel;
+            if (parsed.notes) notes = parsed.notes;
+            source = "ai_assisted";
+          } catch { /* keep screen/user values */ }
+        }
       }
-      const row = await storage.upsertSupplementWadaCheck({ userId, supplementName: data.supplementName, riskLevel, notes });
-      res.json(row);
+      const row = await storage.upsertSupplementWadaCheck({
+        userId, supplementName: data.supplementName, riskLevel,
+        notes: notes ? `${notes}${source === "ai_assisted" ? " (AI-assisted)" : ""}` : notes,
+      });
+      res.json({ ...row, source, classCode: screen.classCode, scope: screen.scope });
     } catch (e: any) { res.status(400).json({ message: e.message }); }
   });
 
@@ -22603,21 +22620,28 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
         storage.getUserProfile(userId),
       ]);
       const sex = profile?.sex ?? null;
+      const age = profile?.age ?? null;
       const {
-        ATHLETIC_TESTS, ATHLETIC_TEST_TYPES, scoreAthleticTest, sayersPeakPowerW,
+        ATHLETIC_TESTS, ATHLETIC_TEST_TYPES, scoreAthleticTestGraded, sayersPeakPowerW,
+        sportProfile, SPORT_PROFILES,
       } = await import("@shared/athletic-testing");
+      const sportKey = typeof req.query.sport === "string" ? req.query.sport : null;
+      const activeSport = sportProfile(sportKey);
       const byType = ATHLETIC_TEST_TYPES.map((type) => {
         const def = ATHLETIC_TESTS[type];
         const rows = all.filter((r) => r.testType === type);
-        if (!rows.length) return { type, def, latest: null, best: null, score: null, history: [] };
+        const isPrimary = activeSport.primary.includes(type);
+        const isSecondary = activeSport.secondary.includes(type);
+        if (!rows.length) return { type, def, latest: null, best: null, score: null, history: [], isPrimary, isSecondary };
         const latest = rows[0]; // already sorted desc by testedAt
         const best = rows.reduce((b, r) => (def.higherIsBetter ? (r.value > b.value ? r : b) : (r.value < b.value ? r : b)), rows[0]);
         return {
           type, def,
           latest,
           best,
-          score: scoreAthleticTest(type, sex, latest.value),
+          score: scoreAthleticTestGraded(type, { sex, age }, latest.value),
           history: rows.slice(0, 12).map((r) => ({ value: r.value, testedAt: r.testedAt })),
+          isPrimary, isSecondary,
         };
       });
       // Derived peak power off the most recent vertical jump (if bodyweight known).
@@ -22627,7 +22651,11 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
         const massKg = (vj.bodyweightLb ?? profile?.currentWeightLb ?? 0) * 0.453592;
         peakPowerW = sayersPeakPowerW(vj.value, massKg);
       }
-      res.json({ byType, peakPowerW });
+      res.json({
+        byType, peakPowerW,
+        ageGraded: age != null,
+        sport: { active: activeSport, options: Object.values(SPORT_PROFILES).map((p) => ({ key: p.key, label: p.label })) },
+      });
     } catch (e: any) { res.status(500).json({ message: e.message }); }
   });
 
