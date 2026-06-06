@@ -1354,6 +1354,44 @@ export const insertEnergyAvailabilitySnapshotSchema = createInsertSchema(energyA
 export type EnergyAvailabilitySnapshot = typeof energyAvailabilitySnapshots.$inferSelect;
 export type InsertEnergyAvailabilitySnapshot = z.infer<typeof insertEnergyAvailabilitySnapshotSchema>;
 
+// Unified Daily Synthesis — one fused cross-domain recommendation per user per
+// day (training × nutrition × recovery × hydration). The `payload` is the full
+// `DailySynthesis` object from `shared/daily-synthesis.ts`; `headline` and
+// `priority` are denormalized into columns so the coach roster + athlete
+// dashboard can sort/filter without parsing the jsonb.
+export const dailySynthesis = pgTable("daily_synthesis", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  // YYYY-MM-DD local date the synthesis represents. Text to avoid UTC drift.
+  synthesisDate: text("synthesis_date").notNull(),
+  headline: text("headline").notNull(),
+  priority: text("priority").notNull().default("normal"), // normal | elevated | high
+  payload: jsonb("payload").$type<DailySynthesisPayload>().notNull(),
+  computedAt: timestamp("computed_at").defaultNow(),
+}, (t) => [
+  unique("daily_synthesis_unique_per_day").on(t.userId, t.synthesisDate),
+]);
+export const insertDailySynthesisSchema = createInsertSchema(dailySynthesis).omit({
+  id: true,
+  computedAt: true,
+});
+export type DailySynthesisRow = typeof dailySynthesis.$inferSelect;
+export type InsertDailySynthesis = z.infer<typeof insertDailySynthesisSchema>;
+// Re-exported shape so storage/route layers can type the jsonb payload without
+// importing the compute module. Kept loose (the canonical type lives in
+// shared/daily-synthesis.ts) to avoid a circular import here.
+export type DailySynthesisPayload = {
+  date: string;
+  headline: string;
+  priority: "normal" | "elevated" | "high";
+  training: { directive: string; loadPct: number; note: string };
+  nutrition: { kcalDelta: number; note: string };
+  recovery: { modalities: string[]; note: string };
+  hydration: { note: string };
+  flags: string[];
+  drivers: string[];
+};
+
 // ──────────────────────────────────────────────────────────────────────────────
 // Task #266 — Coach-facing biomarker triage
 // ──────────────────────────────────────────────────────────────────────────────

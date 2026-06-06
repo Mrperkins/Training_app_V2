@@ -154,6 +154,9 @@ app.use((req, res, next) => {
       // Task #280 — Daily HRV × ACWR auto-deload scan. Runs every 24h after
       // an initial 60s warm-up. Skipped under NODE_ENV=test by the helper.
       import("./readiness-engine").then(m => m.startReadinessAutoDeloadScheduler()).catch(e => log(`readiness-auto-deload bootstrap failed: ${e.message}`));
+      // Unified Daily Synthesis — precompute the fused cross-domain plan for
+      // every athlete daily so the dashboard + coach roster read a warm row.
+      import("./daily-synthesis-service").then(m => m.startDailySynthesisScheduler()).catch(e => log(`daily-synthesis bootstrap failed: ${e.message}`));
       import("./supplement-correlation").then(m => m.startSupplementCorrelationScheduler(7 * 24 * 60 * 60 * 1000)).catch(e => log(`supplement-correlation bootstrap failed: ${e.message}`));
       import("./wearables-service").then(m => m.startWearablePoller()).catch(e => log(`wearables bootstrap failed: ${e.message}`));
       import("./stripe-service").then(m => m.startDunningScheduler()).catch(e => log(`dunning bootstrap failed: ${e.message}`));

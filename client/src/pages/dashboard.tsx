@@ -127,6 +127,122 @@ function TopInsightCard() {
   );
 }
 
+// Unified Daily Synthesis — the cross-domain "Today's Plan" card. Fuses
+// readiness + energy availability + pain + sleep + cycle + circadian into one
+// compound recommendation (train / eat / recover / hydrate). This is the
+// "everything is connected" surface: instead of five separate cards the
+// athlete reads one fused plan. Self-hides on error / before first compute.
+type SynthesisResp = {
+  date: string;
+  headline: string;
+  priority: "normal" | "elevated" | "high";
+  training: { directive: string; loadPct: number; note: string };
+  nutrition: { kcalDelta: number; note: string };
+  recovery: { modalities: string[]; note: string };
+  hydration: { note: string };
+  flags: string[];
+  drivers: string[];
+};
+
+function MODALITY_LABEL(id: string): string {
+  return id.replace(/_/g, " ");
+}
+
+function DailySynthesisCard() {
+  const [open, setOpen] = useState(false);
+  const { data } = useQuery<SynthesisResp>({
+    queryKey: ["/api/daily-synthesis"],
+    refetchOnWindowFocus: false,
+  });
+  if (!data || !data.headline) return null;
+
+  const accent =
+    data.priority === "high" ? V.red
+    : data.priority === "elevated" ? V.orange
+    : V.volt;
+
+  const trainLabel = ((): string => {
+    const d = data.training.directive;
+    if (d === "rest") return "Rest";
+    if (d === "deload") return `Deload · ${data.training.loadPct}%`;
+    if (d === "reduce") return `Train · ${data.training.loadPct}%`;
+    return "Train · full";
+  })();
+  const eatLabel = data.nutrition.kcalDelta > 0
+    ? `Eat · +${data.nutrition.kcalDelta} kcal`
+    : data.nutrition.kcalDelta < 0
+      ? `Eat · ${data.nutrition.kcalDelta} kcal`
+      : "Eat · on target";
+  const recoverLabel = data.recovery.modalities.length
+    ? `Recover · ${data.recovery.modalities.slice(0, 2).map(MODALITY_LABEL).join(", ")}`
+    : "Recover · standard";
+
+  const Tile = ({ label }: { label: string }) => (
+    <div style={{
+      flex: "1 1 0", minWidth: 0, padding: "7px 9px", borderRadius: 8,
+      background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,255,255,.07)",
+      fontSize: 11, fontWeight: 700, color: V.white, whiteSpace: "nowrap",
+      overflow: "hidden", textOverflow: "ellipsis",
+    }}>{label}</div>
+  );
+
+  return (
+    <div
+      data-testid="card-daily-synthesis"
+      onClick={() => setOpen(o => !o)}
+      style={{
+        margin: "12px 16px 0", padding: "13px 15px", cursor: "pointer",
+        background: "linear-gradient(135deg, #16160b 0%, #0a0a0c 100%)",
+        border: `1px solid ${accent}55`, borderLeft: `3px solid ${accent}`,
+        borderRadius: 10, color: V.white,
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase", color: accent }}>
+          Today's Plan
+        </span>
+        {data.priority !== "normal" && (
+          <span style={{ fontSize: 9, fontWeight: 800, letterSpacing: 1, textTransform: "uppercase", color: accent, border: `1px solid ${accent}66`, borderRadius: 999, padding: "1px 6px" }}>
+            {data.priority}
+          </span>
+        )}
+        <span style={{ marginLeft: "auto", fontSize: 11, color: V.muted }}>{open ? "▲" : "▼"}</span>
+      </div>
+      <div data-testid="text-synthesis-headline" style={{ fontSize: 14, fontWeight: 800, marginTop: 5, lineHeight: 1.3 }}>
+        {data.headline}
+      </div>
+      <div style={{ display: "flex", gap: 7, marginTop: 10 }}>
+        <Tile label={trainLabel} />
+        <Tile label={eatLabel} />
+        <Tile label={recoverLabel} />
+      </div>
+      {data.flags.length > 0 && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 9 }}>
+          {data.flags.map((f, i) => (
+            <span key={i} style={{ fontSize: 10, fontWeight: 700, color: accent, background: `${accent}1a`, border: `1px solid ${accent}40`, borderRadius: 999, padding: "2px 8px" }}>
+              {f}
+            </span>
+          ))}
+        </div>
+      )}
+      {open && (
+        <div style={{ marginTop: 11, display: "grid", gap: 8 }}>
+          {[
+            { k: "Train", v: data.training.note },
+            { k: "Eat", v: data.nutrition.note },
+            { k: "Recover", v: data.recovery.note },
+            { k: "Hydrate", v: data.hydration.note },
+          ].map((row) => (
+            <div key={row.k} style={{ fontSize: 12, lineHeight: 1.45, color: "rgba(255,255,255,.82)" }}>
+              <span style={{ fontWeight: 800, color: V.white }}>{row.k}: </span>{row.v}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Task #405 — Closest-to-completion goal surfaced on the home dashboard.
 // Self-hides when the athlete has no active goals so first-run users see
 // nothing extra. Tapping opens /goals.
@@ -1040,6 +1156,7 @@ export default function Dashboard() {
         }}
         data-testid="page-home"
       >
+        <DailySynthesisCard />
         <TopInsightCard />
         {/* Task #398 — Last-night sleep widget. Compact entry to /sleep,
             hidden when there's no log to show so it doesn't add empty

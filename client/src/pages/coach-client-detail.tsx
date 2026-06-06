@@ -957,6 +957,60 @@ function HealthspanCoachSection({ clientId }: { clientId: string }) {
   );
 }
 
+// Unified Daily Synthesis — coach-facing banner. Shows the same fused
+// cross-domain plan the athlete sees (train / eat / recover) so the coach gets
+// one at-a-glance read instead of cross-referencing the training, nutrition,
+// and recovery tabs. Self-hides until a synthesis exists.
+function CoachSynthesisBanner({ clientId }: { clientId: string }) {
+  const { data } = useQuery<{
+    headline: string;
+    priority: "normal" | "elevated" | "high";
+    training: { directive: string; loadPct: number };
+    nutrition: { kcalDelta: number };
+    recovery: { modalities: string[] };
+    flags: string[];
+  }>({
+    queryKey: ["/api/coach/clients", clientId, "daily-synthesis"],
+    queryFn: async () => {
+      const res = await fetch(`/api/coach/clients/${clientId}/daily-synthesis`, { credentials: "include" });
+      if (!res.ok) throw new Error("no synthesis");
+      return res.json();
+    },
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  if (!data || !data.headline) return null;
+  const accent = data.priority === "high" ? C.crimson : data.priority === "elevated" ? C.amber : C.volt;
+  const train = data.training.directive === "rest" ? "Rest"
+    : data.training.directive === "full" ? "Train · full"
+    : `${data.training.directive === "deload" ? "Deload" : "Train"} · ${data.training.loadPct}%`;
+  const eat = data.nutrition.kcalDelta > 0 ? `+${data.nutrition.kcalDelta} kcal` : data.nutrition.kcalDelta < 0 ? `${data.nutrition.kcalDelta} kcal` : "On target";
+  const recover = data.recovery.modalities.length ? data.recovery.modalities.slice(0, 2).map(m => m.replace(/_/g, " ")).join(", ") : "Standard";
+  return (
+    <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `3px solid ${accent}` }} data-testid="card-coach-synthesis" className="p-3.5">
+      <div className="flex items-center gap-2">
+        <span className="text-xs font-bold uppercase tracking-widest" style={{ color: accent }}>Today's Plan</span>
+        {data.priority !== "normal" && (
+          <span style={{ fontSize: 9, fontWeight: 800, letterSpacing: 1, textTransform: "uppercase", color: accent, border: `1px solid ${tint(accent, 40)}`, borderRadius: 999, padding: "1px 6px" }}>{data.priority}</span>
+        )}
+      </div>
+      <p className="text-sm font-bold mt-1 leading-snug" style={{ color: C.t1 }} data-testid="text-coach-synthesis-headline">{data.headline}</p>
+      <div className="flex gap-1.5 mt-2 flex-wrap">
+        {[`Train · ${train.replace(/^Train · /, "")}`, `Eat · ${eat}`, `Recover · ${recover}`].map((t, i) => (
+          <span key={i} style={{ fontSize: 10, fontWeight: 700, color: C.t2, background: tint(C.t4, 8), border: `1px solid ${C.seam}`, borderRadius: 6, padding: "3px 8px" }}>{t}</span>
+        ))}
+      </div>
+      {data.flags.length > 0 && (
+        <div className="flex gap-1.5 mt-2 flex-wrap">
+          {data.flags.map((f, i) => (
+            <span key={i} style={{ fontSize: 10, fontWeight: 700, color: accent, background: tint(accent, 12), border: `1px solid ${tint(accent, 40)}`, borderRadius: 999, padding: "2px 8px" }}>{f}</span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function CoachClientDetail() {
   const [, setLocation] = useLocation();
   const params = useParams<{ clientId: string }>();
@@ -1755,6 +1809,8 @@ export default function CoachClientDetail() {
           </div>
         </div>
       )}
+
+      <CoachSynthesisBanner clientId={clientId} />
 
       <div className="grid grid-cols-4 gap-2" data-testid="grid-client-stats">
         <StatBox label="Sessions" value={stats.totalWorkouts} icon={Dumbbell} color={C.volt} />

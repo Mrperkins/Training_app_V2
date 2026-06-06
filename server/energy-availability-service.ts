@@ -107,23 +107,33 @@ export async function computeEnergyAvailabilityForUser(
  * Returns null when the cap doesn't apply.
  */
 export const RECOMP_LOW_EA_VOLUME_CAP_PCT = 25;
+// Interconnection upgrade: clinical Low-EA is a whole-athlete safety signal,
+// not a recomp-only concern. Every pathway now gets an automatic volume cap so
+// a fat-loss or hypertrophy athlete in an energy crisis is protected without
+// waiting on a coach. Recomp keeps its original 25% (its whole premise is
+// running near maintenance, so the deficit is more alarming); other pathways
+// use a slightly gentler 20%. rehab/postpartum already prescribe conservative
+// volume via their own engines, so the cap stacks but rarely binds.
+export const DEFAULT_LOW_EA_VOLUME_CAP_PCT = 20;
 export interface RecompVolumeCap {
   pct: number;
   reason: string;
   appliesUntilEaRecovers: true;
 }
-export function recompVolumeCapForLowEa(
+export function lowEaVolumeCapForPathway(
   pathway: string | null | undefined,
   eaTier: string,
 ): RecompVolumeCap | null {
-  if (pathway !== "recomp") return null;
   if (eaTier !== "low_clinical") return null;
+  const pct = pathway === "recomp" ? RECOMP_LOW_EA_VOLUME_CAP_PCT : DEFAULT_LOW_EA_VOLUME_CAP_PCT;
   return {
-    pct: RECOMP_LOW_EA_VOLUME_CAP_PCT,
-    reason: `Energy Availability has dropped below 30 kcal/kg FFM/day. Weekly resistance volume is capped ${RECOMP_LOW_EA_VOLUME_CAP_PCT}% until intake comes up — chronic Low EA suppresses recovery, hormones, and adaptation.`,
+    pct,
+    reason: `Energy Availability has dropped below 30 kcal/kg FFM/day. Weekly resistance volume is capped ${pct}% until intake comes up — chronic Low EA suppresses recovery, hormones, and adaptation.`,
     appliesUntilEaRecovers: true,
   };
 }
+// Back-compat alias — older call sites import `recompVolumeCapForLowEa`.
+export const recompVolumeCapForLowEa = lowEaVolumeCapForPathway;
 
 /**
  * Task #276 — Athlete-side automatic volume cap lookup.
@@ -141,10 +151,9 @@ export function recompVolumeCapForLowEa(
 export async function getActiveLowEaCapForUser(userId: string): Promise<RecompVolumeCap | null> {
   try {
     const profile = await storage.getUserProfile(userId);
-    if (profile?.pathway !== "recomp") return null;
     const latest = await storage.getLatestEnergyAvailabilitySnapshot(userId);
     if (!latest) return null;
-    return recompVolumeCapForLowEa(profile.pathway, latest.tier);
+    return lowEaVolumeCapForPathway(profile?.pathway, latest.tier);
   } catch (err) {
     console.error("[ea] active-cap lookup failed for", userId, err);
     return null;

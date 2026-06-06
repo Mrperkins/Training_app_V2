@@ -115,6 +115,7 @@ import {
   type CoachCheckinResponse, type InsertCoachCheckinResponse,
   churnRiskSnapshots, type ChurnRiskSnapshot, type InsertChurnRiskSnapshot,
   energyAvailabilitySnapshots, type EnergyAvailabilitySnapshot, type InsertEnergyAvailabilitySnapshot,
+  dailySynthesis, type DailySynthesisRow, type InsertDailySynthesis,
   planProposals, type PlanProposal, type InsertPlanProposal, type ProposalChange,
   rehabPainCheckins, type RehabPainCheckin, type InsertRehabPainCheckin,
   aclTestResults, type AclTestResult, type InsertAclTestResult,
@@ -460,6 +461,9 @@ export interface IStorage {
   upsertEnergyAvailabilitySnapshot(data: InsertEnergyAvailabilitySnapshot): Promise<EnergyAvailabilitySnapshot>;
   getEnergyAvailabilitySnapshots(userId: string, limit?: number): Promise<EnergyAvailabilitySnapshot[]>;
   getLatestEnergyAvailabilitySnapshot(userId: string): Promise<EnergyAvailabilitySnapshot | undefined>;
+  upsertDailySynthesis(data: InsertDailySynthesis): Promise<DailySynthesisRow>;
+  getDailySynthesis(userId: string, date: string): Promise<DailySynthesisRow | undefined>;
+  getLatestDailySynthesis(userId: string): Promise<DailySynthesisRow | undefined>;
 
   createCoachAlert(data: InsertCoachAlert): Promise<CoachAlert>;
   getCoachAlerts(coachUserId: string, opts?: { unseenOnly?: boolean; openOnly?: boolean; limit?: number }): Promise<CoachAlert[]>;
@@ -2622,6 +2626,40 @@ export class DatabaseStorage implements IStorage {
     const [row] = await db.select().from(energyAvailabilitySnapshots)
       .where(eq(energyAvailabilitySnapshots.userId, userId))
       .orderBy(desc(energyAvailabilitySnapshots.snapshotDate))
+      .limit(1);
+    return row;
+  }
+
+  // Unified Daily Synthesis — idempotent upsert keyed on (user_id,
+  // synthesis_date). Re-running synthesis the same day overwrites in place.
+  async upsertDailySynthesis(data: InsertDailySynthesis): Promise<DailySynthesisRow> {
+    const [row] = await db
+      .insert(dailySynthesis)
+      .values(data)
+      .onConflictDoUpdate({
+        target: [dailySynthesis.userId, dailySynthesis.synthesisDate],
+        set: {
+          headline: data.headline,
+          priority: data.priority ?? "normal",
+          payload: data.payload,
+          computedAt: new Date(),
+        },
+      })
+      .returning();
+    return row;
+  }
+
+  async getDailySynthesis(userId: string, date: string): Promise<DailySynthesisRow | undefined> {
+    const [row] = await db.select().from(dailySynthesis)
+      .where(and(eq(dailySynthesis.userId, userId), eq(dailySynthesis.synthesisDate, date)))
+      .limit(1);
+    return row;
+  }
+
+  async getLatestDailySynthesis(userId: string): Promise<DailySynthesisRow | undefined> {
+    const [row] = await db.select().from(dailySynthesis)
+      .where(eq(dailySynthesis.userId, userId))
+      .orderBy(desc(dailySynthesis.synthesisDate))
       .limit(1);
     return row;
   }

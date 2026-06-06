@@ -7,7 +7,8 @@
  */
 
 import { storage } from "./storage";
-import type { CoachingMemory, UserProfile, WorkoutLog, BodyComposition, DailyCheckIn, MentalPerformanceLog } from "@shared/schema";
+import { labelForLocation } from "./pain-triage";
+import type { CoachingMemory, UserProfile, WorkoutLog, BodyComposition, DailyCheckIn, MentalPerformanceLog, PainReport } from "@shared/schema";
 
 // ── Internal helpers ──────────────────────────────────────────────────────────
 
@@ -87,6 +88,39 @@ function describeInjuries(profile: UserProfile | undefined): string {
   return list.join("; ");
 }
 
+/**
+ * Summarise the athlete's recent pain reports (trailing window) so every AI
+ * surface — dietitian, briefing, coach report, recovery chat — "remembers"
+ * that, e.g., the right shoulder has flared 3× this fortnight. Static
+ * `injury_summary` comes off the profile; this is the live signal from the
+ * pain-triage flow.
+ */
+function describeRecentPain(reports: PainReport[]): string {
+  if (!reports.length) return "no pain reported recently";
+  type Agg = { count: number; maxSeverity: number; latest: Date; outcome: string };
+  const byLocation = new Map<string, Agg>();
+  for (const r of reports) {
+    const key = r.location;
+    const created = r.createdAt ? new Date(r.createdAt) : new Date(0);
+    const cur = byLocation.get(key);
+    if (!cur) {
+      byLocation.set(key, { count: 1, maxSeverity: r.severity, latest: created, outcome: r.outcome });
+    } else {
+      cur.count += 1;
+      cur.maxSeverity = Math.max(cur.maxSeverity, r.severity);
+      if (created.getTime() >= cur.latest.getTime()) { cur.latest = created; cur.outcome = r.outcome; }
+    }
+  }
+  const parts = [...byLocation.entries()]
+    .sort((a, b) => b[1].latest.getTime() - a[1].latest.getTime())
+    .map(([loc, a]) => {
+      const label = labelForLocation(loc as PainReport["location"]);
+      const times = a.count > 1 ? ` ×${a.count}` : "";
+      return `${label}${times} (max ${a.maxSeverity}/10, latest: ${a.outcome.replace(/_/g, " ")})`;
+    });
+  return parts.join("; ");
+}
+
 /** Map trainingExperience / experienceTier to a readable string. */
 function describeExperience(profile: UserProfile | undefined): string {
   if (!profile) return "unknown";
@@ -102,21 +136,25 @@ function describeExperience(profile: UserProfile | undefined): string {
  * user data. Should be called periodically (e.g. after a workout completes, or
  * once per day on first AI call).
  *
- * Keys updated: injury_summary, primary_goal, experience_level,
- *               recent_performance_trend, sleep_quality_trend, recovery_status
+ * Keys updated: injury_summary, recent_pain_history, primary_goal,
+ *               experience_level, recent_performance_trend,
+ *               sleep_quality_trend, recovery_status
  */
 export async function refreshCoachingMemory(userId: string): Promise<void> {
-  const [profile, workoutLogs, bodyEntries, latestCheckIn, allCheckIns, mentalLogs] = await Promise.all([
+  const painSince = new Date(Date.now() - 21 * 24 * 60 * 60 * 1000);
+  const [profile, workoutLogs, bodyEntries, latestCheckIn, allCheckIns, mentalLogs, recentPain] = await Promise.all([
     storage.getUserProfile(userId),
     storage.getAllWorkoutLogs(userId),
     storage.getBodyCompositionEntries(userId),
     storage.getLatestCheckIn(userId),
     storage.getDailyCheckIns(userId),
     storage.getMentalPerformanceLogs(userId, 7),
+    storage.getRecentPainReports(userId, painSince).catch(() => [] as PainReport[]),
   ]);
 
   const keysToUpdate: Record<string, string> = {
     injury_summary: describeInjuries(profile),
+    recent_pain_history: describeRecentPain(recentPain),
     primary_goal: describeGoal(profile),
     experience_level: describeExperience(profile),
     recent_performance_trend: describeRatingTrend(workoutLogs),
@@ -154,6 +192,7 @@ export async function buildMemoryContext(userId: string): Promise<string> {
   const PRIORITY_KEYS = [
     "primary_goal",
     "injury_summary",
+    "recent_pain_history",
     "experience_level",
     "recent_performance_trend",
     "sleep_quality_trend",

@@ -1098,6 +1098,27 @@ export async function registerRoutes(
     console.error("[migration] task #276 EA snapshots FAILED:", msg);
   }
 
+  // Unified Daily Synthesis — one fused cross-domain recommendation per user
+  // per day. Idempotent CREATE; keyed on (user_id, synthesis_date).
+  try {
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS daily_synthesis (
+        id SERIAL PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        synthesis_date TEXT NOT NULL,
+        headline TEXT NOT NULL,
+        priority TEXT NOT NULL DEFAULT 'normal',
+        payload JSONB NOT NULL,
+        computed_at TIMESTAMP DEFAULT NOW(),
+        CONSTRAINT daily_synthesis_unique_per_day UNIQUE (user_id, synthesis_date)
+      )
+    `);
+    console.log("[migration] daily_synthesis table ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] daily_synthesis FAILED:", msg);
+  }
+
   // Task #281 — Coach gross-margin% column. Must run BEFORE the dev seed
   // reads coach_profiles (line ~738 below) so getCoachProfile()'s SELECT *
   // doesn't 500 with `column "gross_margin_pct" does not exist`. The other
@@ -2516,11 +2537,13 @@ export async function registerRoutes(
     // of whether the athlete first hits this route.
     if (!(await assertNotInForcedRest(userId, res))) return;
     const exercises = await storage.getProgramExercises(Number(String(req.params.id)));
-    // Task #276 — Athlete-side automatic Low-EA volume cap. When the
-    // requesting user is on the Recomp pathway and their latest EA
-    // snapshot is in the clinical low band, every program exercise has
-    // its prescribed `sets` reduced by the cap pct (default 25%, floor
-    // 1) BEFORE leaving the API. This is the no-coach-needed enforcement
+    // Task #276 (+ interconnection upgrade) — Athlete-side automatic
+    // Low-EA volume cap. When the requesting user's latest EA snapshot is
+    // in the clinical low band, every program exercise has its prescribed
+    // `sets` reduced by the cap pct (recomp 25%, other pathways 20%, floor
+    // 1) BEFORE leaving the API. This now applies on EVERY pathway — a
+    // clinical energy crisis is a whole-athlete safety signal, not a
+    // recomp-only concern. This is the no-coach-needed enforcement
     // path: athletes hitting their workout, video-coach, or program
     // detail screens automatically see lower set counts the moment EA
     // drops, then automatically see them restored when EA recovers (the
@@ -7550,6 +7573,29 @@ export async function registerRoutes(
         reason: parsed.data.reason ?? "user-initiated pathway change",
         applied: true,
       });
+
+      // ── Interconnection cascade: clear stale signals tied to the OLD
+      // pathway so the new pathway starts clean.
+      //   1. Dismiss any pending progression suggestions (a queued load-
+      //      increase from the old block shouldn't survive a pathway pivot).
+      //   2. Refresh coaching memory so primary_goal updates instantly for
+      //      every AI surface (dietitian, briefing, recovery chat).
+      // Both best-effort — they never undo the switch itself.
+      try {
+        const { progressionSuggestions: suggTbl } = await import("@shared/schema");
+        await db
+          .update(suggTbl)
+          .set({ status: "dismissed" })
+          .where(and(eq(suggTbl.clientUserId, userId), eq(suggTbl.status, "pending")));
+      } catch (suggErr: unknown) {
+        console.warn("[change-pathway] suggestion cleanup failed:", (suggErr as Error)?.message);
+      }
+      try {
+        const { refreshCoachingMemory } = await import("./coaching-memory-service");
+        await refreshCoachingMemory(userId);
+      } catch (memErr: unknown) {
+        console.warn("[change-pathway] memory refresh failed:", (memErr as Error)?.message);
+      }
 
       // ── Re-evaluate so the engine seeds the new pathway's initial sub-
       // program (writes its own seed row + updates user_programs). Best-
@@ -19811,6 +19857,42 @@ async function registerWearableAndBillingRoutes(
     }
   });
 
+  // Unified Daily Synthesis — fuse readiness + EA + pain + sleep + cycle +
+  // circadian into one compound plan. Lazily (re)computes today's row so the
+  // dashboard always reads a fresh fusion of the latest signals.
+  app.get("/api/daily-synthesis", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const { computeDailySynthesisForUser } = await import("./daily-synthesis-service");
+      const result = await computeDailySynthesisForUser(userId);
+      res.json(result);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Coach view of a client's synthesis — gated by the coach→client relation.
+  // Reads the warm persisted row (scheduler-precomputed) and falls back to a
+  // live compute when none exists yet.
+  app.get("/api/coach/clients/:clientId/daily-synthesis", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const clientId = String(req.params.clientId);
+      const rel = await storage.getCoachClient(coachId, clientId);
+      if (!rel) return res.status(403).json({ message: "Not your client" });
+      const todayKey = new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD local
+      let row = await storage.getDailySynthesis(clientId, todayKey);
+      if (!row) {
+        const { computeDailySynthesisForUser } = await import("./daily-synthesis-service");
+        const fresh = await computeDailySynthesisForUser(clientId);
+        return res.json(fresh);
+      }
+      res.json(row.payload);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
   // Task #371 — Recovery Hub. All AI calls are server-side.
   {
     const {
@@ -20322,6 +20404,16 @@ async function registerWearableAndBillingRoutes(
           } catch (err) {
             console.warn("[pain-triage] handoff failed:", (err as Error).message);
           }
+        }
+        // Interconnection: refresh coaching memory so every AI surface
+        // (dietitian, briefing, recovery chat, coach report) immediately
+        // "remembers" this pain report via the recent_pain_history key.
+        // Best-effort — never blocks the outcome screen.
+        try {
+          const { refreshCoachingMemory } = await import("./coaching-memory-service");
+          await refreshCoachingMemory(userId);
+        } catch (err) {
+          console.warn("[pain-triage] memory refresh failed:", (err as Error).message);
         }
         res.status(201).json({ ...row, applied });
       } catch (e: any) {
