@@ -1168,6 +1168,28 @@ export async function registerRoutes(
     console.error("[migration] food_cache FAILED:", msg);
   }
 
+  // Athletic / field-sport testing battery.
+  try {
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS athletic_tests (
+        id SERIAL PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        test_type TEXT NOT NULL,
+        value REAL NOT NULL,
+        unit TEXT NOT NULL,
+        bodyweight_lb REAL,
+        contact_time_ms REAL,
+        notes TEXT,
+        tested_at TIMESTAMP DEFAULT NOW() NOT NULL
+      )
+    `);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS athletic_tests_user_type_idx ON athletic_tests (user_id, test_type, tested_at DESC)`);
+    console.log("[migration] athletic_tests table ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] athletic_tests FAILED:", msg);
+  }
+
   // Task #281 — Coach gross-margin% column. Must run BEFORE the dev seed
   // reads coach_profiles (line ~738 below) so getCoachProfile()'s SELECT *
   // doesn't 500 with `column "gross_margin_pct" does not exist`. The other
@@ -22461,6 +22483,96 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
       // Get load-velocity profiles
       const profiles = await storage.getAllLoadVelocityProfilesForUser(userId).catch(() => []);
       res.json({ samples, profiles });
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  // ─── Athletic / field-sport testing battery ──────────────────────────
+  // Reference norms + test catalog for the UI.
+  app.get("/api/athletic-tests/norms", isAuthenticated, async (_req, res) => {
+    try {
+      const { ATHLETIC_TESTS, ATHLETIC_TEST_TYPES } = await import("@shared/athletic-testing");
+      res.json({ tests: ATHLETIC_TEST_TYPES.map((t) => ATHLETIC_TESTS[t]) });
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  // List tests with per-type latest + best + score, and derived power metrics
+  // off the most recent vertical jump.
+  app.get("/api/athletic-tests", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const [all, profile] = await Promise.all([
+        storage.getAthleticTests(userId),
+        storage.getUserProfile(userId),
+      ]);
+      const sex = profile?.sex ?? null;
+      const {
+        ATHLETIC_TESTS, ATHLETIC_TEST_TYPES, scoreAthleticTest, sayersPeakPowerW,
+      } = await import("@shared/athletic-testing");
+      const byType = ATHLETIC_TEST_TYPES.map((type) => {
+        const def = ATHLETIC_TESTS[type];
+        const rows = all.filter((r) => r.testType === type);
+        if (!rows.length) return { type, def, latest: null, best: null, score: null, history: [] };
+        const latest = rows[0]; // already sorted desc by testedAt
+        const best = rows.reduce((b, r) => (def.higherIsBetter ? (r.value > b.value ? r : b) : (r.value < b.value ? r : b)), rows[0]);
+        return {
+          type, def,
+          latest,
+          best,
+          score: scoreAthleticTest(type, sex, latest.value),
+          history: rows.slice(0, 12).map((r) => ({ value: r.value, testedAt: r.testedAt })),
+        };
+      });
+      // Derived peak power off the most recent vertical jump (if bodyweight known).
+      const vj = all.find((r) => r.testType === "vertical_jump");
+      let peakPowerW: number | null = null;
+      if (vj) {
+        const massKg = (vj.bodyweightLb ?? profile?.currentWeightLb ?? 0) * 0.453592;
+        peakPowerW = sayersPeakPowerW(vj.value, massKg);
+      }
+      res.json({ byType, peakPowerW });
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  app.post("/api/athletic-tests", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const { ATHLETIC_TEST_TYPES, ATHLETIC_TESTS, computeRsi } = await import("@shared/athletic-testing");
+      const schema = z.object({
+        testType: z.enum(ATHLETIC_TEST_TYPES as unknown as [string, ...string[]]),
+        value: z.number().positive().optional(),
+        bodyweightLb: z.number().positive().optional().nullable(),
+        contactTimeMs: z.number().positive().optional().nullable(),
+        jumpHeightCm: z.number().positive().optional(), // RSI helper input
+        notes: z.string().max(300).optional().nullable(),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      const def = ATHLETIC_TESTS[parsed.data.testType as keyof typeof ATHLETIC_TESTS];
+      // RSI can be entered directly OR derived from jump height + contact time.
+      let value = parsed.data.value ?? null;
+      if (parsed.data.testType === "rsi" && value == null
+        && parsed.data.jumpHeightCm != null && parsed.data.contactTimeMs != null) {
+        value = computeRsi(parsed.data.jumpHeightCm, parsed.data.contactTimeMs);
+      }
+      if (value == null) return res.status(400).json({ message: "A value is required (or jump height + contact time for RSI)." });
+      const created = await storage.addAthleticTest({
+        userId,
+        testType: parsed.data.testType,
+        value,
+        unit: def.unit,
+        bodyweightLb: parsed.data.bodyweightLb ?? null,
+        contactTimeMs: parsed.data.contactTimeMs ?? null,
+        notes: parsed.data.notes ?? null,
+      });
+      res.json(created);
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  app.delete("/api/athletic-tests/:id", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      await storage.deleteAthleticTest(userId, Number(String(req.params.id)));
+      res.json({ success: true });
     } catch (e: any) { res.status(500).json({ message: e.message }); }
   });
 

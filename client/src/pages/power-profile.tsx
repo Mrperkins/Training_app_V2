@@ -8,7 +8,7 @@
  */
 
 import { useState, type CSSProperties } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import {
   LineChart,
   Line,
@@ -21,7 +21,12 @@ import {
 } from "recharts";
 import { Zap, TrendingUp, Activity, BarChart3 } from "lucide-react";
 import { C, tint, Dots, Label, Num, Rule } from "@/lib/volt";
-import { apiRequest } from "@/lib/queryClient";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+import {
+  ATHLETIC_TEST_TYPES, ATHLETIC_TESTS, RATING_LABELS,
+  type AthleticTestType, type Rating,
+} from "@shared/athletic-testing";
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -606,6 +611,121 @@ function EmptyState() {
 
 // ─── Page ──────────────────────────────────────────────────────────────────
 
+// Athletic / field-sport testing — record jump/sprint/agility, see rating vs
+// sex-specific norms + best/latest + derived peak power. Fills the team-sport
+// gap the audit flagged (the rest of the page is strength/VBT-focused).
+type AthleticByType = {
+  type: AthleticTestType;
+  def: { label: string; unit: string; higherIsBetter: boolean; blurb: string };
+  latest: { value: number; testedAt: string } | null;
+  best: { value: number } | null;
+  score: { rating: Rating; ratingLabel: string; percentile: number } | null;
+};
+type AthleticResp = { byType: AthleticByType[]; peakPowerW: number | null };
+
+const RATING_COLOR: Record<Rating, string> = {
+  poor: C.crimson, below_average: C.crimson, average: C.amber,
+  good: C.emerald, excellent: C.emerald, elite: C.volt,
+};
+
+function AthleticTestingSection() {
+  const { toast } = useToast();
+  const { data } = useQuery<AthleticResp>({ queryKey: ["/api/athletic-tests"] });
+  const [openType, setOpenType] = useState<AthleticTestType | null>(null);
+  const [value, setValue] = useState("");
+  const [jumpCm, setJumpCm] = useState("");
+  const [contactMs, setContactMs] = useState("");
+  const addMut = useMutation({
+    mutationFn: async (payload: any) => apiRequest("POST", "/api/athletic-tests", payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/athletic-tests"] });
+      setOpenType(null); setValue(""); setJumpCm(""); setContactMs("");
+      toast({ title: "Test recorded" });
+    },
+    onError: (e: any) => toast({ title: "Could not save", description: e?.message, variant: "destructive" }),
+  });
+  const submit = (type: AthleticTestType) => {
+    if (type === "rsi" && !value) {
+      const jc = parseFloat(jumpCm), cm = parseFloat(contactMs);
+      if (!(jc > 0) || !(cm > 0)) { toast({ title: "Enter RSI, or jump height + contact time", variant: "destructive" }); return; }
+      addMut.mutate({ testType: type, jumpHeightCm: jc, contactTimeMs: cm });
+      return;
+    }
+    const v = parseFloat(value);
+    if (!(v > 0)) { toast({ title: "Enter a value", variant: "destructive" }); return; }
+    addMut.mutate({ testType: type, value: v });
+  };
+
+  const byType = data?.byType ?? [];
+  return (
+    <Card>
+      <SectionTitle icon={<Activity size={17} />}>Athletic Testing</SectionTitle>
+      {data?.peakPowerW != null && (
+        <div style={{ marginBottom: 14, fontSize: 12, color: D.t3 }}>
+          Estimated peak power (Sayers, from vertical jump): <span style={{ color: C.volt, fontWeight: 800 }}>{data.peakPowerW} W</span>
+        </div>
+      )}
+      <div style={{ display: "grid", gap: 10 }}>
+        {ATHLETIC_TEST_TYPES.map((type) => {
+          const row = byType.find((b) => b.type === type);
+          const def = ATHLETIC_TESTS[type];
+          const open = openType === type;
+          const score = row?.score ?? null;
+          return (
+            <div key={type} data-testid={`row-athletic-${type}`} style={{ border: `1px solid ${D.border}`, borderRadius: 10, padding: "11px 13px", background: D.card2 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 13, fontWeight: 800, color: D.t1 }}>{def.label}</div>
+                  <div style={{ fontSize: 10, color: D.t4, marginTop: 1 }}>{def.blurb}</div>
+                </div>
+                {row?.latest ? (
+                  <div style={{ textAlign: "right" }}>
+                    <div style={{ fontSize: 15, fontWeight: 800, color: D.t1 }}>{row.latest.value}<span style={{ fontSize: 10, color: D.t4 }}> {def.unit}</span></div>
+                    {row.best && <div style={{ fontSize: 9, color: D.t4 }}>best {row.best.value}{def.unit}</div>}
+                  </div>
+                ) : (
+                  <span style={{ fontSize: 11, color: D.t4 }}>no data</span>
+                )}
+                {score && (
+                  <span style={{ fontSize: 10, fontWeight: 800, textTransform: "uppercase", letterSpacing: 0.5, color: RATING_COLOR[score.rating], background: tint(RATING_COLOR[score.rating], 12), border: `1px solid ${tint(RATING_COLOR[score.rating], 38)}`, borderRadius: 999, padding: "2px 8px" }} data-testid={`badge-rating-${type}`}>
+                    {RATING_LABELS[score.rating]}
+                  </span>
+                )}
+                <button onClick={() => setOpenType(open ? null : type)} data-testid={`button-athletic-add-${type}`} style={{ padding: "5px 10px", borderRadius: 8, background: open ? "transparent" : C.volt, color: open ? D.t3 : C.ink, border: open ? `1px solid ${D.border}` : "none", fontSize: 11, fontWeight: 800, cursor: "pointer" }}>
+                  {open ? "Cancel" : "Log"}
+                </button>
+              </div>
+              {open && (
+                <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+                  {type === "rsi" ? (
+                    <>
+                      <input value={value} onChange={(e) => setValue(e.target.value)} placeholder="RSI (m/s)" type="number" data-testid="input-rsi-value" style={inputStyle} />
+                      <span style={{ fontSize: 11, color: D.t4 }}>or</span>
+                      <input value={jumpCm} onChange={(e) => setJumpCm(e.target.value)} placeholder="jump cm" type="number" data-testid="input-rsi-jump" style={{ ...inputStyle, width: 90 }} />
+                      <input value={contactMs} onChange={(e) => setContactMs(e.target.value)} placeholder="contact ms" type="number" data-testid="input-rsi-contact" style={{ ...inputStyle, width: 100 }} />
+                    </>
+                  ) : (
+                    <input value={value} onChange={(e) => setValue(e.target.value)} placeholder={def.unit} type="number" data-testid={`input-athletic-value-${type}`} style={inputStyle} />
+                  )}
+                  <button onClick={() => submit(type)} disabled={addMut.isPending} data-testid={`button-athletic-save-${type}`} style={{ padding: "8px 16px", borderRadius: 8, background: C.volt, color: C.ink, border: "none", fontSize: 12, fontWeight: 800, cursor: "pointer" }}>Save</button>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <div style={{ fontSize: 10, color: D.t4, marginTop: 12, lineHeight: 1.4 }}>
+        Ratings are adult athletic-population coaching references, not lab percentiles.
+      </div>
+    </Card>
+  );
+}
+
+const inputStyle: CSSProperties = {
+  width: 110, padding: "8px 10px", borderRadius: 8,
+  background: C.ink, border: `1px solid ${C.seam}`, color: C.t1, fontSize: 13,
+};
+
 export default function PowerProfilePage() {
   const { data, isLoading, isError } = useQuery<PowerProfileResponse>({
     queryKey: ["/api/power-profile"],
@@ -737,6 +857,9 @@ export default function PowerProfilePage() {
               <Rule color={C.seam} />
             </>
           )}
+
+          {/* Athletic / field-sport testing — always shown */}
+          <AthleticTestingSection />
 
           {/* RFD explainer — always shown */}
           <RFDExplainerCard />

@@ -906,6 +906,24 @@ export const insertHydrationLogSchema = createInsertSchema(hydrationLogs).omit({
 export type HydrationLog = typeof hydrationLogs.$inferSelect;
 export type InsertHydrationLog = z.infer<typeof insertHydrationLogSchema>;
 
+// Athletic / field-sport testing — jump, sprint, agility results. Scoring
+// against sex-specific norms + derived metrics (RSI, Sayers power) live in
+// shared/athletic-testing.ts; this just persists the raw measurements.
+export const athleticTests = pgTable("athletic_tests", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  testType: text("test_type").notNull(), // AthleticTestType
+  value: real("value").notNull(),
+  unit: text("unit").notNull(),
+  bodyweightLb: real("bodyweight_lb"),    // for power derivation on jumps
+  contactTimeMs: real("contact_time_ms"), // optional, for RSI from a drop jump
+  notes: text("notes"),
+  testedAt: timestamp("tested_at").defaultNow().notNull(),
+});
+export const insertAthleticTestSchema = createInsertSchema(athleticTests).omit({ id: true, testedAt: true });
+export type AthleticTest = typeof athleticTests.$inferSelect;
+export type InsertAthleticTest = z.infer<typeof insertAthleticTestSchema>;
+
 // ─── Task #361 — Persisted meal plans, shopping lists, dietitian chat ───
 // One row per athlete. `days` is an opaque jsonb blob carrying the
 // 7-day plan structure produced/edited via the Meal Plan tab.

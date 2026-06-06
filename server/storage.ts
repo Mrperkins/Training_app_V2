@@ -16,6 +16,7 @@ import {
   progressPhotos, recompSnapshots, nutritionLogs, exerciseSwaps, trainingRescheduleOverrides, dayResolutions,
   hydrationLogs, type HydrationLog, type InsertHydrationLog,
   foodCache, type FoodCache, type InsertFoodCache,
+  athleticTests, type AthleticTest, type InsertAthleticTest,
   mealPlans, shoppingLists, dietitianMessages,
   type MealPlan, type InsertMealPlan,
   type ShoppingList, type InsertShoppingList,
@@ -302,6 +303,9 @@ export interface IStorage {
   getCachedFood(source: string, externalId: string): Promise<FoodCache | undefined>;
   searchCachedFoods(query: string, limit?: number): Promise<FoodCache[]>;
   upsertFoodCache(data: InsertFoodCache): Promise<FoodCache>;
+  addAthleticTest(data: InsertAthleticTest): Promise<AthleticTest>;
+  getAthleticTests(userId: string, opts?: { testType?: string; limit?: number }): Promise<AthleticTest[]>;
+  deleteAthleticTest(userId: string, id: number): Promise<void>;
   createNutritionLog(data: InsertNutritionLog): Promise<NutritionLog>;
   deleteNutritionLog(id: number): Promise<void>;
   getNutritionLogsBetween(userId: string, startDate: string, endDate: string): Promise<NutritionLog[]>;
@@ -1865,6 +1869,23 @@ export class DatabaseStorage implements IStorage {
       })
       .returning();
     return row;
+  }
+
+  // ─── Athletic testing ───────────────────────────────────────────────────
+  async addAthleticTest(data: InsertAthleticTest): Promise<AthleticTest> {
+    const [created] = await db.insert(athleticTests).values(data).returning();
+    return created;
+  }
+
+  async getAthleticTests(userId: string, opts: { testType?: string; limit?: number } = {}): Promise<AthleticTest[]> {
+    const conds = [eq(athleticTests.userId, userId)];
+    if (opts.testType) conds.push(eq(athleticTests.testType, opts.testType));
+    const q = db.select().from(athleticTests).where(and(...conds)).orderBy(desc(athleticTests.testedAt), desc(athleticTests.id));
+    return opts.limit ? q.limit(opts.limit) : q;
+  }
+
+  async deleteAthleticTest(userId: string, id: number): Promise<void> {
+    await db.delete(athleticTests).where(and(eq(athleticTests.id, id), eq(athleticTests.userId, userId)));
   }
 
   // ─── Task #361 — Persisted meal plan / shopping list / dietitian chat ───
