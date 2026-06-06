@@ -80,9 +80,9 @@ steps:
         curl -sSL -o /workspace/cloud-sql-proxy "https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.13.0/cloud-sql-proxy.linux.amd64"
         chmod +x /workspace/cloud-sql-proxy
         /workspace/cloud-sql-proxy --port 5432 "${_CLOUD_SQL_INSTANCE}" &
-        PROXY_PID=$!
+        PROXY_PID=$$!
         # Wait for the proxy to start listening
-        for i in $(seq 1 30); do (echo > /dev/tcp/127.0.0.1/5432) >/dev/null 2>&1 && break || sleep 1; done
+        for i in $$(seq 1 30); do (echo > /dev/tcp/127.0.0.1/5432) >/dev/null 2>&1 && break || sleep 1; done
         # Parse the socket-form DATABASE_URL into user/password/db so we can
         # rebuild it as a TCP URL pointing at the local proxy. Format from
         # terraform: postgresql://USER:PASS@/DB?host=/cloudsql/INSTANCE
@@ -94,7 +94,7 @@ steps:
         TCP_URL="postgresql://$${USERPASS}@127.0.0.1:5432/$${DBNAME}"
         npm ci --no-audit --no-fund
         DATABASE_URL="$$TCP_URL" npm run db:push
-        kill $PROXY_PID || true
+        kill $$PROXY_PID || true
 
   # 4. Deploy revision with no traffic
   - id: deploy-norush
@@ -139,12 +139,12 @@ steps:
     args:
       - -ceu
       - |
-        URL=$(gcloud run services describe ${_SERVICE} --region=${_REGION} --format='value(status.traffic[?tag=candidate-${SHORT_SHA}].url)' | head -n1)
-        if [ -z "$URL" ]; then echo "Could not resolve candidate URL"; exit 1; fi
-        echo "Smoke testing $URL/healthz"
-        for i in $(seq 1 10); do
-          STATUS=$(curl -s -o /dev/null -w '%{http_code}' "$URL/healthz" || echo 000)
-          if [ "$STATUS" = "200" ]; then echo "healthz OK"; exit 0; fi
+        URL=$$(gcloud run services describe ${_SERVICE} --region=${_REGION} --format='value(status.traffic[?tag=candidate-${SHORT_SHA}].url)' | head -n1)
+        if [ -z "$$URL" ]; then echo "Could not resolve candidate URL"; exit 1; fi
+        echo "Smoke testing $$URL/healthz"
+        for i in $$(seq 1 10); do
+          STATUS=$$(curl -s -o /dev/null -w '%{http_code}' "$$URL/healthz" || echo 000)
+          if [ "$$STATUS" = "200" ]; then echo "healthz OK"; exit 0; fi
           sleep 3
         done
         echo "healthz failed after 10 tries"; exit 1
