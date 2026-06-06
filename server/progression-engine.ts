@@ -277,6 +277,40 @@ export async function evaluateClient(coachUserId: string, clientUserId: string):
     console.error(`[progression/wedding-prep] resolve failed for ${clientUserId}:`, (wpErr as Error).message);
   }
 
+  // ── Cycle-Synced Programming (Feature Pack) ──────────────────────────────
+  // Resolve menstrual phase ONCE before the loop. When the athlete has opted
+  // in to cycle tracking, we modulate progression suggestions by phase:
+  //   • Follicular / Ovulatory — rising oestrogen supports neuromuscular
+  //     recruitment; we bias toward load increases and extra sets.
+  //   • Luteal — progesterone rise + pre-menstrual symptoms; hold load,
+  //     reduce volume by ~20% to avoid accumulating fatigue.
+  //   • Menstrual — energy and recovery typically lowest; prefer maintenance
+  //     or slight volume reduction; note in reasoning.
+  type CycleModifier = { volumeMultiplier: number; loadBias: "increase" | "hold" | "decrease"; phaseName: string } | null;
+  let cycleModifierOnce: CycleModifier = null;
+  try {
+    const cycleProfile = await storage.getUserProfile(clientUserId);
+    if (cycleProfile?.cycleTrackingOptIn) {
+      const periodStart = await storage.getLatestMenstrualPeriodStart(clientUserId).catch(() => undefined);
+      if (periodStart?.periodStartDate) {
+        const { computeCyclePhase } = await import("@shared/cycle-phase");
+        const phaseResult = computeCyclePhase({
+          periodStartDate: periodStart.periodStartDate,
+          cycleLengthDays: periodStart.cycleLengthDays,
+        });
+        if (phaseResult.phase === "follicular" || phaseResult.phase === "ovulatory") {
+          cycleModifierOnce = { volumeMultiplier: 1.0, loadBias: "increase", phaseName: phaseResult.phase };
+        } else if (phaseResult.phase === "luteal") {
+          cycleModifierOnce = { volumeMultiplier: 0.80, loadBias: "hold", phaseName: "luteal" };
+        } else if (phaseResult.phase === "menstrual") {
+          cycleModifierOnce = { volumeMultiplier: 0.90, loadBias: "hold", phaseName: "menstrual" };
+        }
+      }
+    }
+  } catch (err) {
+    console.error("[progression/cycle-sync] phase lookup failed for", clientUserId, err);
+  }
+
   let emitted = 0;
   for (const [exerciseId, { programExerciseId, setsByWorkout }] of Array.from(byExercise.entries())) {
     if (setsByWorkout.size < MIN_SESSIONS_REQUIRED) continue;
@@ -304,6 +338,23 @@ export async function evaluateClient(coachUserId: string, clientUserId: string):
     const aggs = aggregateSessions(setsByWorkout, completedAtByLog, targetReps);
     const decision = decide(aggs, targetReps, targetSets, UPPER_BODY_GROUPS.has(exercise.muscleGroup.toLowerCase()), repFloor);
     if (!decision) continue;
+
+    // ── Cycle-phase modifier (Feature Pack) ──────────────────────────────
+    // Applied before the wedding-prep and Low-EA overrides so those
+    // overrides can still further restrict load/volume if needed.
+    if (cycleModifierOnce && decision) {
+      const cm = cycleModifierOnce;
+      if (cm.volumeMultiplier < 1.0 && decision.proposedSets != null) {
+        const modSets = Math.max(1, Math.round(decision.proposedSets * cm.volumeMultiplier));
+        decision.proposedSets = modSets;
+        decision.reasoning = `[${cm.phaseName} phase — volume modulated] ${decision.reasoning}`;
+      }
+      if (cm.loadBias === "hold" && decision.type === "increase") {
+        decision.type = "maintain";
+        decision.proposedWeight = aggs[0]?.topWeight ?? decision.proposedWeight;
+        decision.reasoning = `[${cm.phaseName} phase — load held] ${decision.reasoning}`;
+      }
+    }
 
     // Task #278 — Wedding Prep override. The per-client block was
     // resolved once before the loop (`weddingBlockOnce`) so this branch

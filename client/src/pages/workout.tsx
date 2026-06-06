@@ -995,6 +995,8 @@ export default function Workout() {
   // Controls the swap dialog so the pathway-warning banner can open it
   // alongside the existing swap button on the exercise header.
   const [swapOpen, setSwapOpen] = useState(false);
+  // Task — Time-adaptive workout picker. null = full session.
+  const [minutesAvailable, setMinutesAvailable] = useState<number | null>(null);
   const voiceCoachRef = useRef(false);
 
   useEffect(() => {
@@ -1689,6 +1691,17 @@ export default function Workout() {
       queryClient.invalidateQueries({ queryKey: ["/api/active-program"] });
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
       queryClient.invalidateQueries({ queryKey: ["/api/workout-logs/in-progress"] });
+      // Check for newly earned achievements after workout completion
+      fetch("/api/achievements/check", { method: "POST", credentials: "include" })
+        .then(r => r.json())
+        .then(({ granted }) => {
+          if (granted?.length > 0) {
+            setTimeout(() => {
+              toast({ title: `🏆 Achievement Unlocked!`, description: granted.map((a: { achievementKey: string }) => a.achievementKey.replace(/_/g, " ")).join(", ") });
+            }, 1500);
+          }
+        })
+        .catch(() => {});
       toast({ title: "Workout Complete!", description: "Great session! Keep pushing." });
     },
     onError: () => {

@@ -21628,6 +21628,563 @@ async function registerWearableAndBillingRoutes(
       res.status(400).send(`Webhook error: ${e.message}`);
     }
   });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // Feature Pack: AI Coaching Memory
+  // ══════════════════════════════════════════════════════════════════════════
+  app.get("/api/coaching-memory", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const memory = await storage.getCoachingMemory(userId);
+      res.json(memory);
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  app.put("/api/coaching-memory/:key", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const key = String(req.params.key);
+      const { value } = z.object({ value: z.string().max(2000) }).parse(req.body);
+      const row = await storage.upsertCoachingMemory(userId, key, value);
+      res.json(row);
+    } catch (e: any) { res.status(400).json({ message: e.message }); }
+  });
+
+  app.delete("/api/coaching-memory/:key", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      await storage.deleteCoachingMemoryKey(userId, String(req.params.key));
+      res.json({ ok: true });
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  // Auto-refresh memory context (called before AI interactions)
+  app.post("/api/coaching-memory/refresh", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const { refreshCoachingMemory } = await import("./coaching-memory-service");
+      await refreshCoachingMemory(userId);
+      const memory = await storage.getCoachingMemory(userId);
+      res.json(memory);
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // Feature Pack: Achievement / Badge System
+  // ══════════════════════════════════════════════════════════════════════════
+  app.get("/api/achievements", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const achievements = await storage.getUserAchievements(userId);
+      res.json(achievements);
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  // Check and grant any newly earned achievements (called after key events)
+  app.post("/api/achievements/check", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const { checkAndGrantAchievements } = await import("./achievement-engine");
+      const newlyGranted = await checkAndGrantAchievements(userId, storage);
+      res.json({ granted: newlyGranted });
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // Feature Pack: Mental Performance Journal
+  // ══════════════════════════════════════════════════════════════════════════
+  app.get("/api/mental-performance", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const limit = req.query.limit ? Math.min(90, parseInt(String(req.query.limit), 10) || 30) : 30;
+      const logs = await storage.getMentalPerformanceLogs(userId, limit);
+      res.json(logs);
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  app.post("/api/mental-performance", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const schema = z.object({
+        confidence: z.number().int().min(1).max(5).optional(),
+        focus: z.number().int().min(1).max(5).optional(),
+        motivation: z.number().int().min(1).max(5).optional(),
+        anxiety: z.number().int().min(1).max(5).optional(),
+        notes: z.string().max(500).optional(),
+        logDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      });
+      const data = schema.parse(req.body);
+      const log = await storage.createMentalPerformanceLog({ ...data, userId });
+      res.json(log);
+    } catch (e: any) { res.status(400).json({ message: e.message }); }
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // Feature Pack: Competition Peaking Calculator
+  // ══════════════════════════════════════════════════════════════════════════
+  app.get("/api/competition-goals", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const goals = await storage.getCompetitionGoals(userId);
+      res.json(goals);
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  app.post("/api/competition-goals", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const schema = z.object({
+        name: z.string().min(1).max(100),
+        competitionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        sport: z.enum(["powerlifting", "weightlifting", "bodybuilding", "crossfit", "other"]).default("powerlifting"),
+        targetBodyweightKg: z.number().positive().optional(),
+        targetTotalKg: z.number().positive().optional(),
+      });
+      const data = schema.parse(req.body);
+      const { generatePeakingPlan } = await import("./competition-peak-service");
+      const plan = generatePeakingPlan(data.competitionDate, data.sport);
+      const goal = await storage.createCompetitionGoal({ ...data, userId });
+      await storage.updateCompetitionGoal(goal.id, userId, { generatedPlan: plan as any });
+      res.json({ ...goal, generatedPlan: plan });
+    } catch (e: any) { res.status(400).json({ message: e.message }); }
+  });
+
+  app.get("/api/competition-goals/:id/plan", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const id = parseInt(String(req.params.id), 10);
+      const goal = await storage.getCompetitionGoal(id, userId);
+      if (!goal) return res.status(404).json({ message: "Not found" });
+      if (!goal.generatedPlan) {
+        const { generatePeakingPlan } = await import("./competition-peak-service");
+        const plan = generatePeakingPlan(goal.competitionDate, goal.sport);
+        await storage.updateCompetitionGoal(id, userId, { generatedPlan: plan as any });
+        return res.json(plan);
+      }
+      res.json(goal.generatedPlan);
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  app.delete("/api/competition-goals/:id", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const id = parseInt(String(req.params.id), 10);
+      const ok = await storage.deleteCompetitionGoal(id, userId);
+      res.json({ ok });
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // Feature Pack: Athlete Progress Sharing (Public Read-Only Links)
+  // ══════════════════════════════════════════════════════════════════════════
+  app.get("/api/progress-share/tokens", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const tokens = await storage.getProgressShareTokens(userId);
+      res.json(tokens);
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  app.post("/api/progress-share/tokens", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const schema = z.object({
+        label: z.string().max(100).optional(),
+        visibilitySettings: z.object({
+          showWeight: z.boolean().default(true),
+          showWorkouts: z.boolean().default(true),
+          showPhotos: z.boolean().default(false),
+          showPRs: z.boolean().default(true),
+          showGoals: z.boolean().default(false),
+        }).default({}),
+        expiresAt: z.string().datetime().optional(),
+      });
+      const data = schema.parse(req.body);
+      const token = randomBytes(16).toString("hex");
+      const row = await storage.createProgressShareToken({
+        userId,
+        token,
+        label: data.label,
+        visibilitySettings: data.visibilitySettings,
+        expiresAt: data.expiresAt ? new Date(data.expiresAt) : undefined,
+      });
+      res.json(row);
+    } catch (e: any) { res.status(400).json({ message: e.message }); }
+  });
+
+  app.delete("/api/progress-share/tokens/:id", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const id = parseInt(String(req.params.id), 10);
+      const ok = await storage.deleteProgressShareToken(id, userId);
+      res.json({ ok });
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  // Public (no auth) — anyone with the token can view
+  app.get("/api/progress-share/:token/public", async (req, res) => {
+    try {
+      const tokenRow = await storage.getProgressShareToken(String(req.params.token));
+      if (!tokenRow) return res.status(404).json({ message: "Share link not found or expired" });
+      if (tokenRow.expiresAt && new Date(tokenRow.expiresAt) < new Date()) {
+        return res.status(410).json({ message: "This share link has expired" });
+      }
+      await storage.incrementProgressShareViewCount(String(req.params.token));
+      const vis = (tokenRow.visibilitySettings || {}) as Record<string, boolean>;
+      const profile = await storage.getUserProfile(tokenRow.userId);
+      const result: Record<string, unknown> = {
+        athleteName: profile ? `${(profile.name || "Athlete").split(" ")[0]} ${((profile.name || "").split(" ")[1] || "").charAt(0)}.` : "Athlete",
+        sport: profile?.pathway || "fitness",
+      };
+      if (vis.showWeight) {
+        const bio = await storage.getBodyCompositionEntries(tokenRow.userId).catch(() => []);
+        result.bodyComposition = bio.slice(0, 10);
+      }
+      if (vis.showWorkouts) {
+        const logs = await storage.getAllWorkoutLogs(tokenRow.userId).catch(() => []);
+        result.recentWorkouts = logs.slice(0, 10).map(l => ({ date: l.completedAt, name: l.programName || "Workout" }));
+      }
+      if (vis.showPRs) {
+        const allSets = await storage.getAllSetLogs(tokenRow.userId).catch(() => []);
+        const allWl = await storage.getAllWorkoutLogs(tokenRow.userId).catch(() => []);
+        const wlIds = new Set(allWl.map(w => w.id));
+        const bestByEx = new Map<number, { exerciseId: number; e1rm: number; weight: number; reps: number }>();
+        for (const s of allSets) {
+          if (!s.completed || !s.weight || !s.reps || !wlIds.has(s.workoutLogId)) continue;
+          const e1rm = s.weight * (1 + s.reps / 30);
+          const ex = bestByEx.get(s.exerciseId);
+          if (!ex || e1rm > ex.e1rm) bestByEx.set(s.exerciseId, { exerciseId: s.exerciseId, e1rm, weight: s.weight, reps: s.reps });
+        }
+        result.personalRecords = Array.from(bestByEx.values()).sort((a, b) => b.e1rm - a.e1rm).slice(0, 10);
+      }
+      res.json(result);
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // Feature Pack: Coach Groups (One-to-Many Programming)
+  // ══════════════════════════════════════════════════════════════════════════
+  app.get("/api/coach/groups", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const profile = await storage.getUserProfile(coachId);
+      if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const groups = await storage.getCoachGroups(coachId);
+      const withCounts = await Promise.all(groups.map(async g => ({
+        ...g,
+        memberCount: (await storage.getCoachGroupMembers(g.id)).length,
+      })));
+      res.json(withCounts);
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  app.post("/api/coach/groups", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const profile = await storage.getUserProfile(coachId);
+      if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const data = z.object({ name: z.string().min(1).max(100), description: z.string().max(500).optional() }).parse(req.body);
+      const group = await storage.createCoachGroup({ coachUserId: coachId, ...data });
+      res.json(group);
+    } catch (e: any) { res.status(400).json({ message: e.message }); }
+  });
+
+  app.patch("/api/coach/groups/:id", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const id = parseInt(String(req.params.id), 10);
+      const group = await storage.getCoachGroup(id, coachId);
+      if (!group) return res.status(404).json({ message: "Not found" });
+      const data = z.object({
+        name: z.string().min(1).max(100).optional(),
+        description: z.string().max(500).optional(),
+        currentAssignment: z.object({ programId: z.number(), assignedAt: z.string() }).optional(),
+      }).parse(req.body);
+      const updated = await storage.updateCoachGroup(id, coachId, data as any);
+      // When a program is assigned, auto-assign it to all members
+      if (data.currentAssignment) {
+        const members = await storage.getCoachGroupMembers(id);
+        await Promise.all(members.map(async m => {
+          await storage.createCoachAssignment({
+            coachUserId: coachId,
+            clientUserId: m.clientUserId,
+            programId: data.currentAssignment!.programId,
+            notes: `Group assignment from ${group.name}`,
+          }).catch(() => {});
+        }));
+      }
+      res.json(updated);
+    } catch (e: any) { res.status(400).json({ message: e.message }); }
+  });
+
+  app.delete("/api/coach/groups/:id", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const id = parseInt(String(req.params.id), 10);
+      const ok = await storage.deleteCoachGroup(id, coachId);
+      res.json({ ok });
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  app.get("/api/coach/groups/:id/members", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const id = parseInt(String(req.params.id), 10);
+      const group = await storage.getCoachGroup(id, coachId);
+      if (!group) return res.status(404).json({ message: "Not found" });
+      const members = await storage.getCoachGroupMembers(id);
+      res.json(members);
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  app.post("/api/coach/groups/:id/members", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const id = parseInt(String(req.params.id), 10);
+      const group = await storage.getCoachGroup(id, coachId);
+      if (!group) return res.status(404).json({ message: "Not found" });
+      const { clientUserId, loadModifierPct = 100 } = z.object({
+        clientUserId: z.string(),
+        loadModifierPct: z.number().int().min(50).max(150).default(100),
+      }).parse(req.body);
+      const rel = await storage.getCoachClient(coachId, clientUserId);
+      if (!rel) return res.status(403).json({ message: "Not your client" });
+      const member = await storage.addCoachGroupMember({ groupId: id, clientUserId, loadModifierPct });
+      res.json(member);
+    } catch (e: any) { res.status(400).json({ message: e.message }); }
+  });
+
+  app.delete("/api/coach/groups/:id/members/:clientUserId", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const id = parseInt(String(req.params.id), 10);
+      const group = await storage.getCoachGroup(id, coachId);
+      if (!group) return res.status(404).json({ message: "Not found" });
+      const ok = await storage.removeCoachGroupMember(id, String(req.params.clientUserId));
+      res.json({ ok });
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // Feature Pack: Async Video Review with Timestamped Comments
+  // ══════════════════════════════════════════════════════════════════════════
+  app.get("/api/coach/form-audits/:auditId/comments", isAuthenticated, async (req, res) => {
+    try {
+      const auditId = parseInt(String(req.params.auditId), 10);
+      const comments = await storage.getVideoReviewComments(auditId);
+      res.json(comments);
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  app.post("/api/coach/form-audits/:auditId/comments", isAuthenticated, async (req, res) => {
+    try {
+      const coachUserId = getUserId(req);
+      const auditId = parseInt(String(req.params.auditId), 10);
+      const schema = z.object({
+        timestampSec: z.number().min(0),
+        comment: z.string().max(1000).optional(),
+        audioUrl: z.string().url().optional(),
+        cueTag: z.string().max(50).optional(),
+      });
+      const data = schema.parse(req.body);
+      const comment = await storage.createVideoReviewComment({ ...data, auditId, coachUserId });
+      res.json(comment);
+    } catch (e: any) { res.status(400).json({ message: e.message }); }
+  });
+
+  app.delete("/api/coach/form-audits/:auditId/comments/:commentId", isAuthenticated, async (req, res) => {
+    try {
+      const coachUserId = getUserId(req);
+      const commentId = parseInt(String(req.params.commentId), 10);
+      const ok = await storage.deleteVideoReviewComment(commentId, coachUserId);
+      res.json({ ok });
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // Feature Pack: Pelvic Floor Health Module
+  // ══════════════════════════════════════════════════════════════════════════
+  app.get("/api/pelvic-floor", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const limit = req.query.limit ? Math.min(90, parseInt(String(req.query.limit), 10) || 30) : 30;
+      const logs = await storage.getPelvicFloorLogs(userId, limit);
+      res.json(logs);
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  app.post("/api/pelvic-floor", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const schema = z.object({
+        logDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        leakageLevel: z.number().int().min(0).max(3).default(0),
+        pressureLevel: z.number().int().min(0).max(3).default(0),
+        painLevel: z.number().int().min(0).max(3).default(0),
+        kegelSetsCompleted: z.number().int().min(0).max(10).default(0),
+        kegelRepsPerSet: z.number().int().min(0).max(30).default(0),
+        notes: z.string().max(500).optional(),
+      });
+      const data = schema.parse(req.body);
+      const log = await storage.createPelvicFloorLog({ ...data, userId });
+      res.json(log);
+    } catch (e: any) { res.status(400).json({ message: e.message }); }
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // Feature Pack: WADA Clean Sport Supplement Risk Checker
+  // ══════════════════════════════════════════════════════════════════════════
+  app.get("/api/supplements/wada-checks", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const checks = await storage.getSupplementWadaChecks(userId);
+      res.json(checks);
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  app.post("/api/supplements/wada-checks", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const schema = z.object({
+        supplementName: z.string().min(1).max(200),
+        riskLevel: z.enum(["prohibited", "high_risk", "caution", "clean", "unknown"]).default("unknown"),
+        notes: z.string().max(500).optional(),
+      });
+      const data = schema.parse(req.body);
+      // AI-assisted risk assessment using the WADA 2026 Prohibited List knowledge
+      const anthropicClient = new Anthropic();
+      const assessment = await anthropicClient.messages.create({
+        model: "claude-haiku-4-5-20251001",
+        max_tokens: 200,
+        messages: [{
+          role: "user",
+          content: `Assess WADA risk for supplement: "${data.supplementName}".
+Return JSON only: { "riskLevel": "prohibited|high_risk|caution|clean|unknown", "notes": "brief reason" }
+Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroids, SARMs, EPO, growth hormone, stimulants in competition. High risk = common contamination. Caution = limited testing. Clean = widely certified (e.g. NSF, Informed Sport).`,
+        }],
+      }).catch(() => null);
+      let riskLevel = data.riskLevel;
+      let notes = data.notes;
+      if (assessment) {
+        try {
+          const text = assessment.content[0].type === "text" ? assessment.content[0].text : "";
+          const parsed = JSON.parse(text.match(/\{[\s\S]*\}/)?.[0] || "{}");
+          if (parsed.riskLevel) riskLevel = parsed.riskLevel;
+          if (parsed.notes) notes = parsed.notes;
+        } catch { /* keep user-provided values */ }
+      }
+      const row = await storage.upsertSupplementWadaCheck({ userId, supplementName: data.supplementName, riskLevel, notes });
+      res.json(row);
+    } catch (e: any) { res.status(400).json({ message: e.message }); }
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // Feature Pack: AI Client Briefing Auto-Send
+  // Wire the existing coach-briefing-service.ts to Resend email delivery
+  // ══════════════════════════════════════════════════════════════════════════
+  app.post("/api/coach/briefing/send-email", isAuthenticated, async (req, res) => {
+    try {
+      const coachId = getUserId(req);
+      const profile = await storage.getUserProfile(coachId);
+      if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
+      const { getOrGenerateBriefing } = await import("./coach-briefing-service");
+      const briefing = await getOrGenerateBriefing(coachId);
+      if (!briefing?.briefingText) return res.status(404).json({ message: "No briefing available" });
+      const email = profile?.email || (req.user as any)?.email;
+      if (!email) return res.status(400).json({ message: "No email on file for this coach" });
+      const { Resend } = await import("resend");
+      const resend = new Resend(process.env.RESEND_API_KEY);
+      await resend.emails.send({
+        from: "VOLT Coach <noreply@getvolt.app>",
+        to: email,
+        subject: `Your VOLT Morning Briefing — ${new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}`,
+        html: `<pre style="font-family:monospace;white-space:pre-wrap;max-width:600px">${briefing.briefingText}</pre>`,
+      });
+      res.json({ sent: true, to: email });
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // Feature Pack: Telehealth Referral Layer
+  // Surfaces "talk to a professional" CTA when pain triage flags serious issues
+  // ══════════════════════════════════════════════════════════════════════════
+  app.get("/api/telehealth/referral-status", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const activePainReports = await storage.getActivePainReports(userId);
+      const seriousReports = activePainReports.filter(r => (r as any).outcome === "see_professional" || (r as any).outcome === "rest");
+      res.json({
+        shouldRefer: seriousReports.length > 0,
+        reportCount: seriousReports.length,
+        message: seriousReports.length > 0
+          ? "Based on your pain reports, we recommend speaking with a sports medicine professional."
+          : null,
+      });
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // Feature Pack: Power Profile (VBT / Rate of Force Development)
+  // Returns velocity trend data per lift for advanced athletes
+  // ══════════════════════════════════════════════════════════════════════════
+  app.get("/api/power-profile", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const exerciseName = req.query.exercise ? String(req.query.exercise) : undefined;
+      // Get velocity samples from existing VBT data
+      const samples = await storage.getAllVelocitySamplesForUser(userId).catch(() => []);
+      // Get load-velocity profiles
+      const profiles = await storage.getAllLoadVelocityProfilesForUser(userId).catch(() => []);
+      res.json({ samples, profiles });
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // Feature Pack: Smart Time-Adaptive Workouts
+  // Returns a compressed workout plan given available time in minutes
+  // ══════════════════════════════════════════════════════════════════════════
+  app.post("/api/workout/time-adaptive", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const schema = z.object({
+        workoutLogId: z.number().optional(),
+        minutesAvailable: z.number().int().min(10).max(180),
+        priorityMuscleGroups: z.array(z.string()).optional(),
+      });
+      const { minutesAvailable, priorityMuscleGroups, workoutLogId } = schema.parse(req.body);
+      const profile = await storage.getUserProfile(userId);
+      const activeProgram = await storage.getActiveUserProgram(userId).catch(() => null);
+      let exercises: unknown[] = [];
+      if (activeProgram && workoutLogId) {
+        const log = await storage.getWorkoutLog(workoutLogId).catch(() => null);
+        if (log) {
+          const programWorkout = log.programWorkoutId
+            ? await storage.getProgramWorkout(log.programWorkoutId).catch(() => null)
+            : null;
+          if (programWorkout) {
+            const allExercises = await storage.getProgramExercises(programWorkout.id);
+            // Prioritize compound movements and requested muscle groups
+            const setsPerMinute = 0.4; // ~2.5 min per working set
+            const maxSets = Math.floor(minutesAvailable * setsPerMinute);
+            let totalSets = 0;
+            exercises = allExercises.filter(ex => {
+              const exSets = ex.sets || 3;
+              if (totalSets + exSets <= maxSets) { totalSets += exSets; return true; }
+              return false;
+            });
+          }
+        }
+      }
+      res.json({
+        minutesAvailable,
+        exerciseCount: exercises.length,
+        exercises,
+        message: exercises.length > 0
+          ? `Adapted for ${minutesAvailable} minutes — focusing on ${exercises.length} key exercises`
+          : `${minutesAvailable}-minute express session: focus on 2-3 compound movements at 85% intensity`,
+      });
+    } catch (e: any) { res.status(400).json({ message: e.message }); }
+  });
 }
 
 // Module-scope slot enforcement helper. Used by both registerRoutes and

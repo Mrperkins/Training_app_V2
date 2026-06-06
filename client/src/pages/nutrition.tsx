@@ -26,8 +26,9 @@ import {
   Pill, ShieldCheck, Sparkles, ChevronDown, ChevronUp, Activity, AlertTriangle, Baby,
   Flame, TrendingDown, RefreshCw, Dumbbell, FlaskConical, MessageSquare, ShoppingCart,
   Lock, Unlock, ArrowLeftRight, Send, Copy, Save, Share2, RotateCcw, Download, X, Bot,
-  ListPlus, Calendar,
+  ListPlus, Calendar, ScanLine,
 } from "lucide-react";
+import BarcodeScannerModal from "@/components/barcode-scanner";
 import type {
   PlanDay, PlanItem, ShopCategories, ShopItem, DietitianMessage,
 } from "@shared/schema";
@@ -1256,6 +1257,8 @@ function MealPlanTab({
   const [editNote, setEditNote] = useState("");
   const [newFoodName, setNewFoodName] = useState("");
   const [customSwap, setCustomSwap] = useState("");
+  const [showBarcodeScanner, setShowBarcodeScanner] = useState(false);
+  const [barcodeMealIndex, setBarcodeMealIndex] = useState<number | null>(null);
   const [copyOpen, setCopyOpen] = useState(false);
 
   // Hydrate state from server (or empty plan when there's no row).
@@ -1714,8 +1717,19 @@ function MealPlanTab({
 
           {addingTo === mi && (
             <div className="space-y-2 border-t bg-[hsl(73,100%,50%)]/5 px-3 py-2" data-testid={`panel-add-${mi}`}>
-              <div className="text-[9px] font-bold uppercase tracking-wider text-[hsl(73,100%,50%)]">
-                Add food to {meal.name}
+              <div className="flex items-center justify-between">
+                <div className="text-[9px] font-bold uppercase tracking-wider text-[hsl(73,100%,50%)]">
+                  Add food to {meal.name}
+                </div>
+                <button
+                  className="flex items-center gap-1 text-xs px-2 py-1 rounded-lg"
+                  style={{ background: "rgba(73,100%,50%,0.1)", color: "hsl(73,100%,50%)" }}
+                  onClick={() => { setBarcodeMealIndex(mi); setShowBarcodeScanner(true); }}
+                  data-testid={`button-barcode-scan-${mi}`}
+                  title="Scan barcode"
+                >
+                  <ScanLine size={12} /> Scan
+                </button>
               </div>
               <div className="flex gap-2">
                 <Input
@@ -3691,6 +3705,20 @@ export default function NutritionPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Barcode Scanner Modal */}
+      {showBarcodeScanner && (
+        <BarcodeScannerModal
+          onFoodSelected={(food) => {
+            if (barcodeMealIndex !== null) {
+              appendItem(barcodeMealIndex, food.name);
+            }
+            setShowBarcodeScanner(false);
+            setBarcodeMealIndex(null);
+          }}
+          onClose={() => { setShowBarcodeScanner(false); setBarcodeMealIndex(null); }}
+        />
+      )}
 
     </div>
   );

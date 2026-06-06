@@ -1,0 +1,177 @@
+/**
+ * server/coaching-memory-service.ts
+ *
+ * Builds persistent AI context from a user's coaching memory store.
+ * Called before every AI interaction so the model has a compact, up-to-date
+ * snapshot of the athlete — goals, injuries, recent performance, recovery.
+ */
+
+import { storage } from "./storage";
+import type { CoachingMemory, UserProfile, WorkoutLog, BodyComposition, DailyCheckIn } from "@shared/schema";
+
+// ── Internal helpers ──────────────────────────────────────────────────────────
+
+/** Compute a short human-readable label for a workout rating score. */
+function describeRatingTrend(logs: WorkoutLog[]): string {
+  const scored = logs
+    .filter(l => l.ratingScore != null)
+    .slice(0, 10)
+    .map(l => l.ratingScore as number);
+  if (scored.length < 2) return "insufficient data";
+  const avg = scored.reduce((s, n) => s + n, 0) / scored.length;
+  const recent = scored.slice(0, Math.ceil(scored.length / 2));
+  const older = scored.slice(Math.ceil(scored.length / 2));
+  const recentAvg = recent.reduce((s, n) => s + n, 0) / recent.length;
+  const olderAvg = older.reduce((s, n) => s + n, 0) / older.length;
+  const delta = recentAvg - olderAvg;
+  if (delta > 0.5) return `improving (avg ${avg.toFixed(1)}/5)`;
+  if (delta < -0.5) return `declining (avg ${avg.toFixed(1)}/5)`;
+  return `stable (avg ${avg.toFixed(1)}/5)`;
+}
+
+/** Compute average sleep quality label from recent check-ins. */
+function describeSleepTrend(checkIns: DailyCheckIn[]): string {
+  const recent = checkIns
+    .slice(0, 14)
+    .filter(c => c.sleepHours != null)
+    .map(c => c.sleepHours as number);
+  if (recent.length === 0) return "no data";
+  const avg = recent.reduce((s, n) => s + n, 0) / recent.length;
+  if (avg >= 7.5) return `good (avg ${avg.toFixed(1)}h)`;
+  if (avg >= 6) return `moderate (avg ${avg.toFixed(1)}h)`;
+  return `poor (avg ${avg.toFixed(1)}h)`;
+}
+
+/** Describe current recovery/readiness from the latest check-in. */
+function describeRecovery(latest: DailyCheckIn | undefined): string {
+  if (!latest) return "unknown";
+  const parts: string[] = [];
+  if (latest.sorenessLevel != null) parts.push(`soreness ${latest.sorenessLevel}/10`);
+  if (latest.stressLevel != null) parts.push(`stress ${latest.stressLevel}/10`);
+  if (latest.energy != null) parts.push(`energy ${latest.energy}/5`);
+  if (parts.length === 0) return "no recent check-in";
+  return parts.join(", ");
+}
+
+/** Derive a human-readable goal string from user profile. */
+function describeGoal(profile: UserProfile | undefined): string {
+  if (!profile) return "not set";
+  const parts: string[] = [];
+  if (profile.goalType) parts.push(profile.goalType.replace(/_/g, " "));
+  if (profile.goalSubType) parts.push(`(${profile.goalSubType.replace(/_/g, " ")})`);
+  if (profile.pathway) parts.push(`— ${profile.pathway} pathway`);
+  return parts.join(" ") || "not set";
+}
+
+/** Summarise injury history from the profile's injury array. */
+function describeInjuries(profile: UserProfile | undefined): string {
+  if (!profile) return "none on record";
+  const list = profile.injuries;
+  if (!list || list.length === 0) return "none on record";
+  return list.join("; ");
+}
+
+/** Map trainingExperience / experienceTier to a readable string. */
+function describeExperience(profile: UserProfile | undefined): string {
+  if (!profile) return "unknown";
+  if (profile.experienceTier) return profile.experienceTier;
+  if (profile.trainingExperience) return profile.trainingExperience;
+  return "unknown";
+}
+
+// ── Public API ────────────────────────────────────────────────────────────────
+
+/**
+ * Auto-derives and upserts a fixed set of semantic memory keys from the latest
+ * user data. Should be called periodically (e.g. after a workout completes, or
+ * once per day on first AI call).
+ *
+ * Keys updated: injury_summary, primary_goal, experience_level,
+ *               recent_performance_trend, sleep_quality_trend, recovery_status
+ */
+export async function refreshCoachingMemory(userId: string): Promise<void> {
+  const [profile, workoutLogs, bodyEntries, latestCheckIn, allCheckIns] = await Promise.all([
+    storage.getUserProfile(userId),
+    storage.getAllWorkoutLogs(userId),
+    storage.getBodyCompositionEntries(userId),
+    storage.getLatestCheckIn(userId),
+    storage.getDailyCheckIns(userId),
+  ]);
+
+  const keysToUpdate: Record<string, string> = {
+    injury_summary: describeInjuries(profile),
+    primary_goal: describeGoal(profile),
+    experience_level: describeExperience(profile),
+    recent_performance_trend: describeRatingTrend(workoutLogs),
+    sleep_quality_trend: describeSleepTrend(allCheckIns),
+    recovery_status: describeRecovery(latestCheckIn),
+  };
+
+  // Write all keys in parallel; each upsert is idempotent on key collision.
+  await Promise.all(
+    Object.entries(keysToUpdate).map(([key, value]) =>
+      storage.upsertCoachingMemory(userId, key, value),
+    ),
+  );
+}
+
+/**
+ * Builds a concise system-prompt context block from the stored memory keys.
+ * The returned string is ready to be prepended to an AI system message.
+ *
+ * Example output:
+ *   ATHLETE CONTEXT:
+ *   - primary_goal: Build strength for powerlifting competition
+ *   - injury_summary: Left shoulder impingement (resolved 3mo ago)
+ *   - experience_level: intermediate
+ *   - recent_performance_trend: improving (avg 4.1/5)
+ *   - sleep_quality_trend: moderate (avg 6.4h)
+ *   - recovery_status: soreness 4/10, stress 3/10, energy 3/5
+ */
+export async function buildMemoryContext(userId: string): Promise<string> {
+  const entries: CoachingMemory[] = await storage.getCoachingMemory(userId);
+  if (entries.length === 0) return "";
+
+  // Prioritise a canonical order; append any extra keys alphabetically after.
+  const PRIORITY_KEYS = [
+    "primary_goal",
+    "injury_summary",
+    "experience_level",
+    "recent_performance_trend",
+    "sleep_quality_trend",
+    "recovery_status",
+  ];
+
+  const map = new Map(entries.map(e => [e.key, e.value]));
+
+  const ordered: string[] = [];
+  for (const key of PRIORITY_KEYS) {
+    if (map.has(key)) {
+      ordered.push(`- ${key}: ${map.get(key)}`);
+      map.delete(key);
+    }
+  }
+  // Remaining custom keys in alphabetical order.
+  for (const [key, value] of [...map.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    ordered.push(`- ${key}: ${value}`);
+  }
+
+  return `ATHLETE CONTEXT:\n${ordered.join("\n")}`;
+}
+
+/**
+ * Upserts a single memory key. Can be called from AI response post-processing
+ * or from user-facing settings to store a correction.
+ */
+export async function setMemoryKey(userId: string, key: string, value: string): Promise<void> {
+  await storage.upsertCoachingMemory(userId, key, value);
+}
+
+/**
+ * Returns all memory entries for a user as a plain key-value object.
+ * Useful for admin views, export, or building custom prompt fragments.
+ */
+export async function getMemoryMap(userId: string): Promise<Record<string, string>> {
+  const entries: CoachingMemory[] = await storage.getCoachingMemory(userId);
+  return Object.fromEntries(entries.map(e => [e.key, e.value]));
+}

@@ -69,6 +69,10 @@ export default function PainReportPage() {
     enabled: hasExisting,
   });
 
+  const { data: telehealthStatus } = useQuery<{ shouldRefer: boolean; message: string | null }>({
+    queryKey: ["/api/telehealth/referral-status"],
+  });
+
   const [step, setStep] = useState<Step>(hasExisting ? "outcome" : "location");
   const [loc, setLoc] = useState<PainBodyLocation | null>(null);
   const [severity, setSeverity] = useState<number>(4);
@@ -136,6 +140,33 @@ export default function PainReportPage() {
         </button>
         <div style={{ ...titleStyle, fontSize: 20, color: C.t2 }}>Pain report</div>
       </div>
+
+      {telehealthStatus?.shouldRefer && (
+        <div
+          data-testid="banner-telehealth-referral"
+          style={{
+            marginBottom: 16,
+            padding: "12px 14px",
+            background: tint(C.amber, 7),
+            border: `1px solid ${tint(C.amber, 30)}`,
+            borderLeft: `3px solid ${C.amber}`,
+            borderRadius: 10,
+            display: "flex",
+            alignItems: "flex-start",
+            gap: 10,
+          }}
+        >
+          <AlertTriangle size={15} color={C.amber} style={{ flexShrink: 0, marginTop: 1 }} />
+          <div>
+            <div style={{ fontSize: 12, fontWeight: 700, color: C.amber, letterSpacing: 0.4 }}>
+              Unresolved pain on record
+            </div>
+            <div style={{ fontSize: 12, color: C.t2, marginTop: 3, lineHeight: 1.5 }}>
+              {telehealthStatus.message ?? "You have concerning pain reports that may benefit from professional evaluation."}
+            </div>
+          </div>
+        </div>
+      )}
 
       {step !== "outcome" && (
         <div style={{ marginBottom: 18 }}>
@@ -427,6 +458,54 @@ function OutcomeScreen({ report, onDone }: { report: PainReport; onDone: () => v
           <Check size={14} style={{ marginRight: 6, display: "inline" }} /> Done
         </button>
       </div>
+
+      {(report.outcome === "see_professional" || report.outcome === "rest") && (
+        <div
+          data-testid="card-telehealth-cta"
+          style={{
+            marginTop: 18,
+            padding: "16px 14px",
+            background: tint(C.sapphire, 7),
+            border: `1px solid ${tint(C.sapphire, 28)}`,
+            borderLeft: `3px solid ${C.sapphire}`,
+            borderRadius: 12,
+            display: "flex",
+            flexDirection: "column",
+            gap: 10,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <Stethoscope size={16} color={C.sapphire} />
+            <div style={{ fontSize: 13, fontWeight: 700, color: C.sapphire, letterSpacing: 0.3 }}>
+              Talk to a Sports Medicine Professional
+            </div>
+          </div>
+          <div style={{ fontSize: 12, color: C.t2, lineHeight: 1.55 }}>
+            Your symptoms may need professional evaluation. A sports medicine doctor can diagnose the root cause, rule out structural injury, and build a return-to-training plan so you recover faster and safer.
+          </div>
+          <a
+            href="https://www.google.com/search?q=sports+medicine+doctor+near+me"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="link-find-sports-medicine"
+            style={{
+              display: "inline-block",
+              padding: "10px 14px",
+              background: C.sapphire,
+              color: "#fff",
+              borderRadius: 8,
+              fontSize: 12,
+              fontWeight: 700,
+              letterSpacing: 0.5,
+              textTransform: "uppercase",
+              textDecoration: "none",
+              textAlign: "center",
+            }}
+          >
+            Find a Sports Medicine Doctor
+          </a>
+        </div>
+      )}
     </div>
   );
 }
