@@ -58,6 +58,10 @@ export const ATHLETE_NAV_GROUPS: NavGroup[] = [
       { label: "Challenges", href: "/challenges", icon: "trophy" },
       { label: "Report Card", href: "/report-card", icon: "check" },
       { label: "Assessments", href: "/assessments", icon: "check" },
+      { label: "Achievements", href: "/achievements", icon: "trophy", color: C.volt },
+      { label: "Mental Performance", href: "/mental-performance", icon: "heart" },
+      { label: "Competition Peak", href: "/competition-peak", icon: "trend" },
+      { label: "Power Profile", href: "/power-profile", icon: "activity" },
     ],
   },
   {
@@ -67,6 +71,8 @@ export const ATHLETE_NAV_GROUPS: NavGroup[] = [
       { label: "Recovery Score", href: "/recovery-score", icon: "activity" },
       { label: "Cardio", href: "/cardio", icon: "activity" },
       { label: "Creatine", href: "/creatine", icon: "drop" },
+      { label: "Pelvic Floor Health", href: "/pelvic-floor", icon: "heart" },
+      { label: "Clean Sport", href: "/clean-sport", icon: "check" },
     ],
   },
   {
@@ -84,6 +90,7 @@ export const ATHLETE_NAV_GROUPS: NavGroup[] = [
     items: [
       { label: "Profile", href: "/profile", icon: "person" },
       { label: "Connections", href: "/connections", icon: "refresh" },
+      { label: "Progress Share", href: "/progress-share", icon: "refresh" },
       { label: "Pricing", href: "/pricing", icon: "bolt" },
     ],
   },

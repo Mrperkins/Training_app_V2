@@ -21,6 +21,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLocation } from "wouter";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { enqueueSetLog, drainQueue, getPendingCount } from "@/lib/offline-queue";
 import { useToast } from "@/hooks/use-toast";
 import { useUnits } from "@/hooks/use-units";
 import type { ProgramWorkout, ProgramExercise, Exercise, SetLog, ExerciseSwap, UserProfile, WorkoutLog } from "@shared/schema";
@@ -997,6 +998,9 @@ export default function Workout() {
   const [swapOpen, setSwapOpen] = useState(false);
   // Task — Time-adaptive workout picker. null = full session.
   const [minutesAvailable, setMinutesAvailable] = useState<number | null>(null);
+  // Offline sync state
+  const [isOnline, setIsOnline] = useState(navigator.onLine);
+  const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const voiceCoachRef = useRef(false);
 
   useEffect(() => {
@@ -1009,6 +1013,22 @@ export default function Workout() {
     }, 1000);
     return () => clearInterval(interval);
   }, [startTime]);
+
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      drainQueue(remaining => setPendingSyncCount(remaining))
+        .then(() => getPendingCount().then(setPendingSyncCount));
+    };
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    getPendingCount().then(setPendingSyncCount);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
 
   // Persist currentExerciseIndex so resume lands on the exact exercise.
   useEffect(() => {
@@ -1639,6 +1659,11 @@ export default function Workout() {
       rpe: number | null;
       completed: boolean;
     }) => {
+      if (!navigator.onLine) {
+        await enqueueSetLog(data);
+        getPendingCount().then(setPendingSyncCount);
+        return data;
+      }
       const res = await apiRequest("POST", "/api/set-logs", data);
       return res.json();
     },
@@ -2026,6 +2051,26 @@ export default function Workout() {
   }>({
     queryKey: ["/api/pain-modifications/active"],
   });
+
+  const { data: recentPelvicLogs } = useQuery<{ leakageLevel: number; pressureLevel: number; painLevel: number; logDate: string }[]>({
+    queryKey: ["/api/pelvic-floor"],
+    queryFn: async () => {
+      const r = await fetch("/api/pelvic-floor?limit=3", { credentials: "include" });
+      if (!r.ok) return [];
+      return r.json();
+    },
+    enabled: !!workoutLogId,
+    staleTime: 5 * 60_000,
+  });
+  const HIGH_IAP_EXERCISES = ["barbell back squat", "deadlift", "box jump", "burpee", "heavy press", "romanian deadlift", "sumo deadlift", "clean", "snatch"];
+  const pelvicFloorAlert = useMemo(() => {
+    if (!recentPelvicLogs || recentPelvicLogs.length === 0) return false;
+    return recentPelvicLogs.some(l => (l.leakageLevel ?? 0) >= 2 || (l.painLevel ?? 0) >= 2);
+  }, [recentPelvicLogs]);
+  const isHighIAP = useMemo(() => {
+    if (!currentExercise) return false;
+    return HIGH_IAP_EXERCISES.some(e => currentExercise.name.toLowerCase().includes(e));
+  }, [currentExercise]);
   const painImpactCurrent = useMemo(() => {
     if (!painMods || !currentExercise) return null;
     const mg = currentExercise.muscleGroup.toLowerCase();
@@ -2549,6 +2594,56 @@ export default function Workout() {
         ))}
       </div>
 
+      {!isOnline && (
+        <div data-testid="banner-offline" style={{
+          padding: "4px 12px", background: "rgba(239,68,68,.12)", borderBottom: `1px solid rgba(239,68,68,.3)`,
+          color: "#ef4444", fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.8,
+          display: "flex", alignItems: "center", gap: 6,
+        }}>
+          <span>● Offline</span>
+          {pendingSyncCount > 0 && <span style={{ color: "#f59e0b" }}>— {pendingSyncCount} set{pendingSyncCount !== 1 ? "s" : ""} queued</span>}
+        </div>
+      )}
+      {isOnline && pendingSyncCount > 0 && (
+        <div data-testid="banner-syncing" style={{
+          padding: "4px 12px", background: "rgba(48,209,88,.08)", borderBottom: `1px solid rgba(48,209,88,.25)`,
+          color: "#30d158", fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.8,
+        }}>
+          Syncing {pendingSyncCount} set{pendingSyncCount !== 1 ? "s" : ""}…
+        </div>
+      )}
+
+      {!focusMode && workoutLogId && (
+        <div style={{ padding: "6px 12px", display: "flex", alignItems: "center", gap: 6, overflowX: "auto", borderBottom: `1px solid ${C.seam}` }} data-testid="row-time-adaptive">
+          <span style={{ color: C.t4, fontSize: 10, fontWeight: 700, letterSpacing: 0.8, textTransform: "uppercase", whiteSpace: "nowrap" }}>Time:</span>
+          {[null, 15, 20, 30, 45, 60].map(m => (
+            <button
+              key={m ?? "full"}
+              onClick={() => {
+                setMinutesAvailable(m);
+                if (m !== null && workoutLogId) {
+                  fetch("/api/workout/time-adaptive", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    credentials: "include",
+                    body: JSON.stringify({ workoutLogId, minutesAvailable: m }),
+                  }).catch(() => {});
+                }
+              }}
+              style={{
+                padding: "3px 10px", fontSize: 11, fontWeight: 700, letterSpacing: 0.5,
+                border: `1px solid ${minutesAvailable === m ? C.volt : C.seam}`,
+                background: minutesAvailable === m ? tint(C.volt, 12) : C.ink2,
+                color: minutesAvailable === m ? C.volt : C.t3,
+                cursor: "pointer", whiteSpace: "nowrap",
+              }}
+            >
+              {m === null ? "Full" : `${m}m`}
+            </button>
+          ))}
+        </div>
+      )}
+
       {!focusMode && shiftStatus?.disruption && shiftStatus.disruption.severity !== "none" && (
         <div
           data-testid="banner-shift-mode-session"
@@ -2563,6 +2658,20 @@ export default function Workout() {
             Shift mode · {shiftStatus.disruption.severity}
           </span>
           {shiftStatus.disruption.reasons.join(" ") || "Training adapted around your shift window."}
+        </div>
+      )}
+
+      {pelvicFloorAlert && isHighIAP && (
+        <div
+          data-testid="banner-pelvic-floor-warning"
+          style={{
+            margin: "8px 12px 0", padding: "8px 12px", fontSize: 11,
+            background: "rgba(245,158,11,.10)", border: "1px solid rgba(245,158,11,.4)",
+            borderLeft: "3px solid #f59e0b", color: "#f59e0b", lineHeight: 1.4,
+          }}
+        >
+          <span style={{ fontWeight: 800, textTransform: "uppercase", letterSpacing: 1, marginRight: 4 }}>Pelvic floor alert ·</span>
+          High-IAP exercise detected with recent symptoms. Consider reducing load or substituting.
         </div>
       )}
 

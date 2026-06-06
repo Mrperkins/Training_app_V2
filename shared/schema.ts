@@ -3689,3 +3689,18 @@ export const supplementWadaChecks = pgTable("supplement_wada_checks", {
 export const insertSupplementWadaCheckSchema = createInsertSchema(supplementWadaChecks).omit({ id: true, checkedAt: true });
 export type SupplementWadaCheck = typeof supplementWadaChecks.$inferSelect;
 export type InsertSupplementWadaCheck = z.infer<typeof insertSupplementWadaCheckSchema>;
+
+// ── Web push subscriptions ────────────────────────────────────────────────────
+export const pushSubscriptions = pgTable("push_subscriptions", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  endpoint: text("endpoint").notNull(),
+  p256dh: text("p256dh").notNull(),
+  auth: text("auth").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("push_sub_endpoint_idx").on(t.endpoint),
+  index("push_sub_user_idx").on(t.userId),
+]);
+export type PushSubscription = typeof pushSubscriptions.$inferSelect;
+export type InsertPushSubscription = typeof pushSubscriptions.$inferInsert;

@@ -2854,6 +2854,9 @@ export async function registerRoutes(
       const { scheduleEvaluation } = await import("./state-machine/scheduler");
       scheduleEvaluation(ownerId).catch(err => console.error("[state-machine] schedule on workout-log failed:", err));
     } catch (err) { console.error("[state-machine] import on workout-log failed:", err); }
+    import("./coaching-memory-service").then(({ refreshCoachingMemory }) =>
+      refreshCoachingMemory(ownerId)
+    ).catch(err => console.error("[memRefresh] workout-log:", err));
     res.json(created);
   });
 
@@ -3536,7 +3539,9 @@ export async function registerRoutes(
       // Generate AI insight
       let insight = "";
       try {
-        const sys = `You are VOLT AI post-workout analysis. Given a workout rating and details, generate 2–3 specific, actionable insights. Address: what this data means for next session, any recovery adjustments, and one encouraging observation. Be direct and precise — no generic motivational filler. Format as short labeled paragraphs.`;
+        const { buildMemoryContext: buildMemCtx } = await import("./coaching-memory-service");
+        const memCtx = await buildMemCtx(userId);
+        const sys = `${memCtx ? memCtx + "\n\n" : ""}You are VOLT AI post-workout analysis. Given a workout rating and details, generate 2–3 specific, actionable insights. Address: what this data means for next session, any recovery adjustments, and one encouraging observation. Be direct and precise — no generic motivational filler. Format as short labeled paragraphs.`;
         const feedbackText = ratingFeedbackText || ratingNote || "none";
         const scoreLabel = ratingScore !== undefined ? ` (score: ${ratingScore}/10)` : "";
         const usr = `Workout: ${sessionStats.sessionLabel ?? "Session"}. Rating: "${rating}"${scoreLabel}. Tags: ${ratingTags.join(", ") || "none"}. Feedback: "${feedbackText}". Stats: ${sessionStats.setsCompleted} sets completed, ${sessionStats.elapsed} elapsed, ${Math.round(sessionStats.volumeTotal)} lbs total volume, ${sessionStats.prs} PRs. Pathway: ${sessionStats.pathway ?? "general"}.`;
@@ -5429,6 +5434,9 @@ export async function registerRoutes(
     } catch (err) {
       console.error("[plan_proposals] generate after body-comp POST failed:", err);
     }
+    import("./coaching-memory-service").then(({ refreshCoachingMemory }) =>
+      refreshCoachingMemory(userId)
+    ).catch(err => console.error("[memRefresh] body-composition:", err));
     res.json(created);
   });
 
@@ -5459,6 +5467,12 @@ export async function registerRoutes(
     } catch (err) { console.error("[state-machine] import on daily-check-in failed:", err); }
     // Task #396 — Inbox: re-evaluate recovery/risk after each subjective check-in.
     fireInboxGenerate(userId, "checkIn").catch(err => console.error("[inboxGen checkIn]", err));
+    import("./achievement-engine").then(({ checkAndGrantAchievements }) =>
+      checkAndGrantAchievements(userId, storage)
+    ).catch(err => console.error("[achievements] daily-check-in:", err));
+    import("./coaching-memory-service").then(({ refreshCoachingMemory }) =>
+      refreshCoachingMemory(userId)
+    ).catch(err => console.error("[memRefresh] daily-check-in:", err));
     res.json(created);
   });
 
@@ -7822,6 +7836,9 @@ export async function registerRoutes(
       }
       const userId = getUserId(req);
       const photo = await storage.createProgressPhoto({ ...data, userId });
+      import("./achievement-engine").then(({ checkAndGrantAchievements }) =>
+        checkAndGrantAchievements(userId, storage)
+      ).catch(err => console.error("[achievements] progress-photo:", err));
       res.json(photo);
     } catch (e: any) {
       res.status(400).json({ message: e.message });
@@ -8419,6 +8436,9 @@ Use evidence-based exercise selection. Include compound movements first, then is
     const userId = getUserId(req);
     const created = await storage.createNutritionLog({ ...parsed.data, userId });
     fireInboxGenerate(userId, "nutrition").catch(err => console.error("[inboxGen nutrition]", err));
+    import("./achievement-engine").then(({ checkAndGrantAchievements }) =>
+      checkAndGrantAchievements(userId, storage)
+    ).catch(err => console.error("[achievements] nutrition-log:", err));
     res.json(created);
   });
 
@@ -9684,7 +9704,9 @@ Use evidence-based exercise selection. Include compound movements first, then is
         f: acc.f + (l.fatG || 0),
       }), { cal: 0, p: 0, c: 0, f: 0 });
 
-      const systemPrompt = `You are VOLT's AI Dietitian — a world-class sports nutritionist and registered dietitian. Your name is "VOLT Dietitian." You specialize in performance nutrition for strength athletes and bodybuilders.
+      const { buildMemoryContext: buildMemCtxDiet } = await import("./coaching-memory-service");
+      const memCtxDiet = await buildMemCtxDiet(userId);
+      const systemPrompt = `${memCtxDiet ? memCtxDiet + "\n\n" : ""}You are VOLT's AI Dietitian — a world-class sports nutritionist and registered dietitian. Your name is "VOLT Dietitian." You specialize in performance nutrition for strength athletes and bodybuilders.
 
 USER PROFILE:
 - Goal: ${goalLine}
@@ -16578,7 +16600,9 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         return res.json({ text: fallback, source: "fallback" });
       }
 
-      const sys = `You are VOLT AI — the intelligence layer of a $100/month elite fitness platform. You write the first thing a serious athlete reads when they open the app. Rules: 2 sentences only. Reference exactly one specific data point. No greetings. No emojis. No filler phrases ("Great job", "Keep it up"). Write like a world-class coach who has studied their data and is giving a direct, insightful observation. Start with the user's first name.`;
+      const { buildMemoryContext: buildMemCtxBriefing } = await import("./coaching-memory-service");
+      const memCtxBriefing = await buildMemCtxBriefing(userId);
+      const sys = `${memCtxBriefing ? memCtxBriefing + "\n\n" : ""}You are VOLT AI — the intelligence layer of a $100/month elite fitness platform. You write the first thing a serious athlete reads when they open the app. Rules: 2 sentences only. Reference exactly one specific data point. No greetings. No emojis. No filler phrases ("Great job", "Keep it up"). Write like a world-class coach who has studied their data and is giving a direct, insightful observation. Start with the user's first name.`;
       const userMsg = [
         `Athlete: ${firstName}. Pathway: ${pathway}.`,
         `Streak: ${streak} days.`,
@@ -17035,10 +17059,12 @@ Return ONLY valid JSON with this exact structure:
   "dataWindow": "${dataWindow}"
 }`;
 
+      const { buildMemoryContext: buildMemCtxReport } = await import("./coaching-memory-service");
+      const memCtxReport = await buildMemCtxReport(clientId);
       const completion = await openai.chat.completions.create({
         model: "gpt-4o",
         messages: [
-          { role: "system", content: "You are an expert strength coach and exercise scientist. Always respond with valid JSON only, no markdown." },
+          { role: "system", content: `You are an expert strength coach and exercise scientist. Always respond with valid JSON only, no markdown.${memCtxReport ? "\n\n" + memCtxReport : ""}` },
           { role: "user", content: prompt },
         ],
         max_tokens: 1500,
@@ -17844,7 +17870,10 @@ Return ONLY valid JSON with this exact structure:
       // Pull user pathway + recent fatigue (sleep/mood from latest 3 check-ins)
       const profile = await storage.getUserProfile(userId);
       const pathway = profile?.pathway ?? "general";
-      const recentCheckIns = (await storage.getDailyCheckIns(userId)).slice(0, 3);
+      const [recentCheckIns, latestPeriodStart] = await Promise.all([
+        storage.getDailyCheckIns(userId).then(r => r.slice(0, 3)),
+        profile?.cycleTrackingOptIn ? storage.getLatestMenstrualPeriodStart(userId) : Promise.resolve(null),
+      ]);
       const sleepAvg = recentCheckIns.length
         ? recentCheckIns.reduce((s, c) => s + (c.sleepHours ?? 0), 0) / recentCheckIns.length
         : null;
@@ -17855,8 +17884,23 @@ Return ONLY valid JSON with this exact structure:
         ? `Recent fatigue: avg sleep ${sleepAvg.toFixed(1)}h, avg mood ${moodAvg?.toFixed(1) ?? "?"}/5.${(sleepAvg < 6 || (moodAvg ?? 5) < 3) ? " User is run down — favor lighter loads, more mobility, shorter intervals." : ""}`
         : "Recent fatigue: unknown — assume average readiness.";
 
-      const sys = `You are VOLT AI building a focused micro-workout. Output STRICT JSON only matching this shape:\n{ "name": string, "summary": string, "exercises": [{ "name": string, "sets": int, "reps": string, "restSeconds": int, "notes": string }] }\nNo prose, no markdown, no code fences. 2-6 exercises that fit the time budget (each set ~45s + rest). Use only the provided equipment. Reps may be a range like "8-12" or duration like "30s". Match the requested intent: mobility = flow/stretch/control, strength = compound resistance, cardio = HR-elevating intervals.`;
-      const usr = `Build a ${input.durationMinutes}-minute ${input.intent} micro-session.\nEquipment available: ${input.equipment.join(", ")}.\nUser pathway: ${pathway}.\n${fatigueLine}`;
+      let cycleLine = "";
+      if (latestPeriodStart?.periodStartDate) {
+        const { computeCyclePhase } = await import("@shared/cycle-phase");
+        const phaseResult = computeCyclePhase({
+          periodStartDate: latestPeriodStart.periodStartDate,
+          cycleLengthDays: latestPeriodStart.cycleLengthDays ?? 28,
+          today: new Date(),
+        });
+        if (phaseResult.phase && phaseResult.phase !== "unknown") {
+          cycleLine = `Cycle phase: ${phaseResult.phase} — adjust intensity and volume accordingly.`;
+        }
+      }
+
+      const { buildMemoryContext: buildMemCtxMicro } = await import("./coaching-memory-service");
+      const memCtxMicro = await buildMemCtxMicro(userId);
+      const sys = `${memCtxMicro ? memCtxMicro + "\n\n" : ""}You are VOLT AI building a focused micro-workout. Output STRICT JSON only matching this shape:\n{ "name": string, "summary": string, "exercises": [{ "name": string, "sets": int, "reps": string, "restSeconds": int, "notes": string }] }\nNo prose, no markdown, no code fences. 2-6 exercises that fit the time budget (each set ~45s + rest). Use only the provided equipment. Reps may be a range like "8-12" or duration like "30s". Match the requested intent: mobility = flow/stretch/control, strength = compound resistance, cardio = HR-elevating intervals.`;
+      const usr = `Build a ${input.durationMinutes}-minute ${input.intent} micro-session.\nEquipment available: ${input.equipment.join(", ")}.\nUser pathway: ${pathway}.\n${fatigueLine}${cycleLine ? "\n" + cycleLine : ""}`;
 
       let parsedPlan: z.infer<typeof microPlanSchema>;
       try {
@@ -20104,7 +20148,9 @@ async function registerWearableAndBillingRoutes(
           content: m.content,
         }));
 
-        const system = buildCoachSystemPrompt({
+        const { buildMemoryContext: buildMemCtxRecovery } = await import("./coaching-memory-service");
+        const memCtxRecovery = await buildMemCtxRecovery(userId);
+        const baseSystem = buildCoachSystemPrompt({
           readiness: ctx.readiness,
           hrvMs: ctx.hrv,
           sleepHours: ctx.sleep,
@@ -20116,6 +20162,7 @@ async function registerWearableAndBillingRoutes(
           trainingGoal: ctx.trainingGoal,
           cyclePhase: ctx.cyclePhase,
         });
+        const system = memCtxRecovery ? `${memCtxRecovery}\n\n${baseSystem}` : baseSystem;
 
         let assistantText = "";
         try {
@@ -21715,6 +21762,9 @@ async function registerWearableAndBillingRoutes(
       });
       const data = schema.parse(req.body);
       const log = await storage.createMentalPerformanceLog({ ...data, userId });
+      import("./achievement-engine").then(({ checkAndGrantAchievements }) =>
+        checkAndGrantAchievements(userId, storage)
+      ).catch(err => console.error("[achievements] mental-performance:", err));
       res.json(log);
     } catch (e: any) { res.status(400).json({ message: e.message }); }
   });
@@ -22183,6 +22233,37 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
           ? `Adapted for ${minutesAvailable} minutes — focusing on ${exercises.length} key exercises`
           : `${minutesAvailable}-minute express session: focus on 2-3 compound movements at 85% intensity`,
       });
+    } catch (e: any) { res.status(400).json({ message: e.message }); }
+  });
+
+  // ── Web Push Subscription endpoints ────────────────────────────────────────
+  app.post("/api/push/subscribe", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const schema = z.object({
+        endpoint: z.string().url(),
+        p256dh: z.string(),
+        auth: z.string(),
+      });
+      const data = schema.parse(req.body);
+      const { pushSubscriptions } = await import("@shared/schema");
+      await db.insert(pushSubscriptions).values({ userId, ...data })
+        .onConflictDoUpdate({
+          target: pushSubscriptions.endpoint,
+          set: { userId, p256dh: data.p256dh, auth: data.auth },
+        });
+      res.json({ ok: true });
+    } catch (e: any) { res.status(400).json({ message: e.message }); }
+  });
+
+  app.delete("/api/push/subscribe", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const { endpoint } = z.object({ endpoint: z.string() }).parse(req.body);
+      const { pushSubscriptions } = await import("@shared/schema");
+      await db.delete(pushSubscriptions)
+        .where(and(eq(pushSubscriptions.userId, userId), eq(pushSubscriptions.endpoint, endpoint)));
+      res.json({ ok: true });
     } catch (e: any) { res.status(400).json({ message: e.message }); }
   });
 }

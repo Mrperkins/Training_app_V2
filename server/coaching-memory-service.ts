@@ -7,7 +7,7 @@
  */
 
 import { storage } from "./storage";
-import type { CoachingMemory, UserProfile, WorkoutLog, BodyComposition, DailyCheckIn } from "@shared/schema";
+import type { CoachingMemory, UserProfile, WorkoutLog, BodyComposition, DailyCheckIn, MentalPerformanceLog } from "@shared/schema";
 
 // ── Internal helpers ──────────────────────────────────────────────────────────
 
@@ -40,6 +40,22 @@ function describeSleepTrend(checkIns: DailyCheckIn[]): string {
   if (avg >= 7.5) return `good (avg ${avg.toFixed(1)}h)`;
   if (avg >= 6) return `moderate (avg ${avg.toFixed(1)}h)`;
   return `poor (avg ${avg.toFixed(1)}h)`;
+}
+
+/** Compute average mental performance metrics from the last 7 logs. */
+function describeMentalPerformance(logs: MentalPerformanceLog[]): string {
+  const recent = logs.slice(0, 7);
+  if (recent.length === 0) return "no data";
+  const avg = (field: keyof MentalPerformanceLog) => {
+    const vals = recent.map(l => l[field] as number | null).filter(v => v != null) as number[];
+    return vals.length ? (vals.reduce((s, n) => s + n, 0) / vals.length).toFixed(1) : null;
+  };
+  const parts: string[] = [];
+  const c = avg("confidence"); if (c) parts.push(`confidence ${c}/5`);
+  const f = avg("focus"); if (f) parts.push(`focus ${f}/5`);
+  const m = avg("motivation"); if (m) parts.push(`motivation ${m}/5`);
+  const a = avg("anxiety"); if (a) parts.push(`anxiety ${a}/5`);
+  return parts.join(", ") || "no data";
 }
 
 /** Describe current recovery/readiness from the latest check-in. */
@@ -90,12 +106,13 @@ function describeExperience(profile: UserProfile | undefined): string {
  *               recent_performance_trend, sleep_quality_trend, recovery_status
  */
 export async function refreshCoachingMemory(userId: string): Promise<void> {
-  const [profile, workoutLogs, bodyEntries, latestCheckIn, allCheckIns] = await Promise.all([
+  const [profile, workoutLogs, bodyEntries, latestCheckIn, allCheckIns, mentalLogs] = await Promise.all([
     storage.getUserProfile(userId),
     storage.getAllWorkoutLogs(userId),
     storage.getBodyCompositionEntries(userId),
     storage.getLatestCheckIn(userId),
     storage.getDailyCheckIns(userId),
+    storage.getMentalPerformanceLogs(userId, 7),
   ]);
 
   const keysToUpdate: Record<string, string> = {
@@ -105,6 +122,7 @@ export async function refreshCoachingMemory(userId: string): Promise<void> {
     recent_performance_trend: describeRatingTrend(workoutLogs),
     sleep_quality_trend: describeSleepTrend(allCheckIns),
     recovery_status: describeRecovery(latestCheckIn),
+    mental_performance_trend: describeMentalPerformance(mentalLogs),
   };
 
   // Write all keys in parallel; each upsert is idempotent on key collision.
