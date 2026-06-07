@@ -105,6 +105,7 @@ import { BrandingProvider } from "@/lib/branding";
 import { useEffect, ElementType, useState } from "react";
 import { CoachSlideMenu } from "@/components/coach-slide-menu";
 import { VoltClientHeader, VoltSlideMenu, AFFILIATE_NAV_GROUPS } from "@/components/volt-client-shell";
+import { resolveUiMode } from "@shared/ui-mode";
 import { C, Ic, Dots, tint } from "@/lib/volt";
 
 // Home routing. All pathways land on the standard athlete Dashboard;
@@ -323,6 +324,13 @@ function NavItem({
 }
 
 function ClientBottomNav() {
+  // Adaptive nav: Simple shows 4 calm tabs; Pro adds Recovery. Profile lives in
+  // the header avatar and Progress in the More menu, so the bar never exceeds 5.
+  const { data: profile } = useQuery<{ uiMode?: string | null; trainingExperience?: string | null }>({
+    queryKey: ["/api/profile"],
+    staleTime: 60_000,
+  });
+  const mode = resolveUiMode(profile?.uiMode, profile?.trainingExperience);
   return (
     <nav
       className="fixed bottom-0 left-0 right-0 bg-[var(--ink)] border-t border-[var(--ink-5)] z-50 safe-area-bottom"
@@ -331,11 +339,11 @@ function ClientBottomNav() {
       <div className="max-w-lg mx-auto flex">
         <NavItem href="/" icon={Home} label="Home" match={["/", "/workout", "/customize-plan", "/video-coach", "/ai-spotter"]} testId="nav-home" />
         <NavItem href="/coach" icon={Sparkles} label="Coach" match={["/coach", "/recovery-coach"]} testId="nav-coach" />
-        <NavItem href="/programs" icon={BookOpen} label="Library" match={["/programs", "/program-builder", "/ai-program", "/import-program", "/exercises"]} testId="nav-library" />
-        <NavItem href="/recovery-hub" icon={HeartPulse} label="Recovery" match={["/recovery-hub"]} testId="nav-recovery" />
-        <NavItem href="/analytics" icon={BarChart3} label="Progress" match={["/analytics", "/body", "/activity", "/volume", "/records", "/report-card", "/challenges", "/recomp"]} testId="nav-progress" />
+        <NavItem href="/programs" icon={BookOpen} label="Train" match={["/programs", "/program-builder", "/ai-program", "/import-program", "/exercises"]} testId="nav-library" />
         <NavItem href="/nutrition" icon={Apple} label="Nutrition" match={["/nutrition"]} testId="nav-nutrition" />
-        <NavItem href="/profile" icon={User} label="Profile" match={["/profile", "/pricing", "/recovery", "/recovery-score", "/cardio", "/creatine", "/workout-music", "/assessments"]} testId="nav-profile" />
+        {mode === "pro" && (
+          <NavItem href="/recovery-hub" icon={HeartPulse} label="Recovery" match={["/recovery-hub", "/recovery-score", "/recovery"]} testId="nav-recovery" />
+        )}
       </div>
     </nav>
   );

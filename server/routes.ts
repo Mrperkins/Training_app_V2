@@ -1253,6 +1253,7 @@ export async function registerRoutes(
     await db.execute(sql`CREATE INDEX IF NOT EXISTS coach_agent_messages_user_idx ON coach_agent_messages (user_id, id)`);
     await db.execute(sql`ALTER TABLE coach_agent_messages ADD COLUMN IF NOT EXISTS image_base64 TEXT`);
     await db.execute(sql`ALTER TABLE coach_agent_messages ADD COLUMN IF NOT EXISTS image_media_type TEXT`);
+    await db.execute(sql`ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS ui_mode TEXT`);
     console.log("[migration] coach_agent_messages table ensured");
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);

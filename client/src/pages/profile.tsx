@@ -20,6 +20,7 @@ import { lbToKg, kgToLb } from "@/lib/units";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useLocation } from "wouter";
 import { PATHWAYS, PATHWAY_KEYS, type PathwayKey } from "@shared/pathways";
+import { resolveUiMode, type UiMode } from "@shared/ui-mode";
 import { useSubscription, getTierLabel, getTierColor } from "@/hooks/use-subscription";
 import { C, Ic, Label as VLabel, Num, ThinBar, Dots, tint } from "@/lib/volt";
 import { SKINS } from "@/lib/skins";
@@ -51,6 +52,9 @@ interface UserProfile {
   // Coach persona (tone) — drives AI voice across surfaces.
   motivationStyle: string | null;
   coachStyle: string | null;
+  // App density mode (simple/pro). Null = derive from trainingExperience.
+  uiMode: string | null;
+  trainingExperience: string | null;
   // Enhanced goal-setting fields
   goalSubType: GoalSubType | null;
   goalTargetValue: number | null;
@@ -911,6 +915,54 @@ const PERSONA_STYLES: { v: string; l: string }[] = [
   { v: "direct", l: "Direct" },
   { v: "adaptive", l: "Adaptive" },
 ];
+// App Mode — Simple trims the app (4-tab nav, advanced surfaces tucked into the
+// menu) for casual users; Pro is the full experience. Saves a partial profile
+// update; the bottom nav reads it live.
+function AppModeCard({ profile }: { profile: UserProfile }) {
+  const { toast } = useToast();
+  const effective = resolveUiMode(profile.uiMode, profile.trainingExperience);
+  const [mode, setMode] = useState<UiMode>(effective);
+  const save = useMutation({
+    mutationFn: (m: UiMode) => apiRequest("POST", "/api/profile", { uiMode: m }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/profile"] });
+      toast({ title: "App mode updated" });
+    },
+    onError: (e: any) => toast({ title: "Couldn't save", description: e?.message, variant: "destructive" }),
+  });
+  const pick = (m: UiMode) => { setMode(m); save.mutate(m); };
+  const opts: { v: UiMode; l: string; d: string }[] = [
+    { v: "simple", l: "Simple", d: "Calm and focused — the essentials, advanced tools tucked in the menu." },
+    { v: "pro", l: "Pro", d: "Everything on deck — recovery, analytics, and the full toolkit." },
+  ];
+  return (
+    <div data-testid="card-app-mode" style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.volt}`, padding: 16 }}>
+      <VLabel style={{ marginBottom: 4 }}>App Mode</VLabel>
+      <div style={{ color: C.t4, fontSize: 11, marginBottom: 12, lineHeight: 1.5 }}>
+        How much of VOLT to show at once. You can change this anytime — nothing is lost, just tidied away.
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        {opts.map((o) => (
+          <button
+            key={o.v}
+            onClick={() => pick(o.v)}
+            disabled={save.isPending}
+            data-testid={`app-mode-${o.v}`}
+            style={{
+              textAlign: "left", padding: "11px 13px", borderRadius: 8, cursor: "pointer",
+              background: mode === o.v ? "rgba(204,255,0,0.10)" : C.ink,
+              border: `1px solid ${mode === o.v ? C.volt : C.seamB}`,
+            }}
+          >
+            <div style={{ fontSize: 13, fontWeight: 800, color: mode === o.v ? C.volt : C.t1 }}>{o.l}</div>
+            <div style={{ fontSize: 10.5, color: C.t4, marginTop: 3, lineHeight: 1.4 }}>{o.d}</div>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function CoachPersonaCard({ profile }: { profile: UserProfile }) {
   const { toast } = useToast();
   const [tone, setTone] = useState<string>(profile.motivationStyle || "encouraging");
@@ -2890,6 +2942,8 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
           </div>
         )}
       </div>
+
+      <AppModeCard profile={profile} />
 
       <CoachPersonaCard profile={profile} />
 

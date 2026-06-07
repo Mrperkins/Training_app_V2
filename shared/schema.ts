@@ -586,6 +586,9 @@ export const userProfiles = pgTable("user_profiles", {
   //  targetTimelineWeeks, isBreastfeeding, postpartumStartDate,
   //  weddingEventDate, dueDate, yearsTraining).
   trainingExperience: text("training_experience"),         // beginner | intermediate | advanced
+  // Approachability: "simple" trims the UI (4-tab nav, advanced surfaces tucked
+  // away) vs "pro" (full experience). Null = derive from trainingExperience.
+  uiMode: text("ui_mode"),                                  // simple | pro | null
   daysPerWeek: integer("days_per_week"),
   sessionLengthMinutes: integer("session_length_minutes"),
   equipment: text("equipment").array(),
