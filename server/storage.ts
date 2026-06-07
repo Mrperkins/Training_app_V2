@@ -19,6 +19,7 @@ import {
   athleticTests, type AthleticTest, type InsertAthleticTest,
   externalLoadSessions, type ExternalLoadSession, type InsertExternalLoadSession,
   userRehabProtocols, type UserRehabProtocol, type InsertUserRehabProtocol,
+  coachAgentMessages, type CoachAgentMessage, type InsertCoachAgentMessage,
   mealPlans, shoppingLists, dietitianMessages,
   type MealPlan, type InsertMealPlan,
   type ShoppingList, type InsertShoppingList,
@@ -311,6 +312,9 @@ export interface IStorage {
   addExternalLoadSession(data: InsertExternalLoadSession): Promise<ExternalLoadSession>;
   getExternalLoadSessions(userId: string, limit?: number): Promise<ExternalLoadSession[]>;
   deleteExternalLoadSession(userId: string, id: number): Promise<void>;
+  addCoachAgentMessage(data: InsertCoachAgentMessage): Promise<CoachAgentMessage>;
+  getCoachAgentMessages(userId: string, limit?: number): Promise<CoachAgentMessage[]>;
+  clearCoachAgentThread(userId: string): Promise<void>;
   startRehabProtocol(data: InsertUserRehabProtocol): Promise<UserRehabProtocol>;
   getActiveRehabProtocol(userId: string): Promise<UserRehabProtocol | undefined>;
   getRehabProtocolHistory(userId: string, limit?: number): Promise<UserRehabProtocol[]>;
@@ -1911,6 +1915,23 @@ export class DatabaseStorage implements IStorage {
 
   async deleteExternalLoadSession(userId: string, id: number): Promise<void> {
     await db.delete(externalLoadSessions).where(and(eq(externalLoadSessions.id, id), eq(externalLoadSessions.userId, userId)));
+  }
+
+  async addCoachAgentMessage(data: InsertCoachAgentMessage): Promise<CoachAgentMessage> {
+    const [created] = await db.insert(coachAgentMessages).values(data).returning();
+    return created;
+  }
+
+  async getCoachAgentMessages(userId: string, limit = 50): Promise<CoachAgentMessage[]> {
+    const rows = await db.select().from(coachAgentMessages)
+      .where(eq(coachAgentMessages.userId, userId))
+      .orderBy(desc(coachAgentMessages.id))
+      .limit(limit);
+    return rows.reverse(); // chronological for the UI + model history
+  }
+
+  async clearCoachAgentThread(userId: string): Promise<void> {
+    await db.delete(coachAgentMessages).where(eq(coachAgentMessages.userId, userId));
   }
 
   async startRehabProtocol(data: InsertUserRehabProtocol): Promise<UserRehabProtocol> {

@@ -964,6 +964,22 @@ export const insertUserRehabProtocolSchema = createInsertSchema(userRehabProtoco
 export type UserRehabProtocol = typeof userRehabProtocols.$inferSelect;
 export type InsertUserRehabProtocol = z.infer<typeof insertUserRehabProtocolSchema>;
 
+// Conversational Coach — a single rolling chat thread per user. The unified
+// agent that can route to any persona and propose actuating actions (which the
+// client executes through the existing gated endpoints). `action` holds the
+// structured proposed action on assistant turns.
+export const coachAgentMessages = pgTable("coach_agent_messages", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  role: text("role").notNull(), // 'user' | 'assistant'
+  content: text("content").notNull(),
+  action: jsonb("action").$type<Record<string, unknown>>(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+export const insertCoachAgentMessageSchema = createInsertSchema(coachAgentMessages).omit({ id: true, createdAt: true });
+export type CoachAgentMessage = typeof coachAgentMessages.$inferSelect;
+export type InsertCoachAgentMessage = z.infer<typeof insertCoachAgentMessageSchema>;
+
 // ─── Task #361 — Persisted meal plans, shopping lists, dietitian chat ───
 // One row per athlete. `days` is an opaque jsonb blob carrying the
 // 7-day plan structure produced/edited via the Meal Plan tab.

@@ -38,7 +38,7 @@ import ReportCardPage from "@/pages/report-card";
 import ProposedUpdatesPage from "@/pages/proposed-updates";
 import {
   BarChart3, Zap, User, Loader2,
-  Settings, BookOpen, Users, Briefcase, Inbox, Megaphone, Home, Apple, Heart, HeartPulse,
+  Settings, BookOpen, Users, Briefcase, Inbox, Megaphone, Home, Apple, Heart, HeartPulse, Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import VideoCoach from "@/pages/video-coach";
@@ -57,6 +57,7 @@ import ImportProgram from "@/pages/import-program";
 import RehabIntake from "@/pages/rehab-intake";
 import PainReport from "@/pages/pain-report";
 import RecoveryCoach from "@/pages/recovery-coach";
+import CoachAgent from "@/pages/coach-agent";
 import Privacy from "@/pages/privacy";
 import Terms from "@/pages/terms";
 import Pricing from "@/pages/pricing";
@@ -162,6 +163,7 @@ function Router() {
       <Route path="/rehab-intake" component={RehabIntake} />
       <Route path="/pain-report" component={PainReport} />
       <Route path="/recovery-coach" component={RecoveryCoach} />
+      <Route path="/coach" component={CoachAgent} />
       <Route path="/pricing" component={Pricing} />
       <Route path="/privacy" component={Privacy} />
       <Route path="/terms" component={Terms} />
@@ -328,6 +330,7 @@ function ClientBottomNav() {
     >
       <div className="max-w-lg mx-auto flex">
         <NavItem href="/" icon={Home} label="Home" match={["/", "/workout", "/customize-plan", "/video-coach", "/ai-spotter"]} testId="nav-home" />
+        <NavItem href="/coach" icon={Sparkles} label="Coach" match={["/coach", "/recovery-coach"]} testId="nav-coach" />
         <NavItem href="/programs" icon={BookOpen} label="Library" match={["/programs", "/program-builder", "/ai-program", "/import-program", "/exercises"]} testId="nav-library" />
         <NavItem href="/recovery-hub" icon={HeartPulse} label="Recovery" match={["/recovery-hub"]} testId="nav-recovery" />
         <NavItem href="/analytics" icon={BarChart3} label="Progress" match={["/analytics", "/body", "/activity", "/volume", "/records", "/report-card", "/challenges", "/recomp"]} testId="nav-progress" />

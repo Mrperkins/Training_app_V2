@@ -1237,6 +1237,25 @@ export async function registerRoutes(
     console.error("[migration] user_rehab_protocols FAILED:", msg);
   }
 
+  // Conversational Coach chat thread.
+  try {
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS coach_agent_messages (
+        id SERIAL PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        role TEXT NOT NULL,
+        content TEXT NOT NULL,
+        action JSONB,
+        created_at TIMESTAMP DEFAULT NOW() NOT NULL
+      )
+    `);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS coach_agent_messages_user_idx ON coach_agent_messages (user_id, id)`);
+    console.log("[migration] coach_agent_messages table ensured");
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[migration] coach_agent_messages FAILED:", msg);
+  }
+
   // Task #281 — Coach gross-margin% column. Must run BEFORE the dev seed
   // reads coach_profiles (line ~738 below) so getCoachProfile()'s SELECT *
   // doesn't 500 with `column "gross_margin_pct" does not exist`. The other
@@ -22857,6 +22876,36 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
       const userId = getUserId(req);
       await storage.deleteExternalLoadSession(userId, Number(String(req.params.id)));
       res.json({ success: true });
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  // ─── Conversational Coach (unified agent) ────────────────────────────
+  app.get("/api/coach-agent/history", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const msgs = await storage.getCoachAgentMessages(userId, 50);
+      res.json({ messages: msgs });
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  app.post("/api/coach-agent/message", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const { message } = z.object({ message: z.string().min(1).max(2000) }).parse(req.body);
+      const { runCoachAgentTurn } = await import("./coach-agent-service");
+      const turn = await runCoachAgentTurn(userId, message);
+      res.json(turn);
+    } catch (e: any) {
+      if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid message" });
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.delete("/api/coach-agent/history", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      await storage.clearCoachAgentThread(userId);
+      res.json({ ok: true });
     } catch (e: any) { res.status(500).json({ message: e.message }); }
   });
 
