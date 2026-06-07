@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   validateProposedAction, buildCoachSystemPrompt, PROPOSE_ACTION_TOOL,
+  buildAnthropicMessages,
 } from "../shared/coach-agent.ts";
 
 test("validates set_goal with a real pathway, rejects bogus", () => {
@@ -43,6 +44,40 @@ test("system prompt embeds athlete context + safety rails", () => {
   assert.match(p, /propose_action/);  // instructs tool use
   const empty = buildCoachSystemPrompt("");
   assert.match(empty, /No profile context/i);
+});
+
+test("buildAnthropicMessages: text-only turns stay plain strings", () => {
+  const out = buildAnthropicMessages([
+    { role: "user", content: "hi" },
+    { role: "assistant", content: "hey" },
+  ]);
+  assert.equal(out[0].content, "hi");
+  assert.equal(out[1].role, "assistant");
+  assert.equal(typeof out[1].content, "string");
+});
+
+test("buildAnthropicMessages: only the NEWEST image turn is inflated to blocks", () => {
+  const out = buildAnthropicMessages([
+    { role: "user", content: "old photo", imageBase64: "AAA", imageMediaType: "image/png" },
+    { role: "assistant", content: "noted" },
+    { role: "user", content: "new photo", imageBase64: "BBB", imageMediaType: "image/jpeg" },
+  ]);
+  // Older image turn collapsed to text (token bound), newest stays multimodal.
+  assert.equal(typeof out[0].content, "string");
+  assert.ok(Array.isArray(out[2].content));
+  const blocks = out[2].content as any[];
+  assert.equal(blocks[0].type, "text");
+  assert.equal(blocks[1].type, "image");
+  assert.equal(blocks[1].source.media_type, "image/jpeg");
+  assert.equal(blocks[1].source.data, "BBB");
+});
+
+test("buildAnthropicMessages: empty-text image turn gets a placeholder text block", () => {
+  const out = buildAnthropicMessages([{ role: "user", content: "", imageBase64: "BBB" }]);
+  const blocks = out[0].content as any[];
+  assert.equal(blocks[0].type, "text");
+  assert.ok(blocks[0].text.length > 0);
+  assert.equal(blocks[1].source.media_type, "image/jpeg"); // default mime
 });
 
 test("tool schema is well-formed for the Anthropic API", () => {

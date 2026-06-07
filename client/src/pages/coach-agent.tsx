@@ -8,7 +8,7 @@
 import { useState, useRef, useEffect, type CSSProperties } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
-import { Sparkles, Send, ArrowRight, Trash2, Check } from "lucide-react";
+import { Sparkles, Send, ArrowRight, Trash2, Check, ImagePlus, Mic, Square, X } from "lucide-react";
 import { C } from "@/lib/volt";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -18,8 +18,25 @@ const D = {
   t1: C.t1, t2: C.t2, t3: C.t3, t4: C.t4, sans: "'DM Sans',sans-serif", disp: "'Rajdhani',sans-serif",
 };
 
+// data:<mime>;base64,<data> → { base64 (no prefix), mediaType, preview (full data URL) }
+function fileToBase64(file: File): Promise<{ base64: string; mediaType: string; preview: string }> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = reader.result as string;
+      const [meta, b64] = result.split(",");
+      const mt = /data:([^;]+)/.exec(meta)?.[1] || "image/jpeg";
+      resolve({ base64: b64, mediaType: mt, preview: result });
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+const IMG_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+
 type CoachAction = { kind: string; summary: string; params: Record<string, any> };
-type Msg = { id?: number; role: "user" | "assistant"; content: string; action?: CoachAction | null };
+type Attach = { base64: string; mediaType: string; preview: string };
+type Msg = { id?: number; role: "user" | "assistant"; content: string; action?: CoachAction | null; image?: { data: string; mediaType: string } | null };
 
 const SUGGESTIONS = [
   "I want to build muscle — where do I start?",
@@ -35,11 +52,21 @@ export default function CoachAgentPage() {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [pending, setPending] = useState(false);
   const [appliedIds, setAppliedIds] = useState<Set<number>>(new Set());
+  const [attach, setAttach] = useState<Attach | null>(null);
+  const [recording, setRecording] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const recRef = useRef<MediaRecorder | null>(null);
 
-  const { data: history } = useQuery<{ messages: Msg[] }>({ queryKey: ["/api/coach-agent/history"] });
+  type HistoryRow = { id: number; role: "user" | "assistant"; content: string; action?: CoachAction | null; imageBase64?: string | null; imageMediaType?: string | null };
+  const { data: history } = useQuery<{ messages: HistoryRow[] }>({ queryKey: ["/api/coach-agent/history"] });
   useEffect(() => {
-    if (history?.messages) setMsgs(history.messages);
+    if (history?.messages) {
+      setMsgs(history.messages.map((m) => ({
+        id: m.id, role: m.role, content: m.content, action: m.action ?? null,
+        image: m.imageBase64 ? { data: m.imageBase64, mediaType: m.imageMediaType || "image/jpeg" } : null,
+      })));
+    }
   }, [history]);
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
@@ -47,18 +74,62 @@ export default function CoachAgentPage() {
 
   const send = async (text: string) => {
     const t = text.trim();
-    if (!t || pending) return;
+    const img = attach;
+    if ((!t && !img) || pending) return;
     setDraft("");
-    setMsgs((m) => [...m, { role: "user", content: t }]);
+    setAttach(null);
+    setMsgs((m) => [...m, { role: "user", content: t, image: img ? { data: img.base64, mediaType: img.mediaType } : null }]);
     setPending(true);
     try {
-      const res = await apiRequest("POST", "/api/coach-agent/message", { message: t });
+      const res = await apiRequest("POST", "/api/coach-agent/message", {
+        message: t,
+        ...(img ? { image: img.base64, mediaType: img.mediaType } : {}),
+      });
       const turn = await res.json();
       setMsgs((m) => [...m, { role: "assistant", content: turn.reply, action: turn.action }]);
     } catch (e: any) {
       setMsgs((m) => [...m, { role: "assistant", content: "Something went wrong reaching the coach. Try again." }]);
     } finally {
       setPending(false);
+    }
+  };
+
+  const onPickImage = async (file: File | undefined) => {
+    if (!file) return;
+    const enc = await fileToBase64(file);
+    const mediaType = IMG_TYPES.includes(enc.mediaType) ? enc.mediaType : "image/jpeg";
+    setAttach({ base64: enc.base64, mediaType, preview: enc.preview });
+  };
+
+  // Voice-to-text: record a clip, send to /transcribe (OpenAI Whisper-class),
+  // append the text into the composer (editable before send).
+  const toggleMic = async () => {
+    if (recording) { recRef.current?.stop(); return; }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const rec = new MediaRecorder(stream);
+      const chunks: Blob[] = [];
+      rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+      rec.onstop = async () => {
+        stream.getTracks().forEach((tr) => tr.stop());
+        setRecording(false);
+        const blob = new Blob(chunks, { type: rec.mimeType || "audio/webm" });
+        const b64 = await new Promise<string>((resolve) => {
+          const r = new FileReader();
+          r.onload = () => resolve((r.result as string).split(",")[1] || "");
+          r.readAsDataURL(blob);
+        });
+        try {
+          const res = await apiRequest("POST", "/api/coach-agent/transcribe", { audio: b64 });
+          const { text } = await res.json();
+          if (text) setDraft((d) => (d ? d + " " : "") + text);
+        } catch { toast({ title: "Couldn't transcribe", variant: "destructive" }); }
+      };
+      recRef.current = rec;
+      rec.start();
+      setRecording(true);
+    } catch {
+      toast({ title: "Microphone unavailable", description: "Allow mic access to use voice input.", variant: "destructive" });
     }
   };
 
@@ -137,6 +208,14 @@ export default function CoachAgentPage() {
                 fontWeight: m.role === "user" ? 600 : 400,
               }}
             >
+              {m.image && (
+                <img
+                  src={m.image.data.startsWith("data:") ? m.image.data : `data:${m.image.mediaType};base64,${m.image.data}`}
+                  alt="attachment"
+                  data-testid="msg-image"
+                  style={{ maxWidth: "100%", borderRadius: 10, marginBottom: m.content ? 8 : 0, display: "block" }}
+                />
+              )}
               {m.content}
             </div>
             {m.role === "assistant" && m.action && (
@@ -159,21 +238,53 @@ export default function CoachAgentPage() {
       </div>
 
       {/* Composer */}
-      <div style={{ padding: "10px 16px 18px", borderTop: `1px solid ${D.border}`, display: "flex", gap: 8 }}>
-        <input
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter") send(draft); }}
-          placeholder="Message your coach…"
-          data-testid="input-coach-message"
-          style={{ flex: 1, padding: "11px 14px", borderRadius: 10, background: D.card, border: `1px solid ${D.border}`, color: D.t1, fontSize: 14 }}
-        />
-        <button onClick={() => send(draft)} disabled={pending || !draft.trim()} data-testid="button-send" style={{ padding: "0 16px", borderRadius: 10, background: D.volt, color: C.ink, border: "none", fontWeight: 800, cursor: "pointer", opacity: pending || !draft.trim() ? 0.5 : 1 }}>
-          <Send size={17} />
-        </button>
+      <div style={{ padding: "10px 16px 18px", borderTop: `1px solid ${D.border}` }}>
+        {/* Attached-image thumbnail */}
+        {attach && (
+          <div data-testid="attach-thumb" style={{ position: "relative", display: "inline-block", marginBottom: 8 }}>
+            <img src={attach.preview} alt="attachment" style={{ height: 64, borderRadius: 8, display: "block", border: `1px solid ${D.border}` }} />
+            <button
+              onClick={() => setAttach(null)}
+              data-testid="button-remove-attach"
+              style={{ position: "absolute", top: -8, right: -8, width: 22, height: 22, borderRadius: 11, background: C.ink, border: `1px solid ${D.border}`, color: D.t2, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
+            >
+              <X size={13} />
+            </button>
+          </div>
+        )}
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <input ref={fileRef} type="file" accept="image/*" capture="environment" style={{ display: "none" }} data-testid="input-coach-image" onChange={(e) => { onPickImage(e.target.files?.[0]); e.target.value = ""; }} />
+          <button onClick={() => fileRef.current?.click()} disabled={pending} data-testid="button-attach-image" title="Attach image" style={iconBtn(D)}>
+            <ImagePlus size={18} />
+          </button>
+          <button onClick={toggleMic} disabled={pending} data-testid="button-mic" title="Voice input" style={iconBtn(D, recording)}>
+            {recording ? <Square size={16} /> : <Mic size={18} />}
+          </button>
+          <input
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") send(draft); }}
+            placeholder={recording ? "Listening…" : "Message your coach…"}
+            data-testid="input-coach-message"
+            style={{ flex: 1, padding: "11px 14px", borderRadius: 10, background: D.card, border: `1px solid ${D.border}`, color: D.t1, fontSize: 14 }}
+          />
+          <button onClick={() => send(draft)} disabled={pending || (!draft.trim() && !attach)} data-testid="button-send" style={{ padding: "0 16px", height: 42, borderRadius: 10, background: D.volt, color: C.ink, border: "none", fontWeight: 800, cursor: "pointer", opacity: pending || (!draft.trim() && !attach) ? 0.5 : 1 }}>
+            <Send size={17} />
+          </button>
+        </div>
       </div>
     </div>
   );
+}
+
+function iconBtn(D: any, active?: boolean): CSSProperties {
+  return {
+    width: 42, height: 42, flexShrink: 0, borderRadius: 10, cursor: "pointer",
+    background: active ? "rgba(239,68,68,0.15)" : D.card,
+    border: `1px solid ${active ? "rgba(239,68,68,0.5)" : D.border}`,
+    color: active ? "#ef4444" : D.t2,
+    display: "flex", alignItems: "center", justifyContent: "center",
+  };
 }
 
 function ActionCard({ action, pending, onApply, appliedKey, appliedSet }: {

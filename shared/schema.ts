@@ -974,6 +974,9 @@ export const coachAgentMessages = pgTable("coach_agent_messages", {
   role: text("role").notNull(), // 'user' | 'assistant'
   content: text("content").notNull(),
   action: jsonb("action").$type<Record<string, unknown>>(),
+  // Optional image attachment on a user turn (base64 payload + media type).
+  imageBase64: text("image_base64"),
+  imageMediaType: text("image_media_type"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 export const insertCoachAgentMessageSchema = createInsertSchema(coachAgentMessages).omit({ id: true, createdAt: true });

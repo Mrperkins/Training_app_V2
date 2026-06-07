@@ -8,7 +8,7 @@ import { storage } from "./storage";
 import { buildMemoryContext } from "./coaching-memory-service";
 import {
   PROPOSE_ACTION_TOOL, buildCoachSystemPrompt, validateProposedAction,
-  type CoachAction,
+  buildAnthropicMessages, type CoachAction,
 } from "@shared/coach-agent";
 
 const anthropic = new Anthropic({
@@ -48,17 +48,25 @@ export interface CoachAgentTurn {
 
 /** Run one turn of the conversation. Persists both the user message and the
  * assistant reply (with any proposed action). Returns the assistant turn. */
-export async function runCoachAgentTurn(userId: string, userMessage: string): Promise<CoachAgentTurn> {
-  // Persist the user's message first.
-  await storage.addCoachAgentMessage({ userId, role: "user", content: userMessage, action: null });
+export async function runCoachAgentTurn(
+  userId: string,
+  userMessage: string,
+  image?: string,
+  mediaType?: string,
+): Promise<CoachAgentTurn> {
+  // Persist the user's message first (with any attached image).
+  await storage.addCoachAgentMessage({
+    userId, role: "user", content: userMessage || (image ? "(image attached)" : ""),
+    action: null,
+    imageBase64: image ?? null,
+    imageMediaType: image ? (mediaType ?? "image/jpeg") : null,
+  });
 
   // Recent history (already chronological), mapped to Anthropic turns. We cap
-  // to the last ~20 to bound tokens.
+  // to the last ~20 to bound tokens; only the newest image-bearing turn is sent
+  // as multimodal content (buildAnthropicMessages handles that).
   const history = await storage.getCoachAgentMessages(userId, 20);
-  const messages = history.map((m) => ({
-    role: (m.role === "assistant" ? "assistant" : "user") as "assistant" | "user",
-    content: m.content,
-  }));
+  const messages = buildAnthropicMessages(history) as any;
 
   const system = buildCoachSystemPrompt(await buildAthleteContext(userId));
 

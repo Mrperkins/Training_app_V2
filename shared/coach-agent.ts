@@ -91,6 +91,33 @@ export function validateProposedAction(raw: unknown): CoachAction | null {
   }
 }
 
+// Map persisted chat rows to Anthropic message turns. Images are expensive to
+// resend every turn, so only the MOST RECENT image-bearing turn is inflated
+// into a multimodal content-block array; all other turns stay plain text.
+export interface CoachHistoryRow {
+  role: string;
+  content: string;
+  imageBase64?: string | null;
+  imageMediaType?: string | null;
+}
+export function buildAnthropicMessages(history: CoachHistoryRow[]): Array<{ role: "user" | "assistant"; content: unknown }> {
+  let lastImageIdx = -1;
+  history.forEach((m, i) => { if (m.imageBase64) lastImageIdx = i; });
+  return history.map((m, i) => {
+    const role = (m.role === "assistant" ? "assistant" : "user") as "user" | "assistant";
+    if (i === lastImageIdx && m.imageBase64) {
+      return {
+        role,
+        content: [
+          { type: "text", text: m.content || "(image attached)" },
+          { type: "image", source: { type: "base64", media_type: m.imageMediaType || "image/jpeg", data: m.imageBase64 } },
+        ],
+      };
+    }
+    return { role, content: m.content };
+  });
+}
+
 export function buildCoachSystemPrompt(athleteContext: string): string {
   return `You are VOLT Coach — a single, unified AI coach for one athlete. You speak with ONE voice but draw on the expertise of a strength & conditioning coach, a sports dietitian, a physical therapist / recovery coach, and a performance scientist. You are direct, encouraging, evidence-based, and concise (2–5 sentences unless the athlete asks for depth).
 

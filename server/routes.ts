@@ -1250,6 +1250,8 @@ export async function registerRoutes(
       )
     `);
     await db.execute(sql`CREATE INDEX IF NOT EXISTS coach_agent_messages_user_idx ON coach_agent_messages (user_id, id)`);
+    await db.execute(sql`ALTER TABLE coach_agent_messages ADD COLUMN IF NOT EXISTS image_base64 TEXT`);
+    await db.execute(sql`ALTER TABLE coach_agent_messages ADD COLUMN IF NOT EXISTS image_media_type TEXT`);
     console.log("[migration] coach_agent_messages table ensured");
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
@@ -22891,9 +22893,15 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
   app.post("/api/coach-agent/message", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const { message } = z.object({ message: z.string().min(1).max(2000) }).parse(req.body);
+      const parsed = z.object({
+        message: z.string().max(2000).optional().default(""),
+        image: z.string().optional(),
+        mediaType: z.enum(["image/png", "image/jpeg", "image/webp", "image/gif"]).optional(),
+      }).refine((d) => (d.message && d.message.trim().length > 0) || !!d.image, {
+        message: "Provide a message or an image.",
+      }).parse(req.body);
       const { runCoachAgentTurn } = await import("./coach-agent-service");
-      const turn = await runCoachAgentTurn(userId, message);
+      const turn = await runCoachAgentTurn(userId, parsed.message, parsed.image, parsed.mediaType);
       res.json(turn);
     } catch (e: any) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid message" });
@@ -22907,6 +22915,23 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
       await storage.clearCoachAgentThread(userId);
       res.json({ ok: true });
     } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  // Voice-to-text for the coach composer. Accepts a base64 audio clip (any
+  // browser format — converted to WAV server-side) and returns the transcript.
+  app.post("/api/coach-agent/transcribe", isAuthenticated, express.json({ limit: "25mb" }), async (req, res) => {
+    try {
+      const { audio } = z.object({ audio: z.string().min(1) }).parse(req.body);
+      const raw = Buffer.from(audio, "base64");
+      const { ensureCompatibleFormat, speechToText } = await import("./replit_integrations/audio/client");
+      const { buffer, format } = await ensureCompatibleFormat(raw);
+      const text = await speechToText(buffer, format);
+      res.json({ text });
+    } catch (e: any) {
+      if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid audio" });
+      console.error("[coach-agent] transcribe failed:", e.message);
+      res.status(500).json({ message: "Transcription failed" });
+    }
   });
 
   // ─── PT Coach: guided recovery protocols ─────────────────────────────
