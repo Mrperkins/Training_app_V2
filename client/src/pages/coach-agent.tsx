@@ -33,6 +33,13 @@ function fileToBase64(file: File): Promise<{ base64: string; mediaType: string; 
   });
 }
 const IMG_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+// Coach launcher: named destinations -> routes.
+const NAV_ROUTES: Record<string, string> = {
+  home: "/", workout: "/workout", nutrition: "/nutrition", recovery: "/recovery-hub",
+  progress: "/analytics", records: "/records", power_profile: "/power-profile",
+  sleep: "/sleep", assessments: "/assessments", recovery_coach: "/recovery-coach",
+  profile: "/profile", programs: "/programs",
+};
 
 type CoachAction = { kind: string; summary: string; params: Record<string, any> };
 type Attach = { base64: string; mediaType: string; preview: string };
@@ -217,6 +224,8 @@ export default function CoachAgentPage() {
           navigate("/ai-program"); return { navigated: true };
         case "open_nutrition":
           navigate("/nutrition"); return { navigated: true };
+        case "navigate":
+          navigate(NAV_ROUTES[action.params.target as string] ?? "/"); return { navigated: true };
         default:
           throw new Error("Unknown action");
       }
@@ -227,7 +236,8 @@ export default function CoachAgentPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/profile"] });
       if (action.kind === "set_goal") queryClient.invalidateQueries({ queryKey: ["/api/nutrition/targets"] });
       if (action.kind === "start_recovery_path") { toast({ title: "Recovery path started" }); navigate("/recovery-coach"); return; }
-      if (action.kind !== "open_program_builder" && action.kind !== "open_nutrition") toast({ title: "Done", description: action.summary });
+      const navKinds = ["open_program_builder", "open_nutrition", "navigate"];
+      if (!navKinds.includes(action.kind)) toast({ title: "Done", description: action.summary });
     },
     onError: (e: any) => toast({ title: "Couldn't apply", description: e?.message, variant: "destructive" }),
   });
@@ -383,7 +393,7 @@ function ActionCard({ action, pending, onApply, appliedKey, appliedSet }: {
   appliedKey: number; appliedSet: Set<number>;
 }) {
   const isApplied = appliedSet.has(appliedKey);
-  const isNav = action.kind === "open_program_builder" || action.kind === "open_nutrition";
+  const isNav = action.kind === "open_program_builder" || action.kind === "open_nutrition" || action.kind === "navigate";
   const cardStyle: CSSProperties = { marginTop: 8, padding: "12px 14px", borderRadius: 12, background: C.ink2, border: `1px solid ${D.volt}`, borderLeft: `3px solid ${D.volt}` };
   return (
     <div data-testid="card-coach-action" style={cardStyle}>

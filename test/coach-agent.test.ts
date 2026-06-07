@@ -31,6 +31,13 @@ test("navigation actions carry an optional note", () => {
   assert.ok(validateProposedAction({ kind: "open_nutrition", summary: "Set up a meal plan" }));
 });
 
+test("navigate action validates the target against the allowed screens", () => {
+  const ok = validateProposedAction({ kind: "navigate", summary: "Opening your recovery", target: "recovery" });
+  assert.ok(ok && ok.kind === "navigate" && ok.params.target === "recovery");
+  assert.equal(validateProposedAction({ kind: "navigate", summary: "x", target: "settings_secret" }), null);
+  assert.equal(validateProposedAction({ kind: "navigate", summary: "x" }), null); // no target
+});
+
 test("rejects unknown action kinds", () => {
   assert.equal(validateProposedAction({ kind: "delete_account", summary: "uh oh" }), null);
   assert.equal(validateProposedAction(null), null);
