@@ -44,6 +44,7 @@ import { classifyCreatinePhase } from "@shared/creatine-phase";
 import { defaultApreProtocolForExercise, isMainCompoundLift } from "@shared/apre-defaults";
 import { computeDosing, lbToKg, loadingDaysElapsedFromDate, SUPPLEMENT_CATALOG, type SupplementKey } from "@shared/supplement-dosing";
 import { computeAdaptation, type PathwayKey, PATHWAY_KEYS, CLINICAL_PATHWAY_KEYS, PATHWAYS } from "@shared/pathways";
+import { buildToneModifier } from "@shared/coach-agent";
 import { analyzeSquatAudit, isSquatPatternExercise, type SquatFrameSample } from "@shared/squat-anthropometry";
 import { MUSCLE_GROUPS, MUSCLE_GROUP_KEYS } from "@shared/muscle-groups";
 import {
@@ -3499,6 +3500,7 @@ export async function registerRoutes(
 
     // Load athlete profile + latest check-in for richer AI context (best-effort)
     let athleteContext = "";
+    let toneModifier = "";
     let profileEquipment: string[] = [];
     try {
       const [profile, checkIns] = await Promise.all([
@@ -3508,6 +3510,7 @@ export async function registerRoutes(
       if (profile?.equipment?.length) {
         profileEquipment = profile.equipment;
       }
+      toneModifier = buildToneModifier(profile?.motivationStyle, profile?.coachStyle);
       if (profile) {
         const goalParts: string[] = [];
         if (profile.goalSubType) goalParts.push(profile.goalSubType.replace(/_/g, " "));
@@ -3603,7 +3606,7 @@ export async function registerRoutes(
           scoredAltList = availableExercises.map(e => `• ${e.name}${e.equipment ? ` (${e.equipment})` : ""}`).join("\n");
         }
       }
-      const system = `You are VOLT AI, an elite personal trainer assistant embedded in a live workout session. You are direct, precise, and energizing — like a knowledgeable coach standing next to the athlete. Keep responses under 3 sentences.\n\nIf the athlete asks to swap, says equipment is unavailable, or you recommend a substitute, suggest ONE specific replacement from the candidate alternatives below and append exactly the marker [[SWAP:<Exact Exercise Name>]] at the very end of your reply (must match an alternative verbatim). The marker is stripped from the displayed text and surfaced as a tap-to-apply chip.\n\nCandidate alternatives ranked by stimulus match score:\n${scoredAltList}`;
+      const system = `You are VOLT AI, an elite personal trainer assistant embedded in a live workout session. You are direct, precise, and energizing — like a knowledgeable coach standing next to the athlete. Keep responses under 3 sentences.\n\nIf the athlete asks to swap, says equipment is unavailable, or you recommend a substitute, suggest ONE specific replacement from the candidate alternatives below and append exactly the marker [[SWAP:<Exact Exercise Name>]] at the very end of your reply (must match an alternative verbatim). The marker is stripped from the displayed text and surfaced as a tap-to-apply chip.\n\nCandidate alternatives ranked by stimulus match score:\n${scoredAltList}${toneModifier ? `\n\n${toneModifier}` : ""}`;
       const sessionPreamble = `Session: ${sessionContext.sessionLabel ?? "Today's workout"} · Pathway: ${sessionContext.pathway ?? "general"}.\nExercise ${sessionContext.exerciseIndex + 1}/${sessionContext.totalExercises}: ${exercise.name}${exercise.muscle ? ` (${exercise.muscle})` : ""}.\nTarget: ${exercise.target ?? "n/a"}. Prior performance (recent sets): ${lastPerformance ?? "no prior data"}.\nSets completed this session: ${sessionContext.setsCompleted}. Elapsed: ${sessionContext.elapsed}.${athleteContext ? `\nAthlete profile: ${athleteContext}` : ""}`;
 
       const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
@@ -3722,7 +3725,9 @@ export async function registerRoutes(
       try {
         const { buildMemoryContext: buildMemCtx } = await import("./coaching-memory-service");
         const memCtx = await buildMemCtx(userId);
-        const sys = `${memCtx ? memCtx + "\n\n" : ""}You are VOLT AI post-workout analysis. Given a workout rating and details, generate 2–3 specific, actionable insights. Address: what this data means for next session, any recovery adjustments, and one encouraging observation. Be direct and precise — no generic motivational filler. Format as short labeled paragraphs.`;
+        const pwProfile = await storage.getUserProfile(userId);
+        const pwTone = buildToneModifier(pwProfile?.motivationStyle, pwProfile?.coachStyle);
+        const sys = `${memCtx ? memCtx + "\n\n" : ""}You are VOLT AI post-workout analysis. Given a workout rating and details, generate 2–3 specific, actionable insights. Address: what this data means for next session, any recovery adjustments, and one encouraging observation. Be direct and precise — no generic motivational filler. Format as short labeled paragraphs.${pwTone ? `\n\n${pwTone}` : ""}`;
         const feedbackText = ratingFeedbackText || ratingNote || "none";
         const scoreLabel = ratingScore !== undefined ? ` (score: ${ratingScore}/10)` : "";
         const usr = `Workout: ${sessionStats.sessionLabel ?? "Session"}. Rating: "${rating}"${scoreLabel}. Tags: ${ratingTags.join(", ") || "none"}. Feedback: "${feedbackText}". Stats: ${sessionStats.setsCompleted} sets completed, ${sessionStats.elapsed} elapsed, ${Math.round(sessionStats.volumeTotal)} lbs total volume, ${sessionStats.prs} PRs. Pathway: ${sessionStats.pathway ?? "general"}.`;
@@ -10131,7 +10136,7 @@ Be conversational but precise. Max 3 sentences for casual replies. For plans and
 
 EXPLICIT PLAN REQUEST: The athlete is asking for a meal plan. You MUST emit a complete 7-day plan inside a single \`\`\`mealplan\`\`\` JSON fence. The "days" array MUST contain exactly 7 entries with day names "Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday" in that order. Each day MUST include Breakfast, Lunch, Dinner and Snacks. Every day's macros must sum to roughly today's pathway-adjusted calorie target.` : ""}${requestShopping ? `
 
-EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You MUST emit it inside a single \`\`\`shoppinglist\`\`\` JSON fence with categories Produce, Protein, Grains, Other (each an array of {name, qty}). Aggregate quantities sensibly across the week.` : ""}`;
+EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You MUST emit it inside a single \`\`\`shoppinglist\`\`\` JSON fence with categories Produce, Protein, Grains, Other (each an array of {name, qty}). Aggregate quantities sensibly across the week.` : ""}${(() => { const t = buildToneModifier(profile?.motivationStyle, profile?.coachStyle); return t ? `\n\n${t}` : ""; })()}`;
 
       // Persist user turn first so it shows up even on AI failure.
       // Wizard generation passes `silent: true` to skip persistence so its

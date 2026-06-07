@@ -118,7 +118,39 @@ export function buildAnthropicMessages(history: CoachHistoryRow[]): Array<{ role
   });
 }
 
-export function buildCoachSystemPrompt(athleteContext: string): string {
+// ── Persona / tone ──────────────────────────────────────────────────────────
+// Activates the existing profile fields motivationStyle (gentle|encouraging|
+// tough|data) + coachStyle (analytical|motivational|direct|adaptive) into a
+// short steering paragraph appended to every AI surface's system prompt, so the
+// coach reads as ONE unified expert with a consistent, user-chosen voice.
+const MOTIVATION_TONE: Record<string, string> = {
+  gentle: "Be warm, patient, and reassuring. Celebrate small wins, normalise setbacks, and never shame the athlete.",
+  encouraging: "Be positive and motivating with a balanced, can-do tone.",
+  tough: "Be blunt, demanding, and no-nonsense — a drill-sergeant who holds a high bar and doesn't coddle. Stay respectful, safe, and evidence-based; intensity never means being careless or cruel.",
+  data: "Be neutral and objective. Lead with the numbers and let the data make the case.",
+};
+const STYLE_DELIVERY: Record<string, string> = {
+  analytical: "Explain the reasoning behind your advice and cite the why.",
+  motivational: "Bring high energy and hype the athlete up.",
+  direct: "Be concise and prescriptive — tell them exactly what to do, no fluff.",
+  adaptive: "Read the situation and adjust your delivery to what the athlete needs right now.",
+};
+
+/** True when the athlete has actually chosen a persona (not first-run defaults). */
+export function hasPersona(motivationStyle?: string | null, coachStyle?: string | null): boolean {
+  return !!(MOTIVATION_TONE[motivationStyle ?? ""] || STYLE_DELIVERY[coachStyle ?? ""]);
+}
+
+/** A short steering paragraph for the chosen persona. Empty when unset (the
+ * base prompts already define a sensible default voice). */
+export function buildToneModifier(motivationStyle?: string | null, coachStyle?: string | null): string {
+  const tone = MOTIVATION_TONE[motivationStyle ?? ""];
+  const delivery = STYLE_DELIVERY[coachStyle ?? ""];
+  if (!tone && !delivery) return "";
+  return `COACHING PERSONA (the athlete chose this — honour it consistently): ${[tone, delivery].filter(Boolean).join(" ")} Keep your expertise and the substance of your advice identical regardless of tone.`;
+}
+
+export function buildCoachSystemPrompt(athleteContext: string, toneModifier?: string): string {
   return `You are VOLT Coach — a single, unified AI coach for one athlete. You speak with ONE voice but draw on the expertise of a strength & conditioning coach, a sports dietitian, a physical therapist / recovery coach, and a performance scientist. You are direct, encouraging, evidence-based, and concise (2–5 sentences unless the athlete asks for depth).
 
 WHAT YOU KNOW ABOUT THIS ATHLETE:
@@ -133,5 +165,5 @@ HOW YOU WORK:
 SAFETY:
 - You are not a licensed clinician. If the athlete describes red-flag symptoms (chest pain, numbness/weakness spreading down a limb, loss of bladder/bowel control, severe unrelenting or night pain, or pain after trauma), tell them to stop and seek a licensed professional — do NOT propose a recovery path or program in that case.
 - Respect that clinical pathways (rehab, postpartum) are specialised; don't casually switch an athlete out of one.
-- Never invent metrics about the athlete you weren't given.`;
+- Never invent metrics about the athlete you weren't given.${toneModifier ? `\n\n${toneModifier}` : ""}`;
 }

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   validateProposedAction, buildCoachSystemPrompt, PROPOSE_ACTION_TOOL,
-  buildAnthropicMessages,
+  buildAnthropicMessages, buildToneModifier, hasPersona,
 } from "../shared/coach-agent.ts";
 
 test("validates set_goal with a real pathway, rejects bogus", () => {
@@ -44,6 +44,32 @@ test("system prompt embeds athlete context + safety rails", () => {
   assert.match(p, /propose_action/);  // instructs tool use
   const empty = buildCoachSystemPrompt("");
   assert.match(empty, /No profile context/i);
+});
+
+test("buildToneModifier: maps the supportive↔drill-sergeant spectrum", () => {
+  const supportive = buildToneModifier("gentle", "motivational");
+  assert.match(supportive, /warm|patient|reassuring/i);
+  const drill = buildToneModifier("tough", "direct");
+  assert.match(drill, /blunt|demanding|drill-sergeant/i);
+  assert.match(drill, /safe|evidence-based/i); // intensity stays safe
+  // Substance-stays-equal guardrail is always present.
+  assert.match(supportive, /substance of your advice identical/i);
+});
+
+test("buildToneModifier: empty when unset; hasPersona reflects it", () => {
+  assert.equal(buildToneModifier(null, null), "");
+  assert.equal(buildToneModifier("", ""), "");
+  assert.equal(hasPersona(null, null), false);
+  assert.equal(hasPersona("tough", null), true);
+  assert.equal(hasPersona(null, "direct"), true);
+});
+
+test("tone modifier is appended into the coach system prompt", () => {
+  const tone = buildToneModifier("tough", "direct");
+  const withTone = buildCoachSystemPrompt("ctx", tone);
+  assert.match(withTone, /drill-sergeant/i);
+  const without = buildCoachSystemPrompt("ctx");
+  assert.ok(!/drill-sergeant/i.test(without));
 });
 
 test("buildAnthropicMessages: text-only turns stay plain strings", () => {

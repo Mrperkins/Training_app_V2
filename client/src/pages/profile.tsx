@@ -48,6 +48,9 @@ interface UserProfile {
   recommendedFatG: number | null;
   recommendedProgramId: number | null;
   onboardingCompleted: boolean;
+  // Coach persona (tone) — drives AI voice across surfaces.
+  motivationStyle: string | null;
+  coachStyle: string | null;
   // Enhanced goal-setting fields
   goalSubType: GoalSubType | null;
   goalTargetValue: number | null;
@@ -887,6 +890,86 @@ function ShiftScheduleCard() {
       </div>
       <div style={{ color: C.t4, fontSize: 11, marginTop: 8, lineHeight: 1.5 }}>
         Saved rotations let VOLT pre-empt heavy axial work and retime fueling without you flipping a switch each cycle.
+      </div>
+    </div>
+  );
+}
+
+// Coach Persona — activates the existing motivationStyle + coachStyle fields.
+// The athlete picks how their unified coach talks to them (supportive ↔
+// drill-sergeant), applied across every AI surface. Saves a partial profile
+// update (POST /api/profile merges).
+const PERSONA_TONES: { v: string; l: string; d: string }[] = [
+  { v: "gentle", l: "Supportive", d: "Warm, patient, reassuring" },
+  { v: "encouraging", l: "Encouraging", d: "Positive, balanced, can-do" },
+  { v: "tough", l: "Drill-Sergeant", d: "Blunt, demanding, no coddling" },
+  { v: "data", l: "Just the Data", d: "Neutral, numbers-first" },
+];
+const PERSONA_STYLES: { v: string; l: string }[] = [
+  { v: "analytical", l: "Analytical" },
+  { v: "motivational", l: "Motivational" },
+  { v: "direct", l: "Direct" },
+  { v: "adaptive", l: "Adaptive" },
+];
+function CoachPersonaCard({ profile }: { profile: UserProfile }) {
+  const { toast } = useToast();
+  const [tone, setTone] = useState<string>(profile.motivationStyle || "encouraging");
+  const [style, setStyle] = useState<string>(profile.coachStyle || "adaptive");
+  const dirty = tone !== (profile.motivationStyle || "encouraging") || style !== (profile.coachStyle || "adaptive");
+  const save = useMutation({
+    mutationFn: () => apiRequest("POST", "/api/profile", { motivationStyle: tone, coachStyle: style }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/profile"] });
+      toast({ title: "Coach persona saved", description: "Your coach will use this tone everywhere." });
+    },
+    onError: (e: any) => toast({ title: "Couldn't save", description: e?.message, variant: "destructive" }),
+  });
+  return (
+    <div data-testid="card-coach-persona" style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.volt}`, padding: 16 }}>
+      <VLabel style={{ marginBottom: 4 }}>Coach Persona</VLabel>
+      <div style={{ color: C.t4, fontSize: 11, marginBottom: 12, lineHeight: 1.5 }}>
+        How your unified coach talks to you — same expertise, your choice of tone. Applies across chat, nutrition, and in-workout coaching.
+      </div>
+      <div style={{ fontSize: 11, color: C.t3, fontWeight: 700, textTransform: "uppercase", letterSpacing: 1, marginBottom: 6 }}>Tone</div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 14 }}>
+        {PERSONA_TONES.map((t) => (
+          <button
+            key={t.v}
+            onClick={() => setTone(t.v)}
+            data-testid={`persona-tone-${t.v}`}
+            style={{
+              textAlign: "left", padding: "9px 11px", borderRadius: 8, cursor: "pointer",
+              background: tone === t.v ? "rgba(204,255,0,0.10)" : C.ink,
+              border: `1px solid ${tone === t.v ? C.volt : C.seamB}`,
+            }}
+          >
+            <div style={{ fontSize: 12.5, fontWeight: 700, color: tone === t.v ? C.volt : C.t1 }}>{t.l}</div>
+            <div style={{ fontSize: 10.5, color: C.t4, marginTop: 1 }}>{t.d}</div>
+          </button>
+        ))}
+      </div>
+      <div style={{ fontSize: 11, color: C.t3, fontWeight: 700, textTransform: "uppercase", letterSpacing: 1, marginBottom: 6 }}>Delivery</div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+        {PERSONA_STYLES.map((s) => (
+          <button
+            key={s.v}
+            onClick={() => setStyle(s.v)}
+            data-testid={`persona-style-${s.v}`}
+            style={{
+              padding: "6px 12px", borderRadius: 999, cursor: "pointer", fontSize: 12, fontWeight: 600,
+              background: style === s.v ? "rgba(204,255,0,0.10)" : C.ink,
+              border: `1px solid ${style === s.v ? C.volt : C.seamB}`,
+              color: style === s.v ? C.volt : C.t2,
+            }}
+          >
+            {s.l}
+          </button>
+        ))}
+      </div>
+      <div style={{ marginTop: 12 }}>
+        <Button size="sm" data-testid="button-save-persona" disabled={save.isPending || !dirty} onClick={() => save.mutate()}>
+          {save.isPending ? "Saving…" : "Save persona"}
+        </Button>
       </div>
     </div>
   );
@@ -2807,6 +2890,8 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
           </div>
         )}
       </div>
+
+      <CoachPersonaCard profile={profile} />
 
       <SubscriptionCard />
 

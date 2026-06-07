@@ -8,7 +8,7 @@ import { storage } from "./storage";
 import { buildMemoryContext } from "./coaching-memory-service";
 import {
   PROPOSE_ACTION_TOOL, buildCoachSystemPrompt, validateProposedAction,
-  buildAnthropicMessages, type CoachAction,
+  buildAnthropicMessages, buildToneModifier, type CoachAction,
 } from "@shared/coach-agent";
 
 const anthropic = new Anthropic({
@@ -68,7 +68,9 @@ export async function runCoachAgentTurn(
   const history = await storage.getCoachAgentMessages(userId, 20);
   const messages = buildAnthropicMessages(history) as any;
 
-  const system = buildCoachSystemPrompt(await buildAthleteContext(userId));
+  const profile = await storage.getUserProfile(userId);
+  const tone = buildToneModifier(profile?.motivationStyle, profile?.coachStyle);
+  const system = buildCoachSystemPrompt(await buildAthleteContext(userId), tone);
 
   let reply = "";
   let action: CoachAction | null = null;
