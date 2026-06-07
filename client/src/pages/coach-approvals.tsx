@@ -214,7 +214,7 @@ export default function CoachApprovals() {
           <div style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 18, lineHeight: 1, color: C.t1, letterSpacing: "0.02em" }}>
             PENDING APPROVALS
           </div>
-          <Label style={{ marginTop: 4 }}>VOLT AI progression suggestions</Label>
+          <Label style={{ marginTop: 4 }}>Aithos AI progression suggestions</Label>
         </div>
         <button
           onClick={() => scanProgression.mutate()}

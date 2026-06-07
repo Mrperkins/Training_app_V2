@@ -167,7 +167,7 @@ function FormAuditList() {
             <Label color={C.sapphire}>How Form Audit Works</Label>
           </div>
           <p style={{ color: C.t3, fontSize: 12, lineHeight: 1.55 }}>
-            Clients upload lift videos. VOLT AI analyzes bar path, tempo, depth, and joint angles, generating a
+            Clients upload lift videos. Aithos AI analyzes bar path, tempo, depth, and joint angles, generating a
             pre-report. You add the human touch and approve corrections. Saves 5–10 minutes per review.
           </p>
         </div>
@@ -415,7 +415,7 @@ function FormAuditDetail({ id }: { id: number }) {
       {audit.status === "analyzing" && (
         <div style={{ ...cardSx, borderColor: tint(C.amber, 40), marginBottom: 16, padding: 16, display: "flex", alignItems: "center", gap: 10 }}>
           <Dots color={C.amber} />
-          <p style={{ color: C.t1, fontSize: 13, fontWeight: 700 }}>VOLT AI is analyzing this set…</p>
+          <p style={{ color: C.t1, fontSize: 13, fontWeight: 700 }}>Aithos AI is analyzing this set…</p>
         </div>
       )}
 
@@ -539,7 +539,7 @@ function FormAuditDetail({ id }: { id: number }) {
             <div style={{ padding: 16 }}>
               <div className="flex items-center gap-2 mb-3">
                 <Ic n="cpu" sz={14} col={C.sapphire} />
-                <Label color={C.sapphire}>VOLT AI Form Pre-Report</Label>
+                <Label color={C.sapphire}>Aithos AI Form Pre-Report</Label>
                 {typeof report.confidence === "number" && (
                   <span style={{
                     marginLeft: "auto",

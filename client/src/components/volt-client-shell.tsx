@@ -182,7 +182,7 @@ export function VoltSlideMenu({
                 fontFamily: "'Rajdhani',sans-serif", fontSize: 16, fontWeight: 700,
                 letterSpacing: 3, color: C.t1,
               }}
-            >VOLT</span>
+            >Aithos.Fit</span>
           </div>
           <button
             data-testid="button-menu-close"
@@ -261,7 +261,7 @@ export function VoltSlideMenu({
 export function VoltClientHeader({
   user,
   onMenu,
-  appName = "VOLT",
+  appName = "Aithos.Fit",
   logoUrl,
 }: {
   user: { firstName?: string | null; profileImageUrl?: string | null };
@@ -340,7 +340,7 @@ export function VoltClientHeader({
 
 /**
  * Task #396 — AI Notifications Inbox bell. Polls unread count every 30s and
- * surfaces a tiny VOLT-yellow badge when any unread/non-dismissed insight
+ * surfaces a tiny Aithos.Fit-yellow badge when any unread/non-dismissed insight
  * exists. Self-hides for affiliate-only accounts (the query 401s anyway and
  * just degrades to count=0). Tappable target is the entire 30×30 circle for
  * thumb-friendliness.

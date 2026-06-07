@@ -52,7 +52,7 @@ type BiomarkerTriagePayload = {
   } | null;
 };
 
-  // VOLT button + pill primitives (file-local — keeps prop surface simple)
+  // Aithos.Fit button + pill primitives (file-local — keeps prop surface simple)
   function VoltBtn({ style, children, ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
     return (
       <button
@@ -3884,7 +3884,7 @@ function ClientAutoProgression({ clientUserId }: { clientUserId: string }) {
       </div>
       <div className="mb-3" style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `3px solid ${C.volt}` }}>
         <div className="p-3 text-[12px] text-[var(--t4)] leading-relaxed">
-          Based on the latest RPE data, VOLT AI proposes the following progressions. Approve to push to this client's next session.
+          Based on the latest RPE data, Aithos AI proposes the following progressions. Approve to push to this client's next session.
         </div>
       </div>
       {suggestionsQuery.isLoading ? (

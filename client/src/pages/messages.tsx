@@ -189,7 +189,7 @@ function ThreadView({ threadId, onBack }: { threadId: number; onBack: () => void
                         fontSize: 9, fontWeight: 700, color: C.orchid,
                         marginBottom: 4, textTransform: "uppercase", letterSpacing: "0.15em",
                       }}>
-                        <Sparkles className="h-2.5 w-2.5" /> VOLT (on behalf of Coach)
+                        <Sparkles className="h-2.5 w-2.5" /> Aithos.Fit (on behalf of Coach)
                       </div>
                     )}
                     <p>{m.body}</p>
@@ -399,7 +399,7 @@ function Inbox({
       setComposer("");
       queryClient.invalidateQueries({ queryKey: ["/api/client/messages"] });
       toast({
-        title: data.autoReplied ? "VOLT (on behalf of Coach) replied" : "Sent to coach",
+        title: data.autoReplied ? "Aithos.Fit (on behalf of Coach) replied" : "Sent to coach",
         description: data.autoReplied ? "Tap the thread to read." : "Your coach will get back to you.",
       });
       setLocation(`/messages/${data.thread.id}`);
@@ -427,7 +427,7 @@ function Inbox({
             MESSAGES
           </h1>
           <p style={{ fontSize: 11, color: C.t4, marginTop: 4 }}>
-            Talk to your coach. VOLT AI replies instantly to common questions.
+            Talk to your coach. Aithos AI replies instantly to common questions.
           </p>
         </div>
 

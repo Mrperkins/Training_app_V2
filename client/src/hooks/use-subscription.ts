@@ -40,9 +40,9 @@ export function useSubscription() {
 export function getTierLabel(tier: string): string {
   switch (tier) {
     case "free": return "Free";
-    case "starter": return "VOLT Starter";
-    case "pro": return "VOLT Pro";
-    case "elite": return "VOLT Elite";
+    case "starter": return "Aithos.Fit Starter";
+    case "pro": return "Aithos.Fit Pro";
+    case "elite": return "Aithos.Fit Elite";
     case "lifetime": return "Lifetime Pass";
     default: return "Free";
   }

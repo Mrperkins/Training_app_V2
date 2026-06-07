@@ -270,7 +270,7 @@ function Disclaimer({ accepted, onToggle }: { accepted?: boolean; onToggle?: (v:
           Educational tool · Not a medical diagnosis
         </div>
         <p style={{ color: C.t2, fontSize: 12, lineHeight: 1.55, margin: 0 }}>
-          VOLT is a coaching platform, <strong>not a medical provider</strong>. These
+          Aithos.Fit is a coaching platform, <strong>not a medical provider</strong>. These
           assessments are screening tools, not a diagnosis. Consult a licensed
           physician or physical therapist before starting a new program if you
           have any health concerns.

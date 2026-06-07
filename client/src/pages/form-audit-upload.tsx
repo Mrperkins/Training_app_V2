@@ -98,7 +98,7 @@ export default function FormAuditUpload() {
       setPhase("done");
       toast({
         title: "Sent to your coach",
-        description: "VOLT AI is analyzing now. You'll be notified when the review is ready.",
+        description: "Aithos AI is analyzing now. You'll be notified when the review is ready.",
       });
       setTimeout(() => setLocation("/coach-feedback"), 1200);
     },
@@ -289,7 +289,7 @@ export default function FormAuditUpload() {
             <p className="text-xs font-bold text-blue-400">How It Works</p>
           </div>
           <p className="text-xs text-muted-foreground leading-relaxed">
-            Upload a lift video. VOLT AI analyzes bar path, tempo, depth, and joint angles, generating
+            Upload a lift video. Aithos AI analyzes bar path, tempo, depth, and joint angles, generating
             a pre-report. Your coach reviews and approves it within minutes.
           </p>
         </CardContent>
@@ -425,7 +425,7 @@ export default function FormAuditUpload() {
         <Card className="mb-5 border-primary/30">
           <CardContent className="p-4 flex items-center gap-2">
             <Loader2 className="h-4 w-4 animate-spin text-primary" />
-            <p className="text-sm font-bold">Sending to VOLT AI…</p>
+            <p className="text-sm font-bold">Sending to Aithos AI…</p>
           </CardContent>
         </Card>
       )}

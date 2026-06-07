@@ -38,7 +38,7 @@ export default function PrivacyPage() {
             {/* Introduction */}
             <div>
               <p className="text-foreground leading-relaxed">
-                VOLT ("we," "our," or "us") operates the VOLT fitness tracking application. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use our application, including all features, content, and functionality.
+                Aithos.Fit ("we," "our," or "us") operates the Aithos.Fit fitness tracking application. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use our application, including all features, content, and functionality.
               </p>
             </div>
 
@@ -190,7 +190,7 @@ export default function PrivacyPage() {
                 If you have questions about this Privacy Policy, concerns about your data, or wish to exercise your rights, please contact us at:
               </p>
               <div className="bg-muted/50 p-4 rounded-md mt-2 text-sm">
-                <p className="font-medium">VOLT Support</p>
+                <p className="font-medium">Aithos.Fit Support</p>
                 <p className="text-muted-foreground">support@volt.com</p>
               </div>
             </div>

@@ -846,7 +846,7 @@ function GuidedSummaryView({ workoutLogId, latestInsight, setLocation, toast }: 
 
   const handleShareSummary = async () => {
     const volDisplay = Math.round(weightUnit === "kg" ? totals.totalVolume / 2.20462262185 : totals.totalVolume).toLocaleString();
-    const text = `Just crushed my workout! ${durationMin} min | ${volDisplay} ${weightUnit} | ${totals.totalReps} reps #VOLT`;
+    const text = `Just crushed my workout! ${durationMin} min | ${volDisplay} ${weightUnit} | ${totals.totalReps} reps #Aithos.Fit`;
     try {
       await navigator.clipboard.writeText(text);
       toast({ title: "Workout summary copied to clipboard!" });
@@ -891,7 +891,7 @@ function GuidedSummaryView({ workoutLogId, latestInsight, setLocation, toast }: 
             >
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <Ic n="cpu" sz={14} col={C.volt} />
-                <Label color={C.volt} style={{ fontSize: 10, letterSpacing: 2 }}>VOLT AI Insights</Label>
+                <Label color={C.volt} style={{ fontSize: 10, letterSpacing: 2 }}>Aithos AI Insights</Label>
               </div>
               <p style={{ color: C.t2, fontSize: 13, lineHeight: 1.5, whiteSpace: "pre-line" }}>{latestInsight}</p>
             </div>
@@ -3228,7 +3228,7 @@ export default function Workout() {
             </>
           )}
 
-          {/* Bottom spacer: clears the floating "Ask VOLT anything" pill so the
+          {/* Bottom spacer: clears the floating "Ask Aithos.Fit anything" pill so the
               true last element on screen (Up Next preview when mid-workout, or
               the Finish Workout button when allDone) is never covered. Height
               is derived from the shared CHAT_PILL_* constants so it stays in
@@ -3971,7 +3971,7 @@ function WorkoutChatBar({
           <Ic n="cpu" sz={16} col={C.volt} />
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <p style={{ color: C.t1, fontSize: 13, fontWeight: 600 }}>Ask VOLT anything</p>
+          <p style={{ color: C.t1, fontSize: 13, fontWeight: 600 }}>Ask Aithos.Fit anything</p>
           <p style={{ color: C.t4, fontSize: 10 }}>Swaps · form cues · pacing · questions</p>
         </div>
         <Ic n="chevD" sz={14} col={C.t4} sx={{ transform: "rotate(180deg)" }} />
@@ -3995,7 +3995,7 @@ function WorkoutChatBar({
         </div>
         <div className="flex-1 min-w-0">
           <Label color={C.volt} style={{ fontSize: 10, letterSpacing: 2 }}>
-            <span data-testid="text-chat-title">VOLT AI Coach</span>
+            <span data-testid="text-chat-title">Aithos AI Coach</span>
           </Label>
           <p style={{ color: C.t4, fontSize: 10, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {exerciseContext.name} · Set {sessionContext.setsCompleted + 1}
@@ -4260,7 +4260,7 @@ function PostWorkoutRating({
             <p style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 20, letterSpacing: 1, textTransform: "uppercase", color: C.t1, fontWeight: 700 }}>
               How was that session?
             </p>
-            <p style={{ color: C.t4, fontSize: 12, marginTop: 4 }}>Your honest feedback trains VOLT to optimize your next workout.</p>
+            <p style={{ color: C.t4, fontSize: 12, marginTop: 4 }}>Your honest feedback trains Aithos.Fit to optimize your next workout.</p>
             {/* Task #402 — Pain shortcut from the post-workout rating screen.
                 If anything hurt during/after, route the athlete into the
                 structured triage flow rather than burying it in tags. */}
@@ -4348,7 +4348,7 @@ function PostWorkoutRating({
               </div>
             </div>
             <p style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 20, letterSpacing: 1, textTransform: "uppercase", color: C.t1, fontWeight: 700 }}>
-              Tell VOLT a bit more
+              Tell Aithos.Fit a bit more
             </p>
             <p style={{ color: C.t4, fontSize: 12, marginTop: 4 }}>Select anything that applies. This helps calibrate your next session.</p>
           </div>
@@ -4450,7 +4450,7 @@ function PostWorkoutRating({
           <div>
             <Label style={{ marginBottom: 8 }}>Post-Workout Analysis</Label>
             <p style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 30, letterSpacing: 1, lineHeight: 1, textTransform: "uppercase", color: C.t1, fontWeight: 700 }}>
-              VOLT<br/><span style={{ color: C.volt }}>Insights</span>
+              Aithos.Fit<br/><span style={{ color: C.volt }}>Insights</span>
             </p>
           </div>
 
@@ -4477,7 +4477,7 @@ function PostWorkoutRating({
           }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <Ic n="cpu" sz={14} col={C.volt} />
-              <Label color={C.volt} style={{ fontSize: 10, letterSpacing: 2 }}>VOLT AI Coach</Label>
+              <Label color={C.volt} style={{ fontSize: 10, letterSpacing: 2 }}>Aithos AI Coach</Label>
             </div>
             <p style={{ color: C.t2, fontSize: 13, lineHeight: 1.5, whiteSpace: "pre-line" }} data-testid="text-ai-insight">{insight}</p>
           </div>
@@ -4724,7 +4724,7 @@ function ComprehensiveWorkoutSummary(props: {
 
   const handleShare = async () => {
     const prText = (summary?.prExercises?.length ?? 0) > 0 ? ` 🏆 ${summary!.prExercises.length} PR${summary!.prExercises.length > 1 ? "s" : ""}!` : "";
-    const text = `${endedEarly ? "Ended early" : "Crushed it"} — ${durationMin} min | ${volDisplay(totalVolume)} ${weightUnit} | ${totalReps} reps${prText} #VOLT`;
+    const text = `${endedEarly ? "Ended early" : "Crushed it"} — ${durationMin} min | ${volDisplay(totalVolume)} ${weightUnit} | ${totalReps} reps${prText} #Aithos.Fit`;
     try {
       await navigator.clipboard.writeText(text);
       toast({ title: "Workout summary copied to clipboard!" });
@@ -4894,7 +4894,7 @@ function ComprehensiveWorkoutSummary(props: {
           <p style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 16, letterSpacing: 1, textTransform: "uppercase", color: C.t1, fontWeight: 700, marginBottom: 4 }}>
             How was that session?
           </p>
-          <p style={{ color: C.t4, fontSize: 11, marginBottom: 14 }}>Rate 0–10 and leave a note. Your feedback trains VOLT to optimize your next session.</p>
+          <p style={{ color: C.t4, fontSize: 11, marginBottom: 14 }}>Rate 0–10 and leave a note. Your feedback trains Aithos.Fit to optimize your next session.</p>
 
           {feedbackSubmitted ? (
             <div className="space-y-3" data-testid="section-feedback-submitted">
@@ -4912,7 +4912,7 @@ function ComprehensiveWorkoutSummary(props: {
                 <div style={{ background: "transparent", borderTop: `1px solid ${C.seam}`, paddingTop: 12 }} data-testid="card-ai-insight">
                   <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
                     <Ic n="cpu" sz={13} col={C.volt} />
-                    <Label color={C.volt} style={{ fontSize: 9, letterSpacing: 2 }}>VOLT AI Coach</Label>
+                    <Label color={C.volt} style={{ fontSize: 9, letterSpacing: 2 }}>Aithos AI Coach</Label>
                   </div>
                   <p style={{ color: C.t2, fontSize: 12, lineHeight: 1.55, whiteSpace: "pre-line" }} data-testid="text-ai-insight">{aiInsight}</p>
                 </div>

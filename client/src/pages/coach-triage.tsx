@@ -239,7 +239,7 @@ export default function CoachTriage() {
             >
               <Sparkles style={{ width: 14, height: 14, color: C.orchid, marginTop: 2, strokeWidth: 1.6, flexShrink: 0 }} />
               <p style={{ fontSize: 11, color: C.t2, lineHeight: 1.5 }}>
-                <span style={{ fontWeight: 700, color: C.orchid }}>VOLT AI:</span> {detail.thread.classificationReason}
+                <span style={{ fontWeight: 700, color: C.orchid }}>Aithos AI:</span> {detail.thread.classificationReason}
               </p>
             </div>
           )}
@@ -269,7 +269,7 @@ export default function CoachTriage() {
                         fontSize: 9, fontWeight: 700, color: C.orchid,
                         marginBottom: 4, textTransform: "uppercase", letterSpacing: 1.5,
                       }}>
-                        <Sparkles style={{ width: 10, height: 10, strokeWidth: 1.6 }} /> VOLT (on behalf of Coach)
+                        <Sparkles style={{ width: 10, height: 10, strokeWidth: 1.6 }} /> Aithos.Fit (on behalf of Coach)
                       </div>
                     )}
                     <p>{m.body}</p>
@@ -363,7 +363,7 @@ export default function CoachTriage() {
           AI <span style={{ color: C.volt }}>TRIAGE</span>
         </h1>
         <p style={{ fontSize: 11, color: C.t4, marginTop: 6, lineHeight: 1.5 }}>
-          VOLT classifies every message; you only see what truly needs you.
+          Aithos.Fit classifies every message; you only see what truly needs you.
         </p>
       </div>
 
