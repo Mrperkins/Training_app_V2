@@ -22922,6 +22922,41 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
     } catch (e: any) { res.status(500).json({ message: e.message }); }
   });
 
+  // ── Live voice (realtime full-duplex) ───────────────────────────────
+  // Mints a short-lived OpenAI Realtime session token seeded with the coach's
+  // persona + athlete context, so the browser can open a WebRTC barge-in
+  // conversation directly with OpenAI. Degrades gracefully when no key is set.
+  function realtimeKey(): string | undefined {
+    return process.env.OPENAI_API_KEY || process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
+  }
+  app.get("/api/coach-agent/realtime/capability", isAuthenticated, async (_req, res) => {
+    res.json({ configured: !!realtimeKey() });
+  });
+  app.post("/api/coach-agent/realtime/session", isAuthenticated, async (req, res) => {
+    try {
+      const key = realtimeKey();
+      if (!key) return res.status(503).json({ message: "Live voice isn't configured." });
+      const userId = getUserId(req);
+      const { buildRealtimeInstructions } = await import("./coach-agent-service");
+      const instructions = await buildRealtimeInstructions(userId);
+      const model = process.env.OPENAI_REALTIME_MODEL || "gpt-realtime";
+      const r = await fetch("https://api.openai.com/v1/realtime/sessions", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ model, voice: "alloy", instructions }),
+      });
+      if (!r.ok) {
+        const detail = await r.text().catch(() => "");
+        console.error("[coach-agent] realtime session mint failed:", r.status, detail.slice(0, 200));
+        return res.status(502).json({ message: "Couldn't start live voice." });
+      }
+      const session = await r.json();
+      res.json({ session, model });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
   // Voice-to-text for the coach composer. Accepts a base64 audio clip (any
   // browser format — converted to WAV server-side) and returns the transcript.
   app.post("/api/coach-agent/transcribe", isAuthenticated, express.json({ limit: "25mb" }), async (req, res) => {

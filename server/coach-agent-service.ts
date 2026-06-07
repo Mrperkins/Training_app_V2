@@ -46,6 +46,23 @@ export interface CoachAgentTurn {
   action: CoachAction | null;
 }
 
+/** Instructions seeded into a realtime (live voice) session so the spoken coach
+ * stays on-persona and context-aware. Live mode reasons on the realtime audio
+ * model, so plan-changing actions are deferred to the text chat (where Claude +
+ * the propose_action tools + confirmation gating live). */
+export async function buildRealtimeInstructions(userId: string): Promise<string> {
+  const profile = await storage.getUserProfile(userId);
+  const tone = buildToneModifier(profile?.motivationStyle, profile?.coachStyle);
+  const ctx = await buildAthleteContext(userId);
+  return [
+    "You are VOLT Coach — the athlete's single unified voice coach, drawing on strength & conditioning, sports nutrition, physical therapy/recovery, and performance science. Speak naturally and concisely, like a coach on the phone.",
+    tone,
+    ctx ? `What you know about this athlete:\n${ctx}` : "",
+    "You are not a licensed clinician: if they describe red-flag symptoms (chest pain, spreading numbness/weakness, loss of bladder/bowel control, severe night pain, or pain after trauma), tell them to stop and see a professional.",
+    "If they want to actually change their program, goal, or nutrition, tell them to use the text chat — those changes are confirmed and applied there.",
+  ].filter(Boolean).join("\n\n");
+}
+
 /** Run one turn of the conversation. Persists both the user message and the
  * assistant reply (with any proposed action). Returns the assistant turn. */
 export async function runCoachAgentTurn(

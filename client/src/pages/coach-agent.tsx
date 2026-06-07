@@ -8,7 +8,7 @@
 import { useState, useRef, useEffect, type CSSProperties } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
-import { Sparkles, Send, ArrowRight, Trash2, Check, ImagePlus, Mic, Square, X } from "lucide-react";
+import { Sparkles, Send, ArrowRight, Trash2, Check, ImagePlus, Mic, Square, X, Radio, PhoneOff } from "lucide-react";
 import { C } from "@/lib/volt";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -54,9 +54,15 @@ export default function CoachAgentPage() {
   const [appliedIds, setAppliedIds] = useState<Set<number>>(new Set());
   const [attach, setAttach] = useState<Attach | null>(null);
   const [recording, setRecording] = useState(false);
+  const [live, setLive] = useState<"idle" | "connecting" | "live">("idle");
   const scrollRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const recRef = useRef<MediaRecorder | null>(null);
+  const pcRef = useRef<RTCPeerConnection | null>(null);
+  const liveStreamRef = useRef<MediaStream | null>(null);
+  const liveAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  const { data: liveCap } = useQuery<{ configured: boolean }>({ queryKey: ["/api/coach-agent/realtime/capability"] });
 
   type HistoryRow = { id: number; role: "user" | "assistant"; content: string; action?: CoachAction | null; imageBase64?: string | null; imageMediaType?: string | null };
   const { data: history } = useQuery<{ messages: HistoryRow[] }>({ queryKey: ["/api/coach-agent/history"] });
@@ -132,6 +138,71 @@ export default function CoachAgentPage() {
       toast({ title: "Microphone unavailable", description: "Allow mic access to use voice input.", variant: "destructive" });
     }
   };
+
+  // Live full-duplex conversation via OpenAI Realtime over WebRTC. The browser
+  // talks directly to OpenAI using a short-lived token minted server-side and
+  // seeded with the coach persona + athlete context.
+  const stopLive = () => {
+    try { pcRef.current?.close(); } catch { /* ignore */ }
+    pcRef.current = null;
+    liveStreamRef.current?.getTracks().forEach((t) => t.stop());
+    liveStreamRef.current = null;
+    if (liveAudioRef.current) { liveAudioRef.current.srcObject = null; }
+    setLive("idle");
+  };
+  const startLive = async () => {
+    if (live !== "idle") { stopLive(); return; }
+    setLive("connecting");
+    try {
+      const sessRes = await apiRequest("POST", "/api/coach-agent/realtime/session", {});
+      const { session, model } = await sessRes.json();
+      const ephemeral = session?.client_secret?.value;
+      if (!ephemeral) throw new Error("No session token");
+
+      const pc = new RTCPeerConnection();
+      pcRef.current = pc;
+      // Remote audio (the coach's voice).
+      const audioEl = liveAudioRef.current ?? new Audio();
+      audioEl.autoplay = true;
+      liveAudioRef.current = audioEl;
+      pc.ontrack = (e) => { audioEl.srcObject = e.streams[0]; };
+      // Mic up.
+      const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+      liveStreamRef.current = mic;
+      mic.getTracks().forEach((t) => pc.addTrack(t, mic));
+      // Data channel for transcripts.
+      const dc = pc.createDataChannel("oai-events");
+      dc.onmessage = (e) => {
+        try {
+          const ev = JSON.parse(e.data);
+          if (ev.type === "conversation.item.input_audio_transcription.completed" && ev.transcript) {
+            setMsgs((m) => [...m, { role: "user", content: ev.transcript }]);
+          } else if (ev.type === "response.audio_transcript.done" && ev.transcript) {
+            setMsgs((m) => [...m, { role: "assistant", content: ev.transcript }]);
+          }
+        } catch { /* non-JSON event */ }
+      };
+      pc.onconnectionstatechange = () => {
+        if (["failed", "disconnected", "closed"].includes(pc.connectionState)) stopLive();
+      };
+
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      const sdpRes = await fetch(`https://api.openai.com/v1/realtime?model=${encodeURIComponent(model)}`, {
+        method: "POST",
+        body: offer.sdp,
+        headers: { Authorization: `Bearer ${ephemeral}`, "Content-Type": "application/sdp" },
+      });
+      if (!sdpRes.ok) throw new Error("Realtime handshake failed");
+      const answer = { type: "answer" as const, sdp: await sdpRes.text() };
+      await pc.setRemoteDescription(answer);
+      setLive("live");
+    } catch (e: any) {
+      stopLive();
+      toast({ title: "Couldn't start live voice", description: e?.message, variant: "destructive" });
+    }
+  };
+  useEffect(() => () => stopLive(), []); // cleanup on unmount
 
   const applyMut = useMutation({
     mutationFn: async (action: CoachAction) => {
@@ -237,6 +308,21 @@ export default function CoachAgentPage() {
         {pending && <div style={{ alignSelf: "flex-start", color: D.t4, fontSize: 13, padding: "6px 4px" }}>Coach is thinking…</div>}
       </div>
 
+      {/* Live voice banner */}
+      {live !== "idle" && (
+        <div data-testid="banner-live" style={{ margin: "0 16px", padding: "10px 14px", borderRadius: 12, background: "rgba(204,255,0,0.08)", border: `1px solid ${D.volt}`, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+            <span style={{ width: 9, height: 9, borderRadius: 5, background: D.volt, display: "inline-block", animation: "pulse 1.4s ease-in-out infinite" }} />
+            <span style={{ fontSize: 12.5, fontWeight: 700, color: D.t1 }}>
+              {live === "connecting" ? "Connecting live voice…" : "Live — just talk. Switch to text to change your plan."}
+            </span>
+          </div>
+          <button onClick={stopLive} data-testid="button-end-live" style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "6px 12px", borderRadius: 8, background: "transparent", color: D.t2, border: `1px solid ${D.border}`, fontSize: 12, fontWeight: 700, cursor: "pointer" }}>
+            <PhoneOff size={14} /> End
+          </button>
+        </div>
+      )}
+
       {/* Composer */}
       <div style={{ padding: "10px 16px 18px", borderTop: `1px solid ${D.border}` }}>
         {/* Attached-image thumbnail */}
@@ -260,6 +346,11 @@ export default function CoachAgentPage() {
           <button onClick={toggleMic} disabled={pending} data-testid="button-mic" title="Voice input" style={iconBtn(D, recording)}>
             {recording ? <Square size={16} /> : <Mic size={18} />}
           </button>
+          {liveCap?.configured && (
+            <button onClick={startLive} disabled={live === "connecting"} data-testid="button-live" title="Live conversation" style={iconBtn(D, live === "live")}>
+              {live === "live" ? <PhoneOff size={17} /> : <Radio size={18} />}
+            </button>
+          )}
           <input
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
