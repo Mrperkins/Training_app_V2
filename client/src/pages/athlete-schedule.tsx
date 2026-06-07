@@ -1,6 +1,6 @@
 // Task #385 — Athlete training calendar (`/schedule`).
 // Replaces the previous coach-meeting-only calendar with a four-tab
-// VOLT-styled program calendar:
+// Aithos.Fit-styled program calendar:
 //   • Calendar  – month grid with daily session detail
 //   • Program   – 10-week program timeline with expandable weeks
 //   • Upcoming  – next 7 days at a glance + deload countdown

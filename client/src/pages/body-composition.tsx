@@ -1458,7 +1458,7 @@ function CheckinSubmitted({
   weightUnit: string;
   wConv: (lb: number | null | undefined) => number | null;
 }) {
-  // VOLT AI summary lines computed from this entry vs the previous 4-5 weeks.
+  // Aithos AI summary lines computed from this entry vs the previous 4-5 weeks.
   const recent = series.slice(-6, -1); // exclude the just-saved one
   const insights = useMemo(() => {
     const weights = recent.map(e => e.weight).filter(v => v != null) as number[];
@@ -1521,7 +1521,7 @@ function CheckinSubmitted({
         </div>
       </div>
 
-      <Section title="VOLT AI Summary" accent={C.volt}>
+      <Section title="Aithos AI Summary" accent={C.volt}>
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           {insights.map(i => (
             <div key={i.label} data-testid={`insight-${i.label.toLowerCase().replace(/\s/g, "-")}`}>

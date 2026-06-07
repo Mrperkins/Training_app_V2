@@ -221,11 +221,11 @@ async function sendCoachWelcomeEmail(opts: {
     `3. Check tomorrow morning's AI Daily Briefing at ${opts.origin}/coach`,
   ].join("\n");
 
-  const subject = "[VOLT] Welcome to VOLT Coach — your page is live";
+  const subject = "[Aithos.Fit] Welcome to Aithos.Fit Coach — your page is live";
   const text = [
     `Hi ${greetingName},`,
     ``,
-    `Welcome to VOLT Coach. Your account is fully set up.`,
+    `Welcome to Aithos.Fit Coach. Your account is fully set up.`,
     publicUrl ? `` : null,
     publicUrl ? `Your public coaching page:` : null,
     publicUrl ? publicUrl : null,
@@ -235,7 +235,7 @@ async function sendCoachWelcomeEmail(opts: {
     ``,
     `Need a hand? Just reply to this email.`,
     ``,
-    `— Team VOLT`,
+    `— Team Aithos.Fit`,
   ].filter((l) => l !== null).join("\n");
 
   if (!email) {
@@ -252,7 +252,7 @@ async function sendCoachWelcomeEmail(opts: {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        from: process.env.RESEND_FROM || "VOLT <coaches@volt.app>",
+        from: process.env.RESEND_FROM || "Aithos.Fit <coaches@aithos.fit>",
         to: email,
         subject,
         text,
@@ -1676,7 +1676,7 @@ export async function registerRoutes(
     }
     const existingCoach = await storage.getCoachProfile(DEV_USER_ID);
     if (!existingCoach) {
-      await storage.upsertCoachProfile({ coachUserId: DEV_USER_ID, businessName: "VOLT Demo Coaching", bio: "Dev test coach account", onboardingComplete: true });
+      await storage.upsertCoachProfile({ coachUserId: DEV_USER_ID, businessName: "Aithos.Fit Demo Coaching", bio: "Dev test coach account", onboardingComplete: true });
     } else if (!existingCoach.onboardingComplete) {
       await storage.upsertCoachProfile({ coachUserId: DEV_USER_ID, onboardingComplete: true });
     }
@@ -2367,7 +2367,7 @@ export async function registerRoutes(
     const exercises = await storage.getExercises();
     const programs = await storage.getPrograms();
     res.json({
-      name: "VOLT",
+      name: "Aithos.Fit",
       tagline: "Smart Fitness Tracking & AI Coaching",
       description: "A comprehensive fitness tracking app with evidence-based Powerbuilding and Fundamentals programs. Features AI-powered video coaching with real-time form analysis, smart progressive overload, recovery guidance, volume tracking, body composition analysis, nutrition logging, and gamified challenges.",
       version: "1.0.0",
@@ -3447,7 +3447,7 @@ export async function registerRoutes(
     }
   });
 
-  // ── VOLT AI: Live workout chat — Server-Sent Events streaming with
+  // ── Aithos AI: Live workout chat — Server-Sent Events streaming with
   // optional structured equipment-swap suggestion at end of stream.
   // (OpenAI gpt-5.1 used in lieu of Anthropic per environment availability.)
   app.post("/api/workout/chat", isAuthenticated, async (req, res) => {
@@ -3607,7 +3607,7 @@ export async function registerRoutes(
           scoredAltList = availableExercises.map(e => `• ${e.name}${e.equipment ? ` (${e.equipment})` : ""}`).join("\n");
         }
       }
-      const system = `You are VOLT AI, an elite personal trainer assistant embedded in a live workout session. You are direct, precise, and energizing — like a knowledgeable coach standing next to the athlete. Keep responses under 3 sentences.\n\nIf the athlete asks to swap, says equipment is unavailable, or you recommend a substitute, suggest ONE specific replacement from the candidate alternatives below and append exactly the marker [[SWAP:<Exact Exercise Name>]] at the very end of your reply (must match an alternative verbatim). The marker is stripped from the displayed text and surfaced as a tap-to-apply chip.\n\nCandidate alternatives ranked by stimulus match score:\n${scoredAltList}${toneModifier ? `\n\n${toneModifier}` : ""}`;
+      const system = `You are Aithos AI, an elite personal trainer assistant embedded in a live workout session. You are direct, precise, and energizing — like a knowledgeable coach standing next to the athlete. Keep responses under 3 sentences.\n\nIf the athlete asks to swap, says equipment is unavailable, or you recommend a substitute, suggest ONE specific replacement from the candidate alternatives below and append exactly the marker [[SWAP:<Exact Exercise Name>]] at the very end of your reply (must match an alternative verbatim). The marker is stripped from the displayed text and surfaced as a tap-to-apply chip.\n\nCandidate alternatives ranked by stimulus match score:\n${scoredAltList}${toneModifier ? `\n\n${toneModifier}` : ""}\`;
       const sessionPreamble = `Session: ${sessionContext.sessionLabel ?? "Today's workout"} · Pathway: ${sessionContext.pathway ?? "general"}.\nExercise ${sessionContext.exerciseIndex + 1}/${sessionContext.totalExercises}: ${exercise.name}${exercise.muscle ? ` (${exercise.muscle})` : ""}.\nTarget: ${exercise.target ?? "n/a"}. Prior performance (recent sets): ${lastPerformance ?? "no prior data"}.\nSets completed this session: ${sessionContext.setsCompleted}. Elapsed: ${sessionContext.elapsed}.${athleteContext ? `\nAthlete profile: ${athleteContext}` : ""}`;
 
       const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
@@ -3656,7 +3656,7 @@ export async function registerRoutes(
             replacementExerciseId: match.id,
             replacementName: match.name,
             programExerciseId: exercise.currentProgramExerciseId,
-            reason: `Suggested by VOLT AI in response to: ${question.slice(0, 80)}`,
+            reason: `Suggested by Aithos AI in response to: ${question.slice(0, 80)}`,
           });
           markerEmitted = true;
         }
@@ -3672,7 +3672,7 @@ export async function registerRoutes(
     }
   });
 
-  // ── VOLT AI: Post-workout rating + AI insight + coach alert emission ─────
+  // ── Aithos AI: Post-workout rating + AI insight + coach alert emission ─────
   app.post("/api/workout-logs/:id/rating", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
@@ -3728,7 +3728,7 @@ export async function registerRoutes(
         const memCtx = await buildMemCtx(userId);
         const pwProfile = await storage.getUserProfile(userId);
         const pwTone = buildToneModifier(pwProfile?.motivationStyle, pwProfile?.coachStyle);
-        const sys = `${memCtx ? memCtx + "\n\n" : ""}You are VOLT AI post-workout analysis. Given a workout rating and details, generate 2–3 specific, actionable insights. Address: what this data means for next session, any recovery adjustments, and one encouraging observation. Be direct and precise — no generic motivational filler. Format as short labeled paragraphs.${pwTone ? `\n\n${pwTone}` : ""}`;
+        const sys = `${memCtx ? memCtx + "\n\n" : ""}You are Aithos AI post-workout analysis. Given a workout rating and details, generate 2–3 specific, actionable insights. Address: what this data means for next session, any recovery adjustments, and one encouraging observation. Be direct and precise — no generic motivational filler. Format as short labeled paragraphs.${pwTone ? `\n\n${pwTone}` : ""}`;
         const feedbackText = ratingFeedbackText || ratingNote || "none";
         const scoreLabel = ratingScore !== undefined ? ` (score: ${ratingScore}/10)` : "";
         const usr = `Workout: ${sessionStats.sessionLabel ?? "Session"}. Rating: "${rating}"${scoreLabel}. Tags: ${ratingTags.join(", ") || "none"}. Feedback: "${feedbackText}". Stats: ${sessionStats.setsCompleted} sets completed, ${sessionStats.elapsed} elapsed, ${Math.round(sessionStats.volumeTotal)} lbs total volume, ${sessionStats.prs} PRs. Pathway: ${sessionStats.pathway ?? "general"}.`;
@@ -4119,7 +4119,7 @@ export async function registerRoutes(
     }
   });
 
-  // ── VOLT AI Morning Briefing (Task #10) ──────────────────────────────────
+  // ── Aithos AI Morning Briefing (Task #10) ──────────────────────────────────
   app.get("/api/coach/briefing", isAuthenticated, async (req, res) => {
     try {
       const coachId = getUserId(req);
@@ -5972,7 +5972,7 @@ export async function registerRoutes(
     return res.json(isToday ? latest : null);
   });
 
-  // VOLT Life-Happens adaptive engine: takes pathway-aware morning inputs,
+  // Aithos Life-Happens adaptive engine: takes pathway-aware morning inputs,
   // returns the recommended session adaptation, and persists the check-in row.
   app.post("/api/check-in/adapt", isAuthenticated, async (req, res) => {
     const userId = getUserId(req);
@@ -9890,7 +9890,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
     const profile = await storage.getUserProfile(userId);
     const pathway = profile?.pathway || "general";
     try {
-      const sys = `You are VOLT AI nutrition vision. Analyze the meal photo and estimate macros. The user's pathway is "${pathway}". Respond ONLY with strict JSON matching this shape, no prose, no fence:
+      const sys = `You are Aithos AI nutrition vision. Analyze the meal photo and estimate macros. The user's pathway is "${pathway}". Respond ONLY with strict JSON matching this shape, no prose, no fence:
 {"foodName":"<short descriptive name 2-5 words>","calories":<int>,"proteinG":<int>,"carbsG":<int>,"fatG":<int>,"context":"<one sentence why this fits/doesn't fit the pathway>"}`;
       const completion = await anthropic.messages.create({
         model: "claude-sonnet-4-6",
@@ -10107,7 +10107,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
 
       const { buildMemoryContext: buildMemCtxDiet } = await import("./coaching-memory-service");
       const memCtxDiet = await buildMemCtxDiet(userId);
-      const systemPrompt = `${memCtxDiet ? memCtxDiet + "\n\n" : ""}You are VOLT's AI Dietitian — a world-class sports nutritionist and registered dietitian. Your name is "VOLT Dietitian." You specialize in performance nutrition for strength athletes and bodybuilders.
+      const systemPrompt = `${memCtxDiet ? memCtxDiet + "\n\n" : ""}You are Aithos AI Dietitian — a world-class sports nutritionist and registered dietitian. Your name is "Aithos Dietitian." You specialize in performance nutrition for strength athletes and bodybuilders.
 
 USER PROFILE:
 - Goal: ${goalLine}
@@ -14214,7 +14214,7 @@ Return ONLY valid JSON, no markdown.`;
     const anthroBlock = anthropometryNote
       ? `\n\nAnthropometric context (use this — do NOT issue a generic "knees over toes" warning):\n${anthropometryNote}`
       : "";
-    return `You are VOLT AI, an elite strength-coaching form analysis engine reviewing a video of a ${exercise} set${reps ? ` (${reps} reps)` : ""}${weight ? ` at ${weight} lb` : ""}.
+    return `You are Aithos AI, an elite strength-coaching form analysis engine reviewing a video of a ${exercise} set${reps ? ` (${reps} reps)` : ""}${weight ? ` at ${weight} lb` : ""}.
 
 Joint angle data extracted via MediaPipe Pose:
 - Duration: ${dur ?? "?"}s
@@ -15843,7 +15843,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
 
       const ics = buildSessionsFeedIcs(
         events,
-        role === "coach" ? "VOLT Coaching Schedule" : "VOLT Coaching Sessions",
+        role === "coach" ? "Aithos.Fit Coaching Schedule" : "Aithos.Fit Coaching Sessions",
       );
       res.setHeader("Content-Type", "text/calendar; charset=utf-8");
       res.setHeader("Content-Disposition", `inline; filename="volt-sessions.ics"`);
@@ -17042,7 +17042,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
 
       const { buildMemoryContext: buildMemCtxBriefing } = await import("./coaching-memory-service");
       const memCtxBriefing = await buildMemCtxBriefing(userId);
-      const sys = `${memCtxBriefing ? memCtxBriefing + "\n\n" : ""}You are VOLT AI — the intelligence layer of a $100/month elite fitness platform. You write the first thing a serious athlete reads when they open the app. Rules: 2 sentences only. Reference exactly one specific data point. No greetings. No emojis. No filler phrases ("Great job", "Keep it up"). Write like a world-class coach who has studied their data and is giving a direct, insightful observation. Start with the user's first name.`;
+      const sys = `${memCtxBriefing ? memCtxBriefing + "\n\n" : ""}You are Aithos AI — the intelligence layer of a $100/month elite fitness platform. You write the first thing a serious athlete reads when they open the app. Rules: 2 sentences only. Reference exactly one specific data point. No greetings. No emojis. No filler phrases ("Great job", "Keep it up"). Write like a world-class coach who has studied their data and is giving a direct, insightful observation. Start with the user's first name.`;
       const userMsg = [
         `Athlete: ${firstName}. Pathway: ${pathway}.`,
         `Streak: ${streak} days.`,
@@ -17874,7 +17874,7 @@ Return ONLY valid JSON with this exact structure:
       const cls = parsed.classification === "auto_handled" ? "auto_handled" : "escalated";
       return {
         classification: cls,
-        reasoning: parsed.reasoning?.slice(0, 240) || "Classified by VOLT AI.",
+        reasoning: parsed.reasoning?.slice(0, 240) || "Classified by Aithos AI.",
         autoReply: cls === "auto_handled" ? (parsed.autoReply?.slice(0, 800) || null) : null,
       };
     } catch {
@@ -17998,7 +17998,7 @@ Return ONLY valid JSON with this exact structure:
         await storage.createClientNotification({
           userId,
           type: "message",
-          message: "VOLT (on behalf of your coach) replied to your message.",
+          message: "Aithos.Fit (on behalf of your coach) replied to your message.",
           link: `/messages/${threadId}`,
           payload: { threadId },
         });
@@ -18339,7 +18339,7 @@ Return ONLY valid JSON with this exact structure:
 
       const { buildMemoryContext: buildMemCtxMicro } = await import("./coaching-memory-service");
       const memCtxMicro = await buildMemCtxMicro(userId);
-      const sys = `${memCtxMicro ? memCtxMicro + "\n\n" : ""}You are VOLT AI building a focused micro-workout. Output STRICT JSON only matching this shape:\n{ "name": string, "summary": string, "exercises": [{ "name": string, "sets": int, "reps": string, "restSeconds": int, "notes": string }] }\nNo prose, no markdown, no code fences. 2-6 exercises that fit the time budget (each set ~45s + rest). Use only the provided equipment. Reps may be a range like "8-12" or duration like "30s". Match the requested intent: mobility = flow/stretch/control, strength = compound resistance, cardio = HR-elevating intervals.`;
+      const sys = `${memCtxMicro ? memCtxMicro + "\n\n" : ""}You are Aithos AI building a focused micro-workout. Output STRICT JSON only matching this shape:\n{ "name": string, "summary": string, "exercises": [{ "name": string, "sets": int, "reps": string, "restSeconds": int, "notes": string }] }\nNo prose, no markdown, no code fences. 2-6 exercises that fit the time budget (each set ~45s + rest). Use only the provided equipment. Reps may be a range like "8-12" or duration like "30s". Match the requested intent: mobility = flow/stretch/control, strength = compound resistance, cardio = HR-elevating intervals.`;
       const usr = `Build a ${input.durationMinutes}-minute ${input.intent} micro-session.\nEquipment available: ${input.equipment.join(", ")}.\nUser pathway: ${pathway}.\n${fatigueLine}${cycleLine ? "\n" + cycleLine : ""}`;
 
       let parsedPlan: z.infer<typeof microPlanSchema>;

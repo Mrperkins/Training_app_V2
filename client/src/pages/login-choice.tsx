@@ -36,7 +36,7 @@ function VoltLogo() {
       <span style={{
         fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
         fontSize: 20, letterSpacing: "0.12em", color: C.t1,
-      }}>VOLT</span>
+      }}>Aithos.Fit</span>
     </a>
   );
 }
@@ -367,7 +367,7 @@ export default function LoginChoice() {
                 fontSize: 32, letterSpacing: "-0.01em", color: C.t1, marginBottom: 8,
                 textTransform: "uppercase",
               }}>
-                How will you use VOLT?
+                How will you use Aithos.Fit?
               </h1>
               <p style={{ color: C.t3, fontSize: 14 }}>
                 Choose your role to get the right experience.
@@ -428,7 +428,7 @@ export default function LoginChoice() {
 
         <footer style={{ borderTop: `1px solid ${C.seam}`, padding: "20px 16px", textAlign: "center" }}>
           <p style={{ fontSize: 12, color: C.t5 }}>
-            &copy; {new Date().getFullYear()} VOLT. All rights reserved.{" "}
+            &copy; {new Date().getFullYear()} Aithos.Fit. All rights reserved.{" "}
             <a href="/privacy" style={{ color: C.t4 }}>Privacy</a>
             {" · "}
             <a href="/terms" style={{ color: C.t4 }}>Terms</a>
@@ -468,7 +468,7 @@ export default function LoginChoice() {
               </h1>
               <p style={{ color: C.t3, fontSize: 14 }}>
                 {mode === "login"
-                  ? "Sign in to continue to VOLT."
+                  ? "Sign in to continue to Aithos.Fit."
                   : "Start your training journey today."}
               </p>
             </div>
@@ -478,7 +478,7 @@ export default function LoginChoice() {
 
         <footer style={{ borderTop: `1px solid ${C.seam}`, padding: "20px 16px", textAlign: "center" }}>
           <p style={{ fontSize: 12, color: C.t5 }}>
-            &copy; {new Date().getFullYear()} VOLT. All rights reserved.{" "}
+            &copy; {new Date().getFullYear()} Aithos.Fit. All rights reserved.{" "}
             <a href="/privacy" style={{ color: C.t4 }}>Privacy</a>
             {" · "}
             <a href="/terms" style={{ color: C.t4 }}>Terms</a>
@@ -505,7 +505,7 @@ export default function LoginChoice() {
               fontSize: 32, letterSpacing: "-0.01em", color: C.t1, marginBottom: 8,
               textTransform: "uppercase",
             }}>
-              Get started with VOLT
+              Get started with Aithos.Fit
             </h1>
             <p style={{ color: C.t3, fontSize: 14 }}>
               Train smarter with AI-powered coaching.
@@ -617,7 +617,7 @@ export default function LoginChoice() {
 
       <footer style={{ borderTop: `1px solid ${C.seam}`, padding: "20px 16px", textAlign: "center" }}>
         <p style={{ fontSize: 12, color: C.t5 }}>
-          &copy; {new Date().getFullYear()} VOLT. All rights reserved.{" "}
+          &copy; {new Date().getFullYear()} Aithos.Fit. All rights reserved.{" "}
           <a href="/privacy" style={{ color: C.t4 }}>Privacy</a>
           {" · "}
           <a href="/terms" style={{ color: C.t4 }}>Terms</a>

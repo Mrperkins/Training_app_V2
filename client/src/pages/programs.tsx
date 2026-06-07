@@ -38,7 +38,7 @@ import programFullbody from "../assets/images/program-fullbody.webp";
 import programUpperlower from "../assets/images/program-upperlower.webp";
 import programBodypart from "../assets/images/program-bodypart.webp";
 
-// ─── Local design tokens — mirror Progress page palette over VOLT ──────
+// ─── Local design tokens — mirror Progress page palette over Aithos.Fit ──────
 const D = {
   bg: C.ink,
   card: C.ink2,
@@ -1311,7 +1311,7 @@ function ProgramsTabContent() {
               <SideTile
                 accent={D.volt}
                 icon="cpu"
-                label="VOLT AI · CUSTOM"
+                label="Aithos AI · CUSTOM"
                 title="Program Builder"
                 subtitle="A few questions → personalized plan"
                 onClick={() => setLocation("/ai-program")}

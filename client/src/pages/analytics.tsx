@@ -21,7 +21,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useUnits } from "@/hooks/use-units";
 import { lbToKg } from "@/lib/units";
 
-// ─── Local design tokens — map mockup palette onto VOLT system ────────
+// ─── Local design tokens — map mockup palette onto Aithos.Fit system ────────
 const D = {
   bg: C.ink,
   card: C.ink2,

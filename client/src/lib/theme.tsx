@@ -3,7 +3,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { SKIN_MAP, type SkinId } from "@/lib/skins";
 
-// VOLT is a dark-only experience. The provider exists for backward compatibility
+// Aithos.Fit is a dark-only experience. The provider exists for backward compatibility
 // with code that still calls useTheme()/toggleTheme() — both are now no-ops.
 type Theme = "dark";
 

@@ -1,7 +1,7 @@
-// Task #382 — VOLT-styled athlete onboarding flow.
+// Task #382 — Aithos.Fit-styled athlete onboarding flow.
 // Three phases: Core (9 steps) → Bridge → Deep (12 optional steps) → Generating.
 // Replaces the legacy 6-step OnboardingFlow inside profile.tsx. Built on top
-// of the VOLT design tokens (see ../../lib/volt.tsx); inline styles are used
+// of the Aithos.Fit design tokens (see ../../lib/volt.tsx); inline styles are used
 // for the more bespoke pieces (display headers, neon buttons, generating arc).
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
@@ -1049,7 +1049,7 @@ export default function VoltOnboarding({ existingProfile }: Props) {
       try { localStorage.removeItem("volt-onboarding-draft"); } catch { /* ignore */ }
       queryClient.invalidateQueries({ queryKey: ["/api/profile"] });
       queryClient.invalidateQueries({ queryKey: ["/api/me/preferences"] });
-      const skinLabel = SKINS.find(s => s.id === form.skinPreference)?.label ?? "VOLT";
+      const skinLabel = SKINS.find(s => s.id === form.skinPreference)?.label ?? "Aithos.Fit";
       toast({ title: "Profile ready", description: `Welcome. Your look: ${skinLabel}.` });
       // Defer navigation slightly so the user sees the final checklist tick
       // turn green before the dashboard mounts.

@@ -1,4 +1,4 @@
-// VOLT design system primitives shared across athlete & coach screens.
+// Aithos.Fit design system primitives shared across athlete & coach screens.
 import { type CSSProperties, type ReactNode } from "react";
 
 export const C = {
@@ -169,7 +169,7 @@ export const ThinBar = ({
   </div>
 );
 
-/** Three-dot loading indicator. Replaces spinners per VOLT system rules. */
+/** Three-dot loading indicator. Replaces spinners per Aithos.Fit system rules. */
 export const Dots = ({ color = C.volt, size = 6 }: { color?: string; size?: number }) => (
   <div style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
     {[0, 1, 2].map(i => (

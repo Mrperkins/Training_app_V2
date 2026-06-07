@@ -39,7 +39,7 @@ export default function TermsPage() {
             <div className="space-y-3">
               <h2 className="text-xl font-bold" data-testid="heading-acceptance">Acceptance of Terms</h2>
               <p className="text-sm text-foreground leading-relaxed">
-                By accessing and using the VOLT fitness tracking application ("App"), you agree to be bound by these Terms of Service ("Terms"). If you do not agree to abide by the foregoing, please do not use this App. We reserve the right to update or change these Terms at any time by posting the updated Terms on this page. Your continued use of the App following the posting of revised Terms means you accept and agree to the changes.
+                By accessing and using the Aithos.Fit fitness tracking application ("App"), you agree to be bound by these Terms of Service ("Terms"). If you do not agree to abide by the foregoing, please do not use this App. We reserve the right to update or change these Terms at any time by posting the updated Terms on this page. Your continued use of the App following the posting of revised Terms means you accept and agree to the changes.
               </p>
             </div>
 
@@ -47,7 +47,7 @@ export default function TermsPage() {
             <div className="space-y-3">
               <h2 className="text-xl font-bold" data-testid="heading-description">Description of Service</h2>
               <p className="text-sm text-muted-foreground leading-relaxed">
-                VOLT is a comprehensive fitness tracking application that provides users with tools to log workouts, track progress, receive personalized training recommendations, analyze form through AI-powered video coaching, monitor body composition, and access various fitness analytics and features. The App uses artificial intelligence and data analysis to provide recommendations and insights based on your personal fitness data.
+                Aithos.Fit is a comprehensive fitness tracking application that provides users with tools to log workouts, track progress, receive personalized training recommendations, analyze form through AI-powered video coaching, monitor body composition, and access various fitness analytics and features. The App uses artificial intelligence and data analysis to provide recommendations and insights based on your personal fitness data.
               </p>
             </div>
 
@@ -56,7 +56,7 @@ export default function TermsPage() {
               <h2 className="text-xl font-bold" data-testid="heading-user-accounts">User Accounts</h2>
               <div className="space-y-3 text-sm text-muted-foreground">
                 <p>
-                  To use VOLT, you must create an account. You are responsible for maintaining the confidentiality of your account credentials and for all activities that occur under your account. You agree to provide accurate, current, and complete information during registration and to update it as necessary.
+                  To use Aithos.Fit, you must create an account. You are responsible for maintaining the confidentiality of your account credentials and for all activities that occur under your account. You agree to provide accurate, current, and complete information during registration and to update it as necessary.
                 </p>
                 <p>
                   You are solely responsible for any activity that occurs under your account. You agree not to share your account with others or allow others to use your account. If you suspect unauthorized access to your account, you must notify us immediately.
@@ -69,7 +69,7 @@ export default function TermsPage() {
               <h2 className="text-xl font-bold text-amber-600 dark:text-amber-400" data-testid="heading-fitness-disclaimer">Important Fitness & Health Disclaimer</h2>
               <div className="space-y-3 text-sm text-muted-foreground">
                 <p className="font-semibold text-foreground">
-                  VOLT is NOT a substitute for professional medical advice, diagnosis, or treatment.
+                  Aithos.Fit is NOT a substitute for professional medical advice, diagnosis, or treatment.
                 </p>
                 <p>
                   The App provides fitness tracking tools and recommendations based on data you provide and general fitness science. However:
@@ -104,7 +104,7 @@ export default function TermsPage() {
               <h2 className="text-xl font-bold" data-testid="heading-intellectual-property">Intellectual Property Rights</h2>
               <div className="space-y-3 text-sm text-muted-foreground">
                 <p>
-                  VOLT and all its content, features, and functionality (including but not limited to all information, software, text, displays, images, video, and audio) are owned by VOLT, our licensors, or other providers of such material and are protected by United States and international copyright, trademark, and other intellectual property laws.
+                  Aithos.Fit and all its content, features, and functionality (including but not limited to all information, software, text, displays, images, video, and audio) are owned by Aithos.Fit, our licensors, or other providers of such material and are protected by United States and international copyright, trademark, and other intellectual property laws.
                 </p>
                 <p>
                   You are granted a limited, non-exclusive, non-transferable, revocable license to use the App for your personal, non-commercial fitness tracking purposes. You may not reproduce, distribute, transmit, display, perform, or publish any content from the App without our prior written permission.
@@ -120,7 +120,7 @@ export default function TermsPage() {
               <h2 className="text-xl font-bold" data-testid="heading-limitation">Limitation of Liability</h2>
               <div className="space-y-3 text-sm text-muted-foreground">
                 <p>
-                  TO THE MAXIMUM EXTENT PERMITTED BY LAW, IN NO EVENT SHALL VOLT BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, PUNITIVE, OR OTHER DAMAGES, INCLUDING LOSS OF PROFITS, DATA, OR BUSINESS OPPORTUNITIES, RESULTING FROM THE USE OF OR INABILITY TO USE THE APP, EVEN IF WE HAVE BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.
+                  TO THE MAXIMUM EXTENT PERMITTED BY LAW, IN NO EVENT SHALL Aithos.Fit BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, PUNITIVE, OR OTHER DAMAGES, INCLUDING LOSS OF PROFITS, DATA, OR BUSINESS OPPORTUNITIES, RESULTING FROM THE USE OF OR INABILITY TO USE THE APP, EVEN IF WE HAVE BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.
                 </p>
                 <p>
                   Some jurisdictions do not allow the exclusion of implied warranties or limitation of liability for incidental or consequential damages, so the above limitations may not apply to you.
@@ -179,7 +179,7 @@ export default function TermsPage() {
                 If you have questions about these Terms of Service, please contact us at:
               </p>
               <div className="bg-muted/50 p-4 rounded-md text-sm">
-                <p className="font-medium">VOLT Support</p>
+                <p className="font-medium">Aithos.Fit Support</p>
                 <p className="text-muted-foreground">support@volt.com</p>
               </div>
             </div>

@@ -154,7 +154,7 @@ export default function ProfilePage() {
   }
 
   if (showOnboarding) {
-    // Task #382 — VOLT-styled onboarding flow (3 phases: Core → Bridge →
+    // Task #382 — Aithos.Fit-styled onboarding flow (3 phases: Core → Bridge →
     // optional Deep Profile → Generating). The legacy 6-step OnboardingFlow
     // function is retained below as dead code for the moment so its imports
     // (programs, MacroResult, etc.) keep type-checking — it will be removed
@@ -893,7 +893,7 @@ function ShiftScheduleCard() {
         )}
       </div>
       <div style={{ color: C.t4, fontSize: 11, marginTop: 8, lineHeight: 1.5 }}>
-        Saved rotations let VOLT pre-empt heavy axial work and retime fueling without you flipping a switch each cycle.
+        Saved rotations let Aithos.Fit pre-empt heavy axial work and retime fueling without you flipping a switch each cycle.
       </div>
     </div>
   );
@@ -1123,7 +1123,7 @@ function SubscriptionCard() {
       ? "Nutrition, analytics, AI programs, and body recomp. Upgrade to Elite for AI video coaching."
       : tier === "elite"
       ? "Full access including AI Video Coach (150 checks/day) and AI Spotter Mode."
-      : "Lifetime Pro access. Thanks for backing VOLT.";
+      : "Lifetime Pro access. Thanks for backing Aithos.Fit.";
 
   const isPaid = tier !== "free";
   const isStripeBacked = subscription.hasActiveSubscription; // true only for sub tiers, not lifetime/trial

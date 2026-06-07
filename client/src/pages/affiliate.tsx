@@ -612,7 +612,7 @@ function Header({ a, tm, isPaid }: { a: Affiliate; tm: ReturnType<typeof tierMet
     <div style={{ marginBottom: 14 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, color: C.t4, fontSize: 11, letterSpacing: "0.18em", fontFamily: "'DM Sans',sans-serif", textTransform: "uppercase" }}>
         <Ic n="trophy" sz={14} col={C.volt} />
-        <span>VOLT Partner Network</span>
+        <span>Aithos.Fit Partner Network</span>
       </div>
       <h1
         data-testid="text-affiliate-title"
@@ -921,7 +921,7 @@ function PaidUpgradeNudge() {
         <Label color={C.volt}>UNLOCK PLATINUM 50%</Label>
       </div>
       <div style={{ color: C.t2, fontSize: 13, lineHeight: 1.5 }}>
-        Subscribe to any paid VOLT plan and your tier instantly jumps to <strong style={{ color: C.volt }}>Platinum (50% recurring)</strong> — no application, no minimum referrals. Free members earn 30% recurring at Bronze.
+        Subscribe to any paid Aithos.Fit plan and your tier instantly jumps to <strong style={{ color: C.volt }}>Platinum (50% recurring)</strong> — no application, no minimum referrals. Free members earn 30% recurring at Bronze.
       </div>
       <div style={{ marginTop: 10, display: "flex", gap: 8 }}>
         <a href="/pricing" data-testid="link-pricing" style={{ ...voltCta, textDecoration: "none", display: "inline-block" }}>See pricing</a>
@@ -1062,7 +1062,7 @@ function TierLadder({ a, nextTier }: { a: Affiliate; nextTier: { id: string; min
                 </div>
                 <div style={{ color: C.t4, fontSize: 11, marginTop: 2 }}>
                   {t.min === 0 ? "Auto-enrolled (free tier)" : `Unlocks at ${t.min} active referrals`}
-                  {t.id === "platinum" && " · or any paid VOLT subscription"}
+                  {t.id === "platinum" && " · or any paid Aithos.Fit subscription"}
                 </div>
               </div>
               {current && (
@@ -2131,7 +2131,7 @@ function ResourcesTab() {
     { q: "How does attribution work?", a: "When someone clicks your link, a 60-day first-party cookie is set. Any signup or paid conversion within that window is attributed to you — even if they bounce and come back later." },
     { q: "When do I get paid?", a: "Payouts run automatically on the 1st of each month for balances ≥ $25. You'll need a connected Stripe account and a tax form on file (W-9 or W-8BEN)." },
     { q: "What's a sub-ID?", a: "An optional campaign tag appended to your link (e.g. ?sid=spring2026). It lets you measure which campaigns convert best — see the Campaigns table on the Links tab." },
-    { q: "How do I get to Platinum?", a: `Either subscribe to any paid VOLT plan (instant Platinum floor — no minimum referrals) or refer ${platinumMin} active paying users, whichever happens first.` },
+    { q: "How do I get to Platinum?", a: `Either subscribe to any paid Aithos.Fit plan (instant Platinum floor — no minimum referrals) or refer ${platinumMin} active paying users, whichever happens first.` },
     { q: "What if a referral cancels?", a: "Recurring commissions stop on the next billing cycle. Refunded invoices generate a clawback line on your ledger that nets against your pending balance." },
     { q: "Are sub-affiliate overrides limited?", a: "No cap on how many sub-affiliates you can have, but the override is one level deep — you only earn 5% on your direct referrals' direct commissions, not on their sub-affiliates." },
     { q: "How long is the cookie window?", a: "60 days, first-party. We use first-touch attribution — the first affiliate link a user clicks gets credit for any signup or paid conversion within that window, even if they click someone else's link later." },

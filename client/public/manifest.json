@@ -1,6 +1,6 @@
 {
-  "name": "VOLT — Train Smarter. Coach Sharper.",
-  "short_name": "VOLT",
+  "name": "Aithos.Fit — Train Smarter. Coach Sharper.",
+  "short_name": "Aithos.Fit",
   "description": "AI-powered training for athletes and trainers. Adaptive workouts, form analysis, progressive overload, and a Coach Command Center.",
   "start_url": "/",
   "display": "standalone",

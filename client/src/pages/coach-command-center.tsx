@@ -1007,7 +1007,7 @@ export default function CoachCommandCenter() {
                 }}
               >
                 <Ic n="bolt" sz={14} col={C.volt} />
-                <Label color={C.volt}>VOLT AI Morning Briefing</Label>
+                <Label color={C.volt}>Aithos AI Morning Briefing</Label>
                 <Ic
                   n="chevD"
                   sz={12}
@@ -1907,7 +1907,7 @@ function CoachKpiStrip({ kpis, loading }: { kpis: CoachKpis | undefined; loading
 // the displayed number is auditable.
 function ChurnSparkline({ values, accent }: { values: number[]; accent: string }) {
   // Inline SVG sparkline — no chart lib, keeps the panel light and matches
-  // the rest of the VOLT primitives. We render a polyline + faint baseline
+  // the rest of the Aithos.Fit primitives. We render a polyline + faint baseline
   // and a dot on the latest sample so the trend reads cleanly even when
   // every sample is zero.
   const W = 100;

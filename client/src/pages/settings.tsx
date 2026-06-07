@@ -2,7 +2,7 @@
 // /api/me/account, /api/me/change-password, /api/me/export, /api/me, and the
 // existing Stripe portal endpoint. The UI deliberately uses the standard
 // shadcn primitives (Card / Button / Input / Switch) so it inherits the
-// VOLT dark-only theme tokens without any per-page color work.
+// Aithos.Fit dark-only theme tokens without any per-page color work.
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -134,7 +134,7 @@ function UnitsAndDisplay({ prefs }: { prefs: UserPreferences }) {
             </SelectContent>
           </Select>
           <p className="text-xs text-muted-foreground mt-2" data-testid="text-theme-note">
-            VOLT is dark-only today — your selection is saved and will apply when light mode ships.
+            Aithos.Fit is dark-only today — your selection is saved and will apply when light mode ships.
           </p>
         </div>
       </div>

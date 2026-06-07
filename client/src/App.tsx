@@ -417,7 +417,7 @@ function CoachHeader({
     staleTime: 5 * 60 * 1000,
   });
 
-  const appName = coachProfile?.businessName || "VOLT";
+  const appName = coachProfile?.businessName || "Aithos.Fit";
 
   return (
     <div
@@ -628,12 +628,12 @@ function ClientAppShell({
   useEffect(() => {
     if (affiliateOnly && location === "/") navigate("/affiliate");
   }, [affiliateOnly, location, navigate]);
-  // VOLT home (/) and the workout screen own their own topbars. Skip the
+  // Aithos.Fit home (/) and the workout screen own their own topbars. Skip the
   // default header on those routes so we don't double-stack. Affiliate-only
   // users never see the workout screen, so the only special-case is `/`,
   // which we redirect away from anyway.
   const hideHeader = !affiliateOnly && (location === "/" || location === "/workout");
-  // Workout owns the full viewport — no nav bar so VOLT's chat panel is unobstructed.
+  // Workout owns the full viewport — no nav bar so Aithos.Fit's chat panel is unobstructed.
   const hideNav = !affiliateOnly && location === "/workout";
 
   return (

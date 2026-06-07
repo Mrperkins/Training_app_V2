@@ -176,7 +176,7 @@
   background: hsl(var(--card) / 0.8);
 }
 
-/* VOLT rebrand: legacy gradient/glow utilities resolve to flat VOLT surfaces.
+/* Aithos.Fit rebrand: legacy gradient/glow utilities resolve to flat Aithos.Fit surfaces.
    No gradients, no shadows, no glows — just flat volt fills and 1px seams. */
 .gradient-primary {
   background: var(--volt);
@@ -224,19 +224,19 @@
 }
 
 .glow-primary {
-  /* VOLT idiom: no glows. */
+  /* Aithos.Fit idiom: no glows. */
   box-shadow: none;
   animation: none;
 }
 
 /* Global Rajdhani for headings & display numbers — pulls every page into the
-   VOLT typographic idiom without per-page edits. */
+   Aithos.Fit typographic idiom without per-page edits. */
 h1, h2, h3 {
   font-family: var(--font-display);
   letter-spacing: 0.01em;
 }
 
-/* VOLT defensive net: any residual template-literal gradient that uses an
+/* Aithos.Fit defensive net: any residual template-literal gradient that uses an
    off-brand hue (purple/cyan/indigo/violet) gets neutralized to flat ink-2.
    Per-page sweeps cover the static cases; this catches dynamic ones such
    as `bg-gradient-to-br ${tier.gradient}` where the tier object still
@@ -255,7 +255,7 @@ h1, h2, h3 {
   transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* VOLT THEME — dark-only.
+/* Aithos.Fit THEME — dark-only.
    Token map (mockups → CSS):
      bg       #06060A  → 240 25% 3%
      surface  #0C0C12  → 240 16% 6%
@@ -327,7 +327,7 @@ h1, h2, h3 {
   --font-serif: 'DM Sans', serif;
   --font-mono: 'DM Sans', monospace;
 
-  /* ── VOLT global design tokens (snapshot v2). Pure raw values — use as
+  /* ── Aithos.Fit global design tokens (snapshot v2). Pure raw values — use as
      `var(--volt)` etc. in inline styles or via the C object exported from
      `@/lib/volt`. */
   --void: #000000;
@@ -415,7 +415,7 @@ h1, h2, h3 {
   --destructive-border: hsl(from hsl(var(--destructive)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
 }
 
-/* .dark mirrors :root — VOLT is dark-only. Class kept for shadcn compatibility. */
+/* .dark mirrors :root — Aithos.Fit is dark-only. Class kept for shadcn compatibility. */
 .dark {
   --button-outline: rgba(255,255,255, .10);
   --badge-outline: rgba(255,255,255, .05);
@@ -480,12 +480,12 @@ h1, h2, h3 {
 }
 
 /* ── Skin overrides ─────────────────────────────────────────────────────────
-   Each html[data-skin] block overrides the VOLT CSS custom properties so the
+   Each html[data-skin] block overrides the Aithos.Fit CSS custom properties so the
    C object (lib/volt.tsx) and Tailwind HSL vars update app-wide automatically.
-   The VOLT skin (default) requires no override block — it's the :root values. */
+   The Aithos.Fit skin (default) requires no override block — it's the :root values. */
 
 html[data-skin="atlas"] {
-  /* VOLT tokens → Atlas blues */
+  /* Aithos.Fit tokens → Atlas blues */
   --ink: #0A0E15; --ink-2: #101620; --ink-3: #161D29; --ink-4: #1C2535; --ink-5: #242E40;
   --seam: rgba(232,236,243,0.07); --seam-b: rgba(232,236,243,0.12);
   --volt: #82A9D6; --volt-mid: #5C8CC0; --volt-deep: #2A4A70; --volt-fog: rgba(130,169,214,0.07);
@@ -501,7 +501,7 @@ html[data-skin="atlas"] {
 }
 
 html[data-skin="ember"] {
-  /* VOLT tokens → Ember warm */
+  /* Aithos.Fit tokens → Ember warm */
   --ink: #0B0907; --ink-2: #15110C; --ink-3: #1E1813; --ink-4: #26201A; --ink-5: #2F2820;
   --seam: rgba(240,228,206,0.08); --seam-b: rgba(240,228,206,0.14);
   --volt: #E55A2B; --volt-mid: #C24A1F; --volt-deep: #6E2410; --volt-fog: rgba(229,90,43,0.07);
@@ -518,7 +518,7 @@ html[data-skin="ember"] {
 
 html[data-skin="clinic"] {
   color-scheme: light;
-  /* VOLT tokens → Clinic warm paper */
+  /* Aithos.Fit tokens → Clinic warm paper */
   --ink: #FAF6EC; --ink-2: #F2EDE3; --ink-3: #E9E2D2; --ink-4: #DDD6C4; --ink-5: #D0C9B5;
   --seam: rgba(26,22,18,0.10); --seam-b: rgba(26,22,18,0.18);
   --volt: #5E7A4F; --volt-mid: #3D6030; --volt-deep: #243818; --volt-fog: rgba(94,122,79,0.07);
@@ -629,7 +629,7 @@ html[data-skin="clinic"] {
   }
 }
 
-/* VOLT keyframes (spec names + volt-* aliases). */
+/* Aithos.Fit keyframes (spec names + volt-* aliases). */
 @keyframes fadeUp {
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }

@@ -199,7 +199,7 @@ export default function CoachLanding() {
         <Dumbbell style={{ width: 48, height: 48, color: C.t4, strokeWidth: 1.6, marginBottom: 16 }} />
         <h1 style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 24, color: C.t1, marginBottom: 8, textTransform: "uppercase" }}>Coach not found</h1>
         <p style={{ fontSize: 14, color: C.t3, marginBottom: 24 }}>This coaching page doesn't exist or has been removed.</p>
-        <button style={ghostBtn} onClick={() => setLocation("/")}>Go to VOLT</button>
+        <button style={ghostBtn} onClick={() => setLocation("/")}>Go to Aithos.Fit</button>
       </div>
     );
   }
@@ -705,7 +705,7 @@ export default function CoachLanding() {
         <div style={{ textAlign: "center" }}>
           <p style={{ fontSize: 10, color: C.t5, letterSpacing: "0.08em", textTransform: "uppercase" }}>
             Powered by{" "}
-            <span style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, color: C.volt, letterSpacing: "0.12em" }}>VOLT</span>
+            <span style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, color: C.volt, letterSpacing: "0.12em" }}>Aithos.Fit</span>
           </p>
         </div>
       </div>

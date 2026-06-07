@@ -1,4 +1,4 @@
-// VOLT GoalSliders — goal step in onboarding + standalone editor.
+// Aithos.Fit GoalSliders — goal step in onboarding + standalone editor.
 // Panel A: goal type + target amount. Panel B: date + aggressiveness + live projection.
 import { useState, useMemo } from "react";
 import {

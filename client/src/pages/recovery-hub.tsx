@@ -1290,7 +1290,7 @@ export default function RecoveryHub() {
               <Heart size={15} color={C.volt} />
             </div>
             <div>
-              <div style={{ fontSize: 12, fontWeight: 700, color: C.t1 }}>VOLT Recovery Coach</div>
+              <div style={{ fontSize: 12, fontWeight: 700, color: C.t1 }}>Aithos.Fit Recovery Coach</div>
               <div style={{ fontSize: 10, color: C.volt }}>● PT · S&amp;C · Recovery Specialist</div>
             </div>
           </div>
@@ -1320,7 +1320,7 @@ export default function RecoveryHub() {
                 borderRadius: "16px 16px 16px 4px", padding: "12px 16px",
                 fontSize: 13, color: C.t2, lineHeight: 1.6, marginBottom: 12,
               }} data-testid="text-coach-greeting">
-                I'm your VOLT Recovery Coach. {readinessScore != null
+                I'm your Aithos.Fit Recovery Coach. {readinessScore != null
                   ? `I can see your readiness is ${readinessScore} today — ${rec?.label.toLowerCase()} is the call.`
                   : "Tell me how you're feeling and I'll build the right session."}
                 {" "}Ask me anything about mobility, soft tissue, breathwork, or recovery protocols.

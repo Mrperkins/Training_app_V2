@@ -1,4 +1,4 @@
-// VOLT Goal-projection engine (pure utility — no side effects).
+// Aithos.Fit Goal-projection engine (pure utility — no side effects).
 // Used by GoalSliders.tsx (onboarding) and dashboard Goals widget.
 
 export type GoalSubType =
