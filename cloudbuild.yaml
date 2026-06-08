@@ -65,6 +65,8 @@ steps:
   # 3 — Run DB migrations via Cloud SQL Auth Proxy.
   #     Uses node:20-slim so npm/npx/drizzle-kit are available.
   #     Cloud SQL Auth Proxy v2 is a static binary — no gcloud needed.
+  #     npm install (not npm ci) tolerates a stale package-lock.json.
+  #     Direct bin path bypasses npx resolution issues.
   - id: migrate
     name: node:20-slim
     waitFor: ["push"]
@@ -83,8 +85,8 @@ steps:
         PROXY_PID=$$!
         sleep 5
         cd /workspace
-        npm ci 2>/dev/null || true
-        npx drizzle-kit push
+        npm install
+        ./node_modules/.bin/drizzle-kit push
         kill $$PROXY_PID 2>/dev/null || true
 
   # 4 — Deploy new revision with --no-traffic so smoke test runs first.
