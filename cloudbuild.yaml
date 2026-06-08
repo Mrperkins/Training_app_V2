@@ -131,8 +131,6 @@ steps:
           --platform=managed \
           --service-account=${_RUN_SERVICE_ACCOUNT} \
           --add-cloudsql-instances=${_CLOUD_SQL_INSTANCE} \
-          --vpc-connector=${_VPC_CONNECTOR} \
-          --vpc-egress=private-ranges-only \
           --allow-unauthenticated \
           $$TRAFFIC_FLAG \
           --tag=candidate-${SHORT_SHA} \
