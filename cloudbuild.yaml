@@ -159,7 +159,6 @@ steps:
         echo "Smoke testing $$URL/healthz"
         for i in $$(seq 1 20); do
           STATUS=$$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' "$$URL/healthz" || echo 000)
-          echo "Try $$i: $$STATUS"
           if [ "$$STATUS" = "200" ]; then echo "healthz OK"; exit 0; fi
           sleep 10
         done
