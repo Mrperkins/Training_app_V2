@@ -134,7 +134,7 @@ steps:
           --vpc-connector=${_VPC_CONNECTOR} \
           --vpc-egress=private-ranges-only \
           --allow-unauthenticated \
-          ${TRAFFIC_FLAG} \
+          $$TRAFFIC_FLAG \
           --tag=candidate-${SHORT_SHA} \
           --port=8080 \
           --cpu=2 \
