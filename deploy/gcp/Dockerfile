@@ -17,7 +17,7 @@ FROM node:${NODE_VERSION}-slim AS deps
 WORKDIR /app
 ENV CI=1 NODE_ENV=development
 COPY package.json package-lock.json ./
-RUN npm ci --no-audit --no-fund
+RUN npm install --no-audit --no-fund
 
 # ---- Stage 2: build the app --------------------------------------------------
 FROM node:${NODE_VERSION}-slim AS build
