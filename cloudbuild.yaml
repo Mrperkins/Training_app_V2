@@ -83,7 +83,7 @@ steps:
         PROXY_PID=$$!
         sleep 5
         cd /workspace
-        npm ci --omit=dev 2>/dev/null || true
+        npm ci 2>/dev/null || true
         npx drizzle-kit push
         kill $$PROXY_PID 2>/dev/null || true
 
