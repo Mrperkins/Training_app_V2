@@ -125,7 +125,7 @@ steps:
         for i in $$(seq 1 20); do
           STATUS=$$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' "$$URL/healthz" || echo 000)
           echo "Attempt $$i/20: HTTP $$STATUS"
-          if [ "$$STATUS" = "200" ]; then echo "healthz OK"; exit 0; fi
+          if [ "$$STATUS" = "200" ]; then echo "healthz OK — smoke test passed"; exit 0; fi
           sleep 10
         done
         echo "ERROR: healthz did not return 200 after 20 attempts"; exit 1
@@ -148,7 +148,3 @@ availableSecrets:
   secretManager:
     - versionName: projects/${PROJECT_ID}/secrets/SM_DATABASE_URL/versions/latest
       env: DATABASE_URL
-    - versionName: projects/${PROJECT_ID}/secrets/SM_SESSION_SECRET/versions/latest
-      env: SESSION_SECRET
-    - versionName: projects/${PROJECT_ID}/secrets/SM_STRIPE_SECRET_KEY/versions/latest
-      env: STRIPE_SECRET_KEY
